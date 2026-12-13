@@ -1,0 +1,40 @@
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+
+# Native builds
+ios/Pods/
+ios/build/
+android/.gradle/
+android/build/
+android/app/build/
+*.apk
+*.aab
+*.ipa
+*.keystore
+!debug.keystore
+local.properties
+.gradle/
+build/
+.kotlin/
+.cxx/
+
+# Go
+/server/bin/
+*.test
+*.out
+coverage.*
