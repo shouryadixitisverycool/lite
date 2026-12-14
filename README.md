@@ -4,8 +4,6 @@
 
 A gym tracker for you and your friends. You log workouts, see when your friends are training, and get a nudge when someone hits a PR. There's no public feed, no subscription and no paywall. You run the server yourself.
 
-The name is the opposite of Hevy.
-
 ## Status
 
 Planning. Nothing runs yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
