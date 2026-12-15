@@ -1,0 +1,124 @@
+# UI
+
+lite. Status: draft for review, 2026-12-15.
+
+This file says how the app's screens behave. [ARCHITECTURE.md](ARCHITECTURE.md) says how the UI code is laid out (the kit in `apps/mobile/src/ui/`, color tokens, no `Platform.OS` in screens), and the [sync protocol](sync-protocol.md) says what gets stored and sent. Behaviour here applies to iOS and Android. Lines marked "Android" or "iOS" are for that platform's kit files only.
+
+The decisions come from a research pass over 15 workout apps: Flexify, Hevy and Kenko, which dixit named, plus Strong, Ischys, LiftLog, LibreFit, Alpha Progression, GymMane, Setgraph, Liftin', Gravl, Fitbod, Liftosaur and JEFIT. App names below say where an idea comes from.
+
+The goal is an app that's minimal and still powerful. Two things decide most cases. Logging a planned set takes one tap. The network is never on the path of logging (see ARCHITECTURE.md, "Local-first logging").
+
+## The set row
+
+Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.
+
+- Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
+- If the field is empty, the row shows last time's weight and reps for that set as greyed hints. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
+- The `core` function that completes a set fills empty weight and reps from the hint before it writes. The phone's check and the watch's `setDone` both call it, so both log the same numbers. The phone sends these effective values to the watch in the state item's `upcoming` list.
+- The current row (the first incomplete set) has a tint (Alpha Progression).
+- One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
+- Android: a wavy "sets done" progress indicator from Material 3 Expressive, with the count ("5/20 sets") next to it (LibreFit).
+- A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
+
+## Entering weight and reps: `NumberStepper`
+
+Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
+
+- A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
+- Holding repeats the step. Repeat starts every 200 ms and speeds up to every 100 ms. On release the slider springs back to the middle.
+- Tapping the number opens lite's own number pad, never the system keyboard.
+- The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
+- Under a barbell weight, show the plates per side ("37.5 / side", with a 20 kg bar). No plate calculator screen.
+- The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
+- Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
+
+## Haptics: `Haptic`
+
+Kenko ticks on every step and does nothing else. lite grades them:
+
+| Event | Haptic |
+|---|---|
+| One stepper step | Tick |
+| Crossing a plate pair (barbell) | Firmer click |
+| Reaching last time's weight | Confirm |
+| Set done | Confirm |
+| Rest timer phase change | One per phase |
+| PR | Success |
+
+Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps each to the platform's effect. Ischys's `haptics.ts` (MIT) already maps semantic haptics to Android system effects, so the Android kit file starts from it.
+
+## Rest timer
+
+The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
+
+- Three phases, from LiftLog: resting, then ready (green), then over (orange, counting up as "+0:12"). One haptic at each change.
+- Store `endsAt`, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
+- No rest timer before a drop set or after a warm-up (Hevy, Flexify).
+- Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. Ischys also shows -15 s, +15 s and Skip on the rest bar.
+- Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
+
+## The PR moment
+
+Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is the best moment of the session.
+
+- A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
+- The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
+- The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
+
+## Progress
+
+- One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
+- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
+- No muscle model, badges or trophy screens in month one.
+
+## Onboarding
+
+People remember Kenko's first screen, and it's a single animated splash, not a flow.
+
+- Text types out line by line, and the "Get started" button uses a low-stiffness, bouncy spring.
+- Show onboarding once, on first launch. Kenko shows it on every launch, which is a mistake.
+- Ask for notification permission here, not in the middle of a set. Flexify asks mid-set.
+- Then the account. The server needs a server URL, an invite code, a username and a password to register. Keep everything else to at most two questions: display name, and kg or lb. See open question 1.
+
+## Home
+
+- A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
+- Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
+
+## Friends screen
+
+ARCHITECTURE.md describes the screen. From the research:
+
+- The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
+- "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+
+## Not building
+
+- A feed, comments, public profiles, share graphics, "suggested athletes" (Hevy).
+- Video, badges, units on every number, long onboarding (JEFIT has 20 onboarding screens).
+- Plate and warm-up calculator screens. Plates show inline under the weight.
+- RPE input for now. It can come back later, asked during rest when your hands are free (Ischys).
+
+## Code we can reuse
+
+lite is AGPL-3.0, so:
+
+- **LiftLog (AGPL-3.0)** can be copied with attribution. It runs Expo 58 with `@expo/ui` and `.android.tsx` twins, the same layout as ours. The useful parts are the rest timer notification module and the "training now" and week strip pieces.
+- **Ischys (MIT)** for `haptics.ts`. It's an Expo app with a Wear OS bridge too.
+- **Kenko (GPL-3.0)** is compatible but written in Kotlin Compose, so we take ideas, not code. It's maintained on Codeberg (`codeberg.org/iamlooker/kenko`). The GitHub repo is a mirror.
+
+Copied files keep their license header and get a line in the README's credits.
+
+## Not designed yet
+
+- Settings: sync errors ("N changes couldn't sync"), the import screen and its upload count, "N workouts skipped because you deleted them", devices and sign-out.
+- Body weight entry (decision 10 in the sync spec).
+- Routines and the routine editor.
+- The finish dialog. It needs the count of sets it will drop ("Finish and drop 3 sets you didn't do?") and the disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone).
+
+## Open questions
+
+1. Joining needs a server invite code to register, and then a separate friend invite link. Should a server invite also make you friends with whoever created it? Onboarding is simpler if it does.
+2. Step sizes in pounds. The kg values come from Flexify. Pounds probably want 5 lb for a barbell, but nobody has checked.
+3. Where the rest timer's "ready" phase starts and ends. Take LiftLog's values when copying the module.
+4. Hevy's minimized workout bar, and how you type numbers into it, came from the research agent's memory, not a source. Check on a real phone before copying it.
