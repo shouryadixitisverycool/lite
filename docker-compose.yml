@@ -44,6 +44,14 @@ services:
       LITE_DATABASE_URL: postgres://${POSTGRES_USER:-lite}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-lite}?sslmode=disable
       LITE_LOG_LEVEL: ${LITE_LOG_LEVEL:-info}
       LITE_LOG_FORMAT: ${LITE_LOG_FORMAT:-json}
+      # Behind a reverse proxy on this host (Caddy, nginx) that sets
+      # X-Forwarded-For, set this so login rate limits see real client IPs.
+      # Docker relays every connection to a published port from the network
+      # gateway, so without a proxy all clients share one IP rate-limit bucket
+      # unless Docker's userland-proxy is disabled. When setting this, also
+      # change the port line below to "127.0.0.1:${LITE_PORT:-8080}:8080".
+      # Otherwise anyone who reaches the port directly can fake their IP.
+      # LITE_TRUSTED_PROXIES: "172.16.0.0/12"
       # To turn on pprof, uncomment this and the 6060 port line below.
       # LITE_ADMIN_ADDR: ":6060"
     ports:

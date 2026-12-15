@@ -23,7 +23,7 @@ func newTestAPI(t *testing.T, db Pinger) (*API, *bytes.Buffer) {
 	t.Helper()
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return New(log, db), &buf
+	return New(log, db, Options{}), &buf
 }
 
 func do(t *testing.T, h http.Handler, method, path string, hdr map[string]string) *httptest.ResponseRecorder {

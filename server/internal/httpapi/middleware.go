@@ -104,7 +104,7 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 					"panic", p,
 					"stack", string(debug.Stack()))
 				if rec.status == 0 {
-					writeError(rec, http.StatusInternalServerError, "internal server error")
+					writeError(rec, http.StatusInternalServerError, "internal", "Internal server error.")
 				} else {
 					// Headers are already out; the best we can do is cut the
 					// connection so the client sees a broken response.

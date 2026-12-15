@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/admin"
 	"github.com/shouryadixitisverycool/lite/server/internal/config"
 	"github.com/shouryadixitisverycool/lite/server/internal/db"
@@ -47,7 +48,11 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 		return err
 	}
 
-	api := httpapi.New(log, pool)
+	acc, err := accounts.New(ctx, pool)
+	if err != nil {
+		return err
+	}
+	api := httpapi.New(log, pool, httpapi.Options{Accounts: acc, TrustedProxies: cfg.TrustedProxies})
 	errLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 
 	public := &http.Server{

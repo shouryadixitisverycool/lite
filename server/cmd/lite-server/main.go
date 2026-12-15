@@ -5,6 +5,7 @@
 //	lite-server              run the server (configured by LITE_* env vars)
 //	lite-server healthcheck  exit 0 if GET /healthz on this host answers 200
 //	lite-server version      print version, commit and protocol versions
+//	lite-server admin invite print a server invite code (for the first account)
 package main
 
 import (
@@ -22,8 +23,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/app"
 	"github.com/shouryadixitisverycool/lite/server/internal/config"
+	"github.com/shouryadixitisverycool/lite/server/internal/db"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
@@ -40,8 +43,10 @@ func main() {
 		err = healthcheck(os.Getenv("LITE_HTTP_ADDR"))
 	case "version":
 		err = json.NewEncoder(os.Stdout).Encode(version.Get())
+	case "admin":
+		err = adminCmd(os.Args[2:])
 	default:
-		err = fmt.Errorf("unknown command %q (want no argument, healthcheck or version)", cmd)
+		err = fmt.Errorf("unknown command %q (want no argument, healthcheck, version or admin)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lite-server:", err)
@@ -120,5 +125,42 @@ func healthcheck(addr string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
+	return nil
+}
+
+// adminCmd runs admin subcommands against the database in LITE_DATABASE_URL.
+// The only one is "invite", which prints a server invite code. That's how the
+// first account gets made: the person running the server runs this, then signs
+// up in the app with the code like everyone after them.
+func adminCmd(args []string) error {
+	if len(args) != 1 || args[0] != "invite" {
+		return errors.New("usage: lite-server admin invite")
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, cfg.DatabaseURL, log)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	// Usually the server has migrated already and this is a no-op. Running it
+	// lets the command work before the first server start too.
+	if err := db.Migrate(ctx, pool, log); err != nil {
+		return err
+	}
+	acc, err := accounts.New(ctx, pool)
+	if err != nil {
+		return err
+	}
+	code, exp, err := acc.CreateInvite(ctx, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s\nvalid until %s, single use\n", code, exp.UTC().Format(time.RFC3339))
 	return nil
 }

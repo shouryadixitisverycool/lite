@@ -1,6 +1,6 @@
 # lite server
 
-Go + PostgreSQL. One binary, one database. Right now it only serves health checks and version info. Accounts, sync and friends come in later PRs.
+Go + PostgreSQL. One binary, one database. Right now it serves health checks, version info, accounts and device sign-in. Sync and friends come in later PRs.
 
 ## Run with Docker
 
@@ -15,6 +15,20 @@ curl localhost:8080/readyz  # {"status":"ok"}
 The server applies database migrations on startup. Data lives in the `pgdata` volume, so `docker compose down` keeps it and `docker compose down -v` deletes it.
 
 The image builds for `linux/amd64` and `linux/arm64`, so a Raspberry Pi 4 or 5 running a 64-bit OS works.
+
+## First account
+
+Sign-up needs a server invite code, so strangers who find your server can't make accounts. To get the first code, run this on the server:
+
+```sh
+docker compose exec server /lite-server admin invite
+# RTBBE-B2JH4-7ENXH-7EBW8
+# valid until 2026-12-22T12:24:55Z, single use
+```
+
+Sign up in the app with that code. After that, anyone with an account can make codes for friends in the app (`POST /v1/server-invites`). Run `admin invite` again whenever you need another code yourself; it doesn't need an account.
+
+The CLI prints a code rather than creating a user so there's one way to make an account, and your password never goes through a shell or its history.
 
 ## Run locally
 
@@ -37,6 +51,43 @@ LITE_LOG_FORMAT=text go run ./cmd/lite-server
 | `GET /readyz` | 200 if the database answers a ping within 2s, 503 if it doesn't. |
 | `GET /v1/meta` | `{"version", "commit", "protocolVersion", "minProtocolVersion"}`. Apps check this at launch, because phones can run older builds than the server. |
 
+### Accounts
+
+Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown or revoked token gets `401 {"error":"unauthorized"}`.
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /v1/register` | none | `{"inviteCode", "username", "password", "device": {"name", "platform"}}` | `201 {"user": {"id", "username", "createdAt"}, "deviceId", "token"}` |
+| `POST /v1/login` | none | `{"username", "password", "device": {"name", "platform"}}` | `200`, same as register |
+| `POST /v1/logout` | token | | `204`. Revokes this device's token. |
+| `GET /v1/me` | token | | `{"id", "username", "createdAt", "deviceId"}` |
+| `GET /v1/devices` | token | | `{"devices": [{"id", "name", "platform", "createdAt", "lastSeenAt", "current"}]}`, newest first |
+| `DELETE /v1/devices/{id}` | token | | `204`. That device's token stops working at once. `404` if it isn't yours. |
+| `POST /v1/server-invites` | token | | `201 {"code", "expiresAt"}` |
+
+- Usernames are 3 to 32 of `a-z`, `0-9` and `_`. The server lowercases them, so `Sam` and `sam` are the same account. We use usernames rather than email because the server never sends mail, so an email address would only be one more piece of personal data to store.
+- Passwords are 8 to 128 characters, no other rules. They're hashed with argon2id (19 MiB, 2 passes, 1 lane), about 50 to 70 ms on a Pi 5. The reasoning is in `internal/accounts/password.go`.
+- `platform` is `ios`, `android` or `other`. `name` is 1 to 64 characters, shown in the device list.
+- Each login makes a new device and token. The token is 32 random bytes; the server stores only its SHA-256. Tokens don't expire. Sign out a lost phone from another device's device list.
+- Invite codes are single use and last 7 days. Each user can make 10 a week, used or not. Revoking a device, or logging out on it, deletes the unused codes it made. That's how you kill codes made from a stolen phone, and it means a code you already sent a friend stops working if you log out on the phone that made it.
+- Login is rate limited per client IP and per username, in memory. Register is rate limited per client IP. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUSTED_PROXIES` or every client shares the proxy's IP. Under Docker's default userland proxy, published-port connections arrive from the bridge gateway IP, so all clients share one IP bucket unless you put a reverse proxy in front or set `userland-proxy: false` on the Docker daemon.
+- Passwords and tokens travel in plain HTTP unless something in front adds TLS. Before opening the port beyond your home network, put a TLS proxy such as Caddy in front and don't forward 8080 itself.
+
+Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps switch on `error`.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `invalid_request` | Malformed JSON or a field fails validation. `message` says which. |
+| 401 | `unauthorized` | Bad or missing token |
+| 401 | `invalid_credentials` | Wrong username or password. Same response whether or not the username exists. |
+| 403 | `invalid_invite` | Invite code unknown, expired or used |
+| 404 | `not_found` | |
+| 409 | `username_taken` | Only reachable with a valid invite code, so it can't be used to list usernames |
+| 409 | `too_many_invites` | 10 codes made in the last 7 days |
+| 413 | `too_large` | Body over 16 KiB |
+| 429 | `rate_limited` | See `Retry-After` |
+| 503 | `unavailable` | Database error while checking a token. Retry; don't sign out. |
+
 Every response carries an `X-Request-ID` header. The server reuses the incoming one if it's up to 64 characters of `[A-Za-z0-9._-]`, so IDs from a reverse proxy show up in the logs.
 
 ## Configuration
@@ -49,10 +100,11 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Successful `/healthz` and `/readyz` requests log at `debug`. |
 | `LITE_LOG_FORMAT` | `json` | `json` or `text`. |
 | `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
+| `LITE_TRUSTED_PROXIES` | (none) | Comma-separated IPs or CIDRs of your reverse proxy. For requests from them, the client IP for rate limits is the last `X-Forwarded-For` entry. Anyone who can connect from one of these addresses can fake their IP, so list only the proxy. In Docker, a host proxy reaches the container from the compose network's gateway (usually in `172.16.0.0/12`), and so does every connection to a published port, so also publish the port on `127.0.0.1` only. |
 
 The server checks all of them at startup and prints every problem at once.
 
-The binary has two subcommands besides the default "serve": `lite-server healthcheck` (used by the Docker `HEALTHCHECK`, since the image has no shell or curl) and `lite-server version`.
+The binary has three subcommands besides the default "serve": `lite-server healthcheck` (used by the Docker `HEALTHCHECK`, since the image has no shell or curl), `lite-server version`, and `lite-server admin invite` (see [First account](#first-account)).
 
 ## Profiling
 
@@ -99,6 +151,8 @@ internal/app/       wires everything together, runs and stops the listeners
 internal/config/    LITE_* env vars
 internal/db/        pgx pool, migration runner, migrations/
 internal/httpapi/   routes, handlers, middleware
+internal/accounts/  users, devices and tokens, invite codes, password hashing
+internal/ratelimit/ in-memory token buckets for login and register
 internal/admin/     pprof routes
 internal/version/   build version and protocol version
 internal/dbtest/    throwaway databases for tests
