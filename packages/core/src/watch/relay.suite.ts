@@ -1563,6 +1563,106 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 4 fixes", () => {
+    it("results still go out when the finish transaction itself fails", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(30));
+      h.transport.put(cmd);
+      h.actions.finishWorkout = async () => {
+        throw new Error("SQLITE_FULL");
+      };
+      await expect(h.relay.finishWorkout(fx.workoutId, T(31))).rejects.toThrow(
+        "SQLITE_FULL",
+      );
+      await settle(h);
+      expect(handledIds(h.transport.lastState)).toEqual([cmd.msgId]);
+      expect(h.transport.items.size).toBe(0);
+      expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBeNull();
+    });
+
+    it("force: true skips only the failing command, not one that arrived meanwhile", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const badSet = S(fx, 1, 0);
+      const good = h.watch.done(fx.workoutId, S(fx, 2, 0), T(31));
+      const realComplete = h.actions.completeSet;
+      let delivered = false;
+      h.actions.completeSet = async (tx, setId, at) => {
+        if (setId === badSet) {
+          if (!delivered) {
+            delivered = true;
+            h.transport.deliver(h.transport.put(good));
+          }
+          throw new Error("constraint failed");
+        }
+        return realComplete(tx, setId, at);
+      };
+      h.transport.put(h.watch.done(fx.workoutId, badSet, T(30)));
+      await h.relay.finishWorkout(fx.workoutId, T(32), { force: true });
+      expect(setRow(h, S(fx, 2, 0))?.completedAt).toBe(T(31));
+      expect(setRow(h, badSet)).toBeUndefined();
+    });
+
+    it("pacing recovers when the wall clock moves back", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const items = Array.from({ length: 120 }, () =>
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      h.transport.deliver(...items);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(20);
+      h.scheduler.nowMs -= 3_600_000; // the user sets the clock back an hour
+      // The next pass (here started by a new tap) must not treat the last batch as recent.
+      h.transport.deliver(
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(0);
+      h.relay.stop();
+    });
+
+    it("an unparsable startedAt never beats a real one", async () => {
+      const h = await harness();
+      const broken = await seedWorkout(h.store, h.writer, {
+        group: 2,
+        entries: [{ name: "a", sets: 1 }],
+      });
+      await h.store.transaction(async (tx) => {
+        const w = await tx.getWorkout(broken.workoutId);
+        if (!w) throw new Error("missing");
+        await tx.upsertWorkout({ ...w, startedAt: "yesterday" });
+      });
+      const real = await seedWorkout(h.store, h.writer, {
+        group: 3,
+        entries: [{ name: "b", sets: 1 }],
+      });
+      await h.relay.start();
+      expect(h.transport.lastState.workoutId).toBe(real.workoutId);
+    });
+
+    it("state write retries back off", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(5)),
+      );
+      let attempts = 0;
+      h.transport.putState = async () => {
+        attempts++;
+        throw new Error("putDataItem failed");
+      };
+      h.relay.notifyChanged();
+      await h.scheduler.advanceBy(60_000);
+      await h.relay.idle();
+      // 16 ms, then 1, 2, 4, 8, 16, 30 s: 7 attempts in a minute, not 60.
+      expect(attempts).toBeLessThanOrEqual(8);
+      expect(attempts).toBeGreaterThanOrEqual(5);
+      h.relay.stop();
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();

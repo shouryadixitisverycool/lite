@@ -155,6 +155,7 @@ export class WatchRelay {
   private processScheduled = false;
   private followUpTimer: TimerHandle | null = null;
   private retryAttempt = 0;
+  private publishRetryAttempt = 0;
   private publishTimer: TimerHandle | null = null;
   private dirty = false;
   private lastPublishedJson: string | null = null;
@@ -217,7 +218,13 @@ export class WatchRelay {
   }
 
   private retryPublishLater(): void {
-    this.schedulePublish(WATCH_RETRY_BASE_MS);
+    this.publishRetryAttempt++;
+    this.schedulePublish(
+      Math.min(
+        WATCH_RETRY_MAX_MS,
+        WATCH_RETRY_BASE_MS * 2 ** (this.publishRetryAttempt - 1),
+      ),
+    );
   }
 
   private schedulePublish(delayMs: number): void {
@@ -291,36 +298,43 @@ export class WatchRelay {
       "finish",
       async () => {
         await this.listIntoPending();
+        // Paths whose transaction failed. Only filled with force: true.
         const skip = new Set<string>();
-        for (let attempt = 1; ; attempt++) {
-          const failed = await this.applyPendingInLock(
-            Number.POSITIVE_INFINITY,
-            skip,
-          );
-          if (failed > 0) {
-            if (!options.force) {
-              this.scheduleAfterPass(true);
-              throw new WatchCommandsFailedError(failed);
-            }
-            // Everything still pending failed to apply. Finish without it.
-            for (const path of this.pending.keys()) skip.add(path);
-          }
-          try {
-            await this.store.transaction(async (tx) => {
-              await this.actions.finishWorkout(tx, workoutId, finishedAt);
-              // A command delivered while this transaction ran would lose its set to the
-              // delete. Roll back and apply it first.
-              const arrived = [...this.pending.keys()].some(
-                (p) => !skip.has(p),
+        try {
+          for (let attempt = 1; ; attempt++) {
+            // Apply until nothing new is waiting: commands delivered during an apply count too.
+            while ([...this.pending.keys()].some((p) => !skip.has(p))) {
+              const failedPaths = await this.applyPendingInLock(
+                Number.POSITIVE_INFINITY,
+                skip,
               );
-              if (arrived && attempt <= FINISH_ATTEMPTS) {
-                throw new FinishInterrupted();
+              if (failedPaths.length === 0) continue;
+              if (!options.force) {
+                throw new WatchCommandsFailedError(failedPaths.length);
               }
-            });
-            break;
-          } catch (error) {
-            if (!(error instanceof FinishInterrupted)) throw error;
+              for (const path of failedPaths) skip.add(path);
+            }
+            try {
+              await this.store.transaction(async (tx) => {
+                await this.actions.finishWorkout(tx, workoutId, finishedAt);
+                // A command delivered while this transaction ran would lose its set to the
+                // delete. Roll back and apply it first.
+                const arrived = [...this.pending.keys()].some(
+                  (p) => !skip.has(p),
+                );
+                if (arrived && attempt <= FINISH_ATTEMPTS) {
+                  throw new FinishInterrupted();
+                }
+              });
+              break;
+            } catch (error) {
+              if (!(error instanceof FinishInterrupted)) throw error;
+            }
           }
+        } catch (error) {
+          // Not finished. Results for commands applied so far still go out.
+          this.scheduleAfterPass(true);
+          throw error;
         }
         this.activeWorkoutId = null;
         const flushed = await this.flushCommittedInLock();
@@ -407,13 +421,17 @@ export class WatchRelay {
     const room = Math.max(0, this.capacity() - this.committed.size);
     const failed = await this.applyPendingInLock(room);
     const flushed = await this.flushCommittedInLock();
-    this.scheduleAfterPass(failed > 0 || !flushed);
+    this.scheduleAfterPass(failed.length > 0 || !flushed);
   }
 
   /** How many more results may go out before the oldest recent write is a pass interval old. */
   private capacity(): number {
-    const cutoff = this.now() - WATCH_BACKLOG_PASS_MS;
-    this.recentAcks = this.recentAcks.filter((r) => r.at > cutoff);
+    const now = this.now();
+    const cutoff = now - WATCH_BACKLOG_PASS_MS;
+    // An entry from the future means the wall clock moved back. Drop it rather than stall.
+    this.recentAcks = this.recentAcks.filter(
+      (r) => r.at > cutoff && r.at <= now,
+    );
     const used = this.recentAcks.reduce((n, r) => n + r.count, 0);
     return Math.max(0, WATCH_HANDLED_LIMIT - used);
   }
@@ -421,12 +439,12 @@ export class WatchRelay {
   /**
    * Step 3 for up to `limit` pending commands, oldest `msgId` first, each in its own
    * transaction. Applied ones move to `committed`. Failed ones stay in `pending` and in the
-   * Data Layer for a retry. Returns the number that failed.
+   * Data Layer for a retry. Returns the paths that failed.
    */
   private async applyPendingInLock(
     limit: number,
     skip?: ReadonlySet<string>,
-  ): Promise<number> {
+  ): Promise<string[]> {
     const work: Work[] = [];
     for (const item of [...this.pending.values()]) {
       const parsed = parseWatchCommand(item, this.phoneMaxV);
@@ -457,7 +475,7 @@ export class WatchRelay {
     work.sort((a, b) => compareMsgIds(msgIdOf(a), msgIdOf(b)));
 
     let applied = 0;
-    let failed = 0;
+    const failed: string[] = [];
     for (const w of work) {
       if (applied >= limit) break;
       if (skip?.has(w.path)) continue;
@@ -474,7 +492,7 @@ export class WatchRelay {
         );
       } catch (error) {
         this.onError(error, `command ${msgIdOf(w)}`);
-        failed++;
+        failed.push(w.path);
         continue;
       }
       applied++;
@@ -608,8 +626,13 @@ export class WatchRelay {
     let best: StoredWorkout | null = null;
     for (const w of await tx.listWorkouts(this.selfUserId)) {
       if (w.finishedAt !== null) continue;
-      const ms = Date.parse(w.startedAt);
-      const bestMs = best === null ? Number.NaN : Date.parse(best.startedAt);
+      // An unparsable startedAt sorts before every real one.
+      const time = (t: string) => {
+        const ms = Date.parse(t);
+        return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+      };
+      const ms = time(w.startedAt);
+      const bestMs = best === null ? Number.NaN : time(best.startedAt);
       if (best === null || ms > bestMs || (ms === bestMs && w.id > best.id)) {
         best = w;
       }
@@ -634,6 +657,7 @@ export class WatchRelay {
     const json = encoded.json;
     if (!force && json === this.lastPublishedJson) return;
     await this.transport.putState(json);
+    this.publishRetryAttempt = 0;
     this.lastPublishedJson = json;
     this.lastPublishedIds = new Set(encoded.state.handled.map((h) => h.msgId));
     this.emit({
