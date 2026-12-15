@@ -166,9 +166,9 @@ The ID is `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, so a second tap fr
 
 The server also returns `targetOwnerId` (owner of the workout) on reactions in pull. Clients don't send it.
 
-The server rejects a reaction with `forbidden` if the workout's owner isn't a friend, and `invalid` if the set isn't completed in that workout. Reacting to your own set is `invalid`.
+The server rejects a reaction with `forbidden` if the workout's owner isn't a friend, and `invalid` if the set isn't a live, completed set in that workout. Reacting to your own set is `invalid`.
 
-A reaction stays in the database when its set is later marked not done or its workout is deleted. Clients show a reaction only if its set is present locally with `completedAt` set. No server write is needed to hide it.
+A reaction stays in the database when its set is later marked not done or its workout is deleted. Clients show a reaction only if `removed` is false and its set is present locally with `completedAt` set. No server write is needed to hide it.
 
 ## Friendships and invites
 

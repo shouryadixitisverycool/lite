@@ -44,7 +44,7 @@ Import rows get UUIDv5 IDs in the namespace `NS_HEVY`, a constant in `packages/p
 
 All CSV values in the hash are the raw strings, untrimmed. Op IDs are still fresh UUIDv7s.
 
-Since `core` skips workouts that already exist locally, re-importing a file only sends workouts that are new. A workout the user deleted after importing it may still be imported again on a device that never had it, and the server rejects it with `deleted`. The rejection handling for `source: "hevy"` workouts is silent, so the user sees the workout appear and then disappear on the next sync, with no message. Settings shows "N workouts skipped because you deleted them" from the count of those rejections.
+Since `core` skips workouts that already exist locally, re-importing a file only sends workouts that are new. A workout the user deleted after importing it may still be imported again on a device that never had it, and the server rejects it with `deleted`. The rejection handling for `source: "hevy"` workouts is silent, so the user sees the workout appear and then disappear on the next sync, with no message. Settings shows "N workouts skipped because you deleted them", counting distinct `deletedId`s where `deletedEntity` is `workout`.
 
 That also means "delete everything and import again" doesn't work. The IDs are tombstones. Fixing it needs a per-import salt in the IDs, left for later.
 
@@ -59,7 +59,7 @@ Check this table against a real export in week 1 and fix it in this file.
 | `description` | `workout.notes` | Trim. Empty becomes `null`. Cut to 2,000 characters. |
 | `exercise_title` | `exerciseEntry.exerciseId` | Mapping table, else a custom exercise. Custom exercise names are cut to 100 characters. |
 | (none) | `exerciseEntry.position` | `n`, the entry's index in the workout |
-| (none) | `customExercise.kind` | From the first CSV row with that title: weight and reps filled → `weightReps`; reps only → `repsOnly`; distance filled → `distanceDuration`; weight and duration → `weightDuration`; duration only → `duration`; nothing → `weightReps`. |
+| (none) | `customExercise.kind` | From the first CSV row with that title that has any number filled. "Weight" means `weight_kg` or `weight_lbs`, "distance" means `distance_km` or `distance_miles`. Weight and reps → `weightReps`; reps only → `repsOnly`; distance → `distanceDuration`; weight and duration → `weightDuration`; duration only → `duration`; no row with numbers → `weightReps`. |
 | (none) | `set.position` | The set's index in its entry, from 0, in file order. (The `#k` suffix for duplicate `set_index` values is only for the ID hash.) |
 | `superset_id` | `exerciseEntry.supersetGroup` | Empty is `null`. Otherwise number distinct values in order of first appearance in the workout, from 0. |
 | `exercise_notes` | `exerciseEntry.notes` | Same rules as `description` |

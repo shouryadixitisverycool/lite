@@ -144,16 +144,19 @@ One `REPEATABLE READ` read-only transaction. The algorithm is in [push-pull.md](
 **Round trip 1:** owners and tips.
 
 ```sql
+-- owners: self first (friendsSince null), then friends
+SELECT display_name FROM profiles WHERE user_id = $me;
 SELECT f.friend_id, f.created_at, p.display_name
 FROM friendships f JOIN profiles p ON p.user_id = f.friend_id
-WHERE f.user_id = $me;
+WHERE f.user_id = $me
+ORDER BY f.friend_id;
 SELECT user_id, rev FROM sync_state WHERE user_id = ANY($me || $friends);
 -- An owner with no sync_state row has tip 0.
 ```
 
 If any cursor value is above its owner's tip (the server was restored from a backup), answer as for an unparseable cursor: start from no cursor and set `reset: true`.
 
-If every owner is at its tip, stop here and return the fast-path response from [push-pull.md](push-pull.md#the-cursor): `serverTime`, `owners`, `profile: null`, empty lists, the same cursor, `hasMore: false`. Most pulls take this path.
+If every owner is at its tip, stop here and return the fast-path response from [push-pull.md](push-pull.md#the-cursor): `serverTime`, `owners` (self included), `profile: null`, empty lists, the cursor as it is after dropping non-owners, `hasMore: false`. Most pulls take this path.
 
 **Then, for one owner at a time, chunks.** A chunk for owner X starting at cursor `c`:
 
@@ -174,8 +177,8 @@ In Go:
 
 1. **No query was cut** (none returned N + 1 rows). Keep every row. The new cursor for X is X's tip. This also covers a chunk with no rows at all, when X's only changes since `c` were private (a routine edit) or had no rows (an invite accept).
 2. **Some query was cut.** Rows at its last `rev` may be incomplete. Let `hi` be the smallest last `rev` among the cut queries. Keep rows with `rev < hi`. They're complete, because every table returned all its rows below `hi`. The new cursor is `hi - 1`.
-3. **Some query was cut and step 2 kept nothing**, because one `rev` holds more than N rows in some table. Query all tables for `rev = hi` with no limit and keep those. The new cursor is `hi`. One `rev` is bounded: a push has at most 200 ops, so it touches at most 200 top-level rows.
-4. Load children for the kept workouts that aren't deleted, in round trip:
+3. **Some query was cut and step 2 kept nothing**, because one `rev` holds more than N rows in some table. Run the same queries, with the same owner and visibility filters, for `rev = hi` and no limit, and keep those. The new cursor is `hi`. One `rev` is usually at most 200 top-level rows (one push). An unfriend can stamp more reactions than that in one `rev`, which is fine because this query has no limit.
+4. Kept rows with `deleted = true` (workouts, routines, folders, body weights) go into the response's `deleted` list as `{entity, id, ownerId}`, never into the entity lists. Load children for the kept workouts that aren't deleted, in round trip:
 
 ```sql
 SELECT * FROM exercise_entries WHERE workout_id = ANY($ids) AND NOT deleted;

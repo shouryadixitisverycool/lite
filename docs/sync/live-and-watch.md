@@ -106,7 +106,7 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 - `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
 - `restEndsAt` is wall-clock time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
 - `lastPr` is the most recent set with non-empty `prKinds`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for.
-- `handled` holds the last 20 command results, newest last. The watch uses it to show failures.
+- `handled` holds the last 100 command results, newest last. The watch uses it to clear pending commands and to show failures.
 - `phoneMaxV` is the highest command version the phone understands. The watch never sends a higher `v`. If it would need to, it shows "Update lite on your phone".
 
 The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device.
@@ -127,7 +127,7 @@ The phone rewrites the state item whenever the workout changes, from any source:
 
 The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
 
-The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when a state arrives whose `handled` list contains its `msgId`, or whose newest `handled` entry has a higher `msgId`. Since `msgId`s are monotonic, that works however many commands were queued.
+The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when a state arrives whose `handled` list contains its `msgId`, or when the watch sees its own `/lite/v1/cmd/<msgId>` item deleted. The phone always rewrites the state before deleting the item, so either way the watch already has the state that includes the command. Commands can reach the phone out of order, so the watch never clears a command just because a newer one was handled.
 
 ### How a watch tap reaches the outbox
 

@@ -58,7 +58,7 @@ The client deletes outbox rows 1 to 60. The server sends `changed {owner: sam}` 
 
 Sam's phone has no internet. The watch is connected over Bluetooth. The phone's state item lists `upcoming` starting at set `s4`, 100 kg × 5, then `s5`.
 
-1. Sam taps "set done" on the watch without touching the crown. The watch writes:
+1. Sam taps "set done" on the watch. The watch writes:
 
    ```
    /lite/v1/cmd/m1
@@ -69,13 +69,13 @@ Sam's phone has no internet. The watch is connected over Bluetooth. The phone's 
 
 2. The phone's listener gets the data item. In one SQLite transaction, JS checks `watch_inbox` for `m1` (not there), calls the same `core.completeSet(s4, {completedAt})` the phone button uses, which writes `s4` and appends `o10 set s4 {"completedAt":"…09:14:30.512Z","prKinds":["weight"]}` to the outbox, and inserts `m1` into `watch_inbox`.
 
-3. After commit, the phone deletes `/lite/v1/cmd/m1` and rewrites `/lite/v1/state` with `upcoming` starting at `s5`, `lastPr.setId = s4`, and `handled` ending in `{"msgId":"m1","ok":true}`. The watch sees its data item deleted and drops `m1` from its pending list. It buzzes for the PR.
+3. After commit, the phone first rewrites `/lite/v1/state` with `upcoming` starting at `s5`, `lastPr.setId = s4`, and `handled` ending in `{"msgId":"m1","ok":true}`, then deletes `/lite/v1/cmd/m1`. The watch sees `m1` in `handled` and drops it from its pending list. It buzzes for the PR.
 
 4. The push of `o10` fails (no internet) and backs off. When the phone is online again, `o10` goes out like any op.
 
 **If Bluetooth drops before step 2:** the data item waits in the Data Layer. The watch keeps showing its pending overlay. When the phone reconnects, step 2 runs.
 
-**If the phone app crashes between step 2's commit and deleting the data item:** on restart the module lists `/lite/v1/cmd/*`, finds `m1`, and JS sees `m1` in `watch_inbox`. It deletes the data item and rewrites the state. No second op is created.
+**If the phone app crashes between step 2's commit and deleting the data item:** on restart the module lists `/lite/v1/cmd/*`, finds `m1`, and JS sees `m1` in `watch_inbox`. It rewrites the state with the stored result, then deletes the data item. No second op is created.
 
 ## 3. A friend opens the friends screen mid-workout
 

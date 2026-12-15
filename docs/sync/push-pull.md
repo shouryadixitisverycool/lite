@@ -91,7 +91,7 @@ A batch is up to 200 ops or about 256 KiB of JSON from the head of the outbox, i
 
 ### Request-level errors
 
-The server rejects a whole push only when it can't trust anything in it: bad auth (`401`), bad protocol header (`426`, `400`), a body that isn't JSON or has no `ops` array (`400 bad_request`), or too many ops or bytes (`413`). Anything wrong inside a single op, including an unknown `kind` or `fields` that isn't an object, is an op-level `invalid`. One bad op can't block the outbox.
+The server rejects a whole push only when it can't trust anything in it: bad auth (`401`), bad protocol header (`426`, `400`), a body that isn't JSON or has no `ops` array, or an op with a missing or non-UUID `opId` (`400 bad_request`), or too many ops or bytes (`413`). Anything wrong inside a single op, including an unknown `kind` or `fields` that isn't an object, is an op-level `invalid`. One bad op can't block the outbox.
 
 ### What the server does
 
@@ -102,7 +102,7 @@ The server rejects a whole push only when it can't trust anything in it: bad aut
    2. Validate (below). On failure, record and return `rejected` with a code.
    3. On the first op that passes, take the next `rev`: `UPDATE sync_state SET rev = rev + 1 ... RETURNING rev`. Every row this push writes gets that one `rev`.
    4. Write. For `upsert`, insert or update only the listed columns, and set `rev` and `updated_at`. For a child row (`exerciseEntry`, `set`), also set the parent workout's `rev` and `updated_at`, so pull sees the workout as changed. For `delete`, mark the row deleted, cascade to children, and bump the workout.
-   5. Record `(user_id, op_id, status, code, rev)` in `applied_ops`.
+   5. Record `(user_id, op_id, status, code, deleted_entity, deleted_id, message, rev)` in `applied_ops`. `rev` is `NULL` for a rejection.
 4. Commit. If anything was applied, notify the live hub (see [live-and-watch.md](live-and-watch.md)). A retried batch that's all duplicates doesn't bump `rev` or wake anyone.
 
 A rejected op writes nothing and doesn't stop the batch. Ops after it still apply. If the transaction fails as a whole (database error, timeout), the server answers `503` and nothing in the batch was applied, so the client retries the same batch.
@@ -116,10 +116,10 @@ Checks run in this order. The first failure gives the code.
 | Order | Code | When |
 |---|---|---|
 | 1 | `too_large` | `fields` over 16 KiB |
-| 2 | `invalid` | Shape only, no database: unknown `entity` or `kind`, `id` not a UUID, `fields` missing or not an object on an `upsert`, a `delete` on an entity that can't be deleted, an `upsert` creating a `profile` |
-| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction to a workout owned by someone other than you who isn't your friend. |
+| 2 | `invalid` | Shape only, no database: unknown `entity` or `kind`, `id` or a parent reference (`workoutId`, `entryId`, `setId`) not a UUID, `fields` missing or not an object on an `upsert`, a `delete` on an entity that can't be deleted |
+| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction to a workout owned by someone other than you who isn't your friend. A `profile` op whose `id` isn't the caller's user ID. |
 | 4 | `deleted` | Checked top down: the workout, then the entry, then the row itself. The first tombstone found is reported in `deletedEntity` and `deletedId`. A `delete` op skips this check (see above). |
-| 5 | `not_found` | An `upsert` whose ID is new and doesn't include every required field, or a parent that doesn't exist. A `delete` skips this check. |
+| 5 | `not_found` | An `upsert` whose ID is new and doesn't include every required field, or a parent that doesn't exist. A `profile` upsert when the caller has no profile row (sign-up creates it). A `delete` skips this check. |
 | 6 | `invalid` | Field values: unknown field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), reaction to an incomplete set or to your own set |
 
 An `upsert` for a new ID with every required field is a create. A new ID without them is `not_found`. There's no other case.
@@ -141,7 +141,7 @@ An `upsert` for a new ID with every required field is a create. A new ID without
 }
 ```
 
-- `current` is only on rejections. It's the server's copy of the row as it would appear in pull, or `null` if the server has no live row. It's always `null` for `forbidden`, so a rejection never leaks another user's data. For a `set` or `exerciseEntry`, `current` is the whole parent workout, since that's the unit pull uses.
+- `current` is only on rejections. It's the server's copy of the row as it would appear in pull. It's `null` unless the row exists, is live, and belongs to the caller, so a rejection never leaks another user's data. For a `set` or `exerciseEntry`, `current` is the whole parent workout, since that's the unit pull uses.
 - `deletedEntity` and `deletedId` are only on `deleted`. They name the tombstone that caused it: the row itself, its entry or its workout.
 
 ### Handling the response
@@ -156,7 +156,7 @@ A rejection means the device's copy of the row is wrong. The client makes its co
 |---|---|
 | `deleted` | Delete the tombstoned row (`deletedId`) and its children locally, and drop pending outbox ops for them. If `deletedEntity` is `workout`, the workout is yours, the user is looking at it, and its `source` is `"app"`, show "This workout was deleted on another device". Otherwise say nothing. |
 | `forbidden` or `invalid` on a `reaction` | Expected race (the friendship ended, or the set was un-completed). Delete the local reaction. Say nothing. |
-| Anything else | A bug. If `current` is not null, apply it to the local row (or workout) the same way as a pull, with the [pending-op rules](#pending-ops-win-locally). If it is null, keep the local row so no data is lost, mark it `sync_error = 1`, and add a line to the `sync_errors` table with the code and message. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
+| Anything else | A bug. First mark the local row `sync_error = 1` and add a line to the `sync_errors` table with the code and message. Then, if `current` is not null, apply it the same way as a pull, with the [pending-op rules](#pending-ops-win-locally). Since replacement keeps `sync_error` rows, a rejected new set survives even though `current` doesn't contain it. No data is lost. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
 
 A rejected op is never retried. It would get the same answer.
 
@@ -262,9 +262,12 @@ The server runs the whole pull in one `REPEATABLE READ` read-only transaction, s
 1. Load the owner set: self plus current friends.
 2. Drop cursor entries for owners not in the set. An owner missing from the cursor starts at 0.
 3. Read `sync_state.rev` for every owner. Call it `tip[X]`.
-4. Fast path: if `cursor[X] = tip[X]` for every owner, return `owners`, empty lists, the same cursor, and `hasMore: false`.
-5. Otherwise walk owners in order (self first, then friends by user ID), skipping owners already at their tip. For each, read [chunks](server.md#pull) of changed rows in `rev` order and advance `cursor[X]` after each chunk, until the owner reaches `tip[X]` or the page holds at least `limit` rows. A workout counts as 1 + its entries + its sets.
-6. `hasMore` is true if any owner's cursor is still below its tip.
+4. If any `cursor[X]` is above `tip[X]` (the server was restored from a backup), answer as for an unparseable cursor below: start from no cursor and set `reset: true`.
+5. Fast path: if `cursor[X] = tip[X]` for every owner, return `owners`, empty lists, the cursor from step 2, and `hasMore: false`.
+6. Otherwise walk owners in order (self first, then friends by user ID), skipping owners already at their tip. For each, read [chunks](server.md#pull) of changed rows in `rev` order and advance `cursor[X]` after each chunk, until the owner reaches `tip[X]` or the page holds at least `limit` rows. A workout counts as 1 + its entries + its sets.
+7. `hasMore` is true if any owner's cursor is still below its tip.
+
+Tombstoned rows (a deleted workout, routine, folder or body weight) go only in `deleted`, never in the entity lists.
 
 A chunk always ends on a `rev` boundary, and `cursor[X]` only ever moves to a `rev` whose rows were all included. A page can go over `limit` by one chunk.
 
@@ -296,6 +299,7 @@ A new install, a sign-in on a second device, or a `reset: true` all do the same 
 
 - The client shows a progress line ("Syncing 3,200 sets...") from a running count of rows applied. It doesn't know the total in advance.
 - Logging works during first sync. New rows go to the outbox and are pushed at the start of the next cycle, after the first sync finishes. That's a few seconds.
+- When the first sync reaches `hasMore: false`, `core` recomputes `prKinds` once over the user's whole history and patches any set whose flags changed. Sets logged during first sync were judged against partial history, and this fixes them. It's the one time a pull triggers a recompute.
 - On a new device, the server returns your data before your friends', because owners are walked self first.
 - Two years of history for one user is about 400 workouts and 13,000 rows: 7 to 14 pages, a few hundred KiB gzipped in total.
 
@@ -354,9 +358,10 @@ In one transaction, in this order:
 
 1. Look up the invite. Unknown is `404`, past `expiresAt` is `410`, created by the caller is `400 self_invite`.
 2. If `accepted_by` is the caller, answer `200` with the friend and write nothing. That's a retry after a lost response.
-3. `UPDATE invites SET accepted_by = $caller, accepted_at = now() WHERE token_hash = $h AND accepted_by IS NULL`. If it updates no row, someone else took it: `410`.
-4. If they're already friends, `409 already_friends` (the transaction rolls back, so the invite stays unused).
-5. Insert both friendship rows. Create both `sync_state` rows if missing (`INSERT ... ON CONFLICT DO NOTHING`), lock them in user ID order, and bump each `rev` once. Every operation that touches two users' counters locks in user ID order.
+3. `UPDATE invites SET accepted_by = $caller, accepted_at = now() WHERE token_hash = $h AND accepted_by IS NULL`. If it updates no row, read the invite again: `accepted_by` is the caller means a parallel retry won, so `200`. Anyone else means `410`.
+4. Create both users' `sync_state` rows if missing (`INSERT ... ON CONFLICT DO NOTHING`) and lock them in user ID order. This serializes two people accepting each other's invites at the same moment.
+5. If they're already friends, `409 already_friends` (the transaction rolls back, so the invite stays unused).
+6. Insert both friendship rows and bump each user's `rev` once. Every operation that touches two users' counters locks in user ID order.
 
 After commit, the server sends a live `changed` to both. Each pulls, sees the other in `owners` with no cursor entry, and gets their whole visible history.
 
