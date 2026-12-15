@@ -17,8 +17,10 @@ import (
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
-// StartupTimeout bounds how long Run waits for the database at startup
-// before giving up, so a misconfigured URL fails instead of hanging forever.
+// StartupTimeout bounds how long Run waits for the database to accept
+// connections, so a misconfigured URL fails instead of hanging forever.
+// Migrations are not limited by it: killing a slow migration partway would
+// roll it back and the restart would fail the same way.
 const StartupTimeout = 60 * time.Second
 
 // Hooks lets tests observe the server. All fields are optional.
@@ -34,14 +36,14 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	info := version.Get()
 	log.Info("starting lite-server", "version", info.Version, "commit", info.Commit, "protocol", info.ProtocolVersion)
 
-	startCtx, cancel := context.WithTimeout(ctx, StartupTimeout)
-	pool, err := db.Open(startCtx, cfg.DatabaseURL, log)
-	if err == nil {
-		defer pool.Close()
-		err = db.Migrate(startCtx, pool, log)
-	}
+	openCtx, cancel := context.WithTimeout(ctx, StartupTimeout)
+	pool, err := db.Open(openCtx, cfg.DatabaseURL, log)
 	cancel()
 	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool, log); err != nil {
 		return err
 	}
 
@@ -52,8 +54,10 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		// Long-lived handlers (WebSockets, later) must extend their own
-		// deadline with http.ResponseController.
+		// Hijacking a connection (WebSockets) clears both deadlines, so these
+		// don't cut off a socket. A handler that streams or reads a large body
+		// without hijacking (SSE, uploads) must move its own deadlines with
+		// http.ResponseController. Don't raise these server-wide.
 		WriteTimeout:   30 * time.Second,
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 64 << 10,
@@ -107,15 +111,28 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	}
 
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout.String())
-	api.SetDraining()
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancel()
-	if err := public.Shutdown(sctx); err != nil {
-		errs = append(errs, fmt.Errorf("public listener: %w", err))
-	}
+	servers := map[string]*http.Server{"public": public}
 	if adminSrv != nil {
-		if err := adminSrv.Shutdown(sctx); err != nil {
-			errs = append(errs, fmt.Errorf("admin listener: %w", err))
+		servers["admin"] = adminSrv
+	}
+	// Both listeners drain at the same time against one deadline. Whatever
+	// hasn't finished by then is closed hard, so nothing outlives the pool.
+	shutdownErrs := make(chan error, len(servers))
+	for name, srv := range servers {
+		go func() {
+			err := srv.Shutdown(sctx)
+			if err != nil {
+				_ = srv.Close()
+				err = fmt.Errorf("%s listener: %w", name, err)
+			}
+			shutdownErrs <- err
+		}()
+	}
+	for range servers {
+		if err := <-shutdownErrs; err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {

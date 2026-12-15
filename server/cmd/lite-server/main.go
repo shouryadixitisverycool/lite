@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -64,11 +65,17 @@ func serve() error {
 		stop()
 	}()
 
-	if err := app.Run(ctx, cfg, log, app.Hooks{}); err != nil {
-		log.Error("server failed", "err", err)
-		return err
+	err = app.Run(ctx, cfg, log, app.Hooks{})
+	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		// Stopped by a signal while still starting up (e.g. waiting for the
+		// database). That's a requested stop, not a failure.
+		log.Info("stopped during startup")
+		return nil
 	}
-	return nil
+	if err != nil {
+		log.Error("server failed", "err", err)
+	}
+	return err
 }
 
 func newLogger(w io.Writer, cfg config.Config) *slog.Logger {
@@ -102,7 +109,10 @@ func healthcheck(addr string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req) //nolint:gosec // G704, see above
+	// No proxy: an HTTP_PROXY in the environment must not reroute a
+	// loopback health check.
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Do(req) //nolint:gosec // G704, see above
 	if err != nil {
 		return err
 	}

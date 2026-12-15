@@ -34,7 +34,7 @@ LITE_LOG_FORMAT=text go run ./cmd/lite-server
 | Route | What it does |
 |---|---|
 | `GET /healthz` | 200 while the process is up. Doesn't touch the database, so a database outage won't get the container restarted. |
-| `GET /readyz` | 200 if the database answers a ping within 2s. 503 if it doesn't, or while the server is shutting down. |
+| `GET /readyz` | 200 if the database answers a ping within 2s, 503 if it doesn't. |
 | `GET /v1/meta` | `{"version", "commit", "protocolVersion", "minProtocolVersion"}`. Apps check this at launch, because phones can run older builds than the server. |
 
 Every response carries an `X-Request-ID` header. The server reuses the incoming one if it's up to 64 characters of `[A-Za-z0-9._-]`, so IDs from a reverse proxy show up in the logs.
@@ -81,12 +81,15 @@ Lint with [golangci-lint](https://golangci-lint.run) v2: `golangci-lint run ./..
 
 ## Migrations
 
-SQL files in `internal/db/migrations/`, named `NNNN_description.sql`, embedded in the binary. Forward only. On startup the server takes a Postgres advisory lock, applies the files it hasn't seen in order, each in its own transaction, and records them in `schema_migrations` with a SHA-256 of the file.
+SQL files in `internal/db/migrations/`, named `NNNN_description.sql`, embedded in the binary. Forward only. On startup the server takes a Postgres advisory lock, applies the files it hasn't seen in order, each in its own transaction, and records them in `schema_migrations` with a SHA-256 of the file. Migrations don't count against the 60s wait for the database, so a slow one isn't killed halfway.
 
 It refuses to start if:
 
-- a migration that was already applied has been edited (write a new one instead), or
-- the database has a migration this binary doesn't know about. That happens when you roll back to an older server after a newer one migrated the database.
+- a migration that was already applied has been edited (write a new one instead),
+- a new file is numbered below one that's already applied, or
+- the database has an unknown migration numbered below this build's newest, meaning the two have diverged.
+
+If the database is only ahead of the binary, because you rolled back the image after an upgrade, the server logs a warning and starts. That's safe as long as each migration keeps the previous release working. The rules are in [internal/db/migrations/README.md](internal/db/migrations/README.md).
 
 ## Layout
 

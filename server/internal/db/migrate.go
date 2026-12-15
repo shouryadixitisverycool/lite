@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,13 +85,22 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 	return apply(ctx, pool, ms, log)
 }
 
-// apply runs every migration in ms that the database hasn't seen. Each one
-// runs in its own transaction together with its schema_migrations row, so a
-// failed migration leaves no trace and the next start retries it.
+// apply runs every migration in ms that the database hasn't seen, in
+// version order. Each one runs in its own transaction together with its
+// schema_migrations row, so a failed migration leaves no trace and the next
+// start retries it.
 //
-// It refuses to run if the database has a migration this binary doesn't
-// know (an older binary against a newer schema) or if an applied
-// migration's file was edited after the fact.
+// It refuses to run when:
+//   - an applied migration's file was edited after the fact,
+//   - a new file is numbered below one the database already applied (it
+//     would run against a schema it wasn't written for), or
+//   - the database has an unknown migration numbered below this build's
+//     newest one, which means the build and the database have diverged.
+//
+// If the database is simply ahead (every unknown migration is newer than
+// anything this build has), it logs a warning and carries on. That keeps
+// rolling back to the previous image possible, which is why migrations must
+// stay compatible with the previous release (see migrations/0001_init.sql).
 func apply(ctx context.Context, pool *pgxpool.Pool, ms []Migration, log *slog.Logger) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
@@ -103,10 +113,12 @@ func apply(ctx context.Context, pool *pgxpool.Pool, ms []Migration, log *slog.Lo
 		return fmt.Errorf("migrate: take advisory lock: %w", err)
 	}
 	defer func() {
-		// Use a fresh context so the unlock still runs if ctx was cancelled.
-		// If the unlock fails, the lock dies with the connection anyway.
-		if _, err := conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", migrateLockID); err != nil {
-			_ = conn.Conn().Close(context.Background()) // closing releases the lock too
+		// Own timeout so the unlock still runs if ctx was cancelled but can't
+		// hang. If it fails, closing the connection drops the lock.
+		uctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, "SELECT pg_advisory_unlock($1)", migrateLockID); err != nil {
+			_ = conn.Conn().Close(uctx)
 		}
 	}()
 
@@ -124,34 +136,55 @@ func apply(ctx context.Context, pool *pgxpool.Pool, ms []Migration, log *slog.Lo
 	if err != nil {
 		return fmt.Errorf("migrate: read schema_migrations: %w", err)
 	}
-	type applied struct{ name, checksum string }
-	done := map[int64]applied{}
-	var v int64
+	type applied struct {
+		version        int64
+		name, checksum string
+	}
+	var done []applied // sorted by version
 	var a applied
-	_, err = pgx.ForEachRow(rows, []any{&v, &a.name, &a.checksum}, func() error {
-		done[v] = a
+	_, err = pgx.ForEachRow(rows, []any{&a.version, &a.name, &a.checksum}, func() error {
+		done = append(done, a)
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("migrate: read schema_migrations: %w", err)
 	}
 
-	known := map[int64]bool{}
+	known := map[int64]Migration{}
+	var maxKnown int64
 	for _, m := range ms {
-		known[m.Version] = true
-		if got, ok := done[m.Version]; ok && got.checksum != m.Checksum {
+		known[m.Version] = m
+		maxKnown = max(maxKnown, m.Version)
+	}
+	isApplied := map[int64]bool{}
+	var maxApplied int64
+	var ahead []string
+	for _, d := range done {
+		isApplied[d.version] = true
+		maxApplied = max(maxApplied, d.version)
+		m, ok := known[d.version]
+		switch {
+		case ok && m.Checksum != d.checksum:
 			return fmt.Errorf("migrate: %04d_%s.sql was changed after it was applied; add a new migration instead of editing an old one", m.Version, m.Name)
+		case !ok && d.version < maxKnown:
+			return fmt.Errorf("migrate: database has migration %04d_%s, which this build doesn't include, below this build's newest (%04d); the build and the database have diverged", d.version, d.name, maxKnown)
+		case !ok:
+			ahead = append(ahead, fmt.Sprintf("%04d_%s", d.version, d.name))
 		}
 	}
-	for ver, a := range done {
-		if !known[ver] {
-			return fmt.Errorf("migrate: database has migration %04d_%s, which this server build doesn't include; run a newer server", ver, a.name)
+	for _, m := range ms {
+		if !isApplied[m.Version] && m.Version < maxApplied {
+			return fmt.Errorf("migrate: %04d_%s.sql is numbered below %04d, which is already applied; renumber it above %04d", m.Version, m.Name, maxApplied, maxApplied)
 		}
+	}
+	if len(ahead) > 0 {
+		log.Warn("database schema is newer than this build; running anyway. Fine after rolling back one release, otherwise upgrade the server",
+			"unknown_migrations", ahead)
 	}
 
 	n := 0
 	for _, m := range ms {
-		if _, ok := done[m.Version]; ok {
+		if isApplied[m.Version] {
 			continue
 		}
 		err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {

@@ -3,7 +3,6 @@ package db
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -24,19 +23,24 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
 
+	start := time.Now()
 	delay := 250 * time.Millisecond
+	var lastErr error
 	for attempt := 1; ; attempt++ {
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = pool.Ping(pingCtx)
+		err := pool.Ping(pingCtx)
 		cancel()
 		if err == nil {
 			return pool, nil
 		}
 		if ctx.Err() != nil {
-			pool.Close()
-			return nil, fmt.Errorf("database not reachable at %s:%d: %w",
-				cfg.ConnConfig.Host, cfg.ConnConfig.Port, errors.Join(err, ctx.Err()))
+			// This ping was cut off by ctx; keep the previous, real error.
+			if lastErr == nil {
+				lastErr = err
+			}
+			break
 		}
+		lastErr = err
 		log.Warn("database not ready, retrying", "attempt", attempt, "retry_in", delay.String(), "err", err)
 		select {
 		case <-time.After(delay):
@@ -44,4 +48,11 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		}
 		delay = min(delay*2, 5*time.Second)
 	}
+	// lastErr is the last real ping error (e.g. connection refused, bad
+	// password), not just "context deadline exceeded".
+	pool.Close()
+	// Wrap ctx.Err() too, so callers can tell a stop signal (Canceled) from
+	// giving up (DeadlineExceeded).
+	return nil, fmt.Errorf("database not reachable at %s:%d after %s: %w (%w)",
+		cfg.ConnConfig.Host, cfg.ConnConfig.Port, time.Since(start).Round(time.Second), lastErr, ctx.Err())
 }

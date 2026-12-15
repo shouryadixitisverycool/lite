@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"sync/atomic"
 	"time"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
@@ -19,19 +18,14 @@ type Pinger interface {
 
 // API holds the dependencies of the public handlers.
 type API struct {
-	log      *slog.Logger
-	db       Pinger
-	draining atomic.Bool
+	log *slog.Logger
+	db  Pinger
 }
 
 // New returns the API. Call Handler for the http.Handler to serve.
 func New(log *slog.Logger, db Pinger) *API {
 	return &API{log: log, db: db}
 }
-
-// SetDraining makes /readyz fail so a load balancer stops sending new
-// requests while the server finishes the ones in flight.
-func (a *API) SetDraining() { a.draining.Store(true) }
 
 // Handler returns the router wrapped in middleware. Order, outermost first:
 // request ID, then access log + panic recovery, then the route.
@@ -51,10 +45,6 @@ func (a *API) healthz(w http.ResponseWriter, _ *http.Request) {
 
 // readyz reports whether the server can do useful work right now.
 func (a *API) readyz(w http.ResponseWriter, r *http.Request) {
-	if a.draining.Load() {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "shutting down"})
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := a.db.Ping(ctx); err != nil {

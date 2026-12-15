@@ -51,21 +51,16 @@ func TestHealthz(t *testing.T) {
 
 func TestReadyz(t *testing.T) {
 	tests := []struct {
-		name     string
-		db       error
-		draining bool
-		want     int
+		name string
+		db   error
+		want int
 	}{
-		{"ok", nil, false, http.StatusOK},
-		{"db down", errors.New("connection refused"), false, http.StatusServiceUnavailable},
-		{"draining", nil, true, http.StatusServiceUnavailable},
+		{"ok", nil, http.StatusOK},
+		{"db down", errors.New("connection refused"), http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a, _ := newTestAPI(t, fakeDB{err: tt.db})
-			if tt.draining {
-				a.SetDraining()
-			}
 			rec := do(t, a.Handler(), "GET", "/readyz", nil)
 			if rec.Code != tt.want {
 				t.Fatalf("status %d, want %d", rec.Code, tt.want)

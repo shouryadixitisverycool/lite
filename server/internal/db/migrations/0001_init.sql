@@ -1,9 +1,3 @@
 -- First migration. Intentionally empty: it proves the runner works end to end.
--- Domain tables (accounts, workouts, sync) arrive in later migrations.
---
--- Rules for this directory:
---   * Name files NNNN_description.sql with lowercase letters, digits and underscores.
---   * Never edit a migration after it has been merged. The server stores a
---     checksum of each applied file and refuses to start if one changes.
---   * Each file runs in one transaction, so don't use statements that can't run
---     inside one (e.g. CREATE INDEX CONCURRENTLY).
+-- Domain tables arrive in later migrations. Rules for this directory are in
+-- README.md next to this file.

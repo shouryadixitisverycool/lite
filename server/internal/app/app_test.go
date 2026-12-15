@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,5 +108,9 @@ func TestRunFailsOnUnreachableDatabase(t *testing.T) {
 	err = Run(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), Hooks{})
 	if err == nil {
 		t.Fatal("want error")
+	}
+	// The real cause must survive, not just "context deadline exceeded".
+	if !strings.Contains(err.Error(), "connect") {
+		t.Fatalf("error hides the cause: %v", err)
 	}
 }

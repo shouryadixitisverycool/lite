@@ -79,12 +79,25 @@ jobs:
             COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The multi-arch result can't be loaded into the local engine, so load
+      # the amd64 image separately. It comes from the cache filled above.
+      - name: Load linux/amd64 image for compose
+        uses: docker/build-push-action@v7
+        with:
+          context: server
+          platforms: linux/amd64
+          load: true
+          tags: lite-server:dev
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
       - name: docker compose smoke test
         working-directory: .
         env:
           POSTGRES_PASSWORD: ci-only-password
         run: |
-          docker compose up -d --build --wait --wait-timeout 120
+          docker compose up -d --no-build --wait --wait-timeout 120
           for p in /healthz /readyz /v1/meta; do
             echo "GET $p"
             curl -fsS "http://localhost:8080$p"

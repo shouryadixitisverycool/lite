@@ -169,7 +169,9 @@ func TestMigrateRejectsEditedMigration(t *testing.T) {
 	}
 }
 
-func TestMigrateRejectsUnknownApplied(t *testing.T) {
+func TestMigrateDatabaseAhead(t *testing.T) {
+	// Rolling back one release: the database has a newer migration than the
+	// binary. Start anyway, with a warning.
 	pool := newPool(t)
 	ctx := context.Background()
 	if err := apply(ctx, pool, mustLoad(t, map[string]string{
@@ -178,9 +180,55 @@ func TestMigrateRejectsUnknownApplied(t *testing.T) {
 	}), quiet); err != nil {
 		t.Fatal(err)
 	}
-	err := apply(ctx, pool, mustLoad(t, map[string]string{"0001_a.sql": "SELECT 1;"}), quiet)
-	if err == nil || !strings.Contains(err.Error(), "doesn't include") {
-		t.Fatalf("want unknown-migration error, got %v", err)
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	if err := apply(ctx, pool, mustLoad(t, map[string]string{"0001_a.sql": "SELECT 1;"}), log); err != nil {
+		t.Fatalf("older build should start against a newer database: %v", err)
+	}
+	if !strings.Contains(logs.String(), "0002_b") || !strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("want a warning naming 0002_b, got %s", logs.String())
+	}
+}
+
+func TestMigrateRejectsDiverged(t *testing.T) {
+	// The database has 0002 and this build has 0001 and 0003 but no 0002.
+	pool := newPool(t)
+	ctx := context.Background()
+	if err := apply(ctx, pool, mustLoad(t, map[string]string{
+		"0001_a.sql": "SELECT 1;",
+		"0002_b.sql": "SELECT 2;",
+	}), quiet); err != nil {
+		t.Fatal(err)
+	}
+	err := apply(ctx, pool, mustLoad(t, map[string]string{
+		"0001_a.sql": "SELECT 1;",
+		"0003_c.sql": "SELECT 3;",
+	}), quiet)
+	if err == nil || !strings.Contains(err.Error(), "diverged") {
+		t.Fatalf("want diverged error, got %v", err)
+	}
+}
+
+func TestMigrateRejectsOutOfOrder(t *testing.T) {
+	// 0003 is applied; a new 0002 shows up later (e.g. from a long-lived branch).
+	pool := newPool(t)
+	ctx := context.Background()
+	if err := apply(ctx, pool, mustLoad(t, map[string]string{
+		"0001_a.sql": "SELECT 1;",
+		"0003_c.sql": "SELECT 3;",
+	}), quiet); err != nil {
+		t.Fatal(err)
+	}
+	err := apply(ctx, pool, mustLoad(t, map[string]string{
+		"0001_a.sql": "SELECT 1;",
+		"0002_b.sql": "CREATE TABLE should_not_exist (id int);",
+		"0003_c.sql": "SELECT 3;",
+	}), quiet)
+	if err == nil || !strings.Contains(err.Error(), "renumber it above 0003") {
+		t.Fatalf("want out-of-order error, got %v", err)
+	}
+	if got := versions(t, pool); len(got) != 2 {
+		t.Fatalf("schema_migrations = %v, want [1 3]", got)
 	}
 }
 

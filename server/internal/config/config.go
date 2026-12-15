@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -109,8 +110,8 @@ func checkAddr(addr string) error {
 	if err != nil {
 		return fmt.Errorf("got %q, want host:port such as :8080 or 127.0.0.1:6060", addr)
 	}
-	if port == "" {
-		return fmt.Errorf("got %q, missing port", addr)
+	if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("got %q, port must be a number from 0 to 65535", addr)
 	}
 	return nil
 }
