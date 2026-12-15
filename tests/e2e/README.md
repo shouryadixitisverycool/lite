@@ -44,15 +44,15 @@ The suite prints push, pull and live round-trip latencies at the end.
 
 `chaos.e2e.test.ts` puts each device behind its own `ChaosProxy`, a small TCP proxy that carries both the HTTP sync traffic and the `/v1/live` WebSocket. It adds latency and jitter, caps bandwidth, stalls like a lost packet, resets random connections, refuses or blackholes everything for an offline period, and freezes sockets without closing them (half-open). It also knows where HTTP requests start and end, so a test can reset a push half-way through the upload, or after the server committed it but before the client reads the answer. Toxiproxy works on byte streams and timers only, so those faults would race; an in-process proxy also needs nothing extra in CI.
 
-Devices use production backoff and timeouts. Two things are shortened so the suite runs in about two minutes: the server pings every second (`LITE_LIVE_PING_INTERVAL=1s`) and the client's silence timeout is 3 s instead of 75 s.
+Devices use production backoff and timeouts. Two things are shortened so the suite runs in about two minutes: the server pings every second (`LITE_LIVE_PING_INTERVAL=1s`) and the client's silence timeout is 3 s instead of 50 s. Devices are wired like the app: live traffic tells the engine the server can be reached (`onAlive` to `noteServerReachable()`), and a successful sync tells a reconnecting live socket.
 
 Scenarios:
 
-- A whole workout logged on a flapping gym link, with a push cut mid-upload, a push whose response is lost after the server committed it (while another device edits the same field), a pull cut mid-response, an offline gap, and a half-open socket that only the 15 s request timeout clears.
+- A whole workout logged on a flapping gym link, with a push cut mid-upload, a push whose response is lost after the server committed it (while another device edits the same field), a pull cut mid-response, an offline gap, and a half-open socket that only the client's 8 s idle timer clears.
 - A week offline, then a 296-op outbox with long notes that has to split by the 256 KiB batch cap.
-- Wi-Fi with no route: everything blackholed, no OS "online" event.
+- Wi-Fi with no route: everything blackholed for 4 s, no OS "online" event. The push stuck on the dead link must give up at the 6 s response-start timer.
 - A live socket that dies with no close frame, and one that's reset.
-- The server restarting gracefully and crashing while a push is in flight.
+- The server restarting gracefully and crashing while a push is in flight, then a 15 s outage after which the sync loop and the live socket must come back together: whichever gets through first pulls the other along.
 - First sync of three years of history (about 10,000 rows) on new devices over a 256 KiB/s link with resets mid-page, while the user logs a set.
 
 Each scenario ends by checking that the model of what the user did, Postgres, the logging device, the friend's device and freshly synced oracle devices on a clean link agree exactly; that outboxes are empty; that every opId was applied exactly once (a `duplicate` only where an earlier attempt was lost); and that every cursor is at its owner's tip.

@@ -37,11 +37,14 @@ export interface Stack {
   /** Runs `lite-server admin invite` and returns the code. */
   adminInvite(): Promise<string>;
   /**
-   * Stops the server and starts it again on the same port and database.
-   * SIGTERM is a graceful deploy, SIGKILL a crash. Resolves when /readyz
-   * answers again, with the time the server was down.
+   * Stops the server, waits `downForMs` (default 0), and starts it again on
+   * the same port and database. SIGTERM is a graceful deploy, SIGKILL a crash.
+   * Resolves when /readyz answers again, with the time the server was down.
    */
-  restart(signal?: "SIGTERM" | "SIGKILL"): Promise<{ downMs: number }>;
+  restart(
+    signal?: "SIGTERM" | "SIGKILL",
+    downForMs?: number,
+  ): Promise<{ downMs: number }>;
   stop(): Promise<void>;
 }
 
@@ -261,9 +264,13 @@ export async function startStack(
 
     const restart = async (
       signal: "SIGTERM" | "SIGKILL" = "SIGTERM",
+      downForMs = 0,
     ): Promise<{ downMs: number }> => {
       const started = performance.now();
       if (child) await killChild(child, signal);
+      if (downForMs > 0) {
+        await new Promise((r) => setTimeout(r, downForMs));
+      }
       await launch();
       return { downMs: performance.now() - started };
     };

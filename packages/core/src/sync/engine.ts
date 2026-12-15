@@ -190,14 +190,25 @@ const DELETABLE_ENTITIES = new Set<string>([
 ]);
 
 type FailureClassification =
-  | { kind: "retry"; retryAfterMs: number | null; reason: string }
+  | {
+      kind: "retry";
+      retryAfterMs: number | null;
+      reason: string;
+      /** True when no HTTP response came back (refused, reset, timed out). */
+      network?: boolean;
+    }
   | { kind: "blocked"; block: SyncBlockState };
 
 function classifyHttpFailure(
   result: Exclude<HttpResult<unknown>, { ok: true }>,
 ): FailureClassification {
   if (result.kind === "network") {
-    return { kind: "retry", retryAfterMs: null, reason: result.message };
+    return {
+      kind: "retry",
+      retryAfterMs: null,
+      reason: result.message,
+      network: true,
+    };
   }
 
   const { status, errorBody, retryAfterMs } = result;
@@ -238,7 +249,7 @@ function classifyHttpFailure(
   if (status === 500 || status === 502 || status === 503 || status === 504) {
     return {
       kind: "retry",
-      retryAfterMs: status === 503 ? retryAfterMs : null,
+      retryAfterMs,
       reason: errorBody?.message ?? `HTTP ${status}`,
     };
   }
@@ -573,6 +584,16 @@ export class SyncEngine {
   private attempt = 0;
   private nextRetryAtMs: number | null = null;
   private retryAfterUntilMs: number | null = null;
+  /** The failure behind the current backoff got no HTTP response at all. */
+  private backoffAfterNetworkError = false;
+  /** A live signal already cut this failure streak's backoff short. */
+  private reachableBypassUsed = false;
+  /** True once a pull fails in the current streak; sticky so pushes cannot reset it. */
+  private pullFailedInStreak = false;
+  /** Good-news signals that arrived while a cycle was already running. */
+  private pendingImmediateBypass = false;
+  private pendingHelloSignal = false;
+  private pendingReachableSignal = false;
   private block: SyncBlockState | null = null;
   private lastMeta: MetaResponse | null = null;
   private lastMetaCheckAtMs: number | null = null;
@@ -673,6 +694,7 @@ export class SyncEngine {
     this.sessionGeneration += 1;
     this.dirty = false;
     this.drainDirtyAutomatically = false;
+    this.clearPendingSignals();
     this.clearRetryTimer();
     this.releaseWaiters();
 
@@ -693,7 +715,7 @@ export class SyncEngine {
     if (this.block?.kind === "unauthorized") {
       this.block = null;
       this.status = "idle";
-      this.attempt = 0;
+      this.resetBackoffStreak();
       this.retryAfterUntilMs = null;
       this.sessionGeneration += 1;
     }
@@ -719,9 +741,73 @@ export class SyncEngine {
    * Marks the sync loop dirty. Starts immediately if idle, or bypasses client jitter
    * (while still honoring any server-mandated Retry-After floor) for
    * launch / foreground / online / manual_refresh triggers.
+   * live_hello bypasses once per failure streak; live_changed bypasses once per
+   * failure streak after a network error only (see noteServerReachable()).
    */
   trigger(reason: SyncTriggerReason): void {
     this.markDirty(reason, null);
+  }
+
+  /**
+   * Call when something other than a sync request shows the server is
+   * reachable: a live `ping`, or any live traffic the app doesn't nudge on.
+   * If the loop is waiting out a backoff that a network error caused (no HTTP
+   * response), the retry runs now. If a cycle is already running, the signal is
+   * kept for when that cycle finishes, in case it times out into backoff. This
+   * happens at most once per failure streak, so a link where the socket works
+   * and HTTP doesn't costs one extra attempt, not one per keepalive. A backoff
+   * after an HTTP error stands: the server answered then too, so hearing from
+   * it again proves nothing.
+   */
+  noteServerReachable(): void {
+    if (this.stopped || this.block !== null) {
+      return;
+    }
+    if (this.runnerActive) {
+      this.pendingReachableSignal = true;
+      return;
+    }
+    if (
+      this.retryTimer === null ||
+      this.getRemainingRetryAfterMs() > 0 ||
+      !this.takeReachableBypass()
+    ) {
+      return;
+    }
+    this.clearRetryTimer();
+    this.dirty = true;
+    this.drainDirtyAutomatically = true;
+    void this.drainQueue();
+  }
+
+  private takeHelloBypass(): boolean {
+    if (this.reachableBypassUsed) {
+      return false;
+    }
+    this.reachableBypassUsed = true;
+    return true;
+  }
+
+  private takeReachableBypass(): boolean {
+    if (!this.backoffAfterNetworkError || this.reachableBypassUsed) {
+      return false;
+    }
+    this.reachableBypassUsed = true;
+    return true;
+  }
+
+  private clearPendingSignals(): void {
+    this.pendingImmediateBypass = false;
+    this.pendingHelloSignal = false;
+    this.pendingReachableSignal = false;
+  }
+
+  /** A request succeeded: the next failure starts a fresh streak. */
+  private resetBackoffStreak(): void {
+    this.attempt = 0;
+    this.backoffAfterNetworkError = false;
+    this.reachableBypassUsed = false;
+    this.pullFailedInStreak = false;
   }
 
   /**
@@ -754,14 +840,29 @@ export class SyncEngine {
     }
 
     if (this.runnerActive) {
+      if (isImmediateBypassTrigger(reason)) {
+        this.pendingImmediateBypass = true;
+      } else if (reason === "live_hello") {
+        this.pendingHelloSignal = true;
+      } else if (reason === "live_changed") {
+        this.pendingReachableSignal = true;
+      }
       // The running loop consumes the dirty flag, and these waiters with it.
       return;
     }
 
     const remainingFloor = this.getRemainingRetryAfterMs();
     if (remainingFloor > 0) {
-      // Never bypass a server-mandated Retry-After floor; strip only client jitter on immediate triggers.
-      if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
+      // Never bypass a server-mandated Retry-After floor; strip client jitter
+      // on immediate triggers, and once per streak on live_hello (only spending
+      // the token when the timer actually extends past the floor).
+      if (
+        isImmediateBypassTrigger(reason) ||
+        this.retryTimer === null ||
+        (reason === "live_hello" &&
+          this.retryExtendsPastFloor(remainingFloor) &&
+          this.takeHelloBypass())
+      ) {
         this.scheduleRetryTimer(remainingFloor);
       }
       this.releaseWaiters();
@@ -769,7 +870,13 @@ export class SyncEngine {
     }
 
     if (this.retryTimer !== null) {
-      if (!isImmediateBypassTrigger(reason)) {
+      // A live `hello` cuts backoff short once per failure streak; `changed`
+      // does so only after a network error, like noteServerReachable().
+      const bypass =
+        isImmediateBypassTrigger(reason) ||
+        (reason === "live_hello" && this.takeHelloBypass()) ||
+        (reason === "live_changed" && this.takeReachableBypass());
+      if (!bypass) {
         this.releaseWaiters();
         return;
       }
@@ -847,9 +954,6 @@ export class SyncEngine {
       };
     }
 
-    if (this.getRemainingRetryAfterMs() === 0) {
-      this.attempt = 0;
-    }
     this.lastMeta = meta;
 
     if (this.protocolVersion < meta.minProtocolVersion) {
@@ -941,6 +1045,7 @@ export class SyncEngine {
           }
 
           this.dirty = false;
+          this.clearPendingSignals();
           const waiters = this.dirtyWaiters.splice(0);
           let result: SyncCycleResult;
           try {
@@ -952,8 +1057,22 @@ export class SyncEngine {
           }
           manual.resolve(result);
 
-          if (result.status !== "ok") {
-            continue;
+          if (result.status === "backoff" && this.manualQueue.length === 0) {
+            if (!this.stopped && this.block === null) {
+              if (this.shouldFollowUpAfterBackoff()) {
+                continue;
+              }
+              if (
+                this.dirty &&
+                this.drainDirtyAutomatically &&
+                this.retryTimer === null
+              ) {
+                this.scheduleRetryTimer(
+                  Math.max(result.delayMs, this.getRemainingRetryAfterMs()),
+                );
+              }
+            }
+            return;
           }
           continue;
         }
@@ -965,6 +1084,7 @@ export class SyncEngine {
             return;
           }
           this.dirty = false;
+          this.clearPendingSignals();
           const waiters = this.dirtyWaiters.splice(0);
           let result: SyncCycleResult;
           try {
@@ -984,6 +1104,16 @@ export class SyncEngine {
           ) {
             continue;
           }
+          // A good-news signal that arrived while this stale cycle was in
+          // flight still runs its one follow-up instead of sitting in backoff.
+          if (
+            result.status === "backoff" &&
+            !this.stopped &&
+            this.block === null &&
+            this.shouldFollowUpAfterBackoff()
+          ) {
+            continue;
+          }
           return;
         }
 
@@ -991,6 +1121,7 @@ export class SyncEngine {
       }
     } finally {
       this.runnerActive = false;
+      this.clearPendingSignals();
       // Whatever is still waiting won't run without new input: the loop
       // stopped, blocked, or parked the dirty flag behind a retry timer.
       this.releaseWaiters();
@@ -1002,6 +1133,38 @@ export class SyncEngine {
         this.status = this.retryTimer !== null ? "backoff" : "idle";
       }
     }
+  }
+
+  private retryExtendsPastFloor(floorMs: number): boolean {
+    return (
+      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + floorMs
+    );
+  }
+
+  private shouldFollowUpAfterBackoff(): boolean {
+    const floor = this.getRemainingRetryAfterMs();
+    if (floor > 0) {
+      if (
+        this.pendingImmediateBypass ||
+        (this.pendingHelloSignal &&
+          this.retryExtendsPastFloor(floor) &&
+          this.takeHelloBypass())
+      ) {
+        this.scheduleRetryTimer(floor);
+      }
+      return false;
+    }
+    const bypass =
+      this.pendingImmediateBypass ||
+      (this.pendingHelloSignal && this.takeHelloBypass()) ||
+      (this.pendingReachableSignal && this.takeReachableBypass());
+    if (!bypass) {
+      return false;
+    }
+    this.clearRetryTimer();
+    this.dirty = true;
+    this.drainDirtyAutomatically = true;
+    return true;
   }
 
   private clearRetryTimer(): void {
@@ -1032,6 +1195,7 @@ export class SyncEngine {
     this.clearRetryTimer();
     this.dirty = false;
     this.drainDirtyAutomatically = false;
+    this.clearPendingSignals();
     this.block = block;
     this.status = "blocked";
     this.releaseWaiters();
@@ -1047,8 +1211,10 @@ export class SyncEngine {
     reason: string,
     retryAfterMs: number | null,
     scheduleTimer: boolean,
+    networkError = false,
   ): SyncCycleResult {
     const nowMs = this.now();
+    this.backoffAfterNetworkError = networkError;
     if (retryAfterMs !== null) {
       const candidateUntil = nowMs + retryAfterMs;
       this.retryAfterUntilMs =
@@ -1100,6 +1266,7 @@ export class SyncEngine {
       classification.reason,
       classification.retryAfterMs,
       scheduleTimer,
+      classification.network === true,
     );
   }
 
@@ -1289,7 +1456,9 @@ export class SyncEngine {
               );
             }
 
-            this.attempt = 0;
+            if (!this.pullFailedInStreak) {
+              this.resetBackoffStreak();
+            }
             this.retryAfterUntilMs = null;
 
             const outcome = await this.store.transaction(async (tx) => {
@@ -1346,6 +1515,7 @@ export class SyncEngine {
         }
 
         if (!pullRes.ok) {
+          this.pullFailedInStreak = true;
           return this.handleClassification(
             classifyHttpFailure(pullRes),
             scheduleBackoffTimer,
@@ -1355,6 +1525,7 @@ export class SyncEngine {
         const page = pullRes.data;
         if (!isValidPullResponse(page, this.selfUserId)) {
           // Spec: malformed response (e.g. missing/invalid owners) is a server bug; discard and treat like 500.
+          this.pullFailedInStreak = true;
           return this.enterBackoff(
             "Invalid pull response payload from server",
             null,
@@ -1362,7 +1533,7 @@ export class SyncEngine {
           );
         }
 
-        this.attempt = 0;
+        this.resetBackoffStreak();
         this.retryAfterUntilMs = null;
 
         const serverTimeMs = Date.parse(page.serverTime);

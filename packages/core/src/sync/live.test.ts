@@ -4,6 +4,7 @@ import {
   CLIENT_CONNECT_TIMEOUT_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
+  LIVE_PING_INTERVAL_MS,
   LiveClient,
   type LiveNudgeEvent,
   type LiveSocket,
@@ -165,7 +166,7 @@ describe("LiveClient", () => {
     expect(scheduler.pendingCount()).toBe(0);
   });
 
-  it("closes and reconnects after 75s of silence and resets timer on ping", async () => {
+  it("closes and reconnects after 50s of silence and resets timer on ping", async () => {
     const scheduler = new FakeScheduler();
     const sockets: FakeLiveSocket[] = [];
 
@@ -186,22 +187,73 @@ describe("LiveClient", () => {
     await Promise.resolve();
     sockets[0]?.emitOpen();
 
-    // Ping at 50s keeps socket alive past 75s.
-    scheduler.advanceBy(50_000);
-    sockets[0]?.onping?.();
-    scheduler.advanceBy(50_000);
+    // Keepalives every 30 s keep an idle socket up indefinitely.
+    for (let i = 0; i < 4; i += 1) {
+      scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
+      sockets[0]?.emitMessage({ t: "ping" });
+    }
+    // A ping delayed by 19 s past the 30 s interval (49 s total) keeps the
+    // socket alive under the 50 s timeout.
+    scheduler.advanceBy(LIVE_PING_INTERVAL_MS + 19_000);
+    sockets[0]?.emitMessage({ t: "ping" });
     expect(sockets).toHaveLength(1);
     expect(sockets[0]?.closedWith).toBeNull();
 
-    // 25s more -> 75s since ping -> heartbeat timeout closes and schedules reconnect (attempt 0 => 1000ms).
-    scheduler.advanceBy(LIVE_HEARTBEAT_TIMEOUT_MS - 50_000);
-    expect(sockets[0]?.closedWith).not.toBeNull();
+    // A ping frame counts too.
+    scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
+    sockets[0]?.onping?.();
+    scheduler.advanceBy(LIVE_HEARTBEAT_TIMEOUT_MS - 1);
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.closedWith).toBeNull();
+
+    // 50 s since the last keepalive: close and schedule a reconnect (attempt 0 => 1000ms).
+    scheduler.advanceBy(1);
+    expect(sockets[0]?.closedWith).toEqual({
+      code: 4000,
+      reason: "heartbeat timeout",
+    });
     expect(client.getStatus()).toBe("reconnecting");
 
     scheduler.advanceBy(1_000);
     await Promise.resolve();
     expect(sockets).toHaveLength(2);
 
+    client.disconnect();
+  });
+
+  it("leaves 20 s between the ping interval and the silence timeout", () => {
+    expect(LIVE_HEARTBEAT_TIMEOUT_MS - LIVE_PING_INTERVAL_MS).toBe(20_000);
+  });
+
+  it("ignores notifyActivity() while the socket is still connecting", async () => {
+    const scheduler = new FakeScheduler();
+    const sockets: FakeLiveSocket[] = [];
+    let alive = 0;
+
+    const client = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok-123",
+      scheduler,
+      createSocket: () => {
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      onNudge: () => {},
+      onAlive: () => {
+        alive += 1;
+      },
+    });
+
+    client.connect();
+    await Promise.resolve();
+    expect(client.getStatus()).toBe("connecting");
+    client.notifyActivity();
+    expect(alive).toBe(0);
+
+    sockets[0]?.emitOpen();
+    client.notifyActivity();
+    expect(alive).toBe(1);
     client.disconnect();
   });
 

@@ -69,12 +69,7 @@ export class WireLog {
         pushOps,
         requestBody,
       };
-      let res: Response;
-      let text: string;
-      try {
-        res = await fetch(input, init as RequestInit);
-        text = await res.clone().text();
-      } catch (error) {
+      const fail = (error: unknown) => {
         // Record failed exchanges too, so chaos tests can see what was retried.
         this.records.push({
           ...base,
@@ -86,27 +81,81 @@ export class WireLog {
           body: undefined,
           error: error instanceof Error ? error.message : String(error),
         });
+      };
+      let res: Response;
+      try {
+        res = await fetch(input, init as RequestInit);
+      } catch (error) {
+        fail(error);
         throw error;
       }
-      const endMs = performance.now();
-      const ms = endMs - started;
-      let body: unknown;
-      try {
-        body = text.length > 0 ? JSON.parse(text) : undefined;
-      } catch {
-        body = undefined;
+      const succeed = (text: string) => {
+        const endMs = performance.now();
+        let body: unknown;
+        try {
+          body = text.length > 0 ? JSON.parse(text) : undefined;
+        } catch {
+          body = undefined;
+        }
+        this.records.push({
+          ...base,
+          status: res.status,
+          ms: endMs - started,
+          endMs,
+          contentEncoding: res.headers.get("content-encoding"),
+          contentType: res.headers.get("content-type"),
+          body,
+          error: null,
+        });
+      };
+      const source = res.body?.getReader();
+      if (!source) {
+        try {
+          const text = await res.text();
+          succeed(text);
+          return new Response(text, {
+            status: res.status,
+            headers: res.headers,
+          });
+        } catch (error) {
+          fail(error);
+          throw error;
+        }
       }
-      this.records.push({
-        ...base,
-        status: res.status,
-        ms,
-        endMs,
-        contentEncoding: res.headers.get("content-encoding"),
-        contentType: res.headers.get("content-type"),
-        body,
-        error: null,
+      // Pass the body through chunk by chunk, so the client's idle timer sees
+      // the real arrival times. The record lands when the body ends, before
+      // the client's read of the last chunk returns.
+      const chunks: Uint8Array[] = [];
+      let settled = false;
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const { done, value } = await source.read();
+            if (done) {
+              settled = true;
+              succeed(Buffer.concat(chunks).toString("utf8"));
+              controller.close();
+              return;
+            }
+            chunks.push(value);
+            controller.enqueue(value);
+          } catch (error) {
+            if (!settled) {
+              settled = true;
+              fail(error);
+            }
+            controller.error(error);
+          }
+        },
+        async cancel(reason) {
+          if (!settled) {
+            settled = true;
+            fail(reason ?? new Error("body cancelled"));
+          }
+          await source.cancel(reason).catch(() => {});
+        },
       });
-      return res;
+      return new Response(stream, { status: res.status, headers: res.headers });
     };
   }
 
@@ -252,9 +301,7 @@ export interface DeviceOptions {
   /** Live socket reconnect backoff. Defaults to 50 ms base, 200 ms cap. */
   liveBackoffBaseMs?: number;
   liveBackoffMaxMs?: number;
-  /** Client request timeout. Defaults to core's 15 s. */
-  requestTimeoutMs?: number;
-  /** Live silence timeout. Defaults to core's 75 s. */
+  /** Live silence timeout. Defaults to core's 50 s. */
   heartbeatTimeoutMs?: number;
 }
 
@@ -264,7 +311,8 @@ export class Device {
   readonly store = new MemorySyncStore();
   readonly writer: LocalWriter;
   readonly engine: SyncEngine;
-  readonly events: SyncEngineEvent[] = [];
+  /** Engine events, stamped with performance.now(). */
+  readonly events: Array<SyncEngineEvent & { atMs: number }> = [];
   readonly nudges: Array<LiveNudgeEvent & { atMs: number }> = [];
   /** Every live text frame as it came off the socket, before LiveClient sees it. */
   readonly frames: Array<{ data: string; atMs: number }> = [];
@@ -298,9 +346,6 @@ export class Device {
       baseUrl: this.baseUrl,
       getToken: () => this.token,
       fetch: wire.fetchFor(name),
-      ...(options.requestTimeoutMs !== undefined
-        ? { timeoutMs: options.requestTimeoutMs }
-        : {}),
     });
     this.engine = new SyncEngine({
       store: this.store,
@@ -320,7 +365,14 @@ export class Device {
       recomputePrs: async (_tx: SyncStoreTx) => {
         this.recomputeCount += 1;
       },
-      onEvent: (event) => this.events.push(event),
+      onEvent: (event) => {
+        this.events.push({ ...event, atMs: performance.now() });
+        // Wired like the app: a sync that got through means the live socket
+        // can stop waiting to reconnect.
+        if (event.type === "cycle_succeeded") {
+          this.live?.noteServerReachable();
+        }
+      },
     });
   }
 
@@ -370,6 +422,7 @@ export class Device {
         this.nudges.push({ ...event, atMs: performance.now() });
         return this.engine.requestCycle(event.reason);
       },
+      onAlive: () => this.engine.noteServerReachable(),
       onTerminalClose: (reason, code) => this.terminal.push({ reason, code }),
       onStatusChange: (status) => {
         this.liveStatuses.push(status);
