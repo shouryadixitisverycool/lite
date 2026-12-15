@@ -150,7 +150,7 @@ The watch creates the data item and updates its own screen at once: it marks the
 ### How a watch tap reaches the outbox
 
 1. The watch writes `/lite/v1/cmd/<msgId>`.
-2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
+2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. The module forwards only `DataEvent.TYPE_CHANGED`. Deletions, including the phone's own, aren't commands. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
 3. JS processes all pending commands in `msgId` order, one at a time. `msgId` order is lowercase string order, which for UUIDv7 is creation order. For each, in one SQLite transaction:
    - If `msgId` is in the `watch_inbox` table, skip to step 4. It was already handled.
    - If `watch_inbox` already has a higher `msgId` with `ok: true` for the same `setId`, record `ok: true` and write nothing. A newer command for that set has already been applied, and this one arrived late. Failed results don't count here, so a rejected newer command never makes an older one look applied.
@@ -169,7 +169,7 @@ The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` 
 
 On `ok: false`, the watch shows "Set was removed on phone" or "Workout already finished" for 2 seconds. For `invalid` or any reason it doesn't know, it shows "Couldn't apply on phone".
 
-`watch_inbox` keeps the last 500 IDs, oldest by insertion dropped first. Data items for older commands are long gone by then. Its columns are `msg_id` (unique), `set_id` (null for `invalid`), `ok`, `reason` and `handled_at`, with an index on `(set_id, msg_id)` for the "higher `msgId` for the same set" check (`WHERE set_id = ? AND ok = 1`). It's local only, and pulls and full resyncs don't touch it.
+`watch_inbox` keeps the last 500 IDs, oldest by insertion dropped first. It never drops a row whose data item the phone hasn't deleted yet, which a finish over a long backlog can cause. Data items for older commands are long gone by then. Its columns are `msg_id` (unique), `set_id` (null for `invalid`), `ok`, `reason` and `handled_at`, with an index on `(set_id, msg_id)` for the "higher `msgId` for the same set" check (`WHERE set_id = ? AND ok = 1`). It's local only, and pulls and full resyncs don't touch it.
 
 ### Finishing a workout on the phone
 
