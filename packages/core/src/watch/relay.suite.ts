@@ -2216,6 +2216,46 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 10 fixes", () => {
+    it("a drop during the repeat write keeps the repeat and touches nothing else", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = Array.from({ length: 40 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(...first.map((c) => h.transport.put(c)));
+      await h.relay.idle();
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      h.transport.deliver(
+        ...Array.from({ length: 100 }, () =>
+          h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+        ),
+      );
+      await h.relay.idle();
+      const realPut = h.transport.putState.bind(h.transport);
+      let dropped = false;
+      h.transport.putState = async (json) => {
+        await realPut(json);
+        if (!dropped) {
+          dropped = true;
+          h.transport.setConnected(false); // drops while the repeat write is in flight
+        }
+      };
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(100); // nothing deleted
+      expect(h.scheduler.timers.size).toBe(0); // nothing armed
+      h.transport.putState = realPut;
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      const handled = new Set(handledIds(h.transport.lastState));
+      for (const c of first) expect(handled.has(c.msgId)).toBe(true);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();

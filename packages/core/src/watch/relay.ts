@@ -671,6 +671,9 @@ export class WatchRelay {
         this.onError(error, "putState");
         return "put_failed";
       }
+      // The watch dropped again while that write was in flight. Keep the repeat for the next
+      // reconnect, and write or delete nothing more now.
+      if (!this.watchIsConnected) return "hold";
       const count = this.repeatOnReconnect.reduce((n, r) => n + r.count, 0);
       this.repeatOnReconnect = [];
       this.recentAcks.push({ at: this.now(), count });
