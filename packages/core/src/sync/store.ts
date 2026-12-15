@@ -276,7 +276,10 @@ export interface SyncStoreTx {
   // Watch inbox (live-and-watch.md, "How a watch tap reaches the outbox").
   // Untouched by pull, resets and owner cleanup.
   getWatchInboxEntry(msgId: Uuid): Promise<WatchInboxEntry | null>;
-  /** The highest msgId recorded for `setId` (lowercase string order), or null. */
+  /**
+   * The highest msgId recorded with `ok: true` for `setId` (lowercase string order), or null.
+   * Failed results never shadow an older command for the same set.
+   */
   getLatestWatchInboxMsgIdForSet(setId: Uuid): Promise<Uuid | null>;
   /**
    * Appends an entry, then deletes the oldest entries (by insertion order) so at most `keep`

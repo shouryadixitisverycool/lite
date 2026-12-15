@@ -34,8 +34,20 @@ import {
   compareMsgIds,
   customExerciseNameResolver,
   type ExerciseNameResolver,
-  encodeWatchState,
+  encodeWatchStatePayload,
 } from "./state.ts";
+
+/** `finishWorkout` refused to finish because a pending watch command could not be applied. */
+export class WatchCommandsFailedError extends Error {
+  readonly failed: number;
+  constructor(failed: number) {
+    super(
+      `${failed} watch command(s) could not be applied; the workout was not finished`,
+    );
+    this.name = "WatchCommandsFailedError";
+    this.failed = failed;
+  }
+}
 
 export interface WatchTransportListener {
   /** New or changed `/lite/v1/cmd/*` items, from `WearableListenerService`. */
@@ -121,6 +133,8 @@ export class WatchRelay {
   private publishTimer: TimerHandle | null = null;
   private dirty = false;
   private lastPublishedJson: string | null = null;
+  /** The `msgId`s in the `handled` list of the last state actually written. */
+  private lastPublishedIds = new Set<Uuid>();
   private activeWorkoutId: Uuid | null = null;
   /** Results acknowledged since start, oldest first. They go last in `handled`. */
   private sessionAcks: WatchInboxEntry[] = [];
@@ -172,6 +186,8 @@ export class WatchRelay {
   notifyChanged(): void {
     if (this.stopped) return;
     this.dirty = true;
+    // The change may have started or pulled in a newer workout. Look it up again.
+    this.activeWorkoutId = null;
     if (this.publishTimer !== null) return;
     this.publishTimer = this.scheduler.setTimeout(() => {
       this.publishTimer = null;
@@ -195,6 +211,7 @@ export class WatchRelay {
   /** Lists every command in the Data Layer, handles them, and rewrites the state. */
   resync(): Promise<void> {
     return this.exclusive("resync", async () => {
+      this.activeWorkoutId = null;
       await this.drainInLock();
       await this.publishInLock(true);
     });
@@ -209,22 +226,33 @@ export class WatchRelay {
    * Finishing on the phone. Handles every command already in the phone's Data Layer first, so
    * taps that reached the phone count, then deletes incomplete sets and sets `finishedAt` in one
    * transaction. Commands that arrive later get `workout_finished`.
+   *
+   * Rejects without finishing if a command's transaction failed, so the tap isn't lost to the
+   * set deletion. The UI can let the user try again. If only listing the Data Layer fails, the
+   * finish goes ahead (live-and-watch.md).
    */
   finishWorkout(workoutId: Uuid, finishedAt: Timestamp): Promise<void> {
     return this.exclusive(
       "finish",
       async () => {
-        try {
-          await this.drainInLock();
-        } catch (error) {
-          // Results are committed even if the state write failed. Finish anyway.
-          this.onError(error, "finish drain");
+        let failed = await this.drainInLock();
+        // Commands delivered while the drain ran are on the phone too. They count.
+        while (this.pending.size > 0 && failed === 0) {
+          failed += await this.processPendingInLock();
+        }
+        if (failed > 0) {
+          throw new WatchCommandsFailedError(failed);
         }
         await this.store.transaction((tx) =>
           this.actions.finishWorkout(tx, workoutId, finishedAt),
         );
-        if (this.activeWorkoutId === workoutId) this.activeWorkoutId = null;
-        await this.publishInLock(false);
+        this.activeWorkoutId = null;
+        try {
+          await this.publishInLock(false);
+        } catch (error) {
+          // The finish is committed. The next change or reconnect writes the state.
+          this.onError(error, "finish publish");
+        }
       },
       true,
     );
@@ -260,18 +288,25 @@ export class WatchRelay {
     return next;
   }
 
-  private async drainInLock(): Promise<void> {
+  /** Returns the number of commands whose transaction failed. */
+  private async drainInLock(): Promise<number> {
     try {
       const items = await this.transport.listCommands();
       for (const item of items) this.pending.set(item.path, item);
     } catch (error) {
       this.onError(error, "listCommands");
     }
-    await this.processPendingInLock();
+    return this.processPendingInLock();
   }
 
-  private async processPendingInLock(): Promise<void> {
-    if (this.pending.size === 0) return;
+  /**
+   * Handles everything in `pending`, in chunks of at most `WATCH_HANDLED_LIMIT`. Each chunk is
+   * committed, then one state write carries its results, then its items are deleted. An item is
+   * deleted only if its `msgId` is in the `handled` list that was actually written, so a result
+   * can never be lost to the window. Returns the number of commands whose transaction failed.
+   */
+  private async processPendingInLock(): Promise<number> {
+    if (this.pending.size === 0) return 0;
     const items = [...this.pending.values()];
     this.pending.clear();
 
@@ -310,8 +345,26 @@ export class WatchRelay {
       w.kind === "command" ? w.command.msgId : w.msgId;
     work.sort((a, b) => compareMsgIds(msgIdOf(a), msgIdOf(b)));
 
-    let handledAny = false;
-    for (const w of work) {
+    for (const path of toDelete) await this.deleteItem(path);
+
+    let failed = 0;
+    for (let start = 0; start < work.length; start += WATCH_HANDLED_LIMIT) {
+      const chunk = work.slice(start, start + WATCH_HANDLED_LIMIT);
+      failed += await this.processChunkInLock(chunk, msgIdOf);
+    }
+    return failed;
+  }
+
+  private async processChunkInLock(
+    chunk: ReadonlyArray<
+      | { kind: "command"; path: string; command: WatchCommandPayload }
+      | { kind: "invalid"; path: string; msgId: Uuid }
+    >,
+    msgIdOf: (w: (typeof chunk)[number]) => Uuid,
+  ): Promise<number> {
+    const handled: Array<{ path: string; msgId: Uuid }> = [];
+    let failed = 0;
+    for (const w of chunk) {
       let result: ApplyCommandResult;
       try {
         result = await this.store.transaction((tx) =>
@@ -326,9 +379,9 @@ export class WatchRelay {
       } catch (error) {
         // Nothing committed. The item stays in the Data Layer and runs again on the next drain.
         this.onError(error, `command ${msgIdOf(w)}`);
+        failed++;
         continue;
       }
-      handledAny = true;
       this.ack(result.entry);
       this.onEvent({
         type: "command_handled",
@@ -337,20 +390,29 @@ export class WatchRelay {
         reason: result.entry.reason,
         duplicate: result.duplicate,
       });
-      toDelete.push(w.path);
+      handled.push({ path: w.path, msgId: result.entry.msgId });
     }
+    if (handled.length === 0) return failed;
 
-    if (handledAny) {
-      // Step 4: the state with the results goes out before any command item is deleted.
-      // If the write fails, the items stay and are acknowledged again on the next drain.
+    // Step 4: the state with the results goes out before any command item is deleted.
+    // If the write fails, the items stay and are acknowledged again on the next drain.
+    try {
       await this.publishInLock(false);
+    } catch (error) {
+      this.onError(error, "putState");
+      return failed;
     }
-    for (const path of toDelete) {
-      try {
-        await this.transport.deleteCommand(path);
-      } catch (error) {
-        this.onError(error, `deleteCommand ${path}`);
-      }
+    for (const h of handled) {
+      if (this.lastPublishedIds.has(h.msgId)) await this.deleteItem(h.path);
+    }
+    return failed;
+  }
+
+  private async deleteItem(path: string): Promise<void> {
+    try {
+      await this.transport.deleteCommand(path);
+    } catch (error) {
+      this.onError(error, `deleteCommand ${path}`);
     }
   }
 
@@ -413,14 +475,16 @@ export class WatchRelay {
         phoneMaxV: this.phoneMaxV,
       }),
     );
-    const json = encodeWatchState(state);
+    const encoded = encodeWatchStatePayload(state);
+    const json = encoded.json;
     if (!force && json === this.lastPublishedJson) return;
     await this.transport.putState(json);
     this.lastPublishedJson = json;
+    this.lastPublishedIds = new Set(encoded.state.handled.map((h) => h.msgId));
     this.onEvent({
       type: "state_published",
       bytes: utf8ByteLength(json),
-      state,
+      state: encoded.state,
     });
   }
 }

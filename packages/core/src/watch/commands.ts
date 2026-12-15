@@ -63,7 +63,8 @@ export function parseWatchCommand(
   const workoutId = uuidField(obj.workoutId);
   const bad = (why: string): ParsedWatchCommand => ({
     kind: "invalid",
-    msgId: msgId ?? pathMsgId,
+    // The watch tracks a pending command by the ID in its path, so that is the one to answer.
+    msgId: pathMsgId ?? msgId,
     why,
   });
 
@@ -121,6 +122,7 @@ export async function applyWatchCommandInTx(
 ): Promise<ApplyCommandResult> {
   const msgId = command.msgId.toLowerCase();
   const setId = command.setId.toLowerCase();
+  const workoutId = command.workoutId.toLowerCase();
   const existing = await tx.getWatchInboxEntry(msgId);
   if (existing) return { entry: existing, duplicate: true };
 
@@ -145,18 +147,15 @@ export async function applyWatchCommandInTx(
     return record(true, null);
   }
 
-  const workout = await tx.getWorkout(command.workoutId);
-  if (workout && workout.finishedAt !== null) {
+  const workout = await tx.getWorkout(workoutId);
+  if (!workout || workout.ownerId !== ctx.selfUserId) {
+    return record(false, "set_removed");
+  }
+  if (workout.finishedAt !== null) {
     return record(false, "workout_finished");
   }
   const set = await tx.getSet(setId);
-  if (
-    !workout ||
-    workout.ownerId !== ctx.selfUserId ||
-    !set ||
-    set.workoutId !== workout.id ||
-    set.ownerId !== ctx.selfUserId
-  ) {
+  if (!set || set.workoutId !== workout.id || set.ownerId !== ctx.selfUserId) {
     return record(false, "set_removed");
   }
 
@@ -174,6 +173,7 @@ export async function recordInvalidCommandInTx(
   msgId: Uuid,
   ctx: Pick<ApplyCommandContext, "now" | "inboxLimit">,
 ): Promise<ApplyCommandResult> {
+  msgId = msgId.toLowerCase();
   const existing = await tx.getWatchInboxEntry(msgId);
   if (existing) return { entry: existing, duplicate: true };
   // setId stays null so a broken command never shadows a real one for the same set.

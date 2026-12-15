@@ -623,7 +623,11 @@ export class MemorySyncStore implements SyncStore {
       async getLatestWatchInboxMsgIdForSet(setId) {
         let latest: Uuid | null = null;
         for (const row of working.watchInbox ?? []) {
-          if (row.setId === setId && (latest === null || row.msgId > latest)) {
+          if (
+            row.ok &&
+            row.setId === setId &&
+            (latest === null || row.msgId > latest)
+          ) {
             latest = row.msgId;
           }
         }

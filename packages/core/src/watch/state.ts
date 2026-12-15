@@ -246,6 +246,14 @@ export function encodeWatchState(
   state: WatchStatePayload,
   maxBytes: number = WATCH_STATE_MAX_BYTES,
 ): string {
+  return encodeWatchStatePayload(state, maxBytes).json;
+}
+
+/** Like `encodeWatchState`, and also returns the state that was actually encoded. */
+export function encodeWatchStatePayload(
+  state: WatchStatePayload,
+  maxBytes: number = WATCH_STATE_MAX_BYTES,
+): { json: string; state: WatchStatePayload } {
   let current = state;
   let json = JSON.stringify(current);
   while (utf8ByteLength(json) > maxBytes && current.handled.length > 0) {
@@ -257,5 +265,5 @@ export function encodeWatchState(
       `Watch state is ${utf8ByteLength(json)} bytes, over the ${maxBytes}-byte limit`,
     );
   }
-  return json;
+  return { json, state: current };
 }

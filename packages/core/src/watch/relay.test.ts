@@ -9,6 +9,7 @@ import type { WatchStatePayload } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
 import { parseWatchCommand } from "./commands.ts";
+import { WatchCommandsFailedError } from "./relay.ts";
 import { buildHandled, encodeWatchState } from "./state.ts";
 import {
   createHarness,
@@ -681,6 +682,7 @@ describe("command handler", () => {
     const m2 = gen();
     const m3 = gen();
     const m4 = gen();
+    const m4Path = gen();
     const items = [
       { path: `/lite/v1/cmd/${m1}`, data: "{not json" },
       h.transport.put({
@@ -707,7 +709,7 @@ describe("command handler", () => {
           setId: s,
           completedAt: T(5),
         },
-        `/lite/v1/cmd/${gen()}`,
+        `/lite/v1/cmd/${m4Path}`,
       ),
       { path: "/lite/v1/cmd/garbage", data: "{}" },
     ];
@@ -719,10 +721,23 @@ describe("command handler", () => {
       { msgId: m1, ok: false, reason: "invalid" },
       { msgId: m2, ok: false, reason: "invalid" },
       { msgId: m3, ok: false, reason: "invalid" },
-      { msgId: m4, ok: false, reason: "invalid" },
+      { msgId: m4Path, ok: false, reason: "invalid" },
     ]);
     expect(h.transport.items.size).toBe(0);
     expect(setRow(h, s)?.completedAt).toBeNull();
+    // The body's msgId was not recorded, so the real m4 still applies.
+    h.transport.deliver(
+      h.transport.put({
+        v: 1,
+        msgId: m4,
+        t: "setDone",
+        workoutId: fx.workoutId,
+        setId: s,
+        completedAt: T(5),
+      }),
+    );
+    await h.relay.idle();
+    expect(setRow(h, s)?.completedAt).toBe(T(5));
     expect(h.events).toContainEqual({
       type: "command_dropped",
       path: "/lite/v1/cmd/garbage",
@@ -1069,6 +1084,158 @@ describe("finishing a workout on the phone", () => {
     await h.relay.finishWorkout(fx.workoutId, T(31));
     expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
     expect(h.errors.map((e) => e.where)).toContain("listCommands");
+  });
+});
+
+describe("council round 1 fixes", () => {
+  it("a backlog over 100 commands never deletes an item before its msgId is published", async () => {
+    const h = createHarness();
+    const fx = await started(h);
+    h.transport.setConnected(false);
+    await h.relay.idle();
+    const ids: string[] = [];
+    for (let i = 0; i < 105; i++) {
+      const c = h.watch.undone(fx.workoutId, S(fx, 2, 1));
+      h.transport.put(c);
+      ids.push(c.msgId);
+    }
+    const logStart = h.transport.log.length;
+    h.transport.setConnected(true);
+    await h.relay.idle();
+    expect(h.transport.items.size).toBe(0);
+    // Replay the Data Layer log: every delete follows a state whose handled list has that msgId.
+    let lastHandled = new Set<string>();
+    const seen = new Set<string>();
+    for (const e of h.transport.log.slice(logStart)) {
+      if (e.op === "put") {
+        lastHandled = new Set(handledIds(e.state));
+        for (const id of lastHandled) seen.add(id);
+      } else {
+        const msgId = e.path.slice("/lite/v1/cmd/".length);
+        expect(lastHandled.has(msgId)).toBe(true);
+      }
+    }
+    for (const id of ids) expect(seen.has(id)).toBe(true);
+  });
+
+  it("a newer unfinished workout replaces the cached one after notifyChanged", async () => {
+    const h = createHarness();
+    const old = await seedWorkout(h.store, h.writer, {
+      group: 2,
+      startedAt: "2026-12-15T08:00:00.000Z",
+      entries: [{ name: "a", sets: 1 }],
+    });
+    await h.relay.start();
+    expect(h.transport.lastState.workoutId).toBe(old.workoutId);
+    const fresh = await seedWorkout(h.store, h.writer, {
+      group: 3,
+      startedAt: "2026-12-15T10:00:00.000Z",
+      entries: [{ name: "b", sets: 1 }],
+    });
+    h.relay.notifyChanged();
+    await h.scheduler.advanceBy(16);
+    await h.relay.idle();
+    expect(h.transport.lastState.workoutId).toBe(fresh.workoutId);
+  });
+
+  it("a rejected newer command does not make an older one look applied", async () => {
+    const h = createHarness();
+    const fx = await started(h);
+    const s = S(fx, 0, 0);
+    const done = h.watch.done(fx.workoutId, s, T(5));
+    const undone = h.watch.undone(fx.workoutId, s);
+    await h.relay.finishWorkout(fx.workoutId, T(6));
+    h.transport.deliver(h.transport.put(undone));
+    await h.relay.idle();
+    h.transport.deliver(h.transport.put(done));
+    await h.relay.idle();
+    expect(h.transport.lastState.handled).toEqual([
+      { msgId: undone.msgId, ok: false, reason: "workout_finished" },
+      { msgId: done.msgId, ok: false, reason: "workout_finished" },
+    ]);
+  });
+
+  it("a command for a friend's finished workout gets set_removed", async () => {
+    const h = createHarness();
+    await started(h);
+    await h.store.transaction((tx) =>
+      tx.upsertWorkout({
+        id: id(9, 0),
+        ownerId: RIA,
+        updatedAt: null,
+        title: "Ria",
+        notes: null,
+        startedAt: T(0),
+        finishedAt: T(1),
+        routineId: null,
+        source: "app",
+        syncError: false,
+      }),
+    );
+    const c = h.watch.done(id(9, 0), id(9, 1), T(5));
+    h.transport.deliver(h.transport.put(c));
+    await h.relay.idle();
+    expect(nth(h.transport.lastState.handled, -1)).toEqual({
+      msgId: c.msgId,
+      ok: false,
+      reason: "set_removed",
+    });
+  });
+
+  it("finishWorkout resolves when only the state write after the finish fails", async () => {
+    const h = createHarness();
+    const fx = await started(h);
+    h.transport.failPuts = 1;
+    await h.relay.finishWorkout(fx.workoutId, T(31));
+    expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
+    expect(h.errors.map((e) => e.where)).toEqual(["finish publish"]);
+  });
+
+  it("finishWorkout refuses to finish when a pending command fails to apply", async () => {
+    const h = createHarness();
+    const fx = await started(h);
+    const s = S(fx, 1, 0);
+    const realComplete = h.actions.completeSet;
+    let fail = true;
+    h.actions.completeSet = async (tx, setId, at) => {
+      if (fail) throw new Error("SQLITE_BUSY");
+      return realComplete(tx, setId, at);
+    };
+    h.transport.put(h.watch.done(fx.workoutId, s, T(30)));
+    await expect(h.relay.finishWorkout(fx.workoutId, T(31))).rejects.toThrow(
+      WatchCommandsFailedError,
+    );
+    expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBeNull();
+    expect(setRow(h, s)).toBeDefined();
+
+    fail = false;
+    await h.relay.finishWorkout(fx.workoutId, T(32));
+    expect(setRow(h, s)?.completedAt).toBe(T(30));
+    expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(32));
+  });
+
+  it("a tap delivered while the finish's drain runs still counts", async () => {
+    const h = createHarness();
+    const fx = await started(h);
+    const first = h.watch.done(fx.workoutId, S(fx, 0, 0), T(29));
+    const second = h.watch.done(fx.workoutId, S(fx, 0, 1), T(30));
+    h.transport.put(first);
+    const realDelete = h.transport.deleteCommand.bind(h.transport);
+    let injected = false;
+    h.transport.deleteCommand = async (path) => {
+      await realDelete(path);
+      if (!injected) {
+        injected = true;
+        h.transport.deliver(h.transport.put(second));
+      }
+    };
+    await h.relay.finishWorkout(fx.workoutId, T(31));
+    await h.relay.idle();
+    expect(setRow(h, S(fx, 0, 1))?.completedAt).toBe(T(30));
+    expect(handledIds(h.transport.lastState)).toEqual([
+      first.msgId,
+      second.msgId,
+    ]);
   });
 });
 
