@@ -14,7 +14,7 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
 - If the field is empty, the row shows last time's weight and reps for that set as greyed hints. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
-- The `core` function that completes a set fills empty weight and reps from the hint before it writes. The phone's check and the watch's `setDone` both call it, so both log the same numbers. The phone sends these effective values to the watch in the state item's `upcoming` list.
+- Proposed, not built yet: `completeSet` in `core` fills empty weight and reps from the hint before it writes. The phone's check and the watch's `setDone` both call it, so both would log the same numbers, and the state item's `upcoming` list would carry these values to the watch. Today `completeSet` (#14) writes the row's own values, so a watch tap on an empty set logs no weight or reps.
 - The current row (the first incomplete set) has a tint (Alpha Progression).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
 - Android: a wavy "sets done" progress indicator from Material 3 Expressive, with the count ("5/20 sets") next to it (LibreFit).
