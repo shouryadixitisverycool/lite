@@ -190,14 +190,25 @@ const DELETABLE_ENTITIES = new Set<string>([
 ]);
 
 type FailureClassification =
-  | { kind: "retry"; retryAfterMs: number | null; reason: string }
+  | {
+      kind: "retry";
+      retryAfterMs: number | null;
+      reason: string;
+      /** True when no HTTP response came back (refused, reset, timed out). */
+      network?: boolean;
+    }
   | { kind: "blocked"; block: SyncBlockState };
 
 function classifyHttpFailure(
   result: Exclude<HttpResult<unknown>, { ok: true }>,
 ): FailureClassification {
   if (result.kind === "network") {
-    return { kind: "retry", retryAfterMs: null, reason: result.message };
+    return {
+      kind: "retry",
+      retryAfterMs: null,
+      reason: result.message,
+      network: true,
+    };
   }
 
   const { status, errorBody, retryAfterMs } = result;
@@ -523,6 +534,7 @@ function isValidPushResponse(
 function isImmediateBypassTrigger(reason: SyncTriggerReason): boolean {
   return (
     reason === "launch" ||
+    reason === "live_hello" ||
     reason === "foreground" ||
     reason === "online" ||
     reason === "manual_refresh"
@@ -573,6 +585,10 @@ export class SyncEngine {
   private attempt = 0;
   private nextRetryAtMs: number | null = null;
   private retryAfterUntilMs: number | null = null;
+  /** The failure behind the current backoff got no HTTP response at all. */
+  private backoffAfterNetworkError = false;
+  /** A reachability signal already cut this failure streak's backoff short. */
+  private reachableBypassUsed = false;
   private block: SyncBlockState | null = null;
   private lastMeta: MetaResponse | null = null;
   private lastMetaCheckAtMs: number | null = null;
@@ -693,7 +709,7 @@ export class SyncEngine {
     if (this.block?.kind === "unauthorized") {
       this.block = null;
       this.status = "idle";
-      this.attempt = 0;
+      this.resetBackoffStreak();
       this.retryAfterUntilMs = null;
       this.sessionGeneration += 1;
     }
@@ -718,10 +734,53 @@ export class SyncEngine {
   /**
    * Marks the sync loop dirty. Starts immediately if idle, or bypasses client jitter
    * (while still honoring any server-mandated Retry-After floor) for
-   * launch / foreground / online / manual_refresh triggers.
+   * launch / live_hello / foreground / online / manual_refresh triggers.
+   * live_changed bypasses it once per failure streak, after a network error
+   * only (see noteServerReachable()).
    */
   trigger(reason: SyncTriggerReason): void {
     this.markDirty(reason, null);
+  }
+
+  /**
+   * Call when something other than a sync request shows the server is
+   * reachable: a live `ping`, or any live traffic the app doesn't nudge on.
+   * If the loop is waiting out a backoff that a network error caused (no HTTP
+   * response), the retry runs now. This happens at most once per failure
+   * streak, so a link where the socket works and HTTP doesn't costs one extra
+   * attempt, not one per keepalive. A backoff after an HTTP error stands: the
+   * server answered then too, so hearing from it again proves nothing.
+   */
+  noteServerReachable(): void {
+    if (
+      this.stopped ||
+      this.block !== null ||
+      this.runnerActive ||
+      this.retryTimer === null ||
+      this.getRemainingRetryAfterMs() > 0 ||
+      !this.takeReachableBypass()
+    ) {
+      return;
+    }
+    this.clearRetryTimer();
+    this.dirty = true;
+    this.drainDirtyAutomatically = true;
+    void this.drainQueue();
+  }
+
+  private takeReachableBypass(): boolean {
+    if (!this.backoffAfterNetworkError || this.reachableBypassUsed) {
+      return false;
+    }
+    this.reachableBypassUsed = true;
+    return true;
+  }
+
+  /** A request succeeded: the next failure starts a fresh streak. */
+  private resetBackoffStreak(): void {
+    this.attempt = 0;
+    this.backoffAfterNetworkError = false;
+    this.reachableBypassUsed = false;
   }
 
   /**
@@ -769,7 +828,11 @@ export class SyncEngine {
     }
 
     if (this.retryTimer !== null) {
-      if (!isImmediateBypassTrigger(reason)) {
+      // A live `changed` shows the server is up, like noteServerReachable().
+      const bypass =
+        isImmediateBypassTrigger(reason) ||
+        (reason === "live_changed" && this.takeReachableBypass());
+      if (!bypass) {
         this.releaseWaiters();
         return;
       }
@@ -848,7 +911,7 @@ export class SyncEngine {
     }
 
     if (this.getRemainingRetryAfterMs() === 0) {
-      this.attempt = 0;
+      this.resetBackoffStreak();
     }
     this.lastMeta = meta;
 
@@ -1047,8 +1110,10 @@ export class SyncEngine {
     reason: string,
     retryAfterMs: number | null,
     scheduleTimer: boolean,
+    networkError = false,
   ): SyncCycleResult {
     const nowMs = this.now();
+    this.backoffAfterNetworkError = networkError;
     if (retryAfterMs !== null) {
       const candidateUntil = nowMs + retryAfterMs;
       this.retryAfterUntilMs =
@@ -1100,6 +1165,7 @@ export class SyncEngine {
       classification.reason,
       classification.retryAfterMs,
       scheduleTimer,
+      classification.network === true,
     );
   }
 
@@ -1289,7 +1355,7 @@ export class SyncEngine {
               );
             }
 
-            this.attempt = 0;
+            this.resetBackoffStreak();
             this.retryAfterUntilMs = null;
 
             const outcome = await this.store.transaction(async (tx) => {
@@ -1362,7 +1428,7 @@ export class SyncEngine {
           );
         }
 
-        this.attempt = 0;
+        this.resetBackoffStreak();
         this.retryAfterUntilMs = null;
 
         const serverTimeMs = Date.parse(page.serverTime);

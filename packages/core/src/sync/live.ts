@@ -80,6 +80,12 @@ export interface LiveClientOptions {
    * disconnect().
    */
   onNudge: (event: LiveNudgeEvent) => unknown;
+  /**
+   * Called for live traffic that doesn't nudge: `ping` messages, unknown
+   * types, and ping frames where the platform exposes them. It proves the
+   * server is reachable. Wire it to `SyncEngine.noteServerReachable()`.
+   */
+  onAlive?: () => void;
   onTerminalClose?: (reason: LiveTerminalReason, code: number) => void;
   onStatusChange?: (status: LiveClientStatus) => void;
 }
@@ -130,7 +136,7 @@ function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
  * State machine for the GET /v1/live nudge WebSocket.
  * Nudges on the leading edge of `hello` and `changed`, folds messages that arrive
  * during the nudge's cycle or the short window after it into one follow-up, enforces
- * the 75s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
+ * the 45s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
  * backoff up to 60s.
  */
 export class LiveClient {
@@ -146,6 +152,7 @@ export class LiveClient {
   private readonly random: () => number;
   private readonly scheduler: SyncScheduler;
   private readonly onNudge: (event: LiveNudgeEvent) => unknown;
+  private readonly onAlive: (() => void) | undefined;
   private readonly onTerminalClose:
     | ((reason: LiveTerminalReason, code: number) => void)
     | undefined;
@@ -158,6 +165,8 @@ export class LiveClient {
   private socket: LiveSocket | null = null;
   private generation = 0;
   private attempt = 0;
+  /** noteServerReachable() already skipped a reconnect wait since the last hello. */
+  private reachableKickUsed = false;
 
   private reconnectTimer: TimerHandle | null = null;
   private connectTimer: TimerHandle | null = null;
@@ -185,6 +194,7 @@ export class LiveClient {
     this.random = options.random ?? Math.random;
     this.scheduler = options.scheduler ?? createDefaultScheduler();
     this.onNudge = options.onNudge;
+    this.onAlive = options.onAlive;
     this.onTerminalClose = options.onTerminalClose;
     this.onStatusChange = options.onStatusChange;
   }
@@ -216,6 +226,7 @@ export class LiveClient {
     this.desiredConnected = false;
     this.generation += 1;
     this.attempt = 0;
+    this.reachableKickUsed = false;
     this.clearAllTimers();
     this.resetNudgeState();
 
@@ -239,6 +250,35 @@ export class LiveClient {
   notifyActivity(): void {
     if (this.socket !== null && this.desiredConnected) {
       this.resetHeartbeatTimer();
+      this.emitAlive();
+    }
+  }
+
+  /**
+   * Call when an HTTP request to the server succeeded, e.g. on the engine's
+   * `cycle_succeeded` event. If the socket is waiting to reconnect, it
+   * reconnects now. This happens at most once between two `hello`s, so a
+   * network that lets HTTP through and blocks WebSockets costs one extra
+   * attempt per streak, not one per sync.
+   */
+  noteServerReachable(): void {
+    if (
+      !this.desiredConnected ||
+      this.reconnectTimer === null ||
+      this.reachableKickUsed
+    ) {
+      return;
+    }
+    this.reachableKickUsed = true;
+    this.clearReconnectTimer();
+    void this.openSocket();
+  }
+
+  private emitAlive(): void {
+    try {
+      this.onAlive?.();
+    } catch {
+      // Isolate observer exceptions.
     }
   }
 
@@ -317,6 +357,7 @@ export class LiveClient {
         return;
       }
       this.resetHeartbeatTimer();
+      this.emitAlive();
     };
 
     ws.onmessage = (event) => {
@@ -332,6 +373,7 @@ export class LiveClient {
 
       if (msg.t === "hello") {
         this.attempt = 0;
+        this.reachableKickUsed = false;
         this.pendingHello = true;
         this.scheduleNudge();
       } else if (
@@ -340,8 +382,10 @@ export class LiveClient {
       ) {
         this.pendingOwners.add((msg as { owner: Uuid }).owner);
         this.scheduleNudge();
+      } else {
+        // `ping`, and unknown `t` values, which are otherwise ignored per spec.
+        this.emitAlive();
       }
-      // Unknown `t` values are ignored per spec.
     };
 
     ws.onerror = () => {

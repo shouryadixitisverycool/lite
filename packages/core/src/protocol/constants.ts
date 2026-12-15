@@ -28,10 +28,25 @@ export const LIVE_BACKOFF_MAX_MS = 60_000;
 // it. See "Client rules" in docs/sync/live-and-watch.md for how 75 ms was
 // chosen.
 export const LIVE_DEBOUNCE_MS = 75;
-export const LIVE_HEARTBEAT_TIMEOUT_MS = 75_000;
+// The server sends a `ping` message every 30 s (LIVE_PING_INTERVAL_MS) and
+// may take up to 5 s to write it. 45 s leaves about 10 s for the network. See
+// "Client rules" in docs/sync/live-and-watch.md.
+export const LIVE_PING_INTERVAL_MS = 30_000;
+export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
 
 export const CLIENT_CONNECT_TIMEOUT_MS = 5_000;
-export const CLIENT_REQUEST_TIMEOUT_MS = 15_000;
+// HTTP request timeouts. See "Timeouts" in docs/sync-protocol.md for how
+// these were picked.
+/** From sending a request to its response headers, for a small body. */
+export const CLIENT_RESPONSE_START_TIMEOUT_MS = 6_000;
+/** Extra response-start time per byte of request body: 1 s per 32 KiB. */
+export const CLIENT_UPLOAD_MIN_BYTES_PER_S = 32 * 1024;
+/** Longest gap between two chunks of a response body. */
+export const CLIENT_IDLE_TIMEOUT_MS = 8_000;
+/** Hard cap on one request, however steadily it moves. */
+export const CLIENT_REQUEST_TOTAL_TIMEOUT_MS = 60_000;
+/** Each consecutive timeout doubles the two timers above, up to this factor. */
+export const CLIENT_TIMEOUT_MAX_SCALE = 2;
 
 export const WS_CLOSE_PROTOCOL_TOO_NEW = 4400;
 export const WS_CLOSE_UNAUTHORIZED = 4401;

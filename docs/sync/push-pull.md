@@ -71,7 +71,7 @@ One cycle:
 1. Push batches from the head of the outbox until it's empty. If a push fails, the cycle ends there and backs off. It doesn't pull.
 2. Pull pages until `hasMore` is false. If a pull fails, the cycle ends and backs off.
 
-Triggers (app foreground, network back, a local write, a live `changed`, pull to refresh) mark the loop dirty. If a cycle is running, another runs right after it. Otherwise one starts at once. Failures back off as in [retries](../sync-protocol.md#retries-and-backoff).
+Triggers (app foreground, network back, a local write, a live `hello` or `changed`, pull to refresh) mark the loop dirty. If a cycle is running, another runs right after it, and only one: any number of triggers during a cycle add up to one follow-up. Otherwise one starts at once. Failures back off as in [retries](../sync-protocol.md#retries-and-backoff), and the triggers listed there cut a backoff short.
 
 Running push and pull in one loop closes a race. If a pull's snapshot were taken while a push was in flight, the page could lack a set that the push just sent. The push response would clear the outbox row, and the page would then delete the set locally as "not on the server". With one loop, every page is fetched after the previous push committed. Writes the user makes while a page is in flight are pending ops, and the [pending-op rules](#pending-ops-win-locally) protect them.
 

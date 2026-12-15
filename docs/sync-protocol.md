@@ -135,8 +135,30 @@ Protobuf stays on the list in ARCHITECTURE.md. Measure first: at our sizes, gzip
 | Pull page | `limit` rows, default 1,000, max 2,000. A row is one workout, entry, set or other entity. | The server stops at the limit and sets `hasMore` |
 | Pull cursor | Opaque string, under 2 KiB for 50 friends | Server answers `reset: true` if it can't parse it |
 | WebSocket message | 1 KiB. The only messages are `hello`, `changed` and `ping`. | n/a |
-| Client request timeout | Connect 5 s, total 15 s for push and pull | Treated as a network error |
+| Client request timeouts | 6 s to the response headers (plus 1 s per 32 KiB of request body), 8 s between body chunks, 60 s in total. See [timeouts](#timeouts). | Treated as a network error |
 | Server request deadline | 10 s context deadline, Postgres `statement_timeout` 5 s | `503` |
+
+## Timeouts
+
+A client can't tell a dead connection from a slow one by waiting a fixed time, so it watches progress instead. Every request has three timers:
+
+| Timer | Value | Starts | Catches |
+|---|---|---|---|
+| Response start | 6 s, plus 1 s per 32 KiB of request body | When the request is sent | Wi-Fi with no route, a half-open socket from before, a server that never answers |
+| Idle | 8 s | At the headers, and again at every body chunk | A response that stops half-way: the NAT dropped the connection, or the phone changed networks |
+| Total | 60 s | When the request is sent | Anything else, however steadily it moves |
+
+When the client gives up on a request, it treats that as a network error. Each consecutive timeout doubles the response-start and idle timers, up to 2×, so a link too slow for 6 s gets 12 s on the next try rather than failing forever. A request that gets a whole response, even an error, resets them.
+
+How the values were picked, using the links in the chaos suite (`tests/e2e/chaos.e2e.test.ts`):
+
+- Response start. The gym link has up to 500 ms one way and 1.2 s stalls. A small push there needs a connect, the request and the reply: about 3 round trips, or 3.5 s with a stall. 6 s is close to twice that. A real phone also pays for TLS, so on a 2 s round trip a fresh connection takes about 6 s, and the 2× retry covers it. The body allowance is for uploads, which fetch can't watch: a 256 KiB push gets 14 s, and the 1 MiB server cap gets 38 s.
+- Idle. A pull page arrives in many chunks, a few KiB each. Gaps on a working link come from lost packets. TCP retransmits after about 1, 2 and 4 s, so a segment lost three times in a row costs 7 s. 8 s stays above that.
+- Total. A 1,000-row first-sync page is about 280 KiB. At 32 KiB/s (weak 3G) that takes 9 s, and the chaos suite's 296-op outbox (about 650 KiB) drains in 5 s at 256 KiB/s. 60 s only stops a request that moves forever. It never cuts a healthy one.
+
+The idle timer needs a fetch that resolves when the headers arrive and exposes the body as a stream: Node, browsers, and `expo/fetch` in the app. React Native's built-in fetch reads the whole body before it resolves, so with it the response-start timer also covers the download.
+
+The server's 10 s request deadline is longer than the response-start timer. A request the server is still working on after 6 s can time out on the client and commit on the server. The retry then gets `duplicate`, as for any lost response.
 
 ## Retries and backoff
 
@@ -150,7 +172,19 @@ Protobuf stays on the list in ARCHITECTURE.md. Measure first: at our sizes, gzip
 | Other `4xx` | Log it, stop the sync loop for this session, and show "Sync error" in settings. It's a bug in the client or server. |
 | `200` with rejected operations | Not an error. See [rejected operations](sync/push-pull.md#rejected-operations). |
 
-Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` after any success. Retry at once, ignoring backoff, when the app comes to the foreground, when the network changes from offline to online, and when the user pulls to refresh.
+Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` only after a request succeeds.
+
+Some events show the server can be reached again. Then the client retries at once instead of waiting out the backoff. `Retry-After` is still honored, and `attempt` keeps counting until a request succeeds, so if the retry fails the next wait is longer.
+
+| Event | Cuts the backoff short |
+|---|---|
+| App comes to the foreground, network changes from offline to online, pull to refresh, launch | Always |
+| Live `hello` | Always. The socket just connected, so the server is up and reachable. |
+| Live `changed` or `ping`, or a ping frame | Once per failure streak, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
+
+The live socket's own reconnect backoff works the same way the other way round: when a sync request succeeds while the socket waits to reconnect, it reconnects at once, at most once between two `hello`s. See [client rules](sync/live-and-watch.md#client-rules).
+
+These rules never start a second cycle. A cycle already running finishes first, and the event becomes the one follow-up described in [the sync loop](sync/push-pull.md#the-sync-loop).
 
 Retrying a push is always safe. Every operation has an ID, and the server answers `duplicate` for one it already applied.
 

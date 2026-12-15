@@ -205,7 +205,14 @@ describe("SyncEngine.requestCycle", () => {
     const t = gatedEngine(scheduler);
     void t.engine.requestCycle("live_hello");
     await flushMicrotasks();
-    t.gates.shift()?.({ ok: false, kind: "network", message: "offline" });
+    // An HTTP error: the server answered, so a live message proves nothing new.
+    t.gates.shift()?.({
+      ok: false,
+      kind: "http",
+      status: 500,
+      errorBody: null,
+      retryAfterMs: null,
+    });
     await flushMicrotasks();
     expect(t.engine.getState().status).toBe("backoff");
 
@@ -366,5 +373,319 @@ describe("LiveClient wired to SyncEngine.requestCycle", () => {
     expect(pullStartedAt).toHaveLength(2);
     expect(scheduler.timers.size).toBe(0);
     live.disconnect();
+  });
+});
+
+const OFFLINE: HttpResult<PullResponse> = {
+  ok: false,
+  kind: "network",
+  message: "offline",
+};
+const HTTP_500: HttpResult<PullResponse> = {
+  ok: false,
+  kind: "http",
+  status: 500,
+  errorBody: null,
+  retryAfterMs: null,
+};
+
+/** Fails the first cycle with `failure` and leaves the engine backing off. */
+async function backingOff(failure: HttpResult<PullResponse>) {
+  const scheduler = new TestScheduler();
+  const t = gatedEngine(scheduler);
+  void t.engine.requestCycle("launch");
+  await flushMicrotasks();
+  t.gates.shift()?.(failure);
+  await flushMicrotasks();
+  expect(t.engine.getState().status).toBe("backoff");
+  expect(t.pulls).toBe(1);
+  return { scheduler, t };
+}
+
+describe("SyncEngine cuts backoff short on good news", () => {
+  it("a live hello runs the retry now, and requestCycle waits for it", async () => {
+    const { scheduler, t } = await backingOff(HTTP_500);
+    let resolved = false;
+    void t.engine.requestCycle("live_hello").then(() => {
+      resolved = true;
+    });
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(resolved).toBe(false);
+    expect(scheduler.timers.size).toBe(0);
+    t.gates.shift()?.(t.ok("c-1"));
+    await flushMicrotasks();
+    expect(resolved).toBe(true);
+    expect(t.engine.getState()).toMatchObject({ status: "idle", attempt: 0 });
+  });
+
+  it("a live hello still waits out a Retry-After floor", async () => {
+    const { scheduler, t } = await backingOff({
+      ok: false,
+      kind: "http",
+      status: 503,
+      errorBody: null,
+      retryAfterMs: 5_000,
+    });
+    t.engine.trigger("live_hello");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+    await scheduler.advanceBy(4_999);
+    expect(t.pulls).toBe(1);
+    await scheduler.advanceBy(1);
+    expect(t.pulls).toBe(2);
+  });
+
+  it("a bypassed retry that fails keeps growing the backoff", async () => {
+    const { scheduler, t } = await backingOff(OFFLINE);
+    expect(t.engine.getState().attempt).toBe(1);
+    for (const reason of ["online", "live_hello", "foreground"] as const) {
+      t.engine.trigger(reason);
+      await flushMicrotasks();
+      t.gates.shift()?.(OFFLINE);
+      await flushMicrotasks();
+    }
+    // Only a success resets the counter, so a down server isn't hammered
+    // faster than the full schedule once the good news stops.
+    expect(t.pulls).toBe(4);
+    expect(t.engine.getState().attempt).toBe(4);
+    const state = t.engine.getState();
+    // attempt 3 with random 0.5: half of min(300 s, 8 s).
+    expect((state.nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(4_000);
+  });
+
+  it("a hello during a running cycle adds one follow-up, not a second cycle in flight", async () => {
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    void t.engine.requestCycle("launch");
+    await flushMicrotasks();
+    t.engine.trigger("live_hello");
+    t.engine.noteServerReachable();
+    t.engine.trigger("online");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+    t.gates.shift()?.(t.ok("c-1"));
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    t.gates.shift()?.(t.ok("c-2"));
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(scheduler.timers.size).toBe(0);
+  });
+
+  it("noteServerReachable runs the retry now after a network error, once per streak", async () => {
+    const { scheduler, t } = await backingOff(OFFLINE);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t.engine.getState().status).toBe("backoff");
+
+    // Same streak: further keepalives leave the timer alone.
+    const retryAt = t.engine.getState().nextRetryAtMs;
+    t.engine.noteServerReachable();
+    t.engine.trigger("live_changed");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(t.engine.getState().nextRetryAtMs).toBe(retryAt);
+
+    // The timer retries; a success starts a fresh streak.
+    await scheduler.advanceBy(10 * 60_000);
+    expect(t.pulls).toBe(3);
+    t.gates.shift()?.(t.ok("c-1"));
+    await flushMicrotasks();
+    t.engine.trigger("local_write");
+    await flushMicrotasks();
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t.pulls).toBe(4);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(5);
+  });
+
+  it("a live changed after a network error bypasses once per streak", async () => {
+    const { t } = await backingOff(OFFLINE);
+    t.engine.trigger("live_changed");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    t.engine.trigger("live_changed");
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(t.engine.getState().status).toBe("backoff");
+  });
+
+  it("noteServerReachable leaves a backoff after an HTTP error alone", async () => {
+    const { scheduler, t } = await backingOff(HTTP_500);
+    const retryAt = t.engine.getState().nextRetryAtMs;
+    for (let i = 0; i < 5; i += 1) {
+      t.engine.noteServerReachable();
+      await scheduler.advanceBy(10);
+    }
+    expect(t.pulls).toBe(1);
+    expect(t.engine.getState().nextRetryAtMs).toBe(retryAt);
+  });
+
+  it("noteServerReachable does nothing when idle, syncing, stopped or blocked", async () => {
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(0);
+    void t.engine.requestCycle("launch");
+    await flushMicrotasks();
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    t.engine.stop();
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+    expect(scheduler.timers.size).toBe(0);
+  });
+});
+
+describe("LiveClient and SyncEngine tell each other the server is back", () => {
+  function wired() {
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    const sockets: LiveSocket[] = [];
+    let alive = 0;
+    const live = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok",
+      scheduler,
+      random: () => 0.5,
+      heartbeatTimeoutMs: 0,
+      connectTimeoutMs: 0,
+      createSocket: () => {
+        const s: LiveSocket = {
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          close() {},
+        };
+        sockets.push(s);
+        return s;
+      },
+      onNudge: (ev) => t.engine.requestCycle(ev.reason),
+      onAlive: () => {
+        alive += 1;
+        t.engine.noteServerReachable();
+      },
+    });
+    t.engine.subscribe((ev) => {
+      if (ev.type === "cycle_succeeded") {
+        live.noteServerReachable();
+      }
+    });
+    const send = (i: number, msg: unknown) =>
+      sockets[i]?.onmessage?.({ data: JSON.stringify(msg) });
+    return {
+      scheduler,
+      t,
+      live,
+      sockets,
+      send,
+      get alive() {
+        return alive;
+      },
+    };
+  }
+
+  it("onAlive fires for ping, unknown types and ping frames, not for hello or changed", async () => {
+    const w = wired();
+    w.live.connect();
+    await flushMicrotasks();
+    w.sockets[0]?.onopen?.();
+    w.send(0, { t: "hello", v: 1 });
+    w.send(0, { t: "changed", owner: "ria" });
+    expect(w.alive).toBe(0);
+    w.send(0, { t: "ping" });
+    w.send(0, { t: "future_thing" });
+    w.sockets[0]?.onping?.();
+    w.live.notifyActivity();
+    expect(w.alive).toBe(4);
+    w.live.disconnect();
+  });
+
+  it("a keepalive on a live socket runs the engine's pending retry", async () => {
+    const w = wired();
+    w.live.connect();
+    await flushMicrotasks();
+    w.sockets[0]?.onopen?.();
+    w.send(0, { t: "hello", v: 1 });
+    await flushMicrotasks();
+    w.t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(w.t.engine.getState().status).toBe("backoff");
+    w.send(0, { t: "ping" });
+    await flushMicrotasks();
+    expect(w.t.pulls).toBe(2);
+    w.t.gates.shift()?.(w.t.ok("c-1"));
+    await flushMicrotasks();
+    expect(w.t.engine.getState().status).toBe("idle");
+    w.live.disconnect();
+  });
+
+  it("a successful cycle skips the live reconnect wait, once between hellos", async () => {
+    const w = wired();
+    w.live.connect();
+    await flushMicrotasks();
+    w.sockets[0]?.onclose?.({ code: 1006 });
+    expect(w.live.getStatus()).toBe("reconnecting");
+    expect(w.sockets).toHaveLength(1);
+
+    void w.t.engine.requestCycle("online");
+    await flushMicrotasks();
+    w.t.gates.shift()?.(w.t.ok("c-1"));
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(2);
+
+    // That socket fails too: the next success doesn't skip the wait again.
+    w.sockets[1]?.onclose?.({ code: 1006 });
+    expect(w.live.getStatus()).toBe("reconnecting");
+    void w.t.engine.requestCycle("online");
+    await flushMicrotasks();
+    w.t.gates.shift()?.(w.t.ok("c-2"));
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(2);
+
+    // The backoff timer reconnects; a hello re-arms the shortcut.
+    await w.scheduler.advanceBy(60_000);
+    expect(w.sockets).toHaveLength(3);
+    w.sockets[2]?.onopen?.();
+    w.send(2, { t: "hello", v: 1 });
+    await flushMicrotasks();
+    w.t.gates.shift()?.(w.t.ok("c-3"));
+    await flushMicrotasks();
+    w.sockets[2]?.onclose?.({ code: 1006 });
+    void w.t.engine.requestCycle("online");
+    await flushMicrotasks();
+    w.t.gates.shift()?.(w.t.ok("c-4"));
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(4);
+    w.live.disconnect();
+  });
+
+  it("noteServerReachable on a connected or disconnected client does nothing", async () => {
+    const w = wired();
+    w.live.noteServerReachable();
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(0);
+    w.live.connect();
+    await flushMicrotasks();
+    w.sockets[0]?.onopen?.();
+    w.live.noteServerReachable();
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(1);
+    w.live.disconnect();
   });
 });

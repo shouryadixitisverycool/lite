@@ -14,7 +14,8 @@ import { appendFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import {
   type AcceptInviteResponse,
-  CLIENT_REQUEST_TIMEOUT_MS,
+  CLIENT_IDLE_TIMEOUT_MS,
+  CLIENT_RESPONSE_START_TIMEOUT_MS,
   type CreateInviteResponse,
   createFetchSyncTransport,
   HTTP_BACKOFF_BASE_MS,
@@ -94,7 +95,6 @@ function prodOptions(seed: number, url: string): DeviceOptions {
     backoffMaxMs: HTTP_BACKOFF_MAX_MS,
     liveBackoffBaseMs: LIVE_BACKOFF_BASE_MS,
     liveBackoffMaxMs: LIVE_BACKOFF_MAX_MS,
-    requestTimeoutMs: CLIENT_REQUEST_TIMEOUT_MS,
     heartbeatTimeoutMs: HEARTBEAT_MS,
   };
 }
@@ -203,11 +203,21 @@ describe("sync under bad networks", {
   }
 
   /** Sum of backoff delays a device scheduled since event index `from`. */
+  /**
+   * Time the device actually sat in backoff since event `from`: each backoff
+   * until the next cycle started. A retry that good news cut short counts
+   * only the part it waited.
+   */
   function backoffSince(d: Device, from: number): number {
     let ms = 0;
-    for (const e of d.events.slice(from)) {
-      if (e.type === "cycle_backoff") ms += e.delayMs;
-    }
+    const events = d.events.slice(from);
+    events.forEach((e, i) => {
+      if (e.type !== "cycle_backoff") return;
+      const next = events
+        .slice(i + 1)
+        .find((n) => n.type === "cycle_started" || n.type === "cycle_backoff");
+      ms += Math.min(e.delayMs, (next?.atMs ?? performance.now()) - e.atMs);
+    });
     return ms;
   }
 
@@ -883,7 +893,7 @@ describe("sync under bad networks", {
     }
 
     // Set 7: the response stalls half-way and the socket goes half-open. Only
-    // the 15 s client timeout gets the phone out. Set 8 is logged meanwhile.
+    // the client's 8 s idle timer gets the phone out. Set 8 is logged meanwhile.
     {
       const ev = alicePhone.events.length;
       const stallMark = wire.mark();
@@ -898,9 +908,17 @@ describe("sync under bad networks", {
       await phoneLog.completeSet(sid(8), done(8));
       await recover(S, f.atMs, [alicePhone], [bobPhone], 60_000);
       const ms = performance.now() - f.atMs;
+      // The idle timer starts at the last chunk, a little before the freeze.
       assert.ok(
-        ms >= CLIENT_REQUEST_TIMEOUT_MS - 1_000,
-        `half-open recovery took ${ms}ms, before the client timeout`,
+        ms >= CLIENT_IDLE_TIMEOUT_MS - 1_000,
+        `half-open recovery took ${ms}ms, before the client's idle timer`,
+      );
+      // Idle timer, at most 1 s of backoff, then a push and pull on the gym
+      // link, whose random resets can cost another retry or two. Under the old
+      // single 15 s timeout this was 15.2 s at best.
+      assert.ok(
+        ms < CLIENT_IDLE_TIMEOUT_MS + 6_000,
+        `half-open recovery took ${ms.toFixed(0)}ms`,
       );
       // The server had started answering, so it committed: the retry of the
       // stalled ops must be a no-op.
@@ -913,6 +931,11 @@ describe("sync under bad networks", {
         stalled.error ?? "",
         /abort|timed out/i,
         "the stalled push timed out",
+      );
+      assert.ok(
+        stalled.ms >= CLIENT_IDLE_TIMEOUT_MS - 500 &&
+          stalled.ms < CLIENT_IDLE_TIMEOUT_MS + 2_000,
+        `the idle timer gave up on the stalled push after ${stalled.ms.toFixed(0)}ms`,
       );
       const stalledIds = (stalled.requestBody as PushRequest).ops.map(
         (o) => o.opId,
@@ -927,7 +950,7 @@ describe("sync under bad networks", {
         "set 7: half-open socket mid-response",
         ms,
         backoffSince(alicePhone, ev),
-        "15 s client request timeout",
+        "8 s idle timer (was 15 s total)",
       );
     }
 
@@ -1267,7 +1290,7 @@ describe("sync under bad networks", {
     await assertAllAgree(S, [alicePhone], [bobPhone]);
   });
 
-  test("Wi-Fi with no route: a blackholed link recovers after the request timeout", async () => {
+  test("Wi-Fi with no route: a blackholed link recovers after the response-start timeout", async () => {
     const S = "no-route Wi-Fi";
     proxyA.setLink(HOME_LINK);
     const wid = await phoneLog.startWorkout("Pull", iso(-10 * 60_000));
@@ -1281,25 +1304,35 @@ describe("sync under bad networks", {
     proxyA.setOffline("blackhole");
     const holeAt = performance.now();
     await phoneLog.patchSet(setIds[0] as Uuid, { reps: 10 });
-    await sleep(6_000);
+    // Shorter than the response-start timer, so the network is back while the
+    // push still hangs on its dead connection. (Longer would race the retry
+    // against setOnline: a retry sent into the blackhole hangs another 12 s.)
+    await sleep(4_000);
     const back = performance.now();
     proxyA.setOnline();
     await recover(S, back, [alicePhone], [bobPhone], 60_000);
+    const ms = performance.now() - back;
     // Prove the link really swallowed the request: it hung until the client
     // gave up, rather than failing fast.
     const hung = await failedRecord("alice-phone", "/v1/sync/push", mark);
     assert.match(hung.error ?? "", /abort|timed out/i, "the push timed out");
     assert.ok(
-      hung.ms >= CLIENT_REQUEST_TIMEOUT_MS - 500,
+      hung.ms >= CLIENT_RESPONSE_START_TIMEOUT_MS - 500 &&
+        hung.ms < CLIENT_RESPONSE_START_TIMEOUT_MS + 2_000,
       `the blackholed push failed after ${hung.ms.toFixed(0)}ms`,
     );
-    assert.ok(performance.now() - holeAt >= CLIENT_REQUEST_TIMEOUT_MS - 500);
+    assert.ok(
+      performance.now() - holeAt >= CLIENT_RESPONSE_START_TIMEOUT_MS - 500,
+    );
+    // The rest of the 6 s timer, at most 1 s of backoff, one cycle on a home
+    // link. Under the old 15 s timeout this took 11 s from the same point.
+    assert.ok(ms < 6_000, `no-route recovery took ${ms.toFixed(0)}ms`);
     record(
       S,
-      "6 s blackhole, no OS event",
-      performance.now() - back,
+      "4 s blackhole, no OS event",
+      ms,
       backoffSince(alicePhone, ev),
-      "request hung until the 15 s timeout",
+      "push hung until the 6 s response-start timer",
     );
     await assertAllAgree(S, [alicePhone], [bobPhone]);
   });
@@ -1494,6 +1527,50 @@ describe("sync under bad networks", {
         performance.now() - ready,
         backoffSince(alicePhone, ev),
         `server down ${downMs.toFixed(0)}ms; client and live backoff`,
+      );
+    }
+
+    // A 15 s outage: long enough for Alice's engine and live socket to build
+    // up backoff while she logs a set. When the server is back, whichever of
+    // the two gets through first must pull the other along. Before, a live
+    // hello left the engine waiting on its retry timer.
+    {
+      const ev = alicePhone.events.length;
+      const mark = wire.mark();
+      const nudgesBefore = alicePhone.nudges.length;
+      const restarting = stack.restart("SIGTERM", 15_000);
+      await sleep(1_000);
+      await phoneLog.completeSet(setIds[2] as Uuid, iso(-10 * 60_000));
+      await restarting;
+      const ready = performance.now();
+      const state = alicePhone.engine.getState();
+      const timerLeft =
+        state.nextRetryAtMs !== null ? state.nextRetryAtMs - Date.now() : 0;
+      await recover(S, ready, [alicePhone], [bobPhone], 90_000);
+      const ms = performance.now() - ready;
+      const okPush = wire
+        .since(mark, "alice-phone", "/v1/sync/push")
+        .find((r) => r.status === 200);
+      assert.ok(okPush, "alice pushed after the outage");
+      const pushStart = okPush.endMs - okPush.ms;
+      const hello = await until(
+        "alice live hello after the outage",
+        () =>
+          alicePhone.nudges
+            .slice(nudgesBefore)
+            .find((n) => n.reason === "live_hello" && n.atMs >= ready),
+        60_000,
+      );
+      assert.ok(
+        Math.abs(pushStart - hello.atMs) < 1_500,
+        `alice's first push after the outage started ${(pushStart - ready).toFixed(0)}ms and her live hello came ${(hello.atMs - ready).toFixed(0)}ms after the server was back: one channel waited on its own timer`,
+      );
+      record(
+        S,
+        "15 s outage, SIGTERM",
+        ms,
+        backoffSince(alicePhone, ev),
+        `engine timer had ${(timerLeft / 1000).toFixed(1)} s left at restart; push +${(pushStart - ready).toFixed(0)}ms, hello +${(hello.atMs - ready).toFixed(0)}ms`,
       );
     }
 

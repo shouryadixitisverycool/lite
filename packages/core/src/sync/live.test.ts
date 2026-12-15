@@ -4,6 +4,7 @@ import {
   CLIENT_CONNECT_TIMEOUT_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
+  LIVE_PING_INTERVAL_MS,
   LiveClient,
   type LiveNudgeEvent,
   type LiveSocket,
@@ -165,7 +166,7 @@ describe("LiveClient", () => {
     expect(scheduler.pendingCount()).toBe(0);
   });
 
-  it("closes and reconnects after 75s of silence and resets timer on ping", async () => {
+  it("closes and reconnects after 45s of silence and resets timer on ping", async () => {
     const scheduler = new FakeScheduler();
     const sockets: FakeLiveSocket[] = [];
 
@@ -186,16 +187,24 @@ describe("LiveClient", () => {
     await Promise.resolve();
     sockets[0]?.emitOpen();
 
-    // Ping at 50s keeps socket alive past 75s.
-    scheduler.advanceBy(50_000);
+    // Keepalives every 30 s keep an idle socket up indefinitely.
+    for (let i = 0; i < 4; i += 1) {
+      scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
+      sockets[0]?.emitMessage({ t: "ping" });
+    }
+    // A ping frame counts too.
+    scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
     sockets[0]?.onping?.();
-    scheduler.advanceBy(50_000);
+    scheduler.advanceBy(LIVE_HEARTBEAT_TIMEOUT_MS - 1);
     expect(sockets).toHaveLength(1);
     expect(sockets[0]?.closedWith).toBeNull();
 
-    // 25s more -> 75s since ping -> heartbeat timeout closes and schedules reconnect (attempt 0 => 1000ms).
-    scheduler.advanceBy(LIVE_HEARTBEAT_TIMEOUT_MS - 50_000);
-    expect(sockets[0]?.closedWith).not.toBeNull();
+    // 45 s since the last keepalive: close and schedule a reconnect (attempt 0 => 1000ms).
+    scheduler.advanceBy(1);
+    expect(sockets[0]?.closedWith).toEqual({
+      code: 4000,
+      reason: "heartbeat timeout",
+    });
     expect(client.getStatus()).toBe("reconnecting");
 
     scheduler.advanceBy(1_000);
@@ -203,6 +212,10 @@ describe("LiveClient", () => {
     expect(sockets).toHaveLength(2);
 
     client.disconnect();
+  });
+
+  it("leaves 15 s between the ping interval and the silence timeout", () => {
+    expect(LIVE_HEARTBEAT_TIMEOUT_MS - LIVE_PING_INTERVAL_MS).toBe(15_000);
   });
 
   it("stops without reconnecting on 4401, 4426, and 4400", async () => {
