@@ -204,9 +204,15 @@ func withProtocol(minVer, maxVer int, next http.Handler) http.Handler {
 	})
 }
 
+// gzipPool hands out writers at gzip.BestSpeed. On a 258 KB first-sync page
+// level 1 takes 40% of the CPU time of the default level for output 11%
+// larger (49 KB vs 44 KB). Sync responses are JSON that compresses well at any
+// level, and the self-hosting box is usually a Raspberry Pi, so CPU is the
+// scarcer resource.
 var gzipPool = sync.Pool{
 	New: func() any {
-		return gzip.NewWriter(io.Discard)
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed) // error only for invalid levels
+		return w
 	},
 }
 

@@ -142,31 +142,11 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 	var anyApplied bool
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		// Pipeline statement_timeout + sync_state ensure + FOR UPDATE lock in one batch.
-		lockBatch := &pgx.Batch{}
-		lockBatch.Queue("SET LOCAL statement_timeout = '5000ms'")
-		lockBatch.Queue(`INSERT INTO sync_state (user_id, rev) VALUES ($1, 0) ON CONFLICT (user_id) DO NOTHING`, userID)
-		lockBatch.Queue(`SELECT rev FROM sync_state WHERE user_id = $1 FOR UPDATE`, userID)
-		lbr := tx.SendBatch(ctx, lockBatch)
-		if _, err := lbr.Exec(); err != nil {
-			_ = lbr.Close()
-			return err
-		}
-		if _, err := lbr.Exec(); err != nil {
-			_ = lbr.Close()
-			return err
-		}
-		var currentRev int64
-		if err := lbr.QueryRow().Scan(&currentRev); err != nil {
-			_ = lbr.Close()
-			return err
-		}
-		if err := lbr.Close(); err != nil {
-			return err
-		}
-
-		// Round trip 1: load applied_ops, friendships (if needed), and every referenced row.
-		state, err := loadPushState(ctx, tx, userID, parsed)
+		// Round trip 1: statement_timeout, sync_state ensure + FOR UPDATE lock,
+		// then applied_ops, friendships (if needed) and every referenced row.
+		// Statements in a pipeline run in order, so the loads run with the
+		// per-user lock already held, exactly as if sent separately.
+		state, currentRev, err := loadPushState(ctx, tx, userID, parsed)
 		if err != nil {
 			return err
 		}
@@ -393,7 +373,9 @@ func parseOpShape(raw RawOp) parsedOp {
 	return p
 }
 
-func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsedOp) (*pushState, error) {
+// loadPushState locks userID's sync_state row and loads everything the ops
+// reference, in one pipelined batch. It returns the locked rev.
+func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsedOp) (*pushState, int64, error) {
 	state := newPushState()
 
 	opIDs := make([]uuid.UUID, 0, len(ops))
@@ -453,6 +435,9 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 	}
 
 	b := &pgx.Batch{}
+	b.Queue("SET LOCAL statement_timeout = '5000ms'")
+	b.Queue(`INSERT INTO sync_state (user_id, rev) VALUES ($1, 0) ON CONFLICT (user_id) DO NOTHING`, userID)
+	b.Queue(`SELECT rev FROM sync_state WHERE user_id = $1 FOR UPDATE`, userID)
 	type step int
 	const (
 		stepApplied step = iota
@@ -517,13 +502,24 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 	}
 
 	br := tx.SendBatch(ctx, b)
+	for range 2 {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return nil, 0, err
+		}
+	}
+	var currentRev int64
+	if err := br.QueryRow().Scan(&currentRev); err != nil {
+		_ = br.Close()
+		return nil, 0, err
+	}
 	for _, st := range steps {
 		switch st {
 		case stepApplied:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 			for rows.Next() {
 				var opID uuid.UUID
@@ -533,7 +529,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 				if err := rows.Scan(&opID, &status, &code, &delEnt, &delID, &msg); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, err
+					return nil, 0, err
 				}
 				rec := appliedRecord{status: status, deletedID: delID}
 				if code != nil {
@@ -549,26 +545,26 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepFriends:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 			for rows.Next() {
 				var fid uuid.UUID
 				if err := rows.Scan(&fid); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, err
+					return nil, 0, err
 				}
 				state.friends[fid] = struct{}{}
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepProfile:
 			var one int
@@ -577,80 +573,80 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 				state.profileExists = true
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepWorkouts:
 			if err := scanWorkoutsState(br, state.workouts); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepEntries:
 			if err := scanEntriesState(br, state.entries); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepSets:
 			if err := scanSetsState(br, state.sets); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepCustomEx:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 			for rows.Next() {
 				var r customExerciseState
 				if err := rows.Scan(&r.id, &r.ownerID, &r.deleted, &r.kind); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, err
+					return nil, 0, err
 				}
 				state.customExercises[r.id] = &r
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepRoutines:
 			if err := scanSimpleState(br, state.routines); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepFolders:
 			if err := scanSimpleState(br, state.routineFolders); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepBodyWeights:
 			if err := scanSimpleState(br, state.bodyWeights); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		case stepReactions:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 			for rows.Next() {
 				var r reactionState
 				if err := rows.Scan(&r.id, &r.ownerID, &r.targetOwnerID, &r.workoutID, &r.setID, &r.removed); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, err
+					return nil, 0, err
 				}
 				state.reactions[r.id] = &r
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
 	if err := br.Close(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	// Follow-up load for parents discovered through existing children (e.g. set/entry/reaction patches without workoutId).
@@ -708,15 +704,15 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			}
 			if err != nil {
 				_ = fbr.Close()
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		if err := fbr.Close(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 
-	return state, nil
+	return state, currentRev, nil
 }
 
 func scanWorkoutsState(br pgx.BatchResults, dst map[uuid.UUID]*workoutState) error {

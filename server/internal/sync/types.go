@@ -13,9 +13,14 @@ type Timestamp time.Time
 
 const tsFormat = "2006-01-02T15:04:05.000Z"
 
-// MarshalJSON formats t in UTC with millisecond precision.
+// MarshalJSON formats t in UTC with millisecond precision. The layout has no
+// characters that need JSON escaping, so it appends the quoted string
+// directly instead of going through json.Marshal.
 func (t Timestamp) MarshalJSON() ([]byte, error) {
-	return json.Marshal(time.Time(t).UTC().Format(tsFormat))
+	b := make([]byte, 0, len(tsFormat)+2)
+	b = append(b, '"')
+	b = time.Time(t).UTC().AppendFormat(b, tsFormat)
+	return append(b, '"'), nil
 }
 
 func tsPtr(t *time.Time) *Timestamp {
