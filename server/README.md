@@ -4,7 +4,7 @@ Go + PostgreSQL. One binary, one database. Right now it serves health checks, ve
 
 ## Run with Docker
 
-From the repo root:
+To self-host a released version, see [deploy/README.md](../deploy/README.md). This section builds from source, from the repo root:
 
 ```sh
 cp .env.example .env        # set POSTGRES_PASSWORD
@@ -142,6 +142,28 @@ It refuses to start if:
 - the database has an unknown migration numbered below this build's newest, meaning the two have diverged.
 
 If the database is only ahead of the binary, because you rolled back the image after an upgrade, the server logs a warning and starts. That's safe as long as each migration keeps the previous release working. The rules are in [internal/db/migrations/README.md](internal/db/migrations/README.md).
+
+## Releasing
+
+Releases come from `main`. Push a tag `server-vX.Y.Z` on a commit that's already on GitHub's `main`:
+
+```sh
+git switch main && git pull
+git tag -a server-v0.2.0 -m "server 0.2.0"
+git push origin server-v0.2.0
+```
+
+[`.github/workflows/server-release.yml`](../.github/workflows/server-release.yml) then builds for amd64 and arm64, pushes `ghcr.io/shouryadixitisverycool/lite-server` as `0.2.0`, `0.2` and `latest`, and creates a GitHub release with generated notes and `deploy/docker-compose.yml` and `env.example` attached, which is where [deploy/README.md](../deploy/README.md) downloads them from. A tag like `server-v0.2.0-rc.1` pushes only `0.2.0-rc.1` and makes a prerelease.
+
+The workflow refuses a tag that isn't on `main`, a tag that already has a release (tag a new patch version instead of re-running one), and a tag on a commit that already contains a higher release, such as `server-v0.1.5` on a commit after `server-v0.2.0`. A patch to an older line can only go on a `main` commit from before the newer release. It moves `0.1` but not `latest`.
+
+Push one tag at a time. Tag runs queue behind each other, but GitHub keeps only one waiting run, so a third tag pushed at once cancels the second. Re-run a cancelled one; nothing was published for it.
+
+Every push to `main` that touches `server/` also pushes `edge` and `sha-<commit>`. Don't run those on a server you care about.
+
+Once, before the first tag: GHCR creates the package as private the first time the workflow pushes (the first merge to `main` after this workflow lands pushes `edge`). Open [the package settings](https://github.com/users/shouryadixitisverycool/packages/container/lite-server/settings) and change the visibility to public under Danger Zone. The release job checks this anonymously and fails before creating the release if the image isn't public. After fixing it, use "Re-run failed jobs" on the workflow run. That re-runs only `release`, not `publish`.
+
+Before tagging, check that the new release's migrations follow [the rollback rules](internal/db/migrations/README.md). If a release needs anything beyond `pull` and `up -d`, say so at the top of its release notes.
 
 ## Layout
 

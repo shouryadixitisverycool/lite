@@ -1,0 +1,190 @@
+# Self-hosting the lite server
+
+This runs the lite server on your own machine for you and your friends. You don't need the source code or any programming tools. You need:
+
+- A Linux machine that stays on: a cheap VPS (1 GB of RAM is plenty) or a Raspberry Pi 4 or 5 running a **64-bit** OS.
+- A domain name, so phones can reach the server over HTTPS from anywhere. A subdomain you already own works (`lite.example.com`), or a free one from [DuckDNS](https://www.duckdns.org).
+- Ports 80 and 443 reachable from the internet. On a VPS that's usually already true. At home, forward both ports on your router to the Pi.
+
+Every command below runs on the server machine, over SSH if it's a VPS.
+
+## Install
+
+1. Install Docker. This is Docker's official script and works on Debian, Ubuntu and Raspberry Pi OS:
+
+   ```sh
+   curl -fsSL https://get.docker.com | sudo sh
+   ```
+
+   Check it worked with `sudo docker compose version`.
+
+2. Make a folder and download the two files you need from the latest release:
+
+   ```sh
+   mkdir ~/lite && cd ~/lite
+   curl -fsSLo docker-compose.yml https://github.com/shouryadixitisverycool/lite/releases/latest/download/docker-compose.yml
+   curl -fsSLo .env https://github.com/shouryadixitisverycool/lite/releases/latest/download/env.example
+   ```
+
+3. Set a database password and your domain:
+
+   ```sh
+   chmod 600 .env
+   sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+   nano .env    # set LITE_DOMAIN=lite.example.com, then Ctrl+O, Enter, Ctrl+X
+   ```
+
+   Moving from another machine? Skip this step and copy your old `.env` into `~/lite` instead. It has to be there before step 5, because PostgreSQL only takes the password the first time it starts.
+
+4. Point your domain at the machine. In your DNS provider, add an `A` record for `lite.example.com` with the machine's public IP address (`curl -4 ifconfig.me` prints it). Wait until `ping -c 1 lite.example.com` shows that address.
+
+5. Start everything:
+
+   ```sh
+   sudo docker compose up -d
+   ```
+
+   The first start downloads about 250 MB (mostly PostgreSQL) and can take a few minutes on a Pi.
+
+6. Check it from your laptop or phone browser: `https://lite.example.com/v1/meta` should show something like `{"version":"0.1.0", ...}`. In the app, the server address is `https://lite.example.com`.
+
+If the page doesn't load, `sudo docker compose logs caddy` usually says why: most often the DNS record isn't live yet, or port 80 or 443 is blocked.
+
+The `caddy` container gets a free certificate from Let's Encrypt and renews it on its own. It runs because `.env` has `COMPOSE_PROFILES=https`.
+
+### Without a domain
+
+For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` line and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
+
+## What's running
+
+| Container | What it does |
+|---|---|
+| `server` | The lite server. Listens on port 8080, reachable only from this machine unless you change `LITE_PUBLISH`. |
+| `db` | PostgreSQL. Your data lives in the Docker volume `lite_pgdata`, which survives restarts, updates and `docker compose down`. |
+| `backup` | Dumps the database into `./backups` once a day. |
+| `caddy` | HTTPS. Only runs when `.env` has `COMPOSE_PROFILES=https`. |
+
+All of them restart on their own after a crash or a reboot. Useful commands, run from `~/lite`:
+
+```sh
+sudo docker compose ps                  # what's running and whether it's healthy
+sudo docker compose logs -f server      # follow the server log (Ctrl+C to stop)
+sudo docker compose restart server
+```
+
+## Update
+
+```sh
+cd ~/lite
+sudo docker compose pull
+sudo docker compose up -d
+```
+
+The server updates its database on startup. Take a backup first (next section) so you can roll back. Check the [release notes](https://github.com/shouryadixitisverycool/lite/releases) before updating. A release that needs more than this says so at the top.
+
+When a release changes `docker-compose.yml` itself, its notes say so. Download it again (step 2 of Install, without the `.env` line) and keep your `.env`.
+
+By default you get the newest release. To stay on one version, set it in `.env`, for example `LITE_VERSION=0.3.1`. You then get no updates until you change it.
+
+## Back up
+
+The `backup` container writes a file like `backups/lite-20261215-030000.dump` every 24 hours and deletes ones older than 14 days. Change that with `LITE_BACKUP_INTERVAL` and `LITE_BACKUP_KEEP_DAYS` in `.env`. It also takes one every time the container starts. Check it's working:
+
+```sh
+cd ~/lite
+sudo docker compose logs backup
+sudo ls -lh backups
+```
+
+To take one right now, for example before an update:
+
+```sh
+cd ~/lite
+(umask 077; sudo docker compose exec -T db pg_dump -U lite -d lite --format=custom > lite-manual.dump)
+```
+
+`umask 077` makes the file readable only by you, since it holds everything in the database.
+
+**Copy backups off the machine.** They're on the same disk as the database, so a dead SD card or a deleted VPS takes both. Once a week is enough. The files belong to root and only root can read them, because they contain everything in the database, so first pack them into a file you own. On the server:
+
+```sh
+cd ~/lite
+sudo sh -c 'umask 077; tar -czf lite-backups.tar.gz backups' && sudo chown "$USER" lite-backups.tar.gz
+```
+
+Then on your laptop:
+
+```sh
+scp you@your-server:lite/lite-backups.tar.gz .
+```
+
+To restore from that copy, send it back from your laptop and unpack it on the server:
+
+```sh
+scp lite-backups.tar.gz you@your-server:lite/     # on your laptop
+cd ~/lite && sudo tar -xzf lite-backups.tar.gz     # on the server
+```
+
+That puts the `.dump` files back in `~/lite/backups`, where the next section expects them.
+
+## Restore
+
+This replaces everything in the database with the backup. Anything logged after the backup was taken is lost.
+
+```sh
+cd ~/lite
+sudo docker compose stop server backup
+sudo docker compose exec -T db dropdb -U lite --force lite
+sudo docker compose exec -T db createdb -U lite lite
+sudo cat backups/lite-20261215-030000.dump | sudo docker compose exec -T db pg_restore -U lite -d lite --no-owner --single-transaction --exit-on-error
+sudo docker compose up -d
+```
+
+Use the file name of the backup you want (`sudo ls -lt backups` lists them, newest first). After a fresh install or rebuild, skip any dumps dated from when the new install started, because those are backups of an empty database. Pick the newest file from your tarball instead. For a manual dump, use `lite-manual.dump` in place of `backups/...`. If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, put those in place of `lite` after `-U` and after `-d` / at the end of `dropdb` and `createdb`.
+
+If `pg_restore` prints an error, nothing was restored (it runs as one transaction), and the database is empty. Fix the problem and run the `dropdb`, `createdb` and `pg_restore` lines again.
+
+### Move to a new machine
+
+1. Follow Install on the new machine with your old `.env` (see step 3).
+2. Copy `lite-backups.tar.gz` over and unpack it in `~/lite`, as in "Copy backups off the machine" above.
+3. Run the restore steps above with the newest file **from the old machine**. Check the dates with `sudo ls -lt backups` and skip any empty startup dumps made on the new machine.
+
+## Roll back one version
+
+If an update breaks something, go back to the release you had before. Say you were on 0.3.1 and updated to 0.4.0:
+
+```sh
+cd ~/lite
+nano .env               # set LITE_VERSION=0.3.1 (remove the # in front if there is one)
+sudo docker compose up -d
+```
+
+This keeps your data, including anything logged on 0.4.0. Every database change in lite is written so the previous release still works with it ([the rules](../server/internal/db/migrations/README.md)), and the server logs a warning about the newer database and starts anyway.
+
+Going back more than one release isn't guaranteed to work. If you need to, restore a backup taken while you were on that version.
+
+When the fix is out, put a `#` back in front of the `LITE_VERSION` line in `.env` and [update](#update).
+
+## HTTPS with a Caddy you already run
+
+If the machine already runs Caddy for other sites, run `sudo docker compose rm -sf caddy` to remove the bundled one, which would hold ports 80 and 443, then delete the `COMPOSE_PROFILES=https` line from `.env` and add this to your Caddyfile:
+
+```
+lite.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+The server sets an `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up. Any other reverse proxy (nginx, Traefik) works the same way. Point it at `127.0.0.1:8080` and turn on WebSocket support, which live updates will use.
+
+## Remove
+
+```sh
+cd ~/lite
+sudo docker compose down      # stops it, keeps your data
+sudo docker compose down -v   # stops it and DELETES the database
+```
+
+`down -v` doesn't touch `./backups`.

@@ -33,6 +33,9 @@ build/
 .kotlin/
 .cxx/
 
+# Self-host backups (deploy/docker-compose.yml)
+/deploy/backups/
+
 # Go
 /server/bin/
 *.test

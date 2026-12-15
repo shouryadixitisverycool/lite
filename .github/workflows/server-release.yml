@@ -1,0 +1,330 @@
+name: server-release
+
+# Publishes ghcr.io/shouryadixitisverycool/lite-server.
+#
+#   tag server-vX.Y.Z        -> X.Y.Z, X.Y, latest, plus a GitHub release
+#   tag server-vX.Y.Z-rc.N   -> X.Y.Z-rc.N, plus a GitHub prerelease
+#   push to main (server/)   -> edge, sha-<short sha>
+#   pull request             -> everything above with push: false, plus a run
+#                               of deploy/docker-compose.yml and a backup
+#                               restore against the built image
+#
+# Third-party actions are pinned by commit because the publish job can push
+# packages. Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+
+on:
+  push:
+    tags: ["server-v*"]
+    branches: [main]
+    # GitHub ignores paths for tag pushes, so every server-v* tag runs.
+    paths:
+      - "server/**"
+      - ".github/workflows/server-release.yml"
+      - ".github/scripts/server-image-tags.sh"
+  pull_request:
+    paths:
+      - "server/Dockerfile"
+      - "deploy/**"
+      - ".github/workflows/server-release.yml"
+      - ".github/scripts/server-image-tags*"
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to main cancels an older edge build, so edge never goes
+  # backwards. All tags share one group and queue instead of cancelling, so
+  # two tags pushed together can't race each other for latest.
+  group: server-release-${{ startsWith(github.ref, 'refs/tags/') && 'tags' || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/shouryadixitisverycool/lite-server
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint shellcheck \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            .github/scripts/server-image-tags.sh .github/scripts/server-image-tags.test.sh
+
+      - name: Tag script tests
+        run: bash .github/scripts/server-image-tags.test.sh
+
+      - name: deploy/docker-compose.yml is valid
+        working-directory: deploy
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          LITE_DOMAIN: lite.example.com
+        run: |
+          docker compose config -q
+          docker compose --profile https config -q
+          # A missing password has to fail loudly, not start with a blank one.
+          if POSTGRES_PASSWORD='' docker compose config -q 2>/dev/null; then
+            echo "compose accepted an empty POSTGRES_PASSWORD" >&2
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Same build as a release, minus the push. No QEMU: the Dockerfile
+      # cross-compiles, and the final stage has no RUN steps.
+      - name: Build linux/amd64 and linux/arm64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: false
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            VERSION=0.0.0-ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Load linux/amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:0.0.0-ci
+          build-args: |
+            VERSION=0.0.0-ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+
+      - name: Run deploy/docker-compose.yml
+        working-directory: deploy
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          LITE_VERSION: 0.0.0-ci
+        run: |
+          # --pull never keeps compose from looking for the CI image on GHCR,
+          # so fetch the stock images first.
+          docker compose pull db backup
+          docker compose up -d --pull never --wait --wait-timeout 120
+          meta=$(curl -fsS http://localhost:8080/v1/meta)
+          echo "$meta"
+          test "$(jq -r .version <<<"$meta")" = 0.0.0-ci
+          test "$(jq -r .commit <<<"$meta")" = "$GITHUB_SHA"
+
+      # The restore steps from deploy/README.md, run for real.
+      - name: Backup and restore
+        working-directory: deploy
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          LITE_VERSION: 0.0.0-ci
+        run: |
+          # The backup service dumps once as soon as it starts.
+          for _ in $(seq 30); do
+            sudo sh -c 'ls backups/lite-*.dump' >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker compose logs backup
+          dump=$(sudo sh -c 'ls backups/lite-*.dump' | head -n1)
+          test -n "$dump"
+          # Made after the dump, so a restore has to remove it.
+          docker compose exec -T db psql -U lite -d lite -c 'CREATE TABLE restore_marker (x int)'
+
+          docker compose stop server backup
+          docker compose exec -T db dropdb -U lite --force lite
+          docker compose exec -T db createdb -U lite lite
+          sudo cat "$dump" | docker compose exec -T db \
+            pg_restore -U lite -d lite --no-owner --single-transaction --exit-on-error
+          docker compose up -d --pull never --wait --wait-timeout 60
+
+          test "$(docker compose exec -T db psql -U lite -d lite -tAc "SELECT to_regclass('restore_marker') IS NULL")" = t
+          test "$(docker compose exec -T db psql -U lite -d lite -tAc 'SELECT count(*) > 0 FROM schema_migrations')" = t
+          curl -fsS http://localhost:8080/readyz
+
+      - name: compose logs
+        if: always()
+        working-directory: deploy
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          LITE_VERSION: 0.0.0-ci
+        run: docker compose logs; docker compose down -v
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image
+      id-token: write # sign the provenance attestation (Sigstore)
+      attestations: write # store it with the repo for gh attestation verify
+    outputs:
+      version: ${{ steps.tags.outputs.version }}
+      prerelease: ${{ steps.tags.outputs.prerelease }}
+      latest: ${{ steps.tags.outputs.latest }}
+      previous: ${{ steps.tags.outputs.previous }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # tags and main's history, for the checks below
+
+      - name: Tag is on main, new, and not below an earlier release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which isn't on main. Tag a commit from main."
+            exit 1
+          fi
+          # Re-running a tag that already has a release would push a new
+          # digest under the same version.
+          if err=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null); then
+            echo "::error::$GITHUB_REF_NAME already has a release. Tag a new version instead of re-running this one."
+            exit 1
+          elif [ "$err" != "release not found" ]; then
+            echo "::error::Couldn't check for an existing release: $err"
+            exit 1
+          fi
+          # server-v0.1.5 on a commit that already contains server-v0.2.0
+          # would move the 0.1 image onto 0.2 code.
+          base=$(sed -E 's/^(server-v[0-9]+\.[0-9]+\.[0-9]+).*/\1/' <<<"$GITHUB_REF_NAME")
+          for t in $(git tag -l 'server-v*' | grep -E '^server-v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$GITHUB_REF_NAME" || true); do
+            if [ "$(printf '%s\n%s\n' "$t" "$base" | sort -V | tail -n1)" = "$t" ] &&
+              git merge-base --is-ancestor "$t" "$GITHUB_SHA"; then
+              echo "::error::$GITHUB_SHA already contains $t, a higher version than $GITHUB_REF_NAME."
+              exit 1
+            fi
+          done
+
+      - name: Work out tags
+        id: tags
+        run: |
+          git tag -l 'server-v*' | bash .github/scripts/server-image-tags.sh "$GITHUB_REF" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          # SBOM and SLSA provenance stored next to the image in GHCR.
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            VERSION=${{ steps.tags.outputs.version }}
+            COMMIT=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.title=lite-server
+            org.opencontainers.image.description=Server for lite, a self-hosted gym tracker
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          # GHCR reads the description and repo link of a multi-arch image
+          # from the index.
+          annotations: |
+            index:org.opencontainers.image.description=Server for lite, a self-hosted gym tracker
+            index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            index:org.opencontainers.image.licenses=AGPL-3.0-only
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Signed by GitHub's Sigstore instance. Anyone can check an image with:
+      #   gh attestation verify oci://ghcr.io/shouryadixitisverycool/lite-server:<tag> \
+      #     --repo shouryadixitisverycool/lite \
+      #     --signer-workflow shouryadixitisverycool/lite/.github/workflows/server-release.yml
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      # lite-server version prints the same JSON as GET /v1/meta.
+      - name: Check the pushed image
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE@$DIGEST"
+          for platform in linux/amd64 linux/arm64; do
+            docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Manifest}}' |
+              jq -e --arg p "$platform" '[.manifests[].platform | "\(.os)/\(.architecture)"] | index($p)' >/dev/null
+          done
+          meta=$(docker run --rm --platform linux/amd64 "$IMAGE@$DIGEST" version)
+          echo "$meta"
+          test "$(jq -r .version <<<"$meta")" = "$VERSION"
+          test "$(jq -r .commit <<<"$meta")" = "$GITHUB_SHA"
+
+  release:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # This job never logs in to GHCR, so this is what a self-hoster sees.
+      # GHCR makes a new package private, and the repo being public doesn't
+      # change that. See "Releasing" in server/README.md.
+      - name: Image is public
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          if ! docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null; then
+            echo "::error::Can't pull $IMAGE:$VERSION without logging in. Make the package public (https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/lite-server/settings, Danger Zone), then re-run this job."
+            exit 1
+          fi
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          PRERELEASE: ${{ needs.publish.outputs.prerelease }}
+          LATEST: ${{ needs.publish.outputs.latest }}
+          PREVIOUS: ${{ needs.publish.outputs.previous }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          cat > notes.md <<EOF
+          Server image for linux/amd64 and linux/arm64:
+
+          \`\`\`
+          docker pull $IMAGE:$VERSION
+          \`\`\`
+
+          Digest \`$DIGEST\`. To update a self-hosted server, see [deploy/README.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/deploy/README.md#update).
+
+          EOF
+          args=(--verify-tag --title "Server $VERSION" --notes-file notes.md --generate-notes)
+          if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          args+=("--latest=$LATEST")
+          cp deploy/docker-compose.yml docker-compose.yml
+          cp deploy/.env.example env.example
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" docker-compose.yml env.example
