@@ -109,8 +109,11 @@ CREATE TABLE applied_ops (
   user_id    uuid NOT NULL,
   op_id      uuid NOT NULL,
   status     text NOT NULL,              -- 'applied' | 'rejected'
-  code       text,
-  rev        bigint NOT NULL,
+  code       text,                       -- rejection code
+  deleted_entity text,                   -- for code 'deleted'
+  deleted_id     uuid,                   -- for code 'deleted'
+  message    text,
+  rev        bigint,                     -- NULL for rejections
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, op_id)
 );
@@ -122,7 +125,7 @@ Notes:
 - `owner_id` on entries and sets is copied from the workout, so an ownership check never needs a join.
 - Entries and sets have no `rev`. Pull finds them through their workout. Their `deleted` flag exists so a later write to a deleted ID gets `deleted`, not a fresh create.
 - `pr_kinds` and `CHECK` constraints use `text`, not Postgres enums. Widening a `CHECK` is a plain `ALTER TABLE`. Changing an enum is harder.
-- `sync_state` gets a row when the user signs up (accounts PR), or lazily on first push with `INSERT ... ON CONFLICT DO NOTHING`.
+- Sign-up (accounts PR) creates the `profiles` row with `rev = 1` and the `sync_state` row with `rev = 1`, so a new device's first pull sees the profile. Code that bumps a counter still runs `INSERT ... ON CONFLICT DO NOTHING` first, and pull treats a missing row as tip 0.
 - A nightly job deletes `applied_ops` rows older than 90 days, using `applied_ops_created` (decision 4).
 - Tombstones are never purged in month one (decision 5).
 
@@ -130,7 +133,7 @@ Notes:
 
 ### Push
 
-Per op: one primary-key lookup in `applied_ops`, one primary-key lookup of the row (and its parent for children), one `INSERT ... ON CONFLICT (id) DO UPDATE` with only the patched columns, one `UPDATE workouts SET rev, updated_at` for children, one `INSERT` into `applied_ops`. All by primary key. Ops depend on earlier ops in the same push, so use two round trips: one pgx batch that reads `applied_ops` and every referenced row and parent, validation in Go (tracking rows created or deleted earlier in the push), then one pgx batch with every write. See [push-pull.md](push-pull.md#what-the-server-does).
+Per op: one primary-key lookup in `applied_ops`, one primary-key lookup of the row (and its parent for children), one `INSERT` for a create or one `UPDATE` of only the patched columns for a patch (not `INSERT ... ON CONFLICT`, whose `NOT NULL` checks fail on a partial patch), one `UPDATE workouts SET rev, updated_at` for children, one `INSERT` into `applied_ops`. All by primary key. Ops depend on earlier ops in the same push, so use two round trips: one pgx batch that reads `applied_ops` and every referenced row and parent, validation in Go (tracking rows created or deleted earlier in the push), then one pgx batch with every write. See [push-pull.md](push-pull.md#what-the-server-does).
 
 None of these get slower as history grows, apart from B-tree depth.
 
@@ -141,12 +144,16 @@ One `REPEATABLE READ` read-only transaction. The algorithm is in [push-pull.md](
 **Round trip 1:** owners and tips.
 
 ```sql
-SELECT friend_id FROM friendships WHERE user_id = $me;
+SELECT f.friend_id, f.created_at, p.display_name
+FROM friendships f JOIN profiles p ON p.user_id = f.friend_id
+WHERE f.user_id = $me;
 SELECT user_id, rev FROM sync_state WHERE user_id = ANY($me || $friends);
--- plus the profile row if self's cursor is below its tip
+-- An owner with no sync_state row has tip 0.
 ```
 
-If every owner is at its tip, stop here. That's the fast path, and most pulls take it.
+If any cursor value is above its owner's tip (the server was restored from a backup), answer as for an unparseable cursor: start from no cursor and set `reset: true`.
+
+If every owner is at its tip, stop here and return the fast-path response from [push-pull.md](push-pull.md#the-cursor): `serverTime`, `owners`, `profile: null`, empty lists, the same cursor, `hasMore: false`. Most pulls take this path.
 
 **Then, for one owner at a time, chunks.** A chunk for owner X starting at cursor `c`:
 
@@ -155,6 +162,7 @@ If every owner is at its tip, stop here. That's the fast path, and most pulls ta
 SELECT * FROM workouts WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 21;
 SELECT * FROM custom_exercises WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 -- self only:
+SELECT * FROM profiles         WHERE user_id  = $x AND rev > $c;
 SELECT * FROM routines         WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
@@ -164,9 +172,9 @@ SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c ORDER BY rev LIM
 
 In Go:
 
-1. For each query that returned N + 1 rows, rows at its last `rev` may be incomplete. Let `hi` be the smallest such last `rev`. If no query was cut, `hi` is the owner's tip + 1.
-2. Keep rows with `rev < hi`. They're complete: every table returned all its rows below `hi`. The new cursor for X is `hi - 1`.
-3. If that keeps nothing (one `rev` has more than N rows in some table), query all tables for `rev = hi` with no limit and keep those. The new cursor is `hi`. One `rev` is bounded: a push has at most 200 ops, and `core` keeps PR recompute pushes to 20 workouts.
+1. **No query was cut** (none returned N + 1 rows). Keep every row. The new cursor for X is X's tip. This also covers a chunk with no rows at all, when X's only changes since `c` were private (a routine edit) or had no rows (an invite accept).
+2. **Some query was cut.** Rows at its last `rev` may be incomplete. Let `hi` be the smallest last `rev` among the cut queries. Keep rows with `rev < hi`. They're complete, because every table returned all its rows below `hi`. The new cursor is `hi - 1`.
+3. **Some query was cut and step 2 kept nothing**, because one `rev` holds more than N rows in some table. Query all tables for `rev = hi` with no limit and keep those. The new cursor is `hi`. One `rev` is bounded: a push has at most 200 ops, so it touches at most 200 top-level rows.
 4. Load children for the kept workouts that aren't deleted, in round trip:
 
 ```sql

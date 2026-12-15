@@ -92,7 +92,7 @@ Reordering: the client renumbers the entries whose position changed and sends on
 | `completedAt` | timestamp or null | | `null` means planned. Setting it means done. Clearing it means undone. |
 | `prKinds` | array of `"weight"`, `"reps"`, `"volume"`, `"oneRm"`, `"duration"`, `"distance"` | | Default `[]`. Computed by the owner's `core` when the set is completed or edited, and sent like any other field. Friends' apps display it and never recompute it. |
 
-PR flags are data, not something the server derives. That keeps PR logic in one place (`core`) and lets friends see the PR badge the owner saw. If two devices disagree, the last write wins like any field. `core` recomputes when history changes (a deleted workout can change later PRs) and sends patches for any set whose `prKinds` changed.
+PR flags are data, not something the server derives. That keeps PR logic in one place (`core`) and lets friends see the PR badge the owner saw. If two devices disagree, the last write wins like any field. `core` recomputes when the user changes history on this device (logs, edits or deletes a set or workout, or imports) and sends patches for any set whose `prKinds` changed. Data that arrives by pull never triggers a recompute that writes. Otherwise a new phone, getting history page by page in `rev` order, would flag sets as PRs before the older workouts arrived and push wrong badges to friends.
 
 ### customExercise
 
@@ -167,6 +167,8 @@ The ID is `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, so a second tap fr
 The server also returns `targetOwnerId` (owner of the workout) on reactions in pull. Clients don't send it.
 
 The server rejects a reaction with `forbidden` if the workout's owner isn't a friend, and `invalid` if the set isn't completed in that workout. Reacting to your own set is `invalid`.
+
+A reaction stays in the database when its set is later marked not done or its workout is deleted. Clients show a reaction only if its set is present locally with `completedAt` set. No server write is needed to hide it.
 
 ## Friendships and invites
 

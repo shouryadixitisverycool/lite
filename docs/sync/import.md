@@ -12,12 +12,14 @@ A set logged during those 10 seconds goes into the outbox behind the import and 
 
 ## On the phone
 
+Import is disabled until this device has finished a pull with `hasMore: false` since sign-in. Otherwise the skip rules below can't see workouts the user already has, and re-sent rows would overwrite edits made on another device.
+
 1. `core` parses the CSV and groups rows into workouts, entries and sets with the algorithm below.
-2. It maps exercise names (ARCHITECTURE.md, "Hevy import"). Unmatched names become custom exercises.
+2. It maps exercise names (ARCHITECTURE.md, "Hevy import"). Unmatched names become custom exercises, unless a custom exercise with that deterministic ID already exists locally, in which case it's reused and no op is sent.
 3. It skips any workout whose ID already exists locally (already imported, from this file or an earlier one). It also skips, by default, workouts that start after the user's first workout logged in lite, because those were probably logged in both apps. The import screen shows both counts and has a switch to include the second group.
 4. It builds the remaining workouts in `startedAt` order and computes `prKinds` for each set against the history so far, the same way live logging does.
 5. It writes them to SQLite 25 workouts per transaction, so the UI thread never waits on one long transaction. Each transaction writes the rows and appends their ops: custom exercises first, then each workout, its entries, and their sets.
-6. After the last chunk, `core` recomputes `prKinds` on existing app-logged sets whose PR status changed now that older history exists, and appends patches for them. It sends them in groups of at most 20 workouts per outbox transaction, to keep any one `rev` small (see [server.md](server.md#pull)).
+6. After the last chunk, `core` recomputes `prKinds` on existing app-logged sets whose PR status changed now that older history exists, and appends patches for them.
 
 Imported workouts show in history as soon as they're in SQLite. Syncing them happens in the background.
 
@@ -56,18 +58,21 @@ Check this table against a real export in week 1 and fix it in this file.
 | `start_time`, `end_time` | `startedAt`, `finishedAt` | Hevy writes local time without an offset (to be checked). Read it in the phone's current time zone and convert to UTC. A missing `end_time` becomes `start_time`. |
 | `description` | `workout.notes` | Trim. Empty becomes `null`. Cut to 2,000 characters. |
 | `exercise_title` | `exerciseEntry.exerciseId` | Mapping table, else a custom exercise. Custom exercise names are cut to 100 characters. |
+| (none) | `exerciseEntry.position` | `n`, the entry's index in the workout |
+| (none) | `customExercise.kind` | From the first CSV row with that title: weight and reps filled → `weightReps`; reps only → `repsOnly`; distance filled → `distanceDuration`; weight and duration → `weightDuration`; duration only → `duration`; nothing → `weightReps`. |
+| (none) | `set.position` | The set's index in its entry, from 0, in file order. (The `#k` suffix for duplicate `set_index` values is only for the ID hash.) |
 | `superset_id` | `exerciseEntry.supersetGroup` | Empty is `null`. Otherwise number distinct values in order of first appearance in the workout, from 0. |
 | `exercise_notes` | `exerciseEntry.notes` | Same rules as `description` |
 | `set_type` | `set.type` | `normal` → `normal`, `warmup` → `warmup`, `dropset` → `drop`, `failure` → `failure`. Anything else → `normal`. |
-| `weight_kg` | `set.weightG` | `round(weight_kg × 1000)`. Empty is `null`. |
-| `reps` | `set.reps` | Integer. Empty is `null`. |
-| `distance_km` | `set.distanceM` | `round(distance_km × 1000)` |
-| `duration_seconds` | `set.durationS` | Integer |
+| `weight_kg` | `set.weightG` | `round(weight_kg × 1000)`. Empty is `null`. If the export has `weight_lbs` instead (imperial accounts, to be checked), `round(weight_lbs × 453.59237)`. |
+| `reps` | `set.reps` | Parse as a number and round (`"8.0"` is 8). Empty is `null`. |
+| `distance_km` | `set.distanceM` | `round(distance_km × 1000)`. Empty is `null`. For `distance_miles`, `round(miles × 1609.344)`. |
+| `duration_seconds` | `set.durationS` | Parse and round. Empty is `null`. |
 | `rpe` | `set.rpe` | Round to the nearest 0.5. Outside 1 to 10 becomes `null`. |
 | (none) | `set.completedAt` | The workout's `startedAt`. Every imported set is completed. |
 | (none) | `workout.source` | `"hevy"` |
 
-Out-of-range numbers are clamped to the limits in [data-model.md](data-model.md), so a strange file can't produce `invalid` rejections.
+Out-of-range numbers are clamped to the limits in [data-model.md](data-model.md), and a number that doesn't parse becomes `null`, so a strange file can't produce `invalid` rejections. A workout whose `start_time` doesn't parse is skipped and counted on the import screen.
 
 ## Batches and friends
 

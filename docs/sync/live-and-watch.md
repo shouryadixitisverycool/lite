@@ -127,21 +127,23 @@ The phone rewrites the state item whenever the workout changes, from any source:
 
 The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
 
-The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when the watch sees its data item deleted (the phone deletes it after handling), which works however many commands were queued.
+The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when a state arrives whose `handled` list contains its `msgId`, or whose newest `handled` entry has a higher `msgId`. Since `msgId`s are monotonic, that works however many commands were queued.
 
 ### How a watch tap reaches the outbox
 
 1. The watch writes `/lite/v1/cmd/<msgId>`.
 2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
-3. JS processes all pending commands in `msgId` order, never in parallel. For each, in one SQLite transaction:
+3. JS processes all pending commands in `msgId` order, one at a time. For each, in one SQLite transaction:
    - If `msgId` is in the `watch_inbox` table, skip to step 4. It was already handled.
-   - Call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does.
-   - Insert `msgId` and its result into `watch_inbox`.
-4. After commit, delete the data item and rewrite the state item with the result in `handled`.
+   - If `watch_inbox` already has a higher `msgId` for the same `setId`, record `ok: true` and write nothing. A newer command for that set has already been applied, and this one arrived late.
+   - If the workout is finished or the set is gone, record `ok: false` with `reason: "workout_finished"` or `"set_removed"`.
+   - Otherwise call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does.
+   - Insert `msgId`, `setId` and the result into `watch_inbox`.
+4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. In that order, so the watch never sees its command gone while still holding the old state.
 
 The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` makes a command apply once on the phone. `opId` makes the op apply once on the server. A crash at any step either redoes the step or skips it on retry. It never writes the set twice.
 
-If the set no longer exists (deleted on the phone, or removed when the workout finished), the phone records `ok: false, reason: "set_removed"`, and the watch shows "Set was removed on phone" for 2 seconds.
+On `ok: false`, the watch shows "Set was removed on phone" or "Workout already finished" for 2 seconds.
 
 `watch_inbox` keeps the last 500 IDs. Data items for older commands are long gone by then.
 
@@ -153,12 +155,12 @@ A tap still in transit over Bluetooth can't be seen. It arrives after the finish
 
 ### Races between phone and watch
 
-The phone is the only writer, so the server never sees a phone/watch conflict. Locally, the phone applies changes in the order they reach it.
+The phone is the only writer, so the server never sees a phone/watch conflict. Locally, a phone tap applies at once. A watch command applies when it's processed, after any newer command for the same set.
 
 - **Watch taps done, user edits reps on the phone before it arrives.** The command carries no reps, so the phone's edit stays.
 - **Watch taps done, phone also taps done on the same set.** The set is completed twice with slightly different `completedAt`. The second write wins. Harmless.
 - **Watch taps done on set 3 while the phone has moved on.** The command names its `setId`, so it completes set 3, not whatever is current on the phone.
-- **Watch taps done then undone while disconnected.** Both arrive together and run in `msgId` order, so the set ends undone.
+- **Watch taps done then undone while disconnected.** The Data Layer doesn't promise to deliver separate items in order. If they arrive together, they run in `msgId` order. If `setUndone` arrives first, it applies, and the late `setDone` is skipped because `watch_inbox` already has a higher `msgId` for that set. Either way the set ends undone.
 - **The watch's screen is stale.** The watch shows its pending commands on top of the last state.
 
 The watch never creates or deletes sets in month one.
