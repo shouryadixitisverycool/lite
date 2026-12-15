@@ -175,21 +175,44 @@ async function readFriend(
   windowMs: number,
   boundaries: readonly number[],
 ): Promise<FriendOverview> {
-  // Uses the partial index workouts_owner_in_progress. Few rows per friend.
-  const inProgressRows = await db.all(
-    `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NULL ORDER BY started_at_ms DESC, id DESC`,
-    [owner.userId],
-  );
-  const live = inProgressRows
-    .map(workoutCodec.decode)
-    .find((w) => isTrainingNow(w, nowMs, serverClockOffsetMs, windowMs));
+  // SQL narrows each choice to a few rows; selectFriendActivity makes the
+  // final pick so ties and odd timestamps resolve exactly as it does.
+  const pick = (workouts: StoredWorkout[]): StoredWorkout | null => {
+    const result = selectFriendActivity(
+      workouts.map((workout) => ({ workout, entries: [], sets: [] })),
+      nowMs,
+      serverClockOffsetMs,
+      windowMs,
+    );
+    return result.kind === "none" ? null : result.workout;
+  };
 
-  // Uses the partial index workouts_owner_finished: one index probe.
-  const lastRow = await db.get(
-    `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NOT NULL ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
+  // Uses the partial index workouts_owner_in_progress. Few rows per friend.
+  const inProgress = (
+    await db.all(
+      `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NULL`,
+      [owner.userId],
+    )
+  ).map(workoutCodec.decode);
+  const live = pick(
+    inProgress.filter((w) =>
+      isTrainingNow(w, nowMs, serverClockOffsetMs, windowMs),
+    ),
+  );
+
+  // Uses the partial index workouts_owner_finished: the newest start time,
+  // every workout tied with it, and any whose start time didn't parse.
+  const newest = await db.get<{ started_at_ms: number | null }>(
+    "SELECT started_at_ms FROM workouts WHERE owner_id = ? AND finished_at IS NOT NULL AND started_at_ms IS NOT NULL ORDER BY started_at_ms DESC LIMIT 1",
     [owner.userId],
   );
-  const lastFinished = lastRow ? workoutCodec.decode(lastRow) : null;
+  const finishedCandidates = (
+    await db.all(
+      `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NOT NULL AND (started_at_ms = ? OR started_at_ms IS NULL)`,
+      [owner.userId, newest ? Number(newest.started_at_ms) : null],
+    )
+  ).map(workoutCodec.decode);
+  const lastFinished = pick(finishedCandidates);
   const lastDetails = lastFinished ? await loadDetails(db, lastFinished) : null;
 
   const candidates: FriendWorkoutWithDetails[] = [];

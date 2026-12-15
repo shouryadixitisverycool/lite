@@ -32,7 +32,7 @@ Rules for the connection:
 - Give the store its own connection and do every write through `store.transaction()`. The unfriend prune finds rows through a `known_owners` table that only the store's upserts fill in. Rows written behind the store's back can survive an unfriend.
 - Run any extra screen query through `store.read(async (db) => ...)`. It waits for the running transaction to finish, so it never sees half a write.
 - Don't call `withTransactionAsync` on the same connection. The store already wraps each transaction.
-- Don't call `read()`, `getFriendsOverview()` or `transaction()` inside a `transaction()` callback. The inner call waits for the outer one, which waits for it, and neither finishes. Refresh the screen after the save resolves.
+- Don't call `read()`, `getFriendsOverview()` or `transaction()` inside a `transaction()` or `read()` callback. They share one queue, so the inner call waits for the outer one, which waits for it, and neither finishes. Refresh the screen after the save resolves. Inside `read()`, use `readFriendsOverview(db, options)`.
 
 In Node, wrap `node:sqlite` with `createNodeSqliteDriver(new DatabaseSync(path))`.
 
@@ -44,7 +44,7 @@ The connection runs with `journal_mode = WAL`, `synchronous = NORMAL` and `forei
 
 The data tables have no foreign keys. The sync rules keep children whose parent is gone (a pending set under a workout the server deleted), so cascades live in TypeScript, the same as in `MemorySyncStore`.
 
-Workouts also store `started_at_ms` and `updated_at_ms`, and sets store `completed_at_ms`. Range queries and ordering use these integers, because wire timestamps don't all have the same number of fraction digits and so don't sort as strings.
+Workouts also store `started_at_ms` and `updated_at_ms`, sets store `completed_at_ms`, and reactions store `updated_at_ms`. Range queries and ordering use these integers, because wire timestamps don't all have the same number of fraction digits and so don't sort as strings.
 
 ## Friends screen
 
@@ -54,7 +54,7 @@ Workouts also store `started_at_ms` and `updated_at_ms`, and sets store `complet
 - `lastWorkout`: duration, exercise ids in order, completed set count, and PR sets with their reactions that aren't removed.
 - `trainedDays`: one flag per day of the week strip, set when any workout started that day. The default strip is the 7 local calendar days ending today, because whether a week starts on Monday or Sunday depends on the locale. Pass `dayBoundariesMs` for a calendar week.
 
-Each friend costs about eight indexed lookups: by `owner_id` on partial indexes for in-progress and finished workouts, then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table.
+Each friend costs about nine indexed lookups: by `owner_id` on partial indexes for in-progress and finished workouts, then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table.
 
 ## Measured speed
 
@@ -62,8 +62,8 @@ Each friend costs about eight indexed lookups: by `owner_id` on partial indexes 
 
 | Action | Budget | p95 |
 |---|---|---|
-| Save a set and its outbox row in one transaction | < 20 ms | 0.34–0.41 ms |
-| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.2–2.3 ms |
-| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.1–3.4 ms |
+| Save a set and its outbox row in one transaction | < 20 ms | 0.42–0.47 ms |
+| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.9–3.2 ms |
+| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.3–3.4 ms |
 
 These numbers come from Node 24 `node:sqlite` on an AWS Graviton dev box (Linux arm64), on a file in the OS temp directory. A phone will be slower, and expo-sqlite adds a native bridge hop per statement. Measure on the slowest phone before reading these as phone numbers.

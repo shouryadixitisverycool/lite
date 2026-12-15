@@ -11,6 +11,7 @@ import {
   SqliteSyncStore,
   type StoredWorkout,
   type StoredWorkoutSet,
+  selectFriendActivity,
   type Uuid,
 } from "../index.ts";
 import {
@@ -595,6 +596,63 @@ describe("SqliteSyncStore on disk", () => {
     expect(
       ria?.activity.kind === "training_now" && ria.activity.workout.id,
     ).toBe(u(0x201));
+    db.close();
+  });
+
+  it("breaks start-time ties the same way selectFriendActivity does", async () => {
+    const { store, db } = await openAt(nextPath());
+    const nowMs = Date.parse("2026-12-15T12:00:00.000Z");
+    const u = (n: number): Uuid =>
+      `0193c8a1-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+    const w = (
+      id: Uuid,
+      startedAt: string,
+      finishedAt: string | null,
+    ): StoredWorkout => ({
+      id,
+      ownerId: RIA,
+      updatedAt: "2026-12-15T11:50:00.000Z",
+      title: id,
+      notes: null,
+      startedAt,
+      finishedAt,
+      routineId: null,
+      source: "app",
+      syncError: false,
+    });
+    // Same instant, different strings: the helper ranks by string first.
+    const workouts = [
+      w(u(0x2), "2026-12-15T10:00:00Z", null),
+      w(u(0x9), "2026-12-15T10:00:00.000Z", null),
+      w(u(0x12), "2026-12-14T10:00:00Z", "2026-12-14T11:00:00Z"),
+      w(u(0x19), "2026-12-14T10:00:00.000Z", "2026-12-14T11:00:00Z"),
+    ];
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({
+        owners: [
+          { userId: RIA, self: false, displayName: "Ria", friendsSince: null },
+        ],
+      });
+      for (const workout of workouts) await tx.upsertWorkout(workout);
+    });
+    const details = (list: StoredWorkout[]) =>
+      list.map((workout) => ({ workout, entries: [], sets: [] }));
+    const expectedLive = selectFriendActivity(details(workouts), nowMs, 0);
+    const expectedLast = selectFriendActivity(
+      details(workouts.filter((x) => x.finishedAt !== null)),
+      nowMs,
+      0,
+    );
+
+    const [ria] = (await store.getFriendsOverview({ nowMs })).friends;
+    expect(ria?.activity.kind).toBe("training_now");
+    expect(expectedLive.kind).toBe("training_now");
+    expect(ria?.activity.kind !== "none" && ria?.activity.workout.id).toBe(
+      expectedLive.kind !== "none" && expectedLive.workout.id,
+    );
+    expect(ria?.lastWorkout?.workout.id).toBe(
+      expectedLast.kind !== "none" && expectedLast.workout.id,
+    );
     db.close();
   });
 });

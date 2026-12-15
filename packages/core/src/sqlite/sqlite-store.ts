@@ -163,8 +163,9 @@ export class SqliteSyncStore implements SyncStore {
    * pending write. Use this for screen queries the store doesn't cover.
    *
    * Don't call `read()`, `getFriendsOverview()` or `transaction()` from
-   * inside a `transaction()` callback: the inner call waits for the outer
-   * one to finish, which never happens.
+   * inside a `transaction()` or `read()` callback. They share one queue, so
+   * the inner call waits for the outer one to finish, which never happens.
+   * Inside `read()`, call `readFriendsOverview(db, options)` instead.
    */
   read<T>(fn: (db: SqlDatabase) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {

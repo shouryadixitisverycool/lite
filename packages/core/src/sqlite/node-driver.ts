@@ -23,7 +23,7 @@ export interface NodeSqliteDatabaseLike {
 
 /**
  * Wraps a `node:sqlite` `DatabaseSync` (Node 22.13+) as a `SqlDatabase`.
- * Prepared statements are cached by SQL text, up to 256. Used by the tests and
+ * Prepared statements are cached by SQL text, keeping the 256 most recently used. Used by the tests and
  * benchmarks, and by any plain Node tool that wants a local store.
  */
 export function createNodeSqliteDriver(
@@ -32,13 +32,19 @@ export function createNodeSqliteDriver(
   const statements = new Map<string, NodeSqliteStatementLike>();
   const prepare = (sql: string): NodeSqliteStatementLike => {
     let statement = statements.get(sql);
-    if (!statement) {
+    if (statement) {
+      // Move to the back so the store's hot statements are evicted last.
+      statements.delete(sql);
+    } else {
       statement = db.prepare(sql);
       // The store uses a fixed set of statements. Caller SQL passed through
-      // read() may not be, so keep the cache bounded.
-      if (statements.size >= MAX_CACHED_STATEMENTS) statements.clear();
-      statements.set(sql, statement);
+      // read() may not be, so drop the least recently used past the cap.
+      const oldest = statements.keys().next();
+      if (statements.size >= MAX_CACHED_STATEMENTS && !oldest.done) {
+        statements.delete(oldest.value);
+      }
     }
+    statements.set(sql, statement);
     return statement;
   };
 

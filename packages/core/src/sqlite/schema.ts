@@ -242,8 +242,10 @@ export async function migrateSqliteSchema(
 
   // foreign_keys is on so that any FOREIGN KEY a later migration adds is
   // enforced. v1 declares none on purpose; see the note on SQLITE_MIGRATIONS.
+  // busy_timeout: a second connection waits for the lock instead of failing
+  // at once with SQLITE_BUSY.
   await db.exec(
-    "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
+    "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
   );
 
   const readVersion = async () =>

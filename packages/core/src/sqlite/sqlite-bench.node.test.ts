@@ -114,10 +114,11 @@ beforeAll(async () => {
           });
           for (let s = 0; s < SETS_PER_ENTRY; s++) {
             const setId = id();
-            // Every 50th set is a PR, and so is the top set of the first
+            // Every 50th set is a PR, and so is the top set of every
             // exercise in each user's latest workout, so the friends screen
             // also runs its reactions lookup.
-            const isPr = (day + e + s) % 50 === 0 || (day === 1 && s === 2);
+            const isLatest = day - 2 < 1;
+            const isPr = (day + e + s) % 50 === 0 || (isLatest && s === 2);
             await tx.upsertSet({
               id: setId,
               ownerId: owner.userId,
