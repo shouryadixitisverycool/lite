@@ -27,14 +27,15 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadAll(t *testing.T) {
 	c, err := Load(env(map[string]string{
-		"LITE_HTTP_ADDR":        "127.0.0.1:9000",
-		"LITE_ADMIN_ADDR":       "127.0.0.1:6060",
-		"LITE_DATABASE_URL":     testURL,
-		"LITE_LOG_LEVEL":        "debug",
-		"LITE_LOG_FORMAT":       "TEXT",
-		"LITE_SHUTDOWN_TIMEOUT": "3s",
-		"LITE_TRUSTED_PROXIES":  "127.0.0.1, 172.16.0.0/12,::1",
-		"LITE_PUBLIC_URL":       "HTTPS://lite.example.com/",
+		"LITE_HTTP_ADDR":          "127.0.0.1:9000",
+		"LITE_ADMIN_ADDR":         "127.0.0.1:6060",
+		"LITE_DATABASE_URL":       testURL,
+		"LITE_LOG_LEVEL":          "debug",
+		"LITE_LOG_FORMAT":         "TEXT",
+		"LITE_SHUTDOWN_TIMEOUT":   "3s",
+		"LITE_TRUSTED_PROXIES":    "127.0.0.1, 172.16.0.0/12,::1",
+		"LITE_PUBLIC_URL":         "HTTPS://lite.example.com/",
+		"LITE_LIVE_PING_INTERVAL": "2s",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +43,7 @@ func TestLoadAll(t *testing.T) {
 	if c.HTTPAddr != "127.0.0.1:9000" || c.AdminAddr != "127.0.0.1:6060" || c.LogLevel != slog.LevelDebug ||
 		c.LogFormat != "text" || c.ShutdownTimeout != 3*time.Second ||
 		fmt.Sprint(c.TrustedProxies) != "[127.0.0.1/32 172.16.0.0/12 ::1/128]" ||
-		c.PublicURL != "https://lite.example.com" {
+		c.PublicURL != "https://lite.example.com" || c.LivePingInterval != 2*time.Second {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }
@@ -68,6 +69,8 @@ func TestLoadErrors(t *testing.T) {
 		{"bad format", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LOG_FORMAT": "xml"}, []string{"LITE_LOG_FORMAT"}},
 		{"bad timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "soon"}, []string{"LITE_SHUTDOWN_TIMEOUT"}},
 		{"negative timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "-1s"}, []string{"must be positive"}},
+		{"bad ping interval", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LIVE_PING_INTERVAL": "often"}, []string{"LITE_LIVE_PING_INTERVAL"}},
+		{"zero ping interval", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LIVE_PING_INTERVAL": "0s"}, []string{"LITE_LIVE_PING_INTERVAL: must be positive"}},
 		{
 			"reports every error",
 			map[string]string{"LITE_LOG_LEVEL": "loud", "LITE_LOG_FORMAT": "xml"},

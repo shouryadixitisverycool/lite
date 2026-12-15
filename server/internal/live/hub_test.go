@@ -288,3 +288,51 @@ func TestHubNotifyToFrameLatency(t *testing.T) {
 		t.Fatalf("p95 %s, want under 50ms on loopback", p95)
 	}
 }
+
+// Ping frames are invisible to React Native and browser WebSockets, so each
+// ping also sends a text keepalive the client's silence timer can see.
+func TestHubSendsTextKeepaliveWithEachPing(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{PingInterval: 50 * time.Millisecond})
+	defer hub.Shutdown(context.Background())
+	c := dialTestHub(t, hub, uuid.New(), uuid.New())
+
+	if msg := c.next(t, 2*time.Second); msg["t"] != "hello" {
+		t.Fatalf("hello = %v", msg)
+	}
+	for i := 0; i < 3; i++ {
+		if msg := c.next(t, time.Second); msg["t"] != "ping" || len(msg) != 1 {
+			t.Fatalf("keepalive %d = %v, want {\"t\":\"ping\"}", i, msg)
+		}
+	}
+}
+
+// A half-open client never answers the close frame. Shutdown must not wait
+// the library's full 5 s close handshake for it.
+func TestHubShutdownDoesNotWaitForHalfOpenClient(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{PingInterval: time.Hour})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		hub.ServeConn(r.Context(), conn, uuid.New(), uuid.New(), nil)
+	}))
+	defer srv.Close()
+	dialCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Never read: the client can't see the close frame, like a dead phone.
+	conn, _, err := websocket.Dial(dialCtx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	time.Sleep(100 * time.Millisecond)
+
+	start := time.Now()
+	shutCtx, cancelShut := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShut()
+	hub.Shutdown(shutCtx)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Shutdown took %s with a half-open client, want about %s", elapsed, shutdownCloseWait)
+	}
+}

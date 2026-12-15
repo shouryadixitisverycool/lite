@@ -40,6 +40,10 @@ export interface WireRecord {
   requestBody: unknown;
   /** Parsed JSON response body, when it parsed. */
   body: unknown;
+  /** Request URL with query string, for checking which cursor a pull sent. */
+  url: string;
+  /** Network error message when the exchange failed before a full response. */
+  error: string | null;
 }
 
 export class WireLog {
@@ -50,8 +54,40 @@ export class WireLog {
   fetchFor(device: string): FetchLike {
     return async (input, init) => {
       const started = performance.now();
-      const res = await fetch(input, init as RequestInit);
-      const text = await res.clone().text();
+      let requestBody: unknown;
+      let pushOps: number | null = null;
+      if (typeof init?.body === "string") {
+        requestBody = JSON.parse(init.body);
+        pushOps = (requestBody as PushRequest).ops?.length ?? null;
+      }
+      const url = new URL(input);
+      const base = {
+        device,
+        method: init?.method ?? "GET",
+        path: url.pathname,
+        url: `${url.pathname}${url.search}`,
+        pushOps,
+        requestBody,
+      };
+      let res: Response;
+      let text: string;
+      try {
+        res = await fetch(input, init as RequestInit);
+        text = await res.clone().text();
+      } catch (error) {
+        // Record failed exchanges too, so chaos tests can see what was retried.
+        this.records.push({
+          ...base,
+          status: 0,
+          ms: performance.now() - started,
+          endMs: performance.now(),
+          contentEncoding: null,
+          contentType: null,
+          body: undefined,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
       const endMs = performance.now();
       const ms = endMs - started;
       let body: unknown;
@@ -60,25 +96,15 @@ export class WireLog {
       } catch {
         body = undefined;
       }
-      let pushOps: number | null = null;
-      let requestBody: unknown;
-      if (typeof init?.body === "string") {
-        requestBody = JSON.parse(init.body);
-        pushOps = (requestBody as PushRequest).ops?.length ?? null;
-      }
-      const url = new URL(input);
       this.records.push({
-        device,
-        method: init?.method ?? "GET",
-        path: url.pathname,
+        ...base,
         status: res.status,
         ms,
         endMs,
         contentEncoding: res.headers.get("content-encoding"),
         contentType: res.headers.get("content-type"),
-        pushOps,
-        requestBody,
         body,
+        error: null,
       });
       return res;
     };
@@ -213,6 +239,23 @@ function nodeLiveSocket(
 export interface DeviceOptions {
   pullLimit?: number;
   protocolVersion?: number;
+  /**
+   * Origin for HTTP and the live socket. Defaults to the server's own URL;
+   * the chaos suite points it at a fault-injecting proxy.
+   */
+  url?: string;
+  /** Seeded random for backoff jitter. Defaults to a fixed 0.5. */
+  random?: () => number;
+  /** Sync engine backoff. Defaults to 50 ms base, 200 ms cap. */
+  backoffBaseMs?: number;
+  backoffMaxMs?: number;
+  /** Live socket reconnect backoff. Defaults to 50 ms base, 200 ms cap. */
+  liveBackoffBaseMs?: number;
+  liveBackoffMaxMs?: number;
+  /** Client request timeout. Defaults to core's 15 s. */
+  requestTimeoutMs?: number;
+  /** Live silence timeout. Defaults to core's 75 s. */
+  heartbeatTimeoutMs?: number;
 }
 
 export class Device {
@@ -227,11 +270,15 @@ export class Device {
   readonly frames: Array<{ data: string; atMs: number }> = [];
   readonly terminal: Array<{ reason: LiveTerminalReason; code: number }> = [];
   readonly liveStatuses: LiveClientStatus[] = [];
+  /** Every live status change with performance.now(), for recovery timing. */
+  readonly liveStatusLog: Array<{ status: LiveClientStatus; atMs: number }> =
+    [];
   recomputeCount = 0;
   live: LiveClient | null = null;
   token: string | null;
   private readonly baseUrl: string;
   private readonly wire: WireLog;
+  private readonly options: DeviceOptions;
 
   constructor(
     baseUrl: string,
@@ -240,16 +287,20 @@ export class Device {
     session: Session,
     options: DeviceOptions = {},
   ) {
-    this.baseUrl = baseUrl;
+    this.baseUrl = options.url ?? baseUrl;
+    this.options = options;
     this.wire = wire;
     this.name = name;
     this.session = session;
     this.token = session.token;
     this.writer = createLocalWriter({ ownerId: session.user.id });
     const transport = createFetchSyncTransport({
-      baseUrl,
+      baseUrl: this.baseUrl,
       getToken: () => this.token,
       fetch: wire.fetchFor(name),
+      ...(options.requestTimeoutMs !== undefined
+        ? { timeoutMs: options.requestTimeoutMs }
+        : {}),
     });
     this.engine = new SyncEngine({
       store: this.store,
@@ -263,9 +314,9 @@ export class Device {
         : {}),
       // Keep retry timers short and deterministic so a failed cycle
       // never stalls the suite.
-      backoffBaseMs: 50,
-      backoffMaxMs: 200,
-      random: () => 0.5,
+      backoffBaseMs: options.backoffBaseMs ?? 50,
+      backoffMaxMs: options.backoffMaxMs ?? 200,
+      random: options.random ?? (() => 0.5),
       recomputePrs: async (_tx: SyncStoreTx) => {
         this.recomputeCount += 1;
       },
@@ -307,14 +358,23 @@ export class Device {
           this.frames.push({ data, atMs }),
         ),
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
-      backoffBaseMs: 50,
-      backoffMaxMs: 200,
+      backoffBaseMs: this.options.liveBackoffBaseMs ?? 50,
+      backoffMaxMs: this.options.liveBackoffMaxMs ?? 200,
+      ...(this.options.random !== undefined
+        ? { random: this.options.random }
+        : {}),
+      ...(this.options.heartbeatTimeoutMs !== undefined
+        ? { heartbeatTimeoutMs: this.options.heartbeatTimeoutMs }
+        : {}),
       onNudge: (event) => {
         this.nudges.push({ ...event, atMs: performance.now() });
         return this.engine.requestCycle(event.reason);
       },
       onTerminalClose: (reason, code) => this.terminal.push({ reason, code }),
-      onStatusChange: (status) => this.liveStatuses.push(status),
+      onStatusChange: (status) => {
+        this.liveStatuses.push(status);
+        this.liveStatusLog.push({ status, atMs: performance.now() });
+      },
     });
     this.live = live;
     live.connect();

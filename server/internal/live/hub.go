@@ -22,6 +22,10 @@ const (
 	defaultWriteTimeout   = 5 * time.Second
 	defaultPingTimeout    = 10 * time.Second
 	notifyBufferSize      = 64
+	// shutdownCloseWait bounds how long Shutdown waits for close handshakes.
+	// A half-open client never answers, and websocket.Conn.Close waits 5 s
+	// for it, which would hold up every deploy while a phone has a dead socket.
+	shutdownCloseWait = time.Second
 )
 
 // Options tunes Hub timings for tests. Zero values use the protocol defaults.
@@ -305,6 +309,12 @@ func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, de
 	// CloseRead actively processes pong and close frames and rejects client data frames.
 	readCtx := conn.CloseRead(connCtx)
 
+	// Sent next to every ping frame. Ping frames never reach the app: neither
+	// React Native's WebSocket nor the browser API exposes them, so a client
+	// that judges liveness by what it hears would drop a healthy idle socket
+	// every 75 s. Clients ignore unknown types, so old ones only see traffic.
+	keepalivePayload := []byte(`{"t":"ping"}`)
+
 	helloPayload, err := json.Marshal(helloMsg{T: "hello", V: version.ProtocolVersion})
 	if err != nil {
 		_ = conn.Close(websocket.StatusInternalError, "internal error")
@@ -410,6 +420,10 @@ func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, de
 			armFlush(now)
 
 		case <-pingTicker.C:
+			if err := h.writeFrame(readCtx, conn, keepalivePayload); err != nil {
+				_ = conn.CloseNow()
+				return
+			}
 			pctx, pcancel := context.WithTimeout(readCtx, h.pingTimeout)
 			err := conn.Ping(pctx)
 			pcancel()
@@ -438,8 +452,10 @@ func (h *Hub) unregister(c *client) {
 	}
 }
 
-// Shutdown closes all active WebSocket connections cleanly and waits until
-// their goroutines exit or ctx expires.
+// Shutdown closes all active WebSocket connections and waits until their
+// goroutines exit, ctx expires, or shutdownCloseWait passes, whichever is
+// first. Sockets whose peer never answers the close frame are left to die
+// with the process.
 func (h *Hub) Shutdown(ctx context.Context) {
 	h.mu.Lock()
 	h.closed = true
@@ -455,5 +471,7 @@ func (h *Hub) Shutdown(ctx context.Context) {
 	select {
 	case <-done:
 	case <-ctx.Done():
+	case <-time.After(shutdownCloseWait):
+		// Handlers still waiting on a silent peer die with the process.
 	}
 }
