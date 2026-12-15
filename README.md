@@ -10,6 +10,10 @@ Early. The server skeleton runs (health checks, version info, migrations) but ha
 
 ## Run the server
 
+To host it for your friends, follow [deploy/README.md](deploy/README.md). You download one compose file and run a released image, so you don't need this repo.
+
+To work on the server:
+
 ```sh
 cp .env.example .env   # set POSTGRES_PASSWORD
 docker compose up -d --build
