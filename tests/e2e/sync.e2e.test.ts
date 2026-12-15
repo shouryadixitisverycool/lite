@@ -931,6 +931,7 @@ describe("lite-server x @lite/core contract", {
       .listWorkouts(alicePhone.userId)
       .map((w) => w.id)
       .sort();
+    // 26 history workouts from the batch step plus the live workout.
     assert.ok(serverIds.length >= 27);
     assert.deepEqual(laptopIds, serverIds);
     assert.deepEqual(

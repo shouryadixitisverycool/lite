@@ -82,7 +82,7 @@ jobs:
       # app.yml doesn't run for tests/e2e-only changes, so lint them here.
       - name: Lint
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --filter .
           pnpm exec biome check tests/e2e
 
       - name: Run e2e suite
