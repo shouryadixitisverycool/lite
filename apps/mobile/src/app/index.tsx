@@ -44,12 +44,18 @@ export default function WorkoutScreen() {
     void refresh();
   }, [refresh]);
 
-  // Every write goes through one store transaction, then the screen re-reads.
+  // Every write goes through one store transaction, then the screen re-reads. Resolves false if the save failed.
   const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
     app.store
       .transaction(fn)
       .then(refresh)
-      .catch((e: unknown) => Alert.alert("Couldn't save", String(e)));
+      .then(
+        () => true,
+        (e: unknown) => {
+          Alert.alert("Couldn't save", String(e));
+          return false;
+        },
+      );
 
   if (view === undefined) return null;
   if (view === null) {
@@ -153,7 +159,7 @@ function Entry(props: {
   currentSetId: Uuid | null;
   editing: Uuid | null;
   setEditing(id: Uuid | null): void;
-  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<unknown>;
+  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
 }) {
   const { app, entry, write } = props;
   const exercise = exerciseById(entry.exerciseId);
@@ -204,7 +210,7 @@ function SetRowView(props: {
   current: boolean;
   open: boolean;
   onToggleOpen(): void;
-  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<unknown>;
+  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
 }) {
   const { app, set, hint, write } = props;
   const done = set.completedAt !== null;
@@ -215,8 +221,8 @@ function SetRowView(props: {
       await write((tx) => app.actions.uncompleteSet(tx, set.id));
       return;
     }
-    await write((tx) => app.actions.completeSet(tx, set.id, now()));
-    Haptic.confirm();
+    if (await write((tx) => app.actions.completeSet(tx, set.id, now())))
+      Haptic.confirm();
   }
 
   return (

@@ -41,16 +41,16 @@ export async function readActiveWorkout(
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],
   );
-  return {
-    id: workout.id,
-    entries: await Promise.all(
-      entries.map(async (e) => ({
-        ...e,
-        sets: sets
-          .filter((s) => s.entryId === e.id)
-          .map(({ entryId: _, ...s }) => s),
-        lastTime: await readLastTime(db, ownerId, e.exerciseId, workout.id),
-      })),
-    ),
-  };
+  // One statement at a time: expo-sqlite gives no ordering promise for overlapping calls on one connection.
+  const views: EntryView[] = [];
+  for (const e of entries) {
+    views.push({
+      ...e,
+      sets: sets
+        .filter((s) => s.entryId === e.id)
+        .map(({ entryId: _, ...s }) => s),
+      lastTime: await readLastTime(db, ownerId, e.exerciseId, workout.id),
+    });
+  }
+  return { id: workout.id, entries: views };
 }
