@@ -187,10 +187,11 @@ async function readFriend(
     return result.kind === "none" ? null : result.workout;
   };
 
-  // Uses the partial index workouts_owner_in_progress. Few rows per friend.
+  // INDEXED BY pins the partial indexes. Left alone, the planner can pick
+  // workouts_owner_started and walk the friend's whole history.
   const inProgress = (
     await db.all(
-      `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NULL`,
+      `${selectSql(workoutCodec)} INDEXED BY workouts_owner_in_progress WHERE owner_id = ? AND finished_at IS NULL`,
       [owner.userId],
     )
   ).map(workoutCodec.decode);
@@ -200,18 +201,26 @@ async function readFriend(
     ),
   );
 
-  // Uses the partial index workouts_owner_finished: the newest start time,
-  // every workout tied with it, and any whose start time didn't parse.
-  const newest = await db.get<{ started_at_ms: number | null }>(
-    "SELECT started_at_ms FROM workouts WHERE owner_id = ? AND finished_at IS NOT NULL AND started_at_ms IS NOT NULL ORDER BY started_at_ms DESC LIMIT 1",
+  // Finished candidates: every workout tied at the newest start time, plus
+  // any whose start time didn't parse. Two lookups rather than one OR, so
+  // each one seeks (owner_id, started_at_ms) instead of reading every row.
+  const finishedSql = `${selectSql(workoutCodec)} INDEXED BY workouts_owner_finished WHERE owner_id = ? AND finished_at IS NOT NULL`;
+  const newest = await db.get<{ started_at_ms: number }>(
+    "SELECT started_at_ms FROM workouts INDEXED BY workouts_owner_finished WHERE owner_id = ? AND finished_at IS NOT NULL AND started_at_ms IS NOT NULL ORDER BY started_at_ms DESC LIMIT 1",
     [owner.userId],
   );
-  const finishedCandidates = (
-    await db.all(
-      `${selectSql(workoutCodec)} WHERE owner_id = ? AND finished_at IS NOT NULL AND (started_at_ms = ? OR started_at_ms IS NULL)`,
-      [owner.userId, newest ? Number(newest.started_at_ms) : null],
-    )
-  ).map(workoutCodec.decode);
+  const finishedRows = [
+    ...(newest
+      ? await db.all(`${finishedSql} AND started_at_ms = ?`, [
+          owner.userId,
+          Number(newest.started_at_ms),
+        ])
+      : []),
+    ...(await db.all(`${finishedSql} AND started_at_ms IS NULL`, [
+      owner.userId,
+    ])),
+  ];
+  const finishedCandidates = finishedRows.map(workoutCodec.decode);
   const lastFinished = pick(finishedCandidates);
   const lastDetails = lastFinished ? await loadDetails(db, lastFinished) : null;
 

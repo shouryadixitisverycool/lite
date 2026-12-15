@@ -54,7 +54,7 @@ Workouts also store `started_at_ms` and `updated_at_ms`, sets store `completed_a
 - `lastWorkout`: duration, exercise ids in order, completed set count, and PR sets with their reactions that aren't removed.
 - `trainedDays`: one flag per day of the week strip, set when any workout started that day. The default strip is the 7 local calendar days ending today, because whether a week starts on Monday or Sunday depends on the locale. Pass `dayBoundariesMs` for a calendar week.
 
-Each friend costs about nine indexed lookups: by `owner_id` on partial indexes for in-progress and finished workouts, then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table.
+Each friend costs about ten index lookups: by `owner_id` and start time on partial indexes for in-progress and finished workouts (pinned with `INDEXED BY`), then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table or reads a friend's whole workout history.
 
 ## Measured speed
 
@@ -62,8 +62,8 @@ Each friend costs about nine indexed lookups: by `owner_id` on partial indexes f
 
 | Action | Budget | p95 |
 |---|---|---|
-| Save a set and its outbox row in one transaction | < 20 ms | 0.42–0.47 ms |
-| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.9–3.2 ms |
-| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.3–3.4 ms |
+| Save a set and its outbox row in one transaction | < 20 ms | 0.33–0.38 ms |
+| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.3–2.6 ms |
+| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.2–3.8 ms |
 
 These numbers come from Node 24 `node:sqlite` on an AWS Graviton dev box (Linux arm64), on a file in the OS temp directory. A phone will be slower, and expo-sqlite adds a native bridge hop per statement. Measure on the slowest phone before reading these as phone numbers.

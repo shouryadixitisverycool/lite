@@ -392,6 +392,12 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
           new RegExp(`^SCAN ${t}\\b`).test(detail),
         );
         expect(scansDataTable, `${detail}\n  in ${sql}`).toBe(false);
+        // Seeking workouts_owner_started by owner alone reads a friend's
+        // whole history. Only range lookups on it are allowed.
+        expect(
+          detail.includes("workouts_owner_started (owner_id=?)"),
+          `${detail}\n  in ${sql}`,
+        ).toBe(false);
       }
     }
   });
