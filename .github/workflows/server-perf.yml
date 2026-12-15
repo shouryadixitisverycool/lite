@@ -1,0 +1,90 @@
+name: server-perf
+
+# Runs Go benchmarks and the lite-bench p95 latency gate against Postgres 18.
+# Third-party actions are pinned by commit SHA.
+# Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/server-perf.yml"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Budget profile (ci or target)"
+        type: choice
+        default: ci
+        options:
+          - ci
+          - target
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-perf-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: lite
+          POSTGRES_PASSWORD: lite
+          POSTGRES_DB: lite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lite -d lite"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
+      PERF_PROFILE: ${{ inputs.profile || 'ci' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: server/go.sum
+
+      - name: Go benchmarks
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -run='^$' -bench=. -benchmem -benchtime=500ms ./internal/perf/... | tee bench.txt
+          {
+            echo "## Go microbenchmarks"
+            echo ""
+            echo '```text'
+            cat bench.txt
+            echo '```'
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run lite-bench p95 gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc=0
+          go run ./cmd/lite-bench \
+            --profile="$PERF_PROFILE" \
+            --enforce-budget \
+            --json-out=perf-report.json \
+            --markdown-out=perf-summary.md || rc=$?
+          if [ -f perf-summary.md ]; then
+            cat perf-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
