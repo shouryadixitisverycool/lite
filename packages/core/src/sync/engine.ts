@@ -854,11 +854,14 @@ export class SyncEngine {
     const remainingFloor = this.getRemainingRetryAfterMs();
     if (remainingFloor > 0) {
       // Never bypass a server-mandated Retry-After floor; strip client jitter
-      // on immediate triggers, and once per streak on live_hello.
+      // on immediate triggers, and once per streak on live_hello (only spending
+      // the token when the timer actually extends past the floor).
       if (
         isImmediateBypassTrigger(reason) ||
         this.retryTimer === null ||
-        (reason === "live_hello" && this.takeHelloBypass())
+        (reason === "live_hello" &&
+          this.retryExtendsPastFloor(remainingFloor) &&
+          this.takeHelloBypass())
       ) {
         this.scheduleRetryTimer(remainingFloor);
       }
@@ -1132,12 +1135,20 @@ export class SyncEngine {
     }
   }
 
+  private retryExtendsPastFloor(floorMs: number): boolean {
+    return (
+      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + floorMs
+    );
+  }
+
   private shouldFollowUpAfterBackoff(): boolean {
     const floor = this.getRemainingRetryAfterMs();
     if (floor > 0) {
       if (
         this.pendingImmediateBypass ||
-        (this.pendingHelloSignal && this.takeHelloBypass())
+        (this.pendingHelloSignal &&
+          this.retryExtendsPastFloor(floor) &&
+          this.takeHelloBypass())
       ) {
         this.scheduleRetryTimer(floor);
       }

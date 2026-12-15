@@ -451,6 +451,14 @@ describe("SyncEngine cuts backoff short on good news", () => {
       expect(t.pulls).toBe(1);
       await scheduler.advanceBy(1);
       expect(t.pulls).toBe(2);
+
+      // Because Retry-After (5 s) already exceeded jitter (500 ms), live_hello
+      // did not spend the streak bypass: a later network error can still use it.
+      t.gates.shift()?.(OFFLINE);
+      await flushMicrotasks();
+      t.engine.trigger("live_hello");
+      await flushMicrotasks();
+      expect(t.pulls).toBe(3);
     }
   });
 
