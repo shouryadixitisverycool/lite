@@ -14,6 +14,7 @@ import {
   CheckpointScheduler,
   runCheckpoint,
   type SqliteCheckpointOptions,
+  validateCheckpointOptions,
 } from "./checkpoint.ts";
 import type { SqlDatabase, SqlRow, SqlRunResult, SqlValue } from "./driver.ts";
 import {
@@ -142,7 +143,11 @@ export class SqliteSyncStore implements SyncStore {
   private readonly db: SqlDatabase;
   private readonly checkpoints: CheckpointScheduler | null;
 
-  private constructor(db: SqlDatabase, options: SqliteSyncStoreOptions) {
+  private constructor(
+    db: SqlDatabase,
+    options: SqliteSyncStoreOptions,
+    initialPendingPages: number,
+  ) {
     this.db = db;
     this.checkpoints =
       options.checkpoint === false
@@ -152,6 +157,7 @@ export class SqliteSyncStore implements SyncStore {
             (run) => this.enqueue(run),
             () => this.queued,
             options.checkpoint ?? {},
+            initialPendingPages,
           );
   }
 
@@ -160,29 +166,41 @@ export class SqliteSyncStore implements SyncStore {
     db: SqlDatabase,
     options: SqliteSyncStoreOptions = {},
   ): Promise<SqliteSyncStore> {
+    const checkpointOpts =
+      options.checkpoint === false ? undefined : options.checkpoint;
+    const validated =
+      options.checkpoint === false
+        ? null
+        : validateCheckpointOptions(checkpointOpts);
     await migrateSqliteSchema(db);
-    if (options.checkpoint !== false) {
-      const limit =
-        options.checkpoint?.journalSizeLimitBytes ?? 4 * 1024 * 1024;
-      if (!Number.isFinite(limit) || limit < 0) {
-        throw new RangeError(
-          `journalSizeLimitBytes must be a finite number >= 0 (got ${limit})`,
-        );
-      }
+    let initialPendingPages = 0;
+    if (validated !== null) {
       // Per connection, so set on every open. A second connection to the
       // same file keeps SQLite's default of 1,000 pages.
       await db.exec(
-        `PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = ${Math.floor(limit)};`,
+        `PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = ${validated.journalSizeLimitBytes};`,
       );
+      // Drain any WAL left behind by a killed process immediately (a no-op on
+      // a clean open) so crash-restart loops without an idle window cannot
+      // accumulate an unbounded WAL. If another connection holds a read lock,
+      // seed the scheduler with the actual WAL frame count.
+      const startup = await runCheckpoint(db, "PASSIVE", "startup", {
+        ...(checkpointOpts?.now ? { now: checkpointOpts.now } : {}),
+      });
+      if (startup.busy && startup.walFrames > 0) {
+        initialPendingPages = startup.walFrames;
+      }
+      if (startup.walFrames > 0 || startup.busy) {
+        checkpointOpts?.onCheckpoint?.(startup);
+      }
     }
-    return new SqliteSyncStore(db, options);
+    return new SqliteSyncStore(db, options, initialPendingPages);
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
     this.queued++;
     const settle = () => {
       this.queued--;
-      this.checkpoints?.noteActivity();
     };
     const next = this.chain.then(run, run);
     // Registered before `this.chain` so `queued` decrements before the next
@@ -210,6 +228,7 @@ export class SqliteSyncStore implements SyncStore {
         // SQLite rolls back by itself after some errors (SQLITE_FULL, a
         // failed COMMIT). Keep the original error either way.
         await this.db.exec("ROLLBACK").catch(() => undefined);
+        this.checkpoints?.noteWriteActivity();
         throw error;
       }
     });
@@ -249,21 +268,25 @@ export class SqliteSyncStore implements SyncStore {
   }
 
   /**
-   * Call when the app goes to the background. Runs a TRUNCATE checkpoint so
-   * the WAL file is empty while the app is suspended, and the next open
-   * doesn't replay it.
+   * Call when the app goes to the background. Runs a non-blocking TRUNCATE
+   * checkpoint so the WAL file is empty while the app is suspended and the
+   * next open doesn't replay it, without waiting on `busy_timeout` if another
+   * connection holds a read snapshot.
    */
   onBackground(): Promise<CheckpointResult> {
     if (this.checkpoints) {
-      return this.checkpoints.checkpoint("TRUNCATE", "background");
+      return this.checkpoints.checkpoint("TRUNCATE", "background", false);
     }
-    return this.enqueue(() => runCheckpoint(this.db, "TRUNCATE", "background"));
+    return this.enqueue(() =>
+      runCheckpoint(this.db, "TRUNCATE", "background", { waitForBusy: false }),
+    );
   }
 
   /**
-   * Stops the idle checkpoint timer. Call before closing the connection;
-   * SQLite checkpoints on its own when the last connection closes.
-   * Transactions still work afterwards.
+   * Stops the idle checkpoint timer. Call before closing the connection
+   * (after awaiting any in-flight work such as `onBackground()`). Transactions
+   * still work afterwards and the safety cap stays active so the WAL cannot
+   * grow without bound.
    */
   stopCheckpoints(): void {
     this.checkpoints?.stop();

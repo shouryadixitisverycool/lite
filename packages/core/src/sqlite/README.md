@@ -42,9 +42,9 @@ SQLite's default `wal_autocheckpoint = 1000` checkpoints inside whichever `COMMI
 
 `SqliteSyncStore.open()` disables `wal_autocheckpoint`, sets `PRAGMA journal_size_limit` to 4 MiB, and runs checkpoints through `SqlDatabase` (`PRAGMA wal_checkpoint(...)`) on the store's own queue, between transactions, never inside one. This works unchanged on `expo-sqlite` and `node:sqlite`.
 
-- **Idle checkpoints.** After 1,000 ms with no queued work, the store runs `PRAGMA wal_checkpoint(PASSIVE)`. If a transaction arrives before it starts, the checkpoint yields and tries again later. `PASSIVE` never waits on readers or writers, and after a complete pass the next commit resets the WAL and shrinks the `-wal` file back to `journal_size_limit`.
-- **Safety cap.** If the store is never idle (for instance during a multi-second import), an estimated WAL counter triggers `PRAGMA wal_checkpoint(TRUNCATE)` once estimated growth crosses 16,384 pages (about 64 MiB at 4 KiB pages). If another connection holds a read lock and the checkpoint returns busy, the cap backs off by another `capPages` and retries via the idle timer so later commits don't block on `busy_timeout`.
-- **Crash recovery.** Every committed transaction is durable in the WAL even before any checkpoint runs. On `open()`, the store arms one idle `PASSIVE` check so any WAL left behind by a killed process drains once startup settles.
+- **Idle checkpoints.** After 1,000 ms with no write transaction, the store runs `PRAGMA wal_checkpoint(PASSIVE)`. Read traffic does not reset the write-idle clock, though a queued read or write still makes an idle checkpoint yield and try again later. `PASSIVE` never waits on readers or writers, and after a complete pass the next commit resets the WAL and shrinks the `-wal` file back to `journal_size_limit`.
+- **Safety cap.** If the store is never idle (for instance during a multi-second import), an estimated WAL counter triggers `PRAGMA wal_checkpoint(TRUNCATE)` once estimated growth crosses 16,384 pages (about 64 MiB at 4 KiB pages). Cap and background checkpoints temporarily set `busy_timeout = 0` so an open read snapshot on another connection returns `busy: true` at once instead of stalling the queue for 5 seconds. SQLite cannot reset a WAL past another connection's live snapshot, so while an external reader stays open the store reports `busy: true`, delays the next cap retry by another `capPages`, and retries on the idle timer once writes pause.
+- **Crash recovery.** Committed transactions survive an app crash or kill in the WAL even before any checkpoint runs (under `synchronous = NORMAL`, a power cut or OS crash can still drop commits since the last checkpoint). On `open()`, the store runs one non-blocking `PASSIVE` checkpoint so any WAL left behind by a killed process drains immediately; if another connection holds a read snapshot during `open()`, the scheduler seeds its pending-page count from the WAL and retries when idle.
 
 Hooks for the app:
 
@@ -60,7 +60,8 @@ AppState.addEventListener("change", (state) => {
 await store.checkpointNow(); // PASSIVE by default
 
 // Before closing the underlying SQLite connection:
-store.stopCheckpoints();
+store.stopCheckpoints(); // stops the idle timer; the safety cap stays active
+await store.onBackground(); // drains queued transactions and truncates the WAL
 await db.closeAsync();
 ```
 

@@ -88,6 +88,12 @@ function createEmptyState(): MemoryStoreState {
 
 const DELETED: unique symbol = Symbol("deleted");
 
+class ClosedTransactionError extends Error {
+  constructor() {
+    super("SyncStoreTx used after its transaction finished");
+  }
+}
+
 /**
  * One table as a transaction sees it: the committed map plus this
  * transaction's changes. Reads, writes and iteration behave like a `Map`,
@@ -446,10 +452,17 @@ export class MemorySyncStore implements SyncStore {
   transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T> {
     const run = async (): Promise<T> => {
       const working = new TxState(this.state, this.opIds);
-      const tx = this.createTx(working);
-      const result = await fn(tx);
-      this.opIds = working.commit();
-      return result;
+      const state = { active: true };
+      const tx = this.createTx(working, state);
+      try {
+        const result = await fn(tx);
+        state.active = false;
+        this.opIds = working.commit();
+        return result;
+      } catch (error) {
+        state.active = false;
+        throw error;
+      }
     };
 
     const next = this.txChain.then(run, run);
@@ -460,13 +473,19 @@ export class MemorySyncStore implements SyncStore {
     return next;
   }
 
-  private createTx(working: TxState): SyncStoreTx {
+  private createTx(working: TxState, state: { active: boolean }): SyncStoreTx {
+    const check = (): void => {
+      if (!state.active) throw new ClosedTransactionError();
+    };
+
     return {
       async getMetadata() {
+        check();
         return cloneJson(working.metadata);
       },
 
       async setMetadata(patch) {
+        check();
         working.metadata = cloneJson({
           ...working.metadata,
           ...patch,
@@ -474,6 +493,7 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async listOutbox(limit) {
+        check();
         const items =
           limit === undefined
             ? working.outbox
@@ -482,6 +502,7 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async appendOutbox(op) {
+        check();
         if (working.hasOpId(op.opId)) {
           throw new Error(`Duplicate outbox opId: ${op.opId}`);
         }
@@ -505,26 +526,31 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async deleteOutboxByOpIds(opIds) {
+        check();
         if (opIds.length === 0) return;
         const removeSet = new Set(opIds);
         working.removeOutbox((op) => removeSet.has(op.opId));
       },
 
       async deleteOutboxByRowIds(rowIds) {
+        check();
         if (rowIds.length === 0) return;
         const removeSet = new Set(rowIds);
         working.removeOutbox((op) => removeSet.has(op.rowId));
       },
 
       async addSyncError(entry) {
+        check();
         working.addSyncError(cloneJson(entry));
       },
 
       async listSyncErrors() {
+        check();
         return cloneJson(working.syncErrors as SyncErrorEntry[]);
       },
 
       async markRowSyncError(entity: SyncEntity, id: Uuid, syncError: boolean) {
+        check();
         switch (entity) {
           case "profile": {
             const row = working.profiles.get(id);
@@ -575,149 +601,181 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async getProfile(id) {
+        check();
         const row = working.profiles.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async upsertProfile(row) {
+        check();
         working.profiles.set(row.id, cloneJson(row));
       },
 
       async getWorkout(id) {
+        check();
         const row = working.workouts.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async listWorkouts(ownerId) {
+        check();
         return working.workouts
           .filter((row) => ownerId === undefined || row.ownerId === ownerId)
           .map((row) => cloneJson(row));
       },
 
       async upsertWorkout(row) {
+        check();
         working.workouts.set(row.id, cloneJson(row));
       },
 
       async deleteWorkout(id) {
+        check();
         working.workouts.delete(id);
       },
 
       async getEntry(id) {
+        check();
         const row = working.entries.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async listEntriesByWorkout(workoutId) {
+        check();
         return working.entries
           .filter((row) => row.workoutId === workoutId)
           .map((row) => cloneJson(row));
       },
 
       async upsertEntry(row) {
+        check();
         working.entries.set(row.id, cloneJson(row));
       },
 
       async deleteEntry(id) {
+        check();
         working.entries.delete(id);
       },
 
       async getSet(id) {
+        check();
         const row = working.sets.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async listSetsByWorkout(workoutId) {
+        check();
         return working.sets
           .filter((row) => row.workoutId === workoutId)
           .map((row) => cloneJson(row));
       },
 
       async listSetsByEntry(entryId) {
+        check();
         return working.sets
           .filter((row) => row.entryId === entryId)
           .map((row) => cloneJson(row));
       },
 
       async upsertSet(row) {
+        check();
         working.sets.set(row.id, cloneJson(row));
       },
 
       async deleteSet(id) {
+        check();
         working.sets.delete(id);
       },
 
       async getCustomExercise(id) {
+        check();
         const row = working.customExercises.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async upsertCustomExercise(row) {
+        check();
         working.customExercises.set(row.id, cloneJson(row));
       },
 
       async deleteCustomExercise(id) {
+        check();
         working.customExercises.delete(id);
       },
 
       async getRoutineFolder(id) {
+        check();
         const row = working.routineFolders.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async upsertRoutineFolder(row) {
+        check();
         working.routineFolders.set(row.id, cloneJson(row));
       },
 
       async deleteRoutineFolder(id) {
+        check();
         working.routineFolders.delete(id);
       },
 
       async getRoutine(id) {
+        check();
         const row = working.routines.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async listRoutinesByFolder(folderId) {
+        check();
         return working.routines
           .filter((row) => row.folderId === folderId)
           .map((row) => cloneJson(row));
       },
 
       async upsertRoutine(row) {
+        check();
         working.routines.set(row.id, cloneJson(row));
       },
 
       async deleteRoutine(id) {
+        check();
         working.routines.delete(id);
       },
 
       async getBodyWeight(id) {
+        check();
         const row = working.bodyWeights.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async upsertBodyWeight(row) {
+        check();
         working.bodyWeights.set(row.id, cloneJson(row));
       },
 
       async deleteBodyWeight(id) {
+        check();
         working.bodyWeights.delete(id);
       },
 
       async getReaction(id) {
+        check();
         const row = working.reactions.get(id);
         return row ? cloneJson(row) : null;
       },
 
       async upsertReaction(row) {
+        check();
         working.reactions.set(row.id, cloneJson(row));
       },
 
       async deleteReaction(id) {
+        check();
         working.reactions.delete(id);
       },
 
       async deleteRowsNotOwnedBy(ownerIds) {
+        check();
         for (const [id] of working.profiles.entries()) {
           if (!ownerIds.has(id)) {
             working.profiles.delete(id);
@@ -766,6 +824,7 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async resetSyncedRows(pendingRowIds) {
+        check();
         const keepSets = new Set<Uuid>();
         const keepEntries = new Set<Uuid>();
         const keepWorkouts = new Set<Uuid>();
@@ -820,12 +879,14 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async getWatchInboxEntry(msgId) {
+        check();
         const key = msgId.toLowerCase();
         const row = working.watchInbox.find((e) => e.msgId === key);
         return row ? cloneJson(row) : null;
       },
 
       async getLatestWatchInboxMsgIdForSet(setId) {
+        check();
         let latest: Uuid | null = null;
         for (const row of working.watchInbox) {
           if (
@@ -840,11 +901,13 @@ export class MemorySyncStore implements SyncStore {
       },
 
       async insertWatchInboxEntry(entry, keep) {
+        check();
         const row = { ...cloneJson(entry), msgId: entry.msgId.toLowerCase() };
         working.insertWatchInbox(row, keep);
       },
 
       async listRecentWatchInbox(limit) {
+        check();
         const inbox = working.watchInbox;
         return cloneJson(
           inbox.slice(Math.max(0, inbox.length - limit)) as WatchInboxEntry[],

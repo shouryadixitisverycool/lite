@@ -371,4 +371,98 @@ describe("MemorySyncStore transactions and overlay", () => {
     if (out) out.title = "MutatedExternal";
     expect(store.getWorkout(w1)?.title).toBe("Original");
   });
+
+  it("rejects stale tx handles after commit and after rollback without mutating committed state", async () => {
+    const store = new MemorySyncStore();
+    const w1: Uuid = "0193c8a1-0000-7000-8000-000000000701";
+    const op1: Uuid = "0193c8a1-0000-7000-8000-000000000702";
+    const op2: Uuid = "0193c8a1-0000-7000-8000-000000000703";
+    const err1: Uuid = "0193c8a1-0000-7000-8000-000000000704";
+
+    let committedTx:
+      | Parameters<Parameters<typeof store.transaction>[0]>[0]
+      | null = null;
+    await store.transaction(async (tx) => {
+      committedTx = tx;
+      await tx.appendOutbox({
+        opId: op1,
+        entity: "workout",
+        rowId: w1,
+        kind: "upsert",
+        fields: { title: "First" },
+        createdAt: 1,
+      });
+      await tx.addSyncError({
+        id: err1,
+        opId: op1,
+        entity: "workout",
+        rowId: w1,
+        code: "invalid",
+        message: "e1",
+        createdAt: 1,
+      });
+    });
+
+    const stale = committedTx as unknown as Parameters<
+      Parameters<typeof store.transaction>[0]
+    >[0];
+    await expect(
+      stale.appendOutbox({
+        opId: op2,
+        entity: "workout",
+        rowId: w1,
+        kind: "upsert",
+        fields: { title: "Leaked" },
+        createdAt: 2,
+      }),
+    ).rejects.toThrow("after its transaction finished");
+    await expect(
+      stale.addSyncError({
+        id: "0193c8a1-0000-7000-8000-000000000705",
+        opId: op2,
+        entity: "workout",
+        rowId: w1,
+        code: "invalid",
+        message: "leaked",
+        createdAt: 2,
+      }),
+    ).rejects.toThrow("after its transaction finished");
+    await expect(stale.getMetadata()).rejects.toThrow(
+      "after its transaction finished",
+    );
+
+    expect(store.getOutbox().map((o) => o.opId)).toEqual([op1]);
+    expect(store.getSyncErrors().map((e) => e.id)).toEqual([err1]);
+
+    // A later transaction can still use op2 (opIds set was not mutated).
+    await store.transaction(async (tx) => {
+      await tx.appendOutbox({
+        opId: op2,
+        entity: "workout",
+        rowId: w1,
+        kind: "upsert",
+        fields: { title: "Valid" },
+        createdAt: 3,
+      });
+    });
+    expect(store.getOutbox().map((o) => o.opId)).toEqual([op1, op2]);
+
+    // Stale tx after a rolled-back transaction also rejects.
+    let abortedTx:
+      | Parameters<Parameters<typeof store.transaction>[0]>[0]
+      | null = null;
+    await expect(
+      store.transaction(async (tx) => {
+        abortedTx = tx;
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    await expect(
+      (
+        abortedTx as unknown as Parameters<
+          Parameters<typeof store.transaction>[0]
+        >[0]
+      ).upsertWorkout(makeWorkout(w1)),
+    ).rejects.toThrow("after its transaction finished");
+  });
 });

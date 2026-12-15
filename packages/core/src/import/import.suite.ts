@@ -75,6 +75,11 @@ function weightPrJudge(calls: ImportedSetForPr[] = []) {
       cache.set(tx, byWorkout);
     }
     const startedMs = Date.parse(set.workoutStartedAt);
+    if (byWorkout.has(set.workoutId)) {
+      throw new Error(
+        `weightPrJudge saw workout ${set.workoutId} again after caching it in the same tx`,
+      );
+    }
     let best: number | null = null;
     for (const w of await tx.listWorkouts(SAM)) {
       if (Date.parse(w.startedAt) > startedMs) continue;
