@@ -103,7 +103,7 @@ describe("LiveClient", () => {
     );
   });
 
-  it("sends auth and protocol headers, coalesces messages over 300ms, and ignores unknown types", async () => {
+  it("sends auth and protocol headers, nudges on the leading edge, coalesces the window after it, and ignores unknown types", async () => {
     const scheduler = new FakeScheduler();
     const requests: LiveSocketConnectRequest[] = [];
     const sockets: FakeLiveSocket[] = [];
@@ -135,30 +135,30 @@ describe("LiveClient", () => {
     ws?.emitOpen();
     expect(client.getStatus()).toBe("connected");
 
+    // Leading edge: the first message nudges at once.
     ws?.emitMessage({ t: "hello", v: 1 });
-    scheduler.advanceBy(100);
+    expect(nudges).toEqual([{ reason: "live_hello", owners: [] }]);
+
+    // onNudge returned no promise, so the window started with the nudge.
+    scheduler.advanceBy(10);
     ws?.emitMessage({ t: "changed", owner: "owner-a" });
-    scheduler.advanceBy(100);
     ws?.emitMessage({ t: "changed", owner: "owner-b" });
     ws?.emitMessage({ t: "future_message_type", foo: "bar" });
     ws?.emitMessage("not-valid-json");
-
-    expect(nudges).toHaveLength(0);
-    scheduler.advanceBy(LIVE_DEBOUNCE_MS - 200);
     expect(nudges).toHaveLength(1);
-    expect(nudges[0]).toEqual({
-      reason: "live_hello",
-      owners: ["owner-a", "owner-b"],
-    });
 
-    // Subsequent changed message starts a fresh 300ms window.
-    ws?.emitMessage({ t: "changed", owner: "owner-a" });
-    scheduler.advanceBy(LIVE_DEBOUNCE_MS);
+    scheduler.advanceBy(LIVE_DEBOUNCE_MS - 10);
     expect(nudges).toHaveLength(2);
     expect(nudges[1]).toEqual({
       reason: "live_changed",
-      owners: ["owner-a"],
+      owners: ["owner-a", "owner-b"],
     });
+
+    // A quiet window closes, and the next message is a leading edge again.
+    scheduler.advanceBy(LIVE_DEBOUNCE_MS);
+    ws?.emitMessage({ t: "changed", owner: "owner-a" });
+    expect(nudges).toHaveLength(3);
+    expect(nudges[2]).toEqual({ reason: "live_changed", owners: ["owner-a"] });
 
     client.disconnect();
     expect(client.getStatus()).toBe("disconnected");
@@ -355,5 +355,227 @@ describe("LiveClient", () => {
     expect(client.getStatus()).toBe("connected");
 
     client.disconnect();
+  });
+
+  describe("nudge coalescing against an in-flight cycle", () => {
+    const W = 75;
+
+    function setup() {
+      const scheduler = new FakeScheduler();
+      const sockets: FakeLiveSocket[] = [];
+      const nudges: LiveNudgeEvent[] = [];
+      const cycles: Array<{
+        resolve: () => void;
+        reject: (e: unknown) => void;
+      }> = [];
+      const client = new LiveClient({
+        baseUrl: "https://lite.example.com",
+        getToken: () => "tok",
+        scheduler,
+        debounceMs: W,
+        heartbeatTimeoutMs: 0,
+        connectTimeoutMs: 0,
+        random: () => 0,
+        createSocket: () => {
+          const ws = new FakeLiveSocket();
+          sockets.push(ws);
+          return ws;
+        },
+        onNudge: (ev) => {
+          nudges.push(ev);
+          return new Promise<void>((resolve, reject) => {
+            cycles.push({ resolve, reject });
+          });
+        },
+      });
+      const open = async () => {
+        client.connect();
+        await Promise.resolve();
+        const ws = sockets[sockets.length - 1] as FakeLiveSocket;
+        ws.emitOpen();
+        return ws;
+      };
+      /** Ends the oldest running cycle and lets its settle callback run. */
+      const finishCycle = async () => {
+        cycles.shift()?.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      return { scheduler, sockets, nudges, cycles, client, open, finishCycle };
+    }
+
+    it("starts the first cycle immediately", async () => {
+      const t = setup();
+      const ws = await t.open();
+      ws.emitMessage({ t: "changed", owner: "a" });
+      expect(t.nudges).toEqual([{ reason: "live_changed", owners: ["a"] }]);
+      expect(t.cycles).toHaveLength(1);
+    });
+
+    it("holds messages during the cycle and sends one follow-up when the window after it ends", async () => {
+      const t = setup();
+      const ws = await t.open();
+      ws.emitMessage({ t: "hello", v: 1 });
+      expect(t.nudges).toHaveLength(1);
+
+      // The cycle runs longer than the window. Nothing fires early.
+      ws.emitMessage({ t: "changed", owner: "a" });
+      t.scheduler.advanceBy(W * 4);
+      ws.emitMessage({ t: "changed", owner: "b" });
+      expect(t.nudges).toHaveLength(1);
+
+      await t.finishCycle();
+      t.scheduler.advanceBy(W - 1);
+      // Arrives inside the window after the cycle: joins the same follow-up.
+      ws.emitMessage({ t: "changed", owner: "c" });
+      expect(t.nudges).toHaveLength(1);
+      t.scheduler.advanceBy(1);
+      expect(t.nudges).toHaveLength(2);
+      expect(t.nudges[1]).toEqual({
+        reason: "live_changed",
+        owners: ["a", "b", "c"],
+      });
+
+      // Nothing pending: the follow-up's window closes without another nudge.
+      await t.finishCycle();
+      t.scheduler.advanceBy(W * 10);
+      expect(t.nudges).toHaveLength(2);
+      expect(t.scheduler.pendingCount()).toBe(0);
+    });
+
+    it("collapses a burst into exactly one follow-up", async () => {
+      const t = setup();
+      const ws = await t.open();
+      for (let i = 0; i < 20; i += 1) {
+        ws.emitMessage({ t: "changed", owner: `o${i % 3}` });
+      }
+      expect(t.nudges).toHaveLength(1);
+      await t.finishCycle();
+      t.scheduler.advanceBy(W);
+      expect(t.nudges).toHaveLength(2);
+      expect(t.nudges[1]?.owners.sort()).toEqual(["o0", "o1", "o2"]);
+      await t.finishCycle();
+      t.scheduler.advanceBy(W * 10);
+      expect(t.nudges).toHaveLength(2);
+      expect(t.cycles).toHaveLength(0);
+    });
+
+    it("never has two cycles in flight", async () => {
+      const t = setup();
+      const ws = await t.open();
+      let inFlightMax = 0;
+      for (let step = 0; step < 200; step += 1) {
+        if (step % 3 === 0) ws.emitMessage({ t: "changed", owner: `o${step}` });
+        if (step % 7 === 0) await t.finishCycle();
+        t.scheduler.advanceBy(13);
+        inFlightMax = Math.max(inFlightMax, t.cycles.length);
+      }
+      expect(inFlightMax).toBe(1);
+    });
+
+    it("never loses the last change", async () => {
+      const t = setup();
+      const ws = await t.open();
+      const seen = new Set<string>();
+      let sent = 0;
+      for (let step = 0; step < 300; step += 1) {
+        if (step % 2 === 0) {
+          ws.emitMessage({ t: "changed", owner: `o${step}` });
+          sent += 1;
+        }
+        if (step % 5 === 0) await t.finishCycle();
+        t.scheduler.advanceBy(17);
+      }
+      // Drain: finish whatever runs, let every window close.
+      for (let i = 0; i < 10; i += 1) {
+        await t.finishCycle();
+        t.scheduler.advanceBy(W);
+      }
+      for (const n of t.nudges) for (const o of n.owners) seen.add(o);
+      expect(seen.size).toBe(sent);
+      expect(t.cycles).toHaveLength(0);
+      expect(t.scheduler.pendingCount()).toBe(0);
+    });
+
+    it("treats a rejected or throwing onNudge as a finished cycle", async () => {
+      const t = setup();
+      const ws = await t.open();
+      ws.emitMessage({ t: "changed", owner: "a" });
+      ws.emitMessage({ t: "changed", owner: "b" });
+      t.cycles.shift()?.reject(new Error("boom"));
+      await Promise.resolve();
+      await Promise.resolve();
+      t.scheduler.advanceBy(W);
+      expect(t.nudges.map((n) => n.owners)).toEqual([["a"], ["b"]]);
+
+      const scheduler = new FakeScheduler();
+      const sockets: FakeLiveSocket[] = [];
+      let calls = 0;
+      const client = new LiveClient({
+        baseUrl: "https://lite.example.com",
+        getToken: () => "tok",
+        scheduler,
+        debounceMs: W,
+        heartbeatTimeoutMs: 0,
+        createSocket: () => {
+          const s = new FakeLiveSocket();
+          sockets.push(s);
+          return s;
+        },
+        onNudge: () => {
+          calls += 1;
+          throw new Error("observer bug");
+        },
+      });
+      client.connect();
+      await Promise.resolve();
+      sockets[0]?.emitOpen();
+      sockets[0]?.emitMessage({ t: "hello", v: 1 });
+      sockets[0]?.emitMessage({ t: "changed", owner: "a" });
+      scheduler.advanceBy(W);
+      expect(calls).toBe(2);
+      client.disconnect();
+      expect(scheduler.pendingCount()).toBe(0);
+    });
+
+    it("ignores a cycle that settles after disconnect and starts fresh on reconnect", async () => {
+      const t = setup();
+      const ws = await t.open();
+      ws.emitMessage({ t: "hello", v: 1 });
+      ws.emitMessage({ t: "changed", owner: "a" });
+      t.client.disconnect();
+      expect(t.scheduler.pendingCount()).toBe(0);
+
+      // The old cycle settles late: no window, no timer, no nudge.
+      await t.finishCycle();
+      expect(t.scheduler.pendingCount()).toBe(0);
+      expect(t.nudges).toHaveLength(1);
+
+      const ws2 = await t.open();
+      ws2.emitMessage({ t: "hello", v: 1 });
+      expect(t.nudges).toHaveLength(2);
+      expect(t.nudges[1]).toEqual({ reason: "live_hello", owners: [] });
+    });
+
+    it("keeps the in-flight cycle across a reconnect and folds the new hello into the follow-up", async () => {
+      const t = setup();
+      const ws = await t.open();
+      ws.emitMessage({ t: "changed", owner: "a" });
+      expect(t.nudges).toHaveLength(1);
+
+      ws.emitClose(1006);
+      expect(t.client.getStatus()).toBe("reconnecting");
+      t.scheduler.advanceBy(1);
+      await Promise.resolve();
+      const ws2 = t.sockets[t.sockets.length - 1] as FakeLiveSocket;
+      expect(ws2).not.toBe(ws);
+      ws2.emitOpen();
+      ws2.emitMessage({ t: "hello", v: 1 });
+      expect(t.nudges).toHaveLength(1);
+
+      await t.finishCycle();
+      t.scheduler.advanceBy(W);
+      expect(t.nudges[1]).toEqual({ reason: "live_hello", owners: [] });
+    });
   });
 });

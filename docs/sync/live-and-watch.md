@@ -35,13 +35,16 @@ Something `owner` wrote changed, and you might be able to see it. `owner` is you
 
 The server doesn't check whether the change is visible to the recipient. A friend editing a routine wakes you for an empty pull, which hits the fast path. Checking would cost a query per recipient on every push.
 
-The server coalesces: at most one `changed` per owner per socket per second. If more changes arrive inside that second, it sends one more `changed` when the second ends, so the last change is never lost. Clients must not care how many arrive.
+The server coalesces per owner per socket. The first `changed` after a quiet second goes out as soon as the push commits, with no delay (about 0.1 ms from commit to the frame on loopback). Further changes for that owner inside the next second are held and sent as one `changed` when the second ends, so the last change is never lost. So: at most one `changed` per owner per socket per second, leading edge first. Clients must not care how many arrive.
 
 Unknown `t` values are ignored, so the server can add message types.
 
 ### Client rules
 
-- On `hello` or `changed`, mark the [sync loop](push-pull.md#the-sync-loop) dirty after 300 ms. Further messages in that window join the same cycle.
+- On `hello` or `changed`, mark the [sync loop](push-pull.md#the-sync-loop) dirty at once if no live-triggered cycle is running and its quiet window is closed. Don't wait for more messages first: the first nudge after a quiet spell is the one a user is waiting on.
+- Messages that arrive while that cycle runs, or within 75 ms after it ends, join one follow-up. When the 75 ms window closes, mark the loop dirty once more if anything arrived. The follow-up gets its own window too, so a steady stream of messages turns into one cycle at a time, and each cycle covers everything that came in before it started.
+- The sync loop still runs one cycle at a time. A message never starts a pull while another is in flight, and the last message before a quiet spell always gets a pull that starts after it arrived.
+- 75 ms comes from a measurement. Three friends pushed in the same 150 ms, with a 40 ms round trip added to every request. Without a window the friend watching made 2.56 pulls per round. With 75 ms it made 2.00, the minimum for three pushes spread over more than one pull. Only follow-ups pay the 75 ms. The first nudge never does.
 - The server sends a WebSocket ping every 30 s. If the client hears nothing for 75 s, it closes and reconnects.
 - Reconnect with the same backoff as HTTP: random wait between 0 and `min(60 s, 1 s × 2^attempt)`.
 - React Native's `WebSocket` doesn't expose the HTTP status of a failed handshake. So the server always completes the upgrade, then closes at once with a code if something is wrong: 4401 for a bad token, 4426 for a protocol below the minimum, 4400 for a protocol above the server's (or a missing header). Handle them like `401`, `426` and `400 protocol_too_new` on HTTP, and don't reconnect.
@@ -55,9 +58,9 @@ A send that would block (slow client, buffer full) drops the message. Losing a n
 ### "Friend is training now" from start to end
 
 1. Ria starts a workout. Ria's phone pushes the new workout, and the first set once it's done.
-2. The server commits and sends `changed {owner: Ria}` to Sam.
-3. Sam's app pulls. Ria's in-progress workout arrives with one completed set. The friends screen shows Ria as training now, with the current exercise taken from the most recently completed set.
-4. Each set Ria completes repeats steps 1 to 3. Sam sees it within about a second.
+2. The server commits and sends `changed {owner: Ria}` to Sam at once.
+3. Sam's app pulls at once. Ria's in-progress workout arrives with one completed set. The friends screen shows Ria as training now, with the current exercise taken from the most recently completed set.
+4. Each set Ria completes repeats steps 1 to 3. Sets are minutes apart, so each one is a leading-edge `changed` and Sam's app pulls the moment it arrives. Sam sees the set one push and one pull after Ria taps done: about 16 ms on loopback (p95 under 80 ms, checked in CI), a few hundred ms on a phone network. Two edits from Ria inside one second, like a set and a quick weight fix, reach Sam at most a second apart.
 5. Ria finishes. The push sets `finishedAt`, Sam pulls, and the row changes to "last workout".
 6. If Ria's phone dies mid-workout, the workout stops counting as training now 3 hours after its last `updatedAt`. No message is needed.
 

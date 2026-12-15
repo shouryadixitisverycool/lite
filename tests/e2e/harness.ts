@@ -202,7 +202,7 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
 
     const logPath =
       process.env.LITE_E2E_SERVER_LOG ?? join(workDir, "server.log");
-    const stream = createWriteStream(logPath, { flags: "w" });
+    const stream = createWriteStream(logPath, { flags: "a" });
     log = stream;
     // Opening fails asynchronously (missing directory, no permission). Wait
     // for it here so the error lands in this try and stop() still runs.

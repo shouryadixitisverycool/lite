@@ -85,7 +85,9 @@ Sam is on set 3 of a workout. Ria opens the app.
 2. Ria's app pulls with cursor `{ria: 300, sam: 410}`. Sam's `sync_state.rev` is 422. The server reads Sam's workouts with `rev > 410` and finds `w2` (in progress, `rev` 422). It returns `w2` with only its completed sets: one entry, two sets. Set 3 is planned, so it's left out. Cursor becomes `{ria: 300, sam: 422}`.
 3. The friends screen reads SQLite: Sam's `w2` has `finishedAt: null` and `updatedAt` a minute ago, so Sam's row shows "Training now", with "Bench Press (Barbell)" from Sam's latest completed set and "2 sets".
 4. Sam completes set 3. Sam's phone pushes `o14` (rev 423). The server sends `{"t":"changed","owner":"sam"}` to Ria's socket.
-5. 300 ms later, Ria's app pulls. It gets `w2` again, now with three sets, and replaces its copy. Ria's row says "3 sets".
+5. Ria's app pulls at once, since no cycle is running. It gets `w2` again, now with three sets, and replaces its copy. Ria's row says "3 sets". On loopback the set reaches Ria's SQLite about 16 ms after Sam's push starts. On a phone it's roughly one push round trip plus one pull round trip.
+
+   If Dan also pushes while that pull is in flight, his `changed` waits. When the pull ends, Ria's app waits 75 ms more, then runs one follow-up pull that covers Dan and anything else that arrived in the meantime.
 6. Ria puts the phone away. The socket closes. Sam finishes. The next time Ria opens the app, the `hello` pull brings `w2` with `finishedAt` set, and Sam's row changes to "Last workout".
 
 ## 4. Unfriending

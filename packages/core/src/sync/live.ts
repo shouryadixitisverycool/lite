@@ -59,14 +59,24 @@ export interface LiveClientOptions {
   getToken: () => string | null | Promise<string | null>;
   createSocket: LiveSocketFactory;
   protocolVersion?: number;
-  debounceMs?: number;
   connectTimeoutMs?: number;
   heartbeatTimeoutMs?: number;
   backoffBaseMs?: number;
   backoffMaxMs?: number;
+  /**
+   * Quiet window after a nudge's cycle ends. Messages that arrive while the
+   * cycle runs, or within this window after it, collapse into one follow-up
+   * nudge at the end of the window. Defaults to LIVE_DEBOUNCE_MS.
+   */
+  debounceMs?: number;
   random?: () => number;
   scheduler?: SyncScheduler;
-  onNudge: (event: LiveNudgeEvent) => void;
+  /**
+   * Called on the leading edge of `hello`/`changed`. Return the promise from
+   * `SyncEngine.requestCycle()` so the client knows when the cycle has ended.
+   * Any other return value makes the window start when the nudge is sent.
+   */
+  onNudge: (event: LiveNudgeEvent) => unknown;
   onTerminalClose?: (reason: LiveTerminalReason, code: number) => void;
   onStatusChange?: (status: LiveClientStatus) => void;
 }
@@ -98,6 +108,14 @@ function parseLiveMessage(raw: string): LiveMessage | null {
   }
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
 function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
   if (code === WS_CLOSE_UNAUTHORIZED) return "unauthorized";
   if (code === WS_CLOSE_PROTOCOL_TOO_OLD) return "protocol_too_old";
@@ -107,8 +125,10 @@ function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
 
 /**
  * State machine for the GET /v1/live nudge WebSocket.
- * Coalesces `hello` and `changed` messages over a 300ms window, enforces the 75s
- * silence timeout, stops on 4401/4426/4400, and reconnects with jittered backoff up to 60s.
+ * Nudges on the leading edge of `hello` and `changed`, folds messages that arrive
+ * during the nudge's cycle or the short window after it into one follow-up, enforces
+ * the 75s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
+ * backoff up to 60s.
  */
 export class LiveClient {
   private readonly url: string;
@@ -122,7 +142,7 @@ export class LiveClient {
   private readonly backoffMaxMs: number;
   private readonly random: () => number;
   private readonly scheduler: SyncScheduler;
-  private readonly onNudge: (event: LiveNudgeEvent) => void;
+  private readonly onNudge: (event: LiveNudgeEvent) => unknown;
   private readonly onTerminalClose:
     | ((reason: LiveTerminalReason, code: number) => void)
     | undefined;
@@ -140,6 +160,10 @@ export class LiveClient {
   private connectTimer: TimerHandle | null = null;
   private heartbeatTimer: TimerHandle | null = null;
   private debounceTimer: TimerHandle | null = null;
+  /** True from a nudge until its cycle settles. */
+  private nudgeInFlight = false;
+  /** Bumped by disconnect() so a cycle that settles afterwards is ignored. */
+  private nudgeEpoch = 0;
   private pendingHello = false;
   private pendingOwners = new Set<Uuid>();
 
@@ -190,6 +214,8 @@ export class LiveClient {
     this.generation += 1;
     this.attempt = 0;
     this.clearAllTimers();
+    this.nudgeEpoch += 1;
+    this.nudgeInFlight = false;
     this.pendingHello = false;
     this.pendingOwners.clear();
 
@@ -230,14 +256,6 @@ export class LiveClient {
   private emitTerminalClose(reason: LiveTerminalReason, code: number): void {
     try {
       this.onTerminalClose?.(reason, code);
-    } catch {
-      // Isolate observer exceptions.
-    }
-  }
-
-  private emitNudge(event: LiveNudgeEvent): void {
-    try {
-      this.onNudge(event);
     } catch {
       // Isolate observer exceptions.
     }
@@ -355,18 +373,54 @@ export class LiveClient {
   }
 
   private scheduleNudge(): void {
-    if (this.debounceTimer !== null) {
-      // Leading-edge 300ms window: further messages join the same cycle.
+    if (this.nudgeInFlight || this.debounceTimer !== null) {
+      // A cycle is running or the window after it is open: the follow-up at
+      // the end of the window picks this message up.
       return;
     }
-    this.debounceTimer = this.scheduler.setTimeout(() => {
-      this.debounceTimer = null;
-      const reason = this.pendingHello ? "live_hello" : "live_changed";
-      const owners = Array.from(this.pendingOwners);
-      this.pendingHello = false;
-      this.pendingOwners.clear();
-      this.emitNudge({ reason, owners });
-    }, this.debounceMs);
+    this.flushNudge();
+  }
+
+  private flushNudge(): void {
+    const reason = this.pendingHello ? "live_hello" : "live_changed";
+    const owners = Array.from(this.pendingOwners);
+    this.pendingHello = false;
+    this.pendingOwners.clear();
+
+    const epoch = this.nudgeEpoch;
+    this.nudgeInFlight = true;
+    const settle = () => {
+      if (epoch !== this.nudgeEpoch) {
+        return;
+      }
+      this.nudgeInFlight = false;
+      this.openWindow();
+    };
+
+    let result: unknown;
+    try {
+      result = this.onNudge({ reason, owners });
+    } catch {
+      // Isolate observer exceptions.
+      result = undefined;
+    }
+    if (isThenable(result)) {
+      result.then(settle, settle);
+    } else {
+      settle();
+    }
+  }
+
+  private openWindow(): void {
+    this.debounceTimer = this.scheduler.setTimeout(
+      () => {
+        this.debounceTimer = null;
+        if (this.pendingHello || this.pendingOwners.size > 0) {
+          this.flushNudge();
+        }
+      },
+      Math.max(0, this.debounceMs),
+    );
   }
 
   private resetHeartbeatTimer(): void {

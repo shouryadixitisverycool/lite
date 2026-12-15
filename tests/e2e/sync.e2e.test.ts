@@ -155,7 +155,6 @@ describe("lite-server x @lite/core contract", {
       ),
     ];
     if (wire.liveLatencyMs.length > 0) {
-      // Includes LiveClient's 300 ms debounce before it triggers the pull.
       lines.push(row("push -> friend synced", wire.liveLatencyMs));
     }
     // node:test captures stdout per test, so print through the diagnostic channel.

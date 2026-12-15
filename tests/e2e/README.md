@@ -22,12 +22,15 @@ The harness builds `server/cmd/lite-server` into a temp directory, creates a dat
 |---|---|
 | `LITE_TEST_DATABASE_URL` | Admin connection used to create and drop the test database. Same variable as the Go integration tests. |
 | `LITE_E2E_SERVER_BIN` | Use this binary instead of running `go build`. |
-| `LITE_E2E_SERVER_LOG` | Write the server's log here. Defaults to the temp directory, which teardown deletes. |
+| `LITE_E2E_SERVER_LOG` | Append the server's log here. Each test file starts its own server, and they all append to this file. Defaults to the temp directory, which teardown deletes. |
 
-The suite prints push, pull and live round-trip latencies at the end. The live number includes the client's 300 ms debounce.
+The suite prints push, pull and live round-trip latencies at the end.
+
+`live-latency.e2e.test.ts` runs on its own server and accounts. A friend completes a set and pushes, 40 times, and it times push start to the set landing in the other friend's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p95 is over 80 ms. Each sample waits out the server's 1 s per-owner throttle so it measures the first `changed`, which is what a set every few minutes gets. `LITE_E2E_LIVE_ITERATIONS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budget.
 
 ## Layout
 
 - `harness.ts` starts and stops the server and database.
 - `client.ts` has `Device`, the wire recorder and small REST helpers for the account and friend routes that core doesn't wrap.
+- `live-latency.e2e.test.ts` is the live latency gate described above.
 - `sync.e2e.test.ts` is the scenarios. They run in order on one server, and later steps use the accounts and workouts that earlier steps made.
