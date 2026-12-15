@@ -162,6 +162,8 @@ export interface RunCheckpointOptions {
    * return instead of blocking the store queue for `busy_timeout` (5 s).
    */
   waitForBusy?: boolean;
+  /** Called if restoring `PRAGMA busy_timeout` throws after the checkpoint. */
+  onRestoreError?: (error: unknown) => void;
 }
 
 /** Runs `PRAGMA wal_checkpoint(mode)`. Must not run inside a transaction. */
@@ -177,16 +179,18 @@ export async function runCheckpoint(
   const now = options.now ?? defaultNow();
   const skipBusyWait = options.waitForBusy === false && mode !== "PASSIVE";
   let savedTimeout: number | null = null;
-  if (skipBusyWait) {
-    const prev = await db.get<BusyTimeoutRow>("PRAGMA busy_timeout");
-    const ms = Number(prev?.timeout ?? 5000);
-    if (Number.isFinite(ms) && ms > 0) {
-      savedTimeout = Math.floor(ms);
-      await db.exec("PRAGMA busy_timeout = 0");
-    }
-  }
-  const started = now();
+  let clearedTimeout = false;
   try {
+    if (skipBusyWait) {
+      const prev = await db.get<BusyTimeoutRow>("PRAGMA busy_timeout");
+      const ms = Number(prev?.timeout ?? 5000);
+      if (Number.isFinite(ms) && ms > 0) {
+        savedTimeout = Math.floor(ms);
+        await db.exec("PRAGMA busy_timeout = 0");
+        clearedTimeout = true;
+      }
+    }
+    const started = now();
     const row = await db.get<CheckpointRow>(`PRAGMA wal_checkpoint(${mode})`);
     const walFrames = Number(row?.log ?? -1);
     const checkpointedFrames = Number(row?.checkpointed ?? -1);
@@ -202,10 +206,10 @@ export async function runCheckpoint(
       durationMs: now() - started,
     };
   } finally {
-    if (savedTimeout !== null) {
-      await db
-        .exec(`PRAGMA busy_timeout = ${savedTimeout}`)
-        .catch(() => undefined);
+    if (clearedTimeout && savedTimeout !== null) {
+      await db.exec(`PRAGMA busy_timeout = ${savedTimeout}`).catch((error) => {
+        options.onRestoreError?.(error);
+      });
     }
   }
 }
@@ -276,8 +280,8 @@ export class CheckpointScheduler {
 
   /** Call after a write transaction commits, with the rows it changed. */
   noteCommit(changedRows: number): void {
-    this.lastWriteAt = this.now();
     if (changedRows <= 0) return;
+    this.lastWriteAt = this.now();
     this.busyRetries = 0;
     this.pendingPages +=
       PAGES_PER_WRITE_TX + changedRows * PAGES_PER_CHANGED_ROW;
@@ -338,9 +342,9 @@ export class CheckpointScheduler {
   private onIdleTimer(): void {
     if (this.idleStopped || this.pendingPages === 0) return;
     // If anything is running or queued (even a long transaction past idleMs),
-    // wait a full idleMs instead of clamping (idleMs - idleFor) to 1 ms.
+    // wait a real interval instead of clamping (idleMs - idleFor) to 1 ms.
     if (this.queueLength() > 0) {
-      this.armIdle(this.idleMs);
+      this.armIdle(this.idleMs > 0 ? this.idleMs : 50);
       return;
     }
     const idleFor = this.now() - this.lastWriteAt;
@@ -369,6 +373,19 @@ export class CheckpointScheduler {
             durationMs: 0,
           };
         }
+        // If an earlier checkpoint (e.g. onBackground()) already drained the
+        // WAL before this queued cap ran, skip the redundant TRUNCATE so
+        // shutdown doesn't race a close after awaiting onBackground().
+        if (reason === "cap" && this.pendingPages === 0) {
+          return {
+            mode,
+            reason,
+            busy: false,
+            walFrames: 0,
+            checkpointedFrames: 0,
+            durationMs: 0,
+          };
+        }
         // An idle checkpoint gives way to a transaction queued behind it: the
         // user's tap goes first and the timer tries again.
         // queueLength() counts this checkpoint too.
@@ -388,6 +405,9 @@ export class CheckpointScheduler {
           result = await runCheckpoint(this.db, mode, reason, {
             now: this.now,
             waitForBusy,
+            onRestoreError: (error) => {
+              this.onCheckpoint?.({ error });
+            },
           });
         } catch (error) {
           if (reason === "cap") {

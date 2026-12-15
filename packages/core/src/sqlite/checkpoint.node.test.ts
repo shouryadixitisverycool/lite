@@ -185,11 +185,11 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     expect(events).toHaveLength(0);
     await seedWorkout(store, "0193c8a1-0000-7000-8000-000000001002");
 
-    // Periodic reads every 300 ms must NOT starve the idle checkpoint.
+    // Periodic reads and zero-change transactions must NOT starve idle checkpoints.
     await clock.advanceBy(300);
     await store.read((q) => q.get("SELECT count(*) AS n FROM workouts"));
     await clock.advanceBy(300);
-    await store.read((q) => q.get("SELECT count(*) AS n FROM workouts"));
+    await store.transaction((tx) => tx.listOutbox());
     await clock.advanceBy(400);
 
     expect(events).toHaveLength(1);
@@ -547,6 +547,50 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     expect(results[0]?.busy).toBe(false);
     expect(results[0]?.walFrames).toBeGreaterThan(0);
     store.stopCheckpoints();
+  });
+
+  it("skips a queued cap checkpoint after onBackground() already drained the WAL", async () => {
+    const path = nextPath("bg-cap-race");
+    const db = openDb(path);
+    const clock = new FakeClock();
+    const events: (CheckpointResult | { error: unknown })[] = [];
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
+      checkpoint: {
+        idleMs: 1_000,
+        capPages: 10,
+        timers: clock.timers,
+        now: clock.now,
+        onCheckpoint: (e) => events.push(e),
+      },
+    });
+    events.length = 0;
+
+    // Hold a write transaction open that will cross capPages on commit, while
+    // shutdown calls stopCheckpoints() and onBackground() behind it.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const writer = createLocalWriter({ ownerId: SAM });
+    const inFlight = store.transaction(async (tx) => {
+      await gate;
+      await writer.createWorkout(tx, "0193c8a1-0000-7000-8000-000000007001", {
+        title: "InFlight",
+        startedAt: "2026-12-15T09:00:00.000Z",
+      });
+    });
+    store.stopCheckpoints();
+    const bgPromise = store.onBackground();
+    release();
+    await inFlight;
+    await bgPromise;
+    db.close();
+
+    // Let any queued cap job settle on the closed DB: it must short-circuit
+    // without touching the closed connection or emitting an error.
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(events.filter((e) => "error" in e)).toEqual([]);
+    expect(events.filter((e) => "mode" in e && e.reason === "cap")).toEqual([]);
   });
 
   it("handles :memory: databases without looping", async () => {
