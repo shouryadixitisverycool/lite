@@ -481,13 +481,21 @@ export interface LiveChangedMessage {
   owner: Uuid;
 }
 
+/**
+ * Keepalive sent with every WebSocket ping, because JS WebSockets never
+ * expose ping frames. Its only job is to reset the client's silence timer.
+ */
+export interface LivePingMessage {
+  t: "ping";
+}
+
 export interface LiveUnknownMessage {
   t: string;
   [key: string]: unknown;
 }
 
 export type LiveMessage =
-  LiveHelloMessage | LiveChangedMessage | LiveUnknownMessage;
+  LiveHelloMessage | LiveChangedMessage | LivePingMessage | LiveUnknownMessage;
 
 // ---------------------------------------------------------------------------
 // Watch Data Layer v1 payloads (/lite/v1/state, /lite/v1/cmd/<msgId>)

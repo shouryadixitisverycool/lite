@@ -101,11 +101,22 @@ interface Pending {
 
 const HEADER_END = Buffer.from("\r\n\r\n");
 
-/** One direction of one connection: an ordered, delayed byte queue. */
+interface QueueItem {
+  at: number;
+  data: Buffer | null;
+  action: (() => void) | undefined;
+}
+
+/**
+ * One direction of one connection: a FIFO of delayed chunks drained by a
+ * single timer, so bytes never overtake each other.
+ */
 class Pipe {
   private nextFreeAt = 0;
   private frozen = false;
   private closed = false;
+  private readonly queue: QueueItem[] = [];
+  private timer: NodeJS.Timeout | null = null;
 
   private readonly out: Socket;
   private readonly proxy: ChaosProxy;
@@ -117,6 +128,7 @@ class Pipe {
 
   freeze(): void {
     this.frozen = true;
+    this.clear();
   }
 
   get isFrozen(): boolean {
@@ -138,25 +150,50 @@ class Pipe {
     delay = Math.max(0, delay);
     const size = data?.length ?? 0;
     const txMs = link.bandwidthBps > 0 ? (size / link.bandwidthBps) * 1000 : 0;
-    // Keep order: a chunk never overtakes the one before it.
     const at = Math.max(now + delay, this.nextFreeAt) + txMs;
     this.nextFreeAt = at;
-    const run = () => {
+    this.queue.push({ at, data, action });
+    this.arm();
+  }
+
+  private arm(): void {
+    if (this.timer !== null) return;
+    const head = this.queue[0];
+    if (!head) return;
+    this.timer = setTimeout(
+      () => {
+        this.timer = null;
+        this.drain();
+      },
+      Math.max(0, head.at - performance.now()),
+    );
+  }
+
+  private drain(): void {
+    const now = performance.now();
+    while (this.queue.length > 0) {
+      const head = this.queue[0] as QueueItem;
+      // Timers can fire a little early; anything within 1 ms is due.
+      if (head.at > now + 1) break;
+      this.queue.shift();
       if (this.frozen || this.closed) return;
-      if (data && data.length > 0 && !this.out.destroyed) this.out.write(data);
-      action?.();
-    };
-    const wait = at - now;
-    if (wait <= 0.5) {
-      // Still go through the timer queue so actions stay after their data.
-      setImmediate(run);
-    } else {
-      setTimeout(run, wait);
+      if (head.data && head.data.length > 0 && !this.out.destroyed) {
+        this.out.write(head.data);
+      }
+      head.action?.();
     }
+    this.arm();
+  }
+
+  private clear(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.queue.length = 0;
   }
 
   close(): void {
     this.closed = true;
+    this.clear();
   }
 }
 
@@ -234,6 +271,8 @@ interface Conn {
     fault: HttpFault;
     request: string;
     resolve: (f: FiredFault) => void;
+    /** The cut chunk is queued; ignore further response bytes. */
+    draining?: boolean;
   } | null;
   responseBuf: Buffer;
   /** Mid-upload fault in progress: client bytes still to forward, then reset. */
@@ -376,10 +415,7 @@ export class ChaosProxy {
       up: undefined as unknown as Pipe,
       down: undefined as unknown as Pipe,
       tracker: new RequestTracker(),
-      resetAfterBytes:
-        this.link.resetChance > 0 && this.random() < this.link.resetChance
-          ? Math.floor(this.random() * 4096)
-          : null,
+      resetAfterBytes: null,
       bytesSeen: 0,
       responseFault: null,
       responseBuf: Buffer.alloc(0),
@@ -459,23 +495,24 @@ export class ChaosProxy {
     this.conns.delete(c);
   }
 
+  /**
+   * Counts this request against every armed fault it matches, and returns
+   * the first one that's due. A due fault that loses the tie fires on the
+   * next matching request.
+   */
   private matchPending(line: string): Pending | null {
     const [method, target] = line.split(" ");
+    if (typeof target !== "string") return null;
+    let due: Pending | null = null;
     for (const p of this.pending) {
-      if (
-        p.armed.method === method &&
-        typeof target === "string" &&
-        target.startsWith(p.armed.path)
-      ) {
-        p.remaining -= 1;
-        if (p.remaining <= 0) {
-          this.pending = this.pending.filter((x) => x !== p);
-          return p;
-        }
-        return null;
+      if (p.armed.method !== method || !target.startsWith(p.armed.path)) {
+        continue;
       }
+      p.remaining -= 1;
+      if (p.remaining <= 0 && due === null) due = p;
     }
-    return null;
+    if (due !== null) this.pending = this.pending.filter((x) => x !== due);
+    return due;
   }
 
   private fire(
@@ -498,17 +535,30 @@ export class ChaosProxy {
     const starts = c.tracker.feed(data);
     if (c.tracker.raw) c.websocket = true;
 
+    let observed: Array<() => void> = [];
     for (const s of starts) {
+      // Each request on a kept-alive connection gets its own chance of a
+      // random reset somewhere in its first 4 KiB, either direction.
+      c.resetAfterBytes =
+        this.link.resetChance > 0 && this.random() < this.link.resetChance
+          ? c.bytesSeen + Math.floor(this.random() * 4096)
+          : null;
       const p = this.matchPending(s.line);
       if (!p) continue;
       // The armed request decides this connection's fate, not a random reset.
       c.resetAfterBytes = null;
       if (p.armed.phase === "observe") {
-        this.fire(p, s.line, p.resolve);
+        // Report once the request's bytes have actually gone upstream.
+        observed.push(() => this.fire(p, s.line, p.resolve));
         continue;
       }
       if (p.armed.phase === "mid-upload") {
-        const keep = s.bodyStart + Math.floor(s.contentLength / 2);
+        // Half the body; with no body, half the headers. Either way the
+        // server never sees a whole request.
+        const keep =
+          s.contentLength > 0
+            ? s.bodyStart + Math.floor(s.contentLength / 2)
+            : Math.floor(s.bodyStart / 2);
         c.uploadCut = {
           left: keep,
           pending: { fault: p.armed, resolve: p.resolve },
@@ -520,8 +570,8 @@ export class ChaosProxy {
       c.responseBuf = Buffer.alloc(0);
     }
 
+    c.bytesSeen += data.length;
     if (c.resetAfterBytes !== null && !c.websocket) {
-      c.bytesSeen += data.length;
       if (c.bytesSeen >= c.resetAfterBytes) {
         const cut = Math.max(
           0,
@@ -537,7 +587,17 @@ export class ChaosProxy {
       this.continueUploadCut(c, data);
       return;
     }
-    c.up.send(data);
+    const fires = observed;
+    observed = [];
+    c.up.send(
+      data,
+      fires.length > 0
+        ? () =>
+            c.upstream.write("", () => {
+              for (const f of fires) f();
+            })
+        : undefined,
+    );
   }
 
   /** Forwards up to the cut point, then resets. Spans chunks. */
@@ -563,9 +623,9 @@ export class ChaosProxy {
   private onUpstreamData(c: Conn, data: Buffer): void {
     if (c.dead || c.down.isFrozen) return;
     const rf = c.responseFault;
+    c.bytesSeen += data.length;
     if (rf === null) {
       if (c.resetAfterBytes !== null && !c.websocket) {
-        c.bytesSeen += data.length;
         if (c.bytesSeen >= c.resetAfterBytes) {
           const cut = Math.max(
             0,
@@ -586,15 +646,19 @@ export class ChaosProxy {
       this.kill(c, true);
       return;
     }
+    if (rf.draining) return;
     // mid-response / stall-response: wait for the headers and some body.
     c.responseBuf = Buffer.concat([c.responseBuf, data]);
     const end = c.responseBuf.indexOf(HEADER_END);
     if (end < 0 || c.responseBuf.length <= end + 4) return;
     const body = c.responseBuf.length - (end + 4);
     const keep = end + 4 + Math.floor(body / 2);
-    c.responseFault = null;
     const chunk = c.responseBuf.subarray(0, keep);
+    // Stay armed (and drop later bytes) until the action runs, so a
+    // connection that dies first puts the fault back in the queue.
+    rf.draining = true;
     c.down.send(chunk, () => {
+      c.responseFault = null;
       this.fire(rf, rf.request, rf.resolve);
       if (rf.fault.phase === "stall-response") this.freeze(c);
       else this.kill(c, true);

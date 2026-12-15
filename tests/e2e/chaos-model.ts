@@ -175,6 +175,8 @@ export class Model {
   readonly sets = new Map<Uuid, FlatSet>();
   /** Every opId any logger created, in order. */
   readonly opIds: Uuid[] = [];
+  /** Ops a scenario expects the server to reject (a delete won the race). */
+  readonly rejectedOpIds = new Set<Uuid>();
 
   view(friend: boolean): ViewWorkout[] {
     return buildView(
@@ -341,6 +343,61 @@ export class Logger {
     const m = this.model.workouts.get(workoutId);
     if (!m) throw new Error(`unknown workout ${workoutId}`);
     m.title = title;
+  }
+
+  /** Adds one set to an existing exercise. */
+  async addSet(
+    workoutId: Uuid,
+    entryId: Uuid,
+    position: number,
+    spec: SetSpec,
+  ): Promise<Uuid> {
+    const id = uuidv7();
+    await this.write(async (tx, w) => [
+      await w.createSet(tx, id, {
+        workoutId,
+        entryId,
+        position,
+        type: "normal",
+        weightG: spec.weightG,
+        reps: spec.reps,
+        ...(spec.completedAt !== null ? { completedAt: spec.completedAt } : {}),
+      }),
+    ]);
+    this.model.sets.set(id, {
+      id,
+      workoutId,
+      entryId,
+      position,
+      weightG: spec.weightG,
+      reps: spec.reps,
+      completedAt: spec.completedAt,
+    });
+    return id;
+  }
+
+  /** Un-ticks a set: it becomes planned again and friends stop seeing it. */
+  async uncompleteSet(setId: Uuid): Promise<void> {
+    await this.write(async (tx, w) => [
+      await w.patchSet(tx, setId, { completedAt: null }),
+    ]);
+    const s = this.model.sets.get(setId);
+    if (!s) throw new Error(`unknown set ${setId}`);
+    s.completedAt = null;
+  }
+
+  /** Deletes a workout; the server cascades to its entries and sets. */
+  async deleteWorkout(workoutId: Uuid): Promise<void> {
+    await this.write(async (tx, w) => [
+      await w.deleteRow(tx, "workout", workoutId),
+    ]);
+    this.model.workouts.delete(workoutId);
+    for (const [id, e] of this.model.entries) {
+      if (e.workoutId === workoutId) this.model.entries.delete(id);
+    }
+    for (const [id, x] of this.model.sets) {
+      if (x.workoutId === workoutId) this.model.sets.delete(id);
+    }
   }
 
   async deleteSet(setId: Uuid): Promise<void> {

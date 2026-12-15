@@ -70,6 +70,7 @@ func TestLoadErrors(t *testing.T) {
 		{"bad timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "soon"}, []string{"LITE_SHUTDOWN_TIMEOUT"}},
 		{"negative timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "-1s"}, []string{"must be positive"}},
 		{"bad ping interval", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LIVE_PING_INTERVAL": "often"}, []string{"LITE_LIVE_PING_INTERVAL"}},
+		{"slow ping interval", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LIVE_PING_INTERVAL": "2m"}, []string{"at most 30s"}},
 		{"zero ping interval", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LIVE_PING_INTERVAL": "0s"}, []string{"LITE_LIVE_PING_INTERVAL: must be positive"}},
 		{
 			"reports every error",

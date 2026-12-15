@@ -25,6 +25,7 @@ import {
   MAX_PUSH_OPS,
   type MemoryStoreState,
   PROTOCOL_VERSION,
+  type PullResponse,
   type PushRequest,
   type PushResponse,
   type SyncOp,
@@ -165,6 +166,8 @@ describe("sync under bad networks", {
   let phoneLog: Logger;
 
   let oracleCount = 0;
+  /** Alice's rev and distinct applied revs before any scenario ran. */
+  const baseline = { rev: 0, distinctRevs: 0 };
 
   function device(
     name: string,
@@ -227,8 +230,10 @@ describe("sync under bad networks", {
       }
     }
     const friendView = model.view(true);
+    // The friend's store is compared unfiltered: a planned set that leaked
+    // to Bob must show up as a difference, not be filtered away.
     for (const f of friends) {
-      if (!same(storeView(f.store, aliceId(), true), friendView)) return false;
+      if (!same(storeView(f.store, aliceId(), false), friendView)) return false;
     }
     return true;
   }
@@ -272,6 +277,7 @@ describe("sync under bad networks", {
     const c = decodeCursor(meta.cursor);
     const tip = await revs();
     if (c.e !== (await epoch())) return false;
+    if (meta.owners.length === 0) return false;
     for (const o of meta.owners) {
       if ((c.o[o.userId] ?? 0) !== (tip.get(o.userId) ?? 0)) return false;
     }
@@ -287,6 +293,9 @@ describe("sync under bad networks", {
       entries: sorted(s.entries),
       sets: sorted(s.sets),
       customExercises: sorted(s.customExercises),
+      routineFolders: sorted(s.routineFolders),
+      routines: sorted(s.routines),
+      bodyWeights: sorted(s.bodyWeights),
       reactions: sorted(s.reactions),
       owners: s.metadata.owners,
     };
@@ -346,14 +355,46 @@ describe("sync under bad networks", {
       );
     }
     for (const f of friends) {
+      // Unfiltered: anything beyond Alice's completed sets is a leak or a
+      // row that should have gone.
       assert.deepEqual(
-        storeView(f.store, aliceId(), true),
+        storeView(f.store, aliceId(), false),
         model.view(true),
         `${label}: ${f.name} sees exactly Alice's completed sets`,
       );
+      assert.deepEqual(
+        f.store
+          .listSets()
+          .filter((x) => x.ownerId === aliceId() && x.completedAt === null)
+          .map((x) => x.id),
+        [],
+        `${label}: ${f.name} holds none of Alice's planned sets`,
+      );
+      assert.equal(f.store.getOutbox().length, 0, `${label}: ${f.name} outbox`);
+      assert.deepEqual(
+        f.store.getSyncErrors(),
+        [],
+        `${label}: ${f.name} sync errors`,
+      );
     }
 
-    // Every op Alice created was applied exactly once, and nothing else was.
+    // Deleting a workout or entry cascades: no live child under a dead parent.
+    const orphans = await stack.db.query(
+      `SELECT
+         (SELECT count(*)::int FROM exercise_entries e JOIN workouts w ON w.id = e.workout_id
+           WHERE w.deleted AND NOT e.deleted) AS entries,
+         (SELECT count(*)::int FROM sets s JOIN exercise_entries e ON e.id = s.entry_id
+           JOIN workouts w ON w.id = s.workout_id
+           WHERE (w.deleted OR e.deleted) AND NOT s.deleted) AS sets`,
+    );
+    assert.deepEqual(
+      orphans.rows[0],
+      { entries: 0, sets: 0 },
+      `${label}: orphaned rows`,
+    );
+
+    // Every op Alice created reached the server exactly once, with the
+    // outcome the scenario expects, and nothing else did.
     const applied = await stack.db.query(
       "SELECT op_id, status FROM applied_ops WHERE user_id = $1",
       [aliceId()],
@@ -361,18 +402,35 @@ describe("sync under bad networks", {
     const status = new Map<string, string>(
       applied.rows.map((r) => [r.op_id as string, r.status as string]),
     );
-    const missing = model.opIds.filter((id) => status.get(id) !== "applied");
-    assert.deepEqual(missing, [], `${label}: ops not applied on the server`);
+    const wrong = model.opIds.filter(
+      (id) =>
+        status.get(id) !==
+        (model.rejectedOpIds.has(id) ? "rejected" : "applied"),
+    );
+    assert.deepEqual(wrong, [], `${label}: ops with the wrong server outcome`);
     assert.equal(
       status.size,
       new Set(model.opIds).size,
-      `${label}: the server applied ops nobody wrote`,
+      `${label}: the server recorded ops nobody wrote`,
     );
 
-    // Across every push response: each op came back `applied` once. A
-    // `duplicate` is only allowed for an op whose earlier attempt never got
-    // a 200 back to the client.
-    const seenApplied = new Set<string>();
+    // Each push that applies anything takes exactly one new rev. If a retry
+    // re-applied a committed op, the rev would move with no new applied row.
+    const revNow = (await revs()).get(aliceId()) ?? 0;
+    const distinct = await stack.db.query(
+      "SELECT count(DISTINCT rev)::int AS n FROM applied_ops WHERE user_id = $1 AND status = 'applied'",
+      [aliceId()],
+    );
+    assert.equal(
+      revNow - baseline.rev,
+      distinct.rows[0].n - baseline.distinctRevs,
+      `${label}: Alice's rev moved without new applied ops`,
+    );
+
+    // Across every push response: each op gets one acknowledged answer. A
+    // repeat answer (`duplicate`, or the same rejection) is only allowed when
+    // every earlier attempt for that op was lost before a 200.
+    const acked = new Set<string>();
     const lostAttempt = new Set<string>();
     for (const r of pushes([
       "alice-phone",
@@ -386,19 +444,21 @@ describe("sync under bad networks", {
         continue;
       }
       for (const res of (r.body as PushResponse).results) {
-        if (res.status === "applied") {
-          assert.ok(
-            !seenApplied.has(res.opId),
-            `${label}: ${res.opId} applied twice`,
-          );
-          seenApplied.add(res.opId);
-        } else if (res.status === "duplicate") {
+        assert.ok(
+          !acked.has(res.opId),
+          `${label}: ${res.opId} was sent again after a 200 (${res.status})`,
+        );
+        acked.add(res.opId);
+        if (res.status === "duplicate") {
           assert.ok(
             lostAttempt.has(res.opId),
             `${label}: ${res.opId} came back duplicate without a lost attempt`,
           );
-        } else {
-          assert.fail(`${label}: op rejected: ${JSON.stringify(res)}`);
+        } else if (res.status === "rejected") {
+          assert.ok(
+            model.rejectedOpIds.has(res.opId),
+            `${label}: unexpected rejection: ${JSON.stringify(res)}`,
+          );
         }
       }
     }
@@ -440,6 +500,32 @@ describe("sync under bad networks", {
           ),
       30_000,
     );
+  }
+
+  /** Statuses from the first 200 push (after `mark`) that carried these ops. */
+  async function firstAck(
+    opIds: string[],
+    mark: number,
+  ): Promise<Map<string, string>> {
+    const r = await until(
+      "the lost ops acknowledged",
+      () =>
+        wire.records
+          .slice(mark)
+          .find(
+            (x) =>
+              x.path === "/v1/sync/push" &&
+              x.status === 200 &&
+              (x.requestBody as PushRequest).ops.some((o) =>
+                opIds.includes(o.opId),
+              ),
+          ),
+      30_000,
+    );
+    const by = new Map(
+      (r.body as PushResponse).results.map((x) => [x.opId, x.status as string]),
+    );
+    return new Map(opIds.map((id) => [id, by.get(id) ?? "missing"]));
   }
 
   before(async () => {
@@ -524,6 +610,12 @@ describe("sync under bad networks", {
         bobPhone.live?.getStatus() === "connected",
       10_000,
     );
+    baseline.rev = (await revs()).get(aliceId()) ?? 0;
+    const d = await stack.db.query(
+      "SELECT count(DISTINCT rev)::int AS n FROM applied_ops WHERE user_id = $1 AND status = 'applied'",
+      [aliceId()],
+    );
+    baseline.distinctRevs = d.rows[0].n;
   });
 
   after(async () => {
@@ -624,16 +716,13 @@ describe("sync under bad networks", {
       const lostIds = ((lost.requestBody as PushRequest).ops ?? []).map(
         (o) => o.opId,
       );
-      const onServer = await stack.db.query(
-        "SELECT count(*)::int AS n FROM applied_ops WHERE user_id = $1 AND op_id = ANY($2::uuid[])",
-        [aliceId(), lostIds],
-      );
-      assert.equal(
-        onServer.rows[0].n,
-        0,
+      await recover(S, f.atMs, [alicePhone], [bobPhone]);
+      // Had the cut push committed, the retry would say `duplicate`.
+      assert.deepEqual(
+        [...(await firstAck(lostIds, mark)).values()],
+        lostIds.map(() => "applied"),
         "a half-uploaded push commits nothing",
       );
-      await recover(S, f.atMs, [alicePhone], [bobPhone]);
       record(
         S,
         "set 2: reset mid-upload",
@@ -713,21 +802,15 @@ describe("sync under bad networks", {
           );
         }
       }
-      const revsNow = await stack.db.query(
-        "SELECT op_id, rev FROM applied_ops WHERE user_id = $1 AND op_id = ANY($2::uuid[])",
-        [aliceId(), lostIds],
-      );
-      assert.deepEqual(
-        revsNow.rows.map((r) => [r.op_id, r.rev]).sort(),
-        committed.rows.map((r) => [r.op_id, r.rev]).sort(),
-        "the retry didn't re-stamp the committed ops",
-      );
+      // The rev-vs-applied-ops check in assertAllAgree catches a retry that
+      // re-applied instead of answering `duplicate`.
       assert.equal(model.workouts.get(wid)?.title, "Push (tablet)");
     }
 
     // Set 4: Alice's pull is cut mid-response. The push already landed.
     {
       const ev = alicePhone.events.length;
+      const pullMark = wire.mark();
       const fired = proxyA.armHttp({
         method: "GET",
         path: "/v1/sync/pull",
@@ -735,6 +818,7 @@ describe("sync under bad networks", {
       });
       await phoneLog.completeSet(sid(4), done(4));
       const f = await fired;
+      await failedRecord("alice-phone", "/v1/sync/pull", pullMark);
       await recover(S, f.atMs, [alicePhone], [bobPhone]);
       // The push landed before the pull broke, so Bob is fine at once. What
       // has to recover is Alice's own pull: wait for her cursor to catch up.
@@ -751,11 +835,16 @@ describe("sync under bad networks", {
     // signal comes back without an OS "online" event.
     {
       const ev = alicePhone.events.length;
+      const refusedBefore = proxyA.stats.refused;
       proxyA.setOffline("refuse");
       await phoneLog.completeSet(sid(5), done(5));
       await sleep(1_500);
       await phoneLog.completeSet(sid(6), done(6), { reps: 7 });
       await sleep(1_500);
+      assert.ok(
+        proxyA.stats.refused > refusedBefore,
+        "the phone tried to connect while offline and was refused",
+      );
       const back = performance.now();
       proxyA.setOnline();
       await recover(S, back, [alicePhone], [bobPhone]);
@@ -772,6 +861,7 @@ describe("sync under bad networks", {
     // the 15 s client timeout gets the phone out. Set 8 is logged meanwhile.
     {
       const ev = alicePhone.events.length;
+      const stallMark = wire.mark();
       const fired = proxyA.armHttp({
         method: "POST",
         path: "/v1/sync/push",
@@ -786,6 +876,26 @@ describe("sync under bad networks", {
       assert.ok(
         ms >= CLIENT_REQUEST_TIMEOUT_MS - 1_000,
         `half-open recovery took ${ms}ms, before the client timeout`,
+      );
+      // The server had started answering, so it committed: the retry of the
+      // stalled ops must be a no-op.
+      const stalled = await failedRecord(
+        "alice-phone",
+        "/v1/sync/push",
+        stallMark,
+      );
+      assert.match(
+        stalled.error ?? "",
+        /abort|timed out/i,
+        "the stalled push timed out",
+      );
+      const stalledIds = (stalled.requestBody as PushRequest).ops.map(
+        (o) => o.opId,
+      );
+      assert.deepEqual(
+        [...(await firstAck(stalledIds, stallMark)).values()],
+        stalledIds.map(() => "duplicate"),
+        "the stalled push had committed; its retry is a no-op",
       );
       record(
         S,
@@ -834,6 +944,179 @@ describe("sync under bad networks", {
       () => alicePhone.store.getOutbox().length === 0,
       60_000,
     );
+    await aliceTablet.sync();
+    await assertAllAgree(S, [alicePhone, aliceTablet], [bobPhone]);
+  });
+
+  test("edits made while a pull of the same workout is in flight survive it", async () => {
+    const S = "edits during a pull";
+    proxyA.setLink({});
+    proxyB.setLink(HOME_LINK);
+    const wid = await phoneLog.startWorkout("Arms", iso(-25 * 60_000));
+    const { entryId, setIds } = await phoneLog.addExercise(
+      wid,
+      ROW,
+      0,
+      [0, 1, 2, 3].map((k) => ({
+        weightG: 30_000,
+        reps: 12,
+        completedAt: iso(-20 * 60_000 + k * 60_000),
+      })),
+    );
+    await recover(S, performance.now(), [alicePhone], [bobPhone]);
+
+    // The tablet edits the workout, so Alice's next pull carries a whole
+    // server copy of it, from before the edits below.
+    await aliceTablet.sync();
+    const tabletLog = new Logger(aliceTablet, model, false);
+    await tabletLog.patchSet(setIds[0] as Uuid, { reps: 11 });
+    await aliceTablet.sync();
+
+    // Slow link: the phone's pull is on the wire for over a second.
+    proxyA.setLink({ latencyMs: 600 });
+    const mark = wire.mark();
+    const fired = proxyA.armHttp({
+      method: "GET",
+      path: "/v1/sync/pull",
+      phase: "observe",
+    });
+    alicePhone.engine.trigger("manual_refresh");
+    await fired;
+    // While it's in flight: add a set, edit one, delete one, un-tick one.
+    const t = performance.now();
+    const added = await phoneLog.addSet(wid, entryId, 4, {
+      weightG: 32_500,
+      reps: 8,
+      completedAt: iso(),
+    });
+    await phoneLog.patchSet(setIds[1] as Uuid, { reps: 3 });
+    await phoneLog.deleteSet(setIds[2] as Uuid);
+    await phoneLog.uncompleteSet(setIds[3] as Uuid);
+    await recover(S, t, [alicePhone], [bobPhone], 30_000);
+    record(
+      S,
+      "4 local edits vs a stale page",
+      performance.now() - t,
+      0,
+      "600 ms one-way link",
+    );
+
+    // Prove the race happened: the stale page was applied before the edits
+    // were pushed, and it carried the old copy of the workout.
+    const phoneRecords = wire.since(mark, "alice-phone");
+    const staleIdx = phoneRecords.findIndex(
+      (r) =>
+        r.path === "/v1/sync/pull" &&
+        r.status === 200 &&
+        (r.body as PullResponse).workouts.some((w) => w.id === wid),
+    );
+    assert.ok(staleIdx >= 0, "a pull carried the workout");
+    const stale = (
+      phoneRecords[staleIdx]?.body as PullResponse | undefined
+    )?.workouts.find((w) => w.id === wid);
+    const staleSets =
+      stale?.entries.flatMap((e) => e.sets.map((x) => x.id)) ?? [];
+    assert.ok(
+      staleSets.includes(setIds[2] as Uuid),
+      "the page still had the deleted set",
+    );
+    assert.ok(!staleSets.includes(added), "the page lacked the new set");
+    const pushIdx = phoneRecords.findIndex(
+      (r) =>
+        r.path === "/v1/sync/push" &&
+        (r.requestBody as PushRequest).ops.some((o) => o.id === added),
+    );
+    assert.ok(
+      pushIdx > staleIdx,
+      "the edits were still pending when the page landed",
+    );
+
+    proxyA.setLink({});
+    await aliceTablet.sync();
+    await assertAllAgree(S, [alicePhone, aliceTablet], [bobPhone]);
+  });
+
+  test("a delete on the tablet beats the phone's offline edits, with the response lost", async () => {
+    const S = "delete vs offline edit";
+    proxyA.setLink({ latencyMs: 100, jitterMs: 50 });
+    proxyB.setLink(HOME_LINK);
+    const doomed = await phoneLog.startWorkout("Doomed", iso(-40 * 60_000));
+    const { setIds } = await phoneLog.addExercise(doomed, BENCH, 0, [
+      { weightG: 80_000, reps: 5, completedAt: iso(-35 * 60_000) },
+      { weightG: 80_000, reps: 5, completedAt: null },
+    ]);
+    const kept = await phoneLog.startWorkout("Kept", iso(-30 * 60_000));
+    await recover(S, performance.now(), [alicePhone], [bobPhone]);
+    await aliceTablet.sync();
+
+    // The phone loses signal and keeps logging into both workouts.
+    proxyA.setOffline("refuse");
+    const before = model.opIds.length;
+    await phoneLog.completeSet(setIds[1] as Uuid, iso(-33 * 60_000));
+    const doomedOps = model.opIds.slice(before);
+    await phoneLog.addExercise(kept, SQUAT, 0, [
+      { weightG: 100_000, reps: 3, completedAt: iso(-25 * 60_000) },
+    ]);
+    const keptOps = model.opIds.slice(before + doomedOps.length);
+    for (const id of doomedOps) model.rejectedOpIds.add(id);
+
+    // Meanwhile the tablet deletes the first workout.
+    const tabletLog = new Logger(aliceTablet, model, false);
+    await tabletLog.deleteWorkout(doomed);
+    await aliceTablet.sync();
+
+    // Back online; the push commits (one rejection, the rest applied) and
+    // its response is lost.
+    const ev = alicePhone.events.length;
+    const mark = wire.mark();
+    const fired = proxyA.armHttp({
+      method: "POST",
+      path: "/v1/sync/push",
+      phase: "after-commit",
+    });
+    proxyA.setOnline();
+    alicePhone.engine.trigger("online");
+    const f = await fired;
+    await recover(S, f.atMs, [alicePhone], [bobPhone]);
+    record(
+      S,
+      "mixed push, response lost",
+      performance.now() - f.atMs,
+      backoffSince(alicePhone, ev),
+    );
+
+    // The retry gets the original answers: the same rejection, and
+    // `duplicate` for what applied.
+    const retry = await until(
+      "retry acknowledged",
+      () =>
+        wire
+          .since(mark, "alice-phone", "/v1/sync/push")
+          .find((r) => r.status === 200),
+      30_000,
+    );
+    const results = new Map(
+      (retry.body as PushResponse).results.map((r) => [r.opId, r]),
+    );
+    for (const id of doomedOps) {
+      const r = results.get(id);
+      assert.ok(
+        r?.status === "rejected" && r.code === "deleted",
+        JSON.stringify(r),
+      );
+      assert.equal(r.deletedId, doomed);
+    }
+    for (const id of keptOps) {
+      assert.equal(results.get(id)?.status, "duplicate");
+    }
+    assert.equal(alicePhone.store.getWorkout(doomed), null);
+    assert.ok(
+      alicePhone.events
+        .slice(ev)
+        .some((e) => e.type === "workoutDeletedElsewhere"),
+      "the phone was told the workout was deleted elsewhere",
+    );
+    proxyA.setLink({});
     await aliceTablet.sync();
     await assertAllAgree(S, [alicePhone, aliceTablet], [bobPhone]);
   });
@@ -950,12 +1233,23 @@ describe("sync under bad networks", {
     await recover(S, performance.now(), [alicePhone], [bobPhone]);
 
     const ev = alicePhone.events.length;
+    const mark = wire.mark();
     proxyA.setOffline("blackhole");
+    const holeAt = performance.now();
     await phoneLog.patchSet(setIds[0] as Uuid, { reps: 10 });
     await sleep(6_000);
     const back = performance.now();
     proxyA.setOnline();
     await recover(S, back, [alicePhone], [bobPhone], 60_000);
+    // Prove the link really swallowed the request: it hung until the client
+    // gave up, rather than failing fast.
+    const hung = await failedRecord("alice-phone", "/v1/sync/push", mark);
+    assert.match(hung.error ?? "", /abort|timed out/i, "the push timed out");
+    assert.ok(
+      hung.ms >= CLIENT_REQUEST_TIMEOUT_MS - 500,
+      `the blackholed push failed after ${hung.ms.toFixed(0)}ms`,
+    );
+    assert.ok(performance.now() - holeAt >= CLIENT_REQUEST_TIMEOUT_MS - 500);
     record(
       S,
       "6 s blackhole, no OS event",
@@ -1011,16 +1305,28 @@ describe("sync under bad networks", {
       10_000,
     );
     const pushedAt = performance.now();
-    // The nudge went into the dead socket. Bob must not have the sets yet.
-    assert.ok(
-      pushedAt - dropAt < HEARTBEAT_MS - 500,
-      "alice pushed well before the heartbeat fires",
+    // The nudge went into the dead socket. The silence timer started at the
+    // last keepalive Bob heard, up to one ping interval before the drop, so
+    // time from the drop isn't the proof. The proof is: at the moment Bob
+    // notices the socket is dead, he still doesn't have the sets, although
+    // Alice's push landed long enough before that a nudge would have arrived.
+    const reconnectAt = await until(
+      "bob notices the dead socket",
+      () =>
+        bobPhone.liveStatusLog.find(
+          (x) => x.atMs > dropAt && x.status === "reconnecting",
+        )?.atMs,
+      HEARTBEAT_MS + 5_000,
+      5,
     );
-    await sleep(Math.max(0, dropAt + HEARTBEAT_MS - 500 - performance.now()));
     assert.equal(
       bobPhone.store.getWorkout(wid),
       null,
-      "bob can't have heard about it yet",
+      "bob heard nothing through the dead socket",
+    );
+    assert.ok(
+      reconnectAt - pushedAt > 500,
+      `alice's push landed ${(reconnectAt - pushedAt).toFixed(0)}ms before the reconnect`,
     );
 
     await recover(S, dropAt, [alicePhone], [bobPhone], 30_000);
@@ -1031,10 +1337,6 @@ describe("sync under bad networks", {
       ms,
       0,
       `${(performance.now() - pushedAt).toFixed(0)}ms after the push`,
-    );
-    assert.ok(
-      ms >= HEARTBEAT_MS - 100,
-      "recovered through the heartbeat, not some other path",
     );
     const hello = bobPhone.nudges
       .slice(nudgesBefore)

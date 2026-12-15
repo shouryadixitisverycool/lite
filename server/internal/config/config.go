@@ -108,6 +108,10 @@ func Load(getenv func(string) string) (Config, error) {
 			bad("LITE_LIVE_PING_INTERVAL", "got %q, want a duration like 30s", v)
 		case d <= 0:
 			bad("LITE_LIVE_PING_INTERVAL", "must be positive, got %s", d)
+		case d > 30*time.Second:
+			// Clients drop a socket after 75 s of silence; slower pings make
+			// every idle socket reconnect.
+			bad("LITE_LIVE_PING_INTERVAL", "must be at most 30s, got %s", d)
 		default:
 			c.LivePingInterval = d
 		}
