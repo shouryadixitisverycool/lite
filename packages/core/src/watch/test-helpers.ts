@@ -8,7 +8,15 @@ import type {
 } from "../protocol/types.ts";
 import type { SyncScheduler } from "../sync/engine.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
-import { createLocalWriter, type LocalWriter } from "../sync/store.ts";
+import {
+  createLocalWriter,
+  type LocalWriter,
+  type OutboxEntry,
+  type StoredWorkout,
+  type StoredWorkoutSet,
+  type SyncStore,
+  type WatchInboxEntry,
+} from "../sync/store.ts";
 import { createSetActions, type SetActions } from "../workout/set-actions.ts";
 import type { WatchCommandItem } from "./commands.ts";
 import {
@@ -18,6 +26,14 @@ import {
   type WatchTransport,
   type WatchTransportListener,
 } from "./relay.ts";
+
+/** A store plus the synchronous read helpers MemorySyncStore and the SQLite inspector share. */
+export interface RelayTestStore extends SyncStore {
+  getOutbox(): OutboxEntry[];
+  getWorkout(id: Uuid): StoredWorkout | null;
+  listSets(workoutId?: Uuid): StoredWorkoutSet[];
+  getWatchInbox(): WatchInboxEntry[];
+}
 
 export const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 export const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";
@@ -193,7 +209,7 @@ export const fakeDetectPrKinds = async (
 ): Promise<PrKind[]> => ((set.weightG ?? 0) >= 100_000 ? ["weight"] : []);
 
 export async function seedWorkout(
-  store: MemorySyncStore,
+  store: RelayTestStore,
   writer: LocalWriter,
   opts: {
     group?: number;
@@ -255,7 +271,7 @@ export async function seedWorkout(
 }
 
 export interface RelayHarness {
-  store: MemorySyncStore;
+  store: RelayTestStore;
   writer: LocalWriter;
   actions: SetActions;
   transport: FakeWatchTransport;
@@ -269,7 +285,7 @@ export interface RelayHarness {
 }
 
 export function createHarness(
-  store: MemorySyncStore = new MemorySyncStore(),
+  store: RelayTestStore = new MemorySyncStore(),
   overrides: Partial<WatchRelayOptions> = {},
 ): RelayHarness {
   const scheduler = new FakeScheduler();
@@ -326,4 +342,14 @@ export function nth<T>(xs: readonly T[], i: number): T {
 /** Set `n` of entry `e` in a fixture. */
 export function S(fx: WorkoutFixture, e: number, n: number): Uuid {
   return nth(nth(fx.setIds, e), n);
+}
+
+/** Runs queued relay work and any follow-up passes or retries until no timer is left. */
+export async function settle(h: RelayHarness): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    await h.relay.idle();
+    if (h.scheduler.timers.size === 0) return;
+    await h.scheduler.advanceBy(30_000);
+  }
+  throw new Error("relay never settled");
 }

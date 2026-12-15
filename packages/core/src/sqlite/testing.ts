@@ -81,6 +81,14 @@ export function inspectSqliteStore(
       list(routineFolderCodec, "owner_id", ownerId),
     listRoutines: (ownerId?: Uuid) => list(routineCodec, "owner_id", ownerId),
     listReactions: (ownerId?: Uuid) => list(reactionCodec, "owner_id", ownerId),
+    getWatchInbox: () =>
+      rows("SELECT * FROM watch_inbox ORDER BY seq").map((r) => ({
+        msgId: String(r.msg_id),
+        setId: (r.set_id as string | null) ?? null,
+        ok: Number(r.ok) === 1,
+        reason: (r.reason as string | null) ?? null,
+        handledAt: Number(r.handled_at),
+      })),
   };
   return inspector;
 }

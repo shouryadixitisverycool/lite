@@ -9,8 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p . && tsc -p tsconfig.node-tests.json",
-    "test": "vitest run",
-    "bench:watch": "node bench/watch-relay.ts"
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

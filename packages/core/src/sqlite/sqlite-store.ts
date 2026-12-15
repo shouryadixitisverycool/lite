@@ -6,6 +6,7 @@ import {
   type SyncMetadata,
   type SyncStore,
   type SyncStoreTx,
+  type WatchInboxEntry,
 } from "../sync/store.ts";
 import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
 import {
@@ -464,5 +465,61 @@ function createSqliteTx(
         await db.run(`DELETE FROM ${table} WHERE NOT ${keepSet}`, [pending]);
       }
     },
+
+    async getWatchInboxEntry(msgId) {
+      check();
+      const row = await db.get(`${WATCH_INBOX_SELECT} WHERE msg_id = ?`, [
+        msgId.toLowerCase(),
+      ]);
+      return row ? decodeWatchInboxRow(row) : null;
+    },
+
+    async getLatestWatchInboxMsgIdForSet(setId) {
+      check();
+      const row = await db.get<{ msg_id: string }>(
+        "SELECT msg_id FROM watch_inbox WHERE set_id = ? AND ok = 1 ORDER BY msg_id DESC LIMIT 1",
+        [setId],
+      );
+      return row ? row.msg_id : null;
+    },
+
+    async insertWatchInboxEntry(entry, keep) {
+      check();
+      const msgId = entry.msgId.toLowerCase();
+      const dup = await db.get("SELECT 1 FROM watch_inbox WHERE msg_id = ?", [
+        msgId,
+      ]);
+      if (dup) throw new Error(`Duplicate watch inbox msgId: ${msgId}`);
+      await db.run(
+        "INSERT INTO watch_inbox (msg_id, set_id, ok, reason, handled_at) VALUES (?, ?, ?, ?, ?)",
+        [msgId, entry.setId, entry.ok ? 1 : 0, entry.reason, entry.handledAt],
+      );
+      await db.run(
+        "DELETE FROM watch_inbox WHERE seq <= (SELECT seq FROM watch_inbox ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+        [Math.max(0, keep)],
+      );
+    },
+
+    async listRecentWatchInbox(limit) {
+      check();
+      const rows = await db.all(
+        `SELECT * FROM (${WATCH_INBOX_SELECT} ORDER BY seq DESC LIMIT ?) ORDER BY seq`,
+        [Math.max(0, limit)],
+      );
+      return rows.map(decodeWatchInboxRow);
+    },
+  };
+}
+
+const WATCH_INBOX_SELECT =
+  "SELECT seq, msg_id, set_id, ok, reason, handled_at FROM watch_inbox";
+
+function decodeWatchInboxRow(row: Record<string, unknown>): WatchInboxEntry {
+  return {
+    msgId: String(row.msg_id),
+    setId: (row.set_id as string | null) ?? null,
+    ok: Number(row.ok) === 1,
+    reason: (row.reason as string | null) ?? null,
+    handledAt: Number(row.handled_at),
   };
 }

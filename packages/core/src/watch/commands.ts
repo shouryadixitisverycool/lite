@@ -26,7 +26,16 @@ export type ParsedWatchCommand =
    */
   | { kind: "invalid"; msgId: Uuid | null; why: string };
 
-const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/**
+ * The protocol's timestamp form: UTC, exactly three fraction digits. Round-tripping through
+ * `toISOString()` rejects dates JavaScript would roll over (Feb 30, 24:00) and that the server's
+ * RFC 3339 parser refuses.
+ */
+export function isCanonicalTimestamp(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === value;
+}
 
 function uuidField(value: unknown): Uuid | null {
   return typeof value === "string" && isValidUuid(value)
@@ -76,11 +85,7 @@ export function parseWatchCommand(
   switch (obj.t) {
     case "setDone": {
       const completedAt = obj.completedAt;
-      if (
-        typeof completedAt !== "string" ||
-        !TIMESTAMP_RE.test(completedAt) ||
-        !Number.isFinite(Date.parse(completedAt))
-      ) {
+      if (!isCanonicalTimestamp(completedAt)) {
         return bad("completedAt");
       }
       return {
