@@ -1,0 +1,5 @@
+packages:
+  - apps/*
+  - packages/*
+  # apps/wear is a Gradle project, not a JS package.
+  - "!apps/wear"
