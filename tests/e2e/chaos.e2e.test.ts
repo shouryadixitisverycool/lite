@@ -431,6 +431,7 @@ describe("sync under bad networks", {
     // repeat answer (`duplicate`, or the same rejection) is only allowed when
     // every earlier attempt for that op was lost before a 200.
     const acked = new Set<string>();
+    const appliedRevs = new Map<string, number>();
     const lostAttempt = new Set<string>();
     for (const r of pushes([
       "alice-phone",
@@ -449,6 +450,10 @@ describe("sync under bad networks", {
           `${label}: ${res.opId} was sent again after a 200 (${res.status})`,
         );
         acked.add(res.opId);
+        if (res.status === "applied") {
+          // A re-applied op would report the new rev; its row keeps the old.
+          appliedRevs.set(res.opId, (r.body as PushResponse).rev);
+        }
         if (res.status === "duplicate") {
           assert.ok(
             lostAttempt.has(res.opId),
@@ -462,6 +467,22 @@ describe("sync under bad networks", {
         }
       }
     }
+
+    const stored = await stack.db.query(
+      "SELECT op_id, rev FROM applied_ops WHERE user_id = $1 AND status = 'applied'",
+      [aliceId()],
+    );
+    const storedRev = new Map<string, number>(
+      stored.rows.map((x) => [x.op_id as string, Number(x.rev)]),
+    );
+    const restamped = [...appliedRevs].filter(
+      ([id, rev]) => storedRev.get(id) !== rev,
+    );
+    assert.deepEqual(
+      restamped,
+      [],
+      `${label}: an applied op reported a rev its row doesn't have`,
+    );
 
     // A fresh install on a clean link must see exactly what the chaos devices see.
     for (const [d, session] of [
@@ -702,7 +723,10 @@ describe("sync under bad networks", {
     }
 
     // Set 2: the upload is cut halfway through the body. Nothing commits.
+    // Random resets are off here: a reset on the retry's response would make
+    // the next answer `duplicate` and look like the cut had committed.
     {
+      proxyA.setLink({ ...GYM_LINK, resetChance: 0 });
       const ev = alicePhone.events.length;
       const mark = wire.mark();
       const fired = proxyA.armHttp({
@@ -723,6 +747,7 @@ describe("sync under bad networks", {
         lostIds.map(() => "applied"),
         "a half-uploaded push commits nothing",
       );
+      proxyA.setLink(GYM_LINK);
       record(
         S,
         "set 2: reset mid-upload",
@@ -982,6 +1007,14 @@ describe("sync under bad networks", {
     });
     alicePhone.engine.trigger("manual_refresh");
     await fired;
+    // Cut the push that follows the stale page. When it fires the page has
+    // merged and nothing has reached the server, so the phone's store is
+    // exactly what the merge left: that's where pending-op rules are judged.
+    const cut = proxyA.armHttp({
+      method: "POST",
+      path: "/v1/sync/push",
+      phase: "mid-upload",
+    });
     // While it's in flight: add a set, edit one, delete one, un-tick one.
     const t = performance.now();
     const added = await phoneLog.addSet(wid, entryId, 4, {
@@ -992,6 +1025,17 @@ describe("sync under bad networks", {
     await phoneLog.patchSet(setIds[1] as Uuid, { reps: 3 });
     await phoneLog.deleteSet(setIds[2] as Uuid);
     await phoneLog.uncompleteSet(setIds[3] as Uuid);
+    assert.equal(
+      wire.since(mark, "alice-phone", "/v1/sync/pull").length,
+      0,
+      "the edits were written while the pull was still in flight",
+    );
+    await cut;
+    assert.deepEqual(
+      storeView(alicePhone.store, aliceId(), false),
+      model.view(false),
+      "the stale page kept every pending edit",
+    );
     await recover(S, t, [alicePhone], [bobPhone], 30_000);
     record(
       S,

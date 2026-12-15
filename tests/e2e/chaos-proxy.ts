@@ -46,7 +46,7 @@ export interface LinkProfile {
   stallChance: number;
   /** Length of one stall in ms. */
   stallMs: number;
-  /** Chance per new connection that it gets reset after a random byte count. */
+  /** Chance per request that its connection gets reset within its first 4 KiB. */
   resetChance: number;
 }
 
@@ -283,6 +283,12 @@ interface Conn {
   } | null;
   /** True once a request on this connection is a WebSocket upgrade. */
   websocket: boolean;
+  /** Observe faults waiting for their request to reach the server. */
+  observing: Array<{
+    fault: HttpFault;
+    request: string;
+    resolve: (f: FiredFault) => void;
+  }>;
   dead: boolean;
 }
 
@@ -420,6 +426,7 @@ export class ChaosProxy {
       responseFault: null,
       responseBuf: Buffer.alloc(0),
       uploadCut: null,
+      observing: [],
       websocket: false,
       dead: false,
     };
@@ -472,14 +479,19 @@ export class ChaosProxy {
     c.dead = true;
     // A fault that matched but never fired (the connection died first, say
     // from a random reset) goes back in the queue for the retry.
-    const unfired = c.responseFault ?? c.uploadCut?.pending ?? null;
-    if (unfired) {
+    const unfired = [
+      ...c.observing,
+      ...(c.responseFault ? [c.responseFault] : []),
+      ...(c.uploadCut ? [c.uploadCut.pending] : []),
+    ];
+    for (const u of unfired) {
       this.pending.unshift({
-        armed: unfired.fault,
+        armed: u.fault,
         remaining: 1,
-        resolve: unfired.resolve,
+        resolve: u.resolve,
       });
     }
+    c.observing = [];
     c.responseFault = null;
     c.uploadCut = null;
     c.up.close();
@@ -535,7 +547,6 @@ export class ChaosProxy {
     const starts = c.tracker.feed(data);
     if (c.tracker.raw) c.websocket = true;
 
-    let observed: Array<() => void> = [];
     for (const s of starts) {
       // Each request on a kept-alive connection gets its own chance of a
       // random reset somewhere in its first 4 KiB, either direction.
@@ -549,7 +560,11 @@ export class ChaosProxy {
       c.resetAfterBytes = null;
       if (p.armed.phase === "observe") {
         // Report once the request's bytes have actually gone upstream.
-        observed.push(() => this.fire(p, s.line, p.resolve));
+        c.observing.push({
+          fault: p.armed,
+          request: s.line,
+          resolve: p.resolve,
+        });
         continue;
       }
       if (p.armed.phase === "mid-upload") {
@@ -587,14 +602,16 @@ export class ChaosProxy {
       this.continueUploadCut(c, data);
       return;
     }
-    const fires = observed;
-    observed = [];
     c.up.send(
       data,
-      fires.length > 0
+      c.observing.length > 0
         ? () =>
-            c.upstream.write("", () => {
-              for (const f of fires) f();
+            c.upstream.write("", (err) => {
+              // A failed write never reached the server; kill() re-queues.
+              if (err || c.dead) return;
+              for (const o of c.observing.splice(0)) {
+                this.fire({ fault: o.fault }, o.request, o.resolve);
+              }
             })
         : undefined,
     );
