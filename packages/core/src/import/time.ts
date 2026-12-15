@@ -5,21 +5,21 @@
  * Hermes both ship, and no Date parsing of free-form strings.
  */
 
-const MONTHS: Readonly<Record<string, number>> = {
-  jan: 1,
-  feb: 2,
-  mar: 3,
-  apr: 4,
-  may: 5,
-  jun: 6,
-  jul: 7,
-  aug: 8,
-  sep: 9,
-  sept: 9,
-  oct: 10,
-  nov: 11,
-  dec: 12,
-};
+const MONTHS: ReadonlyMap<string, number> = new Map([
+  ["jan", 1],
+  ["feb", 2],
+  ["mar", 3],
+  ["apr", 4],
+  ["may", 5],
+  ["jun", 6],
+  ["jul", 7],
+  ["aug", 8],
+  ["sep", 9],
+  ["sept", 9],
+  ["oct", 10],
+  ["nov", 11],
+  ["dec", 12],
+]);
 
 // 2024-01-15 07:30, 2024-01-15T07:30:05, 2024-01-15 07:30:05.250Z, 2024-01-15T07:30:05+01:00
 const ISO_RE =
@@ -71,7 +71,7 @@ function parseWallTime(raw: string): WallTime | null {
   }
   m = HEVY_RE.exec(s);
   if (m) {
-    const month = MONTHS[(m[2] ?? "").toLowerCase()];
+    const month = MONTHS.get((m[2] ?? "").toLowerCase());
     if (month === undefined) return null;
     return {
       year: Number(m[3]),

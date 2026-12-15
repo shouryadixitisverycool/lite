@@ -94,15 +94,17 @@ export function mapRpe(row: HevyCsvRow): number | null {
   return rounded >= 1 && rounded <= 10 ? rounded : null;
 }
 
-const SET_TYPES: Readonly<Record<string, SetType>> = {
-  normal: "normal",
-  warmup: "warmup",
-  dropset: "drop",
-  failure: "failure",
-};
+// A Map, not an object literal: a cell like "constructor" must not find an
+// inherited property.
+const SET_TYPES: ReadonlyMap<string, SetType> = new Map([
+  ["normal", "normal"],
+  ["warmup", "warmup"],
+  ["dropset", "drop"],
+  ["failure", "failure"],
+]);
 
 export function mapSetType(raw: string): SetType {
-  return SET_TYPES[raw.trim().toLowerCase()] ?? "normal";
+  return SET_TYPES.get(raw.trim().toLowerCase()) ?? "normal";
 }
 
 /**

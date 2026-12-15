@@ -6,7 +6,7 @@ import {
   hevyWorkoutId,
   NS_HEVY,
 } from "../protocol/ids.ts";
-import { cleanText, kindFromRow, parseNumber } from "./fields.ts";
+import { cleanText, kindFromRow, mapSetType, parseNumber } from "./fields.ts";
 import { customExerciseIdFor, groupHevyRows } from "./group.ts";
 import { hevyRow } from "./testing.ts";
 import { parseHevyTimestamp } from "./time.ts";
@@ -435,6 +435,18 @@ describe("field helpers", () => {
     expect(parseNumber(" 8.0 ")).toBe(8);
     expect(parseNumber(".5")).toBe(0.5);
     expect(parseNumber("-2")).toBe(-2);
+  });
+
+  it("maps set types without reading inherited properties", () => {
+    for (const raw of [
+      "constructor",
+      "__proto__",
+      "toString",
+      "hasOwnProperty",
+    ]) {
+      expect(mapSetType(raw)).toBe("normal");
+    }
+    expect(mapSetType(" DropSet ")).toBe("drop");
   });
 
   it("cleans text", () => {
