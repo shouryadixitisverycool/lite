@@ -398,6 +398,14 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
           detail.includes("workouts_owner_started (owner_id=?)"),
           `${detail}\n  in ${sql}`,
         ).toBe(false);
+        // The same goes for finished workouts, except the LIMIT 1 lookup of
+        // the newest start time, which stops at the first row.
+        if (!sql.includes("LIMIT 1")) {
+          expect(
+            detail.includes("workouts_owner_finished (owner_id=?)"),
+            `${detail}\n  in ${sql}`,
+          ).toBe(false);
+        }
       }
     }
   });
