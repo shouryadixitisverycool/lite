@@ -6,7 +6,7 @@ A gym tracker for you and your friends. You log workouts, see when your friends 
 
 ## Status
 
-Early. The server skeleton runs (health checks, version info, migrations) but has no features yet. The apps don't exist yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
+Early. The server skeleton runs (health checks, version info, migrations) but has no features yet. The JS workspace and the `@lite/core` package exist, with no app code yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
 
 ## Run the server
 
@@ -17,6 +17,18 @@ curl localhost:8080/v1/meta
 ```
 
 Details in [server/README.md](server/README.md).
+
+## JavaScript workspace
+
+The TypeScript code is a pnpm workspace (`apps/*`, `packages/*`). Shared logic lives in `packages/core` (`@lite/core`) and runs in plain Node. You need Node 24.
+
+```sh
+corepack enable   # installs the pnpm version pinned in package.json
+pnpm i
+pnpm --filter @lite/core test
+```
+
+`pnpm typecheck`, `pnpm lint` and `pnpm test` run across the whole workspace. `pnpm format` fixes formatting.
 
 ## Planned
 
