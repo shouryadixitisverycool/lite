@@ -26,15 +26,27 @@ export type ParsedWatchCommand =
    */
   | { kind: "invalid"; msgId: Uuid | null; why: string };
 
+const UTC_TIMESTAMP_RE =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/;
+
 /**
- * The protocol's timestamp form: UTC, exactly three fraction digits. Round-tripping through
- * `toISOString()` rejects dates JavaScript would roll over (Feb 30, 24:00) and that the server's
- * RFC 3339 parser refuses.
+ * Parses an RFC 3339 UTC timestamp with a 4-digit year and 0 to 9 fraction digits, and returns
+ * it in the protocol's form (`toISOString()`, milliseconds). Returns null for anything else,
+ * including dates that don't exist (Feb 30, 24:00), which JavaScript would roll over and the
+ * server's parser rejects. Accepting 0 digits matters: Kotlin's `Instant.toString()` drops the
+ * fraction on a whole second.
  */
-export function isCanonicalTimestamp(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) && new Date(ms).toISOString() === value;
+export function normalizeTimestamp(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = UTC_TIMESTAMP_RE.exec(value);
+  if (!m) return null;
+  const whole = m[1] as string;
+  const base = Date.parse(`${whole}Z`);
+  if (!Number.isFinite(base)) return null;
+  const iso = new Date(base).toISOString();
+  if (iso.slice(0, 19) !== whole) return null;
+  const ms = Number((m[2] ?? "").padEnd(3, "0").slice(0, 3));
+  return new Date(base + ms).toISOString();
 }
 
 function uuidField(value: unknown): Uuid | null {
@@ -84,10 +96,8 @@ export function parseWatchCommand(
 
   switch (obj.t) {
     case "setDone": {
-      const completedAt = obj.completedAt;
-      if (!isCanonicalTimestamp(completedAt)) {
-        return bad("completedAt");
-      }
+      const completedAt = normalizeTimestamp(obj.completedAt);
+      if (completedAt === null) return bad("completedAt");
       return {
         kind: "command",
         command: { v: 1, msgId, t: "setDone", workoutId, setId, completedAt },

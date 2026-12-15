@@ -111,10 +111,17 @@ describe("watch tap timings on SQLite with three years of history", () => {
         Math.floor(i / sets.length) % 2 === 0
           ? h.watch.done(fx.workoutId, s, "2026-12-15T09:30:00.000Z")
           : h.watch.undone(fx.workoutId, s);
+      // Taps are about a minute apart in real use. Moving the fake clock keeps the
+      // relay's pacing (100 results per second) out of the measurement.
+      await h.scheduler.advanceBy(60_000);
       const item = h.transport.put(cmd);
+      committedAt = 0;
+      publishedAt = 0;
       const t0 = performance.now();
       h.transport.deliver(item);
       await h.relay.idle();
+      expect(committedAt).toBeGreaterThan(t0);
+      expect(publishedAt).toBeGreaterThanOrEqual(committedAt);
       if (i >= 20) {
         saved.push(committedAt - t0);
         state.push(publishedAt - t0);

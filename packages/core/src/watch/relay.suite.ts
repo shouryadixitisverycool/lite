@@ -1246,14 +1246,15 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const first = h.watch.done(fx.workoutId, S(fx, 0, 0), T(29));
       const second = h.watch.done(fx.workoutId, S(fx, 0, 1), T(30));
       h.transport.put(first);
-      const realDelete = h.transport.deleteCommand.bind(h.transport);
+      // The second tap lands while the first one's transaction runs.
+      const realComplete = h.actions.completeSet;
       let injected = false;
-      h.transport.deleteCommand = async (path) => {
-        await realDelete(path);
+      h.actions.completeSet = async (tx, setId, at) => {
         if (!injected) {
           injected = true;
           h.transport.deliver(h.transport.put(second));
         }
+        return realComplete(tx, setId, at);
       };
       await h.relay.finishWorkout(fx.workoutId, T(31));
       await h.relay.idle();
@@ -1347,9 +1348,10 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const bad = [
         "2026-02-30T09:00:00.000Z",
         "2026-12-15T24:00:00.000Z",
-        "2026-12-15T09:00:00Z",
-        "2026-12-15T09:00:00.1234Z",
         "2026-12-15T09:00:00.000+01:00",
+        "+275760-09-13T00:00:00.000Z",
+        "-000001-01-01T00:00:00.000Z",
+        "2026-12-15 09:00:00.000Z",
       ];
       const cmds = bad.map((completedAt) => ({
         ...h.watch.done(fx.workoutId, S(fx, 0, 0), T(5)),
@@ -1396,6 +1398,171 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 3 fixes", () => {
+    it("accepts Instant.toString() forms and stores them in milliseconds", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const forms: Array<[string, string]> = [
+        ["2026-12-15T09:12:30Z", "2026-12-15T09:12:30.000Z"],
+        ["2026-12-15T09:12:30.5Z", "2026-12-15T09:12:30.500Z"],
+        ["2026-12-15T09:12:30.123456789Z", "2026-12-15T09:12:30.123Z"],
+      ];
+      for (const [i, [sent]] of forms.entries()) {
+        const c = {
+          ...h.watch.done(fx.workoutId, S(fx, 1, i), T(5)),
+          completedAt: sent,
+        };
+        h.transport.deliver(h.transport.put(c));
+      }
+      await h.relay.idle();
+      for (const [i, [, stored]] of forms.entries()) {
+        expect(setRow(h, S(fx, 1, i))?.completedAt).toBe(stored);
+      }
+    });
+
+    it("finishes without spinning while state writes keep failing", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(30));
+      h.transport.put(cmd);
+      const putsBefore = h.transport.states.length;
+      let attempts = 0;
+      const realPut = h.transport.putState.bind(h.transport);
+      h.transport.putState = async (json) => {
+        attempts++;
+        if (attempts <= 50) throw new Error("putDataItem failed");
+        return realPut(json);
+      };
+      await h.relay.finishWorkout(fx.workoutId, T(31));
+      expect(attempts).toBeLessThanOrEqual(3);
+      expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
+      expect(setRow(h, S(fx, 0, 0))?.completedAt).toBe(T(30));
+      expect(h.transport.items.size).toBe(1); // not deleted before its result went out
+      attempts = 50;
+      await settle(h);
+      expect(h.transport.states.length).toBeGreaterThan(putsBefore);
+      expect(h.transport.lastState.workoutId).toBeNull();
+      expect(handledIds(h.transport.lastState)).toContain(cmd.msgId);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("a delivery right after a full pass waits for the pass interval", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const items = Array.from({ length: 149 }, () =>
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      const logStart = h.transport.log.length;
+      h.transport.deliver(...items);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(49);
+      await h.scheduler.advanceBy(10);
+      h.transport.deliver(
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(50);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+      // No state write may push out results whose items were deleted less than a second ago.
+      let lastHandled = new Set<string>();
+      for (const e of h.transport.log.slice(logStart)) {
+        if (e.op === "put") lastHandled = new Set(handledIds(e.state));
+        else
+          expect(lastHandled.has(e.path.slice("/lite/v1/cmd/".length))).toBe(
+            true,
+          );
+      }
+    });
+
+    it("finish with force: true skips a command that keeps failing", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const s = S(fx, 1, 0);
+      h.actions.completeSet = async () => {
+        throw new Error("constraint failed");
+      };
+      h.transport.put(h.watch.done(fx.workoutId, s, T(30)));
+      await expect(h.relay.finishWorkout(fx.workoutId, T(31))).rejects.toThrow(
+        WatchCommandsFailedError,
+      );
+      await h.relay.finishWorkout(fx.workoutId, T(31), { force: true });
+      expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
+      expect(setRow(h, s)).toBeUndefined();
+    });
+
+    it("five taps during five finish attempts are all applied", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const taps = [0, 1, 2, 3, 4].map((i) =>
+        h.watch.done(fx.workoutId, S(fx, 1, i % 3), T(30 + i)),
+      );
+      const realFinish = h.actions.finishWorkout;
+      let calls = 0;
+      h.actions.finishWorkout = async (tx, workoutId, at) => {
+        const tap = taps[calls++];
+        await realFinish(tx, workoutId, at);
+        if (tap) h.transport.deliver(h.transport.put(tap));
+      };
+      await h.relay.finishWorkout(fx.workoutId, T(40));
+      await settle(h);
+      expect(calls).toBe(6);
+      expect(
+        h.transport.lastState.handled.filter((r) => r.ok).map((r) => r.msgId),
+      ).toEqual(taps.map((t) => t.msgId));
+    });
+
+    it("a failed delete keeps the item and retries it, without applying it again", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.failDeletes = 1;
+      h.transport.deliver(h.transport.put(cmd));
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(1);
+      // A relist before the retry does not apply it again.
+      await h.relay.resync();
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+      expect(opsFor(h, S(fx, 0, 0))).toHaveLength(2);
+      expect(h.events.filter((e) => e.type === "command_handled")).toHaveLength(
+        1,
+      );
+    });
+
+    it("publishNow rejects when the write fails and retries on its own", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(5)),
+      );
+      h.transport.failPuts = 1;
+      await expect(h.relay.publishNow()).rejects.toThrow("putDataItem failed");
+      await settle(h);
+      expect(nth(h.transport.lastState.upcoming, 0).setId).toBe(S(fx, 0, 1));
+    });
+
+    it("picks the newest workout by time, not by string, when precisions differ", async () => {
+      const h = await harness();
+      const late = await seedWorkout(h.store, h.writer, {
+        group: 2,
+        startedAt: "2026-12-15T09:00:00.500Z",
+        entries: [{ name: "a", sets: 1 }],
+      });
+      await h.store.transaction(async (tx) => {
+        const w = await tx.getWorkout(late.workoutId);
+        if (!w) throw new Error("missing");
+        await tx.upsertWorkout({
+          ...w,
+          id: id(3, 0),
+          startedAt: "2026-12-15T09:00:00Z",
+        });
+      });
+      await h.relay.start();
+      expect(h.transport.lastState.workoutId).toBe(late.workoutId);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();
@@ -1412,6 +1579,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       let minute = 1;
       // Taps go in pairs delivered in reverse, and every fifth pair is delivered twice.
       for (let i = 0; i < all.length; i += 2) {
+        await h.scheduler.advanceBy(60_000); // a set a minute or so
         const pair = all
           .slice(i, i + 2)
           .map((s) =>
