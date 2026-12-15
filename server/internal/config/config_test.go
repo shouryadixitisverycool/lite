@@ -34,13 +34,15 @@ func TestLoadAll(t *testing.T) {
 		"LITE_LOG_FORMAT":       "TEXT",
 		"LITE_SHUTDOWN_TIMEOUT": "3s",
 		"LITE_TRUSTED_PROXIES":  "127.0.0.1, 172.16.0.0/12,::1",
+		"LITE_PUBLIC_URL":       "HTTPS://lite.example.com/",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.HTTPAddr != "127.0.0.1:9000" || c.AdminAddr != "127.0.0.1:6060" || c.LogLevel != slog.LevelDebug ||
 		c.LogFormat != "text" || c.ShutdownTimeout != 3*time.Second ||
-		fmt.Sprint(c.TrustedProxies) != "[127.0.0.1/32 172.16.0.0/12 ::1/128]" {
+		fmt.Sprint(c.TrustedProxies) != "[127.0.0.1/32 172.16.0.0/12 ::1/128]" ||
+		c.PublicURL != "https://lite.example.com" {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }
@@ -61,6 +63,8 @@ func TestLoadErrors(t *testing.T) {
 		{"admin on public port", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_ADMIN_ADDR": "127.0.0.1:8080"}, []string{"different port"}},
 		{"bad level", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LOG_LEVEL": "loud"}, []string{"LITE_LOG_LEVEL"}},
 		{"bad trusted proxy", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_TRUSTED_PROXIES": "127.0.0.1,caddy"}, []string{"LITE_TRUSTED_PROXIES"}},
+		{"bad public url scheme", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_PUBLIC_URL": "ftp://lite.example.com"}, []string{"LITE_PUBLIC_URL"}},
+		{"public url with path", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_PUBLIC_URL": "https://lite.example.com/sub"}, []string{"LITE_PUBLIC_URL"}},
 		{"bad format", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LOG_FORMAT": "xml"}, []string{"LITE_LOG_FORMAT"}},
 		{"bad timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "soon"}, []string{"LITE_SHUTDOWN_TIMEOUT"}},
 		{"negative timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "-1s"}, []string{"must be positive"}},

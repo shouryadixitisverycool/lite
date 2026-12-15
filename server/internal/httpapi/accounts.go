@@ -165,6 +165,9 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if a.live != nil {
+		a.live.CloseDevice(p.UserID, p.DeviceID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -212,6 +215,9 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	if err := a.accounts.RevokeDevice(r.Context(), p.UserID, id); err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	if a.live != nil {
+		a.live.CloseDevice(p.UserID, id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
+	"github.com/shouryadixitisverycool/lite/server/internal/live"
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
@@ -23,11 +25,22 @@ type Options struct {
 	// Accounts enables the account and device routes. Tests of the health
 	// endpoints leave it nil.
 	Accounts *accounts.Service
+	// Sync enables the sync push/pull and social routes.
+	Sync *syncsvc.Service
+	// Live enables the /v1/live WebSocket hub.
+	Live *live.Hub
 	// TrustedProxies are the peers whose X-Forwarded-For is believed. See
 	// config.
 	TrustedProxies []netip.Prefix
+	// PublicURL overrides the origin (scheme + host) used in invite URLs and
+	// deep links. Empty derives the origin from the request.
+	PublicURL string
 	// Now is the clock for rate limits. Defaults to time.Now.
 	Now func() time.Time
+	// MinProtocolVersion and MaxProtocolVersion override version constants in
+	// tests. Zero values use version.MinProtocolVersion and version.ProtocolVersion.
+	MinProtocolVersion int
+	MaxProtocolVersion int
 }
 
 // API holds the dependencies of the public handlers.
@@ -35,8 +48,13 @@ type API struct {
 	log            *slog.Logger
 	db             Pinger
 	accounts       *accounts.Service
+	sync           *syncsvc.Service
+	live           *live.Hub
 	trustedProxies []netip.Prefix
+	publicURL      string
 	limits         limits
+	minProto       int
+	maxProto       int
 }
 
 // New returns the API. Call Handler for the http.Handler to serve.
@@ -44,17 +62,31 @@ func New(log *slog.Logger, db Pinger, opts Options) *API {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	minP := opts.MinProtocolVersion
+	if minP <= 0 {
+		minP = version.MinProtocolVersion
+	}
+	maxP := opts.MaxProtocolVersion
+	if maxP <= 0 {
+		maxP = version.ProtocolVersion
+	}
 	return &API{
 		log:            log,
 		db:             db,
 		accounts:       opts.Accounts,
+		sync:           opts.Sync,
+		live:           opts.Live,
 		trustedProxies: opts.TrustedProxies,
+		publicURL:      opts.PublicURL,
 		limits:         newLimits(opts.Now),
+		minProto:       minP,
+		maxProto:       maxP,
 	}
 }
 
 // Handler returns the router wrapped in middleware. Order, outermost first:
-// request ID, then access log + panic recovery, then the route.
+// request ID, access log + panic recovery, gzip (>= 1 KiB), protocol header
+// check, then the route.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
@@ -63,7 +95,13 @@ func (a *API) Handler() http.Handler {
 	if a.accounts != nil {
 		a.accountRoutes(mux)
 	}
-	return withRequestID(withAccessLog(a.log, mux))
+	if a.sync != nil && a.accounts != nil {
+		a.syncRoutes(mux)
+	}
+	if a.live != nil && a.accounts != nil {
+		mux.HandleFunc("GET /v1/live", a.liveSocket)
+	}
+	return withRequestID(withAccessLog(a.log, withGzip(withProtocol(a.minProto, a.maxProto, mux))))
 }
 
 // healthz reports that the process is up and serving. It never touches the

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
@@ -15,6 +16,8 @@ import (
 	"github.com/shouryadixitisverycool/lite/server/internal/config"
 	"github.com/shouryadixitisverycool/lite/server/internal/db"
 	"github.com/shouryadixitisverycool/lite/server/internal/httpapi"
+	"github.com/shouryadixitisverycool/lite/server/internal/live"
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
@@ -52,8 +55,30 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	if err != nil {
 		return err
 	}
-	api := httpapi.New(log, pool, httpapi.Options{Accounts: acc, TrustedProxies: cfg.TrustedProxies})
+	hub := live.New(log, live.Options{})
+	if err := hub.LoadFriends(ctx, pool); err != nil {
+		return fmt.Errorf("load friendships: %w", err)
+	}
+	syncService := syncsvc.New(pool, syncsvc.Options{Notifier: hub})
+
+	api := httpapi.New(log, pool, httpapi.Options{
+		Accounts:       acc,
+		Sync:           syncService,
+		Live:           hub,
+		TrustedProxies: cfg.TrustedProxies,
+		PublicURL:      cfg.PublicURL,
+	})
 	errLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
+
+	purgeCtx, stopPurge := context.WithCancel(ctx)
+	var bgWG sync.WaitGroup
+	bgWG.Go(func() {
+		runAppliedOpsPurge(purgeCtx, syncService, log)
+	})
+	defer func() {
+		stopPurge()
+		bgWG.Wait()
+	}()
 
 	public := &http.Server{
 		Handler:           api.Handler(),
@@ -116,16 +141,17 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	}
 
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout.String())
+	stopPurge()
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancel()
 	servers := map[string]*http.Server{"public": public}
 	if adminSrv != nil {
 		servers["admin"] = adminSrv
 	}
-	// Both listeners drain at the same time against one deadline. Whatever
-	// hasn't finished by then is closed hard, which cancels its request
-	// context. Handlers must use r.Context() for queries, or pool.Close()
-	// below waits for them.
+	// Drain listeners and live WebSockets in parallel against one deadline.
+	// http.Server.Shutdown does not wait for hijacked WebSocket connections.
+	var hubWG sync.WaitGroup
+	hubWG.Go(func() { hub.Shutdown(sctx) })
 	shutdownErrs := make(chan error, len(servers))
 	for name, srv := range servers {
 		go func() {
@@ -142,6 +168,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 			errs = append(errs, err)
 		}
 	}
+	hubWG.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
@@ -155,4 +182,36 @@ func serve(srv *http.Server, ln net.Listener) error {
 		return err
 	}
 	return nil
+}
+
+const appliedOpsPurgeInterval = 24 * time.Hour
+
+func runAppliedOpsPurge(ctx context.Context, svc *syncsvc.Service, log *slog.Logger) {
+	purgeOnce := func() {
+		pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		n, err := svc.PurgeAppliedOps(pctx, syncsvc.AppliedOpsRetention)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Warn("purge applied_ops failed", "err", err)
+			return
+		}
+		if n > 0 {
+			log.Info("purged old applied_ops", "deleted", n)
+		}
+	}
+
+	purgeOnce()
+	ticker := time.NewTicker(appliedOpsPurgeInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			purgeOnce()
+		}
+	}
 }

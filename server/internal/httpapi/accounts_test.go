@@ -164,6 +164,7 @@ func (e *env) call(method, path, token string, body any, remote ...string) resp 
 		rd = bytes.NewReader(b)
 	}
 	req := httptest.NewRequest(method, path, rd)
+	req.Header.Set(ProtocolHeader, "1")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -286,6 +287,7 @@ func TestAuthRejects(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+			req.Header.Set(ProtocolHeader, "1")
 			if h != "" {
 				req.Header.Set("Authorization", h)
 			}

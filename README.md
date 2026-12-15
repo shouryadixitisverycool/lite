@@ -6,7 +6,7 @@ A gym tracker for you and your friends. You log workouts, see when your friends 
 
 ## Status
 
-Early. The server skeleton runs (health checks, version info, migrations) but has no features yet. The JS workspace and the `@lite/core` package exist, with no app code yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
+In progress. The Go server runs accounts, device tokens, sync push/pull, friend invites and unfriending, and the live WebSocket hub. The JS workspace and `@lite/core` exist, with no app code yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
 
 ## Run the server
 
