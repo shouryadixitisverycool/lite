@@ -20,7 +20,7 @@ Details in [server/README.md](server/README.md).
 
 ## JavaScript workspace
 
-The TypeScript code is a pnpm workspace (`apps/*`, `packages/*`). Shared logic lives in `packages/core` (`@lite/core`) and runs in plain Node. You need Node 24.
+The TypeScript code is a pnpm workspace (`apps/*`, `packages/*`). Shared logic lives in `packages/core` (`@lite/core`). It runs in plain Node, and the app bundles the same source, so core can't use React, Expo or Node built-ins. You need Node 24 or later.
 
 ```sh
 corepack enable   # pnpm then runs the version pinned in package.json
@@ -32,7 +32,7 @@ Node 25 and later don't ship corepack. On those, run `npm i -g corepack` first.
 
 `pnpm typecheck`, `pnpm lint` and `pnpm test` run across the whole workspace. `pnpm format` fixes formatting.
 
-`@lite/core` has no build step. Its `exports` point at `src/index.ts`, and its relative imports end in `.ts`. A package that imports it extends `tsconfig.base.json`, which sets `allowImportingTsExtensions`. An Expo app can extend both: `"extends": ["expo/tsconfig.base", "../../tsconfig.base.json"]`.
+`@lite/core` has no build step. Its `exports` point at `src/index.ts`, and its relative imports end in `.ts`. A package that imports it must extend `tsconfig.base.json`, which sets `allowImportingTsExtensions` and the strict flags (including `erasableSyntaxOnly`, so no enums). An Expo app can extend both: `"extends": ["expo/tsconfig.base", "../../tsconfig.base.json"]`.
 
 ## Planned
 

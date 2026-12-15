@@ -50,24 +50,11 @@
                       "expo-*/**",
                       "@expo/**"
                     ],
-                    "message": "packages/core must run in plain Node and in React Native. Keep React, React Native and Expo in apps/mobile (ARCHITECTURE.md Rule 3)."
+                    "message": "packages/core must run in plain Node (ARCHITECTURE.md Rule 3). Keep React, React Native and Expo code in apps/mobile."
                   }
                 ]
               }
             }
-          }
-        }
-      }
-    },
-    {
-      "includes": [
-        "packages/core/**/*.test.ts",
-        "packages/core/vitest.config.ts"
-      ],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "noNodejsModules": "off"
           }
         }
       }
