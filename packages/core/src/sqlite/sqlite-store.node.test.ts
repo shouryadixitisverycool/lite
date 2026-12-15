@@ -20,7 +20,12 @@ import {
 import { inspectSqliteStore } from "./testing.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lite-core-sqlite-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  for (const db of connections.values()) {
+    if (db.isOpen) db.close();
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
 let fileCounter = 0;
 const nextPath = () => join(dir, `store-${++fileCounter}.db`);
 
@@ -429,6 +434,167 @@ describe("SqliteSyncStore on disk", () => {
       lastWorkout: null,
       trainedDays: [false, false, false, false, false, false, false],
     });
+    db.close();
+  });
+
+  it("queues read() behind a running transaction and rolls back a failed read", async () => {
+    const { store, db } = await openAt(nextPath());
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const write = store.transaction(async (tx) => {
+      await tx.setMetadata({ cursor: "half" });
+      await gate;
+      await tx.setMetadata({ cursor: "done" });
+    });
+    const read = store.read((q) => q.get("SELECT cursor FROM sync_meta"));
+    release();
+    await write;
+    expect(await read).toEqual({ cursor: "done" });
+
+    await expect(
+      store.read(async (q) => {
+        await q.run("UPDATE sync_meta SET cursor = 'leaked'");
+        throw new Error("read failed");
+      }),
+    ).rejects.toThrow("read failed");
+    expect(
+      await store.read((q) => q.get("SELECT cursor FROM sync_meta")),
+    ).toEqual({
+      cursor: "done",
+    });
+    db.close();
+  });
+
+  it("rejects a migration list with gaps before running any of it", async () => {
+    const db = new DatabaseSync(nextPath());
+    const driver = createNodeSqliteDriver(db);
+    await expect(
+      migrateSqliteSchema(driver, [
+        { version: 1, sql: "CREATE TABLE a (x)" },
+        { version: 3, sql: "CREATE TABLE b (x)" },
+      ]),
+    ).rejects.toThrow("without gaps");
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({
+      user_version: 0,
+    });
+    expect(
+      db
+        .prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'a'")
+        .get(),
+    ).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it("orders friends-screen PR sets by exercise and reactions by time, pending last", async () => {
+    const { store, db } = await openAt(nextPath());
+    const nowMs = Date.parse("2026-12-15T12:00:00.000Z");
+    const u = (n: number): Uuid =>
+      `0193c8a1-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+    const KAI: Uuid = u(0x3);
+    const w = u(0x100);
+    const live = (id: Uuid, startedAt: string): StoredWorkout => ({
+      id,
+      ownerId: RIA,
+      updatedAt: "2026-12-15T11:50:00.000Z",
+      title: id,
+      notes: null,
+      startedAt,
+      finishedAt: null,
+      routineId: null,
+      source: "app",
+      syncError: false,
+    });
+    const pr = (
+      id: Uuid,
+      entryId: Uuid,
+      position: number,
+    ): StoredWorkoutSet => ({
+      id,
+      ownerId: RIA,
+      workoutId: w,
+      entryId,
+      position,
+      type: "normal",
+      weightG: 1,
+      reps: 1,
+      durationS: null,
+      distanceM: null,
+      rpe: null,
+      completedAt: "2026-12-14T10:10:00.000Z",
+      prKinds: ["weight"],
+      syncError: false,
+    });
+    const reaction = (id: Uuid, ownerId: Uuid, updatedAt: string | null) => ({
+      id,
+      ownerId,
+      targetOwnerId: RIA,
+      updatedAt,
+      workoutId: w,
+      setId: u(0x110),
+      removed: false,
+      syncError: false,
+    });
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({
+        owners: [
+          { userId: SAM, self: true, displayName: "Sam", friendsSince: null },
+          { userId: RIA, self: false, displayName: "Ria", friendsSince: null },
+        ],
+      });
+      await tx.upsertWorkout({
+        ...live(w, "2026-12-14T10:00:00.000Z"),
+        finishedAt: "2026-12-14T11:00:00.000Z",
+      });
+      for (const [entry, position] of [
+        [u(0x101), 0],
+        [u(0x102), 1],
+      ] as const) {
+        await tx.upsertEntry({
+          id: entry,
+          ownerId: RIA,
+          workoutId: w,
+          exerciseId: entry,
+          position,
+          supersetGroup: null,
+          restSeconds: null,
+          notes: null,
+          syncError: false,
+        });
+      }
+      // Entry 0 has PRs at positions 0 and 1, entry 1 at position 0.
+      await tx.upsertSet(pr(u(0x112), u(0x102), 0));
+      await tx.upsertSet(pr(u(0x111), u(0x101), 1));
+      await tx.upsertSet(pr(u(0x110), u(0x101), 0));
+      // Sam's reaction is still pending; Kai's two timestamps differ only in
+      // fraction digits, which sort backwards as text.
+      await tx.upsertReaction(reaction(u(0x120), SAM, null));
+      await tx.upsertReaction(
+        reaction(u(0x121), KAI, "2026-12-14T12:00:00.500Z"),
+      );
+      await tx.upsertReaction(
+        reaction(u(0x122), u(0x4), "2026-12-14T12:00:00Z"),
+      );
+      // Two live workouts: the later start wins.
+      await tx.upsertWorkout(live(u(0x200), "2026-12-15T11:00:00.000Z"));
+      await tx.upsertWorkout(live(u(0x201), "2026-12-15T11:30:00.000Z"));
+    });
+
+    const [ria] = (await store.getFriendsOverview({ nowMs })).friends;
+    expect(ria?.lastWorkout?.prSets.map((p) => p.set.id)).toEqual([
+      u(0x110),
+      u(0x111),
+      u(0x112),
+    ]);
+    expect(ria?.lastWorkout?.prSets[0]?.reactions.map((r) => r.id)).toEqual([
+      u(0x122),
+      u(0x121),
+      u(0x120),
+    ]);
+    expect(
+      ria?.activity.kind === "training_now" && ria.activity.workout.id,
+    ).toBe(u(0x201));
     db.close();
   });
 });

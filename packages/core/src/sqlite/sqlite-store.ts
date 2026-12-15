@@ -118,7 +118,7 @@ class ClosedTransactionError extends Error {
 export class SqliteSyncStore implements SyncStore {
   private chain: Promise<void> = Promise.resolve();
 
-  readonly db: SqlDatabase;
+  private readonly db: SqlDatabase;
 
   private constructor(db: SqlDatabase) {
     this.db = db;
@@ -161,14 +161,21 @@ export class SqliteSyncStore implements SyncStore {
   /**
    * Runs read-only queries in one read transaction, queued behind any
    * pending write. Use this for screen queries the store doesn't cover.
+   *
+   * Don't call `read()`, `getFriendsOverview()` or `transaction()` from
+   * inside a `transaction()` callback: the inner call waits for the outer
+   * one to finish, which never happens.
    */
   read<T>(fn: (db: SqlDatabase) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
       await this.db.exec("BEGIN");
       try {
-        return await fn(this.db);
-      } finally {
+        const result = await fn(this.db);
         await this.db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        await this.db.exec("ROLLBACK").catch(() => undefined);
+        throw error;
       }
     });
   }

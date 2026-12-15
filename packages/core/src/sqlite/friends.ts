@@ -35,7 +35,10 @@ export interface FriendsOverviewOptions {
 export interface FriendPrSet {
   set: StoredWorkoutSet;
   exerciseId: Uuid | null;
-  /** Reactions on this set that aren't removed, oldest first. */
+  /**
+   * Reactions on this set that aren't removed, oldest first. Reactions not
+   * yet confirmed by the server (no `updatedAt`) come last.
+   */
   reactions: StoredReaction[];
 }
 
@@ -120,12 +123,22 @@ async function summarize(
   const { workout, entries, sets } = details;
   const exerciseByEntry = new Map(entries.map((e) => [e.id, e.exerciseId]));
   const completed = sets.filter((s) => s.completedAt !== null);
-  const prSets = completed.filter((s) => s.prKinds.length > 0);
+  // Set positions restart in every entry, so order by entry first.
+  const entryIndex = new Map(entries.map((e, i) => [e.id, i]));
+  const prSets = completed
+    .filter((s) => s.prKinds.length > 0)
+    .sort(
+      (a, b) =>
+        (entryIndex.get(a.entryId) ?? entries.length) -
+          (entryIndex.get(b.entryId) ?? entries.length) ||
+        a.position - b.position ||
+        a.id.localeCompare(b.id),
+    );
 
   const reactionsBySet = new Map<Uuid, StoredReaction[]>();
   if (prSets.length > 0) {
     const rows = await db.all(
-      `${selectSql(reactionCodec)} WHERE workout_id = ? AND removed = 0 ORDER BY updated_at, id`,
+      `${selectSql(reactionCodec)} WHERE workout_id = ? AND removed = 0 ORDER BY updated_at_ms IS NULL, updated_at_ms, id`,
       [workout.id],
     );
     for (const row of rows) {

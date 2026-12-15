@@ -8,7 +8,7 @@ Nothing in this folder imports Node, React or Expo. The store talks to SQLite th
 
 ```ts
 import * as SQLite from "expo-sqlite";
-import { type SqlDatabase, SqliteSyncStore } from "@lite/core";
+import { type SqlDatabase, type SqlParams, type SqlRow, SqliteSyncStore } from "@lite/core";
 
 export async function openStore(): Promise<SqliteSyncStore> {
   const db = await SQLite.openDatabaseAsync("lite.db");
@@ -18,8 +18,10 @@ export async function openStore(): Promise<SqliteSyncStore> {
       const r = await db.runAsync(sql, [...params]);
       return { changes: r.changes, lastInsertRowId: r.lastInsertRowId };
     },
-    get: (sql, params = []) => db.getFirstAsync(sql, [...params]),
-    all: (sql, params = []) => db.getAllAsync(sql, [...params]),
+    get: <T extends SqlRow>(sql: string, params: SqlParams = []) =>
+      db.getFirstAsync<T>(sql, [...params]),
+    all: <T extends SqlRow>(sql: string, params: SqlParams = []) =>
+      db.getAllAsync<T>(sql, [...params]),
   };
   return SqliteSyncStore.open(driver); // runs migrations
 }
@@ -30,6 +32,7 @@ Rules for the connection:
 - Give the store its own connection and do every write through `store.transaction()`. The unfriend prune finds rows through a `known_owners` table that only the store's upserts fill in. Rows written behind the store's back can survive an unfriend.
 - Run any extra screen query through `store.read(async (db) => ...)`. It waits for the running transaction to finish, so it never sees half a write.
 - Don't call `withTransactionAsync` on the same connection. The store already wraps each transaction.
+- Don't call `read()`, `getFriendsOverview()` or `transaction()` inside a `transaction()` callback. The inner call waits for the outer one, which waits for it, and neither finishes. Refresh the screen after the save resolves.
 
 In Node, wrap `node:sqlite` with `createNodeSqliteDriver(new DatabaseSync(path))`.
 
@@ -49,18 +52,18 @@ Workouts also store `started_at_ms` and `updated_at_ms`, and sets store `complet
 
 - `activity`: the same result `selectFriendActivity` gives. Training now (current exercise and completed set count) when an in-progress workout was updated within 3 hours by server time, otherwise the last finished workout.
 - `lastWorkout`: duration, exercise ids in order, completed set count, and PR sets with their reactions that aren't removed.
-- `trainedDays`: one flag per day of the week strip. The default strip is the 7 local calendar days ending today. Pass `dayBoundariesMs` to pick other days.
+- `trainedDays`: one flag per day of the week strip, set when any workout started that day. The default strip is the 7 local calendar days ending today, because whether a week starts on Monday or Sunday depends on the locale. Pass `dayBoundariesMs` for a calendar week.
 
 Each friend costs about eight indexed lookups: by `owner_id` on partial indexes for in-progress and finished workouts, then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table.
 
 ## Measured speed
 
-`sqlite-bench.node.test.ts` seeds a file with the same shape as the server perf dataset: 5 users, 3 years, a workout every other day, 49,320 sets. It then runs each action 200 times and fails if p95 goes over the budget in `docs/ARCHITECTURE.md`.
+`sqlite-bench.node.test.ts` seeds a file with the same shape as the server perf dataset: 5 users, 3 years, a workout every other day, 49,320 sets. It then runs each action 200 times and fails if p95 goes over the budget in `docs/ARCHITECTURE.md`. The ranges below are three runs.
 
 | Action | Budget | p95 |
 |---|---|---|
-| Save a set and its outbox row in one transaction | < 20 ms | 0.32 ms |
-| Open the friends screen from cache (4 friends) | < 100 ms | 1.97 ms |
-| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.10 ms |
+| Save a set and its outbox row in one transaction | < 20 ms | 0.34–0.41 ms |
+| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.2–2.3 ms |
+| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.1–3.4 ms |
 
 These numbers come from Node 24 `node:sqlite` on an AWS Graviton dev box (Linux arm64), on a file in the OS temp directory. A phone will be slower, and expo-sqlite adds a native bridge hop per statement. Measure on the slowest phone before reading these as phone numbers.

@@ -114,7 +114,10 @@ beforeAll(async () => {
           });
           for (let s = 0; s < SETS_PER_ENTRY; s++) {
             const setId = id();
-            const isPr = (day + e + s) % 50 === 0;
+            // Every 50th set is a PR, and so is the top set of the first
+            // exercise in each user's latest workout, so the friends screen
+            // also runs its reactions lookup.
+            const isPr = (day + e + s) % 50 === 0 || (day === 1 && s === 2);
             await tx.upsertSet({
               id: setId,
               ownerId: owner.userId,
@@ -310,6 +313,11 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       ).length;
     }
     expect(friendsWithHistory).toBe(FRIENDS.length);
+    const sample = await store.getFriendsOverview({ nowMs: NOW_MS });
+    for (const friend of sample.friends) {
+      expect(friend.lastWorkout?.prSets.length).toBe(ENTRIES_PER_WORKOUT);
+      expect(friend.lastWorkout?.prSets[0]?.reactions).toHaveLength(1);
+    }
     expect(liveFriends).toBe(2);
     timings.friendsScreenMs = Number(p95(samples).toFixed(3));
     expect(p95(samples)).toBeLessThan(BUDGET_FRIENDS_SCREEN_MS);

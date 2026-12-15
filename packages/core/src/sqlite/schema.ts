@@ -104,10 +104,10 @@ CREATE TABLE workouts (
 -- History and week strip: newest first per owner, range by start time.
 CREATE INDEX workouts_owner_started ON workouts (owner_id, started_at_ms DESC);
 -- Training now: in-progress workouts per owner.
-CREATE INDEX workouts_owner_in_progress ON workouts (owner_id, started_at_ms DESC)
+CREATE INDEX workouts_owner_in_progress ON workouts (owner_id, started_at_ms DESC, id DESC)
   WHERE finished_at IS NULL;
 -- Last finished workout per owner.
-CREATE INDEX workouts_owner_finished ON workouts (owner_id, started_at_ms DESC)
+CREATE INDEX workouts_owner_finished ON workouts (owner_id, started_at_ms DESC, id DESC)
   WHERE finished_at IS NOT NULL;
 
 CREATE TABLE exercise_entries (
@@ -198,6 +198,7 @@ CREATE TABLE reactions (
   owner_id TEXT NOT NULL,
   target_owner_id TEXT,
   updated_at TEXT,
+  updated_at_ms INTEGER,
   workout_id TEXT NOT NULL,
   set_id TEXT NOT NULL,
   removed INTEGER NOT NULL DEFAULT 0,
@@ -219,8 +220,8 @@ export interface MigrateResult {
 }
 
 /**
- * Sets connection pragmas and runs pending migrations, each in its own
- * transaction. Safe to call on every app start.
+ * Sets connection pragmas and runs pending migrations in one transaction.
+ * Safe to call on every app start.
  *
  * WAL with synchronous=NORMAL: a committed transaction survives an app crash
  * or kill. Power loss can drop the last few commits; that trade keeps a set
@@ -230,36 +231,47 @@ export async function migrateSqliteSchema(
   db: SqlDatabase,
   migrations: readonly SqliteMigration[] = SQLITE_MIGRATIONS,
 ): Promise<MigrateResult> {
+  migrations.forEach((migration, index) => {
+    if (migration.version !== index + 1) {
+      throw new Error(
+        `Migrations must be numbered 1..n without gaps (got ${migration.version}, expected ${index + 1})`,
+      );
+    }
+  });
+  const latest = migrations.length;
+
+  // foreign_keys is on so that any FOREIGN KEY a later migration adds is
+  // enforced. v1 declares none on purpose; see the note on SQLITE_MIGRATIONS.
   await db.exec(
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
   );
-  const row = await db.get<{ user_version: number }>("PRAGMA user_version");
-  const fromVersion = Number(row?.user_version ?? 0);
-  const latest = migrations[migrations.length - 1]?.version ?? 0;
-  if (fromVersion > latest) {
-    throw new Error(
-      `Local database schema v${fromVersion} is newer than this build (v${latest})`,
-    );
-  }
 
-  let expected = 1;
-  for (const migration of migrations) {
-    if (migration.version !== expected) {
+  const readVersion = async () =>
+    Number(
+      (await db.get<{ user_version: number }>("PRAGMA user_version"))
+        ?.user_version ?? 0,
+    );
+
+  // Read the version only while holding the write lock, so two connections
+  // opening a fresh file at once don't both run v1.
+  await db.exec("BEGIN IMMEDIATE");
+  let fromVersion: number;
+  try {
+    fromVersion = await readVersion();
+    if (fromVersion > latest) {
       throw new Error(
-        `Migrations must be numbered 1..n without gaps (got ${migration.version}, expected ${expected})`,
+        `Local database schema v${fromVersion} is newer than this build (v${latest})`,
       );
     }
-    expected++;
-    if (migration.version <= fromVersion) continue;
-    await db.exec("BEGIN IMMEDIATE");
-    try {
+    for (const migration of migrations) {
+      if (migration.version <= fromVersion) continue;
       await db.exec(migration.sql);
       await db.exec(`PRAGMA user_version = ${migration.version}`);
-      await db.exec("COMMIT");
-    } catch (error) {
-      await db.exec("ROLLBACK");
-      throw error;
     }
+    await db.exec("COMMIT");
+  } catch (error) {
+    await db.exec("ROLLBACK").catch(() => undefined);
+    throw error;
   }
   return { fromVersion, toVersion: Math.max(fromVersion, latest) };
 }

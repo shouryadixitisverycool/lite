@@ -13,6 +13,8 @@ export interface NodeSqliteStatementLike {
   all(...params: SqlParams): unknown[];
 }
 
+const MAX_CACHED_STATEMENTS = 256;
+
 /** The parts of `node:sqlite`'s `DatabaseSync` this adapter calls. */
 export interface NodeSqliteDatabaseLike {
   exec(sql: string): void;
@@ -21,7 +23,7 @@ export interface NodeSqliteDatabaseLike {
 
 /**
  * Wraps a `node:sqlite` `DatabaseSync` (Node 22.13+) as a `SqlDatabase`.
- * Prepared statements are cached by SQL text. Used by the tests and
+ * Prepared statements are cached by SQL text, up to 256. Used by the tests and
  * benchmarks, and by any plain Node tool that wants a local store.
  */
 export function createNodeSqliteDriver(
@@ -32,6 +34,9 @@ export function createNodeSqliteDriver(
     let statement = statements.get(sql);
     if (!statement) {
       statement = db.prepare(sql);
+      // The store uses a fixed set of statements. Caller SQL passed through
+      // read() may not be, so keep the cache bounded.
+      if (statements.size >= MAX_CACHED_STATEMENTS) statements.clear();
       statements.set(sql, statement);
     }
     return statement;
