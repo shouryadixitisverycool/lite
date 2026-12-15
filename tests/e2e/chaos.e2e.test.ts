@@ -1297,6 +1297,14 @@ describe("sync under bad networks", {
       { weightG: 70_000, reps: 8, completedAt: iso(-60_000) },
     ]);
     await recover(S, performance.now(), [alicePhone], [bobPhone]);
+    // recover() returns as soon as Alice's push commits and Bob pulls, while
+    // Alice's trailing pull can still be in flight. Wait for her cycle to go
+    // idle so setOffline("blackhole") traps the next push, not that pull.
+    await until(
+      "alice idle before 4 s blackhole",
+      () => alicePhone.engine.getState().status === "idle",
+      10_000,
+    );
 
     const ev = alicePhone.events.length;
     const mark = wire.mark();
@@ -1339,6 +1347,14 @@ describe("sync under bad networks", {
     // under the 2x scaled 12 s response-start timer. Recovery finishes once that
     // 12 s timer fires (~10-11 s after setOnline) and the third attempt lands.
     {
+      // Wait for the 4 s blackhole cycle's trailing pull to finish before
+      // blackholing again, so the 6 s timer hits this block's push rather than
+      // an in-flight pull from above.
+      await until(
+        "alice idle before 8 s blackhole",
+        () => alicePhone.engine.getState().status === "idle",
+        10_000,
+      );
       const ev2 = alicePhone.events.length;
       const mark2 = wire.mark();
       proxyA.setOffline("blackhole");
@@ -1348,12 +1364,18 @@ describe("sync under bad networks", {
       proxyA.setOnline();
       await recover(S, back2, [alicePhone], [bobPhone], 60_000);
       const ms2 = performance.now() - back2;
-      const hung = wire
-        .since(mark2, "alice-phone", "/v1/sync/push")
-        .filter((r) => r.error !== null);
-      assert.ok(
-        hung.length >= 2,
-        `expected two timed-out pushes in 8 s blackhole, got ${hung.length}`,
+      // Wait for both aborted fetch() promises to reject into wire.records:
+      // transport races against its timer, so push #3 can finish before
+      // undici settles push #2's abort rejection.
+      const hung = await until(
+        "two timed-out pushes in 8 s blackhole",
+        () => {
+          const failed = wire
+            .since(mark2, "alice-phone", "/v1/sync/push")
+            .filter((r) => r.error !== null);
+          return failed.length >= 2 ? failed : undefined;
+        },
+        10_000,
       );
       assert.match(hung[0]?.error ?? "", /abort|timed out/i);
       assert.ok(
