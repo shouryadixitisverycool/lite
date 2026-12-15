@@ -6,7 +6,8 @@
 
 <!-- What you ran and what passed. For the server, `go vet ./...` and `go test ./...` in `server/`.
      For the app, the typecheck and tests, and which phone, watch or emulator you ran it on.
-     Say what you didn't run or couldn't check, and why. Example: no iOS build because you don't have a Mac.
+     Say what you didn't run or couldn't check, and why.
+     Example: no iOS build because you don't have a Mac.
      Use made-up data in any output you paste here, not real Hevy exports or friends' workouts. -->
 
 ## Protocol and migrations
