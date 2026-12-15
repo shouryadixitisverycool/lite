@@ -28,7 +28,8 @@ export function showRestNotification(timer: RestTimer, phase: RestPhase) {
     TITLES[phase],
     phase === "resting" ? timer.endsAt : overAt,
     phase !== "over",
-    overAt + STALE_MS - Date.now(),
+    // At least a minute, so a repost after JS slept past the stale point still expires.
+    Math.max(overAt + STALE_MS - Date.now(), 60_000),
   );
 }
 

@@ -95,10 +95,10 @@ export default function WorkoutScreen() {
   const workoutId = view.id;
 
   function finish() {
-    const go = () => {
-      setRest(null);
-      void write((tx) => app.actions.finishWorkout(tx, workoutId, now()));
-    };
+    const go = () =>
+      void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
+        (saved) => saved && setRest(null),
+      );
     if (p.toDrop === 0) return void go();
     Alert.alert(
       "Finish workout?",
