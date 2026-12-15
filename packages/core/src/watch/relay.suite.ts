@@ -1862,6 +1862,172 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 7 fixes", () => {
+    const deletesFollowTheirState = (h: RelayHarness, from: number) => {
+      let lastHandled = new Set<string>();
+      for (const e of h.transport.log.slice(from)) {
+        if (e.op === "put") lastHandled = new Set(handledIds(e.state));
+        else
+          expect(lastHandled.has(e.path.slice("/lite/v1/cmd/".length))).toBe(
+            true,
+          );
+      }
+    };
+
+    it("a cold start with the watch away holds everything until it connects", async () => {
+      const h = await harness();
+      const fx = await pushDay(h);
+      for (let i = 0; i < 150; i++) {
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1)));
+      }
+      h.transport.connected = false; // no change event will come
+      const logStart = h.transport.log.length;
+      await h.relay.start();
+      await settle(h);
+      expect(h.transport.items.size).toBe(150);
+      expect(h.transport.lastState.handled).toEqual([]);
+      h.transport.setConnected(true);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+      deletesFollowTheirState(h, logStart);
+    });
+
+    it("a restart after a missed reconnect event reads the real state", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      h.relay.stop();
+      h.transport.connected = true; // reconnected while nobody listened
+      await h.relay.start();
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.deliver(h.transport.put(cmd));
+      await h.relay.idle();
+      expect(handledIds(h.transport.lastState)).toContain(cmd.msgId);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("applies every command while disconnected, so the phone shows every tap", async () => {
+      const h = await harness();
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "a", sets: 150 }],
+      });
+      await h.relay.start();
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      h.transport.deliver(
+        ...nth(fx.setIds, 0).map((s) =>
+          h.transport.put(h.watch.done(fx.workoutId, s, T(5))),
+        ),
+      );
+      await h.relay.idle();
+      expect(h.store.listSets(fx.workoutId).every((r) => r.completedAt)).toBe(
+        true,
+      );
+      expect(h.transport.items.size).toBe(150);
+      h.relay.stop();
+    });
+
+    it("after a dropout, the reconnect write repeats results the watch may have missed", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = Array.from({ length: 100 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(...first.map((c) => h.transport.put(c)));
+      await h.relay.idle();
+      const more = Array.from({ length: 50 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(...more.map((c) => h.transport.put(c)));
+      await h.relay.idle();
+      await h.scheduler.advanceBy(10);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      await h.scheduler.advanceBy(60_000);
+      await h.relay.idle();
+      const logStart = h.transport.log.length;
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      const afterReconnect = h.transport.log
+        .slice(logStart)
+        .find((e) => e.op === "put");
+      if (afterReconnect?.op !== "put") throw new Error("no write");
+      const ids = new Set(handledIds(afterReconnect.state));
+      for (const c of first) expect(ids.has(c.msgId)).toBe(true);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+      deletesFollowTheirState(h, logStart);
+    });
+
+    it("a stuck delete doesn't slow a backlog to the delete backoff", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const stuck = h.transport.put(
+        h.watch.done(fx.workoutId, S(fx, 0, 0), T(5)),
+      );
+      const realDelete = h.transport.deleteCommand.bind(h.transport);
+      h.transport.deleteCommand = async (path) => {
+        if (path === stuck.path) throw new Error("deleteDataItems failed");
+        return realDelete(path);
+      };
+      h.transport.deliver(stuck);
+      await h.relay.idle();
+      for (let i = 0; i < 6; i++) {
+        await h.scheduler.advanceBy(30_000);
+        await h.relay.idle();
+      }
+      h.transport.deliver(
+        ...Array.from({ length: 150 }, () =>
+          h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+        ),
+      );
+      await h.relay.idle();
+      await h.scheduler.advanceBy(1_000);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(1);
+      h.relay.stop();
+    });
+
+    it("a phone edit while the watch is away doesn't leak held results", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      const held = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.deliver(h.transport.put(held));
+      await h.relay.idle();
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 1), T(6)),
+      );
+      h.relay.notifyChanged();
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(handledIds(h.transport.lastState)).not.toContain(held.msgId);
+      expect(h.transport.items.size).toBe(1);
+      h.relay.stop();
+    });
+
+    it("results from a failed write don't go out with an unrelated write", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.failPuts = 1;
+      h.transport.deliver(h.transport.put(cmd));
+      await h.relay.idle();
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 1, 0), T(6)),
+      );
+      h.relay.notifyChanged();
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(handledIds(h.transport.lastState)).not.toContain(cmd.msgId);
+      await settle(h);
+      expect(handledIds(h.transport.lastState)).toContain(cmd.msgId);
+      expect(h.transport.items.size).toBe(0);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();

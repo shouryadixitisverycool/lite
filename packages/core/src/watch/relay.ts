@@ -56,6 +56,16 @@ const FINISH_ATTEMPTS = 5;
 
 class FinishInterrupted extends Error {}
 
+/** `acks` with `entry` moved to the end, keeping the newest `WATCH_HANDLED_LIMIT`. */
+function withAck(
+  acks: readonly WatchInboxEntry[],
+  entry: WatchInboxEntry,
+): WatchInboxEntry[] {
+  const rest = acks.filter((e) => e.msgId !== entry.msgId);
+  rest.push(entry);
+  return rest.slice(Math.max(0, rest.length - WATCH_HANDLED_LIMIT));
+}
+
 /**
  * "wait": results are waiting for pacing capacity. "hold": the watch is disconnected.
  */
@@ -120,8 +130,10 @@ export interface WatchRelayOptions {
   /** Defaults to custom exercises only. The app passes one that knows the library. */
   resolveExerciseName?: ExerciseNameResolver;
   /**
-   * Finds the running workout. The default scans the user's workouts for `finishedAt: null` once,
-   * then remembers the ID. A SQLite store can pass an indexed query.
+   * Finds the running workout. The default scans the user's workouts for `finishedAt: null`.
+   * It remembers the ID for command writes, and scans again after `notifyChanged()`,
+   * `publishNow()` and `resync()`, because those can follow a new workout. That scan is off the
+   * tap path (after the 16 ms coalescing), and a SQLite store can pass an indexed query here.
    */
   findActiveWorkout?: (tx: SyncStoreTx) => Promise<StoredWorkout | null>;
   scheduler?: SyncScheduler;
@@ -160,12 +172,14 @@ export class WatchRelay {
   private readonly pending = new Map<string, WatchCommandItem>();
   /** Applied (committed) commands whose result hasn't gone out with their item deleted yet. */
   private readonly committed = new Map<string, WatchInboxEntry>();
-  /** Committed commands whose result was in a written state but whose delete failed. */
-  private readonly sentIds = new Set<Uuid>();
+  /** Paths of committed commands whose result was in a written state but whose delete failed. */
+  private readonly sentPaths = new Set<string>();
   /** Items with no usable msgId whose delete failed. */
   private readonly undeletable = new Set<string>();
-  /** From `onConnectionChange`. Results are held while false. */
+  /** From `NodeClient`. Results are held while false. */
   private watchIsConnected = true;
+  private disconnectedAt = 0;
+  private listedOnce = false;
   /** Results written to the watch recently, for pacing. */
   private recentAcks: Array<{ at: number; count: number }> = [];
   private processScheduled = false;
@@ -207,16 +221,52 @@ export class WatchRelay {
   async start(): Promise<void> {
     this.stopped = false;
     this.unsubscribe?.();
+    let changedDuringStart = false;
     this.unsubscribe = this.transport.subscribe({
       onCommands: (items) => {
         void this.handleCommands(items);
       },
       onConnectionChange: (connected) => {
-        this.watchIsConnected = connected;
-        if (connected) void this.resync();
+        changedDuringStart = true;
+        this.setWatchConnected(connected);
       },
     });
+    // NodeClient reports changes, not the state at subscribe time, so ask once. This runs as a
+    // queued job: commands delivered meanwhile wait until the connection state is known.
+    await this.exclusive("start", async () => {
+      let connected = true;
+      try {
+        connected = await this.transport.isWatchConnected();
+      } catch (error) {
+        this.onError(error, "isWatchConnected");
+      }
+      if (!changedDuringStart) {
+        this.watchIsConnected = connected;
+        if (!connected) this.disconnectedAt = this.now();
+      }
+    });
     await this.resync();
+  }
+
+  private setWatchConnected(connected: boolean): void {
+    if (connected === this.watchIsConnected) {
+      if (connected) void this.resync();
+      return;
+    }
+    const now = this.now();
+    if (!connected) {
+      this.watchIsConnected = false;
+      this.disconnectedAt = now;
+      this.cancelFollowUp();
+      return;
+    }
+    // The pacing window stood still while the watch was away: the last results written before
+    // the drop may never have reached it. Shift them forward so they still count for the rest
+    // of their interval, and the reconnect write repeats them before anything replaces them.
+    const away = Math.max(0, now - this.disconnectedAt);
+    this.recentAcks = this.recentAcks.map((r) => ({ ...r, at: r.at + away }));
+    this.watchIsConnected = true;
+    void this.resync();
   }
 
   stop(): void {
@@ -439,6 +489,7 @@ export class WatchRelay {
   private async listIntoPending(): Promise<void> {
     try {
       this.addItems(await this.transport.listCommands());
+      this.listedOnce = true;
     } catch (error) {
       this.onError(error, "listCommands");
     }
@@ -455,7 +506,11 @@ export class WatchRelay {
     this.cancelFollowUp();
     // Only results the watch hasn't been sent yet compete for capacity. Items whose result is
     // already in the written state and only need their delete retried don't.
-    const room = Math.max(0, this.capacity() - this.unsentCommitted().length);
+    // While the watch is away, apply everything: results are held anyway, and the phone's
+    // own screen should show every tap. Pacing applies when the results go out.
+    const room = this.watchIsConnected
+      ? Math.max(0, this.capacity() - this.unsentCommitted().length)
+      : Number.POSITIVE_INFINITY;
     const failed = await this.applyPendingInLock(room);
     const flushed = await this.flushCommittedInLock();
     this.scheduleAfterPass(failed.length > 0 ? "put_failed" : flushed);
@@ -464,7 +519,7 @@ export class WatchRelay {
 
   private unsentCommitted(): Array<[string, WatchInboxEntry]> {
     return [...this.committed.entries()].filter(
-      ([, entry]) => !this.sentIds.has(entry.msgId),
+      ([path]) => !this.sentPaths.has(path),
     );
   }
 
@@ -474,6 +529,9 @@ export class WatchRelay {
    * before its item is gone would let a restart apply that command again.
    */
   private inboxKeep(): number {
+    // Until the Data Layer has been listed once, items from before a crash may be waiting that
+    // `pending` doesn't know about yet. Don't prune at all until then.
+    if (!this.listedOnce) return Number.MAX_SAFE_INTEGER;
     // Pending items count too: after a restart, `committed` is empty while the Data Layer
     // still holds items whose rows were written before the crash.
     return Math.max(
@@ -519,9 +577,8 @@ export class WatchRelay {
             path: item.path,
             why: parsed.why,
           });
-          if (!(await this.deleteItem(item.path))) {
-            this.undeletable.add(item.path);
-          }
+          // Deleted in the flush step, with retries.
+          this.undeletable.add(item.path);
         } else {
           work.push({ kind: "invalid", path: item.path, msgId: parsed.msgId });
         }
@@ -592,11 +649,11 @@ export class WatchRelay {
     if (this.committed.size === 0) return result;
     if (!this.watchIsConnected) return result === "ok" ? "hold" : result;
 
-    for (const [path, entry] of [...this.committed.entries()]) {
-      if (!this.sentIds.has(entry.msgId)) continue;
+    for (const path of [...this.committed.keys()]) {
+      if (!this.sentPaths.has(path)) continue;
       if (await this.deleteItem(path)) {
         this.committed.delete(path);
-        this.sentIds.delete(entry.msgId);
+        this.sentPaths.delete(path);
       } else {
         result = "delete_failed";
       }
@@ -608,9 +665,11 @@ export class WatchRelay {
         ? "wait"
         : result;
     }
-    for (const [, entry] of batch) this.ack(entry);
+    let acks = this.sessionAcks;
+    for (const [, entry] of batch) acks = withAck(acks, entry);
     try {
-      await this.publishInLock(false);
+      // The new results count as sent only once this write succeeds.
+      await this.publishInLock(false, acks);
     } catch (error) {
       this.onError(error, "putState");
       return "put_failed";
@@ -623,7 +682,7 @@ export class WatchRelay {
       } else {
         // The result is in a written state. From now on only the delete is retried, so a
         // stuck item doesn't keep taking space in `handled` from new taps.
-        this.sentIds.add(entry.msgId);
+        this.sentPaths.add(path);
         result = "delete_failed";
       }
     }
@@ -635,6 +694,14 @@ export class WatchRelay {
    * are waiting for capacity. Hold while the watch is disconnected: reconnect resyncs.
    */
   private scheduleAfterPass(outcome: FlushResult): void {
+    const moreToSend =
+      this.watchIsConnected &&
+      (this.pending.size > 0 || this.unsentCommitted().length > 0);
+    if (outcome === "delete_failed" && moreToSend) {
+      // A stuck delete is retried on the next pass, but it doesn't slow a backlog down.
+      this.scheduleFollowUp(WATCH_BACKLOG_PASS_MS);
+      return;
+    }
     if (outcome === "put_failed" || outcome === "delete_failed") {
       this.retryAttempt++;
       this.scheduleFollowUp(
@@ -688,14 +755,6 @@ export class WatchRelay {
     }
   }
 
-  private ack(entry: WatchInboxEntry): void {
-    const rest = this.sessionAcks.filter((e) => e.msgId !== entry.msgId);
-    rest.push(entry);
-    this.sessionAcks = rest.slice(
-      Math.max(0, rest.length - WATCH_HANDLED_LIMIT),
-    );
-  }
-
   private cancelPublishTimer(): void {
     if (this.publishTimer !== null) {
       this.scheduler.clearTimeout(this.publishTimer);
@@ -738,7 +797,10 @@ export class WatchRelay {
     return best;
   }
 
-  private async publishInLock(force: boolean): Promise<void> {
+  private async publishInLock(
+    force: boolean,
+    acks: WatchInboxEntry[] = this.sessionAcks,
+  ): Promise<void> {
     this.cancelPublishTimer();
     this.dirty = false;
     const state = await this.store.transaction(async (tx) =>
@@ -746,7 +808,12 @@ export class WatchRelay {
         selfUserId: this.selfUserId,
         workout: await this.findActiveWorkout(tx),
         resolveExerciseName: this.resolveExerciseName,
-        sessionAcks: this.sessionAcks,
+        sessionAcks: acks,
+        unsent: new Set(
+          this.unsentCommitted()
+            .map(([, e]) => e.msgId)
+            .filter((id) => !acks.some((a) => a.msgId === id)),
+        ),
         phoneMaxV: this.phoneMaxV,
       }),
     );
@@ -754,10 +821,12 @@ export class WatchRelay {
     const json = encoded.json;
     if (!force && json === this.lastPublishedJson) {
       // The watch already has this state from a write that succeeded.
+      this.sessionAcks = acks;
       this.publishRetryAttempt = 0;
       return;
     }
     await this.transport.putState(json);
+    this.sessionAcks = acks;
     this.publishRetryAttempt = 0;
     this.lastPublishedJson = json;
     this.lastPublishedIds = new Set(encoded.state.handled.map((h) => h.msgId));

@@ -172,9 +172,15 @@ export function buildHandled(
   recent: readonly WatchInboxEntry[],
   sessionAcks: readonly WatchInboxEntry[],
   limit: number = WATCH_HANDLED_LIMIT,
+  unsent: ReadonlySet<Uuid> = new Set(),
 ): WatchHandledCommand[] {
   const acked = new Set(sessionAcks.map((e) => e.msgId));
-  const merged = [...recent.filter((e) => !acked.has(e.msgId)), ...sessionAcks];
+  // Results the relay is holding back (pacing, or the watch is away) must not slip in through
+  // the inbox tail. They enter `handled` only when the relay sends them.
+  const merged = [
+    ...recent.filter((e) => !acked.has(e.msgId) && !unsent.has(e.msgId)),
+    ...sessionAcks,
+  ];
   return merged.slice(Math.max(0, merged.length - limit)).map(toHandled);
 }
 
@@ -189,6 +195,8 @@ export interface BuildWatchStateOptions {
   workout: StoredWorkout | null;
   resolveExerciseName: ExerciseNameResolver;
   sessionAcks: readonly WatchInboxEntry[];
+  /** msgIds of applied commands whose result the relay hasn't sent yet. */
+  unsent?: ReadonlySet<Uuid>;
   phoneMaxV?: number;
 }
 
@@ -198,8 +206,16 @@ export async function buildWatchState(
 ): Promise<WatchStatePayload> {
   const profile = await tx.getProfile(options.selfUserId);
   const weightUnit: WeightUnit = profile?.weightUnit === "lb" ? "lb" : "kg";
-  const recent = await tx.listRecentWatchInbox(WATCH_HANDLED_LIMIT);
-  const handled = buildHandled(recent, options.sessionAcks);
+  // Held results are filtered out below, so read enough rows to still fill the window.
+  const recent = await tx.listRecentWatchInbox(
+    WATCH_HANDLED_LIMIT + (options.unsent?.size ?? 0),
+  );
+  const handled = buildHandled(
+    recent,
+    options.sessionAcks,
+    WATCH_HANDLED_LIMIT,
+    options.unsent,
+  );
   const phoneMaxV = options.phoneMaxV ?? WATCH_PROTOCOL_VERSION;
   const workout = options.workout;
 
