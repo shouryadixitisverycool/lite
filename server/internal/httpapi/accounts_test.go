@@ -52,6 +52,19 @@ func TestBearerToken(t *testing.T) {
 	}
 }
 
+func TestFailMapsUnauthorized(t *testing.T) {
+	a := New(slog.New(slog.DiscardHandler), fakeDB{}, Options{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/server-invites", nil)
+	a.fail(rec, req, accounts.ErrUnauthorized)
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"error":"unauthorized"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("WWW-Authenticate") == "" {
+		t.Error("401 without WWW-Authenticate")
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -413,6 +426,58 @@ func TestRevokeDeletesDevicesInvites(t *testing.T) {
 	wantStatus(t, e.register(mine, "ria", "correct horse battery"), http.StatusCreated, "")
 }
 
+func TestCreateInviteRevokeRace(t *testing.T) {
+	e := newEnv(t)
+	reg := e.register(e.adminInvite(), "sam", "correct horse battery")
+	ownerTok := token(reg)
+	ownerID := reg.body["user"].(map[string]any)["id"].(string)
+
+	// Race POST /v1/server-invites against revoking that device. Every invite
+	// request must either succeed before the revoke and then be deleted, or
+	// fail with 401 unauthorized, never 500. No unused code may survive.
+	for range 8 {
+		li := e.login("sam", "correct horse battery")
+		wantStatus(t, li, http.StatusOK, "")
+		devTok := token(li)
+		devID := li.str("deviceId")
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var inviteResp resp
+		wg.Go(func() {
+			<-start
+			inviteResp = e.call("POST", "/v1/server-invites", devTok, nil)
+		})
+		wg.Go(func() {
+			<-start
+			wantStatus(t, e.call("DELETE", "/v1/devices/"+devID, ownerTok, nil), http.StatusNoContent, "")
+		})
+		close(start)
+		wg.Wait()
+
+		switch inviteResp.code {
+		case http.StatusCreated:
+		case http.StatusUnauthorized:
+			if inviteResp.str("error") != "unauthorized" {
+				t.Fatalf("401 with unexpected error %q: %s", inviteResp.str("error"), inviteResp.raw)
+			}
+		default:
+			t.Fatalf("unexpected status %d: %s", inviteResp.code, inviteResp.raw)
+		}
+
+		// Check by created_by, not created_device_id: ON DELETE SET NULL would
+		// hide an orphaned row if the invite survived the revoke.
+		var survivors int
+		if err := e.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM server_invites WHERE created_by = $1 AND used_at IS NULL`, ownerID).Scan(&survivors); err != nil {
+			t.Fatal(err)
+		}
+		if survivors != 0 {
+			t.Fatalf("device %s left %d unused invite(s) after revoke", devID, survivors)
+		}
+	}
+}
+
 func TestCannotRevokeOthersDevice(t *testing.T) {
 	e := newEnv(t)
 	sam := e.register(e.adminInvite(), "sam", "correct horse battery")
@@ -469,6 +534,9 @@ func TestRegisterRateLimit(t *testing.T) {
 		"inviteCode": e.adminInvite(), "username": "kai", "password": "correct horse battery", "device": phone,
 	}, ip)
 	wantStatus(t, r, http.StatusTooManyRequests, "rate_limited")
+
+	// Failed guesses from one IP must not lock out that username from another IP.
+	wantStatus(t, e.register(e.adminInvite(), "ria", "correct horse battery"), http.StatusCreated, "")
 }
 
 func TestLastSeenUpdates(t *testing.T) {

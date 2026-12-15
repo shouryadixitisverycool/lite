@@ -24,19 +24,20 @@ import (
 //
 // Per username, 10 then one per 2 minutes caps an online guesser at about 720
 // tries a day per account. Per IP stops one client spraying many usernames.
-// Someone who knows your username can keep you from signing in on a new phone
-// while they keep guessing; your signed-in devices keep working, because
-// tokens don't go through this.
+// Register only limits per IP: invite codes carry 100 bits of entropy, and a
+// per-username register bucket lets a stranger without a code block a friend's
+// chosen username. Someone who knows your username can keep you from signing in
+// on a new phone while they keep guessing; your signed-in devices keep working,
+// because tokens don't go through this.
 type limits struct {
-	loginIP, loginUser, registerIP, registerUser *ratelimit.Limiter
+	loginIP, loginUser, registerIP *ratelimit.Limiter
 }
 
 func newLimits(now func() time.Time) limits {
 	return limits{
-		loginIP:      ratelimit.New(10, time.Minute, now),
-		loginUser:    ratelimit.New(10, 2*time.Minute, now),
-		registerIP:   ratelimit.New(5, 10*time.Minute, now),
-		registerUser: ratelimit.New(5, 10*time.Minute, now),
+		loginIP:    ratelimit.New(10, time.Minute, now),
+		loginUser:  ratelimit.New(10, 2*time.Minute, now),
+		registerIP: ratelimit.New(5, 10*time.Minute, now),
 	}
 }
 
@@ -115,16 +116,6 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	// Only well-formed requests reach the per-username limiter. Keys stay
-	// at most 32 bytes, and every key costs the sender a database lookup,
-	// so junk can't cheaply churn the table.
-	if err := accounts.CheckRegister(req.InviteCode, req.Username, req.Password, req.Device); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if !a.allow(w, a.limits.registerUser, accounts.NormalizeUsername(req.Username)) {
-		return
-	}
 	sess, err := a.accounts.Register(r.Context(), req.InviteCode, req.Username, req.Password, req.Device)
 	if err != nil {
 		a.fail(w, r, err)
@@ -148,8 +139,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	// Same as register: only a request that will cost an argon2 hash gets
-	// a per-username limiter key.
+	// Only a request that will cost an argon2 hash gets a per-username limiter key.
 	if err := accounts.CheckLogin(req.Username, req.Password, req.Device); err != nil {
 		a.fail(w, r, err)
 		return
@@ -268,6 +258,8 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &verr):
 		writeError(w, http.StatusBadRequest, "invalid_request", verr.Error())
+	case errors.Is(err, accounts.ErrUnauthorized):
+		unauthorized(w)
 	case errors.Is(err, accounts.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong username or password.")
 	case errors.Is(err, accounts.ErrInvalidInvite):

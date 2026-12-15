@@ -70,7 +70,7 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 - `platform` is `ios`, `android` or `other`. `name` is 1 to 64 characters, shown in the device list.
 - Each login makes a new device and token. The token is 32 random bytes; the server stores only its SHA-256. Tokens don't expire. Sign out a lost phone from another device's device list.
 - Invite codes are single use and last 7 days. Each user can make 10 a week, used or not. Revoking a device, or logging out on it, deletes the unused codes it made. That's how you kill codes made from a stolen phone, and it means a code you already sent a friend stops working if you log out on the phone that made it.
-- Login and register are rate limited per client IP and per username, in memory. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUSTED_PROXIES` or every client shares the proxy's IP.
+- Login is rate limited per client IP and per username, in memory. Register is rate limited per client IP. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUSTED_PROXIES` or every client shares the proxy's IP. Under Docker's default userland proxy, published-port connections arrive from the bridge gateway IP, so all clients share one IP bucket unless you put a reverse proxy in front or set `userland-proxy: false` on the Docker daemon.
 - Passwords and tokens travel in plain HTTP unless something in front adds TLS. Before opening the port beyond your home network, put a TLS proxy such as Caddy in front and don't forward 8080 itself.
 
 Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps switch on `error`.

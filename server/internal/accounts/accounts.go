@@ -152,29 +152,11 @@ func cleanDevice(d DeviceInfo) (DeviceInfo, error) {
 	return d, nil
 }
 
-// CheckRegister runs every check on a registration that needs no database
-// or hashing. Handlers call it before the per-username rate limiter, so a
-// request only gets a limiter key if it's well formed enough to cost the
-// server a lookup. Register calls it too.
-func CheckRegister(inviteCode, username, password string, dev DeviceInfo) error {
-	if err := validateUsername(NormalizeUsername(username)); err != nil {
-		return err
-	}
-	if err := validatePassword(password); err != nil {
-		return err
-	}
-	if _, err := cleanDevice(dev); err != nil {
-		return err
-	}
-	if normalizeInviteCode(inviteCode) == "" {
-		return ErrInvalidInvite
-	}
-	return nil
-}
-
-// CheckLogin is CheckRegister for Login. A malformed username or an
+// CheckLogin runs every check on a login that needs no database or hashing.
+// Handlers call it before the per-username rate limiter, so a request only gets
+// a limiter key if it will cost an argon2 hash. A malformed username or an
 // oversized password can't match any account, so it answers
-// ErrInvalidCredentials without revealing anything.
+// ErrInvalidCredentials without revealing anything. Login calls it too.
 func CheckLogin(username, password string, dev DeviceInfo) error {
 	if _, err := cleanDevice(dev); err != nil {
 		return err
@@ -192,12 +174,22 @@ func CheckLogin(username, password string, dev DeviceInfo) error {
 // can't use this to find out which usernames exist, and before the password is
 // hashed, so junk requests can't make the server burn CPU.
 func (s *Service) Register(ctx context.Context, inviteCode, username, password string, dev DeviceInfo) (Session, error) {
-	if err := CheckRegister(inviteCode, username, password, dev); err != nil {
+	username = NormalizeUsername(username)
+	if err := validateUsername(username); err != nil {
 		return Session{}, err
 	}
-	username = NormalizeUsername(username)
-	dev, _ = cleanDevice(dev)
-	codeHash := sha(normalizeInviteCode(inviteCode))
+	if err := validatePassword(password); err != nil {
+		return Session{}, err
+	}
+	dev, err := cleanDevice(dev)
+	if err != nil {
+		return Session{}, err
+	}
+	code := normalizeInviteCode(inviteCode)
+	if code == "" {
+		return Session{}, ErrInvalidInvite
+	}
+	codeHash := sha(code)
 
 	const usable = `SELECT 1 FROM server_invites WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`
 	var one int
