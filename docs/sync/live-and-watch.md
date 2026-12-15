@@ -37,6 +37,12 @@ The server doesn't check whether the change is visible to the recipient. A frien
 
 The server coalesces per owner per socket. The first `changed` after a quiet second goes out as soon as the push commits, with no delay (about 0.1 ms from commit to the frame on loopback). Further changes for that owner inside the next second are held and sent as one `changed` when the second ends, so the last change is never lost. So: at most one `changed` per owner per socket per second, leading edge first. Clients must not care how many arrive.
 
+```json
+{ "t": "ping" }
+```
+
+A keepalive, sent with every WebSocket ping frame (every 30 s). The client does nothing with it except note that the socket is alive. It exists because React Native's `WebSocket` and the browser API answer ping frames without telling JS, so a client that only counts what it can see would think an idle socket was dead. Clients that don't know `ping` ignore it like any unknown type, so it needs no protocol bump.
+
 Unknown `t` values are ignored, so the server can add message types.
 
 ### Client rules
@@ -46,7 +52,7 @@ Unknown `t` values are ignored, so the server can add message types.
 - The sync loop still runs one cycle at a time. A message never starts a pull while another is in flight, and the last message before a quiet spell always gets a pull that starts after it arrived.
 - If the sync loop is backing off when a message arrives, the nudge doesn't wait for the retry. The loop stays dirty and the retry pulls. The window starts right away, so messages during the backoff still turn into at most one more nudge.
 - 75 ms comes from a one-off measurement. The script isn't in the repo. Three friends pushed in the same 150 ms, with a 40 ms round trip added to every request. Without a window the friend watching made 2.56 pulls per round. With 75 ms it made 2.00, the minimum for three pushes spread over more than one pull. Only follow-ups pay the 75 ms. The first nudge never does.
-- The server sends a WebSocket ping every 30 s. If the client hears nothing for 75 s, it closes and reconnects.
+- The server sends a WebSocket ping and a `ping` message every 30 s. If the client receives no message for 75 s, it closes and reconnects. Ping frames count too where the platform exposes them.
 - Reconnect with the same backoff as HTTP: random wait between 0 and `min(60 s, 1 s × 2^attempt)`.
 - React Native's `WebSocket` doesn't expose the HTTP status of a failed handshake. So the server always completes the upgrade, then closes at once with a code if something is wrong: 4401 for a bad token, 4426 for a protocol below the minimum, 4400 for a protocol above the server's (or a missing header). Handle them like `401`, `426` and `400 protocol_too_new` on HTTP, and don't reconnect.
 

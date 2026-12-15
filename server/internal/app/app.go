@@ -55,7 +55,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	if err != nil {
 		return err
 	}
-	hub := live.New(log, live.Options{})
+	hub := live.New(log, live.Options{PingInterval: cfg.LivePingInterval})
 	if err := hub.LoadFriends(ctx, pool); err != nil {
 		return fmt.Errorf("load friendships: %w", err)
 	}

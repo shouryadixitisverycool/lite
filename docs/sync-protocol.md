@@ -134,7 +134,7 @@ Protobuf stays on the list in ARCHITECTURE.md. Measure first: at our sizes, gzip
 | Routine `exercises` array | 50 entries, 20 sets each | Op rejected, `invalid` |
 | Pull page | `limit` rows, default 1,000, max 2,000. A row is one workout, entry, set or other entity. | The server stops at the limit and sets `hasMore` |
 | Pull cursor | Opaque string, under 2 KiB for 50 friends | Server answers `reset: true` if it can't parse it |
-| WebSocket message | 1 KiB. The only messages are `hello` and `changed`. | n/a |
+| WebSocket message | 1 KiB. The only messages are `hello`, `changed` and `ping`. | n/a |
 | Client request timeout | Connect 5 s, total 15 s for push and pull | Treated as a network error |
 | Server request deadline | 10 s context deadline, Postgres `statement_timeout` 5 s | `503` |
 

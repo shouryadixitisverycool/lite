@@ -28,13 +28,26 @@ const serverDir = join(repoRoot, "server");
 
 export interface Stack {
   baseUrl: string;
+  /** Loopback port the server listens on, for a proxy in front of it. */
+  port: number;
   /** Connection string for the throwaway database. */
   databaseUrl: string;
   /** Superuser-ish connection to the throwaway database for direct pokes. */
   db: pg.Client;
   /** Runs `lite-server admin invite` and returns the code. */
   adminInvite(): Promise<string>;
+  /**
+   * Stops the server and starts it again on the same port and database.
+   * SIGTERM is a graceful deploy, SIGKILL a crash. Resolves when /readyz
+   * answers again, with the time the server was down.
+   */
+  restart(signal?: "SIGTERM" | "SIGKILL"): Promise<{ downMs: number }>;
   stop(): Promise<void>;
+}
+
+export interface StackOptions {
+  /** Extra LITE_* variables for the server process. */
+  env?: Record<string, string>;
 }
 
 async function freePort(): Promise<number> {
@@ -112,7 +125,26 @@ async function waitForReady(
   throw new Error(`lite-server not ready after ${timeoutMs}ms: ${lastError}`);
 }
 
-export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
+async function killChild(
+  proc: ChildProcess,
+  signal: "SIGTERM" | "SIGKILL",
+): Promise<void> {
+  if (proc.pid === undefined || hasExited(proc)) return;
+  const exited = new Promise<void>((r) => {
+    proc.once("exit", () => r());
+    // The exit may have happened between the check and the listener.
+    if (hasExited(proc)) r();
+  });
+  proc.kill(signal);
+  const timer = setTimeout(() => proc.kill("SIGKILL"), 10_000);
+  await exited;
+  clearTimeout(timer);
+}
+
+export async function startStack(
+  baseDatabaseUrl: string,
+  options: StackOptions = {},
+): Promise<Stack> {
   const workDir = await mkdtemp(join(tmpdir(), "lite-e2e-"));
   const dbName = `lite_e2e_${randomBytes(6).toString("hex")}`;
   const databaseUrl = databaseUrlFor(baseDatabaseUrl, dbName);
@@ -154,17 +186,8 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
       await db.end().catch(() => {});
       db = null;
     }
-    if (child && child.pid !== undefined && !hasExited(child)) {
-      const proc = child;
-      const exited = new Promise<void>((r) => {
-        proc.once("exit", () => r());
-        // The exit may have happened between the check and the listener.
-        if (hasExited(proc)) r();
-      });
-      proc.kill("SIGTERM");
-      const timer = setTimeout(() => proc.kill("SIGKILL"), 10_000);
-      await exited;
-      clearTimeout(timer);
+    if (child) {
+      await killChild(child, "SIGTERM");
     }
     child = null;
     if (log) {
@@ -195,6 +218,7 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
       LITE_LOG_FORMAT: "text",
       LITE_LOG_LEVEL: "info",
       LITE_SHUTDOWN_TIMEOUT: "5s",
+      ...options.env,
     };
     delete env.LITE_ADMIN_ADDR;
     delete env.LITE_PUBLIC_URL;
@@ -216,25 +240,38 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
     });
     // A later write error shouldn't crash the run; the log is best effort.
     stream.on("error", () => {});
-    const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
-    let spawnErr: Error | null = null;
-    // Without a listener, a bad binary path crashes Node and skips stop().
-    proc.on("error", (err) => {
-      spawnErr = err;
-    });
-    child = proc;
-    const sink = log;
-    proc.stdout?.pipe(sink, { end: false });
-    proc.stderr?.pipe(sink, { end: false });
-
-    await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
+    const sink = stream;
+    const launch = async (): Promise<void> => {
+      const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
+      let spawnErr: Error | null = null;
+      // Without a listener, a bad binary path crashes Node and skips stop().
+      proc.on("error", (err) => {
+        spawnErr = err;
+      });
+      child = proc;
+      proc.stdout?.pipe(sink, { end: false });
+      proc.stderr?.pipe(sink, { end: false });
+      await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
+    };
+    await launch();
 
     const conn = new pg.Client({ connectionString: databaseUrl });
     await conn.connect();
     db = conn;
 
+    const restart = async (
+      signal: "SIGTERM" | "SIGKILL" = "SIGTERM",
+    ): Promise<{ downMs: number }> => {
+      const started = performance.now();
+      if (child) await killChild(child, signal);
+      await launch();
+      return { downMs: performance.now() - started };
+    };
+
     return {
       baseUrl,
+      port,
+      restart,
       databaseUrl,
       db: conn,
       async adminInvite() {

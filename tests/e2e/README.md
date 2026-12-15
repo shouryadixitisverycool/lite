@@ -28,9 +28,37 @@ The suite prints push, pull and live round-trip latencies at the end.
 
 `live-latency.e2e.test.ts` runs on its own server and accounts. A friend completes a set and pushes, 40 times, and it times push start to the set landing in the other friend's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p50 is over 50 ms or p95 is over 120 ms, or if any sample cost the friend more than one pull. Each sample waits out the server's 1 s per-owner throttle so it measures the first `changed`, which is what a set every few minutes gets. `LITE_E2E_LIVE_ITERATIONS`, `LITE_E2E_LIVE_P50_BUDGET_MS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budgets.
 
+`pnpm test:chaos` runs the chaos suite (below). It needs the same variables.
+
 ## Layout
 
 - `harness.ts` starts and stops the server and database.
 - `client.ts` has `Device`, the wire recorder and small REST helpers for the account and friend routes that core doesn't wrap.
 - `live-latency.e2e.test.ts` is the live latency gate described above.
+- `chaos-proxy.ts` is the fault-injecting proxy for the chaos suite.
+- `chaos-model.ts` records what the user did and builds comparable views of a store or of Postgres.
+- `chaos.e2e.test.ts` is the chaos suite.
 - `sync.e2e.test.ts` is the scenarios. They run in order on one server, and later steps use the accounts and workouts that earlier steps made.
+
+## Chaos suite
+
+`chaos.e2e.test.ts` puts each device behind its own `ChaosProxy`, a small TCP proxy that carries both the HTTP sync traffic and the `/v1/live` WebSocket. It adds latency and jitter, caps bandwidth, stalls like a lost packet, resets random connections, refuses or blackholes everything for an offline period, and freezes sockets without closing them (half-open). It also knows where HTTP requests start and end, so a test can reset a push half-way through the upload, or after the server committed it but before the client reads the answer. Toxiproxy works on byte streams and timers only, so those faults would race; an in-process proxy also needs nothing extra in CI.
+
+Devices use production backoff and timeouts. Two things are shortened so the suite runs in about two minutes: the server pings every second (`LITE_LIVE_PING_INTERVAL=1s`) and the client's silence timeout is 3 s instead of 75 s.
+
+Scenarios:
+
+- A whole workout logged on a flapping gym link, with a push cut mid-upload, a push whose response is lost after the server committed it (while another device edits the same field), a pull cut mid-response, an offline gap, and a half-open socket that only the 15 s request timeout clears.
+- A week offline, then a 296-op outbox with long notes that has to split by the 256 KiB batch cap.
+- Wi-Fi with no route: everything blackholed, no OS "online" event.
+- A live socket that dies with no close frame, and one that's reset.
+- The server restarting gracefully and crashing while a push is in flight.
+- First sync of three years of history (about 10,000 rows) on new devices over a 256 KiB/s link with resets mid-page, while the user logs a set.
+
+Each scenario ends by checking that the model of what the user did, Postgres, the logging device, the friend's device and freshly synced oracle devices on a clean link agree exactly; that outboxes are empty; that every opId was applied exactly once (a `duplicate` only where an earlier attempt was lost); and that every cursor is at its owner's tip.
+
+The suite prints how long each fault took to recover (time from network back, or fault fired, until the friend's store is right) and writes the table to the GitHub job summary.
+
+| Variable | Effect |
+|---|---|
+| `LITE_CHAOS_SEED` | Seed for link jitter, which connections reset, and backoff jitter. Default `20261215`. The seed fixes the fault plan; timing still varies by machine. |

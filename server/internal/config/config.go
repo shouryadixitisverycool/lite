@@ -38,6 +38,9 @@ type Config struct {
 	// https://lite.example.com) used in friend invite URLs and deep links.
 	// Empty derives the origin from the request.
 	PublicURL string
+	// LivePingInterval is how often /v1/live pings each socket. Zero uses the
+	// protocol default of 30s. Tests shorten it so silent drops show up fast.
+	LivePingInterval time.Duration
 }
 
 // Defaults for optional variables.
@@ -96,6 +99,22 @@ func Load(getenv func(string) string) (Config, error) {
 			bad("LITE_LOG_FORMAT", "got %q, want json or text", v)
 		}
 		c.LogFormat = v
+	}
+
+	if v := strings.TrimSpace(getenv("LITE_LIVE_PING_INTERVAL")); v != "" {
+		d, err := time.ParseDuration(v)
+		switch {
+		case err != nil:
+			bad("LITE_LIVE_PING_INTERVAL", "got %q, want a duration like 30s", v)
+		case d <= 0:
+			bad("LITE_LIVE_PING_INTERVAL", "must be positive, got %s", d)
+		case d > 30*time.Second:
+			// Clients drop a socket after 75 s of silence; slower pings make
+			// every idle socket reconnect.
+			bad("LITE_LIVE_PING_INTERVAL", "must be at most 30s, got %s", d)
+		default:
+			c.LivePingInterval = d
+		}
 	}
 
 	if v := strings.TrimSpace(getenv("LITE_SHUTDOWN_TIMEOUT")); v != "" {
