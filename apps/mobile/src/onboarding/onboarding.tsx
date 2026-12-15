@@ -1,0 +1,348 @@
+import {
+  createLocalWriter,
+  MAX_DISPLAY_NAME_LENGTH,
+  type WeightUnit,
+} from "@lite/core";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  type DeviceInfo,
+  type Session,
+  signIn,
+  signUp,
+} from "@/account/client";
+import {
+  markSplashSeen,
+  saveSession,
+  splashSeen,
+} from "@/account/session-store";
+import type { LocalDb } from "@/data/app-store";
+import { askNotificationPermission } from "@/ui/rest-notification";
+import { Splash } from "./splash";
+
+// shortcut: placeholder colors until item 4's kit gets real tokens.
+const MUTED = "#79747E";
+const ERROR = "#B3261E";
+const SELECTED = "#E8DEF8";
+
+const device: DeviceInfo = {
+  name:
+    (Platform.constants as { Model?: string }).Model?.slice(0, 64) || "Phone",
+  platform:
+    Platform.OS === "android" || Platform.OS === "ios" ? Platform.OS : "other",
+};
+
+type Step = "splash" | "account" | { profileFor: Session };
+
+/** First launch (docs/UI.md, "Onboarding"): the splash once, then the account, then at most two profile questions. */
+export function Onboarding({
+  local,
+  onDone,
+}: {
+  local: LocalDb;
+  onDone: (session: Session) => void;
+}) {
+  const [step, setStep] = useState<Step | null>(null);
+  useEffect(() => {
+    splashSeen().then(
+      (seen) => setStep(seen ? "account" : "splash"),
+      () => setStep("splash"),
+    );
+  }, []);
+
+  if (step === null) return null;
+  if (step === "splash")
+    return (
+      <Splash
+        onGetStarted={() => {
+          void markSplashSeen().catch(() => {});
+          askNotificationPermission();
+          setStep("account");
+        }}
+      />
+    );
+  if (step === "account")
+    return (
+      <Account
+        onSignedIn={(session, created) =>
+          created ? setStep({ profileFor: session }) : onDone(session)
+        }
+      />
+    );
+  return <Profile local={local} session={step.profileFor} onDone={onDone} />;
+}
+
+// shortcut: joining takes a server invite code only. The friend invite deep link (lite://invite) comes later, once UI.md open question 1 is settled.
+function Account({
+  onSignedIn,
+}: {
+  onSignedIn: (session: Session, created: boolean) => void;
+}) {
+  const [creating, setCreating] = useState(true);
+  const [serverUrl, setServerUrl] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    const params = { serverUrl, username: username.trim(), password, device };
+    const result = creating
+      ? await signUp({ ...params, inviteCode })
+      : await signIn(params);
+    if (!result.ok) {
+      setBusy(false);
+      setError(result.message);
+      return;
+    }
+    try {
+      await saveSession(result.session);
+    } catch {
+      setBusy(false);
+      setError("Couldn't save the sign-in on this phone. Try again.");
+      return;
+    }
+    onSignedIn(result.session, creating);
+  };
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={styles.form}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.title} accessibilityRole="header">
+          {creating ? "Create your account" : "Sign in"}
+        </Text>
+        <View style={styles.toggle}>
+          <Choice
+            label="Create account"
+            selected={creating}
+            onPress={() => setCreating(true)}
+          />
+          <Choice
+            label="Sign in"
+            selected={!creating}
+            onPress={() => setCreating(false)}
+          />
+        </View>
+        <Field
+          label="Server URL"
+          value={serverUrl}
+          onChangeText={setServerUrl}
+          placeholder="https://lite.example.com"
+          keyboardType="url"
+        />
+        {creating && (
+          <Field
+            label="Invite code"
+            value={inviteCode}
+            onChangeText={setInviteCode}
+          />
+        )}
+        <Field
+          label="Username"
+          value={username}
+          onChangeText={setUsername}
+          autoComplete="username"
+        />
+        <Field
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoComplete={creating ? "new-password" : "current-password"}
+        />
+        {error && (
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          onPress={() => void submit()}
+          style={styles.button}
+        >
+          {busy ? (
+            <ActivityIndicator color="white" />
+          ) : (
+            <Text style={styles.buttonText}>
+              {creating ? "Create account" : "Sign in"}
+            </Text>
+          )}
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+/** Two questions, written as a profile patch through the store and outbox like any local change. */
+function Profile({
+  local,
+  session,
+  onDone,
+}: {
+  local: LocalDb;
+  session: Session;
+  onDone: (session: Session) => void;
+}) {
+  const [name, setName] = useState(session.user.username);
+  const [unit, setUnit] = useState<WeightUnit>("kg");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const displayName = name.trim();
+    if (!displayName) return setError("Enter a name your friends will see.");
+    const writer = createLocalWriter({
+      ownerId: session.user.id,
+      generateId: local.newId,
+    });
+    setBusy(true);
+    try {
+      await local.store.transaction((tx) =>
+        writer.patchProfile(tx, { displayName, weightUnit: unit }),
+      );
+    } catch {
+      setBusy(false);
+      return setError("Couldn't save. Try again.");
+    }
+    onDone(session);
+  };
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={styles.form}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.title} accessibilityRole="header">
+          About you
+        </Text>
+        <Field
+          label="Name your friends see"
+          value={name}
+          onChangeText={setName}
+          maxLength={MAX_DISPLAY_NAME_LENGTH}
+          autoCapitalize="words"
+        />
+        <Text style={styles.label}>Weights in</Text>
+        <View style={styles.toggle}>
+          <Choice
+            label="kg"
+            selected={unit === "kg"}
+            onPress={() => setUnit("kg")}
+          />
+          <Choice
+            label="lb"
+            selected={unit === "lb"}
+            onPress={() => setUnit("lb")}
+          />
+        </View>
+        {error && (
+          <Text style={styles.error} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          onPress={() => void save()}
+          style={styles.button}
+        >
+          <Text style={styles.buttonText}>Done</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Field({
+  label,
+  ...input
+}: { label: string } & React.ComponentProps<typeof TextInput>) {
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.input}
+        {...input}
+      />
+    </View>
+  );
+}
+
+function Choice({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.choice, selected && styles.choiceSelected]}
+    >
+      <Text>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  form: { padding: 24, gap: 16 },
+  title: { fontSize: 28, fontWeight: "600" },
+  label: { color: MUTED, marginBottom: 4 },
+  input: {
+    borderWidth: 1,
+    borderColor: MUTED,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    fontSize: 16,
+  },
+  toggle: { flexDirection: "row", gap: 8 },
+  choice: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MUTED,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  choiceSelected: { backgroundColor: SELECTED, borderColor: SELECTED },
+  error: { color: ERROR },
+  button: {
+    minHeight: 48,
+    borderRadius: 24,
+    backgroundColor: "#6750A4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonText: { color: "white", fontSize: 16, fontWeight: "600" },
+});

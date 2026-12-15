@@ -10,50 +10,81 @@ import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { Text } from "react-native";
+import type { Session } from "@/account/client";
+import { loadSession } from "@/account/session-store";
+import { Onboarding } from "@/onboarding/onboarding";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
+import { reownLocalRows } from "./reown";
 
-// shortcut: one fixed owner until sign-in (item 8) gives the real user id. Rows logged before then keep this owner, so item 8 must re-own or drop them.
-export const LOCAL_OWNER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
-
-export interface AppStore {
+/** The local database, open before anyone signs in. */
+export interface LocalDb {
   store: SqliteSyncStore;
   db: SqlDatabase;
-  writer: LocalWriter;
-  actions: SetActions;
-  ownerId: Uuid;
   newId(): Uuid;
 }
 
-async function openAppStore(): Promise<AppStore> {
+export interface AppStore extends LocalDb {
+  session: Session;
+  writer: LocalWriter;
+  actions: SetActions;
+  ownerId: Uuid;
+}
+
+async function openLocalDb(): Promise<LocalDb> {
   // RN 0.88 has no crypto.getRandomValues, so ids take their random bytes from expo-crypto.
   const newId = createUuidv7Generator({ getRandomBytes });
   const db = expoSqliteDriver(await openDatabaseAsync("lite.db"));
   const store = await SqliteSyncStore.open(db); // runs migrations
-  const writer = createLocalWriter({
-    ownerId: LOCAL_OWNER_ID,
-    generateId: newId,
-  });
+  return { store, db, newId };
+}
+
+async function openAppStore(
+  local: LocalDb,
+  session: Session,
+): Promise<AppStore> {
+  const ownerId = session.user.id;
+  // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
+  await reownLocalRows(local.store, local.db, ownerId);
+  const writer = createLocalWriter({ ownerId, generateId: local.newId });
   return {
-    store,
-    db,
+    ...local,
+    session,
     writer,
-    actions: createSetActions({ writer, db }),
-    ownerId: LOCAL_OWNER_ID,
-    newId,
+    actions: createSetActions({ writer, db: local.db }),
+    ownerId,
   };
 }
 
 const AppStoreContext = createContext<AppStore | null>(null);
 
-/** Opens the local database once at launch and renders nothing until it's ready. */
+/**
+ * Opens the local database and the saved session at launch. With no session it
+ * shows onboarding; otherwise it renders the app once the store is ready.
+ */
 export function AppStoreProvider({ children }: { children: ReactNode }) {
+  const [local, setLocal] = useState<LocalDb | null>(null);
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [app, setApp] = useState<AppStore | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    openAppStore().then(setApp, (e: unknown) => setError(String(e)));
+    Promise.all([openLocalDb(), loadSession()]).then(
+      ([l, s]) => {
+        setLocal(l);
+        setSession(s);
+      },
+      (e: unknown) => setError(String(e)),
+    );
   }, []);
+  useEffect(() => {
+    if (local && session)
+      openAppStore(local, session).then(setApp, (e: unknown) =>
+        setError(String(e)),
+      );
+  }, [local, session]);
   if (error) return <Text>Couldn't open the database: {error}</Text>;
+  if (!local || session === undefined) return null;
+  if (!session) return <Onboarding local={local} onDone={setSession} />;
   if (!app) return null;
   return <AppStoreContext value={app}>{children}</AppStoreContext>;
 }

@@ -18,7 +18,6 @@ import {
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
-import { askNotificationPermission } from "@/ui/rest-notification";
 import { EXERCISES, exerciseById } from "@/workout/exercises";
 import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
 import {
@@ -78,7 +77,6 @@ export default function WorkoutScreen() {
         <Button
           label="Start workout"
           onPress={() => {
-            askNotificationPermission();
             void write((tx) =>
               app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
             );
