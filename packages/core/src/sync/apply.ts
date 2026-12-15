@@ -985,14 +985,20 @@ export async function applyPushResponseInTx(
 
       if (targetEntity === "workout") {
         const localWorkout = await tx.getWorkout(targetId);
-        if (localWorkout) {
-          if (localWorkout.source === "hevy") {
-            if (!hevySkippedSet.has(targetId)) {
-              hevySkippedSet.add(targetId);
-              outcome.hevyDeletedSkipped.push(targetId);
-              hevySkippedChanged = true;
-            }
-          } else if (
+        // The local row can already be gone (deleted on this device, or by an
+        // earlier rejection). The workout's own create op still says "hevy".
+        const isHevy = localWorkout
+          ? localWorkout.source === "hevy"
+          : sentOp.entity === "workout" && sentOp.fields?.source === "hevy";
+        if (isHevy) {
+          if (!hevySkippedSet.has(targetId)) {
+            hevySkippedSet.add(targetId);
+            outcome.hevyDeletedSkipped.push(targetId);
+            hevySkippedChanged = true;
+          }
+        }
+        if (localWorkout && !isHevy) {
+          if (
             localWorkout.source === "app" &&
             selfUserId !== null &&
             localWorkout.ownerId === selfUserId &&
