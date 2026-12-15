@@ -165,7 +165,7 @@ export class LiveClient {
   private debounceTimer: TimerHandle | null = null;
   /** True from a nudge until its cycle settles. */
   private nudgeInFlight = false;
-  /** Bumped by disconnect() so a cycle that settles afterwards is ignored. */
+  /** Bumped by resetNudgeState() so a cycle that settles afterwards is ignored. */
   private nudgeEpoch = 0;
   private pendingHello = false;
   private pendingOwners = new Set<Uuid>();
@@ -410,12 +410,13 @@ export class LiveClient {
       // Isolate observer exceptions.
       result = undefined;
     }
-    if (!isThenable(result)) {
-      settle();
-      return;
-    }
     try {
-      result.then(settle, settle);
+      // isThenable reads `then`, which may be a getter that throws.
+      if (isThenable(result)) {
+        result.then(settle, settle);
+      } else {
+        settle();
+      }
     } catch {
       settle();
     }
@@ -426,6 +427,7 @@ export class LiveClient {
    * settles afterwards sees a stale epoch and does nothing.
    */
   private resetNudgeState(): void {
+    this.clearDebounceTimer();
     this.nudgeEpoch += 1;
     this.nudgeInFlight = false;
     this.pendingHello = false;

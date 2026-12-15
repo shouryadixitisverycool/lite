@@ -249,18 +249,21 @@ describe("live latency: push -> friend's store", {
       "pulls per sample",
     );
 
-    const slow = pushToStore.flatMap((ms, i) =>
-      ms >= P95_BUDGET_MS ? [`#${i} ${ms.toFixed(1)}ms`] : [],
-    );
+    const slowest = pushToStore
+      .map((ms, i) => ({ ms, i }))
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 5)
+      .map(({ ms, i }) => `#${i} ${ms.toFixed(1)}ms`)
+      .join(", ");
     const p50 = percentile(pushToStore, 50);
     const p95 = percentile(pushToStore, 95);
     assert.ok(
       p50 < P50_BUDGET_MS,
-      `push -> friend's store p50 ${p50.toFixed(1)}ms is over the ${P50_BUDGET_MS}ms budget`,
+      `push -> friend's store p50 ${p50.toFixed(1)}ms is over the ${P50_BUDGET_MS}ms budget; slowest samples: ${slowest}`,
     );
     assert.ok(
       p95 < P95_BUDGET_MS,
-      `push -> friend's store p95 ${p95.toFixed(1)}ms is over the ${P95_BUDGET_MS}ms budget; slow samples: ${slow.join(", ")}`,
+      `push -> friend's store p95 ${p95.toFixed(1)}ms is over the ${P95_BUDGET_MS}ms budget; slowest samples: ${slowest}`,
     );
   });
 });
