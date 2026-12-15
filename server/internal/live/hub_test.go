@@ -325,7 +325,7 @@ func TestHubShutdownDoesNotWaitForHalfOpenClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	time.Sleep(100 * time.Millisecond)
 
 	start := time.Now()
