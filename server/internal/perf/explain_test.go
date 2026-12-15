@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -49,7 +50,7 @@ func (r *queryRecorder) add(sql string, args []any) {
 	if r.seen == nil {
 		r.seen = map[string]map[string]bool{}
 	}
-	key := fmt.Sprint(args...)
+	key := argsKey(args)
 	sets := r.seen[sql]
 	if sets == nil {
 		sets = map[string]bool{}
@@ -60,6 +61,24 @@ func (r *queryRecorder) add(sql string, args []any) {
 	}
 	sets[key] = true
 	r.order = append(r.order, tracedQuery{sql: sql, args: append([]any(nil), args...)})
+}
+
+// argsKey identifies an argument list by value. Pointers are dereferenced so
+// two *uuid.UUID holding the same UUID count as one list.
+func argsKey(args []any) string {
+	var b strings.Builder
+	for _, a := range args {
+		v := reflect.ValueOf(a)
+		for v.Kind() == reflect.Pointer && !v.IsNil() {
+			v = v.Elem()
+		}
+		if v.IsValid() && v.Kind() != reflect.Pointer { // the loop stops only at a non-pointer or a nil pointer
+			fmt.Fprintf(&b, "%v|", v.Interface())
+		} else {
+			b.WriteString("<nil>|")
+		}
+	}
+	return b.String()
 }
 
 // distinctSQL returns each recorded SQL string once, in first-seen order.

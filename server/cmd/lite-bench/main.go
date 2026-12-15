@@ -177,9 +177,13 @@ func run(args []string) (exitCode int) {
 	var tokens []string
 	var loginCreds []perf.LoginCredentials
 
+	// closeFailed survives the explicit `return 0` at the end of run; a
+	// deferred close can also set exitCode directly, an inline one can't.
+	closeFailed := false
 	closeEmbedded := func(es *perf.EmbeddedServer) {
 		if closeErr := es.Close(); closeErr != nil {
 			fmt.Fprintf(os.Stderr, "error: close embedded server: %v\n", closeErr)
+			closeFailed = true
 			if exitCode == 0 {
 				exitCode = 1
 			}
@@ -372,6 +376,9 @@ func run(args []string) (exitCode int) {
 	}
 
 	if *enforceBudget && !report.Passed {
+		return 1
+	}
+	if closeFailed {
 		return 1
 	}
 	return 0

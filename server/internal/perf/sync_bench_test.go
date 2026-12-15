@@ -125,6 +125,11 @@ func BenchmarkSyncPullFast(b *testing.B) {
 func BenchmarkSyncPullWorkout(b *testing.B) {
 	es, fx := seeded(b)
 	ctx := context.Background()
+	// A fresh workout, like the lite-bench scenario, so sets piled up by
+	// earlier tests in this process don't change what this measures.
+	if err := fx.startLiveWorkout(ctx, 1); err != nil {
+		b.Fatal(err)
+	}
 	if err := fx.pushSets(ctx, 1, 0, 1); err != nil {
 		b.Fatal(err)
 	}
@@ -236,10 +241,14 @@ func BenchmarkLiveFanout(b *testing.B) {
 	defer func() { _ = sc.Cleanup(ctx) }()
 	owner := es.Users[0]
 	inbox := sc.inbox[1]
+	// One timer for the whole run, reset each iteration, so the deadline
+	// doesn't add a timer allocation to every sample.
+	deadline := time.NewTimer(time.Hour)
+	defer deadline.Stop()
 	b.ReportAllocs()
 	for b.Loop() {
 		es.Live.NotifyPush(owner.ID, uuid.Nil)
-		deadline := time.After(5 * time.Second)
+		deadline.Reset(5 * time.Second)
 		for waiting := true; waiting; {
 			select {
 			case got, ok := <-inbox:
@@ -247,7 +256,7 @@ func BenchmarkLiveFanout(b *testing.B) {
 					b.Fatal("live socket closed")
 				}
 				waiting = got != owner.ID
-			case <-deadline:
+			case <-deadline.C:
 				b.Fatal("no changed nudge within 5s")
 			}
 		}
