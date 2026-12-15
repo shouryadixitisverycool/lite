@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,10 @@ type Config struct {
 	// X-Forwarded-For entry instead of the TCP peer. Empty means the header
 	// is ignored, since clients can forge it to dodge per-IP rate limits.
 	TrustedProxies []netip.Prefix
+	// PublicURL is the external origin (scheme + host, e.g.
+	// https://lite.example.com) used in friend invite URLs and deep links.
+	// Empty derives the origin from the request.
+	PublicURL string
 }
 
 // Defaults for optional variables.
@@ -125,6 +130,18 @@ func Load(getenv func(string) string) (Config, error) {
 			continue
 		}
 		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
+	}
+
+	if v := strings.TrimSpace(getenv("LITE_PUBLIC_URL")); v != "" {
+		u, err := url.Parse(v)
+		switch {
+		case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "":
+			bad("LITE_PUBLIC_URL", "got %q, want http(s)://host[:port] such as https://lite.example.com", v)
+		case u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/"):
+			bad("LITE_PUBLIC_URL", "got %q, must be an origin without path, query or credentials", v)
+		default:
+			c.PublicURL = strings.ToLower(u.Scheme) + "://" + u.Host
+		}
 	}
 
 	if len(errs) > 0 {

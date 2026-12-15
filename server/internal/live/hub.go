@@ -254,10 +254,16 @@ func enqueue(c *client, ownerID uuid.UUID) {
 	}
 }
 
-// ServeConn registers an authenticated WebSocket connection, sends hello, and
-// runs its coalesced write and ping loops until the client disconnects or the
-// hub shuts down.
-func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, deviceID uuid.UUID) {
+// VerifyFunc re-checks device validity after the socket has been registered in
+// the hub, closing the TOCTOU window between initial authentication and
+// registration. Returning a non-zero status code closes the socket immediately
+// before sending hello.
+type VerifyFunc func(ctx context.Context) (status websocket.StatusCode, reason string)
+
+// ServeConn registers an authenticated WebSocket connection, optionally
+// re-verifies auth via verify, sends hello, and runs its coalesced write and
+// ping loops until the client disconnects or the hub shuts down.
+func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, deviceID uuid.UUID, verify VerifyFunc) {
 	c := &client{
 		userID:   userID,
 		deviceID: deviceID,
@@ -285,6 +291,16 @@ func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, de
 
 	connCtx, cancel := context.WithCancel(reqCtx)
 	defer cancel()
+
+	// Re-check auth after registration: if revocation committed before this
+	// check, verify catches it; if revocation commits after, CloseDevice sees
+	// the registered client in h.clients.
+	if verify != nil {
+		if code, reason := verify(connCtx); code != 0 {
+			_ = conn.Close(code, reason)
+			return
+		}
+	}
 
 	// CloseRead actively processes pong and close frames and rejects client data frames.
 	readCtx := conn.CloseRead(connCtx)

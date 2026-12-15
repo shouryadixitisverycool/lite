@@ -191,6 +191,28 @@ func (s *Service) AcceptInvite(ctx context.Context, callerID uuid.UUID, token st
 			return err
 		}
 
+		// Cap friendships per user so pull cursors stay strictly within MaxCursorBytes.
+		countRows, err := tx.Query(ctx,
+			`SELECT count(*) FROM friendships WHERE user_id IN ($1, $2) GROUP BY user_id`,
+			u1, u2)
+		if err != nil {
+			return err
+		}
+		for countRows.Next() {
+			var n int
+			if err := countRows.Scan(&n); err != nil {
+				countRows.Close()
+				return err
+			}
+			if n >= MaxFriends {
+				countRows.Close()
+				return ErrFriendLimitReached
+			}
+		}
+		if err := countRows.Err(); err != nil {
+			return err
+		}
+
 		// 6. Insert both friendship rows and bump each user's rev once.
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO friendships (user_id, friend_id, created_at) VALUES ($1, $2, $3), ($2, $1, $3)`,

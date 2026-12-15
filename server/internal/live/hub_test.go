@@ -23,13 +23,17 @@ type wsReader struct {
 }
 
 func dialTestHub(t *testing.T, h *Hub, userID, deviceID uuid.UUID) *wsReader {
+	return dialTestHubVerify(t, h, userID, deviceID, nil)
+}
+
+func dialTestHubVerify(t *testing.T, h *Hub, userID, deviceID uuid.UUID, verify VerifyFunc) *wsReader {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
 			return
 		}
-		h.ServeConn(r.Context(), conn, userID, deviceID)
+		h.ServeConn(r.Context(), conn, userID, deviceID, verify)
 	}))
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -202,5 +206,27 @@ func TestHubCleanShutdown(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("client did not observe close after Shutdown")
+	}
+}
+
+func TestHubPostRegistrationVerifyRejectsRevokedDevice(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{PingInterval: time.Hour})
+	defer hub.Shutdown(context.Background())
+
+	user := uuid.New()
+	dev := uuid.New()
+	c := dialTestHubVerify(t, hub, user, dev, func(context.Context) (websocket.StatusCode, string) {
+		return websocket.StatusCode(4401), "unauthorized"
+	})
+
+	select {
+	case m := <-c.msgs:
+		t.Fatalf("revoked device received message before verify failed: %v", m)
+	case err := <-c.closed:
+		if status := websocket.CloseStatus(err); status != 4401 {
+			t.Fatalf("close status = %v (err=%v), want 4401", status, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("revoked device was not closed")
 	}
 }

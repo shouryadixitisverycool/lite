@@ -19,7 +19,8 @@ const (
 	MaxFieldsBytes      = 16 << 10 // 16 KiB
 	DefaultPullLimit    = 1000
 	MaxPullLimit        = 2000
-	MaxCursorBytes      = 16 << 10 // defensive bound on cursor query param
+	MaxFriends          = 200
+	MaxCursorBytes      = 32 << 10 // >2x worst-case cursor size at MaxFriends + self
 	WorkoutChunkSize    = 20
 	EntityChunkSize     = 200
 	StatementTimeoutMS  = 5000
@@ -29,11 +30,12 @@ const (
 
 // Domain errors mapped by HTTP handlers.
 var (
-	ErrInviteNotFound = errors.New("invite not found")
-	ErrInviteExpired  = errors.New("invite expired or already used")
-	ErrAlreadyFriends = errors.New("already friends")
-	ErrSelfInvite     = errors.New("cannot accept your own invite")
-	ErrNotFriends     = errors.New("not friends")
+	ErrInviteNotFound     = errors.New("invite not found")
+	ErrInviteExpired      = errors.New("invite expired or already used")
+	ErrAlreadyFriends     = errors.New("already friends")
+	ErrSelfInvite         = errors.New("cannot accept your own invite")
+	ErrNotFriends         = errors.New("not friends")
+	ErrFriendLimitReached = errors.New("friend limit reached")
 )
 
 // Notifier receives post-commit notifications for the live WebSocket hub.

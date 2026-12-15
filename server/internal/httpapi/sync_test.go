@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -207,6 +208,74 @@ func TestGzipMiddlewareThreshold(t *testing.T) {
 	rec = do(t, h, "GET", "/large", map[string]string{"Accept-Encoding": "gzip", "Upgrade": "websocket"})
 	if rec.Header().Get("Content-Encoding") != "" {
 		t.Fatalf("websocket upgrade wrapped in gzip: %q", rec.Header().Get("Content-Encoding"))
+	}
+}
+
+func TestRequestOrigin(t *testing.T) {
+	tests := []struct {
+		name      string
+		publicURL string
+		trusted   []netip.Prefix
+		remote    string
+		host      string
+		xfp       string
+		want      string
+	}{
+		{
+			name:      "explicit public url overrides headers",
+			publicURL: "https://gym.example.com",
+			remote:    "203.0.113.5:4000",
+			host:      "evil.example",
+			xfp:       "http",
+			want:      "https://gym.example.com",
+		},
+		{
+			name:   "docker private proxy trusts x-forwarded-proto when trusted proxies empty",
+			remote: "172.18.0.3:45678",
+			host:   "lite.example.com",
+			xfp:    "https",
+			want:   "https://lite.example.com",
+		},
+		{
+			name:   "public internet peer cannot spoof x-forwarded-proto",
+			remote: "203.0.113.5:4000",
+			host:   "lite.example.com",
+			xfp:    "https",
+			want:   "http://lite.example.com",
+		},
+		{
+			name:    "explicit trusted proxies restricts private peers too",
+			trusted: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")},
+			remote:  "172.18.0.3:45678",
+			host:    "lite.example.com",
+			xfp:     "https",
+			want:    "http://lite.example.com",
+		},
+		{
+			name:    "explicit trusted proxy accepted",
+			trusted: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")},
+			remote:  "10.0.0.1:45678",
+			host:    "lite.example.com",
+			xfp:     "https",
+			want:    "https://lite.example.com",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := New(slog.New(slog.DiscardHandler), fakeDB{}, Options{
+				PublicURL:      tt.publicURL,
+				TrustedProxies: tt.trusted,
+			})
+			req := httptest.NewRequest(http.MethodPost, "/v1/invites", nil)
+			req.RemoteAddr = tt.remote
+			req.Host = tt.host
+			if tt.xfp != "" {
+				req.Header.Set("X-Forwarded-Proto", tt.xfp)
+			}
+			if got := a.requestOrigin(req); got != tt.want {
+				t.Fatalf("requestOrigin() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

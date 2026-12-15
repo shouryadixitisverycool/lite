@@ -3,6 +3,7 @@ package sync
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -39,6 +40,27 @@ func TestDecodeCursorValidation(t *testing.T) {
 		if _, ok := decodeCursor(raw); ok {
 			t.Errorf("decodeCursor unexpectedly accepted %q", raw)
 		}
+	}
+
+	// Worst-case cursor at MaxFriends + self with math.MaxInt64 revisions must
+	// encode within MaxCursorBytes and round-trip cleanly.
+	owners := make([]Owner, MaxFriends+1)
+	cur := make(map[uuid.UUID]int64, MaxFriends+1)
+	for i := range owners {
+		id := uuid.Must(uuid.NewV7())
+		owners[i] = Owner{UserID: id, Self: i == 0}
+		cur[id] = math.MaxInt64
+	}
+	encoded, err := encodeCursor(epoch, owners, cur)
+	if err != nil {
+		t.Fatalf("encodeCursor max friends: %v", err)
+	}
+	if len(encoded) > MaxCursorBytes {
+		t.Fatalf("max-friends cursor is %d bytes, exceeds MaxCursorBytes (%d)", len(encoded), MaxCursorBytes)
+	}
+	decoded, ok := decodeCursor(encoded)
+	if !ok || len(decoded.owners) != MaxFriends+1 {
+		t.Fatalf("round-trip failed: ok=%v len=%d", ok, len(decoded.owners))
 	}
 }
 

@@ -117,6 +117,7 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_LOG_FORMAT` | `json` | `json` or `text`. |
 | `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
 | `LITE_TRUSTED_PROXIES` | (none) | Comma-separated IPs or CIDRs of your reverse proxy. For requests from them, the client IP for rate limits is the last `X-Forwarded-For` entry. Anyone who can connect from one of these addresses can fake their IP, so list only the proxy. In Docker, a host proxy reaches the container from the compose network's gateway (usually in `172.16.0.0/12`), and so does every connection to a published port, so also publish the port on `127.0.0.1` only. |
+| `LITE_PUBLIC_URL` | (derived) | External origin (`https://lite.example.com`) used in friend invite URLs and deep links. When unset, the server derives the origin from the request (`X-Forwarded-Proto` is respected from `LITE_TRUSTED_PROXIES`, or from loopback/private proxy peers when `LITE_TRUSTED_PROXIES` is empty). |
 
 The server checks all of them at startup and prints every problem at once.
 

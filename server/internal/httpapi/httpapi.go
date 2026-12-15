@@ -32,6 +32,9 @@ type Options struct {
 	// TrustedProxies are the peers whose X-Forwarded-For is believed. See
 	// config.
 	TrustedProxies []netip.Prefix
+	// PublicURL overrides the origin (scheme + host) used in invite URLs and
+	// deep links. Empty derives the origin from the request.
+	PublicURL string
 	// Now is the clock for rate limits. Defaults to time.Now.
 	Now func() time.Time
 	// MinProtocolVersion and MaxProtocolVersion override version constants in
@@ -48,6 +51,7 @@ type API struct {
 	sync           *syncsvc.Service
 	live           *live.Hub
 	trustedProxies []netip.Prefix
+	publicURL      string
 	limits         limits
 	minProto       int
 	maxProto       int
@@ -73,6 +77,7 @@ func New(log *slog.Logger, db Pinger, opts Options) *API {
 		sync:           opts.Sync,
 		live:           opts.Live,
 		trustedProxies: opts.TrustedProxies,
+		publicURL:      opts.PublicURL,
 		limits:         newLimits(opts.Now),
 		minProto:       minP,
 		maxProto:       maxP,

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -219,6 +220,9 @@ func (a *API) acceptFriendInvite(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, syncsvc.ErrAlreadyFriends):
 		writeError(w, http.StatusConflict, "already_friends", "You are already friends.")
 		return
+	case errors.Is(err, syncsvc.ErrFriendLimitReached):
+		writeError(w, http.StatusConflict, "friend_limit_reached", "Maximum number of friends reached.")
+		return
 	case errors.Is(err, syncsvc.ErrSelfInvite):
 		writeError(w, http.StatusBadRequest, "self_invite", "You cannot accept your own invite.")
 		return
@@ -270,6 +274,9 @@ func (a *API) inviteRedirect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) requestOrigin(r *http.Request) string {
+	if a.publicURL != "" {
+		return a.publicURL
+	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -278,14 +285,37 @@ func (a *API) requestOrigin(r *http.Request) string {
 		if err != nil {
 			host = r.RemoteAddr
 		}
-		if a.fromProxy(host) && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
-			scheme = "https"
+		if a.trustForwardedProto(host) {
+			proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+			if i := strings.IndexByte(proto, ','); i >= 0 {
+				proto = strings.TrimSpace(proto[:i])
+			}
+			if strings.EqualFold(proto, "https") {
+				scheme = "https"
+			}
 		}
 	}
 	if r.Host == "" {
 		return scheme + "://localhost"
 	}
 	return scheme + "://" + r.Host
+}
+
+// trustForwardedProto reports whether X-Forwarded-Proto from peer host may be
+// believed for invite URLs. When TrustedProxies is configured, only those
+// peers are trusted. When TrustedProxies is empty (as in the bundled Docker
+// Compose + Caddy deployment), loopback and private network peers are trusted
+// while arbitrary public-internet peers are not.
+func (a *API) trustForwardedProto(host string) bool {
+	if len(a.trustedProxies) > 0 {
+		return a.fromProxy(host)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate()
 }
 
 // liveSocket upgrades GET /v1/live to a WebSocket first, then validates the
@@ -329,5 +359,20 @@ func (a *API) liveSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.live.ServeConn(r.Context(), conn, p.UserID, p.DeviceID)
+	verify := func(ctx context.Context) (websocket.StatusCode, string) {
+		vctx, vcancel := context.WithTimeout(ctx, 5*time.Second)
+		_, verr := a.accounts.Authenticate(vctx, token)
+		vcancel()
+		switch {
+		case errors.Is(verr, accounts.ErrUnauthorized):
+			return websocket.StatusCode(4401), "unauthorized"
+		case verr != nil:
+			a.log.Error("live re-authenticate", "request_id", RequestID(r.Context()), "err", verr)
+			return websocket.StatusTryAgainLater, "unavailable"
+		default:
+			return 0, ""
+		}
+	}
+
+	a.live.ServeConn(r.Context(), conn, p.UserID, p.DeviceID, verify)
 }

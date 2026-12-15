@@ -66,6 +66,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 		Sync:           syncService,
 		Live:           hub,
 		TrustedProxies: cfg.TrustedProxies,
+		PublicURL:      cfg.PublicURL,
 	})
 	errLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 
