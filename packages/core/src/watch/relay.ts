@@ -1,5 +1,6 @@
 import {
   WATCH_HANDLED_LIMIT,
+  WATCH_INBOX_LIMIT,
   WATCH_PROTOCOL_VERSION,
   WATCH_PUBLISH_COALESCE_MS,
 } from "../protocol/constants.ts";
@@ -55,6 +56,8 @@ const FINISH_ATTEMPTS = 5;
 
 class FinishInterrupted extends Error {}
 
+type FlushResult = "ok" | "put_failed" | "delete_failed";
+
 /** `finishWorkout` refused to finish because a pending watch command could not be applied. */
 export class WatchCommandsFailedError extends Error {
   readonly failed: number;
@@ -68,7 +71,11 @@ export class WatchCommandsFailedError extends Error {
 }
 
 export interface WatchTransportListener {
-  /** New or changed `/lite/v1/cmd/*` items, from `WearableListenerService`. */
+  /**
+   * New or changed `/lite/v1/cmd/*` items, from `WearableListenerService.onDataChanged`.
+   * Forward only `DataEvent.TYPE_CHANGED`. Deletions, including the phone's own, are not
+   * commands. The relay ignores items with empty `data` in case one slips through.
+   */
   onCommands(items: WatchCommandItem[]): void;
   /** `NodeClient` connected-node changes. */
   onConnectionChange(connected: boolean): void;
@@ -157,6 +164,7 @@ export class WatchRelay {
   private retryAttempt = 0;
   private publishRetryAttempt = 0;
   private publishTimer: TimerHandle | null = null;
+  private publishDueAt = 0;
   private dirty = false;
   private lastPublishedJson: string | null = null;
   /** The `msgId`s in the `handled` list of the last state actually written. */
@@ -230,7 +238,11 @@ export class WatchRelay {
   private schedulePublish(delayMs: number): void {
     if (this.stopped) return;
     this.dirty = true;
-    if (this.publishTimer !== null) return;
+    const dueAt = this.now() + delayMs;
+    // A phone edit during a long retry backoff still goes out within one frame.
+    if (this.publishTimer !== null && this.publishDueAt <= dueAt) return;
+    this.cancelPublishTimer();
+    this.publishDueAt = dueAt;
     this.publishTimer = this.scheduler.setTimeout(() => {
       this.publishTimer = null;
       void this.exclusive("publish", async () => {
@@ -262,10 +274,13 @@ export class WatchRelay {
   resync(): Promise<void> {
     return this.exclusive("resync", async () => {
       this.activeWorkoutId = null;
+      // Forget the last write, so this write and any retry of it go out even if the bytes
+      // haven't changed. The pass below may already write it.
+      this.lastPublishedJson = null;
       await this.listIntoPending();
       await this.passInLock();
       try {
-        await this.publishInLock(true);
+        await this.publishInLock(false);
       } catch (error) {
         this.onError(error, "putState");
         this.retryPublishLater();
@@ -338,14 +353,17 @@ export class WatchRelay {
         }
         this.activeWorkoutId = null;
         const flushed = await this.flushCommittedInLock();
-        try {
-          await this.publishInLock(false);
-        } catch (error) {
-          // The finish is committed. Keep trying, so the watch leaves the workout screen.
-          this.onError(error, "finish publish");
-          this.retryPublishLater();
+        if (flushed !== "put_failed") {
+          try {
+            await this.publishInLock(false);
+          } catch (error) {
+            // The finish is committed. Keep trying, so the watch leaves the workout screen.
+            this.onError(error, "finish publish");
+            this.retryPublishLater();
+          }
         }
-        this.scheduleAfterPass(!flushed);
+        // A failed flush retries with backoff and writes the finished state with its results.
+        this.scheduleAfterPass(flushed !== "ok");
       },
       true,
     );
@@ -397,6 +415,8 @@ export class WatchRelay {
     for (const item of items) {
       // Already applied and waiting for its result to go out. Don't apply it again.
       if (this.committed.has(item.path)) continue;
+      // A deletion event, which the module should not forward. Nothing to apply.
+      if (item.data === "") continue;
       this.pending.set(item.path, item);
     }
   }
@@ -421,17 +441,27 @@ export class WatchRelay {
     const room = Math.max(0, this.capacity() - this.committed.size);
     const failed = await this.applyPendingInLock(room);
     const flushed = await this.flushCommittedInLock();
-    this.scheduleAfterPass(failed.length > 0 || !flushed);
+    this.scheduleAfterPass(failed.length > 0 || flushed !== "ok");
+  }
+
+  /**
+   * `watch_inbox` keeps 500 rows, and never fewer than the commands whose items are still in
+   * the Data Layer. A finish can apply more than 500 before deleting any, and a row pruned
+   * before its item is gone would let a restart apply that command again.
+   */
+  private inboxKeep(): number {
+    return Math.max(WATCH_INBOX_LIMIT, this.committed.size + 1);
   }
 
   /** How many more results may go out before the oldest recent write is a pass interval old. */
   private capacity(): number {
     const now = this.now();
     const cutoff = now - WATCH_BACKLOG_PASS_MS;
-    // An entry from the future means the wall clock moved back. Drop it rather than stall.
-    this.recentAcks = this.recentAcks.filter(
-      (r) => r.at > cutoff && r.at <= now,
-    );
+    // An entry from the future means the wall clock moved back. Count it as written now, so
+    // the backlog waits one interval on the new clock, not the size of the jump.
+    this.recentAcks = this.recentAcks
+      .map((r) => (r.at > now ? { ...r, at: now } : r))
+      .filter((r) => r.at > cutoff);
     const used = this.recentAcks.reduce((n, r) => n + r.count, 0);
     return Math.max(0, WATCH_HANDLED_LIMIT - used);
   }
@@ -487,8 +517,12 @@ export class WatchRelay {
                 selfUserId: this.selfUserId,
                 actions: this.actions,
                 now: this.now,
+                inboxLimit: this.inboxKeep(),
               })
-            : recordInvalidCommandInTx(tx, w.msgId, { now: this.now }),
+            : recordInvalidCommandInTx(tx, w.msgId, {
+                now: this.now,
+                inboxLimit: this.inboxKeep(),
+              }),
         );
       } catch (error) {
         this.onError(error, `command ${msgIdOf(w)}`);
@@ -513,21 +547,21 @@ export class WatchRelay {
    * Step 4 for up to `capacity()` committed commands, oldest first: put their results last in
    * `handled`, write the state, then delete each item whose `msgId` is in the state that was
    * written. A failed write or delete keeps the item in `committed` for the next pass.
-   * Returns false if anything failed.
+   * Says what failed, if anything.
    */
-  private async flushCommittedInLock(): Promise<boolean> {
-    if (this.committed.size === 0) return true;
+  private async flushCommittedInLock(): Promise<FlushResult> {
+    if (this.committed.size === 0) return "ok";
     const batch = [...this.committed.entries()].slice(0, this.capacity());
-    if (batch.length === 0) return true;
+    if (batch.length === 0) return "ok";
     for (const [, entry] of batch) this.ack(entry);
     try {
       await this.publishInLock(false);
     } catch (error) {
       this.onError(error, "putState");
-      return false;
+      return "put_failed";
     }
     this.recentAcks.push({ at: this.now(), count: batch.length });
-    let ok = true;
+    let result: FlushResult = "ok";
     for (const [path, entry] of batch) {
       if (!this.lastPublishedIds.has(entry.msgId)) continue;
       try {
@@ -535,10 +569,10 @@ export class WatchRelay {
         this.committed.delete(path);
       } catch (error) {
         this.onError(error, `deleteCommand ${path}`);
-        ok = false;
+        result = "delete_failed";
       }
     }
-    return ok;
+    return result;
   }
 
   /** After a pass: back off after a failure, otherwise come back for whatever is left. */
@@ -655,7 +689,11 @@ export class WatchRelay {
     );
     const encoded = encodeWatchStatePayload(state);
     const json = encoded.json;
-    if (!force && json === this.lastPublishedJson) return;
+    if (!force && json === this.lastPublishedJson) {
+      // The watch already has this state from a write that succeeded.
+      this.publishRetryAttempt = 0;
+      return;
+    }
     await this.transport.putState(json);
     this.publishRetryAttempt = 0;
     this.lastPublishedJson = json;

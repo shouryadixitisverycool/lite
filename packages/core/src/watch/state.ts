@@ -56,8 +56,13 @@ function laterCompleted(
   b: StoredWorkoutSet | null,
 ): boolean {
   if (b === null) return true;
-  const ta = Date.parse(a.completedAt ?? "");
-  const tb = Date.parse(b.completedAt ?? "");
+  // An unparsable completedAt sorts before every real one.
+  const time = (t: string | null) => {
+    const ms = Date.parse(t ?? "");
+    return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+  };
+  const ta = time(a.completedAt);
+  const tb = time(b.completedAt);
   if (ta !== tb) return ta > tb;
   return a.id > b.id;
 }

@@ -1604,22 +1604,34 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(setRow(h, badSet)).toBeUndefined();
     });
 
-    it("pacing recovers when the wall clock moves back", async () => {
+    it("a clock moved back waits one interval on the new clock, not the jump", async () => {
       const h = await harness();
       const fx = await started(h);
       const items = Array.from({ length: 120 }, () =>
         h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
       );
+      const logStart = h.transport.log.length;
       h.transport.deliver(...items);
       await h.relay.idle();
       expect(h.transport.items.size).toBe(20);
       h.scheduler.nowMs -= 3_600_000; // the user sets the clock back an hour
-      // The next pass (here started by a new tap) must not treat the last batch as recent.
+      // A new tap starts a pass at once. It must not replace the last batch's results yet.
       h.transport.deliver(
         h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
       );
       await h.relay.idle();
+      expect(h.transport.items.size).toBe(21);
+      await h.scheduler.advanceBy(1_000);
+      await h.relay.idle();
       expect(h.transport.items.size).toBe(0);
+      let lastHandled = new Set<string>();
+      for (const e of h.transport.log.slice(logStart)) {
+        if (e.op === "put") lastHandled = new Set(handledIds(e.state));
+        else
+          expect(lastHandled.has(e.path.slice("/lite/v1/cmd/".length))).toBe(
+            true,
+          );
+      }
       h.relay.stop();
     });
 
@@ -1660,6 +1672,92 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(attempts).toBeLessThanOrEqual(8);
       expect(attempts).toBeGreaterThanOrEqual(5);
       h.relay.stop();
+    });
+  });
+
+  describe("council round 5 fixes", () => {
+    it("a finish over 500 commands keeps inbox rows until their items are deleted", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmds = Array.from({ length: 520 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      for (const c of cmds) h.transport.put(c);
+      h.transport.failPuts = 1_000; // the app dies before any result goes out
+      await h.relay.finishWorkout(fx.workoutId, T(31));
+      h.relay.stop();
+      const opsAfterFinish = h.store.getOutbox().length;
+      const inbox = new Set(h.store.getWatchInbox().map((e) => e.msgId));
+      for (const c of cmds) expect(inbox.has(c.msgId)).toBe(true);
+      // Restart: every item is still there, and none is applied again.
+      h.transport.failPuts = 0;
+      h.restart();
+      await h.relay.start();
+      await settle(h);
+      expect(h.store.getOutbox()).toHaveLength(opsAfterFinish);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("a reconnect write that fails once is still written on the retry", async () => {
+      const h = await harness();
+      await started(h);
+      const before = h.transport.states.length;
+      h.transport.failPuts = 1;
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(before);
+      await settle(h);
+      expect(h.transport.states.length).toBe(before + 1);
+    });
+
+    it("a phone edit during a long retry backoff goes out within a frame", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      h.transport.failPuts = 5;
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(5)),
+      );
+      h.relay.notifyChanged();
+      // 16 ms, then retries at 1, 2, 4, 8 s: the next one is 16 s away.
+      await h.scheduler.advanceBy(15_100);
+      await h.relay.idle();
+      expect(h.transport.failPuts).toBe(0);
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 1), T(6)),
+      );
+      h.relay.notifyChanged();
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(nth(h.transport.lastState.upcoming, 0).setId).toBe(S(fx, 0, 2));
+      h.relay.stop();
+    });
+
+    it("an unparsable completedAt never wins restEndsAt or lastPr", async () => {
+      const h = await harness();
+      const fx = await pushDay(h);
+      await h.store.transaction(async (tx) => {
+        await h.actions.completeSet(tx, S(fx, 0, 0), T(4));
+        const row = await tx.getSet(S(fx, 0, 0));
+        if (!row) throw new Error("missing");
+        await tx.upsertSet({ ...row, completedAt: "garbage" });
+        await h.actions.completeSet(tx, S(fx, 0, 1), T(8));
+      });
+      await h.relay.start();
+      expect(h.transport.lastState.restEndsAt).toBe(T(10));
+      expect(h.transport.lastState.lastPr?.setId).toBe(S(fx, 0, 1));
+    });
+
+    it("ignores deletion events forwarded as items with no data", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.deliver(h.transport.put(cmd));
+      await h.relay.idle();
+      h.transport.deliver({ path: `/lite/v1/cmd/${cmd.msgId}`, data: "" });
+      await h.relay.idle();
+      expect(h.events.filter((e) => e.type === "command_handled")).toHaveLength(
+        1,
+      );
     });
   });
 
