@@ -19,7 +19,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.HTTPAddr != ":8080" || c.AdminAddr != "" || c.LogLevel != slog.LevelInfo ||
-		c.LogFormat != "json" || c.ShutdownTimeout != 15*time.Second || c.DatabaseURL != testURL {
+		c.LogFormat != "json" || c.ShutdownTimeout != 15*time.Second || c.DatabaseURL != testURL || c.TrustProxy {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -32,12 +32,13 @@ func TestLoadAll(t *testing.T) {
 		"LITE_LOG_LEVEL":        "debug",
 		"LITE_LOG_FORMAT":       "TEXT",
 		"LITE_SHUTDOWN_TIMEOUT": "3s",
+		"LITE_TRUST_PROXY":      "true",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.HTTPAddr != "127.0.0.1:9000" || c.AdminAddr != "127.0.0.1:6060" || c.LogLevel != slog.LevelDebug ||
-		c.LogFormat != "text" || c.ShutdownTimeout != 3*time.Second {
+		c.LogFormat != "text" || c.ShutdownTimeout != 3*time.Second || !c.TrustProxy {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }
@@ -57,6 +58,7 @@ func TestLoadErrors(t *testing.T) {
 		{"bad admin addr", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_ADMIN_ADDR": "nope"}, []string{"LITE_ADMIN_ADDR"}},
 		{"admin on public port", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_ADMIN_ADDR": "127.0.0.1:8080"}, []string{"different port"}},
 		{"bad level", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LOG_LEVEL": "loud"}, []string{"LITE_LOG_LEVEL"}},
+		{"bad trust proxy", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_TRUST_PROXY": "yes"}, []string{"LITE_TRUST_PROXY"}},
 		{"bad format", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_LOG_FORMAT": "xml"}, []string{"LITE_LOG_FORMAT"}},
 		{"bad timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "soon"}, []string{"LITE_SHUTDOWN_TIMEOUT"}},
 		{"negative timeout", map[string]string{"LITE_DATABASE_URL": testURL, "LITE_SHUTDOWN_TIMEOUT": "-1s"}, []string{"must be positive"}},

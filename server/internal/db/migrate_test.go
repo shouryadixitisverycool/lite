@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -116,8 +117,16 @@ func TestMigrateEmbedded(t *testing.T) {
 	if err := Migrate(ctx, pool, quiet); err != nil {
 		t.Fatalf("second run should be a no-op: %v", err)
 	}
-	if got := versions(t, pool); len(got) != 1 || got[0] != 1 {
-		t.Fatalf("schema_migrations = %v, want [1]", got)
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]int64, len(ms))
+	for i, m := range ms {
+		want[i] = m.Version
+	}
+	if got := versions(t, pool); !slices.Equal(got, want) {
+		t.Fatalf("schema_migrations = %v, want %v", got, want)
 	}
 }
 

@@ -44,6 +44,9 @@ services:
       LITE_DATABASE_URL: postgres://${POSTGRES_USER:-lite}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-lite}?sslmode=disable
       LITE_LOG_LEVEL: ${LITE_LOG_LEVEL:-info}
       LITE_LOG_FORMAT: ${LITE_LOG_FORMAT:-json}
+      # Behind a reverse proxy (Caddy, nginx) that sets X-Forwarded-For, set
+      # this so login rate limits see real client IPs.
+      # LITE_TRUST_PROXY: "true"
       # To turn on pprof, uncomment this and the 6060 port line below.
       # LITE_ADMIN_ADDR: ":6060"
     ports:

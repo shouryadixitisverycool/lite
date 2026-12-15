@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
@@ -16,15 +17,38 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// Options are the optional parts of the API.
+type Options struct {
+	// Accounts enables the account and device routes. Tests of the health
+	// endpoints leave it nil.
+	Accounts *accounts.Service
+	// TrustProxy takes the client IP from X-Forwarded-For. See config.
+	TrustProxy bool
+	// Now is the clock for rate limits. Defaults to time.Now.
+	Now func() time.Time
+}
+
 // API holds the dependencies of the public handlers.
 type API struct {
-	log *slog.Logger
-	db  Pinger
+	log        *slog.Logger
+	db         Pinger
+	accounts   *accounts.Service
+	trustProxy bool
+	limits     limits
 }
 
 // New returns the API. Call Handler for the http.Handler to serve.
-func New(log *slog.Logger, db Pinger) *API {
-	return &API{log: log, db: db}
+func New(log *slog.Logger, db Pinger, opts Options) *API {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	return &API{
+		log:        log,
+		db:         db,
+		accounts:   opts.Accounts,
+		trustProxy: opts.TrustProxy,
+		limits:     newLimits(opts.Now),
+	}
 }
 
 // Handler returns the router wrapped in middleware. Order, outermost first:
@@ -34,6 +58,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("GET /readyz", a.readyz)
 	mux.HandleFunc("GET /v1/meta", a.meta)
+	if a.accounts != nil {
+		a.accountRoutes(mux)
+	}
 	return withRequestID(withAccessLog(a.log, mux))
 }
 
@@ -69,6 +96,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v) // the client went away; nothing to do
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+// writeError writes the error format every endpoint uses:
+// {"error":"<code>","message":"<human text>"}. Clients switch on the code and
+// may show the message.
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": msg})
 }

@@ -27,6 +27,11 @@ type Config struct {
 	LogFormat string
 	// ShutdownTimeout bounds how long in-flight requests get after SIGTERM.
 	ShutdownTimeout time.Duration
+	// TrustProxy makes the server take the client IP from the last
+	// X-Forwarded-For entry instead of the TCP peer. Only for running behind
+	// a reverse proxy that sets that header; otherwise clients can forge it
+	// and dodge per-IP rate limits.
+	TrustProxy bool
 }
 
 // Defaults for optional variables.
@@ -97,6 +102,14 @@ func Load(getenv func(string) string) (Config, error) {
 		default:
 			c.ShutdownTimeout = d
 		}
+	}
+
+	switch v := strings.ToLower(strings.TrimSpace(getenv("LITE_TRUST_PROXY"))); v {
+	case "", "false", "0":
+	case "true", "1":
+		c.TrustProxy = true
+	default:
+		bad("LITE_TRUST_PROXY", "got %q, want true or false", v)
 	}
 
 	if len(errs) > 0 {
