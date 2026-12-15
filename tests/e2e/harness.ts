@@ -76,16 +76,27 @@ function databaseUrlFor(base: string, name: string): string {
   return u.toString();
 }
 
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 async function waitForReady(
   baseUrl: string,
   child: ChildProcess,
+  spawnError: () => Error | null,
   timeoutMs: number,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastError = "";
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`lite-server exited early with code ${child.exitCode}`);
+    const err = spawnError();
+    if (err) {
+      throw new Error(`could not start lite-server: ${err.message}`);
+    }
+    if (hasExited(child)) {
+      throw new Error(
+        `lite-server exited early (code ${child.exitCode}, signal ${child.signalCode})`,
+      );
     }
     try {
       const res = await fetch(`${baseUrl}/readyz`);
@@ -107,9 +118,15 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
   const databaseUrl = databaseUrlFor(baseDatabaseUrl, dbName);
 
   const admin = new pg.Client({ connectionString: baseDatabaseUrl });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${dbName}`);
-  await admin.end();
+  try {
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${dbName}`);
+  } catch (error) {
+    await rm(workDir, { recursive: true, force: true });
+    throw error;
+  } finally {
+    await admin.end().catch(() => {});
+  }
 
   let child: ChildProcess | null = null;
   let db: pg.Client | null = null;
@@ -120,9 +137,13 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
       await db.end().catch(() => {});
       db = null;
     }
-    if (child && child.exitCode === null) {
+    if (child && child.pid !== undefined && !hasExited(child)) {
       const proc = child;
-      const exited = new Promise<void>((r) => proc.once("exit", () => r()));
+      const exited = new Promise<void>((r) => {
+        proc.once("exit", () => r());
+        // The exit may have happened between the check and the listener.
+        if (hasExited(proc)) r();
+      });
       proc.kill("SIGTERM");
       const timer = setTimeout(() => proc.kill("SIGKILL"), 10_000);
       await exited;
@@ -135,10 +156,13 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
       log = null;
     }
     const cleanup = new pg.Client({ connectionString: baseDatabaseUrl });
-    await cleanup.connect();
-    await cleanup.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await cleanup.end();
-    await rm(workDir, { recursive: true, force: true });
+    try {
+      await cleanup.connect();
+      await cleanup.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    } finally {
+      await cleanup.end().catch(() => {});
+      await rm(workDir, { recursive: true, force: true });
+    }
   };
 
   try {
@@ -161,12 +185,17 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
       process.env.LITE_E2E_SERVER_LOG ?? join(workDir, "server.log");
     log = createWriteStream(logPath, { flags: "w" });
     const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let spawnErr: Error | null = null;
+    // Without a listener, a bad binary path crashes Node and skips stop().
+    proc.on("error", (err) => {
+      spawnErr = err;
+    });
     child = proc;
     const sink = log;
     proc.stdout?.pipe(sink, { end: false });
     proc.stderr?.pipe(sink, { end: false });
 
-    await waitForReady(baseUrl, proc, 30_000);
+    await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
 
     const conn = new pg.Client({ connectionString: databaseUrl });
     await conn.connect();

@@ -11,6 +11,7 @@ import {
   createFetchSyncTransport,
   libraryExerciseId,
   MAX_PUSH_OPS,
+  MemorySyncStore,
   type MetaResponse,
   PROTOCOL_VERSION,
   type PullResponse,
@@ -121,7 +122,10 @@ describe("lite-server x @lite/core contract", {
   });
 
   after(async () => {
-    for (const d of devices) d.disconnectLive();
+    for (const d of devices) {
+      d.disconnectLive();
+      d.engine.stop();
+    }
     if (stack) await stack.stop();
 
     const pushes = wire.records.filter(
@@ -131,11 +135,13 @@ describe("lite-server x @lite/core contract", {
       (r) => r.path === "/v1/sync/pull" && r.status === 200,
     );
     const row = (label: string, xs: number[]) =>
-      `  ${label.padEnd(22)} n=${String(xs.length).padStart(3)}  p50=${percentile(xs, 50).toFixed(1).padStart(6)}ms  p95=${percentile(xs, 95).toFixed(1).padStart(6)}ms  max=${Math.max(
-        ...xs,
-      )
-        .toFixed(1)
-        .padStart(6)}ms`;
+      xs.length === 0
+        ? `  ${label.padEnd(22)} n=  0`
+        : `  ${label.padEnd(22)} n=${String(xs.length).padStart(3)}  p50=${percentile(xs, 50).toFixed(1).padStart(6)}ms  p95=${percentile(xs, 95).toFixed(1).padStart(6)}ms  max=${Math.max(
+            ...xs,
+          )
+            .toFixed(1)
+            .padStart(6)}ms`;
     const lines = [
       "",
       "Round-trip latency against the real lite-server (loopback, Postgres 18):",
@@ -311,7 +317,7 @@ describe("lite-server x @lite/core contract", {
 
     // An engine built for a newer protocol blocks on /v1/meta before sending anything.
     const futureEngine = new SyncEngine({
-      store: bobPhone.store,
+      store: new MemorySyncStore(),
       transport,
       protocolVersion: PROTOCOL_VERSION + 1,
       recomputePrs: async () => {},
@@ -327,12 +333,8 @@ describe("lite-server x @lite/core contract", {
       [0, WS_CLOSE_PROTOCOL_TOO_OLD],
       [PROTOCOL_VERSION + 1, WS_CLOSE_PROTOCOL_TOO_NEW],
     ] as const) {
-      const probe = new Device(
-        stack.baseUrl,
-        wire,
-        `probe-${version}`,
-        bobPhone.session,
-      );
+      // Registered through device() so teardown disconnects it if waitFor throws.
+      const probe = device(`probe-${version}`, bobPhone.session);
       probe.connectLive(version);
       const t = await waitFor(`live close ${code}`, () => probe.terminal[0]);
       assert.equal(t.code, code);
@@ -615,7 +617,17 @@ describe("lite-server x @lite/core contract", {
         alicePhone.userId,
       ),
     );
+    const badMark = wire.mark();
     await bobPhone.sync();
+    const badPush = wire.since(badMark, "bob-phone", "/v1/sync/push")[0]
+      ?.body as PushResponse | undefined;
+    const badResult = badPush?.results[0];
+    assert.equal(badResult?.status, "rejected");
+    assert.ok(
+      badResult?.status === "rejected" &&
+        ["forbidden", "invalid"].includes(badResult.code),
+      `expected forbidden or invalid, got ${JSON.stringify(badResult)}`,
+    );
     assert.equal(
       bobPhone.store.listReactions().some((r) => r.id === badId),
       false,
@@ -704,6 +716,10 @@ describe("lite-server x @lite/core contract", {
       [liveWorkoutId],
     );
     assert.deepEqual(row.rows[0], { title: "Push A", notes: "felt strong" });
+    const setRow = await stack.db.query("SELECT reps FROM sets WHERE id = $1", [
+      plannedSetId,
+    ]);
+    assert.equal(setRow.rows[0].reps, 7);
   });
 
   test("a delete on one device beats an offline set on another", async () => {
@@ -815,6 +831,8 @@ describe("lite-server x @lite/core contract", {
     const queued = alicePhone.store.getOutbox().length;
     assert.equal(queued, 260);
 
+    // Bob's live socket is open, so his pull can start as soon as the first
+    // batch lands. Mark before the push so that pull is never missed.
     const mark = wire.mark();
     const res = await alicePhone.sync();
     assert.equal(res.pushedOps, 260);
@@ -835,10 +853,9 @@ describe("lite-server x @lite/core contract", {
     assert.equal(n.rows[0].n, 26 * 8);
 
     // Bob's pull of the same history is over 1 KiB and must arrive gzipped.
-    const pullMark = wire.mark();
     await bobPhone.settle();
     const gz = wire
-      .since(pullMark, "bob-phone", "/v1/sync/pull")
+      .since(mark, "bob-phone", "/v1/sync/pull")
       .filter((r) => r.contentEncoding === "gzip");
     assert.ok(gz.length > 0, "expected a gzipped pull response");
     for (const wid of workoutIds) {
@@ -876,9 +893,10 @@ describe("lite-server x @lite/core contract", {
     assert.equal(pulls.length, res.pulledPages);
     for (const p of pulls) {
       assert.equal(p.status, 200);
-      assert.equal(p.contentEncoding, "gzip", "every page here is over 1 KiB");
       assertPullTimestamps(p.body as PullResponse);
     }
+    // The server gzips responses of 1 KiB or more; a full first page always is.
+    assert.equal(pulls[0]?.contentEncoding, "gzip");
     const pages = pulls.map((p) => p.body as PullResponse);
     assert.deepEqual(
       pages.map((p) => p.hasMore),
@@ -903,21 +921,18 @@ describe("lite-server x @lite/core contract", {
       "PR recompute runs once, after the last page",
     );
 
-    const want = aliceTablet.store
-      .listWorkouts(alicePhone.userId)
-      .map((w) => w.id)
-      .sort();
-    await aliceTablet.sync();
-    const tabletIds = aliceTablet.store
-      .listWorkouts(alicePhone.userId)
-      .map((w) => w.id)
-      .sort();
+    const serverIds = (
+      await stack.db.query(
+        "SELECT id::text FROM workouts WHERE owner_id = $1 AND NOT deleted ORDER BY id",
+        [alicePhone.userId],
+      )
+    ).rows.map((r: { id: string }) => r.id);
     const laptopIds = laptop.store
       .listWorkouts(alicePhone.userId)
       .map((w) => w.id)
       .sort();
-    assert.ok(want.length > 0);
-    assert.deepEqual(laptopIds, tabletIds);
+    assert.ok(serverIds.length >= 27);
+    assert.deepEqual(laptopIds, serverIds);
     assert.deepEqual(
       laptop.store.listWorkouts(bobPhone.userId).map((w) => w.id),
       [bobWorkoutId],
@@ -978,7 +993,7 @@ describe("lite-server x @lite/core contract", {
     const bobsReaction = bobPhone.store
       .listReactions(bobPhone.userId)
       .find((r) => r.id === reactionId(bobPhone.userId, prSetId));
-    assert.ok(bobsReaction === undefined || bobsReaction.removed === true);
+    assert.equal(bobsReaction?.removed, true);
     assert.ok(
       bobPhone.store.getWorkout(bobWorkoutId),
       "bob keeps his own workout",
@@ -988,6 +1003,10 @@ describe("lite-server x @lite/core contract", {
     await alicePhone.sync();
     assert.equal(alicePhone.store.listWorkouts(bobPhone.userId).length, 0);
     assert.equal(alicePhone.store.listReactions(bobPhone.userId).length, 0);
+    const alicesReaction = alicePhone.store
+      .listReactions(alicePhone.userId)
+      .find((r) => r.id === aliceReactionToBobId);
+    assert.equal(alicesReaction?.removed, true);
 
     const fwd = await api<{ error: string }>(
       stack.baseUrl,
@@ -1003,10 +1022,13 @@ describe("lite-server x @lite/core contract", {
 
   test("revoking a device closes its live socket with 4401 and blocks sync on 401", async () => {
     aliceTablet.connectLive();
-    await waitFor(
-      "tablet live connected",
-      () => aliceTablet.live?.getStatus() === "connected",
+    // Let the hello-triggered sync finish first, or it could push the op
+    // below before the revoke lands.
+    await waitFor("tablet hello nudge", () =>
+      aliceTablet.nudges.find((n) => n.reason === "live_hello"),
     );
+    await aliceTablet.settle();
+    assert.equal(aliceTablet.live?.getStatus(), "connected");
 
     // An op the tablet hasn't pushed yet.
     await aliceTablet.write((tx, w) =>
@@ -1073,6 +1095,16 @@ describe("lite-server x @lite/core contract", {
       .sort();
     const recomputes = bobPhone.recomputeCount;
 
+    // A row the restored database no longer has. The client must drop it
+    // during the reset, not just upsert the snapshot over it.
+    const lostId = uuidv7();
+    await bobPhone.write((tx, w) =>
+      w.createBodyWeight(tx, lostId, { measuredAt: iso(), weightG: 80_000 }),
+    );
+    await bobPhone.sync();
+    assert.equal(bobPhone.store.listBodyWeights().length, 1);
+    await stack.db.query("DELETE FROM body_weights WHERE id = $1", [lostId]);
+
     await stack.db.query(
       "UPDATE server_meta SET epoch = gen_random_uuid() WHERE id = 1",
     );
@@ -1097,6 +1129,11 @@ describe("lite-server x @lite/core contract", {
       before,
     );
     assert.equal(bobPhone.store.listSets(bobWorkoutId).length, 1);
+    assert.equal(
+      bobPhone.store.listBodyWeights().length,
+      0,
+      "row missing from the restored server is dropped",
+    );
 
     const mark2 = wire.mark();
     await bobPhone.sync();

@@ -5,12 +5,17 @@ name: e2e
 # Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
 
 on:
-  pull_request:
-    paths:
+  push:
+    branches: [main]
+    paths: &paths
       - "server/**"
       - "packages/core/**"
       - "tests/e2e/**"
+      - "package.json"
+      - "tsconfig.base.json"
       - ".github/workflows/e2e.yml"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -73,6 +78,12 @@ jobs:
       - name: Typecheck
         working-directory: tests/e2e
         run: pnpm typecheck
+
+      # app.yml doesn't run for tests/e2e-only changes, so lint them here.
+      - name: Lint
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec biome check tests/e2e
 
       - name: Run e2e suite
         working-directory: tests/e2e
