@@ -12,7 +12,7 @@ A set logged during those 10 seconds goes into the outbox behind the import and 
 
 ## On the phone
 
-Import is disabled until this device has finished a pull with `hasMore: false` since sign-in. Otherwise the skip rules below can't see workouts the user already has, and re-sent rows would overwrite edits made on another device.
+Import is disabled until this device's persisted `firstSyncDone` flag is `true` (see [first sync](push-pull.md#first-sync-and-full-resync)). Otherwise the skip rules below can't see workouts the user already has, and re-sent rows would overwrite edits made on another device.
 
 1. `core` parses the CSV and groups rows into workouts, entries and sets with the algorithm below.
 2. It maps exercise names (ARCHITECTURE.md, "Hevy import"). Unmatched names become custom exercises, unless a custom exercise with that deterministic ID already exists locally, in which case it's reused and no op is sent.
@@ -44,7 +44,7 @@ Import rows get UUIDv5 IDs in the namespace `NS_HEVY`, a constant in `packages/p
 
 All CSV values in the hash are the raw strings, untrimmed. Op IDs are still fresh UUIDv7s.
 
-Since `core` skips workouts that already exist locally, re-importing a file only sends workouts that are new. A workout the user deleted after importing it may still be imported again on a device that never had it, and the server rejects it with `deleted`. The rejection handling for `source: "hevy"` workouts is silent, so the user sees the workout appear and then disappear on the next sync, with no message. Settings shows "N workouts skipped because you deleted them", counting distinct `deletedId`s where `deletedEntity` is `workout`.
+Since `core` skips workouts that already exist locally, re-importing a file only sends workouts that are new. A workout the user deleted after importing it may still be imported again on a device that never had it, and the server rejects it with `deleted`. The rejection handling for `source: "hevy"` workouts is silent, so the user sees the workout appear and then disappear on the next sync, with no message. Before deleting the local workout on a `deleted` rejection, check that its `source` is `"hevy"`; Settings shows "N workouts skipped because you deleted them" from those only, counting distinct `deletedId`s where `deletedEntity` is `workout`.
 
 That also means "delete everything and import again" doesn't work. The IDs are tombstones. Fixing it needs a per-import salt in the IDs, left for later.
 
@@ -59,7 +59,7 @@ Check this table against a real export in week 1 and fix it in this file.
 | `description` | `workout.notes` | Trim. Empty becomes `null`. Cut to 2,000 characters. |
 | `exercise_title` | `exerciseEntry.exerciseId` | Mapping table, else a custom exercise. Custom exercise names are cut to 100 characters. |
 | (none) | `exerciseEntry.position` | `n`, the entry's index in the workout |
-| (none) | `customExercise.kind` | From the first CSV row with that title that has any number filled. "Weight" means `weight_kg` or `weight_lbs`, "distance" means `distance_km` or `distance_miles`. Weight and reps → `weightReps`; reps only → `repsOnly`; distance → `distanceDuration`; weight and duration → `weightDuration`; duration only → `duration`; no row with numbers → `weightReps`. |
+| (none) | `customExercise.kind` | From the first CSV row with that title that has any number filled, checked in order (first match wins). "Weight" means `weight_kg` or `weight_lbs`, "distance" means `distance_km` or `distance_miles`: distance → `distanceDuration`; weight and reps → `weightReps`; weight and duration → `weightDuration`; weight only → `weightReps`; reps only → `repsOnly`; duration only → `duration`; no row with numbers → `weightReps`. |
 | (none) | `set.position` | The set's index in its entry, from 0, in file order. (The `#k` suffix for duplicate `set_index` values is only for the ID hash.) |
 | `superset_id` | `exerciseEntry.supersetGroup` | Empty is `null`. Otherwise number distinct values in order of first appearance in the workout, from 0. |
 | `exercise_notes` | `exerciseEntry.notes` | Same rules as `description` |

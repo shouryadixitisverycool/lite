@@ -7,6 +7,12 @@ Part of the [sync protocol](../sync-protocol.md). This is a sketch for the migra
 The accounts PR owns `users`, `devices` and tokens. Sync assumes a `users(id uuid primary key)` table and adds its own tables next to it.
 
 ```sql
+-- Single row identifying this database instance. Regenerate on restore from backup.
+CREATE TABLE server_meta (
+  id    integer PRIMARY KEY CHECK (id = 1),
+  epoch uuid NOT NULL
+);
+
 -- One counter per user. Every push takes the next value.
 CREATE TABLE sync_state (
   user_id uuid PRIMARY KEY REFERENCES users (id),
@@ -126,6 +132,7 @@ Notes:
 - Entries and sets have no `rev`. Pull finds them through their workout. Their `deleted` flag exists so a later write to a deleted ID gets `deleted`, not a fresh create.
 - `pr_kinds` and `CHECK` constraints use `text`, not Postgres enums. Widening a `CHECK` is a plain `ALTER TABLE`. Changing an enum is harder.
 - Sign-up (accounts PR) creates the `profiles` row with `rev = 1` and the `sync_state` row with `rev = 1`, so a new device's first pull sees the profile. Code that bumps a counter still runs `INSERT ... ON CONFLICT DO NOTHING` first, and pull treats a missing row as tip 0.
+- The first sync migration inserts the single `server_meta` row with a random UUID `epoch`. Any restore from a database backup must run `UPDATE server_meta SET epoch = gen_random_uuid()` before serving traffic, so clients whose cursors predate the restore get `reset: true` even if `rev` has already caught up.
 - A nightly job deletes `applied_ops` rows older than 90 days, using `applied_ops_created` (decision 4).
 - Tombstones are never purged in month one (decision 5).
 
@@ -141,9 +148,10 @@ None of these get slower as history grows, apart from B-tree depth.
 
 One `REPEATABLE READ` read-only transaction. The algorithm is in [push-pull.md](push-pull.md#the-cursor). This is how to run it cheaply.
 
-**Round trip 1:** owners and tips.
+**Round trip 1:** epoch, owners and tips.
 
 ```sql
+SELECT epoch FROM server_meta WHERE id = 1;
 -- owners: self first (friendsSince null), then friends
 SELECT display_name FROM profiles WHERE user_id = $me;
 SELECT f.friend_id, f.created_at, p.display_name
@@ -154,7 +162,7 @@ SELECT user_id, rev FROM sync_state WHERE user_id = ANY($me || $friends);
 -- An owner with no sync_state row has tip 0.
 ```
 
-If any cursor value is above its owner's tip (the server was restored from a backup), answer as for an unparseable cursor: start from no cursor and set `reset: true`.
+If the cursor's `e` doesn't match `server_meta.epoch`, or any cursor value is above its owner's tip (the server was restored from a backup), answer as for an unparseable cursor: start from no cursor and set `reset: true`.
 
 If every owner is at its tip, stop here and return the fast-path response from [push-pull.md](push-pull.md#the-cursor): `serverTime`, `owners` (self included), `profile: null`, empty lists, the cursor as it is after dropping non-owners, `hasMore: false`. Most pulls take this path.
 

@@ -127,7 +127,7 @@ The phone rewrites the state item whenever the workout changes, from any source:
 
 The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
 
-The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when a state arrives whose `handled` list contains its `msgId`, or when the watch sees its own `/lite/v1/cmd/<msgId>` item deleted. The phone always rewrites the state before deleting the item, so either way the watch already has the state that includes the command. Commands can reach the phone out of order, so the watch never clears a command just because a newer one was handled.
+The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list only when a state arrives whose `handled` list contains its `msgId`. Commands and state updates live at different Data Layer paths and can arrive out of order, so the watch never clears a command just because its item was deleted or because a newer command was handled.
 
 ### How a watch tap reaches the outbox
 
@@ -139,7 +139,7 @@ The watch creates the data item and updates its own screen at once: it marks the
    - If the workout is finished or the set is gone, record `ok: false` with `reason: "workout_finished"` or `"set_removed"`.
    - Otherwise call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does.
    - Insert `msgId`, `setId` and the result into `watch_inbox`.
-4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. In that order, so the watch never sees its command gone while still holding the old state.
+4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. State goes first so the watch receives `handled` as soon as possible and a crash before delete still leaves the result on the watch.
 
 The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` makes a command apply once on the phone. `opId` makes the op apply once on the server. A crash at any step either redoes the step or skips it on retry. It never writes the set twice.
 

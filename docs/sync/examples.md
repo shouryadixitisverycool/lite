@@ -105,9 +105,9 @@ Sam signs in on a new phone. The accounts flow gives it a token with a new `devi
 
 1. The app has no cursor. It pulls with no `cursor` and `limit=1000`.
 2. Page 1: `owners` is Sam and Ria. Sam's rows come first: Sam's profile, custom exercises, routines and folders, body weight, and Sam's oldest workouts in `rev` order, whole, until the page holds about 1,000 rows. The server reads in chunks of 20 workouts and never cuts a `rev` in half. `hasMore: true`. Cursor: `{sam: 140}`. Ria has no entry yet, so Ria starts from 0.
-3. The app applies the page in one transaction and shows "Syncing… 1,012 rows". It pulls again with the new cursor.
-4. Pages 2 to 8 finish Sam's history, then Ria's visible workouts and custom exercises. The last page has `hasMore: false` and cursor `{sam: 423, ria: 301}`.
-5. Sam starts logging on the new phone during page 4. The new rows go to the outbox. The remaining pages can't overwrite them (the pending-op rules), and the next sync cycle pushes them a few seconds later.
+3. The app applies the page in one transaction, sets `pendingPrRecompute = true`, and shows "Syncing… 1,012 rows". It pulls again with the new cursor.
+4. Pages 2 to 8 finish Sam's history, then Ria's visible workouts and custom exercises. The last page has `hasMore: false` and cursor `{sam: 423, ria: 301}`. The transaction sets `firstSyncDone = true`.
+5. Sam starts logging on the new phone during page 4. The new rows go to the outbox with provisional `prKinds` judged against partial history. The remaining pages can't overwrite them (the pending-op rules). When page 8 ends with `hasMore: false` and `pendingPrRecompute` set, `core` recomputes `prKinds` once over Sam's own sets, appends patches for any set whose flags changed, and clears `pendingPrRecompute`. The next sync cycle pushes both the new sets and any PR patches a few seconds later.
 6. The new phone opens its live socket and from now on gets `changed` like the first phone.
 
-If the app is killed during page 5, the cursor from page 4 is saved, so the next launch continues from page 5.
+If the app is killed during page 5, both the page-4 cursor and `pendingPrRecompute` are saved in SQLite, so the next launch continues from page 5 and still runs the recompute after page 8.
