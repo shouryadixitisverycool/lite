@@ -1,0 +1,192 @@
+# Data model
+
+Part of the [sync protocol](../sync-protocol.md).
+
+Every synced row has these fields on the wire, besides its own:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | UUID | Picked by the creating device. Never changes. |
+| `ownerId` | UUID | The user who created the row. Set by the server from the token on create, never sent in a push. Only the owner can write the row. |
+| `updatedAt` | timestamp | Server time of the last write. Read-only. |
+
+A deleted row becomes a tombstone on the server. Its ID can never be used again: any later write to it is rejected with `deleted`. Deleting is final. The one entity that needs undo, reactions, uses a `removed` field instead.
+
+## Field rules
+
+- **Create** is a push with a row ID the server hasn't seen. It must include every field marked required. Missing optional fields get the default shown.
+- **Patch** is a push for an existing row. It includes only the fields that changed. A field set to `null` is cleared. A field left out is unchanged.
+- Fields marked **immutable** can only be set on create. A patch that changes one is rejected with `invalid`. A patch that repeats the same value is fine.
+- Unknown fields in a push are rejected with `invalid`, so a typo fails loudly instead of being dropped.
+- Units: grams, meters, seconds. Timestamps are device time and only for display (see [clocks](../sync-protocol.md#clocks)).
+
+## Who sees what
+
+| Entity | Owner's devices | Friends |
+|---|---|---|
+| `profile` | Yes | `displayName` only, through the pull `owners` list |
+| `workout` | Yes | Yes, with only completed sets. In-progress ones too. See [visibility](push-pull.md#visibility). |
+| `exerciseEntry` | Yes | Only entries with at least one completed set |
+| `set` | Yes | Only sets with `completedAt` set |
+| `customExercise` | Yes | Yes. Needed to show the name in a workout. |
+| `routine`, `routineFolder` | Yes | No |
+| `bodyWeight` | Yes | No |
+| `reaction` | Yes | Only the owner of the reacted workout. Other friends don't see it. |
+
+## Entities
+
+### profile
+
+One per user. `id` is the user ID. The accounts PR creates it at sign-up, so clients only patch it.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `displayName` | string, 1–50 chars | | Shown to friends |
+| `weightUnit` | `"kg"` or `"lb"` | | Display only. Storage is always grams. Default `"kg"`. |
+
+### workout
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `title` | string, 1–100 chars | yes | |
+| `notes` | string, max 2,000, or null | | Friends see it (decision 1) |
+| `startedAt` | timestamp | yes | |
+| `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. |
+| `routineId` | UUID or null | | Routine it was started from. Not checked by the server, since the routine may be deleted. |
+| `source` | `"app"` or `"hevy"` | | Immutable. Default `"app"`. |
+
+A user can have more than one in-progress workout (two devices offline). The UI shows the most recently started one as current. The friends screen shows the one with the latest `startedAt` (see [visibility](push-pull.md#visibility)).
+
+Deleting a workout deletes its exercise entries and sets on the server in the same transaction.
+
+### exerciseEntry
+
+One exercise within a workout, holding its sets.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `workoutId` | UUID | yes | Immutable. Must be the owner's, not deleted. |
+| `exerciseId` | UUID | yes | A library exercise or one of the owner's custom exercises. The server doesn't check which (see [library](#seeded-exercise-library)). |
+| `position` | integer ≥ 0 | yes | Order in the workout. Ties sort by `id`. |
+| `supersetGroup` | integer or null | | Entries with the same number in one workout form a superset |
+| `restSeconds` | integer 0–3,600, or null | | Rest timer for this exercise |
+| `notes` | string, max 2,000, or null | | |
+
+Deleting an entry deletes its sets.
+
+Reordering: the client renumbers the entries whose position changed and sends one patch per moved entry. Two devices reordering at once can interleave. The list is still a valid order, and the user can fix it.
+
+### set
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `workoutId` | UUID | yes | Immutable. Must equal the entry's `workoutId`. Sent so the server can find the workout without a lookup. |
+| `entryId` | UUID | yes | Immutable. A set can't move between entries. Delete and recreate instead. |
+| `position` | integer ≥ 0 | yes | Order within the entry. Ties sort by `id`. |
+| `type` | `"normal"`, `"warmup"`, `"drop"`, `"failure"` | | Default `"normal"` |
+| `weightG` | integer, -500,000 to 1,000,000, or null | | Grams. Meaning depends on the exercise kind: added weight for weighted bodyweight, assistance for assisted. Negative only for assisted. |
+| `reps` | integer 0–1,000, or null | | |
+| `durationS` | integer 0–86,400, or null | | |
+| `distanceM` | integer 0–1,000,000, or null | | |
+| `rpe` | number 1–10 in steps of 0.5, or null | | |
+| `completedAt` | timestamp or null | | `null` means planned. Setting it means done. Clearing it means undone. |
+| `prKinds` | array of `"weight"`, `"reps"`, `"volume"`, `"oneRm"`, `"duration"`, `"distance"` | | Default `[]`. Computed by the owner's `core` when the set is completed or edited, and sent like any other field. Friends' apps display it and never recompute it. |
+
+PR flags are data, not something the server derives. That keeps PR logic in one place (`core`) and lets friends see the PR badge the owner saw. If two devices disagree, the last write wins like any field. `core` recomputes when the user changes history on this device (logs, edits or deletes a set or workout, or imports) and sends patches for any set whose `prKinds` changed. Data that arrives by pull never triggers a recompute that writes, except once over the user's own sets when a first sync or full resync reaches `hasMore: false` (see [first sync](push-pull.md#first-sync-and-full-resync)). Otherwise a new phone, getting history page by page in `rev` order, would flag sets as PRs before the older workouts arrived and push wrong badges to friends.
+
+### customExercise
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `name` | string, 1–100 chars | yes | |
+| `kind` | see below | yes | Immutable. Changing it would change what old sets mean. |
+| `equipment` | string from `core`'s list, or null | | |
+| `primaryMuscles` | array of muscle names from `core`'s list | | Default `[]` |
+| `secondaryMuscles` | same | | Default `[]` |
+| `archived` | boolean | | Default `false`. Hides it from the picker. |
+
+`kind` is one of `"weightReps"`, `"repsOnly"`, `"weightedBodyweight"`, `"assistedBodyweight"`, `"duration"`, `"weightDuration"`, `"distanceDuration"`. Library exercises use the same list. `core` owns what each kind means for PRs and volume.
+
+Custom exercises can't be deleted, only archived. Old workouts still point at them.
+
+### routineFolder
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `name` | string, 1–100 chars | yes | |
+| `position` | integer ≥ 0 | yes | |
+
+Deleting a folder doesn't delete its routines. Clients patch each routine's `folderId` to `null` before deleting the folder. A routine pointing at a deleted folder shows as unfiled.
+
+### routine
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `name` | string, 1–100 chars | yes | |
+| `folderId` | UUID or null | | |
+| `position` | integer ≥ 0 | yes | Order within the folder |
+| `notes` | string, max 2,000, or null | | |
+| `exercises` | array, max 50 | yes | See below |
+
+```json
+"exercises": [
+  {
+    "exerciseId": "0190f0a2-...",
+    "supersetGroup": null,
+    "restSeconds": 120,
+    "notes": null,
+    "sets": [
+      { "type": "warmup", "weightG": 60000, "reps": 10, "durationS": null, "distanceM": null },
+      { "type": "normal", "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null }
+    ]
+  }
+]
+```
+
+`exercises` is one field. Saving a routine sends the whole array, and the last save wins. A routine is edited in one editor and saved at once, so there's no point syncing its pieces separately. Max 20 sets per exercise.
+
+### bodyWeight
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `measuredAt` | timestamp | yes | |
+| `weightG` | integer 1–500,000 | yes | |
+
+### reaction
+
+A one-tap reaction to a friend's PR set.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `workoutId` | UUID | yes | Immutable. A workout owned by a current friend and visible to the reactor. |
+| `setId` | UUID | yes | Immutable. A completed set in that workout. |
+| `removed` | boolean | | Default `false`. `true` hides the reaction. |
+
+The ID is `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, so a second tap from another device hits the same row. Un-reacting sets `removed: true` and reacting again sets it back. Reactions are never deleted, because a tombstoned ID could never be reused.
+
+The server also returns `targetOwnerId` (owner of the workout) on reactions in pull. Clients don't send it.
+
+The server rejects a reaction with `forbidden` if the workout's owner isn't a friend, and `invalid` if the set isn't a live, completed set in that workout. Reacting to your own set is `invalid`.
+
+A reaction stays in the database when its set is later marked not done or its workout is deleted. Clients show a reaction only if `removed` is false and its set is present locally with `completedAt` set. No server write is needed to hide it.
+
+## Friendships and invites
+
+These don't go through push. They change through the REST routes in [push-pull.md](push-pull.md#friendships-and-invites), and pull reports the current friend list in `owners`.
+
+A friendship is mutual. The server stores it as two rows, one per direction, written in one transaction.
+
+An invite is a single-use token, valid for 7 days, created by one user. Whoever accepts it becomes friends with the creator.
+
+## Seeded exercise library
+
+The library is read-only reference data. It doesn't sync.
+
+- It lives in `packages/core/library/exercises.json`, generated from free-exercise-db by a script in the repo, and ships inside the app.
+- The file has a top-level `"libraryVersion": <integer>`. Bump it whenever the file changes.
+- Each exercise has `id`, `name`, `kind`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`. The `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)`, fixed forever.
+- Rules for changing it: never change or reuse an ID, never remove an entry. Add `"hidden": true` to take one out of the picker. Names and muscles can be fixed.
+- The server doesn't hold a copy and doesn't check `exerciseId`. Checking would force a server update for every library change, and a bad ID only hurts the user who sent it.
+- A friend on a newer app may log a library exercise your app doesn't have yet. Your app shows "Unknown exercise" until you update. Sets and PR badges still show.
+
+Server-side library updates without an app release are left for later.
