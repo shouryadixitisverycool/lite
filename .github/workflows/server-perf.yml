@@ -1,6 +1,8 @@
 name: server-perf
 
-# Runs Go benchmarks and the lite-bench p95 latency gate against Postgres 18.
+# Runs Go benchmarks, query-plan assertions, and the lite-bench p95 latency
+# gate against Postgres 18. Sync and live scenarios run against the seeded
+# 3-year, 5-user, ~51,000-set dataset.
 # Third-party actions are pinned by commit SHA.
 # Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
 
@@ -74,7 +76,10 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run lite-bench p95 gate
+      - name: Query plans use indexes on the 50k-set dataset
+        run: go test -count=1 -run='^TestSyncQueryPlansUseIndexes$' -v ./internal/perf/
+
+      - name: Run lite-bench p95 gate (baseline + 50k-set sync and live)
         shell: bash
         run: |
           set -euo pipefail
@@ -82,9 +87,14 @@ jobs:
           go run ./cmd/lite-bench \
             --profile="$PERF_PROFILE" \
             --enforce-budget \
+            --sync-concurrency=4 \
             --json-out=perf-report.json \
             --markdown-out=perf-summary.md || rc=$?
           if [ -f perf-summary.md ]; then
-            cat perf-summary.md >> "$GITHUB_STEP_SUMMARY"
+            {
+              cat perf-summary.md
+              echo ""
+              echo "Budget (p95) is the enforced \`$PERF_PROFILE\` threshold. Pi target (p95) is the Raspberry Pi 5 budget from docs/sync/server.md."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$rc"

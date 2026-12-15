@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -140,5 +141,24 @@ func TestFieldValueValidators(t *testing.T) {
 	}
 	if _, err := parseRoutineExercises(json.RawMessage(`[{"exerciseId":"` + exID + `","sets":[{"bogus":1}]}]`)); err == nil {
 		t.Fatal("unknown set field accepted")
+	}
+}
+
+func TestTimestampMarshalMatchesJSONString(t *testing.T) {
+	cases := []time.Time{
+		time.Date(2026, 12, 15, 9, 30, 0, 123_456_789, time.UTC),
+		time.Date(2026, 12, 15, 9, 30, 0, 999_999_999, time.FixedZone("x", -5*3600)),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Unix(0, 0),
+	}
+	for _, tc := range cases {
+		got, err := json.Marshal(Timestamp(tc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _ := json.Marshal(tc.UTC().Format(tsFormat))
+		if string(got) != string(want) {
+			t.Errorf("%v: got %s, want %s", tc, got, want)
+		}
 	}
 }

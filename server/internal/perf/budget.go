@@ -55,7 +55,8 @@ type Budget struct {
 //   - sync-pull-workout: 15ms p95
 //   - sync-push-set:     15ms p95
 //   - sync-push-import:  150ms p95 (exempt from 50ms target)
-//   - sync-pull-first:   150ms p95 (exempt from 50ms target)
+//   - sync-pull-first-sync: 150ms p95 (exempt from 50ms target)
+//   - live-ws-fanout:    15ms p95 (push commit to friend's "changed" nudge)
 //
 // Current server endpoint budgets guard the HTTP, Postgres pool, bearer auth
 // hot path, and argon2id login semaphore envelope present on main.
@@ -100,7 +101,8 @@ func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 			exempt50ms: true,
 		},
 
-		// Sync budgets from docs/sync/server.md (ready for sync PR wiring).
+		// Sync and live budgets from docs/sync/server.md, measured against
+		// the seeded 3-year, 50,000-set dataset.
 		"sync-pull-fast": {
 			desc:      "GET /v1/sync/pull nothing changed (fast path)",
 			targetP95: 5 * time.Millisecond,
@@ -122,11 +124,16 @@ func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 			ciP95:      300 * time.Millisecond,
 			exempt50ms: true,
 		},
-		"sync-pull-first": {
-			desc:       "GET /v1/sync/pull full page of 1,000-2,000 rows (first sync)",
+		"sync-pull-first-sync": {
+			desc:       "GET /v1/sync/pull full page of 1,000 rows (first sync)",
 			targetP95:  150 * time.Millisecond,
 			ciP95:      300 * time.Millisecond,
 			exempt50ms: true,
+		},
+		"live-ws-fanout": {
+			desc:      "POST /v1/sync/push 1 set, until a friend's /v1/live socket gets \"changed\"",
+			targetP95: 15 * time.Millisecond,
+			ciP95:     35 * time.Millisecond,
 		},
 	}
 
@@ -286,18 +293,21 @@ func FormatMarkdown(r Report) string {
 	}
 
 	if hasAllocs {
-		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Alloc/op | Budget (p95) | Status |\n")
-		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
+		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Alloc/op | Budget (p95) | Pi target (p95) | Status |\n")
+		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
 	} else {
-		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Budget (p95) | Status |\n")
-		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
+		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Budget (p95) | Pi target (p95) | Status |\n")
+		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
 	}
 
 	for _, res := range r.Results {
 		s := res.Summary
-		budgetStr := "none"
+		budgetStr, targetStr := "none", "none"
 		if res.Budget != nil && res.Budget.MaxP95 > 0 {
 			budgetStr = FormatDuration(res.Budget.MaxP95)
+		}
+		if res.Budget != nil && res.Budget.TargetP95 > 0 {
+			targetStr = FormatDuration(res.Budget.TargetP95)
 		}
 		resStatus := "PASS"
 		if !res.Passed {
@@ -308,17 +318,17 @@ func FormatMarkdown(r Report) string {
 			if s.AllocBytesPerOp != nil {
 				allocStr = fmt.Sprintf("%d B", *s.AllocBytesPerOp)
 			}
+			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s | %s | %s |\n",
+				res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
+				FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
+				FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
+				allocStr, budgetStr, targetStr, resStatus)
+		} else {
 			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s | %s |\n",
 				res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
 				FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
 				FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
-				allocStr, budgetStr, resStatus)
-		} else {
-			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s |\n",
-				res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
-				FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
-				FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
-				budgetStr, resStatus)
+				budgetStr, targetStr, resStatus)
 		}
 	}
 

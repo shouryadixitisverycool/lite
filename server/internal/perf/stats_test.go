@@ -131,8 +131,8 @@ func TestEvaluateBudgetAndReport(t *testing.T) {
 	if budgets["sync-push-import"].MaxP95 != 150*time.Millisecond || !budgets["sync-push-import"].Exempt50ms {
 		t.Fatalf("sync-push-import = %+v", budgets["sync-push-import"])
 	}
-	if budgets["sync-pull-first"].MaxP95 != 150*time.Millisecond || !budgets["sync-pull-first"].Exempt50ms {
-		t.Fatalf("sync-pull-first = %+v", budgets["sync-pull-first"])
+	if budgets["sync-pull-first-sync"].MaxP95 != 150*time.Millisecond || !budgets["sync-pull-first-sync"].Exempt50ms {
+		t.Fatalf("sync-pull-first = %+v", budgets["sync-pull-first-sync"])
 	}
 
 	b := budgets["auth-me"]
