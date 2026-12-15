@@ -65,6 +65,25 @@ func TestSweepAndMaxKeys(t *testing.T) {
 	if n := l.Len(); n != 19 {
 		t.Fatalf("Len = %d after eviction, want 19 (20 - 2 + 1)", n)
 	}
+	// Buckets being used up survive eviction; one-shot keys go first.
+	l = New(3, time.Minute, c.now)
+	l.maxKeys = 10
+	for range 3 {
+		l.Allow("victim")
+	}
+	for i := range 9 {
+		l.Allow(fmt.Sprint("junk", i))
+	}
+	for i := range 20 {
+		l.Allow(fmt.Sprint("more", i))
+	}
+	if ok, _ := l.Allow("victim"); ok {
+		t.Fatal("victim's empty bucket was evicted by junk keys")
+	}
+	l = New(1, time.Minute, c.now)
+	for i := range 20 {
+		l.Allow(fmt.Sprint(i))
+	}
 	// Once the old buckets have refilled they are swept.
 	c.advance(2 * time.Minute)
 	l.Allow("newer")

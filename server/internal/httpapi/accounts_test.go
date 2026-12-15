@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,7 +63,9 @@ func TestClientIP(t *testing.T) {
 	}{
 		{"peer", false, "203.0.113.7:5000", nil, "203.0.113.7", "203.0.113.7"},
 		{"xff ignored without trust", false, "203.0.113.7:5000", []string{"198.51.100.1"}, "203.0.113.7", "203.0.113.7"},
-		{"xff ignored from a public peer", true, "203.0.113.7:5000", []string{"198.51.100.1"}, "203.0.113.7", "203.0.113.7"},
+		{"xff ignored from an untrusted peer", true, "203.0.113.7:5000", []string{"198.51.100.1"}, "203.0.113.7", "203.0.113.7"},
+		{"xff ignored from an untrusted private peer", true, "192.168.1.20:5000", []string{"198.51.100.1"}, "192.168.1.20", "192.168.1.20"},
+		{"ipv4-mapped proxy", true, "[::ffff:10.0.0.2]:5000", []string{"198.51.100.4"}, "198.51.100.4", "198.51.100.4"},
 		{"loopback proxy", true, "127.0.0.1:5000", []string{"198.51.100.3"}, "198.51.100.3", "198.51.100.3"},
 		{"last xff entry", true, "10.0.0.2:5000", []string{"1.1.1.1, 198.51.100.1"}, "198.51.100.1", "198.51.100.1"},
 		{"last of several headers", true, "10.0.0.2:5000", []string{"1.1.1.1", "198.51.100.2"}, "198.51.100.2", "198.51.100.2"},
@@ -72,7 +75,11 @@ func TestClientIP(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := New(slog.New(slog.DiscardHandler), fakeDB{}, Options{TrustProxy: tt.trust})
+			var opts Options
+			if tt.trust {
+				opts.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("10.0.0.0/8")}
+			}
+			a := New(slog.New(slog.DiscardHandler), fakeDB{}, opts)
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.RemoteAddr = tt.remote
 			for _, v := range tt.xff {
@@ -96,6 +103,7 @@ type env struct {
 	pool *pgxpool.Pool
 	acc  *accounts.Service
 	h    http.Handler
+	api  *API
 	now  atomic.Int64 // unix nanoseconds of the fake rate-limit clock
 	ip   atomic.Int32 // gives each request its own client IP unless set
 }
@@ -120,6 +128,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, pool: pool, acc: acc}
 	e.now.Store(time.Unix(1_800_000_000, 0).UnixNano())
 	api := New(log, pool, Options{Accounts: acc, Now: func() time.Time { return time.Unix(0, e.now.Load()) }})
+	e.api = api
 	e.h = api.Handler()
 	return e
 }
@@ -292,6 +301,10 @@ func TestLoginFailuresLookAlike(t *testing.T) {
 	wantStatus(t, e.login("a\x00b", "wrong password"), http.StatusUnauthorized, "invalid_credentials")
 	wantStatus(t, e.call("POST", "/v1/login", "", map[string]any{"username": "sam", "password": "correct horse battery"}),
 		http.StatusBadRequest, "invalid_request") // no device
+	// Rejected requests never get a per-username limiter key.
+	if n := e.api.limits.loginUser.Len(); n != 2 {
+		t.Fatalf("loginUser has %d keys, want 2 (sam, nobody)", n)
+	}
 	wantStatus(t, e.call("POST", "/v1/login", "", "not an object"), http.StatusBadRequest, "invalid_request")
 }
 

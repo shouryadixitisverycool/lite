@@ -69,8 +69,8 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 - Passwords are 8 to 128 characters, no other rules. They're hashed with argon2id (19 MiB, 2 passes, 1 lane), about 50 to 70 ms on a Pi 5. The reasoning is in `internal/accounts/password.go`.
 - `platform` is `ios`, `android` or `other`. `name` is 1 to 64 characters, shown in the device list.
 - Each login makes a new device and token. The token is 32 random bytes; the server stores only its SHA-256. Tokens don't expire. Sign out a lost phone from another device's device list.
-- Invite codes are single use and last 7 days. Each user can make 10 a week, used or not. Revoking a device deletes the unused codes it made, which is how you kill codes made from a stolen phone.
-- Login and register are rate limited per client IP and per username, in memory. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUST_PROXY=true` or every client shares the proxy's IP.
+- Invite codes are single use and last 7 days. Each user can make 10 a week, used or not. Revoking a device, or logging out on it, deletes the unused codes it made. That's how you kill codes made from a stolen phone, and it means a code you already sent a friend stops working if you log out on the phone that made it.
+- Login and register are rate limited per client IP and per username, in memory. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUSTED_PROXIES` or every client shares the proxy's IP.
 - Passwords and tokens travel in plain HTTP unless something in front adds TLS. Before opening the port beyond your home network, put a TLS proxy such as Caddy in front and don't forward 8080 itself.
 
 Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps switch on `error`.
@@ -100,7 +100,7 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Successful `/healthz` and `/readyz` requests log at `debug`. |
 | `LITE_LOG_FORMAT` | `json` | `json` or `text`. |
 | `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
-| `LITE_TRUST_PROXY` | `false` | `true` takes the client IP for rate limits from the last `X-Forwarded-For` entry, but only on requests from loopback or private addresses, where your proxy is. Set it behind a reverse proxy that sets that header. |
+| `LITE_TRUSTED_PROXIES` | (none) | Comma-separated IPs or CIDRs of your reverse proxy. For requests from them, the client IP for rate limits is the last `X-Forwarded-For` entry. Anyone who can connect from one of these addresses can fake their IP, so list only the proxy. In Docker, a host proxy reaches the container from the compose network's gateway (usually in `172.16.0.0/12`), and so does every connection to a published port, so also publish the port on `127.0.0.1` only. |
 
 The server checks all of them at startup and prints every problem at once.
 

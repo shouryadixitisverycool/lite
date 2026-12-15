@@ -110,10 +110,6 @@ func NormalizeUsername(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
 
-// ValidUsername reports whether a normalized username has the allowed form.
-// Callers use it to drop junk before it reaches a rate-limit table.
-func ValidUsername(u string) bool { return validateUsername(u) == nil }
-
 func validateUsername(u string) error {
 	if len(u) < 3 || len(u) > 32 {
 		return &ValidationError{"username", "must be 3 to 32 characters"}
@@ -156,6 +152,39 @@ func cleanDevice(d DeviceInfo) (DeviceInfo, error) {
 	return d, nil
 }
 
+// CheckRegister runs every check on a registration that needs no database
+// or hashing. Handlers call it before the per-username rate limiter, so a
+// request only gets a limiter key if it's well formed enough to cost the
+// server a lookup. Register calls it too.
+func CheckRegister(inviteCode, username, password string, dev DeviceInfo) error {
+	if err := validateUsername(NormalizeUsername(username)); err != nil {
+		return err
+	}
+	if err := validatePassword(password); err != nil {
+		return err
+	}
+	if _, err := cleanDevice(dev); err != nil {
+		return err
+	}
+	if normalizeInviteCode(inviteCode) == "" {
+		return ErrInvalidInvite
+	}
+	return nil
+}
+
+// CheckLogin is CheckRegister for Login. A malformed username or an
+// oversized password can't match any account, so it answers
+// ErrInvalidCredentials without revealing anything.
+func CheckLogin(username, password string, dev DeviceInfo) error {
+	if _, err := cleanDevice(dev); err != nil {
+		return err
+	}
+	if validateUsername(NormalizeUsername(username)) != nil || len(password) > 4*MaxPasswordLen {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
 // Register creates an account with a server invite code and signs in the
 // device it came from.
 //
@@ -163,22 +192,12 @@ func cleanDevice(d DeviceInfo) (DeviceInfo, error) {
 // can't use this to find out which usernames exist, and before the password is
 // hashed, so junk requests can't make the server burn CPU.
 func (s *Service) Register(ctx context.Context, inviteCode, username, password string, dev DeviceInfo) (Session, error) {
+	if err := CheckRegister(inviteCode, username, password, dev); err != nil {
+		return Session{}, err
+	}
 	username = NormalizeUsername(username)
-	if err := validateUsername(username); err != nil {
-		return Session{}, err
-	}
-	if err := validatePassword(password); err != nil {
-		return Session{}, err
-	}
-	dev, err := cleanDevice(dev)
-	if err != nil {
-		return Session{}, err
-	}
-	code := normalizeInviteCode(inviteCode)
-	if code == "" {
-		return Session{}, ErrInvalidInvite
-	}
-	codeHash := sha(code)
+	dev, _ = cleanDevice(dev)
+	codeHash := sha(normalizeInviteCode(inviteCode))
 
 	const usable = `SELECT 1 FROM server_invites WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`
 	var one int
@@ -231,19 +250,15 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 // same amount of hashing work, so neither the response nor its timing says
 // whether the account exists.
 func (s *Service) Login(ctx context.Context, username, password string, dev DeviceInfo) (Session, error) {
-	dev, err := cleanDevice(dev)
-	if err != nil {
+	if err := CheckLogin(username, password, dev); err != nil {
 		return Session{}, err
 	}
 	username = NormalizeUsername(username)
-	if len(password) > 4*MaxPasswordLen {
-		// Can't be a valid password; don't hash megabytes.
-		return Session{}, ErrInvalidCredentials
-	}
+	dev, _ = cleanDevice(dev)
 
 	var u User
 	var pwHash string
-	err = s.pool.QueryRow(ctx,
+	err := s.pool.QueryRow(ctx,
 		`SELECT id, username, password_hash, created_at FROM users WHERE username = $1`,
 		username).Scan(&u.ID, &u.Username, &pwHash, &u.CreatedAt)
 	found := err == nil
@@ -335,20 +350,25 @@ func (s *Service) Devices(ctx context.Context, userID uuid.UUID) ([]Device, erro
 // made; revoking the phone is how they kill them.
 func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Codes first: deleting the device sets created_device_id to NULL.
+		// Lock the device first. An invite insert holds a key-share lock on
+		// it until commit, so this waits for any CreateInvite in flight, and
+		// the delete below then sees its code.
+		var one int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM devices WHERE id = $1 AND user_id = $2 FOR UPDATE`, deviceID, userID).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		// Codes before the device: deleting the device sets
+		// created_device_id to NULL.
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM server_invites WHERE created_device_id = $1 AND created_by = $2 AND used_at IS NULL`,
 			deviceID, userID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND user_id = $2`, deviceID, userID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound // rolls back the invite delete too
-		}
-		return nil
+		_, err = tx.Exec(ctx, `DELETE FROM devices WHERE id = $1`, deviceID)
+		return err
 	})
 }
 
@@ -386,6 +406,10 @@ func (s *Service) CreateInvite(ctx context.Context, by *Principal) (code string,
 			 VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING expires_at`,
 			sha(normalizeInviteCode(code)), userID, deviceID, InviteTTL.Seconds()).Scan(&expiresAt)
 	})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+		// The device was revoked while this request was running.
+		return "", time.Time{}, ErrUnauthorized
+	}
 	if err != nil {
 		return "", time.Time{}, err
 	}

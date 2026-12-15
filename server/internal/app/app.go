@@ -52,7 +52,7 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	if err != nil {
 		return err
 	}
-	api := httpapi.New(log, pool, httpapi.Options{Accounts: acc, TrustProxy: cfg.TrustProxy})
+	api := httpapi.New(log, pool, httpapi.Options{Accounts: acc, TrustedProxies: cfg.TrustedProxies})
 	errLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 
 	public := &http.Server{

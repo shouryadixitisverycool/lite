@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -27,11 +28,11 @@ type Config struct {
 	LogFormat string
 	// ShutdownTimeout bounds how long in-flight requests get after SIGTERM.
 	ShutdownTimeout time.Duration
-	// TrustProxy makes the server take the client IP from the last
-	// X-Forwarded-For entry instead of the TCP peer. Only for running behind
-	// a reverse proxy that sets that header; otherwise clients can forge it
-	// and dodge per-IP rate limits.
-	TrustProxy bool
+	// TrustedProxies are the addresses of reverse proxies in front of the
+	// server. For a request from one of them, the client IP is the last
+	// X-Forwarded-For entry instead of the TCP peer. Empty means the header
+	// is ignored, since clients can forge it to dodge per-IP rate limits.
+	TrustedProxies []netip.Prefix
 }
 
 // Defaults for optional variables.
@@ -104,12 +105,26 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
-	switch v := strings.ToLower(strings.TrimSpace(getenv("LITE_TRUST_PROXY"))); v {
-	case "", "false", "0":
-	case "true", "1":
-		c.TrustProxy = true
-	default:
-		bad("LITE_TRUST_PROXY", "got %q, want true or false", v)
+	for _, f := range strings.Split(getenv("LITE_TRUSTED_PROXIES"), ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		var p netip.Prefix
+		var err error
+		if strings.Contains(f, "/") {
+			p, err = netip.ParsePrefix(f)
+		} else {
+			var a netip.Addr
+			if a, err = netip.ParseAddr(f); err == nil {
+				p = netip.PrefixFrom(a, a.BitLen())
+			}
+		}
+		if err != nil {
+			bad("LITE_TRUSTED_PROXIES", "got %q, want comma-separated IPs or CIDRs such as 127.0.0.1,172.16.0.0/12", f)
+			continue
+		}
+		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
 	}
 
 	if len(errs) > 0 {

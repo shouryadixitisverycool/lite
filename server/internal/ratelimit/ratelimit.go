@@ -68,7 +68,7 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 				l.sweep(now)
 			}
 			if len(l.buckets) >= l.maxKeys {
-				l.evict(l.maxKeys / 10)
+				l.evict(now, max(1, l.maxKeys/10))
 			}
 		}
 		b = &bucket{tokens: l.burst, at: now}
@@ -103,9 +103,20 @@ func (l *Limiter) sweep(now time.Time) {
 	}
 }
 
-// evict drops n buckets. Go's map iteration order is random, so this picks
-// them at random.
-func (l *Limiter) evict(n int) {
+// evict drops n buckets, those with at most one token used first, then any.
+// One-shot junk keys look like the first kind; a bucket someone is actively
+// guessing against doesn't, so it is the last to go. Go's map iteration
+// order is random, so within each pass the choice is random.
+func (l *Limiter) evict(now time.Time, n int) {
+	for k, b := range l.buckets {
+		if n <= 0 {
+			return
+		}
+		if l.refill(b, now) >= l.burst-1 {
+			delete(l.buckets, k)
+			n--
+		}
+	}
 	for k := range l.buckets {
 		if n <= 0 {
 			return

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -114,10 +115,11 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	// Only well-formed usernames become limiter keys, so a key is at most 32
-	// bytes and junk can't fill the table.
-	if !accounts.ValidUsername(accounts.NormalizeUsername(req.Username)) {
-		a.fail(w, r, &accounts.ValidationError{Field: "username", Msg: "must be 3 to 32 of a-z, 0-9 and _"})
+	// Only well-formed requests reach the per-username limiter. Keys stay
+	// at most 32 bytes, and every key costs the sender a database lookup,
+	// so junk can't cheaply churn the table.
+	if err := accounts.CheckRegister(req.InviteCode, req.Username, req.Password, req.Device); err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	if !a.allow(w, a.limits.registerUser, accounts.NormalizeUsername(req.Username)) {
@@ -146,10 +148,10 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	// A malformed username can't belong to an account, so answering at once
-	// reveals nothing, and it keeps junk out of the limiter table.
-	if !accounts.ValidUsername(accounts.NormalizeUsername(req.Username)) {
-		a.fail(w, r, accounts.ErrInvalidCredentials)
+	// Same as register: only a request that will cost an argon2 hash gets
+	// a per-username limiter key.
+	if err := accounts.CheckLogin(req.Username, req.Password, req.Device); err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	if !a.allow(w, a.limits.loginUser, accounts.NormalizeUsername(req.Username)) {
@@ -285,19 +287,15 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// clientIP is the TCP peer, or with TrustProxy the last X-Forwarded-For
-// entry, which is the one the proxy in front of us appended. Earlier entries
-// come from the client and can say anything.
-//
-// Even with TrustProxy, the header only counts when the peer is on loopback
-// or a private network, where the proxy would be. If the app port is also
-// reachable from the internet, a direct client can't fake its IP.
+// clientIP is the TCP peer, or, when the peer is one of TrustedProxies, the
+// last X-Forwarded-For entry, which is the one that proxy appended. Earlier
+// entries come from the client and can say anything.
 func (a *API) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if a.trustProxy && fromProxy(host) {
+	if a.fromProxy(host) {
 		xff := r.Header.Values("X-Forwarded-For")
 		if len(xff) > 0 {
 			last := xff[len(xff)-1]
@@ -312,9 +310,21 @@ func (a *API) clientIP(r *http.Request) string {
 	return host
 }
 
-func fromProxy(host string) bool {
-	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+func (a *API) fromProxy(host string) bool {
+	if len(a.trustedProxies) == 0 {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	for _, p := range a.trustedProxies {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // ipKey is the rate-limit key for the client. IPv6 clients usually get a whole

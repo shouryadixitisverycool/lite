@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
@@ -22,19 +23,20 @@ type Options struct {
 	// Accounts enables the account and device routes. Tests of the health
 	// endpoints leave it nil.
 	Accounts *accounts.Service
-	// TrustProxy takes the client IP from X-Forwarded-For. See config.
-	TrustProxy bool
+	// TrustedProxies are the peers whose X-Forwarded-For is believed. See
+	// config.
+	TrustedProxies []netip.Prefix
 	// Now is the clock for rate limits. Defaults to time.Now.
 	Now func() time.Time
 }
 
 // API holds the dependencies of the public handlers.
 type API struct {
-	log        *slog.Logger
-	db         Pinger
-	accounts   *accounts.Service
-	trustProxy bool
-	limits     limits
+	log            *slog.Logger
+	db             Pinger
+	accounts       *accounts.Service
+	trustedProxies []netip.Prefix
+	limits         limits
 }
 
 // New returns the API. Call Handler for the http.Handler to serve.
@@ -43,11 +45,11 @@ func New(log *slog.Logger, db Pinger, opts Options) *API {
 		opts.Now = time.Now
 	}
 	return &API{
-		log:        log,
-		db:         db,
-		accounts:   opts.Accounts,
-		trustProxy: opts.TrustProxy,
-		limits:     newLimits(opts.Now),
+		log:            log,
+		db:             db,
+		accounts:       opts.Accounts,
+		trustedProxies: opts.TrustedProxies,
+		limits:         newLimits(opts.Now),
 	}
 }
 
