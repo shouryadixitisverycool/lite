@@ -210,6 +210,25 @@ CREATE INDEX reactions_set ON reactions (set_id);
 CREATE INDEX reactions_owner ON reactions (owner_id);
 `,
   },
+  {
+    version: 2,
+    // Watch commands the phone has handled (live-and-watch.md, "How a watch
+    // tap reaches the outbox"). Local only: pulls and resets never touch it.
+    // seq gives insertion order for pruning to the newest 500 and for the
+    // `handled` list. The partial index serves the "newer msgId applied to
+    // this set" check, which only counts ok rows.
+    sql: `
+CREATE TABLE watch_inbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  msg_id TEXT NOT NULL UNIQUE,
+  set_id TEXT,
+  ok INTEGER NOT NULL,
+  reason TEXT,
+  handled_at INTEGER NOT NULL
+);
+CREATE INDEX watch_inbox_set_ok ON watch_inbox (set_id, msg_id) WHERE ok = 1;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

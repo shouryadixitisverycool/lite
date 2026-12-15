@@ -42,3 +42,7 @@ export const WATCH_CMD_PATH_PREFIX = "/lite/v1/cmd/" as const;
 export const WATCH_UPCOMING_LIMIT = 10;
 export const WATCH_HANDLED_LIMIT = 100;
 export const WATCH_INBOX_LIMIT = 500;
+/** Wear Data Layer limit for one data item (`DataMap` payload), 100 KiB. */
+export const WATCH_STATE_MAX_BYTES = 100 * 1024;
+/** How long the phone waits to gather changes into one state write. About one frame. */
+export const WATCH_PUBLISH_COALESCE_MS = 16;

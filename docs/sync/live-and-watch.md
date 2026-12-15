@@ -112,14 +112,20 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 }
 ```
 
-- `workoutId: null` means no workout is running. The watch shows its idle screen.
+- `workoutId: null` means no workout is running. The watch shows its idle screen. `title`, `startedAt`, `restEndsAt` and `lastPr` are then null and `upcoming` is empty, but `handled` is still filled, so a command that arrives after a finish still gets its answer.
+- The running workout is the user's own workout with `finishedAt: null`. If there is more than one, the phone uses the one with the latest `startedAt`.
 - `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
-- `restEndsAt` is wall-clock time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
-- `lastPr` is the most recent set with non-empty `prKinds`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for.
-- `handled` holds the last 100 command results, newest last. The watch uses it to clear pending commands and to show failures.
+- Workout order is entry `position`, then set `position` within the entry. Supersets don't change it in month one.
+- `setNumber` is the set's 1-based place among all sets of its entry, warm-ups included. `setCount` is the number of sets in the entry, done or not. So after two of four bench sets are done, the current one is `setNumber: 3, setCount: 4`.
+- `restSeconds` is the entry's `restSeconds`, null for no rest.
+- `restEndsAt` is wall-clock time: the `completedAt` of the most recently completed set (latest `completedAt`, not position) plus its entry's `restSeconds`. It's null when no set is done, that entry has no rest, or no set is left. It can be in the past, and the watch doesn't buzz for a past time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
+- `lastPr` is the completed set with non-empty `prKinds` and the latest `completedAt`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for. Unticking a PR set can move `lastPr` back to an older set, which the watch has already buzzed for.
+- `handled` holds the last 100 command results, newest last. The watch uses it to clear pending commands and to show failures. A result the phone sends again for a duplicate delivery counts as new and goes last, even if the command is older than the other 99.
 - `phoneMaxV` is the highest command version the phone understands. The watch never sends a higher `v`. If it would need to, it shows "Update lite on your phone".
 
-The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device.
+The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device. Changes within 16 ms (about one frame) go out as one write. The phone skips a write whose bytes match the last one it made, except on app start and when `NodeClient` reports the watch connected again, when it always writes.
+
+The state is at most about 18 KiB: 10 upcoming sets with 100-character names, a 100-character title and 100 `handled` results. The Data Layer's limit for one item is 100 KiB. If a state is ever bigger, the phone drops the oldest `handled` results until it fits.
 
 ### Watch to phone: commands
 
@@ -135,6 +141,8 @@ The phone rewrites the state item whenever the workout changes, from any source:
 
 `msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.
 
+`completedAt` is an RFC 3339 UTC timestamp with a 4-digit year, ending in `Z`, with 0 to 9 fraction digits. `Instant.now().toString()` on the watch is fine, including on a whole second, where it drops the fraction. The phone stores it with exactly three fraction digits, like every other timestamp. Anything else, including an offset other than `Z` or a date that doesn't exist such as February 30, gets `invalid`.
+
 The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
 
 The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list only when a state arrives whose `handled` list contains its `msgId`. Commands and state updates live at different Data Layer paths and can arrive out of order, so the watch never clears a command just because its item was deleted or because a newer command was handled.
@@ -142,26 +150,34 @@ The watch creates the data item and updates its own screen at once: it marks the
 ### How a watch tap reaches the outbox
 
 1. The watch writes `/lite/v1/cmd/<msgId>`.
-2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
-3. JS processes all pending commands in `msgId` order, one at a time. For each, in one SQLite transaction:
+2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. The module forwards only `DataEvent.TYPE_CHANGED`. Deletions, including the phone's own, aren't commands. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
+3. JS processes all pending commands in `msgId` order, one at a time. `msgId` order is lowercase string order, which for UUIDv7 is creation order. For each, in one SQLite transaction:
    - If `msgId` is in the `watch_inbox` table, skip to step 4. It was already handled.
-   - If `watch_inbox` already has a higher `msgId` for the same `setId`, record `ok: true` and write nothing. A newer command for that set has already been applied, and this one arrived late.
-   - If the workout is finished or the set is gone, record `ok: false` with `reason: "workout_finished"` or `"set_removed"`.
-   - Otherwise call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does.
+   - If `watch_inbox` already has a higher `msgId` with `ok: true` for the same `setId`, record `ok: true` and write nothing. A newer command for that set has already been applied, and this one arrived late. Failed results don't count here, so a rejected newer command never makes an older one look applied.
+   - If the workout is gone or belongs to someone else, record `ok: false` with `reason: "set_removed"`.
+   - If the workout is finished, record `ok: false` with `reason: "workout_finished"`. This comes before the set check, because finishing deleted the incomplete sets and "Workout already finished" is the more useful message.
+   - If the set is gone, belongs to a different workout than the command names, or belongs to someone else, record `ok: false` with `reason: "set_removed"`.
+   - Otherwise call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does. A `setDone` for a set that is already done completes it again with the new `completedAt`, like a second tap on the phone.
    - Insert `msgId`, `setId` and the result into `watch_inbox`.
-4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. State goes first so the watch receives `handled` as soon as possible and a crash before delete still leaves the result on the watch.
+4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. State goes first so the watch receives `handled` as soon as possible and a crash before delete still leaves the result on the watch. The phone deletes an item only if its `msgId` is in the `handled` list it just wrote. The Data Layer only syncs the latest value of the state item, so two writes in quick succession can reach the watch as one. That's why the phone never writes more than 100 new results (the size of `handled`) within one second, however the commands arrive. With a longer backlog, it handles the oldest 100 by `msgId`, and the next ones a second later. While `NodeClient` reports the watch disconnected, the phone still applies every command, so its own screen is current. It holds their results, leaving them out of every state it writes, and doesn't delete their items, because the watch would only get the latest state on reconnect. The phone reads the connection state when it starts, then follows `NodeClient`'s changes. If it can't read it, it keeps what it last knew. On reconnect, including a restart that finds the watch back, it first writes the results it sent in the second before the drop again. Nothing new goes out before that write, and the repeated results count against the usual pacing from that moment, so the held ones follow within the 100-per-second limit.
+
+This pacing assumes the watch reads each state within about a second while connected. Nothing confirms that it did. A slow link during a backlog of more than 100 can still leave some commands pending on the watch. Month one accepts that gap. Closing it would need an acknowledgement from the watch.
+
+If the transaction fails (a SQLite error, not one of the outcomes above), nothing is recorded and the data item stays. The phone tries it again after 1 s, doubling up to 30 s, and also whenever it lists `/lite/v1/cmd/*`: on app start, on reconnect, and before a finish. If the state write or the delete fails after a commit, the phone keeps the item and retries the write and the delete on the same schedule. It doesn't apply the command again. Once a result has gone out in a state, a failing delete is only retried, and the result doesn't take space in `handled` from newer ones.
+
+A command the phone can't run is answered `ok: false` with `reason: "invalid"` and deleted. That covers bad JSON, a missing or malformed field, an unknown `t` at a `v` the phone knows, a `completedAt` that isn't a timestamp, and a `msgId` that doesn't match the item's path. The answer uses the `msgId` from the path when it has one, because that's the ID the watch tracks. An `invalid` row in `watch_inbox` has no `setId`, so it never hides an older real command for the same set. An item whose path and payload both lack a usable `msgId` is deleted without an answer, because the watch can't match one. A command with a higher `v` than `phoneMaxV` stays in the Data Layer, unanswered, as [versioning](../sync-protocol.md#watch-and-phone) says.
 
 The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` makes a command apply once on the phone. `opId` makes the op apply once on the server. A crash at any step either redoes the step or skips it on retry. It never writes the set twice.
 
-On `ok: false`, the watch shows "Set was removed on phone" or "Workout already finished" for 2 seconds.
+On `ok: false`, the watch shows "Set was removed on phone" or "Workout already finished" for 2 seconds. For `invalid` or any reason it doesn't know, it shows "Couldn't apply on phone".
 
-`watch_inbox` keeps the last 500 IDs. Data items for older commands are long gone by then.
+`watch_inbox` keeps the last 500 IDs, oldest by insertion dropped first. It never drops a row whose data item the phone hasn't deleted yet, which a finish over a long backlog can cause. Data items for older commands are long gone by then. Its columns are `msg_id` (unique), `set_id` (null for `invalid`), `ok`, `reason` and `handled_at`, with an index on `(set_id, msg_id)` for the "higher `msgId` for the same set" check (`WHERE set_id = ? AND ok = 1`). It's local only, and pulls and full resyncs don't touch it.
 
 ### Finishing a workout on the phone
 
-Finishing deletes incomplete sets (decision 11). Before it decides which sets are incomplete, the phone lists `/lite/v1/cmd/*` and processes every pending command. So a tap that already reached the phone's Data Layer counts.
+Finishing deletes incomplete sets (decision 11). Before it decides which sets are incomplete, the phone lists `/lite/v1/cmd/*` and processes every pending command. So a tap that already reached the phone's Data Layer counts. The relay runs the finish as one job with that processing, so no command is applied between the two, and commands delivered while it runs are processed before the finish too. If one arrives while the finish transaction itself runs, the phone rolls the finish back, handles the command, and tries again. It rolls back up to 5 times, and the sixth attempt finishes regardless. A command that lands during the final commit gets `workout_finished`. If a command's transaction fails, the phone doesn't finish. It says the watch tap couldn't be saved and offers "Try again" and "Finish anyway". "Finish anyway" finishes without that command, which then gets `workout_finished`. If only listing the Data Layer fails, the finish goes ahead. The results go to the watch after the finish, at the usual pace. Finishing a workout that's already finished changes nothing.
 
-A tap still in transit over Bluetooth can't be seen. It arrives after the finish and gets `set_removed`. To make that rare, if `NodeClient` reports no connected watch when the user taps finish, the finish dialog adds "Your watch is disconnected. Sets you tapped there since then will be lost." Month one accepts that gap.
+A tap still in transit over Bluetooth can't be seen. It arrives after the finish and gets `workout_finished`. To make that rare, if `NodeClient` reports no connected watch when the user taps finish, the finish dialog adds "Your watch is disconnected. Sets you tapped there since then will be lost." Month one accepts that gap.
 
 ### Races between phone and watch
 
