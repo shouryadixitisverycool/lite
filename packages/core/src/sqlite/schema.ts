@@ -103,8 +103,9 @@ CREATE TABLE workouts (
 );
 -- History and week strip: newest first per owner, range by start time.
 CREATE INDEX workouts_owner_started ON workouts (owner_id, started_at_ms DESC);
--- Training now: in-progress workouts per owner.
-CREATE INDEX workouts_owner_in_progress ON workouts (owner_id, started_at_ms DESC, id DESC)
+-- Training now: in-progress workouts per owner, by last server update, so
+-- abandoned workouts that never finished fall outside the range lookup.
+CREATE INDEX workouts_owner_in_progress ON workouts (owner_id, updated_at_ms)
   WHERE finished_at IS NULL;
 -- Last finished workout per owner.
 CREATE INDEX workouts_owner_finished ON workouts (owner_id, started_at_ms DESC, id DESC)

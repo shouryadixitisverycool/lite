@@ -153,6 +153,26 @@ beforeAll(async () => {
       }
     }
 
+    // Every friend has abandoned workouts that never finished, one a week
+    // for 3 years. The friends screen must not read them.
+    for (const friend of FRIENDS) {
+      for (let week = 1; week <= YEARS * 52; week++) {
+        const startedMs = NOW_MS - week * 7 * DAY_MS - 12 * 3_600_000;
+        await tx.upsertWorkout({
+          id: id(),
+          ownerId: friend,
+          updatedAt: iso(startedMs + 600_000),
+          title: "Abandoned",
+          notes: null,
+          startedAt: iso(startedMs),
+          finishedAt: null,
+          routineId: null,
+          source: "app",
+          syncError: false,
+        });
+      }
+    }
+
     // Two friends are mid-workout right now.
     for (const friend of FRIENDS.slice(0, 2)) {
       const workoutId = id();
@@ -398,6 +418,11 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
           detail.includes("workouts_owner_started (owner_id=?)"),
           `${detail}\n  in ${sql}`,
         ).toBe(false);
+        // In-progress workouts are read by update-time range, never all of
+        // a friend's unfinished rows.
+        if (detail.includes("workouts_owner_in_progress")) {
+          expect(detail, sql).toContain("updated_at_ms>?");
+        }
         // The same goes for finished workouts, except the LIMIT 1 lookup of
         // the newest start time, which stops at the first row.
         if (!sql.includes("LIMIT 1")) {

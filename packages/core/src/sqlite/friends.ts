@@ -189,10 +189,12 @@ async function readFriend(
 
   // INDEXED BY pins the partial indexes. Left alone, the planner can pick
   // workouts_owner_started and walk the friend's whole history.
+  // The updated_at_ms range is the SQL side of isTrainingNow, so abandoned
+  // unfinished workouts are never read. isTrainingNow still has the last word.
   const inProgress = (
     await db.all(
-      `${selectSql(workoutCodec)} INDEXED BY workouts_owner_in_progress WHERE owner_id = ? AND finished_at IS NULL`,
-      [owner.userId],
+      `${selectSql(workoutCodec)} INDEXED BY workouts_owner_in_progress WHERE owner_id = ? AND finished_at IS NULL AND updated_at_ms > ?`,
+      [owner.userId, nowMs + serverClockOffsetMs - windowMs],
     )
   ).map(workoutCodec.decode);
   const live = pick(
