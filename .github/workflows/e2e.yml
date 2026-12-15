@@ -1,0 +1,98 @@
+name: e2e
+
+# Runs the real @lite/core sync client against the real lite-server binary
+# and Postgres 18 (tests/e2e). Third-party actions are pinned by commit SHA.
+# Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "server/**"
+      - "packages/core/**"
+      - "tests/e2e/**"
+      - "package.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: lite
+          POSTGRES_PASSWORD: lite
+          POSTGRES_DB: lite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lite -d lite"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
+      LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
+      LITE_E2E_SERVER_LOG: ${{ github.workspace }}/tests/e2e/server.log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: server/go.sum
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Corepack installs the pnpm version pinned in the root package.json.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Build lite-server
+        working-directory: server
+        run: go build -o bin/lite-server ./cmd/lite-server
+
+      # tests/e2e is its own package outside the pnpm workspace, so it has
+      # its own lockfile and never changes the app's dependency graph.
+      - name: Install e2e dependencies
+        working-directory: tests/e2e
+        run: pnpm install --frozen-lockfile --ignore-workspace
+
+      - name: Typecheck
+        working-directory: tests/e2e
+        run: pnpm typecheck
+
+      # app.yml doesn't run for tests/e2e-only changes, so lint them here.
+      - name: Lint
+        run: |
+          pnpm install --frozen-lockfile --filter .
+          pnpm exec biome check tests/e2e
+
+      - name: Run e2e suite
+        working-directory: tests/e2e
+        run: pnpm test
+
+      - name: Upload server log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lite-server-log
+          path: tests/e2e/server.log
+          if-no-files-found: ignore

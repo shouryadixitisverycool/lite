@@ -1,0 +1,341 @@
+// Test-side wiring around the real @lite/core client: one Device is one app
+// install with its own MemorySyncStore, SyncEngine, LocalWriter and LiveClient,
+// all talking to the real server over fetch and the Node WebSocket.
+
+import {
+  createFetchSyncTransport,
+  createLocalWriter,
+  type FetchLike,
+  LiveClient,
+  type LiveClientStatus,
+  type LiveNudgeEvent,
+  type LiveSocket,
+  type LiveTerminalReason,
+  type LocalWriter,
+  MemorySyncStore,
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
+  type PullResponse,
+  type PushRequest,
+  SyncEngine,
+  type SyncEngineEvent,
+  type SyncStoreTx,
+  type Uuid,
+} from "../../packages/core/src/index.ts";
+
+/** One HTTP exchange seen on the wire. */
+export interface WireRecord {
+  device: string;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+  contentEncoding: string | null;
+  contentType: string | null;
+  /** Number of ops in a push request body. */
+  pushOps: number | null;
+  /** Parsed JSON request body, for replaying a push. */
+  requestBody: unknown;
+  /** Parsed JSON response body, when it parsed. */
+  body: unknown;
+}
+
+export class WireLog {
+  readonly records: WireRecord[] = [];
+  readonly liveLatencyMs: number[] = [];
+
+  /** Wraps globalThis.fetch so every request the transport makes is recorded. */
+  fetchFor(device: string): FetchLike {
+    return async (input, init) => {
+      const started = performance.now();
+      const res = await fetch(input, init as RequestInit);
+      const text = await res.clone().text();
+      const ms = performance.now() - started;
+      let body: unknown;
+      try {
+        body = text.length > 0 ? JSON.parse(text) : undefined;
+      } catch {
+        body = undefined;
+      }
+      let pushOps: number | null = null;
+      let requestBody: unknown;
+      if (typeof init?.body === "string") {
+        requestBody = JSON.parse(init.body);
+        pushOps = (requestBody as PushRequest).ops?.length ?? null;
+      }
+      const url = new URL(input);
+      this.records.push({
+        device,
+        method: init?.method ?? "GET",
+        path: url.pathname,
+        status: res.status,
+        ms,
+        contentEncoding: res.headers.get("content-encoding"),
+        contentType: res.headers.get("content-type"),
+        pushOps,
+        requestBody,
+        body,
+      });
+      return res;
+    };
+  }
+
+  since(mark: number, device?: string, path?: string): WireRecord[] {
+    return this.records
+      .slice(mark)
+      .filter(
+        (r) =>
+          (device === undefined || r.device === device) &&
+          (path === undefined || r.path === path),
+      );
+  }
+
+  mark(): number {
+    return this.records.length;
+  }
+}
+
+export interface Session {
+  user: { id: Uuid; username: string; createdAt: string };
+  deviceId: Uuid;
+  token: string;
+}
+
+export interface ApiResponse<T = unknown> {
+  status: number;
+  body: T;
+  headers: Headers;
+}
+
+/** Plain REST calls for the account and social routes, which core doesn't wrap. */
+export async function api<T = unknown>(
+  baseUrl: string,
+  method: string,
+  path: string,
+  options: {
+    token?: string;
+    body?: unknown;
+    protocol?: string | null;
+  } = {},
+): Promise<ApiResponse<T>> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const protocol =
+    options.protocol === undefined
+      ? String(PROTOCOL_VERSION)
+      : options.protocol;
+  if (protocol !== null) {
+    headers[PROTOCOL_HEADER] = protocol;
+  }
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    body: (text.length > 0 ? JSON.parse(text) : null) as T,
+    headers: res.headers,
+  };
+}
+
+export async function waitFor<T>(
+  what: string,
+  check: () =>
+    | T
+    | null
+    | undefined
+    | false
+    | Promise<T | null | undefined | false>,
+  timeoutMs = 5_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value !== null && value !== undefined && value !== false) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`timed out after ${timeoutMs}ms waiting for ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+/** Adapts Node's built-in WebSocket (undici) to core's LiveSocket. */
+function nodeLiveSocket(
+  url: string,
+  headers: Record<string, string>,
+): LiveSocket {
+  // Node's WebSocket accepts undici's non-standard `headers` init option,
+  // which is how a native app sends Authorization on the upgrade.
+  const Ctor = WebSocket as unknown as new (
+    url: string,
+    init: { headers: Record<string, string> },
+  ) => WebSocket;
+  const ws = new Ctor(url, { headers });
+  const socket: LiveSocket = {
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    onping: null,
+    close(code, reason) {
+      ws.close(code, reason);
+    },
+  };
+  ws.onopen = () => socket.onopen?.();
+  ws.onmessage = (event) => {
+    if (typeof event.data === "string") {
+      socket.onmessage?.({ data: event.data });
+    }
+  };
+  ws.onclose = (event) =>
+    socket.onclose?.({ code: event.code, reason: event.reason });
+  ws.onerror = (event) => socket.onerror?.(event);
+  return socket;
+}
+
+export interface DeviceOptions {
+  pullLimit?: number;
+  protocolVersion?: number;
+}
+
+export class Device {
+  readonly name: string;
+  readonly session: Session;
+  readonly store = new MemorySyncStore();
+  readonly writer: LocalWriter;
+  readonly engine: SyncEngine;
+  readonly events: SyncEngineEvent[] = [];
+  readonly nudges: Array<LiveNudgeEvent & { atMs: number }> = [];
+  readonly terminal: Array<{ reason: LiveTerminalReason; code: number }> = [];
+  readonly liveStatuses: LiveClientStatus[] = [];
+  recomputeCount = 0;
+  live: LiveClient | null = null;
+  token: string | null;
+  private readonly baseUrl: string;
+  private readonly wire: WireLog;
+
+  constructor(
+    baseUrl: string,
+    wire: WireLog,
+    name: string,
+    session: Session,
+    options: DeviceOptions = {},
+  ) {
+    this.baseUrl = baseUrl;
+    this.wire = wire;
+    this.name = name;
+    this.session = session;
+    this.token = session.token;
+    this.writer = createLocalWriter({ ownerId: session.user.id });
+    const transport = createFetchSyncTransport({
+      baseUrl,
+      getToken: () => this.token,
+      fetch: wire.fetchFor(name),
+    });
+    this.engine = new SyncEngine({
+      store: this.store,
+      transport,
+      selfUserId: session.user.id,
+      ...(options.pullLimit !== undefined
+        ? { pullLimit: options.pullLimit }
+        : {}),
+      ...(options.protocolVersion !== undefined
+        ? { protocolVersion: options.protocolVersion }
+        : {}),
+      // Keep retry timers short and deterministic so a failed cycle
+      // never stalls the suite.
+      backoffBaseMs: 50,
+      backoffMaxMs: 200,
+      random: () => 0.5,
+      recomputePrs: async (_tx: SyncStoreTx) => {
+        this.recomputeCount += 1;
+      },
+      onEvent: (event) => this.events.push(event),
+    });
+  }
+
+  get userId(): Uuid {
+    return this.session.user.id;
+  }
+
+  get deviceId(): Uuid {
+    return this.session.deviceId;
+  }
+
+  /** Runs one push-then-pull cycle and fails the test unless it succeeded. */
+  async sync(): Promise<{ pushedOps: number; pulledPages: number }> {
+    const result = await this.engine.runCycle();
+    if (result.status !== "ok") {
+      throw new Error(`${this.name} sync failed: ${JSON.stringify(result)}`);
+    }
+    return result;
+  }
+
+  write<T>(fn: (tx: SyncStoreTx, w: LocalWriter) => Promise<T>): Promise<T> {
+    return this.store.transaction((tx) => fn(tx, this.writer));
+  }
+
+  /**
+   * Opens GET /v1/live. Nudges trigger the engine like the app does; terminal
+   * closes are only recorded, so tests can check what HTTP says on its own.
+   */
+  connectLive(protocolVersion?: number): LiveClient {
+    const live = new LiveClient({
+      baseUrl: this.baseUrl,
+      getToken: () => this.token,
+      createSocket: ({ url, headers }) => nodeLiveSocket(url, headers),
+      ...(protocolVersion !== undefined ? { protocolVersion } : {}),
+      backoffBaseMs: 50,
+      backoffMaxMs: 200,
+      onNudge: (event) => {
+        this.nudges.push({ ...event, atMs: performance.now() });
+        this.engine.trigger(event.reason);
+      },
+      onTerminalClose: (reason, code) => this.terminal.push({ reason, code }),
+      onStatusChange: (status) => this.liveStatuses.push(status),
+    });
+    this.live = live;
+    live.connect();
+    return live;
+  }
+
+  disconnectLive(): void {
+    this.live?.disconnect();
+    this.live = null;
+  }
+
+  /** Resolves once the engine has gone idle after any triggered cycles. */
+  async settle(timeoutMs = 5_000): Promise<void> {
+    await waitFor(
+      `${this.name} engine idle`,
+      () => this.engine.getState().status !== "syncing",
+      timeoutMs,
+    );
+    // A cycle may have queued another; run one more to drain it.
+    const result = await this.engine.runCycle();
+    if (result.status !== "ok") {
+      throw new Error(`${this.name} settle failed: ${JSON.stringify(result)}`);
+    }
+  }
+
+  lastPull(): PullResponse | null {
+    for (let i = this.wire.records.length - 1; i >= 0; i -= 1) {
+      const r = this.wire.records[i];
+      if (r && r.device === this.name && r.path === "/v1/sync/pull") {
+        return r.body as PullResponse;
+      }
+    }
+    return null;
+  }
+}
