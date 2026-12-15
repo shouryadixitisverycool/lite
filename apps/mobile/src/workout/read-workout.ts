@@ -11,6 +11,7 @@ export type SetRow = WeightReps & {
 export interface EntryView {
   id: Uuid;
   exerciseId: Uuid;
+  restSeconds: number | null;
   sets: SetRow[];
   lastTime: WeightReps[];
 }
@@ -31,8 +32,12 @@ export async function readActiveWorkout(
     [ownerId],
   );
   if (!workout) return null;
-  const entries = await db.all<{ id: Uuid; exerciseId: Uuid }>(
-    `SELECT id, exercise_id AS exerciseId FROM exercise_entries
+  const entries = await db.all<{
+    id: Uuid;
+    exerciseId: Uuid;
+    restSeconds: number | null;
+  }>(
+    `SELECT id, exercise_id AS exerciseId, rest_seconds AS restSeconds FROM exercise_entries
      WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],
   );

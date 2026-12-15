@@ -1,4 +1,10 @@
-import type { SyncStoreTx, Uuid } from "@lite/core";
+import {
+  type RestTimer,
+  restSecondsAfter,
+  type SyncStoreTx,
+  startRest,
+  type Uuid,
+} from "@lite/core";
 import { Link, Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -12,6 +18,7 @@ import {
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
+import { askNotificationPermission } from "@/ui/rest-notification";
 import { EXERCISES, exerciseById } from "@/workout/exercises";
 import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
 import {
@@ -20,6 +27,7 @@ import {
   type SetRow,
   type WorkoutView,
 } from "@/workout/read-workout";
+import { RestBar } from "@/workout/rest-bar";
 import { WorkoutFinishedError } from "@/workout/set-actions";
 
 // shortcut: placeholder colors until item 4's kit gets real tokens. ACCENT marks done rows and nothing else (docs/UI.md).
@@ -35,6 +43,8 @@ export default function WorkoutScreen() {
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   const [editing, setEditing] = useState<Uuid | null>(null);
   const [picking, setPicking] = useState(false);
+  // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
+  const [rest, setRest] = useState<RestTimer | null>(null);
 
   const refresh = useCallback(
     () =>
@@ -67,11 +77,12 @@ export default function WorkoutScreen() {
         <Stack.Screen options={{ title: "Lite" }} />
         <Button
           label="Start workout"
-          onPress={() =>
-            write((tx) =>
+          onPress={() => {
+            askNotificationPermission();
+            void write((tx) =>
               app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
-            )
-          }
+            );
+          }}
         />
         <Link href="/dev/stepper">
           <Text style={styles.link}>Try the NumberStepper</Text>
@@ -84,8 +95,10 @@ export default function WorkoutScreen() {
   const workoutId = view.id;
 
   function finish() {
-    const go = () =>
-      write((tx) => app.actions.finishWorkout(tx, workoutId, now()));
+    const go = () => {
+      setRest(null);
+      void write((tx) => app.actions.finishWorkout(tx, workoutId, now()));
+    };
     if (p.toDrop === 0) return void go();
     Alert.alert(
       "Finish workout?",
@@ -98,47 +111,53 @@ export default function WorkoutScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Stack.Screen options={{ title: "Workout" }} />
-      {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
-      <Text style={styles.count}>
-        {p.done}/{p.total} sets
-      </Text>
-      {view.entries.map((entry) => (
-        <Entry
-          key={entry.id}
-          app={app}
-          entry={entry}
-          currentSetId={p.currentSetId}
-          editing={editing}
-          setEditing={setEditing}
-          write={write}
-        />
-      ))}
-      {picking ? (
-        <View style={styles.picker}>
-          {EXERCISES.map((ex) => (
-            <Pressable
-              key={ex.id}
-              style={styles.pickerRow}
-              onPress={() => {
-                setPicking(false);
-                const ids = { entryId: app.newId(), setId: app.newId() };
-                void write((tx) =>
-                  app.actions.addExercise(tx, view.id, ex.id, ids),
-                );
-              }}
-            >
-              <Text style={styles.pickerText}>{ex.name}</Text>
-            </Pressable>
-          ))}
-          <Button label="Cancel" onPress={() => setPicking(false)} />
-        </View>
-      ) : (
-        <Button label="Add exercise" onPress={() => setPicking(true)} />
-      )}
-      <Button label="Finish" onPress={finish} />
-    </ScrollView>
+    <>
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Stack.Screen options={{ title: "Workout" }} />
+        {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
+        <Text style={styles.count}>
+          {p.done}/{p.total} sets
+        </Text>
+        {view.entries.map((entry) => (
+          <Entry
+            key={entry.id}
+            app={app}
+            entry={entry}
+            currentSetId={p.currentSetId}
+            editing={editing}
+            setEditing={setEditing}
+            write={write}
+            onSetDone={(s) =>
+              setRest(s === null ? null : startRest(Date.now(), s))
+            }
+          />
+        ))}
+        {picking ? (
+          <View style={styles.picker}>
+            {EXERCISES.map((ex) => (
+              <Pressable
+                key={ex.id}
+                style={styles.pickerRow}
+                onPress={() => {
+                  setPicking(false);
+                  const ids = { entryId: app.newId(), setId: app.newId() };
+                  void write((tx) =>
+                    app.actions.addExercise(tx, view.id, ex.id, ids),
+                  );
+                }}
+              >
+                <Text style={styles.pickerText}>{ex.name}</Text>
+              </Pressable>
+            ))}
+            <Button label="Cancel" onPress={() => setPicking(false)} />
+          </View>
+        ) : (
+          <Button label="Add exercise" onPress={() => setPicking(true)} />
+        )}
+        <Button label="Finish" onPress={finish} />
+      </ScrollView>
+      <RestBar timer={rest} onChange={setRest} />
+    </>
   );
 }
 
@@ -149,10 +168,13 @@ function Entry(props: {
   editing: Uuid | null;
   setEditing(id: Uuid | null): void;
   write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
+  /** A set was saved as done. `restSeconds` is null when no rest follows it. */
+  onSetDone(restSeconds: number | null): void;
 }) {
   const { app, entry, write } = props;
+  const types = entry.sets.map((s) => s.type);
   const exercise = exerciseById(entry.exerciseId);
-  const labels = setLabels(entry.sets.map((s) => s.type));
+  const labels = setLabels(types);
   return (
     <View style={styles.entry}>
       <Text style={styles.exercise}>
@@ -172,6 +194,9 @@ function Entry(props: {
             props.setEditing(set.id === props.editing ? null : set.id)
           }
           write={write}
+          onDone={() =>
+            props.onSetDone(restSecondsAfter(types, i, entry.restSeconds))
+          }
         />
       ))}
       <Button
@@ -194,6 +219,7 @@ function SetRowView(props: {
   open: boolean;
   onToggleOpen(): void;
   write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
+  onDone(): void;
 }) {
   const { app, set, hint, write } = props;
   const done = set.completedAt !== null;
@@ -204,8 +230,10 @@ function SetRowView(props: {
       await write((tx) => app.actions.uncompleteSet(tx, set.id));
       return;
     }
-    if (await write((tx) => app.actions.completeSet(tx, set.id, now())))
+    if (await write((tx) => app.actions.completeSet(tx, set.id, now()))) {
       Haptic.confirm();
+      props.onDone();
+    }
   }
 
   return (
