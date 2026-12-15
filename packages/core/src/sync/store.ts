@@ -1,0 +1,1175 @@
+import {
+  MAX_DISPLAY_NAME_LENGTH,
+  MAX_NOTES_LENGTH,
+  MAX_OP_FIELDS_BYTES,
+  MAX_ROUTINE_EXERCISES,
+  MAX_ROUTINE_SETS_PER_EXERCISE,
+  MAX_TITLE_LENGTH,
+} from "../protocol/constants.ts";
+import { createUuidv7Generator, reactionId } from "../protocol/ids.ts";
+import type {
+  BodyWeightCreateFields,
+  CustomExerciseCreateFields,
+  DeletableEntity,
+  EntityPatchMap,
+  ExerciseEntryCreateFields,
+  ExerciseKind,
+  OpenString,
+  OpKind,
+  PrKind,
+  PullOwner,
+  ReactionCreateFields,
+  RoutineCreateFields,
+  RoutineExerciseTemplate,
+  RoutineFolderCreateFields,
+  SetCreateFields,
+  SetType,
+  SyncEntity,
+  Timestamp,
+  Uuid,
+  WeightUnit,
+  WorkoutCreateFields,
+  WorkoutSource,
+} from "../protocol/types.ts";
+import { utf8ByteLength } from "../protocol/utf8.ts";
+
+export interface StoredProfile {
+  id: Uuid;
+  displayName: string;
+  weightUnit: OpenString<WeightUnit>;
+  updatedAt: Timestamp | null;
+  syncError: boolean;
+}
+
+export interface StoredWorkout {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  title: string;
+  notes: string | null;
+  startedAt: Timestamp;
+  finishedAt: Timestamp | null;
+  routineId: Uuid | null;
+  source: OpenString<WorkoutSource>;
+  syncError: boolean;
+}
+
+export interface StoredExerciseEntry {
+  id: Uuid;
+  ownerId: Uuid;
+  workoutId: Uuid;
+  exerciseId: Uuid;
+  position: number;
+  supersetGroup: number | null;
+  restSeconds: number | null;
+  notes: string | null;
+  syncError: boolean;
+}
+
+export interface StoredWorkoutSet {
+  id: Uuid;
+  ownerId: Uuid;
+  workoutId: Uuid;
+  entryId: Uuid;
+  position: number;
+  type: OpenString<SetType>;
+  weightG: number | null;
+  reps: number | null;
+  durationS: number | null;
+  distanceM: number | null;
+  rpe: number | null;
+  completedAt: Timestamp | null;
+  prKinds: Array<OpenString<PrKind>>;
+  syncError: boolean;
+}
+
+export interface StoredCustomExercise {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  name: string;
+  kind: OpenString<ExerciseKind>;
+  equipment: string | null;
+  primaryMuscles: string[];
+  secondaryMuscles: string[];
+  archived: boolean;
+  syncError: boolean;
+}
+
+export interface StoredRoutineFolder {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  name: string;
+  position: number;
+  syncError: boolean;
+}
+
+export interface StoredRoutine {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  name: string;
+  folderId: Uuid | null;
+  position: number;
+  notes: string | null;
+  exercises: RoutineExerciseTemplate[];
+  syncError: boolean;
+}
+
+export interface StoredBodyWeight {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  measuredAt: Timestamp;
+  weightG: number;
+  syncError: boolean;
+}
+
+export interface StoredReaction {
+  id: Uuid;
+  ownerId: Uuid;
+  targetOwnerId: Uuid | null;
+  updatedAt: Timestamp | null;
+  workoutId: Uuid;
+  setId: Uuid;
+  removed: boolean;
+  syncError: boolean;
+}
+
+export interface OutboxEntry {
+  seq: number;
+  opId: Uuid;
+  entity: SyncEntity;
+  rowId: Uuid;
+  kind: OpKind;
+  fields: Record<string, unknown> | null;
+  createdAt: number;
+  /** Local-only ancestry hints (never sent on the wire) used for cascading deleted rejections. */
+  parentWorkoutId?: Uuid | null;
+  parentEntryId?: Uuid | null;
+}
+
+export interface SyncMetadata {
+  cursor: string | null;
+  lastProtocolVersion: number | null;
+  firstSyncDone: boolean;
+  pendingPrRecompute: boolean;
+  serverClockOffsetMs: number;
+  owners: PullOwner[];
+  hevyDeletedSkippedIds: Uuid[];
+}
+
+export interface SyncErrorEntry {
+  id: Uuid;
+  opId: Uuid;
+  entity: SyncEntity;
+  rowId: Uuid;
+  code: string;
+  message: string;
+  createdAt: number;
+}
+
+export function createInitialSyncMetadata(): SyncMetadata {
+  return {
+    cursor: null,
+    lastProtocolVersion: null,
+    firstSyncDone: false,
+    pendingPrRecompute: false,
+    serverClockOffsetMs: 0,
+    owners: [],
+    hevyDeletedSkippedIds: [],
+  };
+}
+
+/**
+ * Transactional storage handle. Every method runs inside one atomic transaction.
+ * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
+ */
+export interface SyncStoreTx {
+  // Sync metadata
+  getMetadata(): Promise<SyncMetadata>;
+  setMetadata(patch: Partial<SyncMetadata>): Promise<void>;
+
+  // Outbox
+  /** Returns pending outbox rows strictly ordered by `seq ASC`. */
+  listOutbox(limit?: number): Promise<OutboxEntry[]>;
+  appendOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
+  deleteOutboxByOpIds(opIds: readonly Uuid[]): Promise<void>;
+  deleteOutboxByRowIds(rowIds: readonly Uuid[]): Promise<void>;
+
+  // Sync errors
+  addSyncError(entry: SyncErrorEntry): Promise<void>;
+  listSyncErrors(): Promise<SyncErrorEntry[]>;
+  markRowSyncError(
+    entity: SyncEntity,
+    id: Uuid,
+    syncError: boolean,
+  ): Promise<void>;
+
+  // Profiles
+  getProfile(id: Uuid): Promise<StoredProfile | null>;
+  upsertProfile(row: StoredProfile): Promise<void>;
+
+  // Workouts, entries, sets
+  getWorkout(id: Uuid): Promise<StoredWorkout | null>;
+  listWorkouts(ownerId?: Uuid): Promise<StoredWorkout[]>;
+  upsertWorkout(row: StoredWorkout): Promise<void>;
+  deleteWorkout(id: Uuid): Promise<void>;
+
+  getEntry(id: Uuid): Promise<StoredExerciseEntry | null>;
+  listEntriesByWorkout(workoutId: Uuid): Promise<StoredExerciseEntry[]>;
+  upsertEntry(row: StoredExerciseEntry): Promise<void>;
+  deleteEntry(id: Uuid): Promise<void>;
+
+  getSet(id: Uuid): Promise<StoredWorkoutSet | null>;
+  listSetsByWorkout(workoutId: Uuid): Promise<StoredWorkoutSet[]>;
+  listSetsByEntry(entryId: Uuid): Promise<StoredWorkoutSet[]>;
+  upsertSet(row: StoredWorkoutSet): Promise<void>;
+  deleteSet(id: Uuid): Promise<void>;
+
+  // Custom exercises
+  getCustomExercise(id: Uuid): Promise<StoredCustomExercise | null>;
+  upsertCustomExercise(row: StoredCustomExercise): Promise<void>;
+  deleteCustomExercise(id: Uuid): Promise<void>;
+
+  // Routine folders
+  getRoutineFolder(id: Uuid): Promise<StoredRoutineFolder | null>;
+  upsertRoutineFolder(row: StoredRoutineFolder): Promise<void>;
+  deleteRoutineFolder(id: Uuid): Promise<void>;
+
+  // Routines
+  getRoutine(id: Uuid): Promise<StoredRoutine | null>;
+  listRoutinesByFolder(folderId: Uuid): Promise<StoredRoutine[]>;
+  upsertRoutine(row: StoredRoutine): Promise<void>;
+  deleteRoutine(id: Uuid): Promise<void>;
+
+  // Body weights
+  getBodyWeight(id: Uuid): Promise<StoredBodyWeight | null>;
+  upsertBodyWeight(row: StoredBodyWeight): Promise<void>;
+  deleteBodyWeight(id: Uuid): Promise<void>;
+
+  // Reactions
+  getReaction(id: Uuid): Promise<StoredReaction | null>;
+  upsertReaction(row: StoredReaction): Promise<void>;
+  deleteReaction(id: Uuid): Promise<void>;
+
+  // Bulk maintenance operations used during pull application
+  deleteRowsNotOwnedBy(ownerIds: ReadonlySet<Uuid>): Promise<void>;
+  resetSyncedRows(pendingRowIds: ReadonlySet<Uuid>): Promise<void>;
+}
+
+export interface SyncStore {
+  transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T>;
+}
+
+export interface LocalWriterOptions {
+  ownerId: Uuid;
+  generateId?: () => Uuid;
+  now?: () => number;
+}
+
+/**
+ * Helpers for atomic local writes + outbox appends inside an active SyncStoreTx.
+ * Every helper updates the local row and appends its field-patch op in the same transaction.
+ */
+export interface LocalWriter {
+  createWorkout(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: WorkoutCreateFields,
+  ): Promise<OutboxEntry>;
+  patchWorkout(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["workout"],
+  ): Promise<OutboxEntry>;
+  createEntry(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: ExerciseEntryCreateFields,
+  ): Promise<OutboxEntry>;
+  patchEntry(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["exerciseEntry"],
+  ): Promise<OutboxEntry>;
+  createSet(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: SetCreateFields,
+  ): Promise<OutboxEntry>;
+  patchSet(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["set"],
+  ): Promise<OutboxEntry>;
+  patchProfile(
+    tx: SyncStoreTx,
+    fields: EntityPatchMap["profile"],
+  ): Promise<OutboxEntry>;
+  createCustomExercise(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: CustomExerciseCreateFields,
+  ): Promise<OutboxEntry>;
+  patchCustomExercise(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["customExercise"],
+  ): Promise<OutboxEntry>;
+  createRoutineFolder(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: RoutineFolderCreateFields,
+  ): Promise<OutboxEntry>;
+  patchRoutineFolder(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["routineFolder"],
+  ): Promise<OutboxEntry>;
+  createRoutine(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: RoutineCreateFields,
+  ): Promise<OutboxEntry>;
+  patchRoutine(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["routine"],
+  ): Promise<OutboxEntry>;
+  createBodyWeight(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: BodyWeightCreateFields,
+  ): Promise<OutboxEntry>;
+  patchBodyWeight(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["bodyWeight"],
+  ): Promise<OutboxEntry>;
+  createReaction(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: ReactionCreateFields,
+    targetOwnerId?: Uuid | null,
+  ): Promise<OutboxEntry>;
+  patchReaction(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: EntityPatchMap["reaction"],
+  ): Promise<OutboxEntry>;
+  deleteRow(
+    tx: SyncStoreTx,
+    entity: DeletableEntity,
+    id: Uuid,
+  ): Promise<OutboxEntry>;
+}
+
+function pickAllowedFields(
+  obj: object,
+  allowedKeys: readonly string[],
+): Record<string, unknown> {
+  const allowed = new Set(allowedKeys);
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      if (!allowed.has(key)) {
+        throw new Error(`Unknown field in local write: ${key}`);
+      }
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+function assertStringLength(
+  label: string,
+  value: string,
+  min: number,
+  max: number,
+): void {
+  if (value.length < min || value.length > max) {
+    throw new Error(
+      `${label} must be between ${min} and ${max} characters (got ${value.length})`,
+    );
+  }
+}
+
+function assertOptionalNotes(notes: string | null | undefined): void {
+  if (typeof notes === "string" && notes.length > MAX_NOTES_LENGTH) {
+    throw new Error(
+      `notes must be at most ${MAX_NOTES_LENGTH} characters (got ${notes.length})`,
+    );
+  }
+}
+
+function assertIntRange(
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+): void {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(
+      `${label} must be an integer between ${min} and ${max} (got ${value})`,
+    );
+  }
+}
+
+function assertOptionalIntRange(
+  label: string,
+  value: number | null | undefined,
+  min: number,
+  max: number,
+): void {
+  if (value !== undefined && value !== null) {
+    assertIntRange(label, value, min, max);
+  }
+}
+
+function assertOptionalRpe(value: number | null | undefined): void {
+  if (value === undefined || value === null) return;
+  if (
+    !Number.isFinite(value) ||
+    value < 1 ||
+    value > 10 ||
+    Math.abs(value * 2 - Math.round(value * 2)) > 1e-6
+  ) {
+    throw new Error(`rpe must be 1..10 in steps of 0.5 (got ${value})`);
+  }
+}
+
+function assertOptionalInteger(
+  label: string,
+  value: number | null | undefined,
+): void {
+  if (value !== undefined && value !== null && !Number.isInteger(value)) {
+    throw new Error(`${label} must be an integer (got ${value})`);
+  }
+}
+
+function assertOwned(entity: string, rowOwnerId: Uuid, ownerId: Uuid): void {
+  if (rowOwnerId !== ownerId) {
+    throw new Error(`Cannot modify ${entity} owned by another user`);
+  }
+}
+
+function assertRoutineExercises(
+  exercises: readonly RoutineExerciseTemplate[],
+): void {
+  if (exercises.length > MAX_ROUTINE_EXERCISES) {
+    throw new Error(
+      `routine exercises must have at most ${MAX_ROUTINE_EXERCISES} entries (got ${exercises.length})`,
+    );
+  }
+  for (const entry of exercises) {
+    assertOptionalNotes(entry.notes);
+    assertOptionalInteger("supersetGroup", entry.supersetGroup);
+    assertOptionalIntRange("restSeconds", entry.restSeconds, 0, 3_600);
+    if (entry.sets.length > MAX_ROUTINE_SETS_PER_EXERCISE) {
+      throw new Error(
+        `routine exercise must have at most ${MAX_ROUTINE_SETS_PER_EXERCISE} sets (got ${entry.sets.length})`,
+      );
+    }
+    for (const set of entry.sets) {
+      assertOptionalIntRange("weightG", set.weightG, -500_000, 1_000_000);
+      assertOptionalIntRange("reps", set.reps, 0, 1_000);
+      assertOptionalIntRange("durationS", set.durationS, 0, 86_400);
+      assertOptionalIntRange("distanceM", set.distanceM, 0, 1_000_000);
+    }
+  }
+}
+
+const WORKOUT_FIELDS = [
+  "title",
+  "notes",
+  "startedAt",
+  "finishedAt",
+  "routineId",
+  "source",
+] as const;
+const ENTRY_FIELDS = [
+  "workoutId",
+  "exerciseId",
+  "position",
+  "supersetGroup",
+  "restSeconds",
+  "notes",
+] as const;
+const SET_FIELDS = [
+  "workoutId",
+  "entryId",
+  "position",
+  "type",
+  "weightG",
+  "reps",
+  "durationS",
+  "distanceM",
+  "rpe",
+  "completedAt",
+  "prKinds",
+] as const;
+const PROFILE_FIELDS = ["displayName", "weightUnit"] as const;
+const CUSTOM_EXERCISE_FIELDS = [
+  "name",
+  "kind",
+  "equipment",
+  "primaryMuscles",
+  "secondaryMuscles",
+  "archived",
+] as const;
+const ROUTINE_FOLDER_FIELDS = ["name", "position"] as const;
+const ROUTINE_FIELDS = [
+  "name",
+  "folderId",
+  "position",
+  "notes",
+  "exercises",
+] as const;
+const BODY_WEIGHT_FIELDS = ["measuredAt", "weightG"] as const;
+const REACTION_FIELDS = ["workoutId", "setId", "removed"] as const;
+
+export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
+  const ownerId = options.ownerId;
+  const now = options.now ?? (() => Date.now());
+  const generateId = options.generateId ?? createUuidv7Generator({ now });
+
+  function assertFieldsSize(fields: Record<string, unknown>): void {
+    const bytes = utf8ByteLength(JSON.stringify(fields));
+    if (bytes > MAX_OP_FIELDS_BYTES) {
+      throw new Error(
+        `Operation fields exceed ${MAX_OP_FIELDS_BYTES} bytes (got ${bytes})`,
+      );
+    }
+  }
+
+  async function enqueueUpsert(
+    tx: SyncStoreTx,
+    entity: SyncEntity,
+    rowId: Uuid,
+    fields: Record<string, unknown>,
+    ancestry?: { parentWorkoutId?: Uuid | null; parentEntryId?: Uuid | null },
+  ): Promise<OutboxEntry> {
+    assertFieldsSize(fields);
+    return tx.appendOutbox({
+      opId: generateId(),
+      entity,
+      rowId,
+      kind: "upsert",
+      fields,
+      createdAt: now(),
+      ...(ancestry?.parentWorkoutId !== undefined
+        ? { parentWorkoutId: ancestry.parentWorkoutId }
+        : {}),
+      ...(ancestry?.parentEntryId !== undefined
+        ? { parentEntryId: ancestry.parentEntryId }
+        : {}),
+    });
+  }
+
+  return {
+    async createWorkout(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, WORKOUT_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getWorkout(id);
+      if (existing) {
+        assertOwned("workout", existing.ownerId, ownerId);
+        throw new Error(
+          `Workout ${id} already exists locally; use patchWorkout to update it`,
+        );
+      }
+      assertStringLength("title", fields.title, 1, MAX_TITLE_LENGTH);
+      assertOptionalNotes(fields.notes);
+      await tx.upsertWorkout({
+        id,
+        ownerId,
+        updatedAt: null,
+        title: fields.title,
+        notes: fields.notes ?? null,
+        startedAt: fields.startedAt,
+        finishedAt: fields.finishedAt ?? null,
+        routineId: fields.routineId ?? null,
+        source: fields.source ?? "app",
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "workout", id, sanitized);
+    },
+
+    async patchWorkout(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, WORKOUT_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getWorkout(id);
+      if (!existing) {
+        throw new Error(`Workout ${id} not found locally`);
+      }
+      assertOwned("workout", existing.ownerId, ownerId);
+      if (fields.title !== undefined) {
+        assertStringLength("title", fields.title, 1, MAX_TITLE_LENGTH);
+      }
+      assertOptionalNotes(fields.notes);
+      if (fields.source !== undefined && fields.source !== existing.source) {
+        throw new Error("workout.source is immutable");
+      }
+      await tx.upsertWorkout({
+        ...existing,
+        ...(fields.title !== undefined ? { title: fields.title } : {}),
+        ...(fields.notes !== undefined ? { notes: fields.notes } : {}),
+        ...(fields.startedAt !== undefined
+          ? { startedAt: fields.startedAt }
+          : {}),
+        ...(fields.finishedAt !== undefined
+          ? { finishedAt: fields.finishedAt }
+          : {}),
+        ...(fields.routineId !== undefined
+          ? { routineId: fields.routineId }
+          : {}),
+        ...(fields.source !== undefined ? { source: fields.source } : {}),
+      });
+      return enqueueUpsert(tx, "workout", id, sanitized);
+    },
+
+    async createEntry(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ENTRY_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getEntry(id);
+      if (existing) {
+        assertOwned("exerciseEntry", existing.ownerId, ownerId);
+        throw new Error(
+          `ExerciseEntry ${id} already exists locally; use patchEntry to update it`,
+        );
+      }
+      const parentWorkout = await tx.getWorkout(fields.workoutId);
+      if (parentWorkout) {
+        assertOwned("workout", parentWorkout.ownerId, ownerId);
+      }
+      assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      assertOptionalInteger("supersetGroup", fields.supersetGroup);
+      assertOptionalIntRange("restSeconds", fields.restSeconds, 0, 3_600);
+      assertOptionalNotes(fields.notes);
+      await tx.upsertEntry({
+        id,
+        ownerId,
+        workoutId: fields.workoutId,
+        exerciseId: fields.exerciseId,
+        position: fields.position,
+        supersetGroup: fields.supersetGroup ?? null,
+        restSeconds: fields.restSeconds ?? null,
+        notes: fields.notes ?? null,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "exerciseEntry", id, sanitized, {
+        parentWorkoutId: fields.workoutId,
+      });
+    },
+
+    async patchEntry(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ENTRY_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getEntry(id);
+      if (!existing) {
+        throw new Error(`ExerciseEntry ${id} not found locally`);
+      }
+      assertOwned("exerciseEntry", existing.ownerId, ownerId);
+      if (
+        fields.workoutId !== undefined &&
+        fields.workoutId !== existing.workoutId
+      ) {
+        throw new Error("exerciseEntry.workoutId is immutable");
+      }
+      if (fields.position !== undefined) {
+        assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      }
+      assertOptionalInteger("supersetGroup", fields.supersetGroup);
+      assertOptionalIntRange("restSeconds", fields.restSeconds, 0, 3_600);
+      assertOptionalNotes(fields.notes);
+      await tx.upsertEntry({
+        ...existing,
+        ...(fields.workoutId !== undefined
+          ? { workoutId: fields.workoutId }
+          : {}),
+        ...(fields.exerciseId !== undefined
+          ? { exerciseId: fields.exerciseId }
+          : {}),
+        ...(fields.position !== undefined ? { position: fields.position } : {}),
+        ...(fields.supersetGroup !== undefined
+          ? { supersetGroup: fields.supersetGroup }
+          : {}),
+        ...(fields.restSeconds !== undefined
+          ? { restSeconds: fields.restSeconds }
+          : {}),
+        ...(fields.notes !== undefined ? { notes: fields.notes } : {}),
+      });
+      return enqueueUpsert(tx, "exerciseEntry", id, sanitized, {
+        parentWorkoutId: existing.workoutId,
+      });
+    },
+
+    async createSet(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, SET_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getSet(id);
+      if (existing) {
+        assertOwned("set", existing.ownerId, ownerId);
+        throw new Error(
+          `Set ${id} already exists locally; use patchSet to update it`,
+        );
+      }
+      const parentWorkout = await tx.getWorkout(fields.workoutId);
+      if (parentWorkout) {
+        assertOwned("workout", parentWorkout.ownerId, ownerId);
+      }
+      const parentEntry = await tx.getEntry(fields.entryId);
+      if (parentEntry) {
+        assertOwned("exerciseEntry", parentEntry.ownerId, ownerId);
+        if (parentEntry.workoutId !== fields.workoutId) {
+          throw new Error("set.workoutId must match entry.workoutId");
+        }
+      }
+      assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      assertOptionalIntRange("weightG", fields.weightG, -500_000, 1_000_000);
+      assertOptionalIntRange("reps", fields.reps, 0, 1_000);
+      assertOptionalIntRange("durationS", fields.durationS, 0, 86_400);
+      assertOptionalIntRange("distanceM", fields.distanceM, 0, 1_000_000);
+      assertOptionalRpe(fields.rpe);
+      await tx.upsertSet({
+        id,
+        ownerId,
+        workoutId: fields.workoutId,
+        entryId: fields.entryId,
+        position: fields.position,
+        type: fields.type ?? "normal",
+        weightG: fields.weightG ?? null,
+        reps: fields.reps ?? null,
+        durationS: fields.durationS ?? null,
+        distanceM: fields.distanceM ?? null,
+        rpe: fields.rpe ?? null,
+        completedAt: fields.completedAt ?? null,
+        prKinds: fields.prKinds ? [...fields.prKinds] : [],
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "set", id, sanitized, {
+        parentWorkoutId: fields.workoutId,
+        parentEntryId: fields.entryId,
+      });
+    },
+
+    async patchSet(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, SET_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getSet(id);
+      if (!existing) {
+        throw new Error(`Set ${id} not found locally`);
+      }
+      assertOwned("set", existing.ownerId, ownerId);
+      if (
+        fields.workoutId !== undefined &&
+        fields.workoutId !== existing.workoutId
+      ) {
+        throw new Error("set.workoutId is immutable");
+      }
+      if (fields.entryId !== undefined && fields.entryId !== existing.entryId) {
+        throw new Error("set.entryId is immutable");
+      }
+      if (fields.position !== undefined) {
+        assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      }
+      assertOptionalIntRange("weightG", fields.weightG, -500_000, 1_000_000);
+      assertOptionalIntRange("reps", fields.reps, 0, 1_000);
+      assertOptionalIntRange("durationS", fields.durationS, 0, 86_400);
+      assertOptionalIntRange("distanceM", fields.distanceM, 0, 1_000_000);
+      assertOptionalRpe(fields.rpe);
+      await tx.upsertSet({
+        ...existing,
+        ...(fields.workoutId !== undefined
+          ? { workoutId: fields.workoutId }
+          : {}),
+        ...(fields.entryId !== undefined ? { entryId: fields.entryId } : {}),
+        ...(fields.position !== undefined ? { position: fields.position } : {}),
+        ...(fields.type !== undefined ? { type: fields.type } : {}),
+        ...(fields.weightG !== undefined ? { weightG: fields.weightG } : {}),
+        ...(fields.reps !== undefined ? { reps: fields.reps } : {}),
+        ...(fields.durationS !== undefined
+          ? { durationS: fields.durationS }
+          : {}),
+        ...(fields.distanceM !== undefined
+          ? { distanceM: fields.distanceM }
+          : {}),
+        ...(fields.rpe !== undefined ? { rpe: fields.rpe } : {}),
+        ...(fields.completedAt !== undefined
+          ? { completedAt: fields.completedAt }
+          : {}),
+        ...(fields.prKinds !== undefined
+          ? { prKinds: [...fields.prKinds] }
+          : {}),
+      });
+      return enqueueUpsert(tx, "set", id, sanitized, {
+        parentWorkoutId: existing.workoutId,
+        parentEntryId: existing.entryId,
+      });
+    },
+
+    async patchProfile(tx, fields) {
+      const sanitized = pickAllowedFields(fields, PROFILE_FIELDS);
+      assertFieldsSize(sanitized);
+      if (fields.displayName !== undefined) {
+        assertStringLength(
+          "displayName",
+          fields.displayName,
+          1,
+          MAX_DISPLAY_NAME_LENGTH,
+        );
+      }
+      const existing = await tx.getProfile(ownerId);
+      await tx.upsertProfile({
+        id: ownerId,
+        displayName: fields.displayName ?? existing?.displayName ?? "",
+        weightUnit: fields.weightUnit ?? existing?.weightUnit ?? "kg",
+        updatedAt: existing?.updatedAt ?? null,
+        syncError: existing?.syncError ?? false,
+      });
+      return enqueueUpsert(tx, "profile", ownerId, sanitized);
+    },
+
+    async createCustomExercise(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, CUSTOM_EXERCISE_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getCustomExercise(id);
+      if (existing) {
+        assertOwned("customExercise", existing.ownerId, ownerId);
+        throw new Error(
+          `CustomExercise ${id} already exists locally; use patchCustomExercise to update it`,
+        );
+      }
+      assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      await tx.upsertCustomExercise({
+        id,
+        ownerId,
+        updatedAt: null,
+        name: fields.name,
+        kind: fields.kind,
+        equipment: fields.equipment ?? null,
+        primaryMuscles: fields.primaryMuscles ? [...fields.primaryMuscles] : [],
+        secondaryMuscles: fields.secondaryMuscles
+          ? [...fields.secondaryMuscles]
+          : [],
+        archived: fields.archived ?? false,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "customExercise", id, sanitized);
+    },
+
+    async patchCustomExercise(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, CUSTOM_EXERCISE_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getCustomExercise(id);
+      if (!existing) {
+        throw new Error(`CustomExercise ${id} not found locally`);
+      }
+      assertOwned("customExercise", existing.ownerId, ownerId);
+      if (fields.name !== undefined) {
+        assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      }
+      if (fields.kind !== undefined && fields.kind !== existing.kind) {
+        throw new Error("customExercise.kind is immutable");
+      }
+      await tx.upsertCustomExercise({
+        ...existing,
+        ...(fields.name !== undefined ? { name: fields.name } : {}),
+        ...(fields.kind !== undefined ? { kind: fields.kind } : {}),
+        ...(fields.equipment !== undefined
+          ? { equipment: fields.equipment }
+          : {}),
+        ...(fields.primaryMuscles !== undefined
+          ? { primaryMuscles: [...fields.primaryMuscles] }
+          : {}),
+        ...(fields.secondaryMuscles !== undefined
+          ? { secondaryMuscles: [...fields.secondaryMuscles] }
+          : {}),
+        ...(fields.archived !== undefined ? { archived: fields.archived } : {}),
+      });
+      return enqueueUpsert(tx, "customExercise", id, sanitized);
+    },
+
+    async createRoutineFolder(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ROUTINE_FOLDER_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getRoutineFolder(id);
+      if (existing) {
+        assertOwned("routineFolder", existing.ownerId, ownerId);
+        throw new Error(
+          `RoutineFolder ${id} already exists locally; use patchRoutineFolder to update it`,
+        );
+      }
+      assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      await tx.upsertRoutineFolder({
+        id,
+        ownerId,
+        updatedAt: null,
+        name: fields.name,
+        position: fields.position,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "routineFolder", id, sanitized);
+    },
+
+    async patchRoutineFolder(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ROUTINE_FOLDER_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getRoutineFolder(id);
+      if (!existing) {
+        throw new Error(`RoutineFolder ${id} not found locally`);
+      }
+      assertOwned("routineFolder", existing.ownerId, ownerId);
+      if (fields.name !== undefined) {
+        assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      }
+      if (fields.position !== undefined) {
+        assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      }
+      await tx.upsertRoutineFolder({
+        ...existing,
+        ...(fields.name !== undefined ? { name: fields.name } : {}),
+        ...(fields.position !== undefined ? { position: fields.position } : {}),
+      });
+      return enqueueUpsert(tx, "routineFolder", id, sanitized);
+    },
+
+    async createRoutine(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ROUTINE_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getRoutine(id);
+      if (existing) {
+        assertOwned("routine", existing.ownerId, ownerId);
+        throw new Error(
+          `Routine ${id} already exists locally; use patchRoutine to update it`,
+        );
+      }
+      assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      assertOptionalNotes(fields.notes);
+      assertRoutineExercises(fields.exercises);
+      await tx.upsertRoutine({
+        id,
+        ownerId,
+        updatedAt: null,
+        name: fields.name,
+        folderId: fields.folderId ?? null,
+        position: fields.position,
+        notes: fields.notes ?? null,
+        exercises: fields.exercises,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "routine", id, sanitized);
+    },
+
+    async patchRoutine(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, ROUTINE_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getRoutine(id);
+      if (!existing) {
+        throw new Error(`Routine ${id} not found locally`);
+      }
+      assertOwned("routine", existing.ownerId, ownerId);
+      if (fields.name !== undefined) {
+        assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      }
+      if (fields.position !== undefined) {
+        assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
+      }
+      assertOptionalNotes(fields.notes);
+      if (fields.exercises !== undefined) {
+        assertRoutineExercises(fields.exercises);
+      }
+      await tx.upsertRoutine({
+        ...existing,
+        ...(fields.name !== undefined ? { name: fields.name } : {}),
+        ...(fields.folderId !== undefined ? { folderId: fields.folderId } : {}),
+        ...(fields.position !== undefined ? { position: fields.position } : {}),
+        ...(fields.notes !== undefined ? { notes: fields.notes } : {}),
+        ...(fields.exercises !== undefined
+          ? { exercises: fields.exercises }
+          : {}),
+      });
+      return enqueueUpsert(tx, "routine", id, sanitized);
+    },
+
+    async createBodyWeight(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, BODY_WEIGHT_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getBodyWeight(id);
+      if (existing) {
+        assertOwned("bodyWeight", existing.ownerId, ownerId);
+        throw new Error(
+          `BodyWeight ${id} already exists locally; use patchBodyWeight to update it`,
+        );
+      }
+      assertIntRange("weightG", fields.weightG, 1, 500_000);
+      await tx.upsertBodyWeight({
+        id,
+        ownerId,
+        updatedAt: null,
+        measuredAt: fields.measuredAt,
+        weightG: fields.weightG,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "bodyWeight", id, sanitized);
+    },
+
+    async patchBodyWeight(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, BODY_WEIGHT_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getBodyWeight(id);
+      if (!existing) {
+        throw new Error(`BodyWeight ${id} not found locally`);
+      }
+      assertOwned("bodyWeight", existing.ownerId, ownerId);
+      if (fields.weightG !== undefined) {
+        assertIntRange("weightG", fields.weightG, 1, 500_000);
+      }
+      await tx.upsertBodyWeight({
+        ...existing,
+        ...(fields.measuredAt !== undefined
+          ? { measuredAt: fields.measuredAt }
+          : {}),
+        ...(fields.weightG !== undefined ? { weightG: fields.weightG } : {}),
+      });
+      return enqueueUpsert(tx, "bodyWeight", id, sanitized);
+    },
+
+    async createReaction(tx, id, fields, targetOwnerId = null) {
+      const sanitized = pickAllowedFields(fields, REACTION_FIELDS);
+      assertFieldsSize(sanitized);
+      const expectedId = reactionId(ownerId, fields.setId);
+      if (id.toLowerCase() !== expectedId) {
+        throw new Error(
+          `reaction.id must equal reactionId(ownerId, setId) (${expectedId})`,
+        );
+      }
+      const existing = await tx.getReaction(expectedId);
+      if (existing) {
+        assertOwned("reaction", existing.ownerId, ownerId);
+        throw new Error(
+          `Reaction ${expectedId} already exists locally; use patchReaction to update it`,
+        );
+      }
+      await tx.upsertReaction({
+        id: expectedId,
+        ownerId,
+        targetOwnerId,
+        updatedAt: null,
+        workoutId: fields.workoutId,
+        setId: fields.setId,
+        removed: fields.removed ?? false,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "reaction", expectedId, sanitized);
+    },
+
+    async patchReaction(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, REACTION_FIELDS);
+      assertFieldsSize(sanitized);
+      const existing = await tx.getReaction(id);
+      if (!existing) {
+        throw new Error(`Reaction ${id} not found locally`);
+      }
+      assertOwned("reaction", existing.ownerId, ownerId);
+      if (
+        fields.workoutId !== undefined &&
+        fields.workoutId !== existing.workoutId
+      ) {
+        throw new Error("reaction.workoutId is immutable");
+      }
+      if (fields.setId !== undefined && fields.setId !== existing.setId) {
+        throw new Error("reaction.setId is immutable");
+      }
+      await tx.upsertReaction({
+        ...existing,
+        ...(fields.workoutId !== undefined
+          ? { workoutId: fields.workoutId }
+          : {}),
+        ...(fields.setId !== undefined ? { setId: fields.setId } : {}),
+        ...(fields.removed !== undefined ? { removed: fields.removed } : {}),
+      });
+      return enqueueUpsert(tx, "reaction", id, sanitized);
+    },
+
+    async deleteRow(tx, entity, id) {
+      let parentWorkoutId: Uuid | null | undefined;
+      let parentEntryId: Uuid | null | undefined;
+
+      switch (entity) {
+        case "workout": {
+          const workout = await tx.getWorkout(id);
+          if (workout) assertOwned("workout", workout.ownerId, ownerId);
+          const sets = await tx.listSetsByWorkout(id);
+          for (const s of sets) {
+            await tx.deleteSet(s.id);
+          }
+          const entries = await tx.listEntriesByWorkout(id);
+          for (const e of entries) {
+            await tx.deleteEntry(e.id);
+          }
+          await tx.deleteWorkout(id);
+          break;
+        }
+        case "exerciseEntry": {
+          const entry = await tx.getEntry(id);
+          if (entry) assertOwned("exerciseEntry", entry.ownerId, ownerId);
+          parentWorkoutId = entry?.workoutId ?? null;
+          const sets = await tx.listSetsByEntry(id);
+          for (const s of sets) {
+            await tx.deleteSet(s.id);
+          }
+          await tx.deleteEntry(id);
+          break;
+        }
+        case "set": {
+          const set = await tx.getSet(id);
+          if (set) assertOwned("set", set.ownerId, ownerId);
+          parentWorkoutId = set?.workoutId ?? null;
+          parentEntryId = set?.entryId ?? null;
+          await tx.deleteSet(id);
+          break;
+        }
+        case "routine": {
+          const routine = await tx.getRoutine(id);
+          if (routine) assertOwned("routine", routine.ownerId, ownerId);
+          await tx.deleteRoutine(id);
+          break;
+        }
+        case "routineFolder": {
+          const folder = await tx.getRoutineFolder(id);
+          if (folder) assertOwned("routineFolder", folder.ownerId, ownerId);
+          // Spec (data-model.md): patch each routine's folderId to null before deleting the folder.
+          const routines = await tx.listRoutinesByFolder(id);
+          for (const routine of routines) {
+            assertOwned("routine", routine.ownerId, ownerId);
+            await tx.upsertRoutine({ ...routine, folderId: null });
+            await enqueueUpsert(tx, "routine", routine.id, { folderId: null });
+          }
+          await tx.deleteRoutineFolder(id);
+          break;
+        }
+        case "bodyWeight": {
+          const bw = await tx.getBodyWeight(id);
+          if (bw) assertOwned("bodyWeight", bw.ownerId, ownerId);
+          await tx.deleteBodyWeight(id);
+          break;
+        }
+      }
+
+      return tx.appendOutbox({
+        opId: generateId(),
+        entity,
+        rowId: id,
+        kind: "delete",
+        fields: null,
+        createdAt: now(),
+        ...(parentWorkoutId !== undefined ? { parentWorkoutId } : {}),
+        ...(parentEntryId !== undefined ? { parentEntryId } : {}),
+      });
+    },
+  };
+}

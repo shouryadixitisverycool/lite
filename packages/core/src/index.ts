@@ -1,1 +1,3 @@
 export { epley1RM } from "./one-rep-max.ts";
+export * from "./protocol/index.ts";
+export * from "./sync/index.ts";

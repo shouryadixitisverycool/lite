@@ -1,0 +1,475 @@
+import {
+  CLIENT_CONNECT_TIMEOUT_MS,
+  LIVE_BACKOFF_BASE_MS,
+  LIVE_BACKOFF_MAX_MS,
+  LIVE_DEBOUNCE_MS,
+  LIVE_HEARTBEAT_TIMEOUT_MS,
+  PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
+  WS_CLOSE_PROTOCOL_TOO_NEW,
+  WS_CLOSE_PROTOCOL_TOO_OLD,
+  WS_CLOSE_UNAUTHORIZED,
+} from "../protocol/constants.ts";
+import type { LiveMessage, Uuid } from "../protocol/types.ts";
+import { computeBackoffDelayMs } from "./backoff.ts";
+import {
+  createDefaultScheduler,
+  type SyncScheduler,
+  type TimerHandle,
+} from "./engine.ts";
+
+export interface LiveSocket {
+  onopen: (() => void) | null;
+  onmessage: ((event: { data: string }) => void) | null;
+  onclose: ((event: { code: number; reason?: string }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  /**
+   * Optional hook for transports that expose WebSocket ping/pong frames to JS.
+   */
+  onping?: (() => void) | null;
+  close(code?: number, reason?: string): void;
+}
+
+export interface LiveSocketConnectRequest {
+  url: string;
+  headers: Record<string, string>;
+}
+
+export type LiveSocketFactory = (
+  request: LiveSocketConnectRequest,
+) => LiveSocket;
+
+export type LiveNudgeEvent =
+  | { reason: "live_hello"; owners: Uuid[] }
+  | { reason: "live_changed"; owners: Uuid[] };
+
+export type LiveTerminalReason =
+  "unauthorized" | "protocol_too_old" | "protocol_too_new";
+
+export type LiveClientStatus =
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "stopped_terminal";
+
+export interface LiveClientOptions {
+  /** Base HTTP(S) or WS(S) server URL (e.g. "https://lite.example.com"). */
+  baseUrl: string;
+  getToken: () => string | null | Promise<string | null>;
+  createSocket: LiveSocketFactory;
+  protocolVersion?: number;
+  debounceMs?: number;
+  connectTimeoutMs?: number;
+  heartbeatTimeoutMs?: number;
+  backoffBaseMs?: number;
+  backoffMaxMs?: number;
+  random?: () => number;
+  scheduler?: SyncScheduler;
+  onNudge: (event: LiveNudgeEvent) => void;
+  onTerminalClose?: (reason: LiveTerminalReason, code: number) => void;
+  onStatusChange?: (status: LiveClientStatus) => void;
+}
+
+export function buildLiveWebSocketUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (trimmed.startsWith("https://")) {
+    return `wss://${trimmed.slice("https://".length)}/v1/live`;
+  }
+  if (trimmed.startsWith("http://")) {
+    return `ws://${trimmed.slice("http://".length)}/v1/live`;
+  }
+  return `${trimmed}/v1/live`;
+}
+
+function parseLiveMessage(raw: string): LiveMessage | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      typeof (parsed as { t?: unknown }).t !== "string"
+    ) {
+      return null;
+    }
+    return parsed as LiveMessage;
+  } catch {
+    return null;
+  }
+}
+
+function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
+  if (code === WS_CLOSE_UNAUTHORIZED) return "unauthorized";
+  if (code === WS_CLOSE_PROTOCOL_TOO_OLD) return "protocol_too_old";
+  if (code === WS_CLOSE_PROTOCOL_TOO_NEW) return "protocol_too_new";
+  return null;
+}
+
+/**
+ * State machine for the GET /v1/live nudge WebSocket.
+ * Coalesces `hello` and `changed` messages over a 300ms window, enforces the 75s
+ * silence timeout, stops on 4401/4426/4400, and reconnects with jittered backoff up to 60s.
+ */
+export class LiveClient {
+  private readonly url: string;
+  private readonly getToken: () => string | null | Promise<string | null>;
+  private readonly createSocket: LiveSocketFactory;
+  private readonly protocolVersion: number;
+  private readonly debounceMs: number;
+  private readonly connectTimeoutMs: number;
+  private readonly heartbeatTimeoutMs: number;
+  private readonly backoffBaseMs: number;
+  private readonly backoffMaxMs: number;
+  private readonly random: () => number;
+  private readonly scheduler: SyncScheduler;
+  private readonly onNudge: (event: LiveNudgeEvent) => void;
+  private readonly onTerminalClose:
+    | ((reason: LiveTerminalReason, code: number) => void)
+    | undefined;
+  private readonly onStatusChange:
+    | ((status: LiveClientStatus) => void)
+    | undefined;
+
+  private status: LiveClientStatus = "disconnected";
+  private desiredConnected = false;
+  private socket: LiveSocket | null = null;
+  private generation = 0;
+  private attempt = 0;
+
+  private reconnectTimer: TimerHandle | null = null;
+  private connectTimer: TimerHandle | null = null;
+  private heartbeatTimer: TimerHandle | null = null;
+  private debounceTimer: TimerHandle | null = null;
+  private pendingHello = false;
+  private pendingOwners = new Set<Uuid>();
+
+  constructor(options: LiveClientOptions) {
+    this.url = buildLiveWebSocketUrl(options.baseUrl);
+    this.getToken = options.getToken;
+    this.createSocket = options.createSocket;
+    this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
+    this.debounceMs = options.debounceMs ?? LIVE_DEBOUNCE_MS;
+    this.connectTimeoutMs =
+      options.connectTimeoutMs ?? CLIENT_CONNECT_TIMEOUT_MS;
+    this.heartbeatTimeoutMs =
+      options.heartbeatTimeoutMs ?? LIVE_HEARTBEAT_TIMEOUT_MS;
+    this.backoffBaseMs = options.backoffBaseMs ?? LIVE_BACKOFF_BASE_MS;
+    this.backoffMaxMs = options.backoffMaxMs ?? LIVE_BACKOFF_MAX_MS;
+    this.random = options.random ?? Math.random;
+    this.scheduler = options.scheduler ?? createDefaultScheduler();
+    this.onNudge = options.onNudge;
+    this.onTerminalClose = options.onTerminalClose;
+    this.onStatusChange = options.onStatusChange;
+  }
+
+  getStatus(): LiveClientStatus {
+    return this.status;
+  }
+
+  getAttempt(): number {
+    return this.attempt;
+  }
+
+  /**
+   * Opens the live socket (typically when the app enters foreground).
+   */
+  connect(): void {
+    if (this.desiredConnected && this.socket !== null) {
+      return;
+    }
+    this.desiredConnected = true;
+    this.clearReconnectTimer();
+    void this.openSocket();
+  }
+
+  /**
+   * Closes the live socket and cancels all timers (typically when the app enters background).
+   */
+  disconnect(): void {
+    this.desiredConnected = false;
+    this.generation += 1;
+    this.attempt = 0;
+    this.clearAllTimers();
+    this.pendingHello = false;
+    this.pendingOwners.clear();
+
+    const active = this.socket;
+    this.socket = null;
+    if (active) {
+      active.onopen = null;
+      active.onmessage = null;
+      active.onclose = null;
+      active.onerror = null;
+      active.onping = null;
+      active.close(1000, "client disconnect");
+    }
+
+    this.setStatus("disconnected");
+  }
+
+  /**
+   * Call when the transport receives a ping frame if the underlying WebSocket does not fire `onping`.
+   */
+  notifyActivity(): void {
+    if (this.socket !== null && this.desiredConnected) {
+      this.resetHeartbeatTimer();
+    }
+  }
+
+  private setStatus(next: LiveClientStatus): void {
+    if (this.status !== next) {
+      this.status = next;
+      try {
+        this.onStatusChange?.(next);
+      } catch {
+        // Isolate observer exceptions so terminal close handling always runs.
+      }
+    }
+  }
+
+  private emitTerminalClose(reason: LiveTerminalReason, code: number): void {
+    try {
+      this.onTerminalClose?.(reason, code);
+    } catch {
+      // Isolate observer exceptions.
+    }
+  }
+
+  private emitNudge(event: LiveNudgeEvent): void {
+    try {
+      this.onNudge(event);
+    } catch {
+      // Isolate observer exceptions.
+    }
+  }
+
+  private async openSocket(): Promise<void> {
+    const gen = ++this.generation;
+    this.setStatus("connecting");
+
+    let token: string | null;
+    try {
+      token = await this.getToken();
+    } catch {
+      if (this.desiredConnected && gen === this.generation) {
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    if (!this.desiredConnected || gen !== this.generation) {
+      return;
+    }
+    if (!token) {
+      this.desiredConnected = false;
+      this.setStatus("stopped_terminal");
+      this.emitTerminalClose("unauthorized", WS_CLOSE_UNAUTHORIZED);
+      return;
+    }
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      [PROTOCOL_HEADER]: String(this.protocolVersion),
+    };
+
+    let ws: LiveSocket;
+    try {
+      ws = this.createSocket({ url: this.url, headers });
+    } catch {
+      if (this.desiredConnected && gen === this.generation) {
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    this.socket = ws;
+    this.startConnectTimer(gen);
+
+    ws.onopen = () => {
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      this.clearConnectTimer();
+      this.setStatus("connected");
+      this.resetHeartbeatTimer();
+    };
+
+    ws.onping = () => {
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      this.resetHeartbeatTimer();
+    };
+
+    ws.onmessage = (event) => {
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      this.resetHeartbeatTimer();
+
+      const msg = parseLiveMessage(event.data);
+      if (!msg) {
+        return;
+      }
+
+      if (msg.t === "hello") {
+        this.attempt = 0;
+        this.pendingHello = true;
+        this.scheduleNudge();
+      } else if (
+        msg.t === "changed" &&
+        typeof (msg as { owner?: unknown }).owner === "string"
+      ) {
+        this.pendingOwners.add((msg as { owner: Uuid }).owner);
+        this.scheduleNudge();
+      }
+      // Unknown `t` values are ignored per spec.
+    };
+
+    ws.onerror = () => {
+      // Close event handles reconnect or terminal stop.
+    };
+
+    ws.onclose = (event) => {
+      if (gen !== this.generation) {
+        return;
+      }
+      this.socket = null;
+      this.clearConnectTimer();
+      this.clearHeartbeatTimer();
+
+      const terminal = terminalReasonForCloseCode(event.code);
+      if (terminal !== null) {
+        this.desiredConnected = false;
+        this.clearAllTimers();
+        this.setStatus("stopped_terminal");
+        this.emitTerminalClose(terminal, event.code);
+        return;
+      }
+
+      if (!this.desiredConnected) {
+        this.setStatus("disconnected");
+        return;
+      }
+
+      this.scheduleReconnect();
+    };
+  }
+
+  private scheduleNudge(): void {
+    if (this.debounceTimer !== null) {
+      // Leading-edge 300ms window: further messages join the same cycle.
+      return;
+    }
+    this.debounceTimer = this.scheduler.setTimeout(() => {
+      this.debounceTimer = null;
+      const reason = this.pendingHello ? "live_hello" : "live_changed";
+      const owners = Array.from(this.pendingOwners);
+      this.pendingHello = false;
+      this.pendingOwners.clear();
+      this.emitNudge({ reason, owners });
+    }, this.debounceMs);
+  }
+
+  private resetHeartbeatTimer(): void {
+    this.clearHeartbeatTimer();
+    if (this.heartbeatTimeoutMs <= 0) {
+      return;
+    }
+    const gen = this.generation;
+    this.heartbeatTimer = this.scheduler.setTimeout(() => {
+      this.heartbeatTimer = null;
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      const active = this.socket;
+      this.socket = null;
+      if (active) {
+        active.onopen = null;
+        active.onmessage = null;
+        active.onclose = null;
+        active.onerror = null;
+        active.onping = null;
+        active.close(4000, "heartbeat timeout");
+      }
+      this.scheduleReconnect();
+    }, this.heartbeatTimeoutMs);
+  }
+
+  private scheduleReconnect(): void {
+    this.clearReconnectTimer();
+    const delayMs = computeBackoffDelayMs(
+      this.attempt,
+      this.backoffBaseMs,
+      this.backoffMaxMs,
+      this.random,
+    );
+    this.attempt += 1;
+    this.setStatus("reconnecting");
+    const gen = this.generation;
+    this.reconnectTimer = this.scheduler.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      void this.openSocket();
+    }, delayMs);
+  }
+
+  private startConnectTimer(gen: number): void {
+    this.clearConnectTimer();
+    if (this.connectTimeoutMs <= 0) {
+      return;
+    }
+    this.connectTimer = this.scheduler.setTimeout(() => {
+      this.connectTimer = null;
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      const active = this.socket;
+      this.socket = null;
+      if (active) {
+        active.onopen = null;
+        active.onmessage = null;
+        active.onclose = null;
+        active.onerror = null;
+        active.onping = null;
+        active.close(4000, "connect timeout");
+      }
+      this.scheduleReconnect();
+    }, this.connectTimeoutMs);
+  }
+
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) {
+      this.scheduler.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      this.scheduler.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private clearHeartbeatTimer(): void {
+    if (this.heartbeatTimer !== null) {
+      this.scheduler.clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private clearDebounceTimer(): void {
+    if (this.debounceTimer !== null) {
+      this.scheduler.clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  private clearAllTimers(): void {
+    this.clearReconnectTimer();
+    this.clearConnectTimer();
+    this.clearHeartbeatTimer();
+    this.clearDebounceTimer();
+  }
+}
