@@ -44,9 +44,11 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 		log.Warn("database not ready, retrying", "attempt", attempt, "retry_in", delay.String(), "err", err)
 		select {
 		case <-time.After(delay):
+			delay = min(delay*2, 5*time.Second)
+			continue
 		case <-ctx.Done():
 		}
-		delay = min(delay*2, 5*time.Second)
+		break
 	}
 	// lastErr is the last real ping error (e.g. connection refused, bad
 	// password), not just "context deadline exceeded".

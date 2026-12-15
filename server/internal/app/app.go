@@ -118,7 +118,9 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 		servers["admin"] = adminSrv
 	}
 	// Both listeners drain at the same time against one deadline. Whatever
-	// hasn't finished by then is closed hard, so nothing outlives the pool.
+	// hasn't finished by then is closed hard, which cancels its request
+	// context. Handlers must use r.Context() for queries, or pool.Close()
+	// below waits for them.
 	shutdownErrs := make(chan error, len(servers))
 	for name, srv := range servers {
 		go func() {

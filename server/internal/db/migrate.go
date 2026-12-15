@@ -100,7 +100,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 // If the database is simply ahead (every unknown migration is newer than
 // anything this build has), it logs a warning and carries on. That keeps
 // rolling back to the previous image possible, which is why migrations must
-// stay compatible with the previous release (see migrations/0001_init.sql).
+// stay compatible with the previous release (see migrations/README.md).
 func apply(ctx context.Context, pool *pgxpool.Pool, ms []Migration, log *slog.Logger) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
@@ -109,6 +109,8 @@ func apply(ctx context.Context, pool *pgxpool.Pool, ms []Migration, log *slog.Lo
 	defer conn.Release()
 
 	// A session-level lock, held on this one connection for the whole run.
+	// It waits as long as another instance holds it, so say so first.
+	log.Info("taking migration lock")
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrateLockID); err != nil {
 		return fmt.Errorf("migrate: take advisory lock: %w", err)
 	}
