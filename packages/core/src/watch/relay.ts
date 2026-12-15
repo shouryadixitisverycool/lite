@@ -273,9 +273,13 @@ export class WatchRelay {
       return;
     }
     // The last results written before the drop may never have reached the watch. The next
-    // resync writes them again before anything else, and gives that write a full interval.
+    // flush, whichever pass runs it, writes them again before anything else and gives that
+    // write a full interval. Merge, so a quick flap doesn't lose a repeat not yet written.
     const cutoff = this.disconnectedAt - WATCH_BACKLOG_PASS_MS;
-    this.repeatOnReconnect = this.recentAcks.filter((r) => r.at > cutoff);
+    this.repeatOnReconnect = [
+      ...this.repeatOnReconnect,
+      ...this.recentAcks.filter((r) => r.at > cutoff),
+    ];
     this.recentAcks = [];
     this.watchIsConnected = true;
   }
@@ -352,22 +356,6 @@ export class WatchRelay {
       // haven't changed. The pass below may already write it.
       this.lastPublishedJson = null;
       await this.listIntoPending();
-      if (this.repeatOnReconnect.length > 0 && this.watchIsConnected) {
-        // Repeat the results written just before the drop, then hold new ones back for a full
-        // interval from this write.
-        const repeat = this.repeatOnReconnect;
-        try {
-          await this.publishInLock(true);
-          this.repeatOnReconnect = [];
-          const count = repeat.reduce((n, r) => n + r.count, 0);
-          this.recentAcks.push({ at: this.now(), count });
-        } catch (error) {
-          this.onError(error, "putState");
-          this.retryPublishLater();
-          this.scheduleAfterPass("put_failed");
-          return;
-        }
-      }
       const flushed = await this.passInLock();
       // A failed write in the pass is already being retried.
       if (flushed === "put_failed") return;
@@ -569,6 +557,8 @@ export class WatchRelay {
 
   /** How many more results may go out before the oldest recent write is a pass interval old. */
   private capacity(): number {
+    // Nothing new goes out until the reconnect repeat has been written.
+    if (this.repeatOnReconnect.length > 0) return 0;
     const now = this.now();
     const cutoff = now - WATCH_BACKLOG_PASS_MS;
     // An entry from the future means the wall clock moved back. Count it as written now, so
@@ -673,6 +663,17 @@ export class WatchRelay {
       return this.committed.size > 0 || this.undeletable.size > 0
         ? "hold"
         : "ok";
+    }
+    if (this.repeatOnReconnect.length > 0) {
+      try {
+        await this.publishInLock(true);
+      } catch (error) {
+        this.onError(error, "putState");
+        return "put_failed";
+      }
+      const count = this.repeatOnReconnect.reduce((n, r) => n + r.count, 0);
+      this.repeatOnReconnect = [];
+      this.recentAcks.push({ at: this.now(), count });
     }
     let result: FlushResult = "ok";
     for (const path of [...this.undeletable]) {

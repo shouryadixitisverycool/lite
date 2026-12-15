@@ -2146,6 +2146,76 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 9 fixes", () => {
+    async function sentThenPending(h: RelayHarness, fx: WorkoutFixture) {
+      const first = Array.from({ length: 100 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      const rest = Array.from({ length: 100 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(
+        ...[...first, ...rest].map((c) => h.transport.put(c)),
+      );
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(100);
+      return first.map((c) => c.msgId);
+    }
+
+    const keepsAll = (h: RelayHarness, ids: string[]) => {
+      const handled = new Set(handledIds(h.transport.lastState));
+      for (const id of ids) expect(handled.has(id)).toBe(true);
+    };
+
+    it("a disconnect and reconnect in the same tick doesn't replace unseen results", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = await sentThenPending(h, fx);
+      h.transport.setConnected(false);
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      keepsAll(h, first);
+      expect(h.transport.items.size).toBe(100);
+      await h.scheduler.advanceBy(1_000);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("two flaps before the resync runs keep the repeat", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = await sentThenPending(h, fx);
+      h.transport.setConnected(false);
+      h.transport.setConnected(true);
+      h.transport.setConnected(false);
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      keepsAll(h, first);
+      expect(h.transport.items.size).toBe(100);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("a failed repeat write is retried before anything new goes out", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = await sentThenPending(h, fx);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      await h.scheduler.advanceBy(10_000);
+      h.transport.failPuts = 1;
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(100);
+      await h.scheduler.advanceBy(1_000); // the retry writes the repeat
+      await h.relay.idle();
+      keepsAll(h, first);
+      expect(h.transport.items.size).toBe(100);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();
