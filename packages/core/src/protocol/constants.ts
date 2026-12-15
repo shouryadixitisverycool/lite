@@ -28,11 +28,12 @@ export const LIVE_BACKOFF_MAX_MS = 60_000;
 // it. See "Client rules" in docs/sync/live-and-watch.md for how 75 ms was
 // chosen.
 export const LIVE_DEBOUNCE_MS = 75;
-// The server sends a `ping` message every 30 s (LIVE_PING_INTERVAL_MS) and
-// may take up to 5 s to write it. 45 s leaves about 10 s for the network. See
-// "Client rules" in docs/sync/live-and-watch.md.
+// The server sends a `ping` message every 30 s (LIVE_PING_INTERVAL_MS), allows
+// 5 s to write it, and waits 10 s for the pong. 50 s leaves 5 s of timer slack
+// past that 45 s server bound, and covers 4 TCP retransmits (about 15 s) plus
+// write time. See "Client rules" in docs/sync/live-and-watch.md.
 export const LIVE_PING_INTERVAL_MS = 30_000;
-export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
+export const LIVE_HEARTBEAT_TIMEOUT_MS = 50_000;
 
 export const CLIENT_CONNECT_TIMEOUT_MS = 5_000;
 // HTTP request timeouts. See "Timeouts" in docs/sync-protocol.md for how

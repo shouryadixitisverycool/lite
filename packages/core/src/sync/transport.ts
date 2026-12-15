@@ -135,11 +135,17 @@ export interface FetchSyncTransportOptions {
   getToken: () => string | null | Promise<string | null>;
   /**
    * Must resolve when the response headers arrive and expose `body.getReader()`
-   * for the idle timer to work (Node, browsers, `expo/fetch`). React Native's
-   * built-in fetch buffers the whole body before it resolves, so with it the
-   * response-start timer also covers the download.
+   * for the idle timer to work (Node, browsers, `expo/fetch`). Pass
+   * `streaming: false` if using React Native's built-in fetch, which buffers
+   * the whole body before resolving.
    */
   fetch?: FetchLike;
+  /**
+   * Whether `fetch` resolves at response headers and streams `body`. Default
+   * `true`. When `false`, only `totalTimeoutMs` is enforced so slow downloads
+   * are not cut by the 6 s response-start timer.
+   */
+  streaming?: boolean;
   /** Request sent to response headers, for a small body. Default 6 s. */
   responseStartTimeoutMs?: number;
   /** Added to the response-start timer per byte of request body. Default 32 KiB/s. */
@@ -240,6 +246,7 @@ export function createFetchSyncTransport(
     1,
     options.maxTimeoutScale ?? CLIENT_TIMEOUT_MAX_SCALE,
   );
+  const streaming = options.streaming ?? true;
   const scheduler = options.scheduler ?? defaultTransportScheduler();
   const now = options.now ?? (() => Date.now());
   // Consecutive requests that timed out. A link too slow for the base timers
@@ -355,25 +362,41 @@ export function createFetchSyncTransport(
       totalMs > 0
         ? scheduler.setTimeout(fire("total", totalMs), totalMs)
         : undefined;
-    armPhase("response_start", startLimitMs);
+    if (streaming) {
+      armPhase("response_start", startLimitMs);
+    }
     let reader: ReadableStreamReaderLike | null = null;
+    let responseConsumed = false;
 
     try {
       const fetchFn = resolveFetch();
-      const response = await Promise.race([
-        fetchFn(`${baseUrl}${path}`, {
-          method: init.method,
-          headers,
-          ...(init.body !== undefined ? { body: init.body } : {}),
-          ...(controller ? { signal: controller.signal } : {}),
-        }),
-        expired,
-      ]);
+      const fetchPromise = fetchFn(`${baseUrl}${path}`, {
+        method: init.method,
+        headers,
+        ...(init.body !== undefined ? { body: init.body } : {}),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      // If a timer fires before fetch settles (e.g. a fetch that ignores
+      // AbortSignal), cancel any late response body so it does not leak a socket.
+      void fetchPromise.then(
+        (res) => {
+          if (!responseConsumed && state.timedOut !== null) {
+            streamReader(res.body)
+              ?.cancel?.(state.timedOut)
+              ?.catch(() => {});
+          }
+        },
+        () => {},
+      );
+      const response = await Promise.race([fetchPromise, expired]);
+      responseConsumed = true;
 
       let text: string;
       const Decoder = g.TextDecoder;
       reader =
-        typeof Decoder === "function" ? streamReader(response.body) : null;
+        streaming && typeof Decoder === "function"
+          ? streamReader(response.body)
+          : null;
       if (reader !== null && Decoder !== undefined) {
         armPhase("idle", idleLimitMs);
         const decoder = new Decoder("utf-8");
@@ -433,13 +456,14 @@ export function createFetchSyncTransport(
         retryAfterMs,
       };
     } catch (error) {
+      if (reader !== null) {
+        const pending = reader.cancel?.(state.timedOut ?? error);
+        pending?.catch(() => {});
+        reader = null;
+      }
       const timeout = state.timedOut;
       if (timeout !== null) {
         consecutiveTimeouts += 1;
-        if (reader !== null) {
-          const pending = reader.cancel?.(timeout);
-          pending?.catch(() => {});
-        }
         return {
           ok: false,
           kind: "network",

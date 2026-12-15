@@ -403,7 +403,7 @@ async function backingOff(failure: HttpResult<PullResponse>) {
 }
 
 describe("SyncEngine cuts backoff short on good news", () => {
-  it("a live hello runs the retry now, and requestCycle waits for it", async () => {
+  it("a live hello runs the retry now once per failure streak, and requestCycle waits for it", async () => {
     const { scheduler, t } = await backingOff(HTTP_500);
     let resolved = false;
     void t.engine.requestCycle("live_hello").then(() => {
@@ -413,27 +413,45 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(t.pulls).toBe(2);
     expect(resolved).toBe(false);
     expect(scheduler.timers.size).toBe(0);
-    t.gates.shift()?.(t.ok("c-1"));
+    t.gates.shift()?.(HTTP_500);
     await flushMicrotasks();
     expect(resolved).toBe(true);
+    expect(t.engine.getState().status).toBe("backoff");
+
+    // A second hello in the same failure streak does not cut backoff short again.
+    let secondResolved = false;
+    void t.engine.requestCycle("live_hello").then(() => {
+      secondResolved = true;
+    });
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(secondResolved).toBe(true);
+
+    // After a retry succeeds, hello can cut a fresh failure streak short again.
+    await scheduler.advanceBy(10 * 60_000);
+    expect(t.pulls).toBe(3);
+    t.gates.shift()?.(t.ok("c-1"));
+    await flushMicrotasks();
     expect(t.engine.getState()).toMatchObject({ status: "idle", attempt: 0 });
   });
 
-  it("a live hello still waits out a Retry-After floor", async () => {
-    const { scheduler, t } = await backingOff({
-      ok: false,
-      kind: "http",
-      status: 503,
-      errorBody: null,
-      retryAfterMs: 5_000,
-    });
-    t.engine.trigger("live_hello");
-    await flushMicrotasks();
-    expect(t.pulls).toBe(1);
-    await scheduler.advanceBy(4_999);
-    expect(t.pulls).toBe(1);
-    await scheduler.advanceBy(1);
-    expect(t.pulls).toBe(2);
+  it("a live hello still waits out a Retry-After floor, including on 502 and 504", async () => {
+    for (const status of [502, 503, 504]) {
+      const { scheduler, t } = await backingOff({
+        ok: false,
+        kind: "http",
+        status,
+        errorBody: null,
+        retryAfterMs: 5_000,
+      });
+      t.engine.trigger("live_hello");
+      await flushMicrotasks();
+      expect(t.pulls).toBe(1);
+      await scheduler.advanceBy(4_999);
+      expect(t.pulls).toBe(1);
+      await scheduler.advanceBy(1);
+      expect(t.pulls).toBe(2);
+    }
   });
 
   it("a bypassed retry that fails keeps growing the backoff", async () => {
@@ -530,7 +548,192 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(t.engine.getState().nextRetryAtMs).toBe(retryAt);
   });
 
-  it("noteServerReachable does nothing when idle, syncing, stopped or blocked", async () => {
+  it("a good-news signal arriving while a stale cycle is in flight runs its follow-up on backoff", async () => {
+    // live_hello during a cycle that fails into backoff runs the follow-up right
+    // away, and requestCycle("live_hello") waits for that follow-up to finish.
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    void t.engine.requestCycle("launch");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+
+    let helloResolved = false;
+    void t.engine.requestCycle("live_hello").then(() => {
+      helloResolved = true;
+    });
+    await flushMicrotasks();
+    expect(t.pulls).toBe(1);
+    expect(helloResolved).toBe(false);
+
+    // The stale request times out: the follow-up starts at once instead of backing off.
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    expect(helloResolved).toBe(false);
+    expect(scheduler.timers.size).toBe(0);
+
+    t.gates.shift()?.(t.ok("c-1"));
+    await flushMicrotasks();
+    expect(helloResolved).toBe(true);
+    expect(t.engine.getState()).toMatchObject({ status: "idle", attempt: 0 });
+  });
+
+  it("noteServerReachable during a failing cycle runs once on network failure, not on 500", async () => {
+    const scheduler1 = new TestScheduler();
+    const t1 = gatedEngine(scheduler1);
+    void t1.engine.requestCycle("launch");
+    await flushMicrotasks();
+    t1.engine.noteServerReachable();
+    t1.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t1.pulls).toBe(2);
+    t1.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t1.engine.getState().status).toBe("backoff");
+
+    const scheduler2 = new TestScheduler();
+    const t2 = gatedEngine(scheduler2);
+    void t2.engine.requestCycle("launch");
+    await flushMicrotasks();
+    t2.engine.noteServerReachable();
+    t2.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+    expect(t2.pulls).toBe(1);
+    expect(t2.engine.getState().status).toBe("backoff");
+  });
+
+  it("a mixed failure streak (network -> 500 -> network) gets at most one live bypass", async () => {
+    const { t } = await backingOff(OFFLINE);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    t.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+
+    t.engine.trigger("online");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(3);
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+
+    t.engine.noteServerReachable();
+    t.engine.trigger("live_hello");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(3);
+  });
+
+  it("checkMeta() does not reset backoff or re-arm the live bypass", async () => {
+    const { t } = await backingOff(OFFLINE);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+    t.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect(t.engine.getState().attempt).toBe(2);
+
+    const meta = await t.engine.checkMeta();
+    expect(meta.ok).toBe(true);
+    expect(t.engine.getState().attempt).toBe(2);
+    t.engine.noteServerReachable();
+    await flushMicrotasks();
+    expect(t.pulls).toBe(2);
+  });
+
+  it("a successful push does not reset backoff when pulls are failing", async () => {
+    const scheduler = new TestScheduler();
+    const store = new MemorySyncStore();
+    let pushes = 0;
+    let pulls = 0;
+    const engine = new SyncEngine({
+      store,
+      protocolVersion: 1,
+      selfUserId: null,
+      scheduler,
+      now: () => scheduler.nowMs,
+      random: () => 0.5,
+      recomputePrs: async () => {},
+      transport: {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => {
+          pushes += 1;
+          return {
+            ok: true,
+            status: 200,
+            data: {
+              rev: pushes,
+              results: req.ops.map((op) => ({
+                opId: op.opId,
+                status: "applied" as const,
+                rev: pushes,
+              })),
+            },
+          };
+        },
+        pull: async () => {
+          pulls += 1;
+          return HTTP_500;
+        },
+      },
+    });
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({
+        firstSyncDone: true,
+        cursor: "c-0",
+        lastProtocolVersion: 1,
+      });
+      await tx.appendOutbox({
+        opId: "0193c8a1-0000-7000-8000-000000000001",
+        entity: "profile",
+        rowId: "0193c8a1-0000-7000-8000-000000000002",
+        kind: "upsert",
+        fields: {
+          displayName: "A",
+          unitPref: "kg",
+          defaultRestSeconds: 90,
+          updatedAt: "2026-12-15T10:00:00.000Z",
+        },
+        createdAt: scheduler.nowMs,
+      });
+    });
+    engine.trigger("launch");
+    await flushMicrotasks();
+    expect(pushes).toBe(1);
+    expect(pulls).toBe(1);
+    expect(engine.getState().attempt).toBe(1);
+
+    // Enqueue another op and retry: push succeeds, pull fails again; attempt must keep growing.
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({
+        firstSyncDone: true,
+        cursor: "c-0",
+        lastProtocolVersion: 1,
+      });
+      await tx.appendOutbox({
+        opId: "0193c8a1-0000-7000-8000-000000000003",
+        entity: "profile",
+        rowId: "0193c8a1-0000-7000-8000-000000000002",
+        kind: "upsert",
+        fields: {
+          displayName: "B",
+          unitPref: "kg",
+          defaultRestSeconds: 90,
+          updatedAt: "2026-12-15T10:01:00.000Z",
+        },
+        createdAt: scheduler.nowMs,
+      });
+    });
+    await scheduler.advanceBy(1_000);
+    expect(pushes).toBe(2);
+    expect(pulls).toBe(2);
+    expect(engine.getState().attempt).toBe(2);
+  });
+
+  it("noteServerReachable does nothing when idle, stopped or blocked, and never overlaps a running cycle", async () => {
     const scheduler = new TestScheduler();
     const t = gatedEngine(scheduler);
     t.engine.noteServerReachable();
@@ -541,7 +744,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     t.engine.noteServerReachable();
     await flushMicrotasks();
     expect(t.pulls).toBe(1);
-    t.gates.shift()?.(OFFLINE);
+    t.gates.shift()?.(t.ok("c-1"));
     await flushMicrotasks();
     t.engine.stop();
     t.engine.noteServerReachable();

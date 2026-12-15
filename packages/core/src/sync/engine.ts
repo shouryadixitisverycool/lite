@@ -249,7 +249,7 @@ function classifyHttpFailure(
   if (status === 500 || status === 502 || status === 503 || status === 504) {
     return {
       kind: "retry",
-      retryAfterMs: status === 503 ? retryAfterMs : null,
+      retryAfterMs,
       reason: errorBody?.message ?? `HTTP ${status}`,
     };
   }
@@ -534,7 +534,6 @@ function isValidPushResponse(
 function isImmediateBypassTrigger(reason: SyncTriggerReason): boolean {
   return (
     reason === "launch" ||
-    reason === "live_hello" ||
     reason === "foreground" ||
     reason === "online" ||
     reason === "manual_refresh"
@@ -587,8 +586,14 @@ export class SyncEngine {
   private retryAfterUntilMs: number | null = null;
   /** The failure behind the current backoff got no HTTP response at all. */
   private backoffAfterNetworkError = false;
-  /** A reachability signal already cut this failure streak's backoff short. */
+  /** A live signal already cut this failure streak's backoff short. */
   private reachableBypassUsed = false;
+  /** Which phase caused the current failure streak, so a push cannot reset a pull streak. */
+  private lastFailurePhase: "push" | "pull" | null = null;
+  /** Good-news signals that arrived while a cycle was already running. */
+  private pendingImmediateBypass = false;
+  private pendingHelloSignal = false;
+  private pendingReachableSignal = false;
   private block: SyncBlockState | null = null;
   private lastMeta: MetaResponse | null = null;
   private lastMetaCheckAtMs: number | null = null;
@@ -689,6 +694,7 @@ export class SyncEngine {
     this.sessionGeneration += 1;
     this.dirty = false;
     this.drainDirtyAutomatically = false;
+    this.clearPendingSignals();
     this.clearRetryTimer();
     this.releaseWaiters();
 
@@ -734,9 +740,9 @@ export class SyncEngine {
   /**
    * Marks the sync loop dirty. Starts immediately if idle, or bypasses client jitter
    * (while still honoring any server-mandated Retry-After floor) for
-   * launch / live_hello / foreground / online / manual_refresh triggers.
-   * live_changed bypasses it once per failure streak, after a network error
-   * only (see noteServerReachable()).
+   * launch / foreground / online / manual_refresh triggers.
+   * live_hello bypasses once per failure streak; live_changed bypasses once per
+   * failure streak after a network error only (see noteServerReachable()).
    */
   trigger(reason: SyncTriggerReason): void {
     this.markDirty(reason, null);
@@ -746,16 +752,22 @@ export class SyncEngine {
    * Call when something other than a sync request shows the server is
    * reachable: a live `ping`, or any live traffic the app doesn't nudge on.
    * If the loop is waiting out a backoff that a network error caused (no HTTP
-   * response), the retry runs now. This happens at most once per failure
-   * streak, so a link where the socket works and HTTP doesn't costs one extra
-   * attempt, not one per keepalive. A backoff after an HTTP error stands: the
-   * server answered then too, so hearing from it again proves nothing.
+   * response), the retry runs now. If a cycle is already running, the signal is
+   * kept for when that cycle finishes, in case it times out into backoff. This
+   * happens at most once per failure streak, so a link where the socket works
+   * and HTTP doesn't costs one extra attempt, not one per keepalive. A backoff
+   * after an HTTP error stands: the server answered then too, so hearing from
+   * it again proves nothing.
    */
   noteServerReachable(): void {
+    if (this.stopped || this.block !== null) {
+      return;
+    }
+    if (this.runnerActive) {
+      this.pendingReachableSignal = true;
+      return;
+    }
     if (
-      this.stopped ||
-      this.block !== null ||
-      this.runnerActive ||
       this.retryTimer === null ||
       this.getRemainingRetryAfterMs() > 0 ||
       !this.takeReachableBypass()
@@ -768,6 +780,14 @@ export class SyncEngine {
     void this.drainQueue();
   }
 
+  private takeHelloBypass(): boolean {
+    if (this.reachableBypassUsed) {
+      return false;
+    }
+    this.reachableBypassUsed = true;
+    return true;
+  }
+
   private takeReachableBypass(): boolean {
     if (!this.backoffAfterNetworkError || this.reachableBypassUsed) {
       return false;
@@ -776,11 +796,18 @@ export class SyncEngine {
     return true;
   }
 
+  private clearPendingSignals(): void {
+    this.pendingImmediateBypass = false;
+    this.pendingHelloSignal = false;
+    this.pendingReachableSignal = false;
+  }
+
   /** A request succeeded: the next failure starts a fresh streak. */
   private resetBackoffStreak(): void {
     this.attempt = 0;
     this.backoffAfterNetworkError = false;
     this.reachableBypassUsed = false;
+    this.lastFailurePhase = null;
   }
 
   /**
@@ -813,6 +840,13 @@ export class SyncEngine {
     }
 
     if (this.runnerActive) {
+      if (isImmediateBypassTrigger(reason)) {
+        this.pendingImmediateBypass = true;
+      } else if (reason === "live_hello") {
+        this.pendingHelloSignal = true;
+      } else if (reason === "live_changed") {
+        this.pendingReachableSignal = true;
+      }
       // The running loop consumes the dirty flag, and these waiters with it.
       return;
     }
@@ -828,9 +862,11 @@ export class SyncEngine {
     }
 
     if (this.retryTimer !== null) {
-      // A live `changed` shows the server is up, like noteServerReachable().
+      // A live `hello` cuts backoff short once per failure streak; `changed`
+      // does so only after a network error, like noteServerReachable().
       const bypass =
         isImmediateBypassTrigger(reason) ||
+        (reason === "live_hello" && this.takeHelloBypass()) ||
         (reason === "live_changed" && this.takeReachableBypass());
       if (!bypass) {
         this.releaseWaiters();
@@ -910,9 +946,6 @@ export class SyncEngine {
       };
     }
 
-    if (this.getRemainingRetryAfterMs() === 0) {
-      this.resetBackoffStreak();
-    }
     this.lastMeta = meta;
 
     if (this.protocolVersion < meta.minProtocolVersion) {
@@ -1004,6 +1037,7 @@ export class SyncEngine {
           }
 
           this.dirty = false;
+          this.clearPendingSignals();
           const waiters = this.dirtyWaiters.splice(0);
           let result: SyncCycleResult;
           try {
@@ -1028,6 +1062,7 @@ export class SyncEngine {
             return;
           }
           this.dirty = false;
+          this.clearPendingSignals();
           const waiters = this.dirtyWaiters.splice(0);
           let result: SyncCycleResult;
           try {
@@ -1047,6 +1082,31 @@ export class SyncEngine {
           ) {
             continue;
           }
+          // A good-news signal that arrived while this stale cycle was in
+          // flight still runs its one follow-up instead of sitting in backoff.
+          if (
+            result.status === "backoff" &&
+            !this.stopped &&
+            this.block === null
+          ) {
+            const floor = this.getRemainingRetryAfterMs();
+            if (floor > 0) {
+              if (this.pendingImmediateBypass) {
+                this.scheduleRetryTimer(floor);
+              }
+              return;
+            }
+            const bypass =
+              this.pendingImmediateBypass ||
+              (this.pendingHelloSignal && this.takeHelloBypass()) ||
+              (this.pendingReachableSignal && this.takeReachableBypass());
+            if (bypass) {
+              this.clearRetryTimer();
+              this.dirty = true;
+              this.drainDirtyAutomatically = true;
+              continue;
+            }
+          }
           return;
         }
 
@@ -1054,6 +1114,7 @@ export class SyncEngine {
       }
     } finally {
       this.runnerActive = false;
+      this.clearPendingSignals();
       // Whatever is still waiting won't run without new input: the loop
       // stopped, blocked, or parked the dirty flag behind a retry timer.
       this.releaseWaiters();
@@ -1095,6 +1156,7 @@ export class SyncEngine {
     this.clearRetryTimer();
     this.dirty = false;
     this.drainDirtyAutomatically = false;
+    this.clearPendingSignals();
     this.block = block;
     this.status = "blocked";
     this.releaseWaiters();
@@ -1339,6 +1401,7 @@ export class SyncEngine {
                 continue;
               }
 
+              this.lastFailurePhase = "push";
               return this.handleClassification(
                 classifyHttpFailure(pushRes),
                 scheduleBackoffTimer,
@@ -1348,6 +1411,7 @@ export class SyncEngine {
             if (
               !isValidPushResponse(pushRes.data, batch.entries, this.selfUserId)
             ) {
+              this.lastFailurePhase = "push";
               return this.enterBackoff(
                 "Invalid push response payload from server",
                 null,
@@ -1355,7 +1419,9 @@ export class SyncEngine {
               );
             }
 
-            this.resetBackoffStreak();
+            if (this.lastFailurePhase !== "pull") {
+              this.resetBackoffStreak();
+            }
             this.retryAfterUntilMs = null;
 
             const outcome = await this.store.transaction(async (tx) => {
@@ -1412,6 +1478,7 @@ export class SyncEngine {
         }
 
         if (!pullRes.ok) {
+          this.lastFailurePhase = "pull";
           return this.handleClassification(
             classifyHttpFailure(pullRes),
             scheduleBackoffTimer,
@@ -1421,6 +1488,7 @@ export class SyncEngine {
         const page = pullRes.data;
         if (!isValidPullResponse(page, this.selfUserId)) {
           // Spec: malformed response (e.g. missing/invalid owners) is a server bug; discard and treat like 500.
+          this.lastFailurePhase = "pull";
           return this.enterBackoff(
             "Invalid pull response payload from server",
             null,

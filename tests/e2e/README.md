@@ -44,7 +44,7 @@ The suite prints push, pull and live round-trip latencies at the end.
 
 `chaos.e2e.test.ts` puts each device behind its own `ChaosProxy`, a small TCP proxy that carries both the HTTP sync traffic and the `/v1/live` WebSocket. It adds latency and jitter, caps bandwidth, stalls like a lost packet, resets random connections, refuses or blackholes everything for an offline period, and freezes sockets without closing them (half-open). It also knows where HTTP requests start and end, so a test can reset a push half-way through the upload, or after the server committed it but before the client reads the answer. Toxiproxy works on byte streams and timers only, so those faults would race; an in-process proxy also needs nothing extra in CI.
 
-Devices use production backoff and timeouts. Two things are shortened so the suite runs in about two minutes: the server pings every second (`LITE_LIVE_PING_INTERVAL=1s`) and the client's silence timeout is 3 s instead of 45 s. Devices are wired like the app: live traffic tells the engine the server can be reached (`onAlive` to `noteServerReachable()`), and a successful sync tells a reconnecting live socket.
+Devices use production backoff and timeouts. Two things are shortened so the suite runs in about two minutes: the server pings every second (`LITE_LIVE_PING_INTERVAL=1s`) and the client's silence timeout is 3 s instead of 50 s. Devices are wired like the app: live traffic tells the engine the server can be reached (`onAlive` to `noteServerReachable()`), and a successful sync tells a reconnecting live socket.
 
 Scenarios:
 

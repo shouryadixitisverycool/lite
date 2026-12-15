@@ -136,7 +136,7 @@ function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
  * State machine for the GET /v1/live nudge WebSocket.
  * Nudges on the leading edge of `hello` and `changed`, folds messages that arrive
  * during the nudge's cycle or the short window after it into one follow-up, enforces
- * the 45s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
+ * the 50s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
  * backoff up to 60s.
  */
 export class LiveClient {
@@ -248,7 +248,11 @@ export class LiveClient {
    * Call when the transport receives a ping frame if the underlying WebSocket does not fire `onping`.
    */
   notifyActivity(): void {
-    if (this.socket !== null && this.desiredConnected) {
+    if (
+      this.status === "connected" &&
+      this.socket !== null &&
+      this.desiredConnected
+    ) {
       this.resetHeartbeatTimer();
       this.emitAlive();
     }

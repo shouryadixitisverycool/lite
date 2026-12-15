@@ -156,35 +156,35 @@ How the values were picked, using the links in the chaos suite (`tests/e2e/chaos
 - Idle. A pull page arrives in many chunks, a few KiB each. Gaps on a working link come from lost packets. TCP retransmits after about 1, 2 and 4 s, so a segment lost three times in a row costs 7 s. 8 s stays above that.
 - Total. A 1,000-row first-sync page is about 280 KiB. At 32 KiB/s (weak 3G) that takes 9 s, and the chaos suite's 296-op outbox (about 650 KiB) drains in 5 s at 256 KiB/s. 60 s only stops a request that moves forever. It never cuts a healthy one.
 
-The idle timer needs a fetch that resolves when the headers arrive and exposes the body as a stream: Node, browsers, and `expo/fetch` in the app. React Native's built-in fetch reads the whole body before it resolves, so with it the response-start timer also covers the download.
+The idle timer needs a fetch that resolves when the headers arrive and exposes the body as a stream: Node, browsers, and `expo/fetch` in the app. React Native's built-in fetch reads the whole body before it resolves, so a caller stuck with it must pass `streaming: false` to use only the 60 s total cap instead of letting the 6 s response-start timer cut slow downloads.
 
-The server's 10 s request deadline is longer than the response-start timer. A request the server is still working on after 6 s can time out on the client and commit on the server. The retry then gets `duplicate`, as for any lost response.
+The server's 10 s request deadline is longer than the initial 6 s response-start timer. A request the server is still working on after 6 s can time out on the client and commit on the server. The retry then gets `duplicate`, as for any lost response. Because consecutive timeouts double the timer to 12 s (above the 10 s server deadline), an overloaded server answers `503` on the retry and stops looking like a network error.
 
 ## Retries and backoff
 
 | Response | Client does |
 |---|---|
 | Network error, timeout, `500`, `502`, `503`, `504` | Retry the same request after backoff |
-| `429` or `503` with `Retry-After` | Wait at least `Retry-After`, then retry |
+| `429` or `5xx` with `Retry-After` | Wait at least `Retry-After`, then retry |
 | `413` | Halve the batch and retry at once. A single operation that still gets `413` is dropped with a local error. |
 | `401` | Stop. Ask the user to sign in. |
 | `426`, `400 protocol_too_new` | Stop. Show the banner. Check `/v1/meta` again on next launch. |
 | Other `4xx` | Log it, stop the sync loop for this session, and show "Sync error" in settings. It's a bug in the client or server. |
 | `200` with rejected operations | Not an error. See [rejected operations](sync/push-pull.md#rejected-operations). |
 
-Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` only after a request succeeds.
+Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` only after a sync request succeeds (and a push never resets a pull failure streak, nor does `GET /v1/meta`).
 
-Some events show the server can be reached again. Then the client retries at once instead of waiting out the backoff. `Retry-After` is still honored, and `attempt` keeps counting until a request succeeds, so if the retry fails the next wait is longer.
+Some events show the server can be reached again. Then the client retries at once instead of waiting out the backoff. `Retry-After` is still honored, and `attempt` keeps counting until a sync request succeeds, so if the retry fails the next wait is longer.
 
 | Event | Cuts the backoff short |
 |---|---|
 | App comes to the foreground, network changes from offline to online, pull to refresh, launch | Always |
-| Live `hello` | Always. The socket just connected, so the server is up and reachable. |
+| Live `hello` | Once per failure streak. The socket just connected, so a restart or proxy `502`/`503` recovers at once, while a broken database with a flapping socket costs at most one extra retry per streak. |
 | Live `changed` or `ping`, or a ping frame | Once per failure streak, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
 
 The live socket's own reconnect backoff works the same way the other way round: when a sync request succeeds while the socket waits to reconnect, it reconnects at once, at most once between two `hello`s. See [client rules](sync/live-and-watch.md#client-rules).
 
-These rules never start a second cycle. A cycle already running finishes first, and the event becomes the one follow-up described in [the sync loop](sync/push-pull.md#the-sync-loop).
+These rules never start a second cycle. A cycle already running finishes first, and the event becomes the one follow-up described in [the sync loop](sync/push-pull.md#the-sync-loop), even if that running cycle fails into backoff.
 
 Retrying a push is always safe. Every operation has an ID, and the server answers `duplicate` for one it already applied.
 

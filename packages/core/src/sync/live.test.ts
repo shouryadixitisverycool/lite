@@ -166,7 +166,7 @@ describe("LiveClient", () => {
     expect(scheduler.pendingCount()).toBe(0);
   });
 
-  it("closes and reconnects after 45s of silence and resets timer on ping", async () => {
+  it("closes and reconnects after 50s of silence and resets timer on ping", async () => {
     const scheduler = new FakeScheduler();
     const sockets: FakeLiveSocket[] = [];
 
@@ -192,6 +192,13 @@ describe("LiveClient", () => {
       scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
       sockets[0]?.emitMessage({ t: "ping" });
     }
+    // A ping delayed by 19 s past the 30 s interval (49 s total) keeps the
+    // socket alive under the 50 s timeout.
+    scheduler.advanceBy(LIVE_PING_INTERVAL_MS + 19_000);
+    sockets[0]?.emitMessage({ t: "ping" });
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.closedWith).toBeNull();
+
     // A ping frame counts too.
     scheduler.advanceBy(LIVE_PING_INTERVAL_MS);
     sockets[0]?.onping?.();
@@ -199,7 +206,7 @@ describe("LiveClient", () => {
     expect(sockets).toHaveLength(1);
     expect(sockets[0]?.closedWith).toBeNull();
 
-    // 45 s since the last keepalive: close and schedule a reconnect (attempt 0 => 1000ms).
+    // 50 s since the last keepalive: close and schedule a reconnect (attempt 0 => 1000ms).
     scheduler.advanceBy(1);
     expect(sockets[0]?.closedWith).toEqual({
       code: 4000,
@@ -214,8 +221,40 @@ describe("LiveClient", () => {
     client.disconnect();
   });
 
-  it("leaves 15 s between the ping interval and the silence timeout", () => {
-    expect(LIVE_HEARTBEAT_TIMEOUT_MS - LIVE_PING_INTERVAL_MS).toBe(15_000);
+  it("leaves 20 s between the ping interval and the silence timeout", () => {
+    expect(LIVE_HEARTBEAT_TIMEOUT_MS - LIVE_PING_INTERVAL_MS).toBe(20_000);
+  });
+
+  it("ignores notifyActivity() while the socket is still connecting", async () => {
+    const scheduler = new FakeScheduler();
+    const sockets: FakeLiveSocket[] = [];
+    let alive = 0;
+
+    const client = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok-123",
+      scheduler,
+      createSocket: () => {
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      onNudge: () => {},
+      onAlive: () => {
+        alive += 1;
+      },
+    });
+
+    client.connect();
+    await Promise.resolve();
+    expect(client.getStatus()).toBe("connecting");
+    client.notifyActivity();
+    expect(alive).toBe(0);
+
+    sockets[0]?.emitOpen();
+    client.notifyActivity();
+    expect(alive).toBe(1);
+    client.disconnect();
   });
 
   it("stops without reconnecting on 4401, 4426, and 4400", async () => {

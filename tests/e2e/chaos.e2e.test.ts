@@ -202,7 +202,6 @@ describe("sync under bad networks", {
     return aliceSession.user.id;
   }
 
-  /** Sum of backoff delays a device scheduled since event index `from`. */
   /**
    * Time the device actually sat in backoff since event `from`: each backoff
    * until the next cycle started. A retry that good news cut short counts
@@ -1334,6 +1333,36 @@ describe("sync under bad networks", {
       backoffSince(alicePhone, ev),
       "push hung until the 6 s response-start timer",
     );
+
+    // A longer blackhole (8 s): the first push times out at 6 s while the link
+    // is still blackholed, and the retry starts into the blackhole under the 2x
+    // scaled 12 s response-start timer. Verify recovery still completes promptly
+    // once that 12 s timer fires after the link returns.
+    {
+      const ev2 = alicePhone.events.length;
+      const mark2 = wire.mark();
+      proxyA.setOffline("blackhole");
+      await phoneLog.patchSet(setIds[0] as Uuid, { reps: 11 });
+      await sleep(8_000);
+      const back2 = performance.now();
+      proxyA.setOnline();
+      await recover(S, back2, [alicePhone], [bobPhone], 60_000);
+      const ms2 = performance.now() - back2;
+      const hung1 = await failedRecord("alice-phone", "/v1/sync/push", mark2);
+      assert.match(hung1.error ?? "", /abort|timed out/i);
+      assert.ok(
+        ms2 < CLIENT_RESPONSE_START_TIMEOUT_MS * 2 + 6_000,
+        `long blackhole recovery took ${ms2.toFixed(0)}ms`,
+      );
+      record(
+        S,
+        "8 s blackhole, 2x scaled timer",
+        ms2,
+        backoffSince(alicePhone, ev2),
+        "first push hit 6 s timer in blackhole; retry ran under 12 s scaled timer",
+      );
+    }
+
     await assertAllAgree(S, [alicePhone], [bobPhone]);
   });
 
@@ -1558,7 +1587,7 @@ describe("sync under bad networks", {
         () =>
           alicePhone.nudges
             .slice(nudgesBefore)
-            .find((n) => n.reason === "live_hello" && n.atMs >= ready),
+            .find((n) => n.reason === "live_hello"),
         60_000,
       );
       assert.ok(

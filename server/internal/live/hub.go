@@ -19,9 +19,10 @@ import (
 const (
 	defaultCoalesceWindow = time.Second
 	// Clients (LIVE_HEARTBEAT_TIMEOUT_MS in @lite/core) drop a socket after
-	// 45 s with no message. That covers one ping interval, a write that takes
-	// the full write timeout, and about 10 s of network delay. Change both
-	// together, and don't ping more often: each ping wakes the phone's radio.
+	// 50 s with no message. That covers one ping interval (30 s), a write that
+	// takes the full write timeout (5 s), the ping timeout (10 s), and 5 s of
+	// slack. Change both together, and don't ping more often: each ping wakes
+	// the phone's radio.
 	defaultPingInterval = 30 * time.Second
 	defaultWriteTimeout = 5 * time.Second
 	defaultPingTimeout  = 10 * time.Second
@@ -316,7 +317,7 @@ func (h *Hub) ServeConn(reqCtx context.Context, conn *websocket.Conn, userID, de
 	// Sent next to every ping frame. Ping frames never reach the app: neither
 	// React Native's WebSocket nor the browser API exposes them, so a client
 	// that judges liveness by what it hears would drop a healthy idle socket
-	// every 45 s. Clients ignore unknown types, so old ones only see traffic.
+	// every 50 s. Clients ignore unknown types, so old ones only see traffic.
 	keepalivePayload := []byte(`{"t":"ping"}`)
 
 	helloPayload, err := json.Marshal(helloMsg{T: "hello", V: version.ProtocolVersion})

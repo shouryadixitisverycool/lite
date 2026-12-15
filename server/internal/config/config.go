@@ -109,9 +109,9 @@ func Load(getenv func(string) string) (Config, error) {
 		case d <= 0:
 			bad("LITE_LIVE_PING_INTERVAL", "must be positive, got %s", d)
 		case d > 30*time.Second:
-			// Clients drop a socket after 45 s of silence. 30 s pings plus
-			// the 5 s write timeout leave about 10 s for the network; slower
-			// pings make idle sockets reconnect.
+			// Clients drop a socket after 50 s of silence. 30 s pings plus
+			// the 5 s write timeout and 10 s pong timeout leave 5 s of slack;
+			// slower pings make idle sockets reconnect.
 			bad("LITE_LIVE_PING_INTERVAL", "must be at most 30s, got %s", d)
 		default:
 			c.LivePingInterval = d

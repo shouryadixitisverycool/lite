@@ -401,7 +401,7 @@ describe("createFetchSyncTransport timeouts", () => {
     expect(result).toMatchObject({ ok: true, data: { cursor: "練習" } });
   });
 
-  it("caps a request that keeps moving at 60 s", async () => {
+  it("caps a request that keeps moving at 60 s and cancels its stream reader", async () => {
     const { scheduler, calls, transport } = setup();
     let result: unknown = null;
     void transport.pull({ cursor: null }, 1).then((r) => {
@@ -422,6 +422,132 @@ describe("createFetchSyncTransport timeouts", () => {
       timeout: "total",
       message: "Request timed out after 60000ms",
     });
+    expect(s.cancelled).toBe(true);
+  });
+
+  it("scales the idle timer up to 2x after a timeout", async () => {
+    const { scheduler, calls, transport } = setup();
+    // First attempt times out at 8 s idle.
+    let first: unknown = null;
+    void transport.pull({ cursor: null }, 1).then((r) => {
+      first = r;
+    });
+    await flush();
+    const s1 = streamingResponse();
+    calls[0]?.answer(s1.response);
+    await flush();
+    await scheduler.advanceBy(8_000);
+    expect(first).toMatchObject({ timeout: "idle" });
+    expect(s1.cancelled).toBe(true);
+
+    // Second attempt gets 16 s idle.
+    let second: unknown = null;
+    void transport.pull({ cursor: null }, 1).then((r) => {
+      second = r;
+    });
+    await flush();
+    const s2 = streamingResponse();
+    calls[1]?.answer(s2.response);
+    await flush();
+    await scheduler.advanceBy(15_999);
+    expect(second).toBeNull();
+    await scheduler.advanceBy(1);
+    expect(second).toMatchObject({
+      timeout: "idle",
+      message: "Request timed out: response stalled for 16000ms",
+    });
+    expect(s2.cancelled).toBe(true);
+  });
+
+  it("cancels the stream reader on a non-timeout mid-stream error", async () => {
+    const scheduler = new ManualScheduler();
+    let cancelled = false;
+    let reads = 0;
+    const transport = createFetchSyncTransport({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok",
+      scheduler,
+      fetch: async () => ({
+        status: 200,
+        headers: { get: () => null },
+        text: async () => "",
+        body: {
+          getReader: () => ({
+            read: async () => {
+              reads += 1;
+              if (reads === 1) {
+                return {
+                  done: false,
+                  value: new TextEncoder().encode("{"),
+                };
+              }
+              throw new Error("socket reset mid-body");
+            },
+            cancel: async () => {
+              cancelled = true;
+            },
+          }),
+        },
+      }),
+    });
+
+    const result = await transport.pull({ cursor: null }, 1);
+    expect(result).toMatchObject({
+      ok: false,
+      kind: "network",
+      message: "socket reset mid-body",
+    });
+    expect(cancelled).toBe(true);
+    expect(scheduler.timers.size).toBe(0);
+  });
+
+  it("cancels a late-resolving fetch response body after a response-start timeout", async () => {
+    const { scheduler, calls, transport } = setup();
+    let result: unknown = null;
+    void transport.pull({ cursor: null }, 1).then((r) => {
+      result = r;
+    });
+    await flush();
+    await scheduler.advanceBy(6_000);
+    expect(result).toMatchObject({ timeout: "response_start" });
+
+    // A fetch that ignored AbortSignal later resolves with a streamed body.
+    const late = streamingResponse();
+    calls[0]?.answer(late.response);
+    await flush();
+    expect(late.cancelled).toBe(true);
+  });
+
+  it("streaming: false skips response-start and enforces only the total cap", async () => {
+    const scheduler = new ManualScheduler();
+    let answer: (res: FetchResponseLike) => void = () => {};
+    const transport = createFetchSyncTransport({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok",
+      scheduler,
+      streaming: false,
+      fetch: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+
+    let result: unknown = null;
+    void transport.pull({ cursor: null }, 1).then((r) => {
+      result = r;
+    });
+    await flush();
+    // Past both 6 s and 12 s: still waiting under the 60 s total cap.
+    await scheduler.advanceBy(20_000);
+    expect(result).toBeNull();
+    answer({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => EMPTY_PULL,
+    });
+    await flush();
+    expect(result).toMatchObject({ ok: true, status: 200 });
+    expect(scheduler.timers.size).toBe(0);
   });
 
   it("doubles the start and idle timers after each consecutive timeout, up to 2x, and resets on a response", async () => {

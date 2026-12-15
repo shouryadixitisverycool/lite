@@ -301,7 +301,7 @@ export interface DeviceOptions {
   /** Live socket reconnect backoff. Defaults to 50 ms base, 200 ms cap. */
   liveBackoffBaseMs?: number;
   liveBackoffMaxMs?: number;
-  /** Live silence timeout. Defaults to core's 45 s. */
+  /** Live silence timeout. Defaults to core's 50 s. */
   heartbeatTimeoutMs?: number;
 }
 
