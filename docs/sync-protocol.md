@@ -179,8 +179,8 @@ Some events show the server can be reached again. Then the client retries at onc
 | Event | Cuts the backoff short |
 |---|---|
 | App comes to the foreground, network changes from offline to online, pull to refresh, launch | Always |
-| Live `hello` | Once per failure streak. The socket just connected, so a restart or proxy `502`/`503` recovers at once, while a broken database with a flapping socket costs at most one extra retry per streak. |
-| Live `changed` or `ping`, or a ping frame | Once per failure streak, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
+| Live `hello` | Once per failure streak (shared with `changed` and `ping`). The socket just connected, so a restart or proxy `502`/`503` recovers at once (and trims grown client jitter down to an active `Retry-After` floor), while a broken database with a flapping socket costs at most one extra retry per streak. |
+| Live `changed` or `ping`, or a ping frame | Once per failure streak (shared with `hello`), and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
 
 The live socket's own reconnect backoff works the same way the other way round: when a sync request succeeds while the socket waits to reconnect, it reconnects at once, at most once between two `hello`s. See [client rules](sync/live-and-watch.md#client-rules).
 

@@ -1335,9 +1335,9 @@ describe("sync under bad networks", {
     );
 
     // A longer blackhole (8 s): the first push times out at 6 s while the link
-    // is still blackholed, and the retry starts into the blackhole under the 2x
-    // scaled 12 s response-start timer. Verify recovery still completes promptly
-    // once that 12 s timer fires after the link returns.
+    // is still blackholed, and the retry starts into the blackhole around t=6-7 s
+    // under the 2x scaled 12 s response-start timer. Recovery finishes once that
+    // 12 s timer fires (~10-11 s after setOnline) and the third attempt lands.
     {
       const ev2 = alicePhone.events.length;
       const mark2 = wire.mark();
@@ -1348,8 +1348,25 @@ describe("sync under bad networks", {
       proxyA.setOnline();
       await recover(S, back2, [alicePhone], [bobPhone], 60_000);
       const ms2 = performance.now() - back2;
-      const hung1 = await failedRecord("alice-phone", "/v1/sync/push", mark2);
-      assert.match(hung1.error ?? "", /abort|timed out/i);
+      const hung = wire
+        .since(mark2, "alice-phone", "/v1/sync/push")
+        .filter((r) => r.error !== null);
+      assert.ok(
+        hung.length >= 2,
+        `expected two timed-out pushes in 8 s blackhole, got ${hung.length}`,
+      );
+      assert.match(hung[0]?.error ?? "", /abort|timed out/i);
+      assert.ok(
+        (hung[0]?.ms ?? 0) >= CLIENT_RESPONSE_START_TIMEOUT_MS - 500 &&
+          (hung[0]?.ms ?? 0) < CLIENT_RESPONSE_START_TIMEOUT_MS + 2_000,
+        `first blackholed push failed after ${hung[0]?.ms.toFixed(0)}ms`,
+      );
+      assert.match(hung[1]?.error ?? "", /abort|timed out/i);
+      assert.ok(
+        (hung[1]?.ms ?? 0) >= CLIENT_RESPONSE_START_TIMEOUT_MS * 2 - 500 &&
+          (hung[1]?.ms ?? 0) < CLIENT_RESPONSE_START_TIMEOUT_MS * 2 + 2_000,
+        `scaled retry failed after ${hung[1]?.ms.toFixed(0)}ms, expected ~12000ms`,
+      );
       assert.ok(
         ms2 < CLIENT_RESPONSE_START_TIMEOUT_MS * 2 + 6_000,
         `long blackhole recovery took ${ms2.toFixed(0)}ms`,
@@ -1558,6 +1575,17 @@ describe("sync under bad networks", {
         `server down ${downMs.toFixed(0)}ms; client and live backoff`,
       );
     }
+
+    // Let Alice's live socket finish reconnecting from the SIGKILL round before
+    // starting the 15 s outage, so its hello isn't confused with the outage's
+    // and its once-per-streak reconnect kick is armed.
+    await until(
+      "alice live connected before 15 s outage",
+      () =>
+        alicePhone.live?.getStatus() === "connected" &&
+        alicePhone.live.getAttempt() === 0,
+      10_000,
+    );
 
     // A 15 s outage: long enough for Alice's engine and live socket to build
     // up backoff while she logs a set. When the server is back, whichever of

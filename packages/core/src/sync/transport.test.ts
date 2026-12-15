@@ -516,6 +516,26 @@ describe("createFetchSyncTransport timeouts", () => {
     calls[0]?.answer(late.response);
     await flush();
     expect(late.cancelled).toBe(true);
+
+    // A late-resolving body whose getReader() throws synchronously produces no unhandled rejection.
+    let result2: unknown = null;
+    void transport.pull({ cursor: null }, 1).then((r) => {
+      result2 = r;
+    });
+    await flush();
+    await scheduler.advanceBy(12_000);
+    expect(result2).toMatchObject({ timeout: "response_start" });
+    calls[1]?.answer({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => "",
+      body: {
+        getReader() {
+          throw new TypeError("ReadableStream is locked");
+        },
+      },
+    });
+    await flush();
   });
 
   it("streaming: false skips response-start and enforces only the total cap", async () => {

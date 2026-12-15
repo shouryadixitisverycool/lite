@@ -20,9 +20,9 @@ const (
 	defaultCoalesceWindow = time.Second
 	// Clients (LIVE_HEARTBEAT_TIMEOUT_MS in @lite/core) drop a socket after
 	// 50 s with no message. That covers one ping interval (30 s), a write that
-	// takes the full write timeout (5 s), the ping timeout (10 s), and 5 s of
-	// slack. Change both together, and don't ping more often: each ping wakes
-	// the phone's radio.
+	// takes the full write timeout (5 s), and 15 s of network and timer
+	// headroom. Change both together, and don't ping more often: each ping
+	// wakes the phone's radio.
 	defaultPingInterval = 30 * time.Second
 	defaultWriteTimeout = 5 * time.Second
 	defaultPingTimeout  = 10 * time.Second

@@ -733,6 +733,203 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(engine.getState().attempt).toBe(2);
   });
 
+  it("a live hello trims grown client backoff down to a Retry-After floor once per streak", async () => {
+    const { scheduler, t } = await backingOff(HTTP_500);
+    // Grow backoff to attempt 4 (jitter with random=0.5 is 8 s), then return
+    // a 502 with a 1 s Retry-After floor.
+    for (let i = 0; i < 3; i += 1) {
+      t.engine.trigger("online");
+      await flushMicrotasks();
+      t.gates.shift()?.(
+        i === 2
+          ? {
+              ok: false,
+              kind: "http",
+              status: 502,
+              errorBody: null,
+              retryAfterMs: 1_000,
+            }
+          : HTTP_500,
+      );
+      await flushMicrotasks();
+    }
+    expect(t.pulls).toBe(4);
+    expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
+      4_000,
+    );
+
+    // First live_hello trims the 4 s timer down to the 1 s Retry-After floor.
+    t.engine.trigger("live_hello");
+    await flushMicrotasks();
+    expect(t.pulls).toBe(4);
+    expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
+      1_000,
+    );
+    await scheduler.advanceBy(1_000);
+    expect(t.pulls).toBe(5);
+    t.gates.shift()?.({
+      ok: false,
+      kind: "http",
+      status: 502,
+      errorBody: null,
+      retryAfterMs: 1_000,
+    });
+    await flushMicrotasks();
+    // Attempt 5 with random=0.5 is 8 s. A second live_hello in the same streak
+    // must NOT trim the timer again.
+    expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
+      8_000,
+    );
+    t.engine.trigger("live_hello");
+    await flushMicrotasks();
+    expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
+      8_000,
+    );
+  });
+
+  it("runCycle() failing into backoff honors the same once-per-streak and non-bypass rules", async () => {
+    // 1. live_hello during a failing runCycle() spends the streak bypass token.
+    const s1 = new TestScheduler();
+    const t1 = gatedEngine(s1);
+    const manual1 = t1.engine.runCycle();
+    await flushMicrotasks();
+    t1.engine.trigger("live_hello");
+    t1.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+    expect((await manual1).status).toBe("backoff");
+    expect(t1.pulls).toBe(2);
+    t1.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+    // Second hello in same streak must NOT bypass.
+    t1.engine.trigger("live_hello");
+    await flushMicrotasks();
+    expect(t1.pulls).toBe(2);
+
+    // 2. noteServerReachable() during a failing runCycle() runs its follow-up on network error.
+    const s2 = new TestScheduler();
+    const t2 = gatedEngine(s2);
+    const manual2 = t2.engine.runCycle();
+    await flushMicrotasks();
+    t2.engine.noteServerReachable();
+    t2.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect((await manual2).status).toBe("backoff");
+    expect(t2.pulls).toBe(2);
+
+    // 3. local_write during a failing runCycle() waits out backoff without being stranded.
+    const s3 = new TestScheduler();
+    const t3 = gatedEngine(s3);
+    const manual3 = t3.engine.runCycle();
+    await flushMicrotasks();
+    t3.engine.trigger("local_write");
+    t3.gates.shift()?.(OFFLINE);
+    await flushMicrotasks();
+    expect((await manual3).status).toBe("backoff");
+    expect(t3.pulls).toBe(1);
+    expect(s3.timers.size).toBe(1);
+    await s3.advanceBy(1_000);
+    expect(t3.pulls).toBe(2);
+  });
+
+  it("a push failure in the middle of a pull failure streak does not let the next push reset backoff", async () => {
+    const scheduler = new TestScheduler();
+    const store = new MemorySyncStore();
+    let pushes = 0;
+    let pulls = 0;
+    let failPush = false;
+    const engine = new SyncEngine({
+      store,
+      protocolVersion: 1,
+      selfUserId: null,
+      scheduler,
+      now: () => scheduler.nowMs,
+      random: () => 0.5,
+      recomputePrs: async () => {},
+      transport: {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => {
+          pushes += 1;
+          if (failPush) {
+            return HTTP_500;
+          }
+          return {
+            ok: true,
+            status: 200,
+            data: {
+              rev: pushes,
+              results: req.ops.map((op) => ({
+                opId: op.opId,
+                status: "applied" as const,
+                rev: pushes,
+              })),
+            },
+          };
+        },
+        pull: async () => {
+          pulls += 1;
+          return HTTP_500;
+        },
+      },
+    });
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({
+        firstSyncDone: true,
+        cursor: "c-0",
+        lastProtocolVersion: 1,
+      });
+      await tx.appendOutbox({
+        opId: "0193c8a1-0000-7000-8000-000000000011",
+        entity: "profile",
+        rowId: "0193c8a1-0000-7000-8000-000000000012",
+        kind: "upsert",
+        fields: {
+          displayName: "A",
+          unitPref: "kg",
+          defaultRestSeconds: 90,
+          updatedAt: "2026-12-15T10:00:00.000Z",
+        },
+        createdAt: scheduler.nowMs,
+      });
+    });
+
+    // Cycle 1: push succeeds, pull fails -> pullFailedInStreak = true, attempt = 1.
+    engine.trigger("launch");
+    await flushMicrotasks();
+    expect(engine.getState().attempt).toBe(1);
+
+    // Cycle 2: enqueue op, push fails -> pullFailedInStreak stays true, attempt = 2.
+    await store.transaction(async (tx) => {
+      await tx.appendOutbox({
+        opId: "0193c8a1-0000-7000-8000-000000000013",
+        entity: "profile",
+        rowId: "0193c8a1-0000-7000-8000-000000000012",
+        kind: "upsert",
+        fields: {
+          displayName: "B",
+          unitPref: "kg",
+          defaultRestSeconds: 90,
+          updatedAt: "2026-12-15T10:01:00.000Z",
+        },
+        createdAt: scheduler.nowMs,
+      });
+    });
+    failPush = true;
+    await scheduler.advanceBy(1_000);
+    expect(engine.getState().attempt).toBe(2);
+
+    // Cycle 3: push succeeds, pull still fails -> attempt must be 3 (not reset to 1).
+    failPush = false;
+    await scheduler.advanceBy(2_000);
+    expect(pushes).toBe(3);
+    expect(pulls).toBe(2);
+    expect(engine.getState().attempt).toBe(3);
+  });
+
   it("noteServerReachable does nothing when idle, stopped or blocked, and never overlaps a running cycle", async () => {
     const scheduler = new TestScheduler();
     const t = gatedEngine(scheduler);
@@ -875,6 +1072,34 @@ describe("LiveClient and SyncEngine tell each other the server is back", () => {
     w.t.gates.shift()?.(w.t.ok("c-4"));
     await flushMicrotasks();
     expect(w.sockets).toHaveLength(4);
+    w.live.disconnect();
+  });
+
+  it("noteServerReachable while connecting retries once immediately when that attempt fails", async () => {
+    const w = wired();
+    w.live.connect();
+    await flushMicrotasks();
+    expect(w.live.getStatus()).toBe("connecting");
+    expect(w.sockets).toHaveLength(1);
+
+    // HTTP succeeds while the stale socket connect attempt is still in flight.
+    void w.t.engine.requestCycle("online");
+    await flushMicrotasks();
+    w.t.gates.shift()?.(w.t.ok("c-1"));
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(1);
+
+    // That stale socket fails: LiveClient opens a fresh socket at once instead
+    // of sitting on reconnect backoff, and spends the once-per-streak kick.
+    w.sockets[0]?.onclose?.({ code: 1006 });
+    await flushMicrotasks();
+    expect(w.sockets).toHaveLength(2);
+
+    // If that second attempt fails too, normal backoff applies.
+    w.sockets[1]?.onclose?.({ code: 1006 });
+    await flushMicrotasks();
+    expect(w.live.getStatus()).toBe("reconnecting");
+    expect(w.sockets).toHaveLength(2);
     w.live.disconnect();
   });
 

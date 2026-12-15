@@ -167,6 +167,8 @@ export class LiveClient {
   private attempt = 0;
   /** noteServerReachable() already skipped a reconnect wait since the last hello. */
   private reachableKickUsed = false;
+  /** noteServerReachable() arrived while a connect attempt was already in flight. */
+  private pendingReachableKick = false;
 
   private reconnectTimer: TimerHandle | null = null;
   private connectTimer: TimerHandle | null = null;
@@ -227,6 +229,7 @@ export class LiveClient {
     this.generation += 1;
     this.attempt = 0;
     this.reachableKickUsed = false;
+    this.pendingReachableKick = false;
     this.clearAllTimers();
     this.resetNudgeState();
 
@@ -261,21 +264,25 @@ export class LiveClient {
   /**
    * Call when an HTTP request to the server succeeded, e.g. on the engine's
    * `cycle_succeeded` event. If the socket is waiting to reconnect, it
-   * reconnects now. This happens at most once between two `hello`s, so a
-   * network that lets HTTP through and blocks WebSockets costs one extra
-   * attempt per streak, not one per sync.
+   * reconnects now. If a connect attempt is already in flight and fails, the
+   * retry runs immediately instead of backing off. This happens at most once
+   * between two `hello`s, so a network that lets HTTP through and blocks
+   * WebSockets costs one extra attempt per streak, not one per sync.
    */
   noteServerReachable(): void {
-    if (
-      !this.desiredConnected ||
-      this.reconnectTimer === null ||
-      this.reachableKickUsed
-    ) {
+    if (!this.desiredConnected || this.reachableKickUsed) {
       return;
     }
-    this.reachableKickUsed = true;
-    this.clearReconnectTimer();
-    void this.openSocket();
+    if (this.reconnectTimer !== null) {
+      this.reachableKickUsed = true;
+      this.pendingReachableKick = false;
+      this.clearReconnectTimer();
+      void this.openSocket();
+      return;
+    }
+    if (this.status === "connecting") {
+      this.pendingReachableKick = true;
+    }
   }
 
   private emitAlive(): void {
@@ -307,6 +314,7 @@ export class LiveClient {
 
   private async openSocket(): Promise<void> {
     const gen = ++this.generation;
+    this.pendingReachableKick = false;
     this.setStatus("connecting");
 
     let token: string | null;
@@ -323,6 +331,7 @@ export class LiveClient {
     }
     if (!token) {
       this.desiredConnected = false;
+      this.pendingReachableKick = false;
       this.clearAllTimers();
       this.resetNudgeState();
       this.setStatus("stopped_terminal");
@@ -378,6 +387,7 @@ export class LiveClient {
       if (msg.t === "hello") {
         this.attempt = 0;
         this.reachableKickUsed = false;
+        this.pendingReachableKick = false;
         this.pendingHello = true;
         this.scheduleNudge();
       } else if (
@@ -407,6 +417,7 @@ export class LiveClient {
       const terminal = terminalReasonForCloseCode(event.code);
       if (terminal !== null) {
         this.desiredConnected = false;
+        this.pendingReachableKick = false;
         this.clearAllTimers();
         this.resetNudgeState();
         this.setStatus("stopped_terminal");
@@ -522,6 +533,13 @@ export class LiveClient {
 
   private scheduleReconnect(): void {
     this.clearReconnectTimer();
+    if (this.pendingReachableKick && !this.reachableKickUsed) {
+      this.pendingReachableKick = false;
+      this.reachableKickUsed = true;
+      this.attempt += 1;
+      void this.openSocket();
+      return;
+    }
     const delayMs = computeBackoffDelayMs(
       this.attempt,
       this.backoffBaseMs,

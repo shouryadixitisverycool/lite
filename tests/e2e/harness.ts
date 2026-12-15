@@ -37,11 +37,10 @@ export interface Stack {
   /** Runs `lite-server admin invite` and returns the code. */
   adminInvite(): Promise<string>;
   /**
-   * Stops the server and starts it again on the same port and database.
-   * SIGTERM is a graceful deploy, SIGKILL a crash. Resolves when /readyz
-   * answers again, with the time the server was down.
+   * Stops the server, waits `downForMs` (default 0), and starts it again on
+   * the same port and database. SIGTERM is a graceful deploy, SIGKILL a crash.
+   * Resolves when /readyz answers again, with the time the server was down.
    */
-  /** Stops the server, waits `downForMs` (default 0), and starts it again. */
   restart(
     signal?: "SIGTERM" | "SIGKILL",
     downForMs?: number,

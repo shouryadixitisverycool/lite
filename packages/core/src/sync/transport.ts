@@ -366,6 +366,7 @@ export function createFetchSyncTransport(
       armPhase("response_start", startLimitMs);
     }
     let reader: ReadableStreamReaderLike | null = null;
+    let response: FetchResponseLike | null = null;
     let responseConsumed = false;
 
     try {
@@ -381,14 +382,18 @@ export function createFetchSyncTransport(
       void fetchPromise.then(
         (res) => {
           if (!responseConsumed && state.timedOut !== null) {
-            streamReader(res.body)
-              ?.cancel?.(state.timedOut)
-              ?.catch(() => {});
+            try {
+              streamReader(res.body)
+                ?.cancel?.(state.timedOut)
+                ?.catch(() => {});
+            } catch {
+              // Ignore streams that throw synchronously on getReader/cancel.
+            }
           }
         },
         () => {},
       );
-      const response = await Promise.race([fetchPromise, expired]);
+      response = await Promise.race([fetchPromise, expired]);
       responseConsumed = true;
 
       let text: string;
@@ -460,6 +465,14 @@ export function createFetchSyncTransport(
         const pending = reader.cancel?.(state.timedOut ?? error);
         pending?.catch(() => {});
         reader = null;
+      } else if (state.timedOut !== null && response !== null) {
+        try {
+          streamReader(response.body)
+            ?.cancel?.(state.timedOut)
+            ?.catch(() => {});
+        } catch {
+          // Body may already be locked by response.text().
+        }
       }
       const timeout = state.timedOut;
       if (timeout !== null) {

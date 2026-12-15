@@ -588,8 +588,8 @@ export class SyncEngine {
   private backoffAfterNetworkError = false;
   /** A live signal already cut this failure streak's backoff short. */
   private reachableBypassUsed = false;
-  /** Which phase caused the current failure streak, so a push cannot reset a pull streak. */
-  private lastFailurePhase: "push" | "pull" | null = null;
+  /** True once a pull fails in the current streak; sticky so pushes cannot reset it. */
+  private pullFailedInStreak = false;
   /** Good-news signals that arrived while a cycle was already running. */
   private pendingImmediateBypass = false;
   private pendingHelloSignal = false;
@@ -807,7 +807,7 @@ export class SyncEngine {
     this.attempt = 0;
     this.backoffAfterNetworkError = false;
     this.reachableBypassUsed = false;
-    this.lastFailurePhase = null;
+    this.pullFailedInStreak = false;
   }
 
   /**
@@ -853,8 +853,13 @@ export class SyncEngine {
 
     const remainingFloor = this.getRemainingRetryAfterMs();
     if (remainingFloor > 0) {
-      // Never bypass a server-mandated Retry-After floor; strip only client jitter on immediate triggers.
-      if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
+      // Never bypass a server-mandated Retry-After floor; strip client jitter
+      // on immediate triggers, and once per streak on live_hello.
+      if (
+        isImmediateBypassTrigger(reason) ||
+        this.retryTimer === null ||
+        (reason === "live_hello" && this.takeHelloBypass())
+      ) {
         this.scheduleRetryTimer(remainingFloor);
       }
       this.releaseWaiters();
@@ -1049,8 +1054,22 @@ export class SyncEngine {
           }
           manual.resolve(result);
 
-          if (result.status !== "ok") {
-            continue;
+          if (result.status === "backoff" && this.manualQueue.length === 0) {
+            if (!this.stopped && this.block === null) {
+              if (this.shouldFollowUpAfterBackoff()) {
+                continue;
+              }
+              if (
+                this.dirty &&
+                this.drainDirtyAutomatically &&
+                this.retryTimer === null
+              ) {
+                this.scheduleRetryTimer(
+                  Math.max(result.delayMs, this.getRemainingRetryAfterMs()),
+                );
+              }
+            }
+            return;
           }
           continue;
         }
@@ -1087,25 +1106,10 @@ export class SyncEngine {
           if (
             result.status === "backoff" &&
             !this.stopped &&
-            this.block === null
+            this.block === null &&
+            this.shouldFollowUpAfterBackoff()
           ) {
-            const floor = this.getRemainingRetryAfterMs();
-            if (floor > 0) {
-              if (this.pendingImmediateBypass) {
-                this.scheduleRetryTimer(floor);
-              }
-              return;
-            }
-            const bypass =
-              this.pendingImmediateBypass ||
-              (this.pendingHelloSignal && this.takeHelloBypass()) ||
-              (this.pendingReachableSignal && this.takeReachableBypass());
-            if (bypass) {
-              this.clearRetryTimer();
-              this.dirty = true;
-              this.drainDirtyAutomatically = true;
-              continue;
-            }
+            continue;
           }
           return;
         }
@@ -1126,6 +1130,30 @@ export class SyncEngine {
         this.status = this.retryTimer !== null ? "backoff" : "idle";
       }
     }
+  }
+
+  private shouldFollowUpAfterBackoff(): boolean {
+    const floor = this.getRemainingRetryAfterMs();
+    if (floor > 0) {
+      if (
+        this.pendingImmediateBypass ||
+        (this.pendingHelloSignal && this.takeHelloBypass())
+      ) {
+        this.scheduleRetryTimer(floor);
+      }
+      return false;
+    }
+    const bypass =
+      this.pendingImmediateBypass ||
+      (this.pendingHelloSignal && this.takeHelloBypass()) ||
+      (this.pendingReachableSignal && this.takeReachableBypass());
+    if (!bypass) {
+      return false;
+    }
+    this.clearRetryTimer();
+    this.dirty = true;
+    this.drainDirtyAutomatically = true;
+    return true;
   }
 
   private clearRetryTimer(): void {
@@ -1401,7 +1429,6 @@ export class SyncEngine {
                 continue;
               }
 
-              this.lastFailurePhase = "push";
               return this.handleClassification(
                 classifyHttpFailure(pushRes),
                 scheduleBackoffTimer,
@@ -1411,7 +1438,6 @@ export class SyncEngine {
             if (
               !isValidPushResponse(pushRes.data, batch.entries, this.selfUserId)
             ) {
-              this.lastFailurePhase = "push";
               return this.enterBackoff(
                 "Invalid push response payload from server",
                 null,
@@ -1419,7 +1445,7 @@ export class SyncEngine {
               );
             }
 
-            if (this.lastFailurePhase !== "pull") {
+            if (!this.pullFailedInStreak) {
               this.resetBackoffStreak();
             }
             this.retryAfterUntilMs = null;
@@ -1478,7 +1504,7 @@ export class SyncEngine {
         }
 
         if (!pullRes.ok) {
-          this.lastFailurePhase = "pull";
+          this.pullFailedInStreak = true;
           return this.handleClassification(
             classifyHttpFailure(pullRes),
             scheduleBackoffTimer,
@@ -1488,7 +1514,7 @@ export class SyncEngine {
         const page = pullRes.data;
         if (!isValidPullResponse(page, this.selfUserId)) {
           // Spec: malformed response (e.g. missing/invalid owners) is a server bug; discard and treat like 500.
-          this.lastFailurePhase = "pull";
+          this.pullFailedInStreak = true;
           return this.enterBackoff(
             "Invalid pull response payload from server",
             null,
