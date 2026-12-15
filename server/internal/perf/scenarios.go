@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,10 +26,14 @@ import (
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/db"
 	"github.com/shouryadixitisverycool/lite/server/internal/httpapi"
+	"github.com/shouryadixitisverycool/lite/server/internal/live"
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
+	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
-// ScenarioNames lists the built-in server benchmark scenarios in execution order.
-var ScenarioNames = []string{
+// BaselineScenarioNames run against a small embedded server with 5 empty
+// accounts.
+var BaselineScenarioNames = []string{
 	"healthz",
 	"meta",
 	"readyz",
@@ -35,6 +41,36 @@ var ScenarioNames = []string{
 	"auth-devices",
 	"auth-login",
 }
+
+// SyncScenarioNames run against an embedded server seeded with the 3-year,
+// 50,000-set dataset.
+var SyncScenarioNames = []string{
+	"sync-pull-fast",
+	"sync-pull-workout",
+	"sync-pull-first-sync",
+	"sync-push-set",
+	"sync-push-import",
+	"live-ws-fanout",
+}
+
+// ScenarioNames lists every built-in scenario in execution order.
+var ScenarioNames = append(append([]string(nil), BaselineScenarioNames...), SyncScenarioNames...)
+
+// IsSyncScenario reports whether name needs the seeded 50k-set server.
+func IsSyncScenario(name string) bool {
+	return slices.Contains(SyncScenarioNames, name)
+}
+
+// SetProtocolHeader adds X-Lite-Protocol to req when the route needs it:
+// every /v1/* path except /v1/meta.
+func SetProtocolHeader(req *http.Request) {
+	p := req.URL.Path
+	if strings.HasPrefix(p, "/v1/") && p != "/v1/meta" {
+		req.Header.Set(httpapi.ProtocolHeader, protocolHeaderValue)
+	}
+}
+
+var protocolHeaderValue = strconv.Itoa(version.ProtocolVersion)
 
 // SeededAccount holds credentials and bearer tokens created for load scenarios.
 type SeededAccount struct {
@@ -51,6 +87,13 @@ type EmbeddedOptions struct {
 	DevicesPerUser int
 	// Now overrides the rate-limit clock in httpapi. Defaults to time.Now.
 	Now func() time.Time
+	// Dataset, when set, bulk-loads this dataset with SeedDataset instead of
+	// registering empty bench_user_NN accounts. Users then match
+	// Dataset.Users and share one password.
+	Dataset *Dataset
+	// LiveCoalesceWindow overrides the live hub's per-owner nudge coalescing
+	// window. Zero keeps the production default (1 s).
+	LiveCoalesceWindow time.Duration
 }
 
 // EmbeddedServer runs a real httpapi listener backed by PostgreSQL for local
@@ -59,6 +102,13 @@ type EmbeddedServer struct {
 	BaseURL  string
 	Accounts []SeededAccount
 	Pool     *pgxpool.Pool
+	// Sync and Live are the services behind /v1/sync/* and /v1/live, for
+	// benchmarks that call them directly.
+	Sync *syncsvc.Service
+	Live *live.Hub
+	// Users is set when EmbeddedOptions.Dataset was used.
+	Users     []SeededUser
+	SeedStats SeedStats
 
 	srv      *http.Server
 	ln       net.Listener
@@ -157,46 +207,39 @@ func StartEmbeddedServerWithPool(ctx context.Context, pool *pgxpool.Pool, opts E
 		return nil, fmt.Errorf("init accounts service: %w", err)
 	}
 
-	// Seed accounts directly through accounts.Service so passwords and bearer
-	// tokens match production format without triggering HTTP register rate limits.
-	seeded := make([]SeededAccount, 0, opts.Users)
-	for i := range opts.Users {
-		code, _, err := acc.CreateInvite(ctx, nil)
+	var seeded []SeededAccount
+	var users []SeededUser
+	var seedStats SeedStats
+	if opts.Dataset != nil {
+		users, seedStats, err = seedDatasetAccounts(ctx, pool, acc, opts.Dataset, opts.DevicesPerUser)
 		if err != nil {
-			return nil, fmt.Errorf("create seed invite %d: %w", i, err)
+			return nil, err
 		}
-		username := fmt.Sprintf("bench_user_%02d", i+1)
-		password := fmt.Sprintf("bench-pass-%02d-correct-horse", i+1)
-		sess, err := acc.Register(ctx, code, username, password, accounts.DeviceInfo{
-			Name:     "Bench Phone",
-			Platform: "android",
-		})
+		for _, u := range users {
+			seeded = append(seeded, SeededAccount{Username: u.Username, Password: datasetPassword, Tokens: u.Tokens})
+		}
+	} else {
+		seeded, err = seedEmptyAccounts(ctx, acc, opts.Users, opts.DevicesPerUser)
 		if err != nil {
-			return nil, fmt.Errorf("seed user %s: %w", username, err)
+			return nil, err
 		}
-		tokens := []string{sess.Token}
-		for d := 1; d < opts.DevicesPerUser; d++ {
-			devSess, err := acc.Login(ctx, username, password, accounts.DeviceInfo{
-				Name:     fmt.Sprintf("Bench Device %d", d+1),
-				Platform: "ios",
-			})
-			if err != nil {
-				return nil, fmt.Errorf("seed device %d for %s: %w", d+1, username, err)
-			}
-			tokens = append(tokens, devSess.Token)
-		}
-		seeded = append(seeded, SeededAccount{
-			Username: username,
-			Password: password,
-			Tokens:   tokens,
-		})
 	}
+
+	// Same wiring as internal/app: the hub loads the friend graph once, and
+	// sync notifies it after each committed push.
+	hub := live.New(discardLog, live.Options{CoalesceWindow: opts.LiveCoalesceWindow})
+	if err := hub.LoadFriends(ctx, pool); err != nil {
+		return nil, fmt.Errorf("load friendships: %w", err)
+	}
+	syncService := syncsvc.New(pool, syncsvc.Options{Notifier: hub})
 
 	// Trust loopback so embedded login benchmarks can supply distinct
 	// X-Forwarded-For client IPs and measure argon2id semaphore contention
 	// without tripping per-IP rate limits.
 	api := httpapi.New(discardLog, pool, httpapi.Options{
 		Accounts: acc,
+		Sync:     syncService,
+		Live:     hub,
 		TrustedProxies: []netip.Prefix{
 			netip.MustParsePrefix("127.0.0.1/32"),
 			netip.MustParsePrefix("::1/128"),
@@ -226,13 +269,91 @@ func StartEmbeddedServerWithPool(ctx context.Context, pool *pgxpool.Pool, opts E
 	}()
 
 	return &EmbeddedServer{
-		BaseURL:  "http://" + ln.Addr().String(),
-		Accounts: seeded,
-		Pool:     pool,
-		srv:      srv,
-		ln:       ln,
-		serveErr: serveErr,
+		BaseURL:   "http://" + ln.Addr().String(),
+		Accounts:  seeded,
+		Pool:      pool,
+		Sync:      syncService,
+		Live:      hub,
+		Users:     users,
+		SeedStats: seedStats,
+		srv:       srv,
+		ln:        ln,
+		serveErr:  serveErr,
 	}, nil
+}
+
+// datasetPassword is the shared password of every dataset-seeded user.
+const datasetPassword = "bench-dataset-correct-horse" //nolint:gosec // G101: password of throwaway benchmark accounts
+
+func seedEmptyAccounts(ctx context.Context, acc *accounts.Service, users, devicesPerUser int) ([]SeededAccount, error) {
+	// Seed accounts directly through accounts.Service so passwords and bearer
+	// tokens match production format without triggering HTTP register rate limits.
+	seeded := make([]SeededAccount, 0, users)
+	for i := range users {
+		code, _, err := acc.CreateInvite(ctx, nil)
+		if err != nil {
+			return nil, fmt.Errorf("create seed invite %d: %w", i, err)
+		}
+		username := fmt.Sprintf("bench_user_%02d", i+1)
+		password := fmt.Sprintf("bench-pass-%02d-correct-horse", i+1)
+		sess, err := acc.Register(ctx, code, username, password, accounts.DeviceInfo{
+			Name:     "Bench Phone",
+			Platform: "android",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("seed user %s: %w", username, err)
+		}
+		tokens := []string{sess.Token}
+		for d := 1; d < devicesPerUser; d++ {
+			devSess, err := acc.Login(ctx, username, password, accounts.DeviceInfo{
+				Name:     fmt.Sprintf("Bench Device %d", d+1),
+				Platform: "ios",
+			})
+			if err != nil {
+				return nil, fmt.Errorf("seed device %d for %s: %w", d+1, username, err)
+			}
+			tokens = append(tokens, devSess.Token)
+		}
+		seeded = append(seeded, SeededAccount{
+			Username: username,
+			Password: password,
+			Tokens:   tokens,
+		})
+	}
+	return seeded, nil
+}
+
+// seedDatasetAccounts registers one throwaway account to get a real argon2id
+// hash for datasetPassword, removes it, and bulk-loads ds with that hash.
+func seedDatasetAccounts(ctx context.Context, pool *pgxpool.Pool, acc *accounts.Service, ds *Dataset, devicesPerUser int) ([]SeededUser, SeedStats, error) {
+	code, _, err := acc.CreateInvite(ctx, nil)
+	if err != nil {
+		return nil, SeedStats{}, fmt.Errorf("create template invite: %w", err)
+	}
+	sess, err := acc.Register(ctx, code, "bench_hash_template", datasetPassword, accounts.DeviceInfo{Name: "template", Platform: "other"})
+	if err != nil {
+		return nil, SeedStats{}, fmt.Errorf("register template user: %w", err)
+	}
+	var hash string
+	if err := pool.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, sess.User.ID).Scan(&hash); err != nil {
+		return nil, SeedStats{}, fmt.Errorf("read template hash: %w", err)
+	}
+	// server_invites.used_by is ON DELETE SET NULL and devices cascade; the
+	// sync bootstrap rows don't, so remove them first.
+	for _, q := range []string{
+		`DELETE FROM profiles WHERE user_id = $1`,
+		`DELETE FROM sync_state WHERE user_id = $1`,
+		`DELETE FROM users WHERE id = $1`,
+	} {
+		if _, err := pool.Exec(ctx, q, sess.User.ID); err != nil {
+			return nil, SeedStats{}, fmt.Errorf("remove template user: %w", err)
+		}
+	}
+	users, stats, err := SeedDataset(ctx, pool, ds, SeedOptions{PasswordHash: hash, DevicesPerUser: devicesPerUser})
+	if err != nil {
+		return nil, SeedStats{}, fmt.Errorf("seed dataset: %w", err)
+	}
+	return users, stats, nil
 }
 
 // AllTokens flattens all seeded bearer tokens across users.
@@ -249,10 +370,15 @@ func (e *EmbeddedServer) AllTokens() []string {
 func (e *EmbeddedServer) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// http.Server.Shutdown doesn't wait for hijacked WebSockets, so stop the
+	// hub alongside it, as internal/app does.
+	var hubWG sync.WaitGroup
+	hubWG.Go(func() { e.Live.Shutdown(ctx) })
 	err := e.srv.Shutdown(ctx)
 	if err != nil {
 		_ = e.srv.Close()
 	}
+	hubWG.Wait()
 	serveErr := <-e.serveErr
 	err = errors.Join(err, serveErr)
 	if e.ownsPool {
@@ -300,6 +426,7 @@ func NewHTTPGetScenario(name, desc string, client *http.Client, baseURL, path st
 			if err != nil {
 				return err
 			}
+			SetProtocolHeader(req)
 			if len(toks) > 0 {
 				idx := int(absInt64(seq)) % len(toks)
 				req.Header.Set("Authorization", "Bearer "+toks[idx])
@@ -366,6 +493,7 @@ func NewLoginScenario(client *http.Client, baseURL string, creds []LoginCredenti
 				return err
 			}
 			req.Header.Set("Content-Type", "application/json")
+			SetProtocolHeader(req)
 			if opts.RotateXFF {
 				// RFC 5737 TEST-NET-2 addresses so per-IP rate limiting does
 				// not interfere with measuring argon2id semaphore latency.
@@ -430,6 +558,7 @@ func NewLoginScenario(client *http.Client, baseURL string, creds []LoginCredenti
 					continue
 				}
 				req.Header.Set("Authorization", "Bearer "+tok)
+				SetProtocolHeader(req)
 				resp, err := client.Do(req)
 				if err != nil {
 					errs = append(errs, fmt.Errorf("logout created device: %w", err))

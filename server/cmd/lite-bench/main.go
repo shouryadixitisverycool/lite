@@ -79,6 +79,10 @@ func run(args []string) (exitCode int) {
 	duration := fs.Duration("duration", 0, "Optional measurement duration per fast scenario (caps --samples when both are set).")
 	timeout := fs.Duration("timeout", 10*time.Second, "Per-request timeout.")
 
+	syncConcurrency := fs.Int("sync-concurrency", 4, "Concurrent workers for 50k-set sync scenarios (live-ws-fanout always runs with 1).")
+	heavySamples := fs.Int("heavy-samples", 60, "Measured requests for sync-pull-first-sync and sync-push-import.")
+	heavyWarmup := fs.Int("heavy-warmup", 5, "Warm-up requests for sync-pull-first-sync and sync-push-import.")
+
 	loginConcurrency := fs.Int("login-concurrency", 4, "Concurrent workers for auth-login.")
 	loginSamples := fs.Int("login-samples", 0, "Measured requests for auth-login (defaults to 40 embedded, 6 live).")
 	loginWarmup := fs.Int("login-warmup", 2, "Warm-up requests for auth-login.")
@@ -159,49 +163,37 @@ func run(args []string) (exitCode int) {
 		effLoginWarmup = 1
 	}
 
+	var baselineSel, syncSel []string
+	for _, name := range selected {
+		if perf.IsSyncScenario(name) {
+			syncSel = append(syncSel, name)
+		} else {
+			baselineSel = append(baselineSel, name)
+		}
+	}
+
 	var targetLabel string
 	var activeBaseURL string
 	var tokens []string
 	var loginCreds []perf.LoginCredentials
-	var embedded *perf.EmbeddedServer
+
+	closeEmbedded := func(es *perf.EmbeddedServer) {
+		if closeErr := es.Close(); closeErr != nil {
+			fmt.Fprintf(os.Stderr, "error: close embedded server: %v\n", closeErr)
+			if exitCode == 0 {
+				exitCode = 1
+			}
+		}
+	}
 
 	if embeddedMode {
 		if strings.TrimSpace(*databaseURL) == "" {
 			fmt.Fprintf(os.Stderr, "error: embedded mode requires --database-url or %s (or pass --base-url for a live server)\n", dbtest.EnvVar)
 			return 2
 		}
-		// Seed enough users so each user stays under the 10-attempt login burst
-		// even when --login-samples is raised.
-		usersNeeded := 5
-		if slices.Contains(selected, "auth-login") {
-			totalLoginOps := effLoginWarmup + effLoginSamples
-			usersNeeded = max(usersNeeded, (totalLoginOps+7)/8)
-		}
-		embedded, err = perf.StartEmbeddedServer(ctx, *databaseURL, perf.EmbeddedOptions{
-			Users:          usersNeeded,
-			DevicesPerUser: 2,
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: start embedded server: %v\n", err)
-			return 1
-		}
-		defer func() {
-			if closeErr := embedded.Close(); closeErr != nil {
-				fmt.Fprintf(os.Stderr, "error: close embedded server: %v\n", closeErr)
-				if exitCode == 0 {
-					exitCode = 1
-				}
-			}
-		}()
-
-		activeBaseURL = embedded.BaseURL
 		targetLabel = "embedded"
-		tokens = embedded.AllTokens()
-		for _, a := range embedded.Accounts {
-			loginCreds = append(loginCreds, perf.LoginCredentials{
-				Username: a.Username,
-				Password: a.Password,
-			})
+		if len(syncSel) > 0 {
+			targetLabel = "embedded (baseline + 3-year 50k-set dataset)"
 		}
 	} else {
 		activeBaseURL = strings.TrimSpace(*baseURL)
@@ -214,52 +206,133 @@ func run(args []string) (exitCode int) {
 		}
 	}
 
-	client := perf.NewHTTPClient(max(*concurrency, *loginConcurrency), *timeout)
+	client := perf.NewHTTPClient(max(*concurrency, *loginConcurrency, *syncConcurrency), *timeout)
 	defer client.CloseIdleConnections()
 
-	scenarioMap := map[string]perf.Scenario{
-		"healthz":      perf.NewHTTPGetScenario("healthz", budgets["healthz"].Description, client, activeBaseURL, "/healthz", nil, http.StatusOK),
-		"meta":         perf.NewHTTPGetScenario("meta", budgets["meta"].Description, client, activeBaseURL, "/v1/meta", nil, http.StatusOK),
-		"readyz":       perf.NewHTTPGetScenario("readyz", budgets["readyz"].Description, client, activeBaseURL, "/readyz", nil, http.StatusOK),
-		"auth-me":      perf.NewHTTPGetScenario("auth-me", budgets["auth-me"].Description, client, activeBaseURL, "/v1/me", tokens, http.StatusOK),
-		"auth-devices": perf.NewHTTPGetScenario("auth-devices", budgets["auth-devices"].Description, client, activeBaseURL, "/v1/devices", tokens, http.StatusOK),
-		"auth-login": perf.NewLoginScenario(client, activeBaseURL, loginCreds, perf.LoginScenarioOptions{
-			RotateXFF:     embeddedMode,
-			CleanupTokens: !embeddedMode,
-		}),
+	runOne := func(sc perf.Scenario, cfg perf.RunConfig) (perf.ScenarioResult, error) {
+		if b, ok := budgets[sc.Name()]; ok {
+			cfg.Budget = &b
+		}
+		return perf.RunScenario(ctx, sc, cfg)
+	}
+	fastCfg := perf.RunConfig{
+		Concurrency: *concurrency,
+		Warmup:      *warmup,
+		Samples:     *samples,
+		Duration:    *duration,
+		Timeout:     *timeout,
 	}
 
 	results := make([]perf.ScenarioResult, 0, len(selected))
-	for _, name := range selected {
-		sc := scenarioMap[name]
-		b, hasBudget := budgets[name]
-		var budgetPtr *perf.Budget
-		if hasBudget {
-			bc := b
-			budgetPtr = &bc
+
+	if len(baselineSel) > 0 {
+		if embeddedMode {
+			// Seed enough users so each user stays under the 10-attempt login burst
+			// even when --login-samples is raised.
+			usersNeeded := 5
+			if slices.Contains(baselineSel, "auth-login") {
+				totalLoginOps := effLoginWarmup + effLoginSamples
+				usersNeeded = max(usersNeeded, (totalLoginOps+7)/8)
+			}
+			embedded, err := perf.StartEmbeddedServer(ctx, *databaseURL, perf.EmbeddedOptions{
+				Users:          usersNeeded,
+				DevicesPerUser: 2,
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: start embedded server: %v\n", err)
+				return 1
+			}
+			defer closeEmbedded(embedded)
+			activeBaseURL = embedded.BaseURL
+			tokens = embedded.AllTokens()
+			for _, a := range embedded.Accounts {
+				loginCreds = append(loginCreds, perf.LoginCredentials{
+					Username: a.Username,
+					Password: a.Password,
+				})
+			}
 		}
 
-		cfg := perf.RunConfig{
-			Concurrency: *concurrency,
-			Warmup:      *warmup,
-			Samples:     *samples,
-			Duration:    *duration,
-			Timeout:     *timeout,
-			Budget:      budgetPtr,
+		scenarioMap := map[string]perf.Scenario{
+			"healthz":      perf.NewHTTPGetScenario("healthz", budgets["healthz"].Description, client, activeBaseURL, "/healthz", nil, http.StatusOK),
+			"meta":         perf.NewHTTPGetScenario("meta", budgets["meta"].Description, client, activeBaseURL, "/v1/meta", nil, http.StatusOK),
+			"readyz":       perf.NewHTTPGetScenario("readyz", budgets["readyz"].Description, client, activeBaseURL, "/readyz", nil, http.StatusOK),
+			"auth-me":      perf.NewHTTPGetScenario("auth-me", budgets["auth-me"].Description, client, activeBaseURL, "/v1/me", tokens, http.StatusOK),
+			"auth-devices": perf.NewHTTPGetScenario("auth-devices", budgets["auth-devices"].Description, client, activeBaseURL, "/v1/devices", tokens, http.StatusOK),
+			"auth-login": perf.NewLoginScenario(client, activeBaseURL, loginCreds, perf.LoginScenarioOptions{
+				RotateXFF:     embeddedMode,
+				CleanupTokens: !embeddedMode,
+			}),
 		}
-		if name == "auth-login" {
-			cfg.Concurrency = *loginConcurrency
-			cfg.Warmup = effLoginWarmup
-			cfg.Samples = effLoginSamples
-			cfg.Duration = 0
+		for _, name := range baselineSel {
+			cfg := fastCfg
+			if name == "auth-login" {
+				cfg.Concurrency = *loginConcurrency
+				cfg.Warmup = effLoginWarmup
+				cfg.Samples = effLoginSamples
+				cfg.Duration = 0
+			}
+			res, err := runOne(scenarioMap[name], cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: run scenario %s: %v\n", name, err)
+				return 1
+			}
+			results = append(results, res)
 		}
+	}
 
-		res, err := perf.RunScenario(ctx, sc, cfg)
+	if len(syncSel) > 0 {
+		ds := perf.GenerateDataset(perf.DefaultDatasetConfig())
+		syncServer, err := perf.StartEmbeddedServer(ctx, *databaseURL, perf.EmbeddedOptions{
+			Dataset:        ds,
+			DevicesPerUser: 2,
+			// Production coalesces nudges per owner to one per second. That
+			// is deliberate delay, not latency, so shrink it here or every
+			// fan-out sample after the first would wait out the window.
+			LiveCoalesceWindow: time.Millisecond,
+		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: run scenario %s: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "error: start seeded embedded server: %v\n", err)
 			return 1
 		}
-		results = append(results, res)
+		defer closeEmbedded(syncServer)
+		fmt.Fprintf(os.Stderr, "seeded 3-year dataset in %s: %s\n", syncServer.SeedStats.Duration.Round(time.Millisecond), formatSeedRows(syncServer.SeedStats))
+
+		fixture, err := perf.NewSyncFixture(ctx, syncServer, ds, client)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: prepare sync fixture: %v\n", err)
+			return 1
+		}
+		syncCfg := fastCfg
+		syncCfg.Concurrency = *syncConcurrency
+		heavyCfg := syncCfg
+		heavyCfg.Samples = *heavySamples
+		heavyCfg.Warmup = *heavyWarmup
+		heavyCfg.Duration = 0
+		liveCfg := syncCfg
+		liveCfg.Concurrency = 1
+
+		type entry struct {
+			sc  perf.Scenario
+			cfg perf.RunConfig
+		}
+		syncMap := map[string]entry{
+			"sync-pull-fast":       {fixture.SyncPullFastScenario(budgets["sync-pull-fast"].Description), syncCfg},
+			"sync-pull-workout":    {fixture.SyncPullWorkoutScenario(budgets["sync-pull-workout"].Description), syncCfg},
+			"sync-pull-first-sync": {fixture.SyncPullFirstSyncScenario(budgets["sync-pull-first-sync"].Description), heavyCfg},
+			"sync-push-set":        {fixture.SyncPushSetScenario(budgets["sync-push-set"].Description), syncCfg},
+			"sync-push-import":     {fixture.SyncPushImportScenario(budgets["sync-push-import"].Description), heavyCfg},
+			"live-ws-fanout":       {fixture.LiveFanoutScenario(budgets["live-ws-fanout"].Description), liveCfg},
+		}
+		for _, name := range syncSel {
+			e := syncMap[name]
+			res, err := runOne(e.sc, e.cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: run scenario %s: %v\n", name, err)
+				return 1
+			}
+			results = append(results, res)
+		}
 	}
 
 	report := perf.NewReport(profile, targetLabel, results)
@@ -295,6 +368,7 @@ func selectScenarios(flagVal string, embedded, hasToken, hasCreds bool) ([]strin
 		if embedded {
 			return append([]string(nil), perf.ScenarioNames...), nil
 		}
+		// Sync scenarios need the seeded dataset, so live runs skip them.
 		out := []string{"healthz", "meta", "readyz"}
 		if hasToken {
 			out = append(out, "auth-me", "auth-devices")
@@ -315,6 +389,9 @@ func selectScenarios(flagVal string, embedded, hasToken, hasCreds bool) ([]strin
 			return nil, fmt.Errorf("unknown scenario %q (available: %s)", name, strings.Join(perf.ScenarioNames, ", "))
 		}
 		if !embedded {
+			if perf.IsSyncScenario(name) {
+				return nil, fmt.Errorf("scenario %q needs the seeded 50k-set database and only runs in embedded mode", name)
+			}
 			if (name == "auth-me" || name == "auth-devices") && !hasToken {
 				return nil, fmt.Errorf("scenario %q requires --token or LITE_BENCH_TOKEN against a live --base-url", name)
 			}
@@ -333,18 +410,33 @@ func selectScenarios(flagVal string, embedded, hasToken, hasCreds bool) ([]strin
 }
 
 func printScenarioList(profile perf.BudgetProfile, budgets map[string]perf.Budget) {
-	fmt.Printf("Profile: %s\n\n", profile)
-	fmt.Println("Active scenarios:")
-	for _, name := range perf.ScenarioNames {
-		b := budgets[name]
-		fmt.Printf("  %-18s max_p95=%-8s target_p95=%-8s %s\n",
-			name, perf.FormatDuration(b.MaxP95), perf.FormatDuration(b.TargetP95), b.Description)
+	fmt.Printf("Profile: %s\n", profile)
+	groups := []struct {
+		title string
+		names []string
+	}{
+		{"Baseline scenarios (5 empty accounts):", perf.BaselineScenarioNames},
+		{"Sync and live scenarios (embedded only, 3-year 50k-set dataset):", perf.SyncScenarioNames},
 	}
-	fmt.Println("\nDefined sync budgets (docs/sync/server.md):")
-	syncNames := []string{"sync-pull-fast", "sync-pull-workout", "sync-push-set", "sync-push-import", "sync-pull-first"}
-	for _, name := range syncNames {
-		b := budgets[name]
-		fmt.Printf("  %-18s max_p95=%-8s target_p95=%-8s %s\n",
-			name, perf.FormatDuration(b.MaxP95), perf.FormatDuration(b.TargetP95), b.Description)
+	for _, g := range groups {
+		fmt.Printf("\n%s\n", g.title)
+		for _, name := range g.names {
+			b := budgets[name]
+			fmt.Printf("  %-22s max_p95=%-8s target_p95=%-8s %s\n",
+				name, perf.FormatDuration(b.MaxP95), perf.FormatDuration(b.TargetP95), b.Description)
+		}
 	}
+}
+
+func formatSeedRows(st perf.SeedStats) string {
+	keys := make([]string, 0, len(st.Rows))
+	for k := range st.Rows {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprintf("%s=%d", k, st.Rows[k])
+	}
+	return strings.Join(parts, " ")
 }
