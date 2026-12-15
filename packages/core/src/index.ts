@@ -4,4 +4,5 @@ export * from "./protocol/index.ts";
 export * from "./sqlite/index.ts";
 export * from "./sync/index.ts";
 export * from "./watch/index.ts";
+export * from "./weight.ts";
 export * from "./workout/index.ts";
