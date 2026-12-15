@@ -25,6 +25,11 @@
       "includes": ["packages/core/**"],
       "linter": {
         "rules": {
+          "correctness": {
+            "noNodejsModules": {
+              "level": "error"
+            }
+          },
           "style": {
             "noRestrictedImports": {
               "level": "error",
@@ -34,19 +39,35 @@
                     "group": [
                       "react",
                       "react/**",
-                      "react-native",
-                      "react-native/**",
-                      "react-native-*",
+                      "react-*",
+                      "react-*/**",
+                      "@react-native/**",
+                      "@react-native-*/**",
+                      "@react-navigation/**",
                       "expo",
                       "expo/**",
                       "expo-*",
+                      "expo-*/**",
                       "@expo/**"
                     ],
-                    "message": "packages/core must run in plain Node. Keep React, React Native and Expo in apps/mobile (ARCHITECTURE.md Rule 3)."
+                    "message": "packages/core must run in plain Node and in React Native. Keep React, React Native and Expo in apps/mobile (ARCHITECTURE.md Rule 3)."
                   }
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/core/**/*.test.ts",
+        "packages/core/vitest.config.ts"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
           }
         }
       }

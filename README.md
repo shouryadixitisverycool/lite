@@ -23,12 +23,16 @@ Details in [server/README.md](server/README.md).
 The TypeScript code is a pnpm workspace (`apps/*`, `packages/*`). Shared logic lives in `packages/core` (`@lite/core`) and runs in plain Node. You need Node 24.
 
 ```sh
-corepack enable   # installs the pnpm version pinned in package.json
+corepack enable   # pnpm then runs the version pinned in package.json
 pnpm i
 pnpm --filter @lite/core test
 ```
 
+Node 25 and later don't ship corepack. On those, run `npm i -g corepack` first.
+
 `pnpm typecheck`, `pnpm lint` and `pnpm test` run across the whole workspace. `pnpm format` fixes formatting.
+
+`@lite/core` has no build step. Its `exports` point at `src/index.ts`, and its relative imports end in `.ts`. A package that imports it extends `tsconfig.base.json`, which sets `allowImportingTsExtensions`. An Expo app can extend both: `"extends": ["expo/tsconfig.base", "../../tsconfig.base.json"]`.
 
 ## Planned
 
