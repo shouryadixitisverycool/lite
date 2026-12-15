@@ -25,7 +25,7 @@ image=ghcr.io/shouryadixitisverycool/lite-server
 ref=${1:?usage: server-image-tags.sh <ref> <sha>}
 sha=${2:?usage: server-image-tags.sh <ref> <sha>}
 
-semver='^server-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+semver='^server-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 stable='^server-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 emit_tags() {

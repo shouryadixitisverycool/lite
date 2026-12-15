@@ -96,6 +96,8 @@ check "leading zero is rejected" refs/tags/server-v0.01.0 "" \
   "exit 1: server-image-tags: server-v0.01.0 is not server-vX.Y.Z or server-vX.Y.Z-prerelease"
 check "two-part version is rejected" refs/tags/server-v1.0 "" \
   "exit 1: server-image-tags: server-v1.0 is not server-vX.Y.Z or server-vX.Y.Z-prerelease"
+check "empty prerelease part is rejected" refs/tags/server-v1.0.0-rc..1 "" \
+  "exit 1: server-image-tags: server-v1.0.0-rc..1 is not server-vX.Y.Z or server-vX.Y.Z-prerelease"
 check "other branches are rejected" refs/heads/feature "" \
   "exit 1: server-image-tags: refusing to release from refs/heads/feature"
 

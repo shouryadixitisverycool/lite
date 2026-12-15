@@ -75,6 +75,9 @@ services:
       - |
         set -u
         umask 077
+        # bash as PID 1 ignores SIGTERM while sleep runs in the foreground,
+        # so docker compose stop would wait 10s and then kill it.
+        trap 'exit 0' TERM INT
         while true; do
           f=/backups/lite-$$(date -u +%Y%m%d-%H%M%S).dump
           if pg_dump --format=custom --file="$$f.partial" && mv "$$f.partial" "$$f"; then
@@ -83,10 +86,10 @@ services:
           else
             rm -f "$$f.partial"
             echo "backup: pg_dump failed, retrying in 5 minutes" >&2
-            sleep 300
+            sleep 300 & wait $$!
             continue
           fi
-          sleep "$$INTERVAL"
+          sleep "$$INTERVAL" & wait $$!
         done
 
   # HTTPS with a free Let's Encrypt certificate. Runs when .env has

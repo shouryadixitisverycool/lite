@@ -33,8 +33,9 @@ permissions:
 
 concurrency:
   # A newer push to main cancels an older edge build, so edge never goes
-  # backwards. Tags have their own ref, so they never cancel each other.
-  group: server-release-${{ github.ref }}
+  # backwards. All tags share one group and queue instead of cancelling, so
+  # two tags pushed together can't race each other for latest.
+  group: server-release-${{ startsWith(github.ref, 'refs/tags/') && 'tags' || github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
@@ -53,6 +54,12 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo \
             rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint shellcheck \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            .github/scripts/server-image-tags.sh .github/scripts/server-image-tags.test.sh
 
       - name: Tag script tests
         run: bash .github/scripts/server-image-tags.test.sh
@@ -107,6 +114,9 @@ jobs:
           POSTGRES_PASSWORD: ci-only-password
           LITE_VERSION: 0.0.0-ci
         run: |
+          # --pull never keeps compose from looking for the CI image on GHCR,
+          # so fetch the stock images first.
+          docker compose pull db backup
           docker compose up -d --pull never --wait --wait-timeout 120
           meta=$(curl -fsS http://localhost:8080/v1/meta)
           echo "$meta"
@@ -170,13 +180,31 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # tags and main's history, for the checks below
 
-      - name: Tag is on main
+      - name: Tag is on main, new, and not below an earlier release
         if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which isn't on main. Tag a commit from main."
             exit 1
           fi
+          # Re-running a tag that already has a release would push a new
+          # digest under the same version.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$GITHUB_REF_NAME already has a release. Tag a new version instead of re-running this one."
+            exit 1
+          fi
+          # server-v0.1.5 on a commit that already contains server-v0.2.0
+          # would move the 0.1 image onto 0.2 code.
+          base=$(sed -E 's/^(server-v[0-9]+\.[0-9]+\.[0-9]+).*/\1/' <<<"$GITHUB_REF_NAME")
+          for t in $(git tag -l 'server-v*' | grep -E '^server-v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$base" || true); do
+            if [ "$(printf '%s\n%s\n' "$t" "$base" | sort -V | tail -n1)" = "$t" ] &&
+              git merge-base --is-ancestor "$t" "$GITHUB_SHA"; then
+              echo "::error::$GITHUB_SHA already contains $t, a higher version than $GITHUB_REF_NAME."
+              exit 1
+            fi
+          done
 
       - name: Work out tags
         id: tags
@@ -223,7 +251,8 @@ jobs:
 
       # Signed by GitHub's Sigstore instance. Anyone can check an image with:
       #   gh attestation verify oci://ghcr.io/shouryadixitisverycool/lite-server:<tag> \
-      #     --repo shouryadixitisverycool/lite
+      #     --repo shouryadixitisverycool/lite \
+      #     --signer-workflow shouryadixitisverycool/lite/.github/workflows/server-release.yml
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

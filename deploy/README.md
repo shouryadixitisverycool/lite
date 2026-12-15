@@ -29,13 +29,14 @@ Every command below runs on the server machine, over SSH if it's a VPS.
 3. Set a database password and your domain:
 
    ```sh
+   chmod 600 .env
    sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
    nano .env    # set LITE_DOMAIN=lite.example.com, then Ctrl+O, Enter, Ctrl+X
    ```
 
-   Keep a copy of `.env` somewhere other than this machine. It has the database password.
+   Moving from another machine? Skip this step and copy your old `.env` into `~/lite` instead. It has to be there before step 5, because PostgreSQL only takes the password the first time it starts.
 
-4. Point your domain at the machine. In your DNS provider, add an `A` record for `lite.example.com` with the machine's public IP address (`curl -4 ifconfig.me` prints it). Wait until `ping lite.example.com` shows that address.
+4. Point your domain at the machine. In your DNS provider, add an `A` record for `lite.example.com` with the machine's public IP address (`curl -4 ifconfig.me` prints it). Wait until `ping -c 1 lite.example.com` shows that address.
 
 5. Start everything:
 
@@ -53,7 +54,7 @@ The `caddy` container gets a free certificate from Let's Encrypt and renews it o
 
 ### Without a domain
 
-For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` line and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
+For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` line and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
 
 ## What's running
 
@@ -103,16 +104,23 @@ sudo ls -lh backups
 To take one right now, for example before an update:
 
 ```sh
-sudo docker compose exec -T db pg_dump -U lite -d lite --format=custom > lite-manual.dump
+(umask 077; sudo docker compose exec -T db pg_dump -U lite -d lite --format=custom > lite-manual.dump)
 ```
 
-**Copy backups off the machine.** They're on the same disk as the database, so a dead SD card or a deleted VPS takes both. From your laptop, something like this once a week is enough:
+`umask 077` makes the file readable only by you, since it holds everything in the database.
+
+**Copy backups off the machine.** They're on the same disk as the database, so a dead SD card or a deleted VPS takes both. Once a week is enough. The files belong to root and only root can read them, because they contain everything in the database, so first pack them into a file you own. On the server:
 
 ```sh
-ssh you@your-server 'sudo tar -C ~/lite -c backups' | tar -x
+cd ~/lite
+sudo tar -czf lite-backups.tar.gz backups && sudo chown "$USER" lite-backups.tar.gz && chmod 600 lite-backups.tar.gz
 ```
 
-The files belong to root and only root can read them, because they contain everything in the database.
+Then on your laptop:
+
+```sh
+scp you@your-server:lite/lite-backups.tar.gz .
+```
 
 ## Restore
 
@@ -131,7 +139,7 @@ Use the file name of the backup you want. If you changed `POSTGRES_USER` or `POS
 
 If `pg_restore` prints an error, nothing was restored (it runs as one transaction), and the database is empty. Fix the problem and run the `dropdb`, `createdb` and `pg_restore` lines again.
 
-To move to a new machine, install there as above, copy over `.env` and a backup, then run the restore steps.
+To move to a new machine, follow Install there with your old `.env` (see step 3), copy a backup over with `scp`, and run the restore steps with that file's path in the `sudo cat` line.
 
 ## Roll back one version
 
@@ -139,7 +147,7 @@ If an update breaks something, go back to the release you had before. Say you we
 
 ```sh
 cd ~/lite
-echo LITE_VERSION=0.3.1 | sudo tee -a .env
+nano .env               # set LITE_VERSION=0.3.1 (remove the # in front if there is one)
 sudo docker compose up -d
 ```
 
@@ -147,11 +155,11 @@ This keeps your data, including anything logged on 0.4.0. Every database change 
 
 Going back more than one release isn't guaranteed to work. If you need to, restore a backup taken while you were on that version.
 
-When the fix is out, remove the `LITE_VERSION` line from `.env` and [update](#update).
+When the fix is out, put a `#` back in front of the `LITE_VERSION` line in `.env` and [update](#update).
 
 ## HTTPS with a Caddy you already run
 
-If the machine already runs Caddy for other sites, delete the `COMPOSE_PROFILES=https` line from `.env` and add this to your Caddyfile:
+If the machine already runs Caddy for other sites, run `sudo docker compose rm -sf caddy` to remove the bundled one, which would hold ports 80 and 443, then delete the `COMPOSE_PROFILES=https` line from `.env` and add this to your Caddyfile:
 
 ```
 lite.example.com {
