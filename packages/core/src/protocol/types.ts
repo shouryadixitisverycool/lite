@@ -1,0 +1,562 @@
+export type Uuid = string;
+export type Timestamp = string;
+
+export type OpenString<T extends string> = T | (string & {});
+
+export type WeightUnit = "kg" | "lb";
+export type WorkoutSource = "app" | "hevy";
+export type SetType = "normal" | "warmup" | "drop" | "failure";
+export type PrKind =
+  "weight" | "reps" | "volume" | "oneRm" | "duration" | "distance";
+export type ExerciseKind =
+  | "weightReps"
+  | "repsOnly"
+  | "weightedBodyweight"
+  | "assistedBodyweight"
+  | "duration"
+  | "weightDuration"
+  | "distanceDuration";
+
+export type SyncEntity =
+  | "profile"
+  | "workout"
+  | "exerciseEntry"
+  | "set"
+  | "routine"
+  | "routineFolder"
+  | "customExercise"
+  | "bodyWeight"
+  | "reaction";
+
+export type DeletableEntity =
+  | "workout"
+  | "exerciseEntry"
+  | "set"
+  | "routine"
+  | "routineFolder"
+  | "bodyWeight";
+
+export type PullDeletedEntity =
+  "workout" | "routine" | "routineFolder" | "bodyWeight";
+
+export type OpKind = "upsert" | "delete";
+
+export type OpRejectionCode =
+  "too_large" | "invalid" | "forbidden" | "deleted" | "not_found";
+
+export type ApiErrorCode = OpenString<
+  | "unauthorized"
+  | "protocol_too_old"
+  | "protocol_too_new"
+  | "too_large"
+  | "bad_request"
+  | "invite_not_found"
+  | "invite_expired"
+  | "already_friends"
+  | "self_invite"
+  | "not_friends"
+  | "rate_limited"
+  | "unavailable"
+  | "internal"
+>;
+
+// ---------------------------------------------------------------------------
+// Wire entities returned by pull and push rejection `current` snapshots
+// ---------------------------------------------------------------------------
+
+export interface PullProfile {
+  id: Uuid;
+  ownerId?: Uuid;
+  displayName: string;
+  weightUnit: OpenString<WeightUnit>;
+  updatedAt: Timestamp;
+}
+
+export interface PullWorkoutSet {
+  id: Uuid;
+  position: number;
+  type: OpenString<SetType>;
+  weightG: number | null;
+  reps: number | null;
+  durationS: number | null;
+  distanceM: number | null;
+  rpe: number | null;
+  completedAt: Timestamp | null;
+  prKinds: Array<OpenString<PrKind>>;
+}
+
+export interface PullExerciseEntry {
+  id: Uuid;
+  exerciseId: Uuid;
+  position: number;
+  supersetGroup: number | null;
+  restSeconds: number | null;
+  notes: string | null;
+  sets: PullWorkoutSet[];
+}
+
+export interface PullWorkout {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  title: string;
+  notes: string | null;
+  startedAt: Timestamp;
+  finishedAt: Timestamp | null;
+  routineId: Uuid | null;
+  source: OpenString<WorkoutSource>;
+  entries: PullExerciseEntry[];
+}
+
+export interface PullCustomExercise {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  name: string;
+  kind: OpenString<ExerciseKind>;
+  equipment: string | null;
+  primaryMuscles: string[];
+  secondaryMuscles: string[];
+  archived: boolean;
+}
+
+export interface PullRoutineFolder {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  name: string;
+  position: number;
+}
+
+export interface RoutineSetTemplate {
+  type: OpenString<SetType>;
+  weightG: number | null;
+  reps: number | null;
+  durationS: number | null;
+  distanceM: number | null;
+}
+
+export interface RoutineExerciseTemplate {
+  exerciseId: Uuid;
+  supersetGroup: number | null;
+  restSeconds: number | null;
+  notes: string | null;
+  sets: RoutineSetTemplate[];
+}
+
+export interface PullRoutine {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  name: string;
+  folderId: Uuid | null;
+  position: number;
+  notes: string | null;
+  exercises: RoutineExerciseTemplate[];
+}
+
+export interface PullBodyWeight {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  measuredAt: Timestamp;
+  weightG: number;
+}
+
+export interface PullReaction {
+  id: Uuid;
+  ownerId: Uuid;
+  targetOwnerId: Uuid;
+  updatedAt: Timestamp;
+  workoutId: Uuid;
+  setId: Uuid;
+  removed: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Field patches for push upsert operations
+// ---------------------------------------------------------------------------
+
+export interface ProfilePatch {
+  displayName?: string;
+  weightUnit?: WeightUnit;
+}
+
+export interface WorkoutCreateFields {
+  title: string;
+  startedAt: Timestamp;
+  notes?: string | null;
+  finishedAt?: Timestamp | null;
+  routineId?: Uuid | null;
+  source?: WorkoutSource;
+}
+
+export interface WorkoutPatch {
+  title?: string;
+  notes?: string | null;
+  startedAt?: Timestamp;
+  finishedAt?: Timestamp | null;
+  routineId?: Uuid | null;
+  source?: WorkoutSource;
+}
+
+export interface ExerciseEntryCreateFields {
+  workoutId: Uuid;
+  exerciseId: Uuid;
+  position: number;
+  supersetGroup?: number | null;
+  restSeconds?: number | null;
+  notes?: string | null;
+}
+
+export interface ExerciseEntryPatch {
+  workoutId?: Uuid;
+  exerciseId?: Uuid;
+  position?: number;
+  supersetGroup?: number | null;
+  restSeconds?: number | null;
+  notes?: string | null;
+}
+
+export interface SetCreateFields {
+  workoutId: Uuid;
+  entryId: Uuid;
+  position: number;
+  type?: SetType;
+  weightG?: number | null;
+  reps?: number | null;
+  durationS?: number | null;
+  distanceM?: number | null;
+  rpe?: number | null;
+  completedAt?: Timestamp | null;
+  prKinds?: PrKind[];
+}
+
+export interface SetPatch {
+  workoutId?: Uuid;
+  entryId?: Uuid;
+  position?: number;
+  type?: SetType;
+  weightG?: number | null;
+  reps?: number | null;
+  durationS?: number | null;
+  distanceM?: number | null;
+  rpe?: number | null;
+  completedAt?: Timestamp | null;
+  prKinds?: PrKind[];
+}
+
+export interface CustomExerciseCreateFields {
+  name: string;
+  kind: ExerciseKind;
+  equipment?: string | null;
+  primaryMuscles?: string[];
+  secondaryMuscles?: string[];
+  archived?: boolean;
+}
+
+export interface CustomExercisePatch {
+  name?: string;
+  kind?: ExerciseKind;
+  equipment?: string | null;
+  primaryMuscles?: string[];
+  secondaryMuscles?: string[];
+  archived?: boolean;
+}
+
+export interface RoutineFolderCreateFields {
+  name: string;
+  position: number;
+}
+
+export interface RoutineFolderPatch {
+  name?: string;
+  position?: number;
+}
+
+export interface RoutineCreateFields {
+  name: string;
+  position: number;
+  exercises: RoutineExerciseTemplate[];
+  folderId?: Uuid | null;
+  notes?: string | null;
+}
+
+export interface RoutinePatch {
+  name?: string;
+  folderId?: Uuid | null;
+  position?: number;
+  notes?: string | null;
+  exercises?: RoutineExerciseTemplate[];
+}
+
+export interface BodyWeightCreateFields {
+  measuredAt: Timestamp;
+  weightG: number;
+}
+
+export interface BodyWeightPatch {
+  measuredAt?: Timestamp;
+  weightG?: number;
+}
+
+export interface ReactionCreateFields {
+  workoutId: Uuid;
+  setId: Uuid;
+  removed?: boolean;
+}
+
+export interface ReactionPatch {
+  workoutId?: Uuid;
+  setId?: Uuid;
+  removed?: boolean;
+}
+
+export interface EntityPatchMap {
+  profile: ProfilePatch;
+  workout: WorkoutPatch;
+  exerciseEntry: ExerciseEntryPatch;
+  set: SetPatch;
+  customExercise: CustomExercisePatch;
+  routineFolder: RoutineFolderPatch;
+  routine: RoutinePatch;
+  bodyWeight: BodyWeightPatch;
+  reaction: ReactionPatch;
+}
+
+export interface EntityCreateFieldsMap {
+  workout: WorkoutCreateFields;
+  exerciseEntry: ExerciseEntryCreateFields;
+  set: SetCreateFields;
+  customExercise: CustomExerciseCreateFields;
+  routineFolder: RoutineFolderCreateFields;
+  routine: RoutineCreateFields;
+  bodyWeight: BodyWeightCreateFields;
+  reaction: ReactionCreateFields;
+}
+
+// ---------------------------------------------------------------------------
+// Push & Pull wire messages
+// ---------------------------------------------------------------------------
+
+export interface UpsertOp<E extends SyncEntity = SyncEntity> {
+  opId: Uuid;
+  entity: E;
+  id: Uuid;
+  kind: "upsert";
+  fields: EntityPatchMap[E];
+}
+
+export interface DeleteOp<E extends DeletableEntity = DeletableEntity> {
+  opId: Uuid;
+  entity: E;
+  id: Uuid;
+  kind: "delete";
+}
+
+export type SyncOp =
+  | UpsertOp<"profile">
+  | UpsertOp<"workout">
+  | UpsertOp<"exerciseEntry">
+  | UpsertOp<"set">
+  | UpsertOp<"customExercise">
+  | UpsertOp<"routineFolder">
+  | UpsertOp<"routine">
+  | UpsertOp<"bodyWeight">
+  | UpsertOp<"reaction">
+  | DeleteOp;
+
+export interface PushRequest {
+  ops: SyncOp[];
+}
+
+export type PushCurrentSnapshot =
+  | PullProfile
+  | PullWorkout
+  | PullCustomExercise
+  | PullRoutine
+  | PullRoutineFolder
+  | PullBodyWeight
+  | PullReaction;
+
+export interface PushOpAppliedResult {
+  opId: Uuid;
+  status: "applied";
+}
+
+export interface PushOpDuplicateResult {
+  opId: Uuid;
+  status: "duplicate";
+}
+
+export interface PushOpRejectedResult {
+  opId: Uuid;
+  status: "rejected";
+  code: OpenString<OpRejectionCode>;
+  message: string;
+  current: PushCurrentSnapshot | null;
+  deletedEntity?: OpenString<DeletableEntity>;
+  deletedId?: Uuid;
+}
+
+export type PushOpResult =
+  PushOpAppliedResult | PushOpDuplicateResult | PushOpRejectedResult;
+
+export interface PushResponse {
+  rev: number;
+  results: PushOpResult[];
+}
+
+export interface PullOwner {
+  userId: Uuid;
+  self: boolean;
+  displayName: string;
+  friendsSince: Timestamp | null;
+}
+
+export interface PullDeletedTombstone {
+  entity: OpenString<PullDeletedEntity>;
+  id: Uuid;
+  ownerId: Uuid;
+}
+
+export interface PullResponse {
+  serverTime: Timestamp;
+  owners: PullOwner[];
+  profile: PullProfile | null;
+  workouts: PullWorkout[];
+  customExercises: PullCustomExercise[];
+  routines: PullRoutine[];
+  routineFolders: PullRoutineFolder[];
+  bodyWeights: PullBodyWeight[];
+  reactions: PullReaction[];
+  deleted: PullDeletedTombstone[];
+  cursor: string;
+  hasMore: boolean;
+  reset: boolean;
+}
+
+export interface MetaResponse {
+  version: string;
+  commit: string;
+  protocolVersion: number;
+  minProtocolVersion: number;
+}
+
+export interface ApiErrorBody {
+  error: ApiErrorCode;
+  message?: string;
+  minProtocolVersion?: number;
+  protocolVersion?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Invites & friends REST responses
+// ---------------------------------------------------------------------------
+
+export interface CreateInviteResponse {
+  token: string;
+  url: string;
+  expiresAt: Timestamp;
+}
+
+export interface AcceptInviteResponse {
+  friend: {
+    userId: Uuid;
+    displayName: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Live WebSocket messages (GET /v1/live)
+// ---------------------------------------------------------------------------
+
+export interface LiveHelloMessage {
+  t: "hello";
+  v: number;
+}
+
+export interface LiveChangedMessage {
+  t: "changed";
+  owner: Uuid;
+}
+
+export interface LiveUnknownMessage {
+  t: string;
+  [key: string]: unknown;
+}
+
+export type LiveMessage =
+  LiveHelloMessage | LiveChangedMessage | LiveUnknownMessage;
+
+// ---------------------------------------------------------------------------
+// Watch Data Layer v1 payloads (/lite/v1/state, /lite/v1/cmd/<msgId>)
+// ---------------------------------------------------------------------------
+
+export interface WatchUpcomingSet {
+  setId: Uuid;
+  entryId: Uuid;
+  exerciseName: string;
+  setNumber: number;
+  setCount: number;
+  type: OpenString<SetType>;
+  weightG: number | null;
+  reps: number | null;
+  durationS: number | null;
+  distanceM: number | null;
+  restSeconds: number | null;
+}
+
+export interface WatchLastPr {
+  setId: Uuid;
+  kinds: Array<OpenString<PrKind>>;
+}
+
+export type WatchHandledFailureReason = OpenString<
+  "set_removed" | "workout_finished"
+>;
+
+export interface WatchHandledOk {
+  msgId: Uuid;
+  ok: true;
+}
+
+export interface WatchHandledError {
+  msgId: Uuid;
+  ok: false;
+  reason: WatchHandledFailureReason;
+}
+
+export type WatchHandledCommand = WatchHandledOk | WatchHandledError;
+
+export interface WatchStatePayload {
+  v: 1;
+  phoneMaxV: number;
+  workoutId: Uuid | null;
+  title: string | null;
+  startedAt: Timestamp | null;
+  weightUnit: WeightUnit;
+  upcoming: WatchUpcomingSet[];
+  restEndsAt: Timestamp | null;
+  lastPr: WatchLastPr | null;
+  handled: WatchHandledCommand[];
+}
+
+export interface WatchSetDoneCommand {
+  v: 1;
+  msgId: Uuid;
+  t: "setDone";
+  workoutId: Uuid;
+  setId: Uuid;
+  completedAt: Timestamp;
+}
+
+export interface WatchSetUndoneCommand {
+  v: 1;
+  msgId: Uuid;
+  t: "setUndone";
+  workoutId: Uuid;
+  setId: Uuid;
+}
+
+export type WatchCommandPayload = WatchSetDoneCommand | WatchSetUndoneCommand;
