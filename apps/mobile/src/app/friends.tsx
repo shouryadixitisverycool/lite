@@ -5,7 +5,14 @@ import {
 } from "@lite/core";
 import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { seedFakeFriends } from "@/friends/dev-seed";
 import {
@@ -38,7 +45,10 @@ export default function FriendsScreen() {
     // readFriendsOverview adds the stored server clock offset for the 3-hour training-now check.
     void app.store
       .read((db) => readFriendsOverview(db, { nowMs }))
-      .then((overview) => setView({ overview, nowMs }));
+      .then(
+        (overview) => setView({ overview, nowMs }),
+        (e: unknown) => Alert.alert("Couldn't load friends", String(e)),
+      );
   }, [app]);
   useFocusEffect(refresh);
 
@@ -66,7 +76,9 @@ export default function FriendsScreen() {
           onPress={() =>
             void app.store
               .transaction((tx) => seedFakeFriends(tx, app.ownerId, Date.now()))
-              .then(refresh)
+              .then(refresh, (e: unknown) =>
+                Alert.alert("Couldn't seed", String(e)),
+              )
           }
         >
           <Text>Seed fake friends (dev)</Text>

@@ -6,8 +6,9 @@ const midnight = (ms: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-/** "Today", "Yesterday" or "N days ago", by local calendar day. */
-export function whenLabel(startedMs: number, nowMs: number): string {
+/** "Today", "Yesterday" or "N days ago", by local calendar day. Null when the start time didn't parse. */
+export function whenLabel(startedMs: number, nowMs: number): string | null {
+  if (Number.isNaN(startedMs)) return null;
   // Round, because a day across a DST change is 23 or 25 hours long.
   const days = Math.round((midnight(nowMs) - midnight(startedMs)) / DAY_MS);
   if (days <= 0) return "Today";

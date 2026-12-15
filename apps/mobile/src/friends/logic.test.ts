@@ -21,6 +21,10 @@ describe("whenLabel", () => {
     expect(whenLabel(at(13, 10), now)).toBe("3 days ago");
   });
 
+  it("gives null for a start time that didn't parse", () => {
+    expect(whenLabel(Number.NaN, now)).toBeNull();
+  });
+
   it("says Today for a start time a little ahead of the device clock", () => {
     expect(whenLabel(at(16, 10), now)).toBe("Today");
   });
