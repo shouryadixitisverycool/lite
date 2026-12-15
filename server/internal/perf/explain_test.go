@@ -3,6 +3,7 @@ package perf
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -28,11 +29,17 @@ type tracedQuery struct {
 	args []any
 }
 
+// maxArgSetsPerSQL bounds how many distinct argument lists are EXPLAINed for
+// one SQL string. The same pull query runs with a narrow bound (rev > tip-1)
+// and a wide one (rev > 0 on first sync), and the planner can pick different
+// plans for each.
+const maxArgSetsPerSQL = 3
+
 // queryRecorder captures every statement pgx sends, including batched ones,
-// keeping the first argument list seen for each distinct SQL string.
+// keeping up to maxArgSetsPerSQL distinct argument lists per SQL string.
 type queryRecorder struct {
 	mu    sync.Mutex
-	seen  map[string]bool
+	seen  map[string]map[string]bool
 	order []tracedQuery
 }
 
@@ -40,13 +47,32 @@ func (r *queryRecorder) add(sql string, args []any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.seen == nil {
-		r.seen = map[string]bool{}
+		r.seen = map[string]map[string]bool{}
 	}
-	if r.seen[sql] {
+	key := fmt.Sprint(args...)
+	sets := r.seen[sql]
+	if sets == nil {
+		sets = map[string]bool{}
+		r.seen[sql] = sets
+	}
+	if sets[key] || len(sets) >= maxArgSetsPerSQL {
 		return
 	}
-	r.seen[sql] = true
+	sets[key] = true
 	r.order = append(r.order, tracedQuery{sql: sql, args: append([]any(nil), args...)})
+}
+
+// distinctSQL returns each recorded SQL string once, in first-seen order.
+func (r *queryRecorder) distinctSQL() []string {
+	var out []string
+	done := map[string]bool{}
+	for _, q := range r.order {
+		if !done[q.sql] {
+			done[q.sql] = true
+			out = append(out, q.sql)
+		}
+	}
+	return out
 }
 
 func (r *queryRecorder) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
@@ -66,13 +92,17 @@ func (r *queryRecorder) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatch
 // 50k-set database (after ANALYZE), captures every statement, and checks
 // EXPLAIN (ANALYZE, FORMAT JSON) for Seq Scans on history tables.
 //
-// Each plan is checked twice. With the planner's normal settings, a Seq Scan
-// on a table with at least minRowsForPlannerCheck rows fails the test. Then
-// with enable_seqscan = off, any Seq Scan at all fails: Postgres only falls
-// back to one then when no index can serve the query. The second pass covers
-// the tiny tables (25 routines, 15 folders, 25 custom exercises), where a
-// Seq Scan is the planner's correct choice today but a missing index would
-// hurt once they grow.
+// Every recorded argument list is checked twice. With the planner's normal
+// settings, a Seq Scan on a table with at least minRowsForPlannerCheck rows
+// fails the test. Then with enable_seqscan = off, any Seq Scan at all fails:
+// Postgres only falls back to one then when no index can serve the query.
+// That pass covers the tiny tables (25 routines, 15 folders, 25 custom
+// exercises), where a Seq Scan is the planner's correct choice today but a
+// missing index would hurt once they grow.
+//
+// Each SQL string also gets EXPLAIN (GENERIC_PLAN), checked like the first
+// pass. pgx caches prepared statements, and after five executions Postgres
+// may switch a statement to its generic plan, which sees no parameter values.
 func TestSyncQueryPlansUseIndexes(t *testing.T) {
 	es, fx := seeded(t)
 	ctx := context.Background()
@@ -90,33 +120,38 @@ func TestSyncQueryPlansUseIndexes(t *testing.T) {
 	exerciseQueries(t, ctx, svc, es, fx)
 
 	rowsByTable := tableRows(t, ctx, es.Pool)
-	var checked int
+	check := func(plan map[string]any, mode, sql string, allTables bool) {
+		for _, rel := range seqScans(plan) {
+			if !slices.Contains(noSeqScanTables, rel) {
+				continue
+			}
+			if !allTables && rowsByTable[rel] < minRowsForPlannerCheck {
+				continue
+			}
+			t.Errorf("Seq Scan on %s [%s] in:\n%s", rel, mode, oneLine(sql))
+		}
+	}
+	var plans int
 	for _, q := range rec.order {
 		if !explainable(q.sql) {
 			continue
 		}
-		checked++
-		for _, forced := range []bool{false, true} {
-			plan := explainPlan(t, ctx, es.Pool, q, forced)
-			for _, rel := range seqScans(plan) {
-				if !slices.Contains(noSeqScanTables, rel) {
-					continue
-				}
-				if !forced && rowsByTable[rel] < minRowsForPlannerCheck {
-					continue
-				}
-				mode := "default planner"
-				if forced {
-					mode = "enable_seqscan=off (no usable index)"
-				}
-				t.Errorf("Seq Scan on %s [%s] in:\n%s", rel, mode, oneLine(q.sql))
-			}
+		plans++
+		check(explainPlan(t, ctx, es.Pool, q, false), "default planner", q.sql, false)
+		check(explainPlan(t, ctx, es.Pool, q, true), "enable_seqscan=off (no usable index)", q.sql, true)
+	}
+	var statements int
+	for _, sql := range rec.distinctSQL() {
+		if !explainable(sql) {
+			continue
 		}
+		statements++
+		check(explainGeneric(t, ctx, es.Pool, sql), "generic plan", sql, false)
 	}
-	if checked < 30 {
-		t.Fatalf("only %d statements captured; the recorder or the exercise ops are broken", checked)
+	if statements < 30 {
+		t.Fatalf("only %d statements captured; the recorder or the exercise ops are broken", statements)
 	}
-	t.Logf("checked %d distinct statements", checked)
+	t.Logf("checked %d distinct statements, %d argument lists", statements, plans)
 }
 
 // exerciseQueries drives every pull path and most push paths: inserts,
@@ -183,6 +218,18 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 	}
 	updates = append(updates, reactions[0])
 
+	// Fresh copies of a folder and a routine, so the deletes below never hit
+	// seeded rows and the test can run again on the same database.
+	fresh := func(op PushOp) PushOp {
+		fields := make(map[string]any, len(op.Fields))
+		for k, v := range op.Fields {
+			fields[k] = v
+		}
+		return PushOp{Entity: op.Entity, ID: mustV7(), Kind: "upsert", Fields: fields}
+	}
+	newFolder, newRoutine := fresh(firstOf["routineFolder"]), fresh(firstOf["routine"])
+	newBodyWeight := mustV7()
+
 	wid, eid, sid := mustV7(), mustV7(), mustV7()
 	now := formatWireTime(fx.ds.Config.ReferenceTime)
 	created := []PushOp{
@@ -197,7 +244,8 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 			"workoutId": wid, "entryId": eid, "position": 0, "type": "normal", "weightG": 60000, "reps": 5,
 			"durationS": nil, "distanceM": nil, "rpe": nil, "completedAt": now, "prKinds": []string{},
 		}},
-		{Entity: "bodyWeight", ID: mustV7(), Kind: "upsert", Fields: map[string]any{"measuredAt": now, "weightG": 80000}},
+		{Entity: "bodyWeight", ID: newBodyWeight, Kind: "upsert", Fields: map[string]any{"measuredAt": now, "weightG": 80000}},
+		newFolder, newRoutine,
 	}
 	push(append(created, updates...), "applied")
 
@@ -211,9 +259,9 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "set", ID: sid, Kind: "delete"},
 		{Entity: "exerciseEntry", ID: eid, Kind: "delete"},
 		{Entity: "workout", ID: wid, Kind: "delete"},
-		{Entity: "bodyWeight", ID: firstOf["bodyWeight"].ID, Kind: "delete"},
-		{Entity: "routine", ID: firstOf["routine"].ID, Kind: "delete"},
-		{Entity: "routineFolder", ID: firstOf["routineFolder"].ID, Kind: "delete"},
+		{Entity: "bodyWeight", ID: newBodyWeight, Kind: "delete"},
+		{Entity: "routine", ID: newRoutine.ID, Kind: "delete"},
+		{Entity: "routineFolder", ID: newFolder.ID, Kind: "delete"},
 	}, "applied")
 
 	// Rejections load `current` for the client.
@@ -228,7 +276,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "set", ID: sid, Kind: "upsert", Fields: map[string]any{"reps": 7}},
 		{Entity: "set", ID: friendSet.ID, Kind: "upsert", Fields: map[string]any{"reps": 7}},
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "gone"}},
-		{Entity: "routine", ID: firstOf["routine"].ID, Kind: "upsert", Fields: map[string]any{"name": "gone"}},
+		{Entity: "routine", ID: newRoutine.ID, Kind: "upsert", Fields: map[string]any{"name": "gone"}},
 	}, "rejected")
 
 	// Retention purge. Use a window that deletes nothing so later tests and
@@ -268,6 +316,31 @@ func explainPlan(t *testing.T, ctx context.Context, pool *pgxpool.Pool, q traced
 	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+q.sql, q.args...).Scan(&raw); err != nil {
 		t.Fatalf("explain %s: %v", oneLine(q.sql), err)
 	}
+	var out []map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil || len(out) == 0 {
+		t.Fatalf("decode plan: %v", err)
+	}
+	return out[0]
+}
+
+// explainGeneric plans sql without parameter values, as a cached prepared
+// statement may be planned (Postgres 16+).
+func explainGeneric(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string) map[string]any {
+	t.Helper()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	// Raw simple query: pgx would refuse $n placeholders with no arguments.
+	res, err := conn.Conn().PgConn().Exec(ctx, "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "+sql).ReadAll()
+	if err != nil {
+		t.Fatalf("explain generic %s: %v", oneLine(sql), err)
+	}
+	if len(res) != 1 || len(res[0].Rows) != 1 {
+		t.Fatalf("explain generic %s: unexpected result shape", oneLine(sql))
+	}
+	raw := res[0].Rows[0][0]
 	var out []map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil || len(out) == 0 {
 		t.Fatalf("decode plan: %v", err)

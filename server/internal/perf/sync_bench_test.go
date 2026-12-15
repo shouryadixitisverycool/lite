@@ -20,6 +20,10 @@ import (
 // seededEnv is one 50k-set embedded server shared by every sync benchmark
 // and query-plan test in this package. Seeding takes a few seconds, so it
 // happens once per `go test` process and TestMain tears it down.
+//
+// Tests and benchmarks write to it: they add sets and workouts, and the plan
+// test deletes rows it created. Build cursors and other state from the
+// database at the start of each test or benchmark, never across them.
 var seededEnv struct {
 	once    sync.Once
 	es      *EmbeddedServer
@@ -235,9 +239,16 @@ func BenchmarkLiveFanout(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		es.Live.NotifyPush(owner.ID, uuid.Nil)
-		for got := range inbox {
-			if got == owner.ID {
-				break
+		deadline := time.After(5 * time.Second)
+		for waiting := true; waiting; {
+			select {
+			case got, ok := <-inbox:
+				if !ok {
+					b.Fatal("live socket closed")
+				}
+				waiting = got != owner.ID
+			case <-deadline:
+				b.Fatal("no changed nudge within 5s")
 			}
 		}
 		// The 1 ms coalescing window would otherwise delay the next nudge.

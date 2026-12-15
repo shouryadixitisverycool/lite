@@ -113,7 +113,9 @@ go run ./cmd/lite-bench --profile=target --budget-scale=1.5 --budget auth-me=12m
 
 Details that matter when reading the numbers:
 
-- Sync scenarios run at `--sync-concurrency` (default 4). Push workers act as user `worker mod 5`, so one worker is one phone and pushes don't queue on another worker's per-user lock.
+- Sync scenarios run at `--sync-concurrency` (default 4). Push workers act as user `worker mod 5`, so at 5 workers or fewer each worker is one phone and pushes never wait on another worker's per-user lock. Above 5, two workers share a user and push p95 includes that lock wait.
+- `sync-pull-workout` starts a fresh in-progress workout per user in `Prepare`, so sets piled up by earlier push scenarios don't change what it measures.
+- `sync-push-set` and `sync-push-import` build their payloads inside the timed request, as a phone would. For an import batch that is about 0.5 ms of a ~40 ms request.
 - `sync-pull-first-sync` and `sync-push-import` use `--heavy-samples` (60) and `--heavy-warmup` (5).
 - `live-ws-fanout` runs at concurrency 1 so each nudge maps to one push. The embedded hub's coalescing window is 1 ms instead of 1 s. Production holds back repeat nudges for the same owner for a second on purpose. That is a fixed delay, not latency, and with five pushers it would swamp every sample after the first.
 - Each scenario's `Prepare` builds its cursors from `sync_state` and checks them with a real pull: the fast-path cursor must return nothing, and the one-workout cursor exactly one workout.
@@ -135,7 +137,7 @@ These are client round trips, so they include HTTP and the bearer-token lookup o
 
 ### Optimizations and their effect
 
-Profiling the benchmarks above turned up three costs in Go code. Each fix keeps the response body and status codes identical.
+Profiling the benchmarks above turned up three costs in Go code. Status codes, headers and the decoded JSON are unchanged. The gzip change alters the compressed bytes, not what they decode to.
 
 1. **UUIDs went through text.** `uuid.UUID` implements `sql.Scanner` and `driver.Valuer`, and pgx prefers both over its binary path. Every scanned uuid was hex-encoded and parsed back, and every uuid parameter was formatted as a string, rejected by the binary encoder (which built an error with `fmt.Sprintf`) and parsed again. `internal/db/uuid.go` registers a codec that copies the 16 bytes both ways, for `uuid` and `uuid[]`.
 2. **`Timestamp.MarshalJSON` ran `json.Marshal` on a string.** It now appends the quoted RFC 3339 string straight into a 26-byte buffer. A first-sync page has about 2,000 timestamps.
@@ -169,12 +171,14 @@ The pull-fast and pull-workout handlers wait on Postgres and barely moved. Their
 
 ### Query plans
 
-`TestSyncQueryPlansUseIndexes` attaches a pgx tracer to a second pool and records every statement that real pulls (fast path, one workout, first page) and pushes send. The pushes cover inserts, updates, cascading deletes, a reaction, rejections that load `current`, and the `applied_ops` purge. It then runs `EXPLAIN (ANALYZE, FORMAT JSON)` on each of the 49 distinct statements inside a rolled-back transaction and checks two ways:
+`TestSyncQueryPlansUseIndexes` attaches a pgx tracer to a second pool and records every statement that real pulls (fast path, one workout, first page) and pushes send. The pushes cover inserts, updates, cascading deletes, a reaction, rejections that load `current`, and the `applied_ops` purge. It keeps up to 3 distinct argument lists per statement, because the same pull query runs with a narrow bound (`rev > tip-1`) and a wide one (`rev > 0` on first sync). That gives 80 argument lists over 49 distinct statements. Each runs under `EXPLAIN (ANALYZE, FORMAT JSON)` inside a rolled-back transaction and is checked two ways:
 
 - With normal planner settings, no `Seq Scan` on `workouts`, `exercise_entries`, `sets`, `reactions`, `applied_ops` or `body_weights` (each has over 1,000 rows after `ANALYZE`).
 - With `enable_seqscan = off`, no `Seq Scan` on those tables or on `custom_exercises`, `routines` and `routine_folders`. Postgres only falls back to a Seq Scan there when no index can serve the query. Those three tables hold 15 to 25 rows, where a Seq Scan is the planner's correct choice, so they only get this pass.
 
-Dropping `sets_workout` makes the test fail on 8 statements. No new indexes were needed.
+Each statement is also planned with `EXPLAIN (GENERIC_PLAN)` and checked like the first pass. pgx caches prepared statements, and after five runs Postgres may switch one to its generic plan, which doesn't see the parameter values.
+
+The rows the test deletes are ones it created, so `-count=2` works on the shared database. Dropping `sets_workout` makes 4 statements fail, 14 checks across the three passes. No new indexes were needed.
 
 ## Synthetic 3-year dataset
 

@@ -68,37 +68,9 @@ func NewSyncFixture(ctx context.Context, es *EmbeddedServer, ds *Dataset, client
 		salt:    binary.LittleEndian.Uint64(salt[:]),
 	}
 
-	exerciseID := ds.ExerciseEntries[0].ExerciseID
-	startedAt := ds.Config.ReferenceTime.Add(-30 * time.Minute)
-	for i, u := range es.Users {
-		wid, err := uuid.NewV7()
-		if err != nil {
+	for i := range es.Users {
+		if err := f.startLiveWorkout(ctx, i); err != nil {
 			return nil, err
-		}
-		eid, err := uuid.NewV7()
-		if err != nil {
-			return nil, err
-		}
-		f.live[i] = liveWorkout{workoutID: wid, entryID: eid}
-		ops := []PushOp{
-			{OpID: mustV7(), Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{
-				"title": "Bench session", "notes": nil, "startedAt": formatWireTime(startedAt),
-				"finishedAt": nil, "routineId": nil, "source": "app",
-			}},
-			{OpID: mustV7(), Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{
-				"workoutId": wid, "exerciseId": exerciseID, "position": 0,
-				"supersetGroup": nil, "restSeconds": 120, "notes": nil,
-			}},
-		}
-		batch, err := BuildPushBatches(u.ID, ops, MaxPushBatchOps, MaxPushBatchBytes)
-		if err != nil {
-			return nil, err
-		}
-		if err := f.push(ctx, u.Tokens[0], batch[0].Payload); err != nil {
-			return nil, fmt.Errorf("start live workout for %s: %w", u.Username, err)
-		}
-		if err := f.pushSets(ctx, i, 0, 3); err != nil {
-			return nil, fmt.Errorf("log first sets for %s: %w", u.Username, err)
 		}
 	}
 
@@ -106,6 +78,36 @@ func NewSyncFixture(ctx context.Context, es *EmbeddedServer, ds *Dataset, client
 		return nil, err
 	}
 	return f, nil
+}
+
+// startLiveWorkout starts a new in-progress workout for user i with one entry
+// and three completed sets, and makes it the target of later set pushes.
+func (f *SyncFixture) startLiveWorkout(ctx context.Context, i int) error {
+	u := f.users[i]
+	wid, eid := mustV7(), mustV7()
+	startedAt := f.ds.Config.ReferenceTime.Add(-30 * time.Minute)
+	ops := []PushOp{
+		{OpID: mustV7(), Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{
+			"title": "Bench session", "notes": nil, "startedAt": formatWireTime(startedAt),
+			"finishedAt": nil, "routineId": nil, "source": "app",
+		}},
+		{OpID: mustV7(), Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{
+			"workoutId": wid, "exerciseId": f.ds.ExerciseEntries[0].ExerciseID, "position": 0,
+			"supersetGroup": nil, "restSeconds": 120, "notes": nil,
+		}},
+	}
+	batch, err := BuildPushBatches(u.ID, ops, MaxPushBatchOps, MaxPushBatchBytes)
+	if err != nil {
+		return err
+	}
+	if err := f.push(ctx, u.Tokens[0], batch[0].Payload); err != nil {
+		return fmt.Errorf("start live workout for %s: %w", u.Username, err)
+	}
+	f.live[i] = liveWorkout{workoutID: wid, entryID: eid}
+	if err := f.pushSets(ctx, i, 0, 3); err != nil {
+		return fmt.Errorf("log first sets for %s: %w", u.Username, err)
+	}
+	return nil
 }
 
 // buildImportTemplate takes workout, entry and set ops from a separate
@@ -363,14 +365,19 @@ func (f *SyncFixture) SyncPullFastScenario(desc string) Scenario {
 
 // SyncPullWorkoutScenario measures the pull a client makes after a friend
 // logs a set in an in-progress workout: one workout with its entries and sets.
+// Prepare starts fresh workouts (4 sets each) so earlier push scenarios that
+// piled sets into the old ones don't change what this measures.
 func (f *SyncFixture) SyncPullWorkoutScenario(desc string) Scenario {
 	cursors := make([]string, len(f.users))
 	return FuncScenario{
 		ScenarioName: "sync-pull-workout",
 		ScenarioDesc: desc,
 		PrepareFn: func(ctx context.Context) error {
-			// Each user's latest push is one set in their live workout.
+			// Each user's latest push is one set in a fresh live workout.
 			for i := range f.users {
+				if err := f.startLiveWorkout(ctx, i); err != nil {
+					return err
+				}
 				if err := f.pushSets(ctx, i, 0, 1); err != nil {
 					return err
 				}
@@ -493,7 +500,14 @@ type liveFanoutScenario struct {
 func (s *liveFanoutScenario) Name() string        { return "live-ws-fanout" }
 func (s *liveFanoutScenario) Description() string { return s.desc }
 
-func (s *liveFanoutScenario) Prepare(ctx context.Context) error {
+// Prepare dials one socket per user. On error it closes whatever it opened,
+// because the runner only calls Cleanup after a successful Prepare.
+func (s *liveFanoutScenario) Prepare(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			_ = s.Cleanup(ctx)
+		}
+	}()
 	wsBase := "ws" + strings.TrimPrefix(s.f.baseURL, "http")
 	readCtx, cancel := context.WithCancel(context.Background())
 	s.stop = cancel
@@ -552,6 +566,8 @@ func (s *liveFanoutScenario) Prepare(ctx context.Context) error {
 			}
 		case <-time.After(5 * time.Second):
 			return fmt.Errorf("live hello for %s: timed out", u.Username)
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 	return nil
@@ -563,10 +579,14 @@ func (s *liveFanoutScenario) RunOne(ctx context.Context, _ int, seq int64) error
 	receiver := (pusher + 1) % n
 	owner := s.f.users[pusher].ID
 	inbox := s.inbox[receiver]
-	// Drop nudges left over from earlier operations.
+	// Drop nudges left over from earlier operations. A closed inbox means the
+	// socket died; fail instead of spinning on it.
 	for drained := false; !drained; {
 		select {
-		case <-inbox:
+		case _, ok := <-inbox:
+			if !ok {
+				return errors.New("live socket closed")
+			}
 		default:
 			drained = true
 		}
@@ -597,6 +617,7 @@ func (s *liveFanoutScenario) Cleanup(context.Context) error {
 		s.stop()
 	}
 	s.wg.Wait()
+	s.conns, s.inbox, s.stop = nil, nil, nil
 	return nil
 }
 

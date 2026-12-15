@@ -191,8 +191,12 @@ func run(args []string) (exitCode int) {
 			fmt.Fprintf(os.Stderr, "error: embedded mode requires --database-url or %s (or pass --base-url for a live server)\n", dbtest.EnvVar)
 			return 2
 		}
-		targetLabel = "embedded"
-		if len(syncSel) > 0 {
+		switch {
+		case len(syncSel) == 0:
+			targetLabel = "embedded"
+		case len(baselineSel) == 0:
+			targetLabel = "embedded (3-year 50k-set dataset)"
+		default:
 			targetLabel = "embedded (baseline + 3-year 50k-set dataset)"
 		}
 	} else {
@@ -226,6 +230,7 @@ func run(args []string) (exitCode int) {
 	results := make([]perf.ScenarioResult, 0, len(selected))
 
 	if len(baselineSel) > 0 {
+		var baseline *perf.EmbeddedServer
 		if embeddedMode {
 			// Seed enough users so each user stays under the 10-attempt login burst
 			// even when --login-samples is raised.
@@ -234,7 +239,8 @@ func run(args []string) (exitCode int) {
 				totalLoginOps := effLoginWarmup + effLoginSamples
 				usersNeeded = max(usersNeeded, (totalLoginOps+7)/8)
 			}
-			embedded, err := perf.StartEmbeddedServer(ctx, *databaseURL, perf.EmbeddedOptions{
+			var err error
+			baseline, err = perf.StartEmbeddedServer(ctx, *databaseURL, perf.EmbeddedOptions{
 				Users:          usersNeeded,
 				DevicesPerUser: 2,
 			})
@@ -242,10 +248,9 @@ func run(args []string) (exitCode int) {
 				fmt.Fprintf(os.Stderr, "error: start embedded server: %v\n", err)
 				return 1
 			}
-			defer closeEmbedded(embedded)
-			activeBaseURL = embedded.BaseURL
-			tokens = embedded.AllTokens()
-			for _, a := range embedded.Accounts {
+			activeBaseURL = baseline.BaseURL
+			tokens = baseline.AllTokens()
+			for _, a := range baseline.Accounts {
 				loginCreds = append(loginCreds, perf.LoginCredentials{
 					Username: a.Username,
 					Password: a.Password,
@@ -275,9 +280,18 @@ func run(args []string) (exitCode int) {
 			res, err := runOne(scenarioMap[name], cfg)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "error: run scenario %s: %v\n", name, err)
+				if baseline != nil {
+					closeEmbedded(baseline)
+				}
 				return 1
 			}
 			results = append(results, res)
+		}
+		// Drop the baseline database before seeding the 50k-set one so the
+		// two never hold connections and memory at the same time.
+		if baseline != nil {
+			client.CloseIdleConnections()
+			closeEmbedded(baseline)
 		}
 	}
 

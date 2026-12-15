@@ -45,15 +45,16 @@ func TestUUIDCodecRoundTrip(t *testing.T) {
 		t.Fatalf("NULL scan changed value to %v", keep)
 	}
 
-	// Parameters: a single uuid, a nil *uuid.UUID, and a uuid[] for = ANY.
-	var eq, isNull, inList bool
-	err = pool.QueryRow(ctx, `SELECT $1::uuid = $2::uuid, $3::uuid IS NULL, $2::uuid = ANY($4::uuid[])`,
-		want, want.String(), (*uuid.UUID)(nil), []uuid.UUID{uuid.Nil, want}).Scan(&eq, &isNull, &inList)
+	// Parameters: a uuid, a nil and a non-nil *uuid.UUID (nullable foreign
+	// keys like routine_id), and a uuid[] for = ANY.
+	var eq, isNull, ptrEq, inList bool
+	err = pool.QueryRow(ctx, `SELECT $1::uuid = $2::uuid, $3::uuid IS NULL, $4::uuid = $2::uuid, $2::uuid = ANY($5::uuid[])`,
+		want, want.String(), (*uuid.UUID)(nil), &want, []uuid.UUID{uuid.Nil, want}).Scan(&eq, &isNull, &ptrEq, &inList)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !eq || !isNull || !inList {
-		t.Fatalf("encode: eq=%v isNull=%v inList=%v", eq, isNull, inList)
+	if !eq || !isNull || !ptrEq || !inList {
+		t.Fatalf("encode: eq=%v isNull=%v ptrEq=%v inList=%v", eq, isNull, ptrEq, inList)
 	}
 
 	// Text format (simple protocol) still works through the stock codec.
