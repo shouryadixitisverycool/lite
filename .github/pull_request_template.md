@@ -11,7 +11,7 @@
 ## Sync and data
 
 <!-- Delete this section unless the change touches `packages/protocol` or adds a database migration.
-     Protocol change: did you bump the protocol version, and does an older app build still sync?
+     Protocol change: did you bump `protocolVersion` (and `minProtocolVersion` if old builds can't sync), and does an older app build still sync?
      Migration: does it apply cleanly to a server that already has workouts in it? -->
 
 ## Screenshots
