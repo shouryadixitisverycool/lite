@@ -1,0 +1,434 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  createLocalWriter,
+  createNodeSqliteDriver,
+  migrateSqliteSchema,
+  SQLITE_SCHEMA_VERSION,
+  SqliteSyncStore,
+  type StoredWorkout,
+  type StoredWorkoutSet,
+  type Uuid,
+} from "../index.ts";
+import {
+  defineEngineSuite,
+  type EngineSuiteStore,
+} from "../sync/engine.suite.ts";
+import { inspectSqliteStore } from "./testing.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "lite-core-sqlite-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+let fileCounter = 0;
+const nextPath = () => join(dir, `store-${++fileCounter}.db`);
+
+const connections = new Map<EngineSuiteStore, DatabaseSync>();
+
+async function openAt(path: string) {
+  const db = new DatabaseSync(path);
+  const store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
+  const inspected = inspectSqliteStore(store, db);
+  connections.set(inspected, db);
+  return { db, store, inspected };
+}
+
+const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";
+const BENCH: Uuid = "0193c8a1-0000-7000-8000-000000000099";
+
+describe("SqliteSyncStore runs every SyncEngine scenario", () => {
+  defineEngineSuite({
+    create: async () => (await openAt(nextPath())).inspected,
+    restart: async (store) => {
+      const db = connections.get(store);
+      if (!db) throw new Error("unknown store");
+      // Copy the committed database to a new file and open it with a new
+      // connection. The original store stays usable, like a Memory snapshot.
+      const copy = nextPath();
+      db.exec(`VACUUM INTO '${copy}'`);
+      return (await openAt(copy)).inspected;
+    },
+  });
+});
+
+describe("SqliteSyncStore on disk", () => {
+  it("keeps outbox, cursor, flags and sync_error rows across close and reopen", async () => {
+    const path = nextPath();
+    const first = await openAt(path);
+    const writer = createLocalWriter({ ownerId: SAM });
+    const workoutId: Uuid = "0193c8a1-0000-7000-8000-0000000000a1";
+    const entryId: Uuid = "0193c8a1-0000-7000-8000-0000000000a2";
+    const setId: Uuid = "0193c8a1-0000-7000-8000-0000000000a3";
+
+    await first.store.transaction(async (tx) => {
+      await writer.createWorkout(tx, workoutId, {
+        title: "Push",
+        startedAt: "2026-12-15T09:00:00.000Z",
+      });
+      await writer.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId: BENCH,
+        position: 0,
+      });
+      await writer.createSet(tx, setId, {
+        workoutId,
+        entryId,
+        position: 0,
+        weightG: 100_000,
+        reps: 5,
+        completedAt: "2026-12-15T09:05:00.000Z",
+        prKinds: ["weight"],
+      });
+      await tx.markRowSyncError("set", setId, true);
+      await tx.addSyncError({
+        id: "0193c8a1-0000-7000-8000-0000000000a4",
+        opId: "0193c8a1-0000-7000-8000-0000000000a5",
+        entity: "set",
+        rowId: setId,
+        code: "invalid",
+        message: "reps out of range",
+        createdAt: 1,
+      });
+      await tx.setMetadata({
+        cursor: "cursor-7",
+        lastProtocolVersion: 1,
+        firstSyncDone: true,
+        pendingPrRecompute: true,
+        serverClockOffsetMs: -1234,
+        owners: [
+          { userId: SAM, self: true, displayName: "Sam", friendsSince: null },
+          {
+            userId: RIA,
+            self: false,
+            displayName: "Ria",
+            friendsSince: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+        hevyDeletedSkippedIds: [workoutId],
+      });
+    });
+    const before = {
+      meta: first.inspected.getMetadata(),
+      outbox: first.inspected.getOutbox(),
+      errors: first.inspected.getSyncErrors(),
+      sets: first.inspected.listSets(workoutId),
+    };
+    first.db.close();
+
+    const second = await openAt(path);
+    expect(second.inspected.getMetadata()).toEqual(before.meta);
+    expect(second.inspected.getOutbox()).toEqual(before.outbox);
+    expect(second.inspected.getOutbox().map((o) => o.seq)).toEqual([1, 2, 3]);
+    expect(second.inspected.getSyncErrors()).toEqual(before.errors);
+    expect(second.inspected.listSets(workoutId)).toEqual(before.sets);
+    expect(second.inspected.listSets(workoutId)[0]?.syncError).toBe(true);
+
+    // seq keeps growing after a restart, even once the outbox drains.
+    await second.store.transaction(async (tx) => {
+      await tx.deleteOutboxByOpIds(before.outbox.map((o) => o.opId));
+      await writer.patchSet(tx, setId, { reps: 6 });
+    });
+    expect(second.inspected.getOutbox().map((o) => o.seq)).toEqual([4]);
+    second.db.close();
+  });
+
+  it("rolls back every write in a failed transaction", async () => {
+    const { store, inspected, db } = await openAt(nextPath());
+    const writer = createLocalWriter({ ownerId: SAM });
+    await expect(
+      store.transaction(async (tx) => {
+        await writer.createWorkout(tx, "0193c8a1-0000-7000-8000-0000000000b1", {
+          title: "Gone",
+          startedAt: "2026-12-15T09:00:00.000Z",
+        });
+        await tx.setMetadata({ cursor: "never" });
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(inspected.getOutbox()).toEqual([]);
+    expect(inspected.listWorkouts()).toEqual([]);
+    expect(inspected.getMetadata().cursor).toBeNull();
+    db.close();
+  });
+
+  it("rejects a transaction handle used after commit", async () => {
+    const { store, db } = await openAt(nextPath());
+    let leaked: Parameters<Parameters<typeof store.transaction>[0]>[0] | null =
+      null;
+    await store.transaction(async (tx) => {
+      leaked = tx;
+    });
+    await expect(
+      (leaked as unknown as { getMetadata(): Promise<unknown> }).getMetadata(),
+    ).rejects.toThrow("after its transaction finished");
+    db.close();
+  });
+
+  it("migrates once, sets WAL, and refuses a newer schema", async () => {
+    const path = nextPath();
+    const { db } = await openAt(path);
+    const version = db.prepare("PRAGMA user_version").get() as {
+      user_version: number;
+    };
+    expect(version.user_version).toBe(SQLITE_SCHEMA_VERSION);
+    const mode = db.prepare("PRAGMA journal_mode").get() as {
+      journal_mode: string;
+    };
+    expect(mode.journal_mode).toBe("wal");
+    const again = await migrateSqliteSchema(createNodeSqliteDriver(db));
+    expect(again).toEqual({
+      fromVersion: SQLITE_SCHEMA_VERSION,
+      toVersion: SQLITE_SCHEMA_VERSION,
+    });
+    db.exec(`PRAGMA user_version = ${SQLITE_SCHEMA_VERSION + 1}`);
+    await expect(
+      migrateSqliteSchema(createNodeSqliteDriver(db)),
+    ).rejects.toThrow("newer than this build");
+    db.close();
+  });
+
+  it("prunes every row of a removed friend and keeps everyone else's", async () => {
+    const { store, inspected, db } = await openAt(nextPath());
+    const workout = (id: Uuid, ownerId: Uuid) => ({
+      id,
+      ownerId,
+      updatedAt: "2026-12-15T09:00:00.000Z",
+      title: "W",
+      notes: null,
+      startedAt: "2026-12-15T09:00:00.000Z",
+      finishedAt: null,
+      routineId: null,
+      source: "app",
+      syncError: false,
+    });
+    await store.transaction(async (tx) => {
+      await tx.upsertProfile({
+        id: RIA,
+        displayName: "Ria",
+        weightUnit: "kg",
+        updatedAt: null,
+        syncError: false,
+      });
+      await tx.upsertWorkout(
+        workout("0193c8a1-0000-7000-8000-0000000000c1", RIA),
+      );
+      await tx.upsertWorkout(
+        workout("0193c8a1-0000-7000-8000-0000000000c2", SAM),
+      );
+      await tx.upsertReaction({
+        id: "0193c8a1-0000-7000-8000-0000000000c3",
+        ownerId: RIA,
+        targetOwnerId: SAM,
+        updatedAt: null,
+        workoutId: "0193c8a1-0000-7000-8000-0000000000c2",
+        setId: "0193c8a1-0000-7000-8000-0000000000c4",
+        removed: false,
+        syncError: false,
+      });
+    });
+    await store.transaction((tx) => tx.deleteRowsNotOwnedBy(new Set([SAM])));
+    expect(inspected.listWorkouts().map((w) => w.ownerId)).toEqual([SAM]);
+    expect(inspected.listReactions()).toEqual([]);
+    expect(db.prepare("SELECT count(*) AS n FROM profiles").get()).toEqual({
+      n: 0,
+    });
+    db.close();
+  });
+
+  it("builds the friends screen: live status, last workout, PR reactions, week strip", async () => {
+    const { store, db } = await openAt(nextPath());
+    const KAI: Uuid = "0193c8a1-0000-7000-8000-000000000003";
+    const ZED: Uuid = "0193c8a1-0000-7000-8000-000000000004";
+    const nowMs = Date.parse("2026-12-15T12:00:00.000Z");
+    const hours = (h: number) => new Date(nowMs - h * 3_600_000).toISOString();
+    const workout = (
+      id: Uuid,
+      ownerId: Uuid,
+      startedAt: string,
+      finishedAt: string | null,
+      updatedAt: string,
+    ): StoredWorkout => ({
+      id,
+      ownerId,
+      updatedAt,
+      title: "W",
+      notes: null,
+      startedAt,
+      finishedAt,
+      routineId: null,
+      source: "app",
+      syncError: false,
+    });
+    const set = (
+      id: Uuid,
+      workoutId: Uuid,
+      entryId: Uuid,
+      ownerId: Uuid,
+      position: number,
+      completedAt: string | null,
+      prKinds: string[] = [],
+    ): StoredWorkoutSet => ({
+      id,
+      ownerId,
+      workoutId,
+      entryId,
+      position,
+      type: "normal",
+      weightG: 100_000,
+      reps: 5,
+      durationS: null,
+      distanceM: null,
+      rpe: null,
+      completedAt,
+      prKinds,
+      syncError: false,
+    });
+    const u = (n: number): Uuid =>
+      `0193c8a1-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+
+    await store.transaction(async (tx) => {
+      // Server clock runs 30 min behind the device.
+      await tx.setMetadata({
+        serverClockOffsetMs: -30 * 60_000,
+        owners: [
+          { userId: SAM, self: true, displayName: "Sam", friendsSince: null },
+          { userId: RIA, self: false, displayName: "Ria", friendsSince: null },
+          { userId: KAI, self: false, displayName: "Kai", friendsSince: null },
+          { userId: ZED, self: false, displayName: "Zed", friendsSince: null },
+        ],
+      });
+      // Ria: finished 24 h ago (PR set with one live and one removed
+      // reaction), now training. Updated 3h10m ago by the device clock, which
+      // is 2h40m ago by the server clock, so still inside the 3 h window.
+      await tx.upsertWorkout(
+        workout(u(0x100), RIA, hours(25), hours(24), hours(24)),
+      );
+      await tx.upsertEntry({
+        id: u(0x101),
+        ownerId: RIA,
+        workoutId: u(0x100),
+        exerciseId: BENCH,
+        position: 0,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        syncError: false,
+      });
+      await tx.upsertSet(
+        set(u(0x102), u(0x100), u(0x101), RIA, 0, hours(24.5), ["weight"]),
+      );
+      await tx.upsertSet(
+        set(u(0x103), u(0x100), u(0x101), RIA, 1, hours(24.4)),
+      );
+      await tx.upsertReaction({
+        id: u(0x104),
+        ownerId: SAM,
+        targetOwnerId: RIA,
+        updatedAt: hours(20),
+        workoutId: u(0x100),
+        setId: u(0x102),
+        removed: false,
+        syncError: false,
+      });
+      await tx.upsertReaction({
+        id: u(0x105),
+        ownerId: KAI,
+        targetOwnerId: RIA,
+        updatedAt: hours(19),
+        workoutId: u(0x100),
+        setId: u(0x102),
+        removed: true,
+        syncError: false,
+      });
+      await tx.upsertWorkout(
+        workout(u(0x110), RIA, hours(3.5), null, hours(3 + 1 / 6)),
+      );
+      await tx.upsertEntry({
+        id: u(0x111),
+        ownerId: RIA,
+        workoutId: u(0x110),
+        exerciseId: u(0x999),
+        position: 0,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        syncError: false,
+      });
+      await tx.upsertSet(set(u(0x112), u(0x110), u(0x111), RIA, 0, hours(3.3)));
+      await tx.upsertSet(set(u(0x113), u(0x110), u(0x111), RIA, 1, null));
+      // Kai: an in-progress workout gone stale (5 h), plus one finished 3 days ago.
+      await tx.upsertWorkout(workout(u(0x200), KAI, hours(6), null, hours(5)));
+      await tx.upsertWorkout(
+        workout(u(0x210), KAI, hours(72), hours(71), hours(71)),
+      );
+    });
+
+    const day = 24 * 3_600_000;
+    const dayBoundariesMs = Array.from(
+      { length: 8 },
+      (_, i) => nowMs - (7 - i) * day,
+    );
+    const overview = await store.getFriendsOverview({ nowMs, dayBoundariesMs });
+    expect(overview.serverClockOffsetMs).toBe(-30 * 60_000);
+    expect(overview.friends.map((f) => f.owner.displayName)).toEqual([
+      "Ria",
+      "Kai",
+      "Zed",
+    ]);
+
+    const [ria, kai, zed] = overview.friends;
+    expect(ria?.activity).toMatchObject({
+      kind: "training_now",
+      completedSetCount: 1,
+      currentExerciseId: u(0x999),
+    });
+    expect(ria?.lastWorkout?.workout.id).toBe(u(0x100));
+    expect(ria?.lastWorkout?.durationMs).toBe(3_600_000);
+    expect(ria?.lastWorkout?.completedSetCount).toBe(2);
+    expect(ria?.lastWorkout?.exerciseIds).toEqual([BENCH]);
+    expect(ria?.lastWorkout?.prSets).toHaveLength(1);
+    expect(ria?.lastWorkout?.prSets[0]?.exerciseId).toBe(BENCH);
+    expect(
+      ria?.lastWorkout?.prSets[0]?.reactions.map((r) => r.ownerId),
+    ).toEqual([SAM]);
+    // Day 6 covers the last 24 h, day 5 the 24 h before.
+    expect(ria?.trainedDays).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+
+    expect(kai?.activity).toMatchObject({ kind: "last_workout" });
+    expect(
+      kai?.activity.kind === "last_workout" && kai.activity.workout.id,
+    ).toBe(u(0x210));
+    expect(kai?.trainedDays).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
+
+    expect(zed).toEqual({
+      owner: {
+        userId: ZED,
+        self: false,
+        displayName: "Zed",
+        friendsSince: null,
+      },
+      activity: { kind: "none" },
+      lastWorkout: null,
+      trainedDays: [false, false, false, false, false, false, false],
+    });
+    db.close();
+  });
+});

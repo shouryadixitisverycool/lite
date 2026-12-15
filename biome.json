@@ -58,6 +58,52 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/core/src/sqlite/*.node.test.ts"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "react",
+                      "react/**",
+                      "react-*",
+                      "react-*/**",
+                      "@react-native/**",
+                      "@react-native-*/**",
+                      "@react-navigation/**",
+                      "expo",
+                      "expo/**",
+                      "expo-*",
+                      "expo-*/**",
+                      "@expo/**"
+                    ],
+                    "message": "packages/core must run in plain Node (ARCHITECTURE.md Rule 3). Keep React, React Native and Expo code in apps/mobile."
+                  },
+                  {
+                    "group": [
+                      "node:*",
+                      "!node:sqlite",
+                      "!node:fs",
+                      "!node:os",
+                      "!node:path"
+                    ],
+                    "message": "SQLite node tests may import only node:sqlite, node:fs, node:os and node:path."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
