@@ -1,0 +1,55 @@
+# Runs the lite server and its database.
+#
+#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   docker compose up -d --build
+#   curl http://localhost:8080/readyz
+
+name: lite
+
+services:
+  db:
+    # Pinned to a major version. Moving to a new major needs pg_upgrade or a
+    # dump and restore; changing this tag alone won't start on old data.
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lite}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-lite}
+    volumes:
+      # postgres:18 keeps its data under /var/lib/postgresql/<major>/, so the
+      # volume mounts one level up.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    # No published port. Only the server talks to the database.
+
+  server:
+    build:
+      context: ./server
+      args:
+        VERSION: ${LITE_VERSION:-dev}
+        COMMIT: ${LITE_COMMIT:-unknown}
+    image: lite-server:${LITE_VERSION:-dev}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LITE_HTTP_ADDR: ":8080"
+      LITE_DATABASE_URL: postgres://${POSTGRES_USER:-lite}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-lite}?sslmode=disable
+      LITE_LOG_LEVEL: ${LITE_LOG_LEVEL:-info}
+      LITE_LOG_FORMAT: ${LITE_LOG_FORMAT:-json}
+      # To turn on pprof, uncomment this and the 6060 port line below.
+      # LITE_ADMIN_ADDR: ":6060"
+    ports:
+      - "${LITE_PORT:-8080}:8080"
+      # - "127.0.0.1:6060:6060"
+    stop_grace_period: 20s
+
+volumes:
+  pgdata:

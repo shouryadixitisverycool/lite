@@ -37,7 +37,7 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, err
 			return nil, fmt.Errorf("database not reachable at %s:%d: %w",
 				cfg.ConnConfig.Host, cfg.ConnConfig.Port, errors.Join(err, ctx.Err()))
 		}
-		log.Warn("database not ready, retrying", "attempt", attempt, "in", delay, "err", err)
+		log.Warn("database not ready, retrying", "attempt", attempt, "retry_in", delay.String(), "err", err)
 		select {
 		case <-time.After(delay):
 		case <-ctx.Done():

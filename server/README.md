@@ -1,0 +1,102 @@
+# lite server
+
+Go + PostgreSQL. One binary, one database. Right now it only serves health checks and version info. Accounts, sync and friends come in later PRs.
+
+## Run with Docker
+
+From the repo root:
+
+```sh
+cp .env.example .env        # set POSTGRES_PASSWORD
+docker compose up -d --build
+curl localhost:8080/readyz  # {"status":"ok"}
+```
+
+The server applies database migrations on startup. Data lives in the `pgdata` volume, so `docker compose down` keeps it and `docker compose down -v` deletes it.
+
+The image builds for `linux/amd64` and `linux/arm64`, so a Raspberry Pi 4 or 5 running a 64-bit OS works.
+
+## Run locally
+
+You need Go 1.27 and a PostgreSQL you can reach. Using Docker for the database:
+
+```sh
+docker run -d --name lite-pg -e POSTGRES_USER=lite -e POSTGRES_PASSWORD=lite \
+  -p 127.0.0.1:5432:5432 postgres:18
+
+cd server
+LITE_DATABASE_URL='postgres://lite:lite@localhost:5432/lite?sslmode=disable' \
+LITE_LOG_FORMAT=text go run ./cmd/lite-server
+```
+
+## Endpoints
+
+| Route | What it does |
+|---|---|
+| `GET /healthz` | 200 while the process is up. Doesn't touch the database, so a database outage won't get the container restarted. |
+| `GET /readyz` | 200 if the database answers a ping within 2s. 503 if it doesn't, or while the server is shutting down. |
+| `GET /v1/meta` | `{"version", "commit", "protocolVersion", "minProtocolVersion"}`. Apps check this at launch, because phones can run older builds than the server. |
+
+Every response carries an `X-Request-ID` header. The server reuses the incoming one if it's up to 64 characters of `[A-Za-z0-9._-]`, so IDs from a reverse proxy show up in the logs.
+
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LITE_DATABASE_URL` | (required) | `postgres://user:pass@host:5432/db?sslmode=disable`. pgx pool options such as `pool_max_conns=10` go in the query string. |
+| `LITE_HTTP_ADDR` | `:8080` | Public API listener. |
+| `LITE_ADMIN_ADDR` | (off) | pprof listener, e.g. `127.0.0.1:6060`. Must use a different port from `LITE_HTTP_ADDR`. Don't expose it to the internet. |
+| `LITE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Successful `/healthz` and `/readyz` requests log at `debug`. |
+| `LITE_LOG_FORMAT` | `json` | `json` or `text`. |
+| `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
+
+The server checks all of them at startup and prints every problem at once.
+
+The binary has two subcommands besides the default "serve": `lite-server healthcheck` (used by the Docker `HEALTHCHECK`, since the image has no shell or curl) and `lite-server version`.
+
+## Profiling
+
+```sh
+LITE_ADMIN_ADDR=127.0.0.1:6060 go run ./cmd/lite-server
+go tool pprof http://127.0.0.1:6060/debug/pprof/heap
+```
+
+In Docker, uncomment `LITE_ADMIN_ADDR` and the `127.0.0.1:6060:6060` port line in `docker-compose.yml`.
+
+## Tests
+
+```sh
+cd server
+go test ./...                 # unit tests; database tests skip
+```
+
+Integration tests need a PostgreSQL role that can create databases. Each test makes its own database and drops it afterwards.
+
+```sh
+export LITE_TEST_DATABASE_URL='postgres://lite:lite@localhost:5432/lite?sslmode=disable'
+go test -race ./...
+```
+
+Lint with [golangci-lint](https://golangci-lint.run) v2: `golangci-lint run ./...`.
+
+## Migrations
+
+SQL files in `internal/db/migrations/`, named `NNNN_description.sql`, embedded in the binary. Forward only. On startup the server takes a Postgres advisory lock, applies the files it hasn't seen in order, each in its own transaction, and records them in `schema_migrations` with a SHA-256 of the file.
+
+It refuses to start if:
+
+- a migration that was already applied has been edited (write a new one instead), or
+- the database has a migration this binary doesn't know about. That happens when you roll back to an older server after a newer one migrated the database.
+
+## Layout
+
+```
+cmd/lite-server/    main: env, signals, subcommands
+internal/app/       wires everything together, runs and stops the listeners
+internal/config/    LITE_* env vars
+internal/db/        pgx pool, migration runner, migrations/
+internal/httpapi/   routes, handlers, middleware
+internal/admin/     pprof routes
+internal/version/   build version and protocol version
+internal/dbtest/    throwaway databases for tests
+```
