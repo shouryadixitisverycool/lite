@@ -15,6 +15,7 @@ import {
   type SyncMetadata,
   type SyncStore,
   type SyncStoreTx,
+  type WatchInboxEntry,
 } from "./store.ts";
 
 export interface MemoryStoreState {
@@ -31,6 +32,8 @@ export interface MemoryStoreState {
   routines: Map<Uuid, StoredRoutine>;
   bodyWeights: Map<Uuid, StoredBodyWeight>;
   reactions: Map<Uuid, StoredReaction>;
+  /** Oldest first, in insertion order. Optional so older snapshots still load. */
+  watchInbox?: WatchInboxEntry[];
 }
 
 function cloneJson<T>(value: T): T {
@@ -60,6 +63,7 @@ function cloneState(state: MemoryStoreState): MemoryStoreState {
     routines: cloneMap(state.routines),
     bodyWeights: cloneMap(state.bodyWeights),
     reactions: cloneMap(state.reactions),
+    watchInbox: cloneJson(state.watchInbox ?? []),
   };
 }
 
@@ -78,6 +82,7 @@ function createEmptyState(): MemoryStoreState {
     routines: new Map(),
     bodyWeights: new Map(),
     reactions: new Map(),
+    watchInbox: [],
   };
 }
 
@@ -204,6 +209,11 @@ export class MemorySyncStore implements SyncStore {
       }
     }
     return out;
+  }
+
+  /** Watch inbox rows, oldest first. */
+  getWatchInbox(): WatchInboxEntry[] {
+    return cloneJson(this.state.watchInbox ?? []);
   }
 
   transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T> {
@@ -602,6 +612,37 @@ export class MemorySyncStore implements SyncStore {
         pruneSimple(working.routines);
         pruneSimple(working.bodyWeights);
         pruneSimple(working.reactions);
+      },
+
+      async getWatchInboxEntry(msgId) {
+        const key = msgId.toLowerCase();
+        const row = (working.watchInbox ?? []).find((e) => e.msgId === key);
+        return row ? cloneJson(row) : null;
+      },
+
+      async getLatestWatchInboxMsgIdForSet(setId) {
+        let latest: Uuid | null = null;
+        for (const row of working.watchInbox ?? []) {
+          if (row.setId === setId && (latest === null || row.msgId > latest)) {
+            latest = row.msgId;
+          }
+        }
+        return latest;
+      },
+
+      async insertWatchInboxEntry(entry, keep) {
+        const inbox = working.watchInbox ?? [];
+        const row = { ...cloneJson(entry), msgId: entry.msgId.toLowerCase() };
+        if (inbox.some((e) => e.msgId === row.msgId)) {
+          throw new Error(`Duplicate watch inbox msgId: ${row.msgId}`);
+        }
+        inbox.push(row);
+        working.watchInbox = inbox.slice(Math.max(0, inbox.length - keep));
+      },
+
+      async listRecentWatchInbox(limit) {
+        const inbox = working.watchInbox ?? [];
+        return cloneJson(inbox.slice(Math.max(0, inbox.length - limit)));
       },
     };
   }

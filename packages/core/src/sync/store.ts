@@ -170,6 +170,21 @@ export interface SyncErrorEntry {
   createdAt: number;
 }
 
+/**
+ * One handled watch command (`watch_inbox` in live-and-watch.md). Local only, never synced.
+ * Stores keep insertion order: SQLite would use an INTEGER PRIMARY KEY, a UNIQUE `msg_id`
+ * and an index on `(set_id, msg_id)`.
+ */
+export interface WatchInboxEntry {
+  msgId: Uuid;
+  /** The command's setId, or null for a command that failed to parse. */
+  setId: Uuid | null;
+  ok: boolean;
+  /** Set when `ok` is false: "set_removed", "workout_finished" or "invalid". */
+  reason: string | null;
+  handledAt: number;
+}
+
 export function createInitialSyncMetadata(): SyncMetadata {
   return {
     cursor: null,
@@ -257,6 +272,19 @@ export interface SyncStoreTx {
   // Bulk maintenance operations used during pull application
   deleteRowsNotOwnedBy(ownerIds: ReadonlySet<Uuid>): Promise<void>;
   resetSyncedRows(pendingRowIds: ReadonlySet<Uuid>): Promise<void>;
+
+  // Watch inbox (live-and-watch.md, "How a watch tap reaches the outbox").
+  // Untouched by pull, resets and owner cleanup.
+  getWatchInboxEntry(msgId: Uuid): Promise<WatchInboxEntry | null>;
+  /** The highest msgId recorded for `setId` (lowercase string order), or null. */
+  getLatestWatchInboxMsgIdForSet(setId: Uuid): Promise<Uuid | null>;
+  /**
+   * Appends an entry, then deletes the oldest entries (by insertion order) so at most `keep`
+   * remain. Throws if `msgId` is already present.
+   */
+  insertWatchInboxEntry(entry: WatchInboxEntry, keep: number): Promise<void>;
+  /** The newest `limit` entries by insertion order, oldest first. */
+  listRecentWatchInbox(limit: number): Promise<WatchInboxEntry[]>;
 }
 
 export interface SyncStore {
