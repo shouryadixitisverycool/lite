@@ -43,25 +43,35 @@ Each device has an `outbox` table in SQLite:
 CREATE TABLE outbox (
   seq        INTEGER PRIMARY KEY AUTOINCREMENT, -- send order
   op_id      TEXT NOT NULL UNIQUE,              -- UUIDv7
-  lane       INTEGER NOT NULL DEFAULT 0,        -- 0 normal, 1 import
   entity     TEXT NOT NULL,
   row_id     TEXT NOT NULL,
   kind       TEXT NOT NULL,                     -- 'upsert' | 'delete'
   fields     TEXT,                              -- JSON object, NULL for delete
-  created_at INTEGER NOT NULL,                  -- device ms, for debugging
-  attempts   INTEGER NOT NULL DEFAULT 0
+  created_at INTEGER NOT NULL                   -- device ms, for debugging
 );
-CREATE INDEX outbox_lane_seq ON outbox (lane, seq);
 CREATE INDEX outbox_row ON outbox (row_id);
 ```
 
 Rules for `core`:
 
 1. Every local change writes the row and appends its operation in **one SQLite transaction**. Never one without the other.
-2. The op's `fields` holds only the fields that change. Creating a set includes all its required fields.
-3. Changes that happen together go in one transaction, with one op per row. Finishing a workout is one op on the workout plus one delete per incomplete set (open question 11).
+2. The op's `fields` holds only the fields that change. Creating a row includes all its required fields.
+3. Changes that happen together go in one transaction, with one op per row. Finishing a workout is one op on the workout plus one delete per incomplete set (decision 11).
 4. Never reorder, merge or edit pending ops in month one. Send them in `seq` order. A UI that changes a value many times (a stepper) writes once when the user commits the value, not on every tick.
-5. Lane 1 is for Hevy imports only. See [import.md](import.md) for when an op goes to lane 1.
+5. When an app update changes the shape of an op (a breaking protocol change), the app's SQLite migration rewrites pending outbox rows to the new shape. If it can't, it drops them and records each in `sync_errors`.
+
+## The sync loop
+
+The sync client runs one loop per device. Push and pull never overlap.
+
+One cycle:
+
+1. Push batches from the head of the outbox until it's empty, or a push fails.
+2. Pull pages until `hasMore` is false, or a pull fails.
+
+Triggers (app foreground, network back, a local write, a live `changed`, pull to refresh) mark the loop dirty. If a cycle is running, another runs right after it. Otherwise one starts at once. Failures back off as in [retries](../sync-protocol.md#retries-and-backoff).
+
+Running push and pull in one loop closes a race. If a pull's snapshot were taken while a push was in flight, the page could lack a set that the push just sent. The push response would clear the outbox row, and the page would then delete the set locally as "not on the server". With one loop, every page is fetched after the previous push committed. Writes the user makes while a page is in flight are pending ops, and the [pending-op rules](#pending-ops-win-locally) protect them.
 
 ## Push
 
@@ -75,30 +85,41 @@ Rules for `core`:
 
 ### Batching
 
-The sync client takes ops from the head of the outbox: all of lane 0 in `seq` order first, and lane 1 only when lane 0 is empty. It stops at 200 ops or about 256 KiB of JSON, whichever comes first. One push is in flight per device at a time.
+A batch is up to 200 ops or about 256 KiB of JSON from the head of the outbox, in `seq` order, whichever comes first. The client doesn't compress pushes.
+
+### Request-level errors
+
+The server rejects a whole push only when it can't trust anything in it: bad auth (`401`), bad protocol header (`426`, `400`), a body that isn't JSON or has no `ops` array (`400 bad_request`), or too many ops or bytes (`413`). Anything wrong inside a single op, including an unknown `kind` or `fields` that isn't an object, is an op-level `invalid`. One bad op can't block the outbox.
 
 ### What the server does
 
-1. Check auth and `X-Lite-Protocol`. Reject the whole request if either fails.
-2. Begin a transaction. Lock the user's counter: `UPDATE sync_state SET rev = rev + 1 WHERE user_id = $1 RETURNING rev`. Every row written by this push gets that `rev`. The row lock serializes pushes from one user's devices, so their `rev` order is their commit order.
+1. Check auth and `X-Lite-Protocol`.
+2. Begin a transaction. Make sure the user's `sync_state` row exists (`INSERT ... ON CONFLICT DO NOTHING`), then lock it with `SELECT rev FROM sync_state WHERE user_id = $1 FOR UPDATE`. The row lock serializes pushes from one user's devices, so their `rev` order is their commit order.
 3. For each op, in array order:
-   1. Look up `(user_id, op_id)` in `applied_ops`. If found, return the stored result with status `duplicate`, and skip the rest. This makes retries safe, including retries of rejected ops.
+   1. Look up `(user_id, op_id)` in `applied_ops`. If it was `applied` before, return `duplicate` and skip the op. If it was `rejected` before, return `rejected` again with the stored code and a freshly loaded `current`. Retries always get the original answer.
    2. Validate (below). On failure, record and return `rejected` with a code.
-   3. Write. For `upsert`, insert or update only the listed columns, and set `rev` and `updated_at`. For a child row (`exerciseEntry`, `set`), also set the parent workout's `rev` and `updated_at`, so pull sees the workout as changed. For `delete`, mark the row deleted, cascade to children, and bump the workout.
-   4. Record `(user_id, op_id, status, code, rev)` in `applied_ops`.
-4. Commit. Then notify the live hub (see [live-and-watch.md](live-and-watch.md)).
+   3. On the first op that passes, take the next `rev`: `UPDATE sync_state SET rev = rev + 1 ... RETURNING rev`. Every row this push writes gets that one `rev`.
+   4. Write. For `upsert`, insert or update only the listed columns, and set `rev` and `updated_at`. For a child row (`exerciseEntry`, `set`), also set the parent workout's `rev` and `updated_at`, so pull sees the workout as changed. For `delete`, mark the row deleted, cascade to children, and bump the workout.
+   5. Record `(user_id, op_id, status, code, rev)` in `applied_ops`.
+4. Commit. If anything was applied, notify the live hub (see [live-and-watch.md](live-and-watch.md)). A retried batch that's all duplicates doesn't bump `rev` or wake anyone.
 
 A rejected op writes nothing and doesn't stop the batch. Ops after it still apply. If the transaction fails as a whole (database error, timeout), the server answers `503` and nothing in the batch was applied, so the client retries the same batch.
 
-Validation, in order. The first failure gives the code:
+Ops in a batch depend on earlier ones (a set's entry may be created three ops earlier), so the server can't send every write blind. A good shape is two round trips: one pgx batch that loads `applied_ops` and every referenced row and parent, then validation in Go that tracks creates and deletes made earlier in the same push, then one pgx batch with all the writes.
 
-| Code | When |
-|---|---|
-| `invalid` | Unknown entity or field, wrong type, out of range, missing required field on create, changing an immutable field, parent mismatch (set's `workoutId` doesn't match its entry's) |
-| `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction to a non-friend. |
-| `deleted` | The row is a tombstone, or its parent workout or entry is |
-| `not_found` | A patch (no required fields) for a row the server has never seen, or a parent that doesn't exist |
-| `too_large` | `fields` over 16 KiB |
+### Validation
+
+Checks run in this order. The first failure gives the code.
+
+| Order | Code | When |
+|---|---|---|
+| 1 | `too_large` | `fields` over 16 KiB |
+| 2 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction to a workout whose owner isn't a friend. |
+| 3 | `deleted` | The row is a tombstone, or its parent workout or entry is |
+| 4 | `not_found` | The ID is new and the op doesn't include every required field, or a parent doesn't exist |
+| 5 | `invalid` | Unknown entity, kind or field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), reaction to an incomplete set or your own set |
+
+An `upsert` for a new ID with every required field is a create. A new ID without them is `not_found`. There's no other case.
 
 ### Response
 
@@ -110,17 +131,19 @@ Validation, in order. The first failure gives the code:
   "results": [
     { "opId": "...", "status": "applied" },
     { "opId": "...", "status": "duplicate" },
-    { "opId": "...", "status": "rejected", "code": "deleted", "message": "workout 0193... is deleted",
-      "current": null }
+    { "opId": "...", "status": "rejected", "code": "deleted",
+      "deletedEntity": "workout", "deletedId": "0193...",
+      "message": "workout 0193... is deleted", "current": null }
   ]
 }
 ```
 
-`current` is only on rejections. It's the server's copy of the row as it would appear in pull, or `null` if the server has no live row. It's always `null` for `forbidden`, so a rejection never leaks another user's data. For a `set` or `exerciseEntry`, `current` is the whole parent workout, since that's the unit pull uses.
+- `current` is only on rejections. It's the server's copy of the row as it would appear in pull, or `null` if the server has no live row. It's always `null` for `forbidden`, so a rejection never leaks another user's data. For a `set` or `exerciseEntry`, `current` is the whole parent workout, since that's the unit pull uses.
+- `deletedEntity` and `deletedId` are only on `deleted`. They name the tombstone that caused it: the row itself, its entry or its workout.
 
 ### Handling the response
 
-In one SQLite transaction, the client deletes every outbox row whose op came back `applied`, `duplicate` or `rejected`. Then it handles rejections.
+In one SQLite transaction, the client deletes every outbox row whose op came back `applied`, `duplicate` or `rejected`, then handles rejections.
 
 ### Rejected operations
 
@@ -128,8 +151,9 @@ A rejection means the device's copy of the row is wrong. The client makes its co
 
 | Code | Client does |
 |---|---|
-| `deleted` | Delete the local row and its children. Also drop any pending outbox ops for those rows. If the user is looking at the workout, show "This workout was deleted on another device". |
-| `invalid`, `forbidden`, `not_found`, `too_large` | This is a bug. If `current` is not null, replace the local row (or workout) with it. If it is null, keep the local row so no data is lost, mark it `sync_error = 1`, and add a line to the `sync_errors` table with the code and message. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
+| `deleted` | Delete the tombstoned row (`deletedId`) and its children locally, and drop pending outbox ops for them. If `deletedEntity` is `workout`, the user is looking at it, and the workout's `source` is `"app"`, show "This workout was deleted on another device". Otherwise say nothing. |
+| `forbidden` or `invalid` on a `reaction` | Expected race (the friendship ended, or the set was un-completed). Delete the local reaction. Say nothing. |
+| Anything else | A bug. If `current` is not null, replace the local row (or workout) with it. If it is null, keep the local row so no data is lost, mark it `sync_error = 1`, and add a line to the `sync_errors` table with the code and message. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
 
 A rejected op is never retried. It would get the same answer.
 
@@ -137,16 +161,18 @@ A rejected op is never retried. It would get the same answer.
 
 `GET /v1/sync/pull?cursor=<opaque>&limit=1000`
 
-Leave out `cursor` for a first sync. The client always pushes before it pulls, and keeps pulling while `hasMore` is true.
+Leave out `cursor` for a first sync.
 
 ### Response
 
 ```json
 {
+  "serverTime": "2026-12-15T09:40:01.250Z",
   "owners": [
-    { "userId": "a1...", "self": true,  "displayName": "Sam", "weightUnit": "kg", "friendsSince": null },
+    { "userId": "a1...", "self": true,  "displayName": "Sam", "friendsSince": null },
     { "userId": "b2...", "self": false, "displayName": "Ria", "friendsSince": "2026-12-14T18:00:00.000Z" }
   ],
+  "profile": { "id": "a1...", "displayName": "Sam", "weightUnit": "kg", "updatedAt": "..." },
   "workouts": [
     {
       "id": "...", "ownerId": "b2...", "updatedAt": "...",
@@ -164,7 +190,6 @@ Leave out `cursor` for a first sync. The client always pushes before it pulls, a
   "routineFolders": [ ... ],
   "bodyWeights": [ ... ],
   "reactions": [ ... ],
-  "profile": null,
   "deleted": [ { "entity": "workout", "id": "...", "ownerId": "b2..." } ],
   "cursor": "eyJ2IjoxLCJvIjp7...",
   "hasMore": false,
@@ -172,32 +197,37 @@ Leave out `cursor` for a first sync. The client always pushes before it pulls, a
 }
 ```
 
-- `owners` is always the full list: you, then every current friend. It's how the client learns about new friends and ex-friends.
-- Each list holds rows that changed since the cursor. Entries and sets have no `ownerId` or `workoutId` on the wire. They're nested under their workout.
-- `profile` is your own profile if it changed, else `null`. Friends' names come from `owners`.
+- `owners` is always present and always the full list: you, then every current friend, in every response, including empty ones. It's how the client learns about new friends and ex-friends. A response without `owners` is a server bug. The client discards it and treats it like a `500`.
+- `profile` is your own profile if it changed since the cursor, else `null`. It's the only source for your `weightUnit`. Friends' names come from `owners`.
+- Each entity list holds rows that changed since the cursor. Entries and sets have no `ownerId` or `workoutId` on the wire. They're nested under their workout.
 - `deleted` holds tombstones: `workout`, `routine`, `routineFolder`, `bodyWeight`. Custom exercises and reactions are never deleted. Entries and sets never appear here because they travel inside their workout.
-- Unknown keys are ignored, so newer servers can add entity lists.
+- `serverTime` is the server's clock. The client keeps `serverTime - deviceTime` as its clock offset and uses it anywhere it compares a server timestamp with now (the 3-hour training-now window).
+- Clients ignore unknown top-level keys and unknown fields on any row, so newer servers can add them.
 
 ### Workouts travel whole
 
-A workout is always sent complete: the workout row, all its live entries, and all their live sets. Any write to an entry or set bumps the workout's `rev`, so the workout shows up as changed.
+A workout is always sent complete: the workout row, all its live entries, and all their live sets (for friends, only the visible ones). Any write to an entry or set bumps the workout's `rev`, so the workout shows up as changed.
 
-When the client receives a workout, it **replaces** its local copy:
+When the client receives a workout, it **replaces** its local copy: it upserts the workout, its entries and its sets, and deletes local entries and sets of that workout that aren't in the response. The pending-op rules below decide what survives.
 
-1. Upsert the workout, each entry and each set.
-2. Delete local entries and sets of that workout that aren't in the response, unless they have a pending outbox op (a local create the server hasn't seen yet).
-3. For any row with pending outbox ops, keep the local value of every field those ops set. The server will apply them after this pull, so the local value is where the server is heading.
+That's why entries and sets don't need their own tombstones, and why the client never stitches children from different pages together. The cost is resending a whole workout when one set changes. A 30-set workout is about 8 KiB of JSON, under 2 KiB gzipped.
 
-That's why entries and sets don't need their own tombstones, and why the client never has to stitch children from different pages together. The cost is resending a whole workout when one set changes. A 30-set workout is about 8 KiB of JSON, under 2 KiB gzipped.
+### Pending ops win locally
 
-Rule 3 applies to every entity, not just workouts. Without it, a pull that lands between a local edit and its push would show the old value for a moment.
+Before applying a page, the client reads from the outbox which row IDs have pending ops, which fields those ops set, and which rows have a pending delete. Then, for every row in the page, every entity:
+
+1. **Pending delete:** don't write the row. It stays deleted locally.
+2. **Pending upserts:** write the server's value only into fields that no pending op sets. Keep the local value of the others. The server will apply the pending ops after this pull, so the local value is where the server is heading.
+3. **Workout replacement** deletes a local entry or set missing from the response unless it has a pending op, or `sync_error = 1`, or (for an entry) one of its sets is being kept.
+
+Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. They stay until the user deletes them.
 
 ### Visibility
 
 | What | You get it if |
 |---|---|
 | Your rows | Always, every entity, deleted ones as tombstones |
-| A friend's workout | It's not deleted. It contains only completed sets, and only entries with at least one completed set. Both finished and in-progress workouts. |
+| A friend's workout | It's not deleted. It contains only completed sets, and only entries with at least one completed set. Both finished and in-progress workouts, including an in-progress one with no completed sets yet (it arrives with `entries: []`). |
 | A friend's deleted workout | As a tombstone in `deleted` |
 | A friend's custom exercises | Always |
 | A friend's reaction | Only if it's on your workout |
@@ -205,9 +235,14 @@ Rule 3 applies to every entity, not just workouts. Without it, a pull that lands
 | A friend's history from before you were friends | Yes, all of it |
 | Anything from a non-friend | Never. This includes ex-friends and pending invites. |
 
-Friends get in-progress workouts with completed sets so that pull can rebuild everything the live channel shows. The friends screen's "training now" row comes from local data: a friend's workout with `finishedAt: null` and `updatedAt` within the last 3 hours. ARCHITECTURE.md said friends get finished workouts only. This is the one place the spec goes further, and it's deliberate.
+Friends get in-progress workouts so that pull can rebuild everything the live channel shows. ARCHITECTURE.md said friends get finished workouts only. This is the one place the spec goes further, and it's deliberate.
 
-Planned sets are not shared (open question 2). A friend marking a set as not done makes it disappear from your copy on the next pull, because the whole workout is replaced.
+The friends screen's row for a friend:
+
+- **Training now** if the friend has a workout with `finishedAt: null` whose `updatedAt` is within 3 hours of now (corrected by the clock offset). If there are several, use the one with the latest `startedAt`. Show its latest completed set's exercise and the count of completed sets. With no completed sets yet, show "Just started".
+- **Last workout** otherwise: the finished workout with the latest `startedAt`.
+
+Planned sets are not shared (decision 2). A friend marking a set as not done makes it disappear from your copy on the next pull, because the whole workout is replaced.
 
 ### The cursor
 
@@ -217,42 +252,47 @@ The cursor is opaque to clients. Store it as a string and send it back. Inside, 
 { "v": 1, "o": { "<selfUserId>": 418, "<friendUserId>": 97 } }
 ```
 
-One `rev` per visible owner, meaning "I've seen everything of this owner's up to this rev". The server doesn't sign it. A forged cursor can only ask for rows the user is allowed to see anyway.
+One `rev` per visible owner. `o[X] = R` means "this client has received every row of X's that it can see with `rev` ≤ R". The server doesn't sign it. A forged cursor can only ask for rows the user is allowed to see anyway.
 
-Server algorithm, in one `REPEATABLE READ` read-only transaction so every query sees the same snapshot:
+The server runs the whole pull in one `REPEATABLE READ` read-only transaction, so every query sees the same snapshot:
 
 1. Load the owner set: self plus current friends.
 2. Drop cursor entries for owners not in the set. An owner missing from the cursor starts at 0.
-3. Fast path: read `rev` from `sync_state` for every owner. If every one equals its cursor value, return empty lists with the same cursor.
-4. For each owner, in order (self first, then friends by user ID), read changed rows with `rev > cursor[owner]` from each entity table, ordered by `rev`, applying visibility. Stop adding rows once the page holds `limit` rows. Never split one `rev` across pages: finish the current `rev` even if that passes `limit`. A workout with its entries and sets counts as 1 + entries + sets rows.
-5. For an owner the page covered fully, set `cursor[owner]` to that owner's `sync_state.rev` from step 3. For an owner the page stopped in, set it to the last `rev` it included. Untouched owners keep their old value.
-6. `hasMore` is true if any owner was cut off.
+3. Read `sync_state.rev` for every owner. Call it `tip[X]`.
+4. Fast path: if `cursor[X] = tip[X]` for every owner, return `owners`, empty lists, the same cursor, and `hasMore: false`.
+5. Otherwise walk owners in order (self first, then friends by user ID), skipping owners already at their tip. For each, read [chunks](server.md#pull) of changed rows in `rev` order and advance `cursor[X]` after each chunk, until the owner reaches `tip[X]` or the page holds at least `limit` rows. A workout counts as 1 + its entries + its sets.
+6. `hasMore` is true if any owner's cursor is still below its tip.
 
-Why this has no gaps: a push holds its owner's counter lock until commit. So if the snapshot can see `rev` N for an owner, it can see every row with `rev` ≤ N for that owner. Nothing can commit later with a lower rev.
+A chunk always ends on a `rev` boundary, and `cursor[X]` only ever moves to a `rev` whose rows were all included. A page can go over `limit` by one chunk.
 
-A friend's private changes (routines, body weight) bump their `rev` but return no rows. The cursor still moves to their `sync_state.rev`, so the next pull doesn't scan them again.
+Why there are no gaps: a push holds its owner's counter lock until commit. So if the snapshot can see `rev` N for an owner, it can see every row with `rev` ≤ N for that owner. Nothing can commit later with a lower rev.
 
-If the server can't parse the cursor, or its `v` is unknown, it answers as if no cursor was sent and sets `"reset": true`. The client then deletes all synced data except rows with pending outbox ops (see below), and applies the pages it gets.
+A friend's private changes (routines, body weight) bump their tip but return no rows. The cursor still moves to the tip, so the next pull doesn't scan them again.
+
+If the server can't parse the cursor, or its `v` is unknown, it answers as if no cursor was sent and sets `"reset": true` on the first page.
 
 ### Applying a page
 
 In one SQLite transaction:
 
-1. Delete every local row whose owner isn't in `owners`. This is how unfriending clears data. Do this on every page.
-2. Apply `deleted`: delete each row and its children locally. Ignore unknown IDs.
-3. Apply each list. Workouts by replacement (above), other rows by upsert with the pending-ops rule.
-4. Save `cursor` and the `owners` list.
+1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to.
+2. Delete every local row whose owner isn't in `owners`. This is how unfriending clears data. Do it on every page.
+3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ignore unknown IDs.
+4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally).
+5. Save `cursor`, `owners` and the clock offset.
 
 Then, if `hasMore`, fetch the next page.
 
 If the transaction fails, nothing changed, and the next pull starts from the old cursor. Pages are safe to apply twice.
+
+The local SQLite schema stores enum fields (`type`, `kind`, `source`, `prKinds`) as plain text with no `CHECK` constraint. A value the app doesn't know, from a friend on a newer app, is stored as-is and shown generically ("Set", "Exercise"). One odd row must never make a page fail, or the client would retry that page forever.
 
 ### First sync and full resync
 
 A new install, a sign-in on a second device, or a `reset: true` all do the same thing: pull with no cursor until `hasMore` is false.
 
 - The client shows a progress line ("Syncing 3,200 sets...") from a running count of rows applied. It doesn't know the total in advance.
-- Logging works during first sync. New rows go to the outbox, and the client pushes between pages like any other time.
+- Logging works during first sync. New rows go to the outbox and are pushed at the start of the next cycle, after the first sync finishes. That's a few seconds.
 - On a new device, the server returns your data before your friends', because owners are walked self first.
 - Two years of history for one user is about 400 workouts and 13,000 rows: 7 to 14 pages, a few hundred KiB gzipped in total.
 
@@ -302,11 +342,13 @@ The token is 32 random bytes, base64url. The server stores only its SHA-256. The
 | Error | When |
 |---|---|
 | `404 invite_not_found` | Unknown token |
-| `410 invite_expired` | Past `expiresAt`, or already used |
-| `409 already_friends` | |
+| `410 invite_expired` | Past `expiresAt`, or already used by someone else |
+| `409 already_friends` | Already friends with the inviter by another route |
 | `400 self_invite` | You created it |
 
-On success the server writes both friendship rows, marks the invite used, bumps both users' `sync_state.rev`, and sends a live `changed` to both. Each pulls, sees the other in `owners` with no cursor entry, and gets their whole visible history.
+Accepting is idempotent for the person who accepted: if the invite was already used by the caller, the server answers `200` with the same body. So a retry after a lost response still succeeds.
+
+On success the server writes both friendship rows, marks the invite used, bumps both users' `sync_state.rev` (locking the two rows in user ID order, as every operation that touches two users' counters does), and sends a live `changed` to both. Each pulls, sees the other in `owners` with no cursor entry, and gets their whole visible history.
 
 ### Unfriend
 
@@ -315,8 +357,8 @@ On success the server writes both friendship rows, marks the invite used, bumps 
 In one transaction, the server:
 
 1. Deletes both friendship rows.
-2. Sets `removed: true` on every reaction either user made on the other's workouts, bumping the reactor's `rev` (locking the two counters in user ID order to avoid deadlocks).
-3. Bumps both users' `rev`.
+2. Locks both users' `sync_state` rows in user ID order and takes the next `rev` for each, once.
+3. Sets `removed: true` on every reaction either user made on the other's workouts, stamped with the reactor's new `rev`.
 
 After commit, it drops the pair from the live hub's friend cache and sends `changed` to both users.
 

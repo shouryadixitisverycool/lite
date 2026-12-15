@@ -49,13 +49,13 @@ One per user. `id` is the user ID. The accounts PR creates it at sign-up, so cli
 | Field | Type | Req. | Notes |
 |---|---|---|---|
 | `title` | string, 1–100 chars | yes | |
-| `notes` | string, max 2,000, or null | | Friends see it (open question 1) |
+| `notes` | string, max 2,000, or null | | Friends see it (decision 1) |
 | `startedAt` | timestamp | yes | |
 | `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. |
 | `routineId` | UUID or null | | Routine it was started from. Not checked by the server, since the routine may be deleted. |
 | `source` | `"app"` or `"hevy"` | | Immutable. Default `"app"`. |
 
-A user can have more than one in-progress workout (two devices offline). The UI shows the most recently started one as current. Friends see each as training now if it's within the 3-hour window.
+A user can have more than one in-progress workout (two devices offline). The UI shows the most recently started one as current. The friends screen shows the one with the latest `startedAt` (see [visibility](push-pull.md#visibility)).
 
 Deleting a workout deletes its exercise entries and sets on the server in the same transaction.
 

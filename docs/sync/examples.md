@@ -56,7 +56,7 @@ The client deletes outbox rows 1 to 60. The server sends `changed {owner: sam}` 
 
 ## 2. A set done on the watch while the phone is offline
 
-Sam's phone has no internet. The watch is connected over Bluetooth. The phone's state item says `current` is set `s4`, 100 kg × 5.
+Sam's phone has no internet. The watch is connected over Bluetooth. The phone's state item lists `upcoming` starting at set `s4`, 100 kg × 5, then `s5`.
 
 1. Sam taps "set done" on the watch without touching the crown. The watch writes:
 
@@ -65,17 +65,17 @@ Sam's phone has no internet. The watch is connected over Bluetooth. The phone's 
    {"v":1,"msgId":"m1","t":"setDone","workoutId":"w1","setId":"s4","completedAt":"…09:14:30.512Z"}
    ```
 
-   It shows set 5 as current and starts the rest timer itself.
+   It shows `s5` as current and starts the rest timer itself from `s4`'s `restSeconds`.
 
 2. The phone's listener gets the data item. In one SQLite transaction, JS checks `watch_inbox` for `m1` (not there), calls the same `core.completeSet(s4, {completedAt})` the phone button uses, which writes `s4` and appends `o10 set s4 {"completedAt":"…09:14:30.512Z","prKinds":["weight"]}` to the outbox, and inserts `m1` into `watch_inbox`.
 
-3. After commit, the phone deletes `/lite/v1/cmd/m1` and rewrites `/lite/v1/state` with `current` at `s5`, `lastPr.setId = s4`, and `handled` ending in `{"msgId":"m1","ok":true}`. The watch buzzes for the PR and drops `m1` from its pending overlay.
+3. After commit, the phone deletes `/lite/v1/cmd/m1` and rewrites `/lite/v1/state` with `upcoming` starting at `s5`, `lastPr.setId = s4`, and `handled` ending in `{"msgId":"m1","ok":true}`. The watch sees its data item deleted and drops `m1` from its pending list. It buzzes for the PR.
 
 4. The push of `o10` fails (no internet) and backs off. When the phone is online again, `o10` goes out like any op.
 
 **If Bluetooth drops before step 2:** the data item waits in the Data Layer. The watch keeps showing its pending overlay. When the phone reconnects, step 2 runs.
 
-**If the phone app crashes between step 2's commit and deleting the data item:** on restart the module lists `/lite/v1/cmd/*`, finds `m1`, and JS sees `m1` in `watch_inbox`. It deletes the data item and moves on. No second op is created.
+**If the phone app crashes between step 2's commit and deleting the data item:** on restart the module lists `/lite/v1/cmd/*`, finds `m1`, and JS sees `m1` in `watch_inbox`. It deletes the data item and rewrites the state. No second op is created.
 
 ## 3. A friend opens the friends screen mid-workout
 
@@ -104,10 +104,10 @@ Ria unfriends Sam.
 Sam signs in on a new phone. The accounts flow gives it a token with a new `deviceId`.
 
 1. The app has no cursor. It pulls with no `cursor` and `limit=1000`.
-2. Page 1: `owners` is Sam and Ria. Sam's rows come first: Sam's profile, custom exercises, routines and folders, body weight, and Sam's oldest workouts in `rev` order, whole, until the page holds about 1,000 rows. The server never cuts a `rev` in half. `hasMore: true`. Cursor: `{sam: 140}`.
+2. Page 1: `owners` is Sam and Ria. Sam's rows come first: Sam's profile, custom exercises, routines and folders, body weight, and Sam's oldest workouts in `rev` order, whole, until the page holds about 1,000 rows. The server reads in chunks of 20 workouts and never cuts a `rev` in half. `hasMore: true`. Cursor: `{sam: 140}`. Ria has no entry yet, so Ria starts from 0.
 3. The app applies the page in one transaction and shows "Syncing… 1,012 rows". It pulls again with the new cursor.
 4. Pages 2 to 8 finish Sam's history, then Ria's visible workouts and custom exercises. The last page has `hasMore: false` and cursor `{sam: 423, ria: 301}`.
-5. Sam starts logging on the new phone during page 4. That's fine: the outbox pushes between pages, and the next pages can't overwrite Sam's pending fields (the pending-ops rule).
+5. Sam starts logging on the new phone during page 4. The new rows go to the outbox. The remaining pages can't overwrite them (the pending-op rules), and the next sync cycle pushes them a few seconds later.
 6. The new phone opens its live socket and from now on gets `changed` like the first phone.
 
 If the app is killed during page 5, the cursor from page 4 is saved, so the next launch continues from page 5.

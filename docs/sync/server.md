@@ -123,56 +123,62 @@ Notes:
 - Entries and sets have no `rev`. Pull finds them through their workout. Their `deleted` flag exists so a later write to a deleted ID gets `deleted`, not a fresh create.
 - `pr_kinds` and `CHECK` constraints use `text`, not Postgres enums. Widening a `CHECK` is a plain `ALTER TABLE`. Changing an enum is harder.
 - `sync_state` gets a row when the user signs up (accounts PR), or lazily on first push with `INSERT ... ON CONFLICT DO NOTHING`.
-- A nightly job deletes `applied_ops` rows older than 90 days, using `applied_ops_created` (open question 4).
-- Tombstones are never purged in month one (open question 5).
+- A nightly job deletes `applied_ops` rows older than 90 days, using `applied_ops_created` (decision 4).
+- Tombstones are never purged in month one (decision 5).
 
 ## The queries that matter
 
 ### Push
 
-Per op: one primary-key lookup in `applied_ops`, one primary-key lookup of the row (and its parent for children), one `INSERT ... ON CONFLICT (id) DO UPDATE` with only the patched columns, one `UPDATE workouts SET rev, updated_at` for children, one `INSERT` into `applied_ops`. All by primary key. Send them as one pgx batch per op, or better, one batch for the whole push.
+Per op: one primary-key lookup in `applied_ops`, one primary-key lookup of the row (and its parent for children), one `INSERT ... ON CONFLICT (id) DO UPDATE` with only the patched columns, one `UPDATE workouts SET rev, updated_at` for children, one `INSERT` into `applied_ops`. All by primary key. Ops depend on earlier ops in the same push, so use two round trips: one pgx batch that reads `applied_ops` and every referenced row and parent, validation in Go (tracking rows created or deleted earlier in the push), then one pgx batch with every write. See [push-pull.md](push-pull.md#what-the-server-does).
 
 None of these get slower as history grows, apart from B-tree depth.
 
 ### Pull
 
-One `REPEATABLE READ` read-only transaction:
+One `REPEATABLE READ` read-only transaction. The algorithm is in [push-pull.md](push-pull.md#the-cursor). This is how to run it cheaply.
+
+**Round trip 1:** owners and tips.
 
 ```sql
--- 1. Owners
 SELECT friend_id FROM friendships WHERE user_id = $me;
-
--- 2. Fast path
-SELECT user_id, rev FROM sync_state WHERE user_id = ANY($owners);
-
--- 3. Changed workouts, all owners at once. $owners and $revs are parallel arrays from the cursor.
-SELECT w.*
-FROM unnest($owners::uuid[], $revs::bigint[]) AS c(owner_id, rev)
-JOIN LATERAL (
-  SELECT * FROM workouts w
-  WHERE w.owner_id = c.owner_id AND w.rev > c.rev
-  ORDER BY w.rev
-  LIMIT $limit
-) w ON true;
-
--- 4. Children of the live workouts from step 3
-SELECT * FROM exercise_entries WHERE workout_id = ANY($ids) AND NOT deleted;
-SELECT * FROM sets             WHERE workout_id = ANY($ids) AND NOT deleted;
--- For friends' workouts, add: AND completed_at IS NOT NULL (sets),
--- and drop entries with no completed sets in Go.
-
--- 5. Same as 3 for custom_exercises (all owners), routines, routine_folders,
---    body_weights (self only), reactions (self, plus friends WHERE target_owner_id = $me).
+SELECT user_id, rev FROM sync_state WHERE user_id = ANY($me || $friends);
+-- plus the profile row if self's cursor is below its tip
 ```
 
-Each step 3 and 5 query is an index range scan on `(owner_id, rev)` that reads only changed rows. Step 4 is an index scan on `workout_id` for at most a page of workouts. Send them as one pgx batch so a pull is one round trip.
+If every owner is at its tip, stop here. That's the fast path, and most pulls take it.
 
-The `LIMIT $limit` per owner bounds each scan. The Go code then cuts the page for each owner:
+**Then, for one owner at a time, chunks.** A chunk for owner X starting at cursor `c`:
 
-1. The invariant: `cursor[owner] = R` means this page and earlier ones held every visible row of that owner with `rev <= R`.
-2. For each table query that returned exactly `$limit` rows for the owner, its last `rev` may be partial. Let `R` be the smallest such last `rev` minus one, or the owner's `sync_state.rev` if no query hit its limit.
-3. Merge the owner's rows from all tables by `rev`, and stop at the page size, only at a `rev` boundary. Lower `R` to the last full `rev` kept.
-4. Drop rows with `rev > R`. If that leaves nothing for an owner that has changes, query that owner's next single `rev` with no limit. One push writes at most 200 ops, so one `rev` is bounded.
+```sql
+-- One pgx batch. N = 20 for workouts, 200 for the other tables.
+SELECT * FROM workouts WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 21;
+SELECT * FROM custom_exercises WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+-- self only:
+SELECT * FROM routines         WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+-- friends: reactions WHERE owner_id = $x AND target_owner_id = $me AND rev > $c ...
+```
+
+In Go:
+
+1. For each query that returned N + 1 rows, rows at its last `rev` may be incomplete. Let `hi` be the smallest such last `rev`. If no query was cut, `hi` is the owner's tip + 1.
+2. Keep rows with `rev < hi`. They're complete: every table returned all its rows below `hi`. The new cursor for X is `hi - 1`.
+3. If that keeps nothing (one `rev` has more than N rows in some table), query all tables for `rev = hi` with no limit and keep those. The new cursor is `hi`. One `rev` is bounded: a push has at most 200 ops, and `core` keeps PR recompute pushes to 20 workouts.
+4. Load children for the kept workouts that aren't deleted, in round trip:
+
+```sql
+SELECT * FROM exercise_entries WHERE workout_id = ANY($ids) AND NOT deleted;
+SELECT * FROM sets             WHERE workout_id = ANY($ids) AND NOT deleted;
+-- For a friend's workouts: sets AND completed_at IS NOT NULL,
+-- and drop entries with no completed sets in Go.
+```
+
+Then add the chunk to the page. Continue with the same owner, or the next owner once X reaches its tip, until the page holds at least `limit` rows.
+
+Each query is an index range scan on `(owner_id, rev)` or `workout_id` that reads at most one chunk. A steady-state pull with one changed workout is three round trips: tips, one chunk, children. A first-sync page of 1,000 rows is around 2 chunks per owner, each two round trips.
 
 ### Live hub
 
@@ -185,7 +191,7 @@ ARCHITECTURE.md's target is server p95 under 50 ms for push and pull. Measured i
 | Request | Budget, p95 |
 |---|---|
 | Pull, nothing changed (fast path) | 5 ms |
-| Pull, one friend's in-progress workout changed | 15 ms |
+| Pull, one friend's in-progress workout changed (3 round trips) | 15 ms |
 | Push, 1 to 10 ops (logging a set) | 15 ms |
 | Push, 200 ops (import batch) | 150 ms. Imports are exempt from the 50 ms target. |
 | Pull, full page of 1,000 to 2,000 rows (first sync) | 150 ms. First sync is exempt too. |

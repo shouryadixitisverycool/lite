@@ -8,7 +8,7 @@ The spec is split into files:
 
 | File | What's in it |
 |---|---|
-| this file | Overview, IDs and clocks, auth, versioning, wire format and limits, what's left for later, open questions |
+| this file | Overview, IDs and clocks, auth, versioning, wire format and limits, what's left for later, decisions to confirm |
 | [sync/data-model.md](sync/data-model.md) | Every entity that syncs, its fields and who can see them |
 | [sync/push-pull.md](sync/push-pull.md) | Outbox, push, pull, cursors, conflicts, visibility, unfriending, first sync |
 | [sync/live-and-watch.md](sync/live-and-watch.md) | The WebSocket for "training now", and the phone-watch messages |
@@ -24,10 +24,11 @@ The spec is split into files:
 - `POST /v1/sync/push` sends a batch of operations. The server applies each one at most once, keyed by its operation ID, and answers per operation: applied, duplicate, or rejected.
 - The server keeps one counter per user, `rev`. Each push transaction takes the next value and stamps it on every row it changed. That counter is the only clock that orders edits. For each field, the last applied write wins.
 - `GET /v1/sync/pull?cursor=...` returns rows that changed since the cursor. The cursor holds one `rev` per owner you can see: yourself and each friend. A new friend has no entry, so you get their whole visible history. An ex-friend disappears from the response's `owners` list, and the client deletes everything they owned.
-- Workouts travel as one unit on pull: the workout with all its exercise entries and sets. Any change to a set bumps its workout's `rev`. Friends only receive finished workouts.
-- A WebSocket at `GET /v1/live` tells you which friends are training right now and, if you follow one, their completed sets as they happen. It carries nothing that pull can't rebuild.
+- Workouts travel as one unit on pull: the workout with all its exercise entries and sets. Any change to a set bumps its workout's `rev`. Friends receive finished and in-progress workouts, but only the sets marked done.
+- A WebSocket at `GET /v1/live` only says "owner X changed something, pull". It carries no workout data, so everything on the friends screen, live or not, comes from pull.
 - The watch never talks to the server. It sends commands to the phone over the Wear Data Layer, and the phone turns them into the same SQLite writes and outbox rows as a tap on the phone.
-- A Hevy import writes its operations to a separate outbox lane. The client sends normal operations first, so logging a set never waits behind a 30,000-operation import.
+- A Hevy import is ordinary outbox ops with deterministic IDs, so importing the same file twice changes nothing.
+- Each device runs one sync loop: push the outbox, then pull. Push and pull never overlap.
 
 ## IDs
 
@@ -53,7 +54,7 @@ Three kinds of time appear in the protocol. Only one of them orders anything.
 
 1. **The owner's `rev`.** A per-user integer on the server. Each push transaction for user U locks U's counter, adds one, and stamps the new value on every row it writes. The lock is held until commit, so for one owner, `rev` order is commit order. This is what "server receive order" means everywhere in this spec. Within one push, operations apply in array order.
 2. **Device wall-clock time.** `startedAt`, `finishedAt`, `completedAt`, `measuredAt`. This is data the user cares about, shown in the UI. Sync never uses it to order edits. A phone whose clock is wrong shows wrong times and nothing worse.
-3. **Server time, `updatedAt`.** Set by the server on every write. Used for the 3-hour "training now" timeout and for debugging, never for conflict resolution.
+3. **Server time, `updatedAt`.** Set by the server on every write. Used for the 3-hour "training now" timeout and for debugging, never for conflict resolution. Clients compare it with now using the clock offset from each pull's `serverTime`, so a phone with a wrong clock still gets the timeout right.
 
 UUIDv7 IDs sort by creation time, which is handy for stable ordering in lists and indexes. They're not used to resolve conflicts either.
 
@@ -64,13 +65,13 @@ Accounts are a separate PR. This spec assumes only this:
 - Every request to `/v1/sync/*`, `/v1/live`, `/v1/invites*` and `/v1/friends*` carries `Authorization: Bearer <token>`.
 - The server maps the token to a `userId` (UUID) and a `deviceId` (UUID, one per app install). Each signed-in install has its own token.
 - A missing, unknown or revoked token gets `401 {"error":"unauthorized"}`. The client stops syncing, keeps its outbox, and asks the user to sign in again. Pending operations go out after sign-in.
-- Signing into a different account on the same install wipes the local database first, outbox included.
+- Signing into a different account on the same install wipes the local database first. If the outbox isn't empty, the app first says "N changes haven't synced and will be lost" and asks to confirm.
 
 `deviceId` appears in server logs and in `applied_ops` for debugging. The protocol doesn't depend on it otherwise.
 
 ## Versioning
 
-Every sync request carries `X-Lite-Protocol: <n>`, the client's protocol version. `GET /v1/meta` already returns the server's range as `protocolVersion` and `minProtocolVersion`.
+Every request to `/v1/*` except `/v1/meta` carries `X-Lite-Protocol: <n>`, the client's protocol version. A missing header is treated as too new (`400 protocol_too_new`), so it fails loudly. `GET /v1/meta` already returns the server's range as `protocolVersion` and `minProtocolVersion`.
 
 | Client version `n` | Server does | App shows |
 |---|---|---|
@@ -86,7 +87,7 @@ Update order: server first, then apps. The server owner is in the friend group, 
 
 `protocolVersion` goes up by one when the server gains something a newer client may use: a new entity, a new field, a new operation kind, a new error code, a new WebSocket message. The server keeps serving every version from `minProtocolVersion` up, and for older versions it only makes changes they can safely ignore:
 
-- New fields in responses. Clients must ignore unknown JSON fields and unknown keys under `changes`.
+- New fields in responses. Clients must ignore unknown top-level keys and unknown fields on any row.
 - New optional fields in requests. The server treats a missing field as "unchanged" on patches and uses a default on creates.
 - New entities. Old clients never write them and ignore them on pull.
 
@@ -116,8 +117,8 @@ The phone and watch apps install separately and can be out of date with each oth
 - Timestamps are RFC 3339 strings in UTC with milliseconds: `"2026-12-15T09:30:00.123Z"`.
 - Weights are integers in grams, distances in meters, durations in seconds. No floats except `rpe`. 225 lb is stored as `102058` grams and displays as 225.0 lb again.
 - Responses of 1 KiB or more are gzipped when the request has `Accept-Encoding: gzip`. OkHttp and NSURLSession decompress them without app code.
-- The client gzips push bodies over 8 KiB and sets `Content-Encoding: gzip`. In practice that's only import batches. `core` uses `fflate`, which compresses 256 KiB in a few milliseconds on a mid-range phone.
-- Errors are `{"error":"<code>","message":"<human text>"}`, matching `writeError` in `server/internal/httpapi`. Clients switch on `error`, never on `message`.
+- Push bodies are not compressed. Only imports send big pushes, and 256 KiB batches are well under the cap.
+- Errors are `{"error":"<code>","message":"<human text>"}`. Today `writeError` in `server/internal/httpapi` writes only `{"error": msg}`. The sync PR changes it to take a code and a message. Clients switch on `error`, never on `message`.
 
 Protobuf stays on the list in ARCHITECTURE.md. Measure first: at our sizes, gzip plus JSON parsing is unlikely to be the slow part.
 
@@ -126,14 +127,14 @@ Protobuf stays on the list in ARCHITECTURE.md. Measure first: at our sizes, gzip
 | Limit | Value | When exceeded |
 |---|---|---|
 | Operations per push | 200 | `413 {"error":"too_large"}`. Client halves the batch and retries. |
-| Push body, uncompressed | Client aims for 256 KiB. Server hard cap 1 MiB after decompression. | `413`, same as above. The server counts decompressed bytes, so a small gzip bomb can't get through. |
+| Push body | Client aims for 256 KiB. Server hard cap 1 MiB. | `413`, same as above |
 | One operation's `fields` | 16 KiB of JSON | That op is rejected with `too_large`. Clients enforce the string limits below, so this means a bug. |
 | Title, name, display name | 100 characters (display name 50) | Op rejected, `invalid` |
 | Notes | 2,000 characters | Op rejected, `invalid` |
 | Routine `exercises` array | 50 entries, 20 sets each | Op rejected, `invalid` |
 | Pull page | `limit` rows, default 1,000, max 2,000. A row is one workout, entry, set or other entity. | The server stops at the limit and sets `hasMore` |
 | Pull cursor | Opaque string, under 2 KiB for 50 friends | Server answers `reset: true` if it can't parse it |
-| WebSocket message | 64 KiB | Server drops the message and sends `pull` instead |
+| WebSocket message | 1 KiB. The only messages are `hello` and `changed`. | n/a |
 | Client request timeout | Connect 5 s, total 15 s for push and pull | Treated as a network error |
 | Server request deadline | 10 s context deadline, Postgres `statement_timeout` 5 s | `503` |
 
@@ -180,18 +181,18 @@ ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1
 - **Protobuf.** Measure JSON first.
 - **Server-side PR detection.** PR flags are computed by the owner's `core` and synced as data.
 
-## Open questions
+## Decisions to confirm
 
-Each has a recommended answer. If nobody objects in review, the recommendation is the decision.
+Each has a recommended answer, and the rest of the spec already assumes it. If nobody objects in review, it's decided. Changing one means editing the sections that depend on it.
 
 1. **Should friends see workout notes and exercise notes?** Recommend yes. It's a friends-only app and Hevy shows them too. Add a "private note" field later if someone asks.
 2. **Should followers see planned sets during a live workout, or only completed ones?** Recommend completed only. It shows what happened and keeps routines private.
 3. **When a workout is deleted on one device while another device logs sets into it offline, who wins?** Recommend the delete. The offline sets are rejected and the user sees a one-line notice. Resurrecting a deleted workout from a stray set is more confusing.
 4. **How long does the server keep operation IDs for deduplication?** Recommend 90 days. Field patches are close to idempotent anyway, so a retry after that can at worst undo a newer edit to the same field. It can't duplicate a set.
 5. **How long do tombstones live?** Recommend forever in month one. They're one small row per deleted entity. Revisit if a year of data shows otherwise.
-6. **Can the watch change weight and reps before tapping "set done"?** Recommend yes for weight and reps, using the crown. No adding or removing sets from the watch in month one.
+6. **Can the watch change weight and reps before tapping "set done"?** Recommend no in month one. The watch only marks sets done or undone, which removes the one real phone/watch race. Crown edits come later with a `setEdit` command.
 7. **Should the phone push immediately on every set during a workout?** Recommend yes, when online. Live updates depend on it and each push is tiny.
 8. **"Training now" timeout?** Recommend 3 hours after the last change. A workout left open overnight stops showing as live without anyone doing anything.
 9. **Invite links: single use, how long?** Recommend single use, 7 days, with no limit on how many a user creates.
-10. **Body weight in month one?** Recommend yes. It's one small entity, private, and Hevy exports have it.
+10. **Body weight in month one?** Recommend yes. It's one small entity and private. The Hevy workout CSV doesn't include it, so it isn't imported.
 11. **Should finishing a workout delete incomplete sets?** Recommend yes, like Hevy, after a confirm dialog. Either way, friends only ever see completed sets.

@@ -35,20 +35,20 @@ Something `owner` wrote changed, and you might be able to see it. `owner` is you
 
 The server doesn't check whether the change is visible to the recipient. A friend editing a routine wakes you for an empty pull, which hits the fast path. Checking would cost a query per recipient on every push.
 
-The server sends at most one `changed` per owner per socket per second. Extra ones are dropped. Clients must not care how many arrive.
+The server coalesces: at most one `changed` per owner per socket per second. If more changes arrive inside that second, it sends one more `changed` when the second ends, so the last change is never lost. Clients must not care how many arrive.
 
 Unknown `t` values are ignored, so the server can add message types.
 
 ### Client rules
 
-- On `hello` or `changed`, schedule a pull 300 ms later. Further messages in that window join the same pull. If a pull is running, run one more after it finishes.
+- On `hello` or `changed`, mark the [sync loop](push-pull.md#the-sync-loop) dirty after 300 ms. Further messages in that window join the same cycle.
 - The server sends a WebSocket ping every 30 s. If the client hears nothing for 75 s, it closes and reconnects.
 - Reconnect with the same backoff as HTTP: random wait between 0 and `min(60 s, 1 s × 2^attempt)`.
-- A close with code 4401 means the token was rejected. 4426 means the protocol is too old. Handle them like `401` and `426` on HTTP, and don't reconnect.
+- React Native's `WebSocket` doesn't expose the HTTP status of a failed handshake. So the server always completes the upgrade, then closes at once with a code if something is wrong: 4401 for a bad token, 4426 for a protocol below the minimum, 4400 for a protocol above the server's (or a missing header). Handle them like `401`, `426` and `400 protocol_too_new` on HTTP, and don't reconnect.
 
 ### Server rules
 
-The server keeps an in-memory hub: user ID to open sockets, and user ID to friend IDs. It loads a user's friend set from Postgres when their first socket connects, and updates it when a friendship is created or deleted. One server process is enough for month one. Running more than one would need Postgres `LISTEN/NOTIFY` between them.
+The server keeps an in-memory hub: user ID to open sockets (with each socket's `deviceId`), and user ID to friend IDs for every user. It loads all friendships at startup, a few rows for a friend group, and updates the map in the same code path that commits a friendship change. Recipients of a push are then a map lookup, whether or not the pusher has a socket open. One server process is enough for month one. Running more than one would need Postgres `LISTEN/NOTIFY` between them.
 
 A send that would block (slow client, buffer full) drops the message. Losing a nudge is fine.
 
@@ -74,6 +74,8 @@ The watch never talks to the server. It talks to the phone app over the Wearable
 
 Both use `DataClient` because data items persist and sync when the connection comes back. That's the watch's local queue: a tap while Bluetooth is down creates a data item, and Google Play services delivers it when the phone is reachable. Nobody writes their own retry loop. `MessageClient` would drop messages while disconnected.
 
+Every `PutDataRequest` in both directions calls `setUrgent()`. Without it, the Data Layer may batch items and deliver them up to about 30 minutes later.
+
 All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#watch-and-phone)).
 
 ### Phone to watch: state
@@ -81,16 +83,19 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 ```json
 {
   "v": 1,
+  "phoneMaxV": 1,
   "workoutId": "0193...",
   "title": "Push",
   "startedAt": "2026-12-15T09:00:00.000Z",
   "weightUnit": "kg",
-  "current": {
-    "entryId": "...", "setId": "...", "exerciseName": "Bench Press (Barbell)",
-    "setNumber": 3, "setCount": 4, "type": "normal",
-    "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null
-  },
-  "next": { "exerciseName": "Bench Press (Barbell)", "setNumber": 4, "weightG": 100000, "reps": 5 },
+  "upcoming": [
+    { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
+      "setNumber": 3, "setCount": 4, "type": "normal",
+      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 },
+    { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
+      "setNumber": 4, "setCount": 4, "type": "normal",
+      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 }
+  ],
   "restEndsAt": "2026-12-15T09:14:30.000Z",
   "lastPr": { "setId": "...", "kinds": ["weight"] },
   "handled": [ { "msgId": "...", "ok": true }, { "msgId": "...", "ok": false, "reason": "set_removed" } ]
@@ -98,10 +103,11 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 ```
 
 - `workoutId: null` means no workout is running. The watch shows its idle screen.
-- `current` is the first incomplete set in the workout. `null` means everything is done.
+- `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
 - `restEndsAt` is wall-clock time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
 - `lastPr` is the most recent set with non-empty `prKinds`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for.
-- `handled` holds the last 20 command results, newest last.
+- `handled` holds the last 20 command results, newest last. The watch uses it to show failures.
+- `phoneMaxV` is the highest command version the phone understands. The watch never sends a higher `v`. If it would need to, it shows "Update lite on your phone".
 
 The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device.
 
@@ -109,44 +115,53 @@ The phone rewrites the state item whenever the workout changes, from any source:
 
 ```json
 { "v": 1, "msgId": "0193...", "t": "setDone", "workoutId": "...", "setId": "...",
-  "completedAt": "2026-12-15T09:12:30.512Z", "weightG": 102500 }
+  "completedAt": "2026-12-15T09:12:30.512Z" }
 ```
 
 | `t` | Fields | Phone does |
 |---|---|---|
-| `setDone` | `workoutId`, `setId`, `completedAt`, and `weightG` / `reps` only if the user changed them on the watch | Same `core` call as tapping "set done" on the phone, with these values |
+| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone, with the set's current weight and reps |
 | `setUndone` | `workoutId`, `setId` | Same `core` call as unticking a set on the phone |
 
-Weight and reps are only sent if the user changed them with the crown. Otherwise the phone keeps its own values, which matters for [races](#races-between-phone-and-watch).
+`msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.
 
-The watch creates the data item and updates its own screen right away (next set, start rest timer). It keeps the command in a pending list until the state's `handled` list includes its `msgId`.
+The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
+
+The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list when the watch sees its data item deleted (the phone deletes it after handling), which works however many commands were queued.
 
 ### How a watch tap reaches the outbox
 
 1. The watch writes `/lite/v1/cmd/<msgId>`.
 2. The Data Layer delivers it. If the phone app is running, the Expo module's `WearableListenerService` forwards it to JS at once. If not, the data item waits, and the module lists all `/lite/v1/cmd/*` items when the app starts. During a workout, the app runs an Android foreground service with the workout notification, so it's normally running.
-3. JS processes commands in `completedAt` order. For each, in one SQLite transaction:
-   - If `msgId` is in the `watch_inbox` table, skip to the last step. It was already handled.
+3. JS processes all pending commands in `msgId` order, never in parallel. For each, in one SQLite transaction:
+   - If `msgId` is in the `watch_inbox` table, skip to step 4. It was already handled.
    - Call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does.
-   - Insert `msgId` into `watch_inbox`.
+   - Insert `msgId` and its result into `watch_inbox`.
 4. After commit, delete the data item and rewrite the state item with the result in `handled`.
 
 The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` makes a command apply once on the phone. `opId` makes the op apply once on the server. A crash at any step either redoes the step or skips it on retry. It never writes the set twice.
 
-If the set no longer exists (deleted on the phone, or the workout finished), the phone records `ok: false, reason: "set_removed"` or `"workout_finished"`, and the watch shows "Set was removed on phone" for 2 seconds.
+If the set no longer exists (deleted on the phone, or removed when the workout finished), the phone records `ok: false, reason: "set_removed"`, and the watch shows "Set was removed on phone" for 2 seconds.
 
 `watch_inbox` keeps the last 500 IDs. Data items for older commands are long gone by then.
+
+### Finishing a workout on the phone
+
+Finishing deletes incomplete sets (decision 11). Before it decides which sets are incomplete, the phone lists `/lite/v1/cmd/*` and processes every pending command. So a tap that already reached the phone's Data Layer counts.
+
+A tap still in transit over Bluetooth can't be seen. It arrives after the finish and gets `set_removed`. To make that rare, if `NodeClient` reports no connected watch when the user taps finish, the finish dialog adds "Your watch is disconnected. Sets you tapped there since then will be lost." Month one accepts that gap.
 
 ### Races between phone and watch
 
 The phone is the only writer, so the server never sees a phone/watch conflict. Locally, the phone applies changes in the order they reach it.
 
-- **Watch taps done, user edits reps on the phone before it arrives.** If the watch user didn't touch reps, the command carries no reps, and the phone's edit stays. If they did, the command's reps win because they arrive later.
+- **Watch taps done, user edits reps on the phone before it arrives.** The command carries no reps, so the phone's edit stays.
 - **Watch taps done, phone also taps done on the same set.** The set is completed twice with slightly different `completedAt`. The second write wins. Harmless.
 - **Watch taps done on set 3 while the phone has moved on.** The command names its `setId`, so it completes set 3, not whatever is current on the phone.
-- **The watch's screen is stale.** The watch shows its own pending commands on top of the last state, and drops them from the overlay once `handled` lists them.
+- **Watch taps done then undone while disconnected.** Both arrive together and run in `msgId` order, so the set ends undone.
+- **The watch's screen is stale.** The watch shows its pending commands on top of the last state.
 
-The watch never creates or deletes sets in month one (open question 6).
+The watch never creates or deletes sets in month one.
 
 ### Phone offline, watch connected
 
