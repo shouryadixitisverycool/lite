@@ -1,0 +1,206 @@
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+)
+
+type wsReader struct {
+	conn   *websocket.Conn
+	msgs   chan map[string]any
+	closed chan error
+	cancel context.CancelFunc
+	srv    *httptest.Server
+}
+
+func dialTestHub(t *testing.T, h *Hub, userID, deviceID uuid.UUID) *wsReader {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		h.ServeConn(r.Context(), conn, userID, deviceID)
+	}))
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer dialCancel()
+	conn, _, err := websocket.Dial(dialCtx, wsURL, nil)
+	if err != nil {
+		srv.Close()
+		t.Fatalf("dial websocket: %v", err)
+	}
+
+	readCtx, cancel := context.WithCancel(context.Background())
+	r := &wsReader{
+		conn:   conn,
+		msgs:   make(chan map[string]any, 16),
+		closed: make(chan error, 1),
+		cancel: cancel,
+		srv:    srv,
+	}
+	go func() {
+		for {
+			typ, data, err := conn.Read(readCtx)
+			if err != nil {
+				r.closed <- err
+				return
+			}
+			if typ != websocket.MessageText {
+				r.closed <- err
+				return
+			}
+			if len(data) > 1024 {
+				t.Errorf("message length %d exceeds 1 KiB", len(data))
+			}
+			var m map[string]any
+			if err := json.Unmarshal(data, &m); err != nil {
+				r.closed <- err
+				return
+			}
+			r.msgs <- m
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = conn.CloseNow()
+		srv.Close()
+	})
+	return r
+}
+
+func (r *wsReader) next(t *testing.T, timeout time.Duration) map[string]any {
+	t.Helper()
+	select {
+	case m := <-r.msgs:
+		return m
+	case err := <-r.closed:
+		t.Fatalf("socket closed unexpectedly: %v", err)
+		return nil
+	case <-time.After(timeout):
+		t.Fatalf("timed out waiting for ws message")
+		return nil
+	}
+}
+
+func (r *wsReader) expectNone(t *testing.T, wait time.Duration) {
+	t.Helper()
+	select {
+	case m := <-r.msgs:
+		t.Fatalf("unexpected ws message: %v", m)
+	case err := <-r.closed:
+		t.Fatalf("socket closed unexpectedly: %v", err)
+	case <-time.After(wait):
+	}
+}
+
+func TestHubCoalescingAndRouting(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{
+		CoalesceWindow: 120 * time.Millisecond,
+		PingInterval:   time.Hour,
+	})
+	defer hub.Shutdown(context.Background())
+
+	sam := uuid.New()
+	samDev1 := uuid.New()
+	samDev2 := uuid.New()
+	ria := uuid.New()
+	riaDev := uuid.New()
+	hub.SetFriend(sam, ria, true, 10)
+
+	samC1 := dialTestHub(t, hub, sam, samDev1)
+	samC2 := dialTestHub(t, hub, sam, samDev2)
+	riaC := dialTestHub(t, hub, ria, riaDev)
+
+	for _, c := range []*wsReader{samC1, samC2, riaC} {
+		msg := c.next(t, 2*time.Second)
+		if msg["t"] != "hello" || msg["v"] != float64(1) {
+			t.Fatalf("unexpected hello: %v", msg)
+		}
+	}
+
+	// Burst 5 pushes from samDev1 inside the coalesce window.
+	for range 5 {
+		hub.NotifyPush(sam, samDev1)
+	}
+
+	// Ria and samDev2 receive one immediate changed nudge, then one trailing nudge.
+	for name, c := range map[string]*wsReader{"samDev2": samC2, "ria": riaC} {
+		first := c.next(t, 2*time.Second)
+		if first["t"] != "changed" || first["owner"] != sam.String() {
+			t.Fatalf("%s first = %v", name, first)
+		}
+		second := c.next(t, 2*time.Second)
+		if second["t"] != "changed" || second["owner"] != sam.String() {
+			t.Fatalf("%s second = %v", name, second)
+		}
+		c.expectNone(t, 200*time.Millisecond)
+	}
+
+	// Pushing device must not receive its own nudge.
+	samC1.expectNone(t, 200*time.Millisecond)
+
+	// Stale lower-rev SetFriend(false, 9) must be ignored; newer rev 11 removes friendship.
+	hub.SetFriend(sam, ria, false, 9)
+	hub.NotifyPush(sam, samDev1)
+	if m := riaC.next(t, 2*time.Second); m["t"] != "changed" || m["owner"] != sam.String() {
+		t.Fatalf("stale remove dropped friend prematurely: %v", m)
+	}
+	_ = samC2.next(t, 2*time.Second)
+
+	// Now remove at rev 11; Ria stays connected (reader is still alive!) and receives no nudge.
+	hub.SetFriend(sam, ria, false, 11)
+	time.Sleep(150 * time.Millisecond)
+	hub.NotifyPush(sam, samDev1)
+	if m := samC2.next(t, 2*time.Second); m["t"] != "changed" {
+		t.Fatalf("samC2 missing nudge: %v", m)
+	}
+	riaC.expectNone(t, 200*time.Millisecond)
+
+	// CloseDevice closes only the targeted device with 4401.
+	hub.CloseDevice(sam, samDev2)
+	select {
+	case err := <-samC2.closed:
+		if got := websocket.CloseStatus(err); got != 4401 {
+			t.Fatalf("CloseDevice status = %d (err=%v), want 4401", got, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("CloseDevice did not close socket")
+	}
+}
+
+func TestHubCleanShutdown(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{PingInterval: time.Hour})
+	user := uuid.New()
+	c := dialTestHub(t, hub, user, uuid.New())
+
+	if msg := c.next(t, 2*time.Second); msg["t"] != "hello" {
+		t.Fatalf("hello = %v", msg)
+	}
+
+	start := time.Now()
+	shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	hub.Shutdown(shutCtx)
+
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Shutdown took %s, want fast clean handshake", elapsed)
+	}
+	select {
+	case err := <-c.closed:
+		if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
+			t.Fatalf("close status = %v (err=%v), want StatusGoingAway (1001)", status, err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client did not observe close after Shutdown")
+	}
+}

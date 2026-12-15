@@ -1,17 +1,27 @@
 package httpapi
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
 // RequestIDHeader carries the request ID in both directions.
 const RequestIDHeader = "X-Request-ID"
+
+// ProtocolHeader carries the client's sync protocol version on /v1/* requests.
+const ProtocolHeader = "X-Lite-Protocol"
+
+const gzipMinBytes = 1024
 
 type ctxKey struct{}
 
@@ -139,3 +149,211 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 }
 
 func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
+
+type protoCheck int
+
+const (
+	protoOK protoCheck = iota
+	protoTooOld
+	protoTooNew
+)
+
+func checkProtocol(header string, minVer, maxVer int) protoCheck {
+	h := strings.TrimSpace(header)
+	if h == "" {
+		return protoTooNew
+	}
+	v, err := strconv.Atoi(h)
+	if err != nil {
+		return protoTooNew
+	}
+	if v < minVer {
+		return protoTooOld
+	}
+	if v > maxVer {
+		return protoTooNew
+	}
+	return protoOK
+}
+
+// withProtocol enforces X-Lite-Protocol on every /v1/* route except /v1/meta
+// (which reports the supported range) and /v1/live (which upgrades first and
+// closes with a custom WebSocket code so React Native can read it).
+func withProtocol(minVer, maxVer int, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/v1/") && p != "/v1/meta" && p != "/v1/live" {
+			switch checkProtocol(r.Header.Get(ProtocolHeader), minVer, maxVer) {
+			case protoTooOld:
+				writeJSON(w, http.StatusUpgradeRequired, map[string]any{
+					"error":              "protocol_too_old",
+					"message":            "Update lite to keep syncing.",
+					"minProtocolVersion": minVer,
+				})
+				return
+			case protoTooNew:
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":           "protocol_too_new",
+					"message":         "Your lite server is older than this app.",
+					"protocolVersion": maxVer,
+				})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+var gzipPool = sync.Pool{
+	New: func() any {
+		return gzip.NewWriter(io.Discard)
+	},
+}
+
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		enc, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(enc), "gzip") {
+			continue
+		}
+		rejected := false
+		for _, param := range strings.Split(params, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q <= 0 {
+					rejected = true
+				}
+			}
+		}
+		if !rejected {
+			return true
+		}
+	}
+	return false
+}
+
+// withGzip compresses responses of at least 1 KiB when the client sends
+// Accept-Encoding: gzip. WebSocket upgrades are never wrapped.
+func withGzip(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/live" ||
+			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+			r.Method == http.MethodHead ||
+			!acceptsGzip(r.Header.Get("Accept-Encoding")) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		w.Header().Add("Vary", "Accept-Encoding")
+		gw := &gzipResponseWriter{ResponseWriter: w}
+		panicked := true
+		defer func() {
+			if panicked {
+				gw.abort()
+				return
+			}
+			gw.finish()
+		}()
+		next.ServeHTTP(gw, r)
+		panicked = false
+	})
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	status      int
+	wroteHeader bool
+	decided     bool
+	compressing bool
+	gz          *gzip.Writer
+	buf         []byte
+}
+
+func (g *gzipResponseWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	// Pass through 1xx informational headers immediately.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.status = code
+	g.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || code == http.StatusSwitchingProtocols || g.Header().Get("Content-Encoding") != "" {
+		g.decided = true
+		g.compressing = false
+		g.ResponseWriter.WriteHeader(code)
+	}
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.decided {
+		if g.compressing {
+			return g.gz.Write(p)
+		}
+		return g.ResponseWriter.Write(p)
+	}
+	g.buf = append(g.buf, p...)
+	if len(g.buf) < gzipMinBytes {
+		return len(p), nil
+	}
+	if err := g.startGzip(); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (g *gzipResponseWriter) startGzip() error {
+	g.decided = true
+	g.compressing = true
+	hdr := g.Header()
+	hdr.Del("Content-Length")
+	hdr.Set("Content-Encoding", "gzip")
+	if hdr.Get("Content-Type") == "" {
+		hdr.Set("Content-Type", http.DetectContentType(g.buf))
+	}
+	g.ResponseWriter.WriteHeader(g.status)
+	gz := gzipPool.Get().(*gzip.Writer)
+	gz.Reset(g.ResponseWriter)
+	g.gz = gz
+	_, err := g.gz.Write(g.buf)
+	g.buf = nil
+	return err
+}
+
+func (g *gzipResponseWriter) finish() {
+	if g.compressing {
+		_ = g.gz.Close()
+		g.gz.Reset(io.Discard)
+		gzipPool.Put(g.gz)
+		g.gz = nil
+		return
+	}
+	if !g.decided && g.wroteHeader {
+		g.decided = true
+		g.ResponseWriter.WriteHeader(g.status)
+		if len(g.buf) > 0 {
+			_, _ = g.ResponseWriter.Write(g.buf)
+			g.buf = nil
+		}
+	}
+}
+
+func (g *gzipResponseWriter) abort() {
+	if g.gz != nil {
+		g.gz.Reset(io.Discard)
+		gzipPool.Put(g.gz)
+		g.gz = nil
+	}
+	g.buf = nil
+}

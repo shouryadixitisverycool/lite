@@ -1,6 +1,6 @@
 # lite server
 
-Go + PostgreSQL. One binary, one database. Right now it serves health checks, version info, accounts and device sign-in. Sync and friends come in later PRs.
+Go + PostgreSQL. One binary, one database. It serves health checks, version info, accounts, device sign-in, sync push/pull, friend invites, and the live WebSocket hub.
 
 ## Run with Docker
 
@@ -53,6 +53,8 @@ LITE_LOG_FORMAT=text go run ./cmd/lite-server
 
 ### Accounts
 
+Every `/v1/*` route except `/v1/meta` requires `X-Lite-Protocol: <n>`. Missing or newer versions get `400 {"error":"protocol_too_new"}`; versions below `minProtocolVersion` get `426 {"error":"protocol_too_old"}`.
+
 Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown or revoked token gets `401 {"error":"unauthorized"}`.
 
 | Route | Auth | Body | Returns |
@@ -64,6 +66,20 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 | `GET /v1/devices` | token | | `{"devices": [{"id", "name", "platform", "createdAt", "lastSeenAt", "current"}]}`, newest first |
 | `DELETE /v1/devices/{id}` | token | | `204`. That device's token stops working at once. `404` if it isn't yours. |
 | `POST /v1/server-invites` | token | | `201 {"code", "expiresAt"}` |
+
+### Sync, friends and live updates
+
+Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-protocol.md) and [docs/sync/](../docs/sync/). Responses of 1 KiB or more are gzipped when `Accept-Encoding: gzip` is sent (WebSocket upgrades are never compressed). Sync handlers enforce a 10 s request deadline and a 5 s Postgres `statement_timeout`.
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `POST /v1/sync/push` | token | Apply up to 200 field-patch or delete ops (1 MiB body cap, 16 KiB per-op `fields` cap) in one serialized per-user transaction. |
+| `GET /v1/sync/pull` | token | Fetch visible changes since `cursor` (`limit` default 1,000, max 2,000) in a `REPEATABLE READ` snapshot. |
+| `GET /v1/live` | token | WebSocket nudge channel (`hello` and coalesced `changed` frames). Closes with `4400`, `4426`, or `4401` on handshake check failures. |
+| `POST /v1/invites` | token | Create a single-use friend invite valid for 7 days (`201 {"token", "url", "expiresAt"}`). |
+| `POST /v1/invites/{token}/accept` | token | Accept a friend invite (`200 {"friend": {"userId", "displayName"}}`). Concurrent retries from the same user return `200`. |
+| `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and mark reactions between the pair as `removed: true` (`204`). |
+| `GET /i/{token}` | none | Redirects `302` to `lite://invite?server=<origin>&token=<token>`. |
 
 - Usernames are 3 to 32 of `a-z`, `0-9` and `_`. The server lowercases them, so `Sam` and `sam` are the same account. We use usernames rather than email because the server never sends mail, so an email address would only be one more piece of personal data to store.
 - Passwords are 8 to 128 characters, no other rules. They're hashed with argon2id (19 MiB, 2 passes, 1 lane), about 50 to 70 ms on a Pi 5. The reasoning is in `internal/accounts/password.go`.
@@ -174,6 +190,8 @@ internal/config/    LITE_* env vars
 internal/db/        pgx pool, migration runner, migrations/
 internal/httpapi/   routes, handlers, middleware
 internal/accounts/  users, devices and tokens, invite codes, password hashing
+internal/sync/      push, pull, friendships, invites, applied_ops purge
+internal/live/      in-memory WebSocket hub and friend graph cache
 internal/ratelimit/ in-memory token buckets for login and register
 internal/admin/     pprof routes
 internal/version/   build version and protocol version

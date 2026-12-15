@@ -223,6 +223,17 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 			return err
 		}
 		if _, err := tx.Exec(ctx,
+			`INSERT INTO sync_state (user_id, rev) VALUES ($1, 1) ON CONFLICT (user_id) DO NOTHING`,
+			u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO profiles (user_id, display_name, weight_unit, rev, updated_at)
+			 VALUES ($1, $2, 'kg', 1, $3) ON CONFLICT (user_id) DO NOTHING`,
+			u.ID, u.Username, u.CreatedAt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
 			`UPDATE server_invites SET used_by = $2, used_at = now() WHERE code_hash = $1`,
 			codeHash, u.ID); err != nil {
 			return err

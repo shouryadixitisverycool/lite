@@ -1,0 +1,262 @@
+package sync
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Timestamp marshals as UTC RFC 3339 with millisecond precision per the spec:
+// "2026-12-15T09:30:00.123Z".
+type Timestamp time.Time
+
+const tsFormat = "2006-01-02T15:04:05.000Z"
+
+// MarshalJSON formats t in UTC with millisecond precision.
+func (t Timestamp) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Time(t).UTC().Format(tsFormat))
+}
+
+func tsPtr(t *time.Time) *Timestamp {
+	if t == nil {
+		return nil
+	}
+	v := Timestamp(*t)
+	return &v
+}
+
+// RawOp is one operation decoded from POST /v1/sync/push. Fields beyond opId
+// stay raw so malformed fields reject only this operation rather than the whole batch.
+type RawOp struct {
+	OpID   uuid.UUID
+	Entity json.RawMessage
+	ID     json.RawMessage
+	Kind   json.RawMessage
+	Fields json.RawMessage
+	HasFld bool
+}
+
+// OpResult is one per-op result in POST /v1/sync/push.
+type OpResult struct {
+	OpID          uuid.UUID
+	Status        string // "applied" | "duplicate" | "rejected"
+	Code          string
+	DeletedEntity string
+	DeletedID     *uuid.UUID
+	Message       string
+	Current       any
+}
+
+// MarshalJSON formats applied/duplicate minimally and always includes "current"
+// (even when null) on rejected operations.
+func (r OpResult) MarshalJSON() ([]byte, error) {
+	if r.Status != "rejected" {
+		type okResult struct {
+			OpID   uuid.UUID `json:"opId"`
+			Status string    `json:"status"`
+		}
+		return json.Marshal(okResult{OpID: r.OpID, Status: r.Status})
+	}
+	if r.Code == "deleted" && r.DeletedEntity != "" && r.DeletedID != nil {
+		type deletedResult struct {
+			OpID          uuid.UUID  `json:"opId"`
+			Status        string     `json:"status"`
+			Code          string     `json:"code"`
+			DeletedEntity string     `json:"deletedEntity"`
+			DeletedID     *uuid.UUID `json:"deletedId"`
+			Message       string     `json:"message"`
+			Current       any        `json:"current"`
+		}
+		return json.Marshal(deletedResult(r))
+	}
+	type rejectedResult struct {
+		OpID    uuid.UUID `json:"opId"`
+		Status  string    `json:"status"`
+		Code    string    `json:"code"`
+		Message string    `json:"message"`
+		Current any       `json:"current"`
+	}
+	return json.Marshal(rejectedResult{
+		OpID:    r.OpID,
+		Status:  r.Status,
+		Code:    r.Code,
+		Message: r.Message,
+		Current: r.Current,
+	})
+}
+
+// PushResponse is the response body for POST /v1/sync/push.
+type PushResponse struct {
+	Rev     int64      `json:"rev"`
+	Results []OpResult `json:"results"`
+}
+
+// Owner is an entry in the pull response's owners list.
+type Owner struct {
+	UserID       uuid.UUID  `json:"userId"`
+	Self         bool       `json:"self"`
+	DisplayName  string     `json:"displayName"`
+	FriendsSince *Timestamp `json:"friendsSince"`
+}
+
+// Profile is the caller's profile on the wire.
+type Profile struct {
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"displayName"`
+	WeightUnit  string    `json:"weightUnit"`
+	UpdatedAt   Timestamp `json:"updatedAt"`
+}
+
+// Workout is a workout with nested live entries and sets on the wire.
+type Workout struct {
+	ID         uuid.UUID       `json:"id"`
+	OwnerID    uuid.UUID       `json:"ownerId"`
+	UpdatedAt  Timestamp       `json:"updatedAt"`
+	Title      string          `json:"title"`
+	Notes      *string         `json:"notes"`
+	StartedAt  Timestamp       `json:"startedAt"`
+	FinishedAt *Timestamp      `json:"finishedAt"`
+	RoutineID  *uuid.UUID      `json:"routineId"`
+	Source     string          `json:"source"`
+	Entries    []ExerciseEntry `json:"entries"`
+}
+
+// ExerciseEntry is a nested exercise entry inside Workout on the wire.
+type ExerciseEntry struct {
+	ID            uuid.UUID `json:"id"`
+	ExerciseID    uuid.UUID `json:"exerciseId"`
+	Position      int32     `json:"position"`
+	SupersetGroup *int32    `json:"supersetGroup"`
+	RestSeconds   *int32    `json:"restSeconds"`
+	Notes         *string   `json:"notes"`
+	Sets          []Set     `json:"sets"`
+}
+
+// Set is a nested set inside ExerciseEntry on the wire.
+type Set struct {
+	ID          uuid.UUID  `json:"id"`
+	Position    int32      `json:"position"`
+	Type        string     `json:"type"`
+	WeightG     *int32     `json:"weightG"`
+	Reps        *int32     `json:"reps"`
+	DurationS   *int32     `json:"durationS"`
+	DistanceM   *int32     `json:"distanceM"`
+	RPE         *float64   `json:"rpe"`
+	CompletedAt *Timestamp `json:"completedAt"`
+	PRKinds     []string   `json:"prKinds"`
+}
+
+// CustomExercise is a user-defined exercise on the wire.
+type CustomExercise struct {
+	ID               uuid.UUID `json:"id"`
+	OwnerID          uuid.UUID `json:"ownerId"`
+	UpdatedAt        Timestamp `json:"updatedAt"`
+	Name             string    `json:"name"`
+	Kind             string    `json:"kind"`
+	Equipment        *string   `json:"equipment"`
+	PrimaryMuscles   []string  `json:"primaryMuscles"`
+	SecondaryMuscles []string  `json:"secondaryMuscles"`
+	Archived         bool      `json:"archived"`
+}
+
+// RoutineSet is one planned set inside a RoutineExercise.
+type RoutineSet struct {
+	Type      string `json:"type"`
+	WeightG   *int32 `json:"weightG"`
+	Reps      *int32 `json:"reps"`
+	DurationS *int32 `json:"durationS"`
+	DistanceM *int32 `json:"distanceM"`
+}
+
+// RoutineExercise is one exercise entry inside a Routine.
+type RoutineExercise struct {
+	ExerciseID    uuid.UUID    `json:"exerciseId"`
+	SupersetGroup *int32       `json:"supersetGroup"`
+	RestSeconds   *int32       `json:"restSeconds"`
+	Notes         *string      `json:"notes"`
+	Sets          []RoutineSet `json:"sets"`
+}
+
+// Routine is a workout routine template on the wire.
+type Routine struct {
+	ID        uuid.UUID         `json:"id"`
+	OwnerID   uuid.UUID         `json:"ownerId"`
+	UpdatedAt Timestamp         `json:"updatedAt"`
+	Name      string            `json:"name"`
+	FolderID  *uuid.UUID        `json:"folderId"`
+	Position  int32             `json:"position"`
+	Notes     *string           `json:"notes"`
+	Exercises []RoutineExercise `json:"exercises"`
+}
+
+// RoutineFolder is a folder grouping routines on the wire.
+type RoutineFolder struct {
+	ID        uuid.UUID `json:"id"`
+	OwnerID   uuid.UUID `json:"ownerId"`
+	UpdatedAt Timestamp `json:"updatedAt"`
+	Name      string    `json:"name"`
+	Position  int32     `json:"position"`
+}
+
+// BodyWeight is a private body-weight measurement on the wire.
+type BodyWeight struct {
+	ID         uuid.UUID `json:"id"`
+	OwnerID    uuid.UUID `json:"ownerId"`
+	UpdatedAt  Timestamp `json:"updatedAt"`
+	MeasuredAt Timestamp `json:"measuredAt"`
+	WeightG    int32     `json:"weightG"`
+}
+
+// Reaction is a PR reaction on a friend's completed set on the wire.
+type Reaction struct {
+	ID            uuid.UUID `json:"id"`
+	OwnerID       uuid.UUID `json:"ownerId"`
+	TargetOwnerID uuid.UUID `json:"targetOwnerId"`
+	UpdatedAt     Timestamp `json:"updatedAt"`
+	WorkoutID     uuid.UUID `json:"workoutId"`
+	SetID         uuid.UUID `json:"setId"`
+	Removed       bool      `json:"removed"`
+}
+
+// Tombstone marks a deleted top-level row in a pull response.
+type Tombstone struct {
+	Entity  string    `json:"entity"`
+	ID      uuid.UUID `json:"id"`
+	OwnerID uuid.UUID `json:"ownerId"`
+}
+
+// PullResponse is the response body for GET /v1/sync/pull.
+type PullResponse struct {
+	ServerTime      Timestamp        `json:"serverTime"`
+	Owners          []Owner          `json:"owners"`
+	Profile         *Profile         `json:"profile"`
+	Workouts        []Workout        `json:"workouts"`
+	CustomExercises []CustomExercise `json:"customExercises"`
+	Routines        []Routine        `json:"routines"`
+	RoutineFolders  []RoutineFolder  `json:"routineFolders"`
+	BodyWeights     []BodyWeight     `json:"bodyWeights"`
+	Reactions       []Reaction       `json:"reactions"`
+	Deleted         []Tombstone      `json:"deleted"`
+	Cursor          string           `json:"cursor"`
+	HasMore         bool             `json:"hasMore"`
+	Reset           bool             `json:"reset"`
+}
+
+// FriendInvite is returned by POST /v1/invites.
+type FriendInvite struct {
+	Token     string    `json:"token"`
+	URL       string    `json:"url"`
+	ExpiresAt Timestamp `json:"expiresAt"`
+}
+
+// FriendInfo is the friend summary returned by POST /v1/invites/{token}/accept.
+type FriendInfo struct {
+	UserID      uuid.UUID `json:"userId"`
+	DisplayName string    `json:"displayName"`
+}
+
+// AcceptInviteResponse is the response body for POST /v1/invites/{token}/accept.
+type AcceptInviteResponse struct {
+	Friend FriendInfo `json:"friend"`
+}
