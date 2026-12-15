@@ -485,6 +485,31 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
       expect(third.prPatches).toBe(0);
     });
 
+    it("gives the PR pass the stored start of the earliest file workout on the device", async () => {
+      const store = await makeReadyStore(harness);
+      const rows = file(3);
+      const prepared = await prepareHevyImport(rows, baseOptions(store));
+      await prepared.run();
+      // The user moved the first imported workout a day earlier.
+      const first = store.getWorkout(prepared.file.workouts[0]?.id as Uuid);
+      if (!first) throw new Error("missing workout");
+      await store.transaction((tx) =>
+        tx.upsertWorkout({ ...first, startedAt: "2023-01-01T07:00:00.000Z" }),
+      );
+      const seen: Array<string | null> = [];
+      await importHevyRows(
+        rows,
+        baseOptions(store, {
+          timeZone: "Pacific/Auckland",
+          recomputePrKinds: (_tx, ctx) => {
+            seen.push(ctx.earliestImportedStartedAt);
+            return [];
+          },
+        }),
+      );
+      expect(seen).toEqual(["2023-01-01T07:00:00.000Z"]);
+    });
+
     it("computes prKinds in startedAt order with earlier sets already in the store", async () => {
       const store = await makeReadyStore(harness);
       const rows = [
@@ -649,7 +674,7 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
           ownerId: SAM,
           updatedAt: "2026-01-01T00:00:00.000Z",
           name: "Cable Fly (renamed)",
-          kind: "weightReps",
+          kind: "duration",
           equipment: null,
           primaryMuscles: [],
           secondaryMuscles: [],
@@ -657,10 +682,13 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
           syncError: false,
         }),
       );
+      const calls: ImportedSetForPr[] = [];
       const result = await importHevyRows(
         [hevyRow({ exercise_title: "Cable Fly" })],
-        baseOptions(store),
+        baseOptions(store, { computePrKinds: weightPrJudge(calls) }),
       );
+      // The file says weightReps, but the stored kind is immutable and wins.
+      expect(calls.map((c) => c.customExerciseKind)).toEqual(["duration"]);
       expect(result).toMatchObject({
         customExercisesCreated: 0,
         customExercisesReused: 1,

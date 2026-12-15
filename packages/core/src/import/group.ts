@@ -64,7 +64,7 @@ export interface HevyWorkoutPlan {
 
 export interface GroupedHevyFile {
   workouts: HevyWorkoutPlan[];
-  /** Custom exercise kind per raw `exercise_title`, from the first row with any number. */
+  /** Custom exercise kind per raw `exercise_title`, from the oldest workout with a numbered row for it. */
   kindByExerciseTitle: Map<string, ExerciseKind>;
   rowCount: number;
 }

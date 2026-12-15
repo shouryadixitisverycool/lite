@@ -84,8 +84,8 @@ export interface HevyImportCounts {
   workoutsInFile: number;
   /**
    * Workouts that can't be imported: `start_time` doesn't parse, or the
-   * workout's ID collides with an earlier workout in the file (only possible
-   * with a malformed `start_time`).
+   * workout's ID collides with an earlier workout in the file (the name joins
+   * fields with colons; see docs/sync/import.md).
    */
   unreadable: number;
   /** Already on this device (imported before, from this file or another one). */

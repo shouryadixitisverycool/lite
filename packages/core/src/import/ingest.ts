@@ -54,9 +54,9 @@ export interface HevyImportOptions {
    * set (local, and imported earlier in this run, including the earlier sets
    * of the same workout) is already in `tx`. Same contract as live logging:
    * sets that start later than this one are also in `tx` and must be ignored.
-   * So must sets of a different workout with the same `startedAt` (one
-   * imported earlier, say); the importer's own order breaks those ties only
-   * within a run.
+   * So must sets of a different workout with the same `startedAt`: file
+   * order is not history. `customExerciseKind` is the stored kind when the
+   * custom exercise already exists locally.
    */
   computePrKinds: (
     tx: SyncStoreTx,
@@ -404,7 +404,11 @@ async function runImport(
           const ex = resolveExercise(e.rawExerciseTitle);
           if (ex.customKind === null || customDone.has(ex.id)) continue;
           customDone.add(ex.id);
-          if ((await tx.getCustomExercise(ex.id)) !== null) {
+          const existing = await tx.getCustomExercise(ex.id);
+          if (existing !== null) {
+            // `kind` is immutable, so the stored one wins over this file's
+            // guess, for the PR hook too.
+            ex.customKind = existing.kind as ExerciseKind;
             r.customExisting.push(ex.id);
             continue;
           }
@@ -502,13 +506,18 @@ async function runImport(
   runOptions.onProgress?.({ ...progress });
   const patches = await store.transaction(async (tx) => {
     await assertReady(tx);
-    // Earliest workout from this file on the device, written by this run or
-    // an interrupted earlier one. A resumed run alone would miss the latter.
+    // Earliest stored start of a workout from this file on the device,
+    // written by this run or an interrupted earlier one. Stored, not parsed
+    // again: the zone may have changed, or the user edited the start.
     let earliestMs: number | null = null;
     for (const w of file.workouts) {
-      if (w.id === null || w.startedAtMs === null) continue;
-      if (earliestMs !== null && w.startedAtMs >= earliestMs) continue;
-      if ((await tx.getWorkout(w.id)) !== null) earliestMs = w.startedAtMs;
+      if (w.id === null) continue;
+      const row = await tx.getWorkout(w.id);
+      if (row === null) continue;
+      const ms = Date.parse(row.startedAt);
+      if (Number.isFinite(ms) && (earliestMs === null || ms < earliestMs)) {
+        earliestMs = ms;
+      }
     }
     const updates = await options.recomputePrKinds(tx, {
       earliestImportedStartedAt:
