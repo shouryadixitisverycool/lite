@@ -92,6 +92,7 @@ By default you get the newest release. To stay on one version, set it in `.env`,
 The `backup` container writes a file like `backups/lite-20261215-030000.dump` every 24 hours and deletes ones older than 14 days. Change that with `LITE_BACKUP_INTERVAL` and `LITE_BACKUP_KEEP_DAYS` in `.env`. It also takes one every time the container starts. Check it's working:
 
 ```sh
+cd ~/lite
 sudo docker compose logs backup
 sudo ls -lh backups
 ```
@@ -99,6 +100,7 @@ sudo ls -lh backups
 To take one right now, for example before an update:
 
 ```sh
+cd ~/lite
 (umask 077; sudo docker compose exec -T db pg_dump -U lite -d lite --format=custom > lite-manual.dump)
 ```
 
@@ -139,7 +141,7 @@ sudo cat backups/lite-20261215-030000.dump | sudo docker compose exec -T db pg_r
 sudo docker compose up -d
 ```
 
-Use the file name of the backup you want (`sudo ls -lt backups` lists them, newest first). For a manual dump, use `lite-manual.dump` in place of `backups/...`. If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, put those in place of `lite` after `-U` and after `-d` / at the end of `dropdb` and `createdb`.
+Use the file name of the backup you want (`sudo ls -lt backups` lists them, newest first). After a fresh install or rebuild, skip any dumps dated from when the new install started, because those are backups of an empty database. Pick the newest file from your tarball instead. For a manual dump, use `lite-manual.dump` in place of `backups/...`. If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, put those in place of `lite` after `-U` and after `-d` / at the end of `dropdb` and `createdb`.
 
 If `pg_restore` prints an error, nothing was restored (it runs as one transaction), and the database is empty. Fix the problem and run the `dropdb`, `createdb` and `pg_restore` lines again.
 
@@ -147,7 +149,7 @@ If `pg_restore` prints an error, nothing was restored (it runs as one transactio
 
 1. Follow Install on the new machine with your old `.env` (see step 3).
 2. Copy `lite-backups.tar.gz` over and unpack it in `~/lite`, as in "Copy backups off the machine" above.
-3. Run the restore steps above with the newest file **from the old machine**. Check the dates with `sudo ls -lt backups`. The newest file is usually one the new install made when it started, and that's a backup of an empty database.
+3. Run the restore steps above with the newest file **from the old machine**. Check the dates with `sudo ls -lt backups` and skip any empty startup dumps made on the new machine.
 
 ## Roll back one version
 
