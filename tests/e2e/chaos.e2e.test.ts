@@ -1452,8 +1452,14 @@ describe("sync under bad networks", {
       () => gone.live?.getStatus() === "connected",
       10_000,
     );
-    assert.equal(proxyE.freezeAll(), 1);
+    // Only the live socket goes half-open; its hello pull may hold HTTP
+    // connections too, which the phone simply abandons.
+    assert.equal(
+      proxyE.freezeAll((c) => c.websocket),
+      1,
+    );
     gone.disconnectLive();
+    gone.engine.stop();
 
     for (const [i, signal] of (["SIGTERM", "SIGKILL"] as const).entries()) {
       const ev = alicePhone.events.length;
@@ -1514,7 +1520,7 @@ describe("sync under bad networks", {
       "first push after restart",
       performance.now() - t,
       0,
-      "live changed + 300 ms debounce",
+      "leading-edge live changed, then pull",
     );
     alicePhone.disconnectLive();
     await assertAllAgree(S, [alicePhone], [bobPhone]);
