@@ -1,0 +1,437 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  applyPullPageInTx,
+  createLocalWriter,
+  createNodeSqliteDriver,
+  type PullOwner,
+  type PullResponse,
+  type PullWorkout,
+  type SqlDatabase,
+  SqliteSyncStore,
+  type Uuid,
+} from "../index.ts";
+
+/**
+ * Speed budgets from docs/ARCHITECTURE.md, measured on a real SQLite file
+ * holding the same shape as the server perf dataset: 5 users, 3 years,
+ * a workout every other day, about 50,000 sets in total.
+ */
+const BUDGET_SAVE_SET_MS = 20;
+const BUDGET_FRIENDS_SCREEN_MS = 100;
+const BUDGET_PULL_WORKOUT_MS = 20;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW_MS = Date.parse("2026-12-15T09:00:00.000Z");
+const YEARS = 3;
+const ENTRIES_PER_WORKOUT = 6;
+const SETS_PER_ENTRY = 3;
+const SAMPLES = 200;
+
+const SELF: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const FRIENDS: Uuid[] = [2, 3, 4, 5].map(
+  (n) => `0193c8a1-0000-7000-8000-00000000000${n}`,
+);
+
+let counter = 0;
+function id(): Uuid {
+  counter++;
+  return `0193c8a1-0000-7000-8000-${counter.toString(16).padStart(12, "0")}`;
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function p95(samples: number[]): number {
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Number.NaN;
+}
+
+const dir = mkdtempSync(join(tmpdir(), "lite-core-bench-"));
+let db: DatabaseSync;
+let store: SqliteSyncStore;
+let totalSets = 0;
+const owners: PullOwner[] = [
+  { userId: SELF, self: true, displayName: "Sam", friendsSince: null },
+  ...FRIENDS.map((userId, i) => ({
+    userId,
+    self: false,
+    displayName: `Friend ${i + 1}`,
+    friendsSince: "2024-01-01T00:00:00.000Z",
+  })),
+];
+let liveWorkoutId: Uuid;
+let liveEntryId: Uuid;
+let friendWorkout: PullWorkout;
+const timings: Record<string, number> = {};
+
+beforeAll(async () => {
+  db = new DatabaseSync(join(dir, "bench.db"));
+  store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
+
+  await store.transaction(async (tx) => {
+    await tx.setMetadata({
+      cursor: "bench",
+      firstSyncDone: true,
+      lastProtocolVersion: 1,
+      serverClockOffsetMs: 0,
+      owners,
+    });
+    const exerciseIds = Array.from({ length: 30 }, () => id());
+    for (const [ownerIndex, owner] of owners.entries()) {
+      const days = YEARS * 365;
+      for (let day = days; day >= 1; day -= 2) {
+        const startedMs = NOW_MS - day * DAY_MS + ownerIndex * 3_600_000;
+        const workoutId = id();
+        await tx.upsertWorkout({
+          id: workoutId,
+          ownerId: owner.userId,
+          updatedAt: iso(startedMs + 3_600_000),
+          title: "Upper",
+          notes: null,
+          startedAt: iso(startedMs),
+          finishedAt: iso(startedMs + 3_600_000),
+          routineId: null,
+          source: "app",
+          syncError: false,
+        });
+        for (let e = 0; e < ENTRIES_PER_WORKOUT; e++) {
+          const entryId = id();
+          await tx.upsertEntry({
+            id: entryId,
+            ownerId: owner.userId,
+            workoutId,
+            exerciseId: exerciseIds[(day + e) % exerciseIds.length] as Uuid,
+            position: e,
+            supersetGroup: null,
+            restSeconds: 120,
+            notes: null,
+            syncError: false,
+          });
+          for (let s = 0; s < SETS_PER_ENTRY; s++) {
+            const setId = id();
+            // Every 50th set is a PR, and so is the top set of every
+            // exercise in each user's latest workout, so the friends screen
+            // also runs its reactions lookup.
+            const isLatest = day - 2 < 1;
+            const isPr = (day + e + s) % 50 === 0 || (isLatest && s === 2);
+            await tx.upsertSet({
+              id: setId,
+              ownerId: owner.userId,
+              workoutId,
+              entryId,
+              position: s,
+              type: "normal",
+              weightG: 60_000 + s * 2_500,
+              reps: 8,
+              durationS: null,
+              distanceM: null,
+              rpe: 8,
+              completedAt: iso(startedMs + (e * 3 + s + 1) * 180_000),
+              prKinds: isPr ? ["weight"] : [],
+              syncError: false,
+            });
+            totalSets++;
+            if (isPr && owner.userId !== SELF) {
+              await tx.upsertReaction({
+                id: id(),
+                ownerId: SELF,
+                targetOwnerId: owner.userId,
+                updatedAt: iso(startedMs + DAY_MS),
+                workoutId,
+                setId,
+                removed: false,
+                syncError: false,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Every friend has abandoned workouts that never finished, one a week
+    // for 3 years. The friends screen must not read them.
+    for (const friend of FRIENDS) {
+      for (let week = 1; week <= YEARS * 52; week++) {
+        const startedMs = NOW_MS - week * 7 * DAY_MS - 12 * 3_600_000;
+        await tx.upsertWorkout({
+          id: id(),
+          ownerId: friend,
+          updatedAt: iso(startedMs + 600_000),
+          title: "Abandoned",
+          notes: null,
+          startedAt: iso(startedMs),
+          finishedAt: null,
+          routineId: null,
+          source: "app",
+          syncError: false,
+        });
+      }
+    }
+
+    // Two friends are mid-workout right now.
+    for (const friend of FRIENDS.slice(0, 2)) {
+      const workoutId = id();
+      const entryId = id();
+      await tx.upsertWorkout({
+        id: workoutId,
+        ownerId: friend,
+        updatedAt: iso(NOW_MS - 10 * 60_000),
+        title: "Legs",
+        notes: null,
+        startedAt: iso(NOW_MS - 40 * 60_000),
+        finishedAt: null,
+        routineId: null,
+        source: "app",
+        syncError: false,
+      });
+      await tx.upsertEntry({
+        id: entryId,
+        ownerId: friend,
+        workoutId,
+        exerciseId: exerciseIds[0] as Uuid,
+        position: 0,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        syncError: false,
+      });
+    }
+
+    // Self has a workout open to log into.
+    liveWorkoutId = id();
+    liveEntryId = id();
+    await tx.upsertWorkout({
+      id: liveWorkoutId,
+      ownerId: SELF,
+      updatedAt: null,
+      title: "Today",
+      notes: null,
+      startedAt: iso(NOW_MS - 20 * 60_000),
+      finishedAt: null,
+      routineId: null,
+      source: "app",
+      syncError: false,
+    });
+    await tx.upsertEntry({
+      id: liveEntryId,
+      ownerId: SELF,
+      workoutId: liveWorkoutId,
+      exerciseId: exerciseIds[1] as Uuid,
+      position: 0,
+      supersetGroup: null,
+      restSeconds: null,
+      notes: null,
+      syncError: false,
+    });
+  });
+
+  // The friend workout the pull benchmark keeps replacing: their latest.
+  const latest = await store.read(async (q) =>
+    q.get(
+      "SELECT id FROM workouts WHERE owner_id = ? AND finished_at IS NOT NULL ORDER BY started_at_ms DESC LIMIT 1",
+      [FRIENDS[2] as Uuid],
+    ),
+  );
+  const latestId = String(latest?.id);
+  const latestRows = await store.read(async (q) => ({
+    workout: await q.get("SELECT * FROM workouts WHERE id = ?", [latestId]),
+    entries: await q.all(
+      "SELECT * FROM exercise_entries WHERE workout_id = ? ORDER BY position",
+      [latestId],
+    ),
+    sets: await q.all(
+      "SELECT * FROM sets WHERE workout_id = ? ORDER BY position",
+      [latestId],
+    ),
+  }));
+  const w = latestRows.workout as Record<string, unknown>;
+  friendWorkout = {
+    id: latestId,
+    ownerId: FRIENDS[2] as Uuid,
+    updatedAt: String(w.updated_at),
+    title: String(w.title),
+    notes: null,
+    startedAt: String(w.started_at),
+    finishedAt: String(w.finished_at),
+    routineId: null,
+    source: "app",
+    entries: latestRows.entries.map((e) => ({
+      id: String(e.id),
+      exerciseId: String(e.exercise_id),
+      position: Number(e.position),
+      supersetGroup: null,
+      restSeconds: 120,
+      notes: null,
+      sets: latestRows.sets
+        .filter((s) => s.entry_id === e.id)
+        .map((s) => ({
+          id: String(s.id),
+          position: Number(s.position),
+          type: "normal",
+          weightG: Number(s.weight_g),
+          reps: Number(s.reps),
+          durationS: null,
+          distanceM: null,
+          rpe: 8,
+          completedAt: String(s.completed_at),
+          prKinds: JSON.parse(String(s.pr_kinds_json)) as string[],
+        })),
+    })),
+  };
+}, 120_000);
+
+afterAll(() => {
+  db?.close();
+  rmSync(dir, { recursive: true, force: true });
+  console.log(
+    `SQLite p95 over ${SAMPLES} runs, ${totalSets} sets: ${JSON.stringify(timings)}`,
+  );
+});
+
+describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
+  it("seeds about 50,000 sets across 5 users and 3 years", () => {
+    expect(totalSets).toBeGreaterThan(45_000);
+    expect(totalSets).toBeLessThan(55_000);
+  });
+
+  it(`saves a set and its outbox row in one transaction, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
+    const writer = createLocalWriter({ ownerId: SELF, generateId: id });
+    const samples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const started = performance.now();
+      await store.transaction((tx) =>
+        writer.createSet(tx, id(), {
+          workoutId: liveWorkoutId,
+          entryId: liveEntryId,
+          position: i,
+          weightG: 100_000,
+          reps: 5,
+          completedAt: iso(NOW_MS),
+        }),
+      );
+      samples.push(performance.now() - started);
+    }
+    timings.saveSetMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_SAVE_SET_MS);
+  });
+
+  it(`opens the friends screen from cache, p95 < ${BUDGET_FRIENDS_SCREEN_MS} ms`, async () => {
+    const samples: number[] = [];
+    let friendsWithHistory = 0;
+    let liveFriends = 0;
+    for (let i = 0; i < SAMPLES; i++) {
+      const started = performance.now();
+      const overview = await store.getFriendsOverview({ nowMs: NOW_MS });
+      samples.push(performance.now() - started);
+      friendsWithHistory = overview.friends.filter((f) => f.lastWorkout).length;
+      liveFriends = overview.friends.filter(
+        (f) => f.activity.kind === "training_now",
+      ).length;
+    }
+    expect(friendsWithHistory).toBe(FRIENDS.length);
+    const sample = await store.getFriendsOverview({ nowMs: NOW_MS });
+    for (const friend of sample.friends) {
+      expect(friend.lastWorkout?.prSets.length).toBe(ENTRIES_PER_WORKOUT);
+      expect(friend.lastWorkout?.prSets[0]?.reactions).toHaveLength(1);
+    }
+    expect(liveFriends).toBe(2);
+    timings.friendsScreenMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_FRIENDS_SCREEN_MS);
+  });
+
+  it(`pulls and applies one changed friend workout, p95 < ${BUDGET_PULL_WORKOUT_MS} ms`, async () => {
+    const samples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const workout: PullWorkout = {
+        ...friendWorkout,
+        title: `Upper ${i}`,
+        updatedAt: iso(NOW_MS + i * 1000),
+      };
+      const page: PullResponse = {
+        serverTime: iso(NOW_MS),
+        owners,
+        profile: null,
+        workouts: [workout],
+        customExercises: [],
+        routines: [],
+        routineFolders: [],
+        bodyWeights: [],
+        reactions: [],
+        deleted: [],
+        cursor: `bench-${i}`,
+        hasMore: false,
+        reset: false,
+      };
+      const started = performance.now();
+      await store.transaction((tx) =>
+        applyPullPageInTx(tx, page, {
+          wasNoCursor: false,
+          serverClockOffsetMs: 0,
+        }),
+      );
+      samples.push(performance.now() - started);
+    }
+    const stored = await store.read((q) =>
+      q.get("SELECT title FROM workouts WHERE id = ?", [friendWorkout.id]),
+    );
+    expect(stored?.title).toBe(`Upper ${SAMPLES - 1}`);
+    timings.pullWorkoutMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_PULL_WORKOUT_MS);
+  });
+
+  it("answers every friends-screen query with an index search, never a table scan", async () => {
+    const statements: string[] = [];
+    const driver = createNodeSqliteDriver(db);
+    const recording: SqlDatabase = {
+      ...driver,
+      get: (sql, params) => {
+        statements.push(sql);
+        return driver.get(sql, params);
+      },
+      all: (sql, params) => {
+        statements.push(sql);
+        return driver.all(sql, params);
+      },
+    };
+    const { readFriendsOverview } = await import("./friends.ts");
+    await readFriendsOverview(recording, { nowMs: NOW_MS });
+
+    const dataTables = ["workouts", "exercise_entries", "sets", "reactions"];
+    for (const sql of new Set(statements)) {
+      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as { detail: string }[];
+      for (const { detail } of plan) {
+        const scansDataTable = dataTables.some((t) =>
+          new RegExp(`^SCAN ${t}\\b`).test(detail),
+        );
+        expect(scansDataTable, `${detail}\n  in ${sql}`).toBe(false);
+        // Seeking workouts_owner_started by owner alone reads a friend's
+        // whole history. Only range lookups on it are allowed.
+        expect(
+          detail.includes("workouts_owner_started (owner_id=?)"),
+          `${detail}\n  in ${sql}`,
+        ).toBe(false);
+        // In-progress workouts are read by update-time range, never all of
+        // a friend's unfinished rows.
+        if (detail.includes("workouts_owner_in_progress")) {
+          expect(detail, sql).toContain("updated_at_ms>?");
+        }
+        // The same goes for finished workouts, except the LIMIT 1 lookup of
+        // the newest start time, which stops at the first row.
+        if (!sql.includes("LIMIT 1")) {
+          expect(
+            detail.includes("workouts_owner_finished (owner_id=?)"),
+            `${detail}\n  in ${sql}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});

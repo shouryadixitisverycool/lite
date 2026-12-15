@@ -1,0 +1,280 @@
+import type { SqlDatabase } from "./driver.ts";
+
+export interface SqliteMigration {
+  /** Written to `PRAGMA user_version` once `sql` commits. Starts at 1, no gaps. */
+  version: number;
+  sql: string;
+}
+
+/**
+ * Forward-only migrations. Never edit a shipped entry: phones already ran it.
+ * Add a new entry with the next version instead.
+ *
+ * Conventions:
+ * - Booleans are INTEGER 0/1. Arrays and nested objects are JSON TEXT.
+ * - `*_ms` columns hold `Date.parse()` of the matching ISO timestamp so
+ *   ordering and range queries use integers. Wire timestamps don't all have
+ *   the same number of fraction digits, so the strings don't sort reliably.
+ * - Data tables have no FOREIGN KEY clauses. The sync rules keep children
+ *   whose parent is missing (a pending set under a workout the server
+ *   deleted, a local set logged before its entry row lands), and the store
+ *   owns cascade logic in TypeScript, as `MemorySyncStore` does.
+ * - Rowid tables on purpose: `ORDER BY rowid` matches `MemorySyncStore`'s
+ *   Map insertion order, and upserts use ON CONFLICT DO UPDATE to keep rowid.
+ *   A single-column index such as `sets (workout_id)` already ends in rowid,
+ *   so `WHERE workout_id = ? ORDER BY rowid` needs no sort step.
+ */
+export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
+  {
+    version: 1,
+    sql: `
+CREATE TABLE sync_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  cursor TEXT,
+  last_protocol_version INTEGER,
+  first_sync_done INTEGER NOT NULL DEFAULT 0,
+  pending_pr_recompute INTEGER NOT NULL DEFAULT 0,
+  server_clock_offset_ms INTEGER NOT NULL DEFAULT 0,
+  hevy_deleted_skipped_ids_json TEXT NOT NULL DEFAULT '[]'
+);
+INSERT INTO sync_meta (id) VALUES (1);
+
+-- The owners list from the last pull page, in server order.
+CREATE TABLE owners (
+  user_id TEXT PRIMARY KEY,
+  position INTEGER NOT NULL,
+  self INTEGER NOT NULL,
+  display_name TEXT NOT NULL,
+  friends_since TEXT
+);
+
+-- Every owner_id that has ever been written to a data table and not yet
+-- pruned. Lets an unfriend prune delete by owner through the owner_id
+-- indexes instead of scanning every table with NOT IN.
+CREATE TABLE known_owners (
+  owner_id TEXT PRIMARY KEY
+);
+
+CREATE TABLE outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  op_id TEXT NOT NULL UNIQUE,
+  entity TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  fields_json TEXT,
+  created_at INTEGER NOT NULL,
+  -- Local-only parent hints, JSON so "absent" and "null" both round-trip.
+  ancestry_json TEXT
+);
+CREATE INDEX outbox_row_id ON outbox (row_id);
+
+CREATE TABLE sync_errors (
+  id TEXT NOT NULL,
+  op_id TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX sync_errors_row_id ON sync_errors (row_id);
+
+CREATE TABLE profiles (
+  id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  weight_unit TEXT NOT NULL,
+  updated_at TEXT,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE workouts (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  updated_at_ms INTEGER,
+  title TEXT NOT NULL,
+  notes TEXT,
+  started_at TEXT NOT NULL,
+  started_at_ms INTEGER,
+  finished_at TEXT,
+  routine_id TEXT,
+  source TEXT NOT NULL,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+-- History and week strip: newest first per owner, range by start time.
+CREATE INDEX workouts_owner_started ON workouts (owner_id, started_at_ms DESC);
+-- Training now: in-progress workouts per owner, by last server update, so
+-- abandoned workouts that never finished fall outside the range lookup.
+CREATE INDEX workouts_owner_in_progress ON workouts (owner_id, updated_at_ms)
+  WHERE finished_at IS NULL;
+-- Last finished workout per owner.
+CREATE INDEX workouts_owner_finished ON workouts (owner_id, started_at_ms DESC, id DESC)
+  WHERE finished_at IS NOT NULL;
+
+CREATE TABLE exercise_entries (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  workout_id TEXT NOT NULL,
+  exercise_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  superset_group INTEGER,
+  rest_seconds INTEGER,
+  notes TEXT,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX exercise_entries_workout ON exercise_entries (workout_id);
+CREATE INDEX exercise_entries_owner ON exercise_entries (owner_id);
+
+CREATE TABLE sets (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  workout_id TEXT NOT NULL,
+  entry_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  weight_g INTEGER,
+  reps INTEGER,
+  duration_s INTEGER,
+  distance_m INTEGER,
+  rpe REAL,
+  completed_at TEXT,
+  completed_at_ms INTEGER,
+  pr_kinds_json TEXT NOT NULL DEFAULT '[]',
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX sets_workout ON sets (workout_id);
+CREATE INDEX sets_entry ON sets (entry_id);
+CREATE INDEX sets_owner ON sets (owner_id);
+
+CREATE TABLE custom_exercises (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  equipment TEXT,
+  primary_muscles_json TEXT NOT NULL DEFAULT '[]',
+  secondary_muscles_json TEXT NOT NULL DEFAULT '[]',
+  archived INTEGER NOT NULL DEFAULT 0,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX custom_exercises_owner ON custom_exercises (owner_id);
+
+CREATE TABLE routine_folders (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX routine_folders_owner ON routine_folders (owner_id);
+
+CREATE TABLE routines (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  name TEXT NOT NULL,
+  folder_id TEXT,
+  position INTEGER NOT NULL,
+  notes TEXT,
+  exercises_json TEXT NOT NULL DEFAULT '[]',
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX routines_owner ON routines (owner_id);
+CREATE INDEX routines_folder ON routines (folder_id);
+
+CREATE TABLE body_weights (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  measured_at TEXT NOT NULL,
+  weight_g INTEGER NOT NULL,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX body_weights_owner ON body_weights (owner_id);
+
+CREATE TABLE reactions (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  target_owner_id TEXT,
+  updated_at TEXT,
+  updated_at_ms INTEGER,
+  workout_id TEXT NOT NULL,
+  set_id TEXT NOT NULL,
+  removed INTEGER NOT NULL DEFAULT 0,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX reactions_workout ON reactions (workout_id);
+CREATE INDEX reactions_set ON reactions (set_id);
+CREATE INDEX reactions_owner ON reactions (owner_id);
+`,
+  },
+];
+
+export const SQLITE_SCHEMA_VERSION: number =
+  SQLITE_MIGRATIONS[SQLITE_MIGRATIONS.length - 1]?.version ?? 0;
+
+export interface MigrateResult {
+  fromVersion: number;
+  toVersion: number;
+}
+
+/**
+ * Sets connection pragmas and runs pending migrations in one transaction.
+ * Safe to call on every app start.
+ *
+ * WAL with synchronous=NORMAL: a committed transaction survives an app crash
+ * or kill. Power loss can drop the last few commits; that trade keeps a set
+ * save to one WAL append with no fsync.
+ */
+export async function migrateSqliteSchema(
+  db: SqlDatabase,
+  migrations: readonly SqliteMigration[] = SQLITE_MIGRATIONS,
+): Promise<MigrateResult> {
+  migrations.forEach((migration, index) => {
+    if (migration.version !== index + 1) {
+      throw new Error(
+        `Migrations must be numbered 1..n without gaps (got ${migration.version}, expected ${index + 1})`,
+      );
+    }
+  });
+  const latest = migrations.length;
+
+  // foreign_keys is on so that any FOREIGN KEY a later migration adds is
+  // enforced. v1 declares none on purpose; see the note on SQLITE_MIGRATIONS.
+  // busy_timeout: a second connection waits for the lock instead of failing
+  // at once with SQLITE_BUSY.
+  await db.exec(
+    "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
+  );
+
+  const readVersion = async () =>
+    Number(
+      (await db.get<{ user_version: number }>("PRAGMA user_version"))
+        ?.user_version ?? 0,
+    );
+
+  // Read the version only while holding the write lock, so two connections
+  // opening a fresh file at once don't both run v1.
+  await db.exec("BEGIN IMMEDIATE");
+  let fromVersion: number;
+  try {
+    fromVersion = await readVersion();
+    if (fromVersion > latest) {
+      throw new Error(
+        `Local database schema v${fromVersion} is newer than this build (v${latest})`,
+      );
+    }
+    for (const migration of migrations) {
+      if (migration.version <= fromVersion) continue;
+      await db.exec(migration.sql);
+      await db.exec(`PRAGMA user_version = ${migration.version}`);
+    }
+    await db.exec("COMMIT");
+  } catch (error) {
+    await db.exec("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
+  return { fromVersion, toVersion: Math.max(fromVersion, latest) };
+}
