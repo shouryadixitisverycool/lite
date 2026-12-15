@@ -53,7 +53,6 @@ export function RestBar(props: {
           />
           <Text
             style={styles.time}
-            accessibilityLiveRegion="polite"
             accessibilityLabel={`${PHASE_NAMES[state.phase]} ${state.label}`}
           >
             {state.label}
