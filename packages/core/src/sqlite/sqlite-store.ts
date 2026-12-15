@@ -8,7 +8,14 @@ import {
   type SyncStoreTx,
   type WatchInboxEntry,
 } from "../sync/store.ts";
-import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
+import {
+  type CheckpointMode,
+  type CheckpointResult,
+  CheckpointScheduler,
+  runCheckpoint,
+  type SqliteCheckpointOptions,
+} from "./checkpoint.ts";
+import type { SqlDatabase, SqlRow, SqlRunResult, SqlValue } from "./driver.ts";
 import {
   type FriendsOverview,
   type FriendsOverviewOptions,
@@ -108,31 +115,79 @@ class ClosedTransactionError extends Error {
   }
 }
 
+export interface SqliteSyncStoreOptions {
+  /**
+   * When the store checkpoints the WAL. By default SQLite's auto-checkpoint
+   * is off and the store checkpoints when idle (see README.md). `false`
+   * leaves SQLite's own auto-checkpoint on, which runs inside whichever
+   * commit crosses 1,000 WAL pages.
+   */
+  checkpoint?: SqliteCheckpointOptions | false;
+}
+
 /**
  * `SyncStore` backed by SQLite through a `SqlDatabase` adapter.
  *
  * Transactions run one at a time on the single connection: each one is
  * BEGIN IMMEDIATE, the callback, then COMMIT, or ROLLBACK if the callback
  * throws. Reads from app screens go through `read()` so they never see a
- * half-written transaction.
+ * half-written transaction. WAL checkpoints run on the same queue, between
+ * transactions, when the store is idle.
  */
 export class SqliteSyncStore implements SyncStore {
   private chain: Promise<void> = Promise.resolve();
+  /** Operations queued or running, checkpoints included. */
+  private queued = 0;
 
   private readonly db: SqlDatabase;
+  private readonly checkpoints: CheckpointScheduler | null;
 
-  private constructor(db: SqlDatabase) {
+  private constructor(db: SqlDatabase, options: SqliteSyncStoreOptions) {
     this.db = db;
+    this.checkpoints =
+      options.checkpoint === false
+        ? null
+        : new CheckpointScheduler(
+            db,
+            (run) => this.enqueue(run),
+            () => this.queued,
+            options.checkpoint ?? {},
+          );
   }
 
   /** Runs migrations, then returns a store. Call once per connection. */
-  static async open(db: SqlDatabase): Promise<SqliteSyncStore> {
+  static async open(
+    db: SqlDatabase,
+    options: SqliteSyncStoreOptions = {},
+  ): Promise<SqliteSyncStore> {
     await migrateSqliteSchema(db);
-    return new SqliteSyncStore(db);
+    if (options.checkpoint !== false) {
+      const limit =
+        options.checkpoint?.journalSizeLimitBytes ?? 4 * 1024 * 1024;
+      if (!Number.isFinite(limit) || limit < 0) {
+        throw new RangeError(
+          `journalSizeLimitBytes must be a finite number >= 0 (got ${limit})`,
+        );
+      }
+      // Per connection, so set on every open. A second connection to the
+      // same file keeps SQLite's default of 1,000 pages.
+      await db.exec(
+        `PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = ${Math.floor(limit)};`,
+      );
+    }
+    return new SqliteSyncStore(db, options);
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
+    this.queued++;
+    const settle = () => {
+      this.queued--;
+      this.checkpoints?.noteActivity();
+    };
     const next = this.chain.then(run, run);
+    // Registered before `this.chain` so `queued` decrements before the next
+    // queued operation starts, without adding a microtask to `next`.
+    next.then(settle, settle);
     this.chain = next.then(
       () => undefined,
       () => undefined,
@@ -143,11 +198,12 @@ export class SqliteSyncStore implements SyncStore {
   transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
       await this.db.exec("BEGIN IMMEDIATE");
-      const state = { active: true };
+      const state = { active: true, changes: 0 };
       try {
         const result = await fn(createSqliteTx(this.db, state));
         state.active = false;
         await this.db.exec("COMMIT");
+        this.checkpoints?.noteCommit(state.changes);
         return result;
       } catch (error) {
         state.active = false;
@@ -182,6 +238,37 @@ export class SqliteSyncStore implements SyncStore {
     });
   }
 
+  /**
+   * Checkpoints the WAL now, queued behind any running transaction. PASSIVE
+   * by default, which never waits on another connection. Use it after a
+   * bulk write you know is done.
+   */
+  checkpointNow(mode: CheckpointMode = "PASSIVE"): Promise<CheckpointResult> {
+    if (this.checkpoints) return this.checkpoints.checkpoint(mode, "manual");
+    return this.enqueue(() => runCheckpoint(this.db, mode, "manual"));
+  }
+
+  /**
+   * Call when the app goes to the background. Runs a TRUNCATE checkpoint so
+   * the WAL file is empty while the app is suspended, and the next open
+   * doesn't replay it.
+   */
+  onBackground(): Promise<CheckpointResult> {
+    if (this.checkpoints) {
+      return this.checkpoints.checkpoint("TRUNCATE", "background");
+    }
+    return this.enqueue(() => runCheckpoint(this.db, "TRUNCATE", "background"));
+  }
+
+  /**
+   * Stops the idle checkpoint timer. Call before closing the connection;
+   * SQLite checkpoints on its own when the last connection closes.
+   * Transactions still work afterwards.
+   */
+  stopCheckpoints(): void {
+    this.checkpoints?.stop();
+  }
+
   /** Everything the friends screen shows, from local rows only. */
   getFriendsOverview(
     options: FriendsOverviewOptions,
@@ -192,8 +279,12 @@ export class SqliteSyncStore implements SyncStore {
 
 function createSqliteTx(
   db: SqlDatabase,
-  state: { active: boolean },
+  state: { active: boolean; changes: number },
 ): SyncStoreTx {
+  const count = (result: SqlRunResult): SqlRunResult => {
+    state.changes += result.changes;
+    return result;
+  };
   const check = (): void => {
     if (!state.active) throw new ClosedTransactionError();
   };
@@ -219,15 +310,17 @@ function createSqliteTx(
 
   async function upsertRow<T>(codec: TableCodec<T>, row: T): Promise<void> {
     check();
-    await db.run(upsertSql(codec), codec.encode(row));
-    await db.run("INSERT OR IGNORE INTO known_owners (owner_id) VALUES (?)", [
-      codec.ownerOf(row),
-    ]);
+    count(await db.run(upsertSql(codec), codec.encode(row)));
+    count(
+      await db.run("INSERT OR IGNORE INTO known_owners (owner_id) VALUES (?)", [
+        codec.ownerOf(row),
+      ]),
+    );
   }
 
   async function deleteRow(codec: TableCodec<unknown>, id: Uuid) {
     check();
-    await db.run(`DELETE FROM ${codec.table} WHERE id = ?`, [id]);
+    count(await db.run(`DELETE FROM ${codec.table} WHERE id = ?`, [id]));
   }
 
   return {
@@ -249,24 +342,28 @@ function createSqliteTx(
         params.push(sqlValue);
       }
       if (assignments.length > 0) {
-        await db.run(
-          `UPDATE sync_meta SET ${assignments.join(", ")} WHERE id = 1`,
-          params,
+        count(
+          await db.run(
+            `UPDATE sync_meta SET ${assignments.join(", ")} WHERE id = 1`,
+            params,
+          ),
         );
       }
       if (patch.owners !== undefined) {
-        await db.run("DELETE FROM owners");
+        count(await db.run("DELETE FROM owners"));
         let position = 0;
         for (const owner of patch.owners) {
-          await db.run(
-            "INSERT OR REPLACE INTO owners (user_id, position, self, display_name, friends_since) VALUES (?, ?, ?, ?, ?)",
-            [
-              owner.userId,
-              position++,
-              owner.self ? 1 : 0,
-              owner.displayName,
-              owner.friendsSince,
-            ],
+          count(
+            await db.run(
+              "INSERT OR REPLACE INTO owners (user_id, position, self, display_name, friends_since) VALUES (?, ?, ?, ?, ?)",
+              [
+                owner.userId,
+                position++,
+                owner.self ? 1 : 0,
+                owner.displayName,
+                owner.friendsSince,
+              ],
+            ),
           );
         }
       }
@@ -290,17 +387,19 @@ function createSqliteTx(
         throw new Error(`Duplicate outbox opId: ${op.opId}`);
       }
       const fieldsJson = op.fields ? JSON.stringify(op.fields) : null;
-      const result = await db.run(
-        "INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at, ancestry_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [
-          op.opId,
-          op.entity,
-          op.rowId,
-          op.kind,
-          fieldsJson,
-          op.createdAt,
-          encodeOutboxAncestry(op),
-        ],
+      const result = count(
+        await db.run(
+          "INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at, ancestry_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [
+            op.opId,
+            op.entity,
+            op.rowId,
+            op.kind,
+            fieldsJson,
+            op.createdAt,
+            encodeOutboxAncestry(op),
+          ],
+        ),
       );
       const entry: OutboxEntry = {
         seq: result.lastInsertRowId,
@@ -326,32 +425,38 @@ function createSqliteTx(
     async deleteOutboxByOpIds(opIds) {
       check();
       if (opIds.length === 0) return;
-      await db.run(`DELETE FROM outbox WHERE op_id ${IN_IDS}`, [
-        jsonIds(opIds),
-      ]);
+      count(
+        await db.run(`DELETE FROM outbox WHERE op_id ${IN_IDS}`, [
+          jsonIds(opIds),
+        ]),
+      );
     },
 
     async deleteOutboxByRowIds(rowIds) {
       check();
       if (rowIds.length === 0) return;
-      await db.run(`DELETE FROM outbox WHERE row_id ${IN_IDS}`, [
-        jsonIds(rowIds),
-      ]);
+      count(
+        await db.run(`DELETE FROM outbox WHERE row_id ${IN_IDS}`, [
+          jsonIds(rowIds),
+        ]),
+      );
     },
 
     async addSyncError(entry) {
       check();
-      await db.run(
-        "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [
-          entry.id,
-          entry.opId,
-          entry.entity,
-          entry.rowId,
-          entry.code,
-          entry.message,
-          entry.createdAt,
-        ],
+      count(
+        await db.run(
+          "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [
+            entry.id,
+            entry.opId,
+            entry.entity,
+            entry.rowId,
+            entry.code,
+            entry.message,
+            entry.createdAt,
+          ],
+        ),
       );
     },
 
@@ -367,10 +472,12 @@ function createSqliteTx(
       check();
       const table = ENTITY_TABLES[entity];
       if (!table) return;
-      await db.run(`UPDATE ${table} SET sync_error = ? WHERE id = ?`, [
-        syncError ? 1 : 0,
-        id,
-      ]);
+      count(
+        await db.run(`UPDATE ${table} SET sync_error = ? WHERE id = ?`, [
+          syncError ? 1 : 0,
+          id,
+        ]),
+      );
     },
 
     getProfile: (id) => getRow(profileCodec, id),
@@ -428,11 +535,17 @@ function createSqliteTx(
       for (const { owner_id } of known) {
         const ownerId = String(owner_id);
         if (ownerIds.has(ownerId)) continue;
-        await db.run("DELETE FROM profiles WHERE id = ?", [ownerId]);
+        count(await db.run("DELETE FROM profiles WHERE id = ?", [ownerId]));
         for (const table of OWNED_TABLES) {
-          await db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [ownerId]);
+          count(
+            await db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [ownerId]),
+          );
         }
-        await db.run("DELETE FROM known_owners WHERE owner_id = ?", [ownerId]);
+        count(
+          await db.run("DELETE FROM known_owners WHERE owner_id = ?", [
+            ownerId,
+          ]),
+        );
       }
     },
 
@@ -442,18 +555,22 @@ function createSqliteTx(
       const keepSet = `(id ${IN_IDS} OR sync_error = 1)`;
       // Workouts first, then entries, then sets: the "kept" checks below read
       // sets and entries that the later statements delete.
-      await db.run(
-        `DELETE FROM workouts WHERE NOT (id ${IN_IDS} OR sync_error = 1)
+      count(
+        await db.run(
+          `DELETE FROM workouts WHERE NOT (id ${IN_IDS} OR sync_error = 1)
            AND id NOT IN (SELECT workout_id FROM sets WHERE ${keepSet})
            AND id NOT IN (SELECT workout_id FROM exercise_entries WHERE ${keepSet})`,
-        [pending, pending, pending],
+          [pending, pending, pending],
+        ),
       );
-      await db.run(
-        `DELETE FROM exercise_entries WHERE NOT ${keepSet}
+      count(
+        await db.run(
+          `DELETE FROM exercise_entries WHERE NOT ${keepSet}
            AND id NOT IN (SELECT entry_id FROM sets WHERE ${keepSet})`,
-        [pending, pending],
+          [pending, pending],
+        ),
       );
-      await db.run(`DELETE FROM sets WHERE NOT ${keepSet}`, [pending]);
+      count(await db.run(`DELETE FROM sets WHERE NOT ${keepSet}`, [pending]));
       for (const table of [
         profileCodec.table,
         customExerciseCodec.table,
@@ -462,7 +579,9 @@ function createSqliteTx(
         bodyWeightCodec.table,
         reactionCodec.table,
       ]) {
-        await db.run(`DELETE FROM ${table} WHERE NOT ${keepSet}`, [pending]);
+        count(
+          await db.run(`DELETE FROM ${table} WHERE NOT ${keepSet}`, [pending]),
+        );
       }
     },
 
@@ -490,13 +609,17 @@ function createSqliteTx(
         msgId,
       ]);
       if (dup) throw new Error(`Duplicate watch inbox msgId: ${msgId}`);
-      await db.run(
-        "INSERT INTO watch_inbox (msg_id, set_id, ok, reason, handled_at) VALUES (?, ?, ?, ?, ?)",
-        [msgId, entry.setId, entry.ok ? 1 : 0, entry.reason, entry.handledAt],
+      count(
+        await db.run(
+          "INSERT INTO watch_inbox (msg_id, set_id, ok, reason, handled_at) VALUES (?, ?, ?, ?, ?)",
+          [msgId, entry.setId, entry.ok ? 1 : 0, entry.reason, entry.handledAt],
+        ),
       );
-      await db.run(
-        "DELETE FROM watch_inbox WHERE seq <= (SELECT seq FROM watch_inbox ORDER BY seq DESC LIMIT 1 OFFSET ?)",
-        [Math.max(0, keep)],
+      count(
+        await db.run(
+          "DELETE FROM watch_inbox WHERE seq <= (SELECT seq FROM watch_inbox ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+          [Math.max(0, keep)],
+        ),
       );
     },
 

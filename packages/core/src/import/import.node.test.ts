@@ -10,9 +10,13 @@ import type { EngineSuiteStore } from "../sync/engine.suite.ts";
 import { defineImportSuite } from "./import.suite.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lite-core-import-"));
-const connections = new Map<EngineSuiteStore, DatabaseSync>();
+const connections = new Map<
+  EngineSuiteStore,
+  { db: DatabaseSync; store: SqliteSyncStore }
+>();
 afterAll(() => {
-  for (const db of connections.values()) {
+  for (const { db, store } of connections.values()) {
+    store.stopCheckpoints();
     if (db.isOpen) db.close();
   }
   rmSync(dir, { recursive: true, force: true });
@@ -24,7 +28,7 @@ async function openAt(path: string): Promise<EngineSuiteStore> {
   const db = new DatabaseSync(path);
   const store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
   const inspected = inspectSqliteStore(store, db);
-  connections.set(inspected, db);
+  connections.set(inspected, { db, store });
   return inspected;
 }
 
@@ -32,10 +36,10 @@ describe("Hevy import on SqliteSyncStore", () => {
   defineImportSuite({
     create: () => openAt(nextPath()),
     restart: async (store) => {
-      const db = connections.get(store);
-      if (!db) throw new Error("unknown store");
+      const entry = connections.get(store);
+      if (!entry) throw new Error("unknown store");
       const copy = nextPath();
-      db.exec(`VACUUM INTO '${copy}'`);
+      entry.db.exec(`VACUUM INTO '${copy}'`);
       return openAt(copy);
     },
   });

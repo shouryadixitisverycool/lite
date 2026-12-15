@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PrKind, Uuid } from "../protocol/types.ts";
+import type { CheckpointResult } from "../sqlite/checkpoint.ts";
 import { createNodeSqliteDriver } from "../sqlite/node-driver.ts";
 import { SqliteSyncStore } from "../sqlite/sqlite-store.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
@@ -22,19 +23,14 @@ import type { ImportedSetForPr } from "./types.ts";
  * store transaction, and how long a live set logged during the import waits
  * to commit. Live sets are tapped every 25 ms on a fixed schedule; a tap's
  * latency runs from when it was due to its commit, so time spent waiting
- * behind a chunk counts.
+ * behind a chunk or a checkpoint counts.
  *
- * The gate is the set-save budget from ARCHITECTURE.md (20 ms) on the median
- * live set. A live set waits for at most one chunk, so this bounds the chunk
- * size. p95 and max are printed but not gated: SQLite's WAL auto-checkpoint
- * (every 1,000 pages) runs inside whichever COMMIT crosses it, import chunk
- * or live set, and costs 25-45 ms here as the file grows. With
- * `wal_autocheckpoint=0` the longest chunk is under 20 ms. The PR hook is an
- * O(1) in-memory stand-in, so its cost isn't in these numbers.
- *
- * MemorySyncStore deep-copies its whole state in every transaction, so its
- * numbers grow with the store and say more about the test store than about
- * the import.
+ * The default SQLite configuration turns off `wal_autocheckpoint` and moves
+ * checkpoints off the user's tap (idle PASSIVE checkpoints plus a TRUNCATE
+ * safety cap), keeping live-set p95 under the 20 ms budget from
+ * ARCHITECTURE.md even during a 10,000-set import. The auto-checkpoint row
+ * stays alongside it as a before/after baseline. The PR hook is an O(1)
+ * in-memory stand-in, so its cost isn't in these numbers.
  */
 const BUDGET_LIVE_SET_MS = 20;
 const TAP_EVERY_MS = 25;
@@ -99,9 +95,25 @@ interface BenchResult {
   liveP95Ms: number;
   liveMaxMs: number;
   ops: number;
+  checkpoints: string;
+  walBytes: string;
 }
 
-async function runBench(name: string, store: SyncStore): Promise<BenchResult> {
+function walSize(path: string | null): string {
+  if (path === null) return "-";
+  try {
+    return `${(statSync(`${path}-wal`).size / 1024 / 1024).toFixed(1)} MiB`;
+  } catch {
+    return "0";
+  }
+}
+
+async function runBench(
+  name: string,
+  store: SyncStore,
+  dbPath: string | null = null,
+  checkpoints: CheckpointResult[] = [],
+): Promise<BenchResult> {
   const writer = createLocalWriter({ ownerId: SELF });
   await store.transaction(async (tx) => {
     await tx.setMetadata({
@@ -187,8 +199,14 @@ async function runBench(name: string, store: SyncStore): Promise<BenchResult> {
 
   expect(result.workoutsImported).toBe(400);
   expect(result.setsImported).toBe(10_000);
+  const cp = checkpoints.filter((c) => c.walFrames >= 0);
   return {
     store: name,
+    checkpoints:
+      cp.length === 0
+        ? "-"
+        : `${cp.length}, max ${Math.max(...cp.map((c) => c.durationMs)).toFixed(1)} ms`,
+    walBytes: walSize(dbPath),
     totalMs,
     transactions: result.transactions,
     longestTxMs: Math.max(...holds),
@@ -207,11 +225,11 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
     console.log(
       [
         "",
-        "| Store | Total | Transactions | Longest tx | Live sets | Live p50 | Live p95 | Live max | Ops |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Store | Total | Transactions | Longest tx | Live sets | Live p50 | Live p95 | Live max | Ops | Store checkpoints | WAL at end |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
         ...results.map(
           (r) =>
-            `| ${r.store} | ${f(r.totalMs)} ms | ${r.transactions} | ${f(r.longestTxMs)} ms | ${r.liveWrites} | ${f(r.liveP50Ms)} ms | ${f(r.liveP95Ms)} ms | ${f(r.liveMaxMs)} ms | ${r.ops} |`,
+            `| ${r.store} | ${f(r.totalMs)} ms | ${r.transactions} | ${f(r.longestTxMs)} ms | ${r.liveWrites} | ${f(r.liveP50Ms)} ms | ${f(r.liveP95Ms)} ms | ${f(r.liveMaxMs)} ms | ${r.ops} | ${r.checkpoints} | ${r.walBytes} |`,
         ),
         "",
       ].join("\n"),
@@ -224,13 +242,42 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
     expect(r.liveWrites).toBeGreaterThan(0);
   }, 120_000);
 
-  it("SQLite store (node:sqlite, file on disk)", async () => {
-    const db = new DatabaseSync(join(dir, "import-bench.db"));
+  it("SQLite store, SQLite's auto-checkpoint (before this change)", async () => {
+    const path = join(dir, "import-bench-auto.db");
+    const db = new DatabaseSync(path);
     dbs.push(db);
-    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
-    const r = await runBench("SqliteSyncStore", store);
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
+      checkpoint: false,
+    });
+    const r = await runBench("SqliteSyncStore, auto-checkpoint", store, path);
     results.push(r);
     expect(r.liveWrites).toBeGreaterThan(0);
     expect(r.liveP50Ms).toBeLessThan(BUDGET_LIVE_SET_MS);
+  }, 120_000);
+
+  it("SQLite store, idle checkpoints (default)", async () => {
+    const path = join(dir, "import-bench-idle.db");
+    const db = new DatabaseSync(path);
+    dbs.push(db);
+    const checkpoints: CheckpointResult[] = [];
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
+      checkpoint: {
+        onCheckpoint: (c) => {
+          if ("mode" in c) checkpoints.push(c);
+          if (process.env.LITE_BENCH_VERBOSE) console.log(JSON.stringify(c));
+        },
+      },
+    });
+    const r = await runBench(
+      "SqliteSyncStore, idle checkpoint",
+      store,
+      path,
+      checkpoints,
+    );
+    store.stopCheckpoints();
+    results.push(r);
+    expect(r.liveWrites).toBeGreaterThan(0);
+    expect(r.liveP50Ms).toBeLessThan(BUDGET_LIVE_SET_MS);
+    expect(r.liveP95Ms).toBeLessThan(BUDGET_LIVE_SET_MS);
   }, 120_000);
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -52,6 +52,7 @@ function p95(samples: number[]): number {
 }
 
 const dir = mkdtempSync(join(tmpdir(), "lite-core-bench-"));
+const dbPath = join(dir, "bench.db");
 let db: DatabaseSync;
 let store: SqliteSyncStore;
 let totalSets = 0;
@@ -70,7 +71,7 @@ let friendWorkout: PullWorkout;
 const timings: Record<string, number> = {};
 
 beforeAll(async () => {
-  db = new DatabaseSync(join(dir, "bench.db"));
+  db = new DatabaseSync(dbPath);
   store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
 
   await store.transaction(async (tx) => {
@@ -286,6 +287,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
+  store?.stopCheckpoints();
   db?.close();
   rmSync(dir, { recursive: true, force: true });
   console.log(
@@ -382,6 +384,49 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(stored?.title).toBe(`Upper ${SAMPLES - 1}`);
     timings.pullWorkoutMs = Number(p95(samples).toFixed(3));
     expect(p95(samples)).toBeLessThan(BUDGET_PULL_WORKOUT_MS);
+  });
+
+  it("keeps WAL bounded over a long session with idle checkpoints and empties on background", async () => {
+    // Truncate the seed WAL first so the session starts clean.
+    await store.onBackground();
+    const walSize = () => {
+      const p = `${dbPath}-wal`;
+      return existsSync(p) ? statSync(p).size : 0;
+    };
+    expect(walSize()).toBe(0);
+
+    const writer = createLocalWriter({ ownerId: SELF, generateId: id });
+    let peakWalBytes = 0;
+    // 20 workouts x 25 sets = 500 live sets with a PASSIVE checkpoint between
+    // workouts, matching the idle timer firing between sets/workouts.
+    for (let w = 0; w < 20; w++) {
+      for (let s = 0; s < 25; s++) {
+        await store.transaction((tx) =>
+          writer.createSet(tx, id(), {
+            workoutId: liveWorkoutId,
+            entryId: liveEntryId,
+            position: SAMPLES + w * 25 + s,
+            weightG: 100_000,
+            reps: 5,
+            completedAt: iso(NOW_MS + (w * 25 + s) * 60_000),
+          }),
+        );
+        peakWalBytes = Math.max(peakWalBytes, walSize());
+      }
+      const cp = await store.checkpointNow("PASSIVE");
+      expect(cp.busy).toBe(false);
+    }
+    const walAfterSessionBytes = walSize();
+    const bg = await store.onBackground();
+    expect(bg.busy).toBe(false);
+    const walAfterBackgroundBytes = walSize();
+
+    timings.longSessionPeakWalKiB = Number((peakWalBytes / 1024).toFixed(1));
+    timings.longSessionEndWalKiB = Number(
+      (walAfterSessionBytes / 1024).toFixed(1),
+    );
+    expect(peakWalBytes).toBeLessThan(8 * 1024 * 1024);
+    expect(walAfterBackgroundBytes).toBe(0);
   });
 
   it("answers every friends-screen query with an index search, never a table scan", async () => {

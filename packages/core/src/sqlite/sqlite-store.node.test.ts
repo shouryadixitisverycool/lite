@@ -22,7 +22,8 @@ import { inspectSqliteStore } from "./testing.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lite-core-sqlite-"));
 afterAll(() => {
-  for (const db of connections.values()) {
+  for (const { db, store } of connections.values()) {
+    store.stopCheckpoints();
     if (db.isOpen) db.close();
   }
   rmSync(dir, { recursive: true, force: true });
@@ -30,13 +31,16 @@ afterAll(() => {
 let fileCounter = 0;
 const nextPath = () => join(dir, `store-${++fileCounter}.db`);
 
-const connections = new Map<EngineSuiteStore, DatabaseSync>();
+const connections = new Map<
+  EngineSuiteStore,
+  { db: DatabaseSync; store: SqliteSyncStore }
+>();
 
 async function openAt(path: string) {
   const db = new DatabaseSync(path);
   const store = await SqliteSyncStore.open(createNodeSqliteDriver(db));
   const inspected = inspectSqliteStore(store, db);
-  connections.set(inspected, db);
+  connections.set(inspected, { db, store });
   return { db, store, inspected };
 }
 
@@ -48,12 +52,12 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   defineEngineSuite({
     create: async () => (await openAt(nextPath())).inspected,
     restart: async (store) => {
-      const db = connections.get(store);
-      if (!db) throw new Error("unknown store");
+      const entry = connections.get(store);
+      if (!entry) throw new Error("unknown store");
       // Copy the committed database to a new file and open it with a new
       // connection. The original store stays usable, like a Memory snapshot.
       const copy = nextPath();
-      db.exec(`VACUUM INTO '${copy}'`);
+      entry.db.exec(`VACUUM INTO '${copy}'`);
       return (await openAt(copy)).inspected;
     },
   });

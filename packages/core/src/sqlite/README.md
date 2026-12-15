@@ -32,9 +32,39 @@ Rules for the connection:
 - Give the store its own connection and do every write through `store.transaction()`. The unfriend prune finds rows through a `known_owners` table that only the store's upserts fill in. Rows written behind the store's back can survive an unfriend.
 - Run any extra screen query through `store.read(async (db) => ...)`. It waits for the running transaction to finish, so it never sees half a write.
 - Don't call `withTransactionAsync` on the same connection. The store already wraps each transaction.
-- Don't call `read()`, `getFriendsOverview()` or `transaction()` inside a `transaction()` or `read()` callback. They share one queue, so the inner call waits for the outer one, which waits for it, and neither finishes. Refresh the screen after the save resolves. Inside `read()`, use `readFriendsOverview(db, options)`.
+- Don't call `read()`, `getFriendsOverview()`, `checkpointNow()`, `onBackground()` or `transaction()` inside a `transaction()` or `read()` callback. They share one queue, so the inner call waits for the outer one, which waits for it, and neither finishes. Refresh the screen after the save resolves. Inside `read()`, use `readFriendsOverview(db, options)`.
 
 In Node, wrap `node:sqlite` with `createNodeSqliteDriver(new DatabaseSync(path))`.
+
+## WAL checkpointing
+
+SQLite's default `wal_autocheckpoint = 1000` checkpoints inside whichever `COMMIT` crosses 1,000 WAL pages. During a large import or pull, that commit is often a live set tap, stalling it for 35 to 60 ms.
+
+`SqliteSyncStore.open()` disables `wal_autocheckpoint`, sets `PRAGMA journal_size_limit` to 4 MiB, and runs checkpoints through `SqlDatabase` (`PRAGMA wal_checkpoint(...)`) on the store's own queue, between transactions, never inside one. This works unchanged on `expo-sqlite` and `node:sqlite`.
+
+- **Idle checkpoints.** After 1,000 ms with no queued work, the store runs `PRAGMA wal_checkpoint(PASSIVE)`. If a transaction arrives before it starts, the checkpoint yields and tries again later. `PASSIVE` never waits on readers or writers, and after a complete pass the next commit resets the WAL and shrinks the `-wal` file back to `journal_size_limit`.
+- **Safety cap.** If the store is never idle (for instance during a multi-second import), an estimated WAL counter triggers `PRAGMA wal_checkpoint(TRUNCATE)` once estimated growth crosses 16,384 pages (about 64 MiB at 4 KiB pages). If another connection holds a read lock and the checkpoint returns busy, the cap backs off by another `capPages` and retries via the idle timer so later commits don't block on `busy_timeout`.
+- **Crash recovery.** Every committed transaction is durable in the WAL even before any checkpoint runs. On `open()`, the store arms one idle `PASSIVE` check so any WAL left behind by a killed process drains once startup settles.
+
+Hooks for the app:
+
+```ts
+// React Native AppState listener: flush and empty the WAL before suspension.
+AppState.addEventListener("change", (state) => {
+  if (state === "background") {
+    void store.onBackground().catch(reportError);
+  }
+});
+
+// Optional after a bulk write (like a finished Hevy import):
+await store.checkpointNow(); // PASSIVE by default
+
+// Before closing the underlying SQLite connection:
+store.stopCheckpoints();
+await db.closeAsync();
+```
+
+Pass `{ checkpoint: false }` to `SqliteSyncStore.open()` to leave SQLite's own auto-checkpoint enabled.
 
 ## Schema
 
@@ -58,12 +88,14 @@ Each friend costs about ten index lookups: by `owner_id` and last update time fo
 
 ## Measured speed
 
-`sqlite-bench.node.test.ts` seeds a file with the same shape as the server perf dataset: 5 users, 3 years, a workout every other day, 49,320 sets. It then runs each action 200 times and fails if p95 goes over the budget in `docs/ARCHITECTURE.md`. The ranges below are three runs.
+`pnpm bench` runs `sqlite.node.bench.ts` (and the import and watch benchmarks). `sqlite.node.bench.ts` seeds a file with the same shape as the server perf dataset: 5 users, 3 years, a workout every other day, 49,320 sets. It runs each action 200 times and fails if p95 goes over the budget in `docs/ARCHITECTURE.md`, then logs 500 sets across 20 workouts with idle checkpoints and checks that the WAL stays small and drops to 0 bytes on `onBackground()`. The ranges below are three runs.
 
 | Action | Budget | p95 |
 |---|---|---|
-| Save a set and its outbox row in one transaction | < 20 ms | 0.34–0.39 ms |
-| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.1–2.4 ms |
-| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 3.3–5.5 ms |
+| Save a set and its outbox row in one transaction | < 20 ms | 0.35–0.37 ms |
+| Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.0–2.2 ms |
+| Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 2.9–3.1 ms |
+| Live set tapped every 25 ms during a 10,000-set Hevy import (`import.node.bench.ts`) | < 20 ms | 13.1–15.7 ms (37.7–39.5 ms with auto-checkpoint) |
+| Long session WAL size (500 sets across 20 workouts with idle PASSIVE checkpoints) | bounded | 1.2 MiB peak, 0 B after `onBackground()` |
 
 These numbers come from Node 24 `node:sqlite` on an AWS Graviton dev box (Linux arm64), on a file in the OS temp directory. A phone will be slower, and expo-sqlite adds a native bridge hop per statement. Measure on the slowest phone before reading these as phone numbers.

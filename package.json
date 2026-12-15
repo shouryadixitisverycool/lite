@@ -10,7 +10,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "biome check",
     "format": "biome check --write",
-    "test": "pnpm -r --if-present test"
+    "test": "pnpm -r --if-present test",
+    "bench": "pnpm -r --if-present bench"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
