@@ -1,0 +1,260 @@
+import { DatabaseSync } from "node:sqlite";
+import {
+  createLocalWriter,
+  type SqlDatabase,
+  SqliteSyncStore,
+  type Uuid,
+} from "@lite/core";
+import { describe, expect, it } from "vitest";
+import { expoSqliteDriver } from "../data/expo-sqlite-driver";
+import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { readActiveWorkout } from "./read-workout";
+import { createSetActions } from "./set-actions";
+
+const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const BENCH: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
+const SQUAT: Uuid = "0193c8a1-0000-7000-8000-0000000000b2";
+
+let idCounter = 0;
+const nextId = (): Uuid =>
+  `0193c8a1-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`;
+
+async function setup() {
+  const db: SqlDatabase = expoSqliteDriver(
+    fakeExpoDatabase(new DatabaseSync(":memory:")),
+  );
+  const store = await SqliteSyncStore.open(db);
+  const writer = createLocalWriter({ ownerId: ME, generateId: nextId });
+  const actions = createSetActions({ writer, db });
+
+  /** One workout with one entry per exercise; each set is [weightG, reps, done]. */
+  async function workout(
+    startedAt: string,
+    exercises: [Uuid, [number | null, number | null, boolean][]][],
+  ) {
+    const workoutId = nextId();
+    const setIds: Uuid[][] = [];
+    await store.transaction(async (tx) => {
+      await writer.createWorkout(tx, workoutId, { title: "W", startedAt });
+      for (const [position, [exerciseId, sets]] of exercises.entries()) {
+        const entryId = nextId();
+        await writer.createEntry(tx, entryId, {
+          workoutId,
+          exerciseId,
+          position,
+        });
+        const ids: Uuid[] = [];
+        for (const [i, [weightG, reps, done]] of sets.entries()) {
+          const id = nextId();
+          await writer.createSet(tx, id, {
+            workoutId,
+            entryId,
+            position: i,
+            weightG,
+            reps,
+            completedAt: done ? startedAt : null,
+          });
+          ids.push(id);
+        }
+        setIds.push(ids);
+      }
+    });
+    return { workoutId, setIds };
+  }
+
+  const getSet = (id: Uuid) => store.transaction((tx) => tx.getSet(id));
+  const run = <T>(fn: Parameters<typeof store.transaction<T>>[0]) =>
+    store.transaction(fn);
+  const read = () => store.read((d) => readActiveWorkout(d, ME));
+  return { workout, getSet, run, actions, read };
+}
+
+const NOW = "2026-12-16T09:30:00.000Z";
+
+describe("completeSet", () => {
+  it("logs last time's weight and reps at the same set index when the row is empty", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [60_000, 8, true],
+          [62_500, 6, true],
+        ],
+      ],
+    ]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [null, null, false],
+          [null, null, false],
+        ],
+      ],
+    ]);
+    const second = today.setIds[0]![1]!;
+
+    await t.run((tx) => t.actions.completeSet(tx, second, NOW));
+
+    expect(await t.getSet(second)).toMatchObject({
+      weightG: 62_500,
+      reps: 6,
+      completedAt: NOW,
+    });
+  });
+});
+
+describe("completeSet, which workout is last time", () => {
+  it("uses the most recent earlier workout that has completed sets of this exercise", async () => {
+    const t = await setup();
+    await t.workout("2026-12-01T09:00:00.000Z", [
+      [BENCH, [[50_000, 10, true]]],
+    ]);
+    await t.workout("2026-12-08T09:00:00.000Z", [[BENCH, [[55_000, 9, true]]]]);
+    // Newer, but bench was never completed there, and squat is another exercise.
+    await t.workout("2026-12-12T09:00:00.000Z", [
+      [BENCH, [[99_000, 1, false]]],
+      [SQUAT, [[120_000, 5, true]]],
+    ]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[null, null, false]]],
+    ]);
+    const id = today.setIds[0]![0]!;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+
+    expect(await t.getSet(id)).toMatchObject({ weightG: 55_000, reps: 9 });
+  });
+
+  it("keeps a value the user entered and fills only the empty field", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[70_000, null, false]]],
+    ]);
+    const id = today.setIds[0]![0]!;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+
+    expect(await t.getSet(id)).toMatchObject({ weightG: 70_000, reps: 8 });
+  });
+
+  it("logs an empty set as empty when the exercise has no history", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[null, null, false]]],
+    ]);
+    const id = today.setIds[0]![0]!;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+
+    expect(await t.getSet(id)).toMatchObject({
+      weightG: null,
+      reps: null,
+      completedAt: NOW,
+    });
+  });
+});
+
+describe("uncompleteSet", () => {
+  it("clears completedAt and keeps the logged values", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[60_000, 8, true]]],
+    ]);
+    const id = today.setIds[0]![0]!;
+
+    await t.run((tx) => t.actions.uncompleteSet(tx, id));
+
+    expect(await t.getSet(id)).toMatchObject({
+      weightG: 60_000,
+      reps: 8,
+      completedAt: null,
+    });
+  });
+});
+
+describe("finishWorkout", () => {
+  it("deletes the incomplete sets and writes finishedAt", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [60_000, 8, true],
+          [null, null, false],
+        ],
+      ],
+      [SQUAT, [[null, null, false]]],
+    ]);
+    const [[kept, dropped], [droppedToo]] = today.setIds as [Uuid[], Uuid[]];
+
+    await t.run((tx) => t.actions.finishWorkout(tx, today.workoutId, NOW));
+
+    expect(await t.getSet(kept!)).not.toBeNull();
+    expect(await t.getSet(dropped!)).toBeNull();
+    expect(await t.getSet(droppedToo!)).toBeNull();
+    const workout = await t.run((tx) => tx.getWorkout(today.workoutId));
+    expect(workout?.finishedAt).toBe(NOW);
+  });
+});
+
+describe("readActiveWorkout", () => {
+  it("returns nothing when no workout is in progress", async () => {
+    const t = await setup();
+    const done = await t.workout("2026-12-10T09:00:00.000Z", [
+      [BENCH, [[60_000, 8, true]]],
+    ]);
+    await t.run((tx) => t.actions.finishWorkout(tx, done.workoutId, NOW));
+    expect(await t.read()).toBeNull();
+  });
+
+  it("returns the unfinished workout's entries and sets in order, each entry with last time", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [60_000, 8, true],
+          [62_500, 6, true],
+        ],
+      ],
+    ]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [null, null, false],
+          [70_000, 5, true],
+        ],
+      ],
+      [SQUAT, [[null, null, false]]],
+    ]);
+
+    const view = await t.read();
+
+    expect(view?.id).toBe(today.workoutId);
+    expect(view?.entries.map((e) => e.exerciseId)).toEqual([BENCH, SQUAT]);
+    expect(view?.entries[0]?.sets).toEqual([
+      {
+        id: today.setIds[0]![0],
+        type: "normal",
+        weightG: null,
+        reps: null,
+        completedAt: null,
+      },
+      {
+        id: today.setIds[0]![1],
+        type: "normal",
+        weightG: 70_000,
+        reps: 5,
+        completedAt: "2026-12-16T09:00:00.000Z",
+      },
+    ]);
+    expect(view?.entries[0]?.lastTime).toEqual([
+      { weightG: 60_000, reps: 8 },
+      { weightG: 62_500, reps: 6 },
+    ]);
+    expect(view?.entries[1]?.lastTime).toEqual([]);
+  });
+});

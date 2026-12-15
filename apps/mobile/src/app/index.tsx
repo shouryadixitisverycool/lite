@@ -1,29 +1,378 @@
-import { epley1RM } from "@lite/core";
+import type { SyncStoreTx, Uuid } from "@lite/core";
 import { Link, Stack } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
-import { Surface } from "@/ui/surface";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { type AppStore, useAppStore } from "@/data/app-store";
+import { Haptic } from "@/ui/haptic";
+import { NumberStepper } from "@/ui/number-stepper";
+import { EXERCISES, exerciseById } from "@/workout/exercises";
+import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
+import {
+  type EntryView,
+  readActiveWorkout,
+  type SetRow,
+  type WorkoutView,
+} from "@/workout/read-workout";
 
-const weightKg = 100;
-const reps = 5;
+// shortcut: placeholder colors until item 4's kit gets real tokens. ACCENT marks done rows and nothing else (docs/UI.md).
+const ACCENT = "#C8E6C9";
+const CURRENT_TINT = "#F3EDF7";
+const HINT = "#9E9E9E";
 
-export default function Home() {
+const now = () => new Date().toISOString();
+
+/** The workout screen: log sets against last time's values (docs/UI.md, "The set row"). */
+export default function WorkoutScreen() {
+  const app = useAppStore();
+  const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
+  const [editing, setEditing] = useState<Uuid | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const refresh = useCallback(
+    () =>
+      app.store.read((db) => readActiveWorkout(db, app.ownerId)).then(setView),
+    [app],
+  );
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // Every write goes through one store transaction, then the screen re-reads.
+  const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
+    app.store
+      .transaction(fn)
+      .then(refresh)
+      .catch((e: unknown) => Alert.alert("Couldn't save", String(e)));
+
+  if (view === undefined) return null;
+  if (view === null) {
+    return (
+      <View style={styles.screen}>
+        <Stack.Screen options={{ title: "Lite" }} />
+        <Button
+          label="Start workout"
+          onPress={() =>
+            write((tx) =>
+              app.writer.createWorkout(tx, app.newId(), {
+                title: "Workout",
+                startedAt: now(),
+              }),
+            )
+          }
+        />
+        <Link href="/dev/stepper">
+          <Text style={styles.link}>Try the NumberStepper</Text>
+        </Link>
+      </View>
+    );
+  }
+
+  const p = progress(view.entries);
+  const workoutId = view.id;
+
+  function finish() {
+    const go = () =>
+      write((tx) => app.actions.finishWorkout(tx, workoutId, now()));
+    if (p.toDrop === 0) return void go();
+    Alert.alert(
+      "Finish workout?",
+      `Finish and drop ${p.toDrop} ${p.toDrop === 1 ? "set" : "sets"} you didn't do?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Finish", style: "destructive", onPress: go },
+      ],
+    );
+  }
+
   return (
-    <View style={styles.screen}>
-      <Stack.Screen options={{ title: "Lite" }} />
-      <Surface>
-        <Text>
-          {weightKg} kg x {reps} reps, estimated 1RM{" "}
-          {epley1RM(weightKg, reps).toFixed(1)} kg
-        </Text>
-      </Surface>
-      <Link href="/dev/stepper">
-        <Text style={styles.link}>Try the NumberStepper</Text>
-      </Link>
+    <ScrollView contentContainerStyle={styles.screen}>
+      <Stack.Screen options={{ title: "Workout" }} />
+      {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
+      <Text style={styles.count}>
+        {p.done}/{p.total} sets
+      </Text>
+      {view.entries.map((entry) => (
+        <Entry
+          key={entry.id}
+          app={app}
+          workoutId={view.id}
+          entry={entry}
+          currentSetId={p.currentSetId}
+          editing={editing}
+          setEditing={setEditing}
+          write={write}
+        />
+      ))}
+      {picking ? (
+        <View style={styles.picker}>
+          {EXERCISES.map((ex) => (
+            <Pressable
+              key={ex.id}
+              style={styles.pickerRow}
+              onPress={() => {
+                setPicking(false);
+                const entryId = app.newId();
+                void write(async (tx) => {
+                  await app.writer.createEntry(tx, entryId, {
+                    workoutId: view.id,
+                    exerciseId: ex.id,
+                    position: view.entries.length,
+                  });
+                  await app.writer.createSet(tx, app.newId(), {
+                    workoutId: view.id,
+                    entryId,
+                    position: 0,
+                  });
+                });
+              }}
+            >
+              <Text style={styles.pickerText}>{ex.name}</Text>
+            </Pressable>
+          ))}
+          <Button label="Cancel" onPress={() => setPicking(false)} />
+        </View>
+      ) : (
+        <Button label="Add exercise" onPress={() => setPicking(true)} />
+      )}
+      <Button label="Finish" onPress={finish} />
+    </ScrollView>
+  );
+}
+
+function Entry(props: {
+  app: AppStore;
+  workoutId: Uuid;
+  entry: EntryView;
+  currentSetId: Uuid | null;
+  editing: Uuid | null;
+  setEditing(id: Uuid | null): void;
+  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<unknown>;
+}) {
+  const { app, entry, write } = props;
+  const exercise = exerciseById(entry.exerciseId);
+  const labels = setLabels(entry.sets.map((s) => s.type));
+  return (
+    <View style={styles.entry}>
+      <Text style={styles.exercise}>
+        {exercise?.name ?? "Unknown exercise"}
+      </Text>
+      {entry.sets.map((set, i) => (
+        <SetRowView
+          key={set.id}
+          app={app}
+          set={set}
+          label={labels[i] ?? ""}
+          hint={hintFor(i, entry.lastTime)}
+          equipment={exercise?.equipment ?? null}
+          current={set.id === props.currentSetId}
+          open={set.id === props.editing}
+          onToggleOpen={() =>
+            props.setEditing(set.id === props.editing ? null : set.id)
+          }
+          write={write}
+        />
+      ))}
+      <Button
+        label="Add set"
+        onPress={() =>
+          write((tx) =>
+            app.writer.createSet(tx, app.newId(), {
+              workoutId: props.workoutId,
+              entryId: entry.id,
+              position: entry.sets.length,
+            }),
+          )
+        }
+      />
     </View>
   );
 }
 
+function SetRowView(props: {
+  app: AppStore;
+  set: SetRow;
+  label: string;
+  hint: WeightReps | null;
+  equipment: string | null;
+  current: boolean;
+  open: boolean;
+  onToggleOpen(): void;
+  write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<unknown>;
+}) {
+  const { app, set, hint, write } = props;
+  const done = set.completedAt !== null;
+  const reps = set.reps ?? hint?.reps ?? 0;
+
+  async function check() {
+    if (done) {
+      await write((tx) => app.actions.uncompleteSet(tx, set.id));
+      return;
+    }
+    await write((tx) => app.actions.completeSet(tx, set.id, now()));
+    Haptic.confirm();
+  }
+
+  return (
+    <View
+      style={[
+        styles.row,
+        done ? styles.done : props.current ? styles.current : null,
+      ]}
+    >
+      <View style={styles.rowLine}>
+        <Text style={styles.label}>{props.label}</Text>
+        <Pressable
+          style={styles.fields}
+          onPress={props.onToggleOpen}
+          accessibilityRole="button"
+          accessibilityLabel="Edit weight and reps"
+        >
+          <Field
+            value={set.weightG}
+            hint={hint?.weightG}
+            format={(g) => `${g / 1000} kg`}
+          />
+          <Field
+            value={set.reps}
+            hint={hint?.reps}
+            format={(r) => `${r} reps`}
+          />
+        </Pressable>
+        <Pressable
+          style={[styles.check, done && styles.checkDone]}
+          onPress={() => void check()}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done }}
+          accessibilityLabel={`Set ${props.label} done`}
+        >
+          <Text style={styles.checkText}>✓</Text>
+        </Pressable>
+      </View>
+      {props.open && (
+        <View style={styles.editor}>
+          <NumberStepper
+            valueGrams={set.weightG ?? hint?.weightG ?? 0}
+            equipment={props.equipment}
+            lastTimeGrams={hint?.weightG ?? null}
+            onCommit={(weightG) =>
+              void write((tx) => app.writer.patchSet(tx, set.id, { weightG }))
+            }
+          />
+          {/* shortcut: NumberStepper is weight-only (grams, kg pad), so reps get plain − and + buttons. Generalize the stepper if reps need drag. */}
+          <View style={styles.reps}>
+            <Button
+              label="−"
+              onPress={() => {
+                Haptic.tick();
+                void write((tx) =>
+                  app.writer.patchSet(tx, set.id, {
+                    reps: Math.max(0, reps - 1),
+                  }),
+                );
+              }}
+            />
+            <Text style={styles.repsValue}>{reps} reps</Text>
+            <Button
+              label="+"
+              onPress={() => {
+                Haptic.tick();
+                void write((tx) =>
+                  app.writer.patchSet(tx, set.id, {
+                    reps: Math.min(1000, reps + 1),
+                  }),
+                );
+              }}
+            />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** A logged value, or last time's value greyed out when the field is empty. */
+function Field(props: {
+  value: number | null;
+  hint: number | null | undefined;
+  format(n: number): string;
+}) {
+  if (props.value !== null)
+    return <Text style={styles.field}>{props.format(props.value)}</Text>;
+  return (
+    <Text style={[styles.field, styles.hint]}>
+      {props.hint != null ? props.format(props.hint) : "–"}
+    </Text>
+  );
+}
+
+function Button(props: { label: string; onPress(): void }) {
+  return (
+    <Pressable
+      style={styles.button}
+      onPress={props.onPress}
+      accessibilityRole="button"
+    >
+      <Text style={styles.buttonText}>{props.label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 16, gap: 16 },
+  screen: { padding: 16, gap: 16 },
   link: { color: "#6750A4", fontSize: 16 },
+  count: { fontSize: 18, fontWeight: "600" },
+  entry: { gap: 4 },
+  exercise: { fontSize: 18, fontWeight: "600" },
+  row: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  rowLine: { flexDirection: "row", alignItems: "center", gap: 12 },
+  current: { backgroundColor: CURRENT_TINT },
+  done: { backgroundColor: ACCENT },
+  label: { width: 32, fontSize: 16, fontWeight: "600", textAlign: "center" },
+  fields: {
+    flex: 1,
+    flexDirection: "row",
+    gap: 16,
+    minHeight: 48,
+    alignItems: "center",
+  },
+  field: { fontSize: 18 },
+  hint: { color: HINT },
+  check: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#79747E",
+  },
+  checkDone: { borderColor: "#2E7D32" },
+  checkText: { fontSize: 22 },
+  editor: { gap: 12, paddingTop: 12 },
+  reps: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+  },
+  repsValue: { fontSize: 24, minWidth: 96, textAlign: "center" },
+  picker: { gap: 4 },
+  pickerRow: { paddingVertical: 12 },
+  pickerText: { fontSize: 16 },
+  button: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#E8DEF8",
+  },
+  buttonText: { fontSize: 16 },
 });
