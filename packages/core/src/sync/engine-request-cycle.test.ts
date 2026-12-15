@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   type HttpResult,
+  LiveClient,
+  type LiveSocket,
   MemorySyncStore,
   type MetaResponse,
   type PullResponse,
@@ -99,45 +101,46 @@ function createTestEngine(
   return new SyncEngine({ recomputePrs: async () => {}, ...options });
 }
 
-describe("SyncEngine.requestCycle", () => {
-  function gatedEngine(scheduler: TestScheduler) {
-    const gates: Array<(res: HttpResult<PullResponse>) => void> = [];
-    let pulls = 0;
-    const engine = createTestEngine({
-      store: new MemorySyncStore(),
-      scheduler,
-      random: () => 0.5,
-      transport: {
-        getMeta: async () => ({
-          ok: true,
-          status: 200,
-          data: makeDefaultMeta(),
-        }),
-        push: async () => {
-          throw new Error("outbox is empty, no push expected");
-        },
-        pull: () => {
-          pulls += 1;
-          return new Promise((resolve) => gates.push(resolve));
-        },
-      } as SyncTransport,
-      selfUserId: SAM,
-    });
-    const ok = (cursor: string): HttpResult<PullResponse> => ({
-      ok: true,
-      status: 200,
-      data: makeEmptyPull({ cursor }),
-    });
-    return {
-      engine,
-      gates,
-      ok,
-      get pulls() {
-        return pulls;
+function gatedEngine(scheduler: TestScheduler) {
+  const gates: Array<(res: HttpResult<PullResponse>) => void> = [];
+  let pulls = 0;
+  const engine = createTestEngine({
+    store: new MemorySyncStore(),
+    scheduler,
+    now: () => scheduler.nowMs,
+    random: () => 0.5,
+    transport: {
+      getMeta: async () => ({
+        ok: true,
+        status: 200,
+        data: makeDefaultMeta(),
+      }),
+      push: async () => {
+        throw new Error("outbox is empty, no push expected");
       },
-    };
-  }
+      pull: () => {
+        pulls += 1;
+        return new Promise((resolve) => gates.push(resolve));
+      },
+    } as SyncTransport,
+    selfUserId: SAM,
+  });
+  const ok = (cursor: string): HttpResult<PullResponse> => ({
+    ok: true,
+    status: 200,
+    data: makeEmptyPull({ cursor }),
+  });
+  return {
+    engine,
+    gates,
+    ok,
+    get pulls() {
+      return pulls;
+    },
+  };
+}
 
+describe("SyncEngine.requestCycle", () => {
   it("resolves when the cycle it started finishes, and requests during it share one follow-up", async () => {
     const scheduler = new TestScheduler();
     const t = gatedEngine(scheduler);
@@ -220,5 +223,148 @@ describe("SyncEngine.requestCycle", () => {
     t.gates.shift()?.(t.ok("c-2"));
     await flushMicrotasks();
     expect(t.engine.getState().status).toBe("idle");
+  });
+});
+
+describe("SyncEngine.requestCycle under Retry-After and 401", () => {
+  it("resolves at once under a Retry-After floor and still pulls when it ends", async () => {
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    void t.engine.requestCycle("live_hello");
+    await flushMicrotasks();
+    t.gates.shift()?.({
+      ok: false,
+      kind: "http",
+      status: 503,
+      errorBody: null,
+      retryAfterMs: 5_000,
+    });
+    await flushMicrotasks();
+
+    let resolved = false;
+    void t.engine.requestCycle("live_changed").then(() => {
+      resolved = true;
+    });
+    await flushMicrotasks();
+    expect(resolved).toBe(true);
+    expect(t.pulls).toBe(1);
+
+    await scheduler.advanceBy(4_999);
+    expect(t.pulls).toBe(1);
+    await scheduler.advanceBy(60_000);
+    expect(t.pulls).toBe(2);
+  });
+
+  it("releases a waiter queued behind a cycle that a 401 blocks", async () => {
+    const scheduler = new TestScheduler();
+    const t = gatedEngine(scheduler);
+    void t.engine.requestCycle("live_hello");
+    await flushMicrotasks();
+    let resolved = false;
+    void t.engine.requestCycle("live_changed").then(() => {
+      resolved = true;
+    });
+    await flushMicrotasks();
+    expect(resolved).toBe(false);
+
+    t.gates.shift()?.({
+      ok: false,
+      kind: "http",
+      status: 401,
+      errorBody: null,
+      retryAfterMs: null,
+    });
+    await flushMicrotasks();
+    expect(resolved).toBe(true);
+    expect(t.engine.getState().status).toBe("blocked");
+    expect(t.pulls).toBe(1);
+    expect(scheduler.timers.size).toBe(0);
+  });
+});
+
+describe("LiveClient wired to SyncEngine.requestCycle", () => {
+  it("pulls again for a frame that arrives during a pull, and only once", async () => {
+    const scheduler = new TestScheduler();
+    const gates: Array<(res: HttpResult<PullResponse>) => void> = [];
+    const pullStartedAt: number[] = [];
+    const engine = createTestEngine({
+      store: new MemorySyncStore(),
+      scheduler,
+      now: () => scheduler.nowMs,
+      random: () => 0.5,
+      transport: {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async () => {
+          throw new Error("outbox is empty, no push expected");
+        },
+        pull: () => {
+          pullStartedAt.push(scheduler.nowMs);
+          return new Promise((resolve) => gates.push(resolve));
+        },
+      } as SyncTransport,
+      selfUserId: SAM,
+    });
+
+    const sockets: LiveSocket[] = [];
+    const live = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok",
+      scheduler,
+      debounceMs: 75,
+      heartbeatTimeoutMs: 0,
+      connectTimeoutMs: 0,
+      createSocket: () => {
+        const s: LiveSocket = {
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+          close() {},
+        };
+        sockets.push(s);
+        return s;
+      },
+      onNudge: (ev) => engine.requestCycle(ev.reason),
+    });
+    live.connect();
+    await flushMicrotasks();
+    const ws = sockets[0] as LiveSocket;
+    ws.onopen?.();
+    const frame = (owner: string) =>
+      ws.onmessage?.({ data: JSON.stringify({ t: "changed", owner }) });
+    const ok = (cursor: string): HttpResult<PullResponse> => ({
+      ok: true,
+      status: 200,
+      data: makeEmptyPull({ cursor }),
+    });
+
+    frame("ria");
+    await flushMicrotasks();
+    expect(pullStartedAt).toHaveLength(1);
+
+    // These land after pull 1 was sent, so pull 1 can't contain them.
+    await scheduler.advanceBy(40);
+    const lateFrameAt = scheduler.nowMs;
+    frame("dan");
+    frame("ria");
+    await scheduler.advanceBy(200);
+    expect(pullStartedAt).toHaveLength(1);
+
+    gates.shift()?.(ok("c-1"));
+    await flushMicrotasks();
+    await scheduler.advanceBy(75);
+    expect(pullStartedAt).toHaveLength(2);
+    expect(pullStartedAt[1]).toBeGreaterThan(lateFrameAt);
+
+    gates.shift()?.(ok("c-2"));
+    await flushMicrotasks();
+    await scheduler.advanceBy(1_000);
+    expect(pullStartedAt).toHaveLength(2);
+    expect(scheduler.timers.size).toBe(0);
+    live.disconnect();
   });
 });

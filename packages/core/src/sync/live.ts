@@ -75,6 +75,9 @@ export interface LiveClientOptions {
    * Called on the leading edge of `hello`/`changed`. Return the promise from
    * `SyncEngine.requestCycle()` so the client knows when the cycle has ended.
    * Any other return value makes the window start when the nudge is sent.
+   * The promise must settle (resolve or reject). Until it does, later
+   * messages are held, so one that never settles stops live nudges until
+   * disconnect().
    */
   onNudge: (event: LiveNudgeEvent) => unknown;
   onTerminalClose?: (reason: LiveTerminalReason, code: number) => void;
@@ -214,10 +217,7 @@ export class LiveClient {
     this.generation += 1;
     this.attempt = 0;
     this.clearAllTimers();
-    this.nudgeEpoch += 1;
-    this.nudgeInFlight = false;
-    this.pendingHello = false;
-    this.pendingOwners.clear();
+    this.resetNudgeState();
 
     const active = this.socket;
     this.socket = null;
@@ -279,6 +279,8 @@ export class LiveClient {
     }
     if (!token) {
       this.desiredConnected = false;
+      this.clearAllTimers();
+      this.resetNudgeState();
       this.setStatus("stopped_terminal");
       this.emitTerminalClose("unauthorized", WS_CLOSE_UNAUTHORIZED);
       return;
@@ -358,6 +360,7 @@ export class LiveClient {
       if (terminal !== null) {
         this.desiredConnected = false;
         this.clearAllTimers();
+        this.resetNudgeState();
         this.setStatus("stopped_terminal");
         this.emitTerminalClose(terminal, event.code);
         return;
@@ -389,10 +392,13 @@ export class LiveClient {
 
     const epoch = this.nudgeEpoch;
     this.nudgeInFlight = true;
+    let settled = false;
     const settle = () => {
-      if (epoch !== this.nudgeEpoch) {
+      // A thenable may call back twice, and a reset may have happened since.
+      if (settled || epoch !== this.nudgeEpoch) {
         return;
       }
+      settled = true;
       this.nudgeInFlight = false;
       this.openWindow();
     };
@@ -404,14 +410,30 @@ export class LiveClient {
       // Isolate observer exceptions.
       result = undefined;
     }
-    if (isThenable(result)) {
+    if (!isThenable(result)) {
+      settle();
+      return;
+    }
+    try {
       result.then(settle, settle);
-    } else {
+    } catch {
       settle();
     }
   }
 
+  /**
+   * Forgets the nudge in flight and anything queued behind it. A cycle that
+   * settles afterwards sees a stale epoch and does nothing.
+   */
+  private resetNudgeState(): void {
+    this.nudgeEpoch += 1;
+    this.nudgeInFlight = false;
+    this.pendingHello = false;
+    this.pendingOwners.clear();
+  }
+
   private openWindow(): void {
+    this.clearDebounceTimer();
     this.debounceTimer = this.scheduler.setTimeout(
       () => {
         this.debounceTimer = null;

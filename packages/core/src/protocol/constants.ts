@@ -24,9 +24,9 @@ export const HTTP_BACKOFF_MAX_MS = 300_000;
 
 export const LIVE_BACKOFF_BASE_MS = 1000;
 export const LIVE_BACKOFF_MAX_MS = 60_000;
-// Quiet window after a live nudge's cycle. Chosen from a sweep in the PR that
-// added it: at a 40 ms RTT, 75 ms folds staggered friend pushes into one
-// follow-up pull. The first nudge never waits for it.
+// Quiet window after a live nudge's cycle. The first nudge never waits for
+// it. See "Client rules" in docs/sync/live-and-watch.md for how 75 ms was
+// chosen.
 export const LIVE_DEBOUNCE_MS = 75;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 75_000;
 

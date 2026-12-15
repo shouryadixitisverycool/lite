@@ -255,7 +255,7 @@ func TestHubLeadingEdgeTiming(t *testing.T) {
 	hub.NotifyPush(ria, uuid.New())
 	_ = samC.next(t, 2*window)
 	if trail := time.Since(start); trail < window {
-		t.Fatalf("follow-up arrived after %s, want the throttle to hold it for %s", trail, window)
+		t.Fatalf("follow-up arrived %s after the first push, before the %s coalesce window ended", trail, window)
 	}
 	samC.expectNone(t, window+100*time.Millisecond)
 }

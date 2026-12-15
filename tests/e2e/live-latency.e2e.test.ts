@@ -22,11 +22,13 @@ const PASSWORD = "correct horse battery staple";
 const BENCH = libraryExerciseId("Barbell_Bench_Press_-_Medium_Grip");
 
 const ITERATIONS = Number(process.env.LITE_E2E_LIVE_ITERATIONS ?? 40);
-// Loopback p95 budget for push start -> friend's store has the set. Local
-// runs measured p50 16-18 ms and p95 33-43 ms; 80 ms leaves room for a slow
-// CI runner and still fails if a trailing delay like the old 300 ms debounce
-// comes back.
-const P95_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P95_BUDGET_MS ?? 80);
+// Loopback budgets for push start -> friend's store has the set. Local runs
+// measured p50 16-18 ms and p95 33-43 ms. The p95 budget leaves room for a
+// few Postgres or GC stalls on a shared CI runner. The p50 budget moves less
+// between runs. Either one fails if a trailing delay like the old 300 ms
+// debounce comes back.
+const P50_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P50_BUDGET_MS ?? 50);
+const P95_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P95_BUDGET_MS ?? 120);
 // The hub sends the first `changed` per owner at once and throttles
 // follow-ups to one per second. A set every few minutes is the real pattern,
 // so each sample waits out the window to measure the leading edge.
@@ -173,12 +175,23 @@ describe("live latency: push -> friend's store", {
       }
     });
 
+    // Counts Eli's pulls for the previous sample. By the time this runs the
+    // hub's 1 s throttle and LiveClient's 75 ms window have both closed, so a
+    // stray follow-up pull would already be on the wire.
+    let wireMark = wire.mark();
+    const countPulls = () => {
+      assert.notEqual(eliPhone.engine.getState().status, "syncing");
+      friendPullsPerSample.push(
+        wire.since(wireMark, "eli-phone", "/v1/sync/pull").length,
+      );
+    };
+
     let lastChangedAt = performance.now();
     for (let i = 0; i < ITERATIONS; i += 1) {
       const idle =
         SERVER_COALESCE_MS + 50 - (performance.now() - lastChangedAt);
       if (idle > 0) await new Promise((r) => setTimeout(r, idle));
-      await eliPhone.settle();
+      if (i > 0) countPulls();
 
       const setId = uuidv7();
       await danaPhone.write((tx, w) =>
@@ -195,18 +208,22 @@ describe("live latency: push -> friend's store", {
       );
 
       const frameMark = eliPhone.frames.length;
-      const wireMark = wire.mark();
+      wireMark = wire.mark();
       const applied = new Promise<number>((resolve) => {
         watch = { setId, resolve };
       });
       const started = performance.now();
       await danaPhone.sync();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       const appliedAt = await Promise.race([
         applied,
-        new Promise<number>((_, reject) =>
-          setTimeout(() => reject(new Error(`sample ${i} timed out`)), 5_000),
-        ),
-      ]);
+        new Promise<number>((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error(`sample ${i} timed out`)),
+            5_000,
+          );
+        }),
+      ]).finally(() => clearTimeout(timeout));
 
       const changed = eliPhone.frames
         .slice(frameMark)
@@ -217,23 +234,33 @@ describe("live latency: push -> friend's store", {
       pushToStore.push(appliedAt - started);
 
       const pulls = wire.since(wireMark, "eli-phone", "/v1/sync/pull");
-      friendPullsPerSample.push(pulls.length);
       for (const p of pulls) friendPull.push(p.ms);
       const last = pulls[pulls.length - 1];
       if (last) friendApply.push(appliedAt - last.endMs);
     }
 
+    await new Promise((r) => setTimeout(r, SERVER_COALESCE_MS + 50));
+    countPulls();
+
     // One changed frame per sample should cost Eli exactly one pull.
-    await eliPhone.settle();
-    assert.ok(
-      friendPullsPerSample.every((n) => n <= 1),
-      `extra pulls per sample: ${friendPullsPerSample.join(",")}`,
+    assert.deepEqual(
+      friendPullsPerSample,
+      Array.from({ length: ITERATIONS }, () => 1),
+      "pulls per sample",
     );
 
+    const slow = pushToStore.flatMap((ms, i) =>
+      ms >= P95_BUDGET_MS ? [`#${i} ${ms.toFixed(1)}ms`] : [],
+    );
+    const p50 = percentile(pushToStore, 50);
     const p95 = percentile(pushToStore, 95);
     assert.ok(
+      p50 < P50_BUDGET_MS,
+      `push -> friend's store p50 ${p50.toFixed(1)}ms is over the ${P50_BUDGET_MS}ms budget`,
+    );
+    assert.ok(
       p95 < P95_BUDGET_MS,
-      `push -> friend's store p95 ${p95.toFixed(1)}ms is over the ${P95_BUDGET_MS}ms budget`,
+      `push -> friend's store p95 ${p95.toFixed(1)}ms is over the ${P95_BUDGET_MS}ms budget; slow samples: ${slow.join(", ")}`,
     );
   });
 });

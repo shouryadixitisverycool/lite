@@ -538,6 +538,121 @@ describe("LiveClient", () => {
       expect(scheduler.pendingCount()).toBe(0);
     });
 
+    it("drops nudge state on a terminal close so a late cycle can't nudge again", async () => {
+      for (const code of [4401, 4426, 4400]) {
+        const t = setup();
+        const ws = await t.open();
+        ws.emitMessage({ t: "changed", owner: "a" });
+        ws.emitMessage({ t: "changed", owner: "b" });
+        ws.emitClose(code);
+        expect(t.client.getStatus()).toBe("stopped_terminal");
+        expect(t.scheduler.pendingCount()).toBe(0);
+
+        await t.finishCycle();
+        t.scheduler.advanceBy(W * 10);
+        expect(t.scheduler.pendingCount()).toBe(0);
+        expect(t.nudges).toHaveLength(1);
+      }
+    });
+
+    it("drops nudge state when a reconnect finds no token", async () => {
+      let token: string | null = "tok";
+      const scheduler = new FakeScheduler();
+      const sockets: FakeLiveSocket[] = [];
+      const nudges: LiveNudgeEvent[] = [];
+      const cycles: Array<() => void> = [];
+      const client = new LiveClient({
+        baseUrl: "https://lite.example.com",
+        getToken: () => token,
+        scheduler,
+        debounceMs: W,
+        heartbeatTimeoutMs: 0,
+        connectTimeoutMs: 0,
+        random: () => 0,
+        createSocket: () => {
+          const s = new FakeLiveSocket();
+          sockets.push(s);
+          return s;
+        },
+        onNudge: (ev) => {
+          nudges.push(ev);
+          return new Promise<void>((resolve) => cycles.push(resolve));
+        },
+      });
+      client.connect();
+      await Promise.resolve();
+      sockets[0]?.emitOpen();
+      sockets[0]?.emitMessage({ t: "changed", owner: "a" });
+      sockets[0]?.emitMessage({ t: "changed", owner: "b" });
+      token = null;
+      sockets[0]?.emitClose(1006);
+      scheduler.advanceBy(1);
+      await Promise.resolve();
+      expect(client.getStatus()).toBe("stopped_terminal");
+
+      cycles.shift()?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      scheduler.advanceBy(W * 10);
+      expect(scheduler.pendingCount()).toBe(0);
+      expect(nudges).toHaveLength(1);
+    });
+
+    it("survives a thenable whose then() throws or that settles twice", async () => {
+      const scheduler = new FakeScheduler();
+      const sockets: FakeLiveSocket[] = [];
+      const nudges: LiveNudgeEvent[] = [];
+      let mode: "throws" | "twice" = "throws";
+      const client = new LiveClient({
+        baseUrl: "https://lite.example.com",
+        getToken: () => "tok",
+        scheduler,
+        debounceMs: W,
+        heartbeatTimeoutMs: 0,
+        createSocket: () => {
+          const s = new FakeLiveSocket();
+          sockets.push(s);
+          return s;
+        },
+        onNudge: (ev) => {
+          nudges.push(ev);
+          if (mode === "throws") {
+            return {
+              // biome-ignore lint/suspicious/noThenProperty: a broken thenable is what this test feeds in.
+              then() {
+                throw new Error("broken thenable");
+              },
+            };
+          }
+          return {
+            // biome-ignore lint/suspicious/noThenProperty: a thenable that settles twice is what this test feeds in.
+            then(ok: () => void) {
+              ok();
+              ok();
+            },
+          };
+        },
+      });
+      client.connect();
+      await Promise.resolve();
+      const ws = sockets[0] as FakeLiveSocket;
+      ws.emitOpen();
+
+      ws.emitMessage({ t: "changed", owner: "a" });
+      ws.emitMessage({ t: "changed", owner: "b" });
+      scheduler.advanceBy(W);
+      expect(nudges.map((n) => n.owners)).toEqual([["a"], ["b"]]);
+
+      scheduler.advanceBy(W * 2);
+      mode = "twice";
+      ws.emitMessage({ t: "changed", owner: "c" });
+      // One window timer, not two.
+      expect(scheduler.pendingCount()).toBe(1);
+      scheduler.advanceBy(W);
+      expect(scheduler.pendingCount()).toBe(0);
+      client.disconnect();
+    });
+
     it("ignores a cycle that settles after disconnect and starts fresh on reconnect", async () => {
       const t = setup();
       const ws = await t.open();

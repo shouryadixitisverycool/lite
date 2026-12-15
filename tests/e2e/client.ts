@@ -298,15 +298,9 @@ export class Device {
    * Opens GET /v1/live. Nudges trigger the engine like the app does; terminal
    * closes are only recorded, so tests can check what HTTP says on its own.
    */
-  connectLive(
-    protocolVersion?: number,
-    options: { debounceMs?: number } = {},
-  ): LiveClient {
+  connectLive(protocolVersion?: number): LiveClient {
     const live = new LiveClient({
       baseUrl: this.baseUrl,
-      ...(options.debounceMs !== undefined
-        ? { debounceMs: options.debounceMs }
-        : {}),
       getToken: () => this.token,
       createSocket: ({ url, headers }) =>
         nodeLiveSocket(url, headers, (data, atMs) =>
