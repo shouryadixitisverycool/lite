@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,5 +229,62 @@ func TestHubPostRegistrationVerifyRejectsRevokedDevice(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("revoked device was not closed")
+	}
+}
+
+// The first changed for an owner goes out as soon as the push commits; only
+// follow-ups inside the window wait, and the last one is still sent.
+func TestHubLeadingEdgeTiming(t *testing.T) {
+	const window = 400 * time.Millisecond
+	hub := New(slog.New(slog.DiscardHandler), Options{CoalesceWindow: window, PingInterval: time.Hour})
+	defer hub.Shutdown(context.Background())
+
+	ria, sam := uuid.New(), uuid.New()
+	hub.SetFriend(ria, sam, true, 0)
+	samC := dialTestHub(t, hub, sam, uuid.New())
+	_ = samC.next(t, 2*time.Second)
+
+	start := time.Now()
+	hub.NotifyPush(ria, uuid.New())
+	_ = samC.next(t, 2*time.Second)
+	if lead := time.Since(start); lead > window/4 {
+		t.Fatalf("first changed took %s, want well under the %s window", lead, window)
+	}
+
+	hub.NotifyPush(ria, uuid.New())
+	hub.NotifyPush(ria, uuid.New())
+	_ = samC.next(t, 2*window)
+	if trail := time.Since(start); trail < window {
+		t.Fatalf("follow-up arrived %s after the first push, before the %s coalesce window ended", trail, window)
+	}
+	samC.expectNone(t, window+100*time.Millisecond)
+}
+
+// Measures NotifyPush (called right after the push transaction commits) to
+// the changed frame arriving at a friend's socket, for the PR's numbers.
+func TestHubNotifyToFrameLatency(t *testing.T) {
+	hub := New(slog.New(slog.DiscardHandler), Options{PingInterval: time.Hour})
+	defer hub.Shutdown(context.Background())
+
+	sam := uuid.New()
+	samC := dialTestHub(t, hub, sam, uuid.New())
+	_ = samC.next(t, 2*time.Second)
+
+	const n = 300
+	lat := make([]time.Duration, 0, n)
+	for range n {
+		// A new owner each time keeps every sample on the leading edge.
+		owner := uuid.New()
+		hub.SetFriend(owner, sam, true, 0)
+		start := time.Now()
+		hub.NotifyPush(owner, uuid.New())
+		_ = samC.next(t, 2*time.Second)
+		lat = append(lat, time.Since(start))
+	}
+	slices.Sort(lat)
+	p50, p95 := lat[n/2], lat[n*95/100]
+	t.Logf("NotifyPush -> changed frame read: p50=%s p95=%s max=%s", p50, p95, lat[n-1])
+	if p95 > 50*time.Millisecond {
+		t.Fatalf("p95 %s, want under 50ms on loopback", p95)
 	}
 }

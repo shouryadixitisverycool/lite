@@ -30,6 +30,8 @@ export interface WireRecord {
   path: string;
   status: number;
   ms: number;
+  /** performance.now() when the response body had been read. */
+  endMs: number;
   contentEncoding: string | null;
   contentType: string | null;
   /** Number of ops in a push request body. */
@@ -50,7 +52,8 @@ export class WireLog {
       const started = performance.now();
       const res = await fetch(input, init as RequestInit);
       const text = await res.clone().text();
-      const ms = performance.now() - started;
+      const endMs = performance.now();
+      const ms = endMs - started;
       let body: unknown;
       try {
         body = text.length > 0 ? JSON.parse(text) : undefined;
@@ -70,6 +73,7 @@ export class WireLog {
         path: url.pathname,
         status: res.status,
         ms,
+        endMs,
         contentEncoding: res.headers.get("content-encoding"),
         contentType: res.headers.get("content-type"),
         pushOps,
@@ -174,6 +178,7 @@ export async function waitFor<T>(
 function nodeLiveSocket(
   url: string,
   headers: Record<string, string>,
+  onFrame: (data: string, atMs: number) => void,
 ): LiveSocket {
   // Node's WebSocket accepts undici's non-standard `headers` init option,
   // which is how a native app sends Authorization on the upgrade.
@@ -195,6 +200,7 @@ function nodeLiveSocket(
   ws.onopen = () => socket.onopen?.();
   ws.onmessage = (event) => {
     if (typeof event.data === "string") {
+      onFrame(event.data, performance.now());
       socket.onmessage?.({ data: event.data });
     }
   };
@@ -217,6 +223,8 @@ export class Device {
   readonly engine: SyncEngine;
   readonly events: SyncEngineEvent[] = [];
   readonly nudges: Array<LiveNudgeEvent & { atMs: number }> = [];
+  /** Every live text frame as it came off the socket, before LiveClient sees it. */
+  readonly frames: Array<{ data: string; atMs: number }> = [];
   readonly terminal: Array<{ reason: LiveTerminalReason; code: number }> = [];
   readonly liveStatuses: LiveClientStatus[] = [];
   recomputeCount = 0;
@@ -294,13 +302,16 @@ export class Device {
     const live = new LiveClient({
       baseUrl: this.baseUrl,
       getToken: () => this.token,
-      createSocket: ({ url, headers }) => nodeLiveSocket(url, headers),
+      createSocket: ({ url, headers }) =>
+        nodeLiveSocket(url, headers, (data, atMs) =>
+          this.frames.push({ data, atMs }),
+        ),
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
       backoffBaseMs: 50,
       backoffMaxMs: 200,
       onNudge: (event) => {
         this.nudges.push({ ...event, atMs: performance.now() });
-        this.engine.trigger(event.reason);
+        return this.engine.requestCycle(event.reason);
       },
       onTerminalClose: (reason, code) => this.terminal.push({ reason, code }),
       onStatusChange: (status) => this.liveStatuses.push(status),

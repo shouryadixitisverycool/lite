@@ -24,7 +24,10 @@ export const HTTP_BACKOFF_MAX_MS = 300_000;
 
 export const LIVE_BACKOFF_BASE_MS = 1000;
 export const LIVE_BACKOFF_MAX_MS = 60_000;
-export const LIVE_DEBOUNCE_MS = 300;
+// Quiet window after a live nudge's cycle. The first nudge never waits for
+// it. See "Client rules" in docs/sync/live-and-watch.md for how 75 ms was
+// chosen.
+export const LIVE_DEBOUNCE_MS = 75;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 75_000;
 
 export const CLIENT_CONNECT_TIMEOUT_MS = 5_000;

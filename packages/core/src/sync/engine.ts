@@ -583,6 +583,8 @@ export class SyncEngine {
   private runnerActive = false;
   private dirty = false;
   private drainDirtyAutomatically = false;
+  /** Resolvers from requestCycle(), released when a cycle consumes the dirty flag and finishes. */
+  private dirtyWaiters: Array<() => void> = [];
   private retryTimer: TimerHandle | null = null;
   private manualQueue: QueuedManualCycle[] = [];
 
@@ -672,6 +674,7 @@ export class SyncEngine {
     this.dirty = false;
     this.drainDirtyAutomatically = false;
     this.clearRetryTimer();
+    this.releaseWaiters();
 
     const queued = this.manualQueue.splice(0);
     for (const waiter of queued) {
@@ -718,14 +721,40 @@ export class SyncEngine {
    * launch / foreground / online / manual_refresh triggers.
    */
   trigger(reason: SyncTriggerReason): void {
+    this.markDirty(reason, null);
+  }
+
+  /**
+   * Same as trigger(), but resolves once the cycle that picked up this trigger
+   * has finished, successfully or not. Resolves at once when the engine parks
+   * the trigger instead of running it (stopped, blocked, or waiting out a
+   * backoff), because no cycle will start without further input. The dirty
+   * flag stays set in the backoff case, so the retry still covers it. Never
+   * rejects.
+   */
+  requestCycle(reason: SyncTriggerReason): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.markDirty(reason, resolve);
+    });
+  }
+
+  private markDirty(
+    reason: SyncTriggerReason,
+    waiter: (() => void) | null,
+  ): void {
     if (this.stopped || this.block !== null) {
+      waiter?.();
       return;
     }
 
     this.dirty = true;
     this.drainDirtyAutomatically = true;
+    if (waiter !== null) {
+      this.dirtyWaiters.push(waiter);
+    }
 
     if (this.runnerActive) {
+      // The running loop consumes the dirty flag, and these waiters with it.
       return;
     }
 
@@ -735,17 +764,27 @@ export class SyncEngine {
       if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
         this.scheduleRetryTimer(remainingFloor);
       }
+      this.releaseWaiters();
       return;
     }
 
     if (this.retryTimer !== null) {
       if (!isImmediateBypassTrigger(reason)) {
+        this.releaseWaiters();
         return;
       }
       this.clearRetryTimer();
     }
 
     void this.drainQueue();
+  }
+
+  private releaseWaiters(
+    waiters: Array<() => void> = this.dirtyWaiters.splice(0),
+  ): void {
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
 
   /**
@@ -902,9 +941,15 @@ export class SyncEngine {
           }
 
           this.dirty = false;
-          const result = await this.executeSingleCycle(
-            this.drainDirtyAutomatically,
-          );
+          const waiters = this.dirtyWaiters.splice(0);
+          let result: SyncCycleResult;
+          try {
+            result = await this.executeSingleCycle(
+              this.drainDirtyAutomatically,
+            );
+          } finally {
+            this.releaseWaiters(waiters);
+          }
           manual.resolve(result);
 
           if (result.status !== "ok") {
@@ -920,7 +965,13 @@ export class SyncEngine {
             return;
           }
           this.dirty = false;
-          const result = await this.executeSingleCycle(true);
+          const waiters = this.dirtyWaiters.splice(0);
+          let result: SyncCycleResult;
+          try {
+            result = await this.executeSingleCycle(true);
+          } finally {
+            this.releaseWaiters(waiters);
+          }
           if (result.status === "ok") {
             continue;
           }
@@ -940,6 +991,9 @@ export class SyncEngine {
       }
     } finally {
       this.runnerActive = false;
+      // Whatever is still waiting won't run without new input: the loop
+      // stopped, blocked, or parked the dirty flag behind a retry timer.
+      this.releaseWaiters();
       if (this.block !== null) {
         this.status = "blocked";
       } else if (this.stopped) {
@@ -980,6 +1034,7 @@ export class SyncEngine {
     this.drainDirtyAutomatically = false;
     this.block = block;
     this.status = "blocked";
+    this.releaseWaiters();
     const queued = this.manualQueue.splice(0);
     for (const waiter of queued) {
       waiter.resolve({ status: "blocked", block });
