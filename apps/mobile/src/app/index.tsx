@@ -84,6 +84,9 @@ export default function WorkoutScreen() {
             );
           }}
         />
+        <Link href="/friends">
+          <Text style={styles.link}>Friends</Text>
+        </Link>
         <Link href="/dev/stepper">
           <Text style={styles.link}>Try the NumberStepper</Text>
         </Link>
