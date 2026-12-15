@@ -132,7 +132,24 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
   let db: pg.Client | null = null;
   let log: WriteStream | null = null;
 
-  const stop = async (): Promise<void> => {
+  let stopping: Promise<void> | null = null;
+  // Ctrl-C or a CI cancel would otherwise skip teardown and leave the
+  // database behind. Clean up, then exit with the usual signal status.
+  const onSignal = (signal: NodeJS.Signals): void => {
+    void stop().finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+
+  // Safe to call more than once: a signal can arrive during after().
+  const stop = (): Promise<void> => {
+    stopping ??= teardown();
+    return stopping;
+  };
+
+  const teardown = async (): Promise<void> => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
     if (db) {
       await db.end().catch(() => {});
       db = null;
@@ -152,7 +169,9 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
     child = null;
     if (log) {
       const stream = log;
-      await new Promise<void>((r) => stream.end(() => r()));
+      if (!stream.destroyed) {
+        await new Promise<void>((r) => stream.end(() => r()));
+      }
       log = null;
     }
     const cleanup = new pg.Client({ connectionString: baseDatabaseUrl });
@@ -183,7 +202,20 @@ export async function startStack(baseDatabaseUrl: string): Promise<Stack> {
 
     const logPath =
       process.env.LITE_E2E_SERVER_LOG ?? join(workDir, "server.log");
-    log = createWriteStream(logPath, { flags: "w" });
+    const stream = createWriteStream(logPath, { flags: "w" });
+    log = stream;
+    // Opening fails asynchronously (missing directory, no permission). Wait
+    // for it here so the error lands in this try and stop() still runs.
+    await new Promise<void>((resolveOpen, rejectOpen) => {
+      stream.once("open", () => resolveOpen());
+      stream.once("error", (err) =>
+        rejectOpen(
+          new Error(`cannot write server log ${logPath}: ${err.message}`),
+        ),
+      );
+    });
+    // A later write error shouldn't crash the run; the log is best effort.
+    stream.on("error", () => {});
     const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
     let spawnErr: Error | null = null;
     // Without a listener, a bad binary path crashes Node and skips stop().
