@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLiveWebSocketUrl,
+  CLIENT_CONNECT_TIMEOUT_MS,
   LIVE_DEBOUNCE_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
   LiveClient,
@@ -314,5 +315,45 @@ describe("LiveClient", () => {
     expect(terminals).toEqual([
       { reason: "unauthorized", code: WS_CLOSE_UNAUTHORIZED },
     ]);
+  });
+
+  it("retries stalled connections that never fire onopen or onclose after connectTimeoutMs", async () => {
+    const scheduler = new FakeScheduler();
+    const sockets: FakeLiveSocket[] = [];
+
+    const client = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok-123",
+      scheduler,
+      random: () => 1,
+      createSocket: () => {
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      onNudge: () => {},
+    });
+
+    client.connect();
+    await Promise.resolve();
+    expect(client.getStatus()).toBe("connecting");
+    expect(sockets).toHaveLength(1);
+
+    // Advance past connect timeout (5s) without onopen or onclose firing.
+    scheduler.advanceBy(CLIENT_CONNECT_TIMEOUT_MS);
+    expect(sockets[0]?.closedWith).toEqual({
+      code: 4000,
+      reason: "connect timeout",
+    });
+    expect(client.getStatus()).toBe("reconnecting");
+
+    // Reconnect backoff (attempt 0 => 1000ms) opens a second socket.
+    scheduler.advanceBy(1_000);
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.emitOpen();
+    expect(client.getStatus()).toBe("connected");
+
+    client.disconnect();
   });
 });

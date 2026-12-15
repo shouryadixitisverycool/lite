@@ -3300,6 +3300,29 @@ describe("SyncEngine edge cases and protocol rules", () => {
       }),
     ).rejects.toThrow(/another user/);
     expect(store.getWorkout(riaWorkoutId)?.ownerId).toBe(RIA);
+
+    // Repeated create on an existing owned row is rejected instead of clearing saved fields!
+    const samWorkoutId = "0193c8a1-0000-7000-8000-000000032005";
+    await store.transaction(async (tx) => {
+      await samWriter.createWorkout(tx, samWorkoutId, {
+        title: "Sam Push",
+        notes: "Keep these notes",
+        startedAt: "2026-12-15T09:00:00.000Z",
+        finishedAt: "2026-12-15T10:00:00.000Z",
+      });
+    });
+    await expect(
+      store.transaction(async (tx) => {
+        await samWriter.createWorkout(tx, samWorkoutId, {
+          title: "Sam Push",
+          startedAt: "2026-12-15T09:00:00.000Z",
+        });
+      }),
+    ).rejects.toThrow(/already exists/);
+    expect(store.getWorkout(samWorkoutId)?.notes).toBe("Keep these notes");
+    expect(store.getWorkout(samWorkoutId)?.finishedAt).toBe(
+      "2026-12-15T10:00:00.000Z",
+    );
   });
 
   it("Round 3 B1, M3, M4 & M5: rejects non-deletable tombstones, unrelated current snapshots, rolls back mid-tx aborts, and keeps Retry-After across checkMeta", async () => {

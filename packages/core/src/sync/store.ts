@@ -573,7 +573,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, WORKOUT_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getWorkout(id);
-      if (existing) assertOwned("workout", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("workout", existing.ownerId, ownerId);
+        throw new Error(
+          `Workout ${id} already exists locally; use patchWorkout to update it`,
+        );
+      }
       assertStringLength("title", fields.title, 1, MAX_TITLE_LENGTH);
       assertOptionalNotes(fields.notes);
       await tx.upsertWorkout({
@@ -628,7 +633,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, ENTRY_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getEntry(id);
-      if (existing) assertOwned("exerciseEntry", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("exerciseEntry", existing.ownerId, ownerId);
+        throw new Error(
+          `ExerciseEntry ${id} already exists locally; use patchEntry to update it`,
+        );
+      }
       const parentWorkout = await tx.getWorkout(fields.workoutId);
       if (parentWorkout) {
         assertOwned("workout", parentWorkout.ownerId, ownerId);
@@ -699,7 +709,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, SET_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getSet(id);
-      if (existing) assertOwned("set", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("set", existing.ownerId, ownerId);
+        throw new Error(
+          `Set ${id} already exists locally; use patchSet to update it`,
+        );
+      }
       const parentWorkout = await tx.getWorkout(fields.workoutId);
       if (parentWorkout) {
         assertOwned("workout", parentWorkout.ownerId, ownerId);
@@ -820,7 +835,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, CUSTOM_EXERCISE_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getCustomExercise(id);
-      if (existing) assertOwned("customExercise", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("customExercise", existing.ownerId, ownerId);
+        throw new Error(
+          `CustomExercise ${id} already exists locally; use patchCustomExercise to update it`,
+        );
+      }
       assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
       await tx.upsertCustomExercise({
         id,
@@ -875,7 +895,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, ROUTINE_FOLDER_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getRoutineFolder(id);
-      if (existing) assertOwned("routineFolder", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("routineFolder", existing.ownerId, ownerId);
+        throw new Error(
+          `RoutineFolder ${id} already exists locally; use patchRoutineFolder to update it`,
+        );
+      }
       assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
       assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
       await tx.upsertRoutineFolder({
@@ -915,7 +940,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, ROUTINE_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getRoutine(id);
-      if (existing) assertOwned("routine", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("routine", existing.ownerId, ownerId);
+        throw new Error(
+          `Routine ${id} already exists locally; use patchRoutine to update it`,
+        );
+      }
       assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
       assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
       assertOptionalNotes(fields.notes);
@@ -969,7 +999,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       const sanitized = pickAllowedFields(fields, BODY_WEIGHT_FIELDS);
       assertFieldsSize(sanitized);
       const existing = await tx.getBodyWeight(id);
-      if (existing) assertOwned("bodyWeight", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("bodyWeight", existing.ownerId, ownerId);
+        throw new Error(
+          `BodyWeight ${id} already exists locally; use patchBodyWeight to update it`,
+        );
+      }
       assertIntRange("weightG", fields.weightG, 1, 500_000);
       await tx.upsertBodyWeight({
         id,
@@ -1013,7 +1048,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         );
       }
       const existing = await tx.getReaction(expectedId);
-      if (existing) assertOwned("reaction", existing.ownerId, ownerId);
+      if (existing) {
+        assertOwned("reaction", existing.ownerId, ownerId);
+        throw new Error(
+          `Reaction ${expectedId} already exists locally; use patchReaction to update it`,
+        );
+      }
       await tx.upsertReaction({
         id: expectedId,
         ownerId,

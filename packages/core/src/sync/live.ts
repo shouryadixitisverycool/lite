@@ -1,4 +1,5 @@
 import {
+  CLIENT_CONNECT_TIMEOUT_MS,
   LIVE_BACKOFF_BASE_MS,
   LIVE_BACKOFF_MAX_MS,
   LIVE_DEBOUNCE_MS,
@@ -59,6 +60,7 @@ export interface LiveClientOptions {
   createSocket: LiveSocketFactory;
   protocolVersion?: number;
   debounceMs?: number;
+  connectTimeoutMs?: number;
   heartbeatTimeoutMs?: number;
   backoffBaseMs?: number;
   backoffMaxMs?: number;
@@ -114,6 +116,7 @@ export class LiveClient {
   private readonly createSocket: LiveSocketFactory;
   private readonly protocolVersion: number;
   private readonly debounceMs: number;
+  private readonly connectTimeoutMs: number;
   private readonly heartbeatTimeoutMs: number;
   private readonly backoffBaseMs: number;
   private readonly backoffMaxMs: number;
@@ -134,6 +137,7 @@ export class LiveClient {
   private attempt = 0;
 
   private reconnectTimer: TimerHandle | null = null;
+  private connectTimer: TimerHandle | null = null;
   private heartbeatTimer: TimerHandle | null = null;
   private debounceTimer: TimerHandle | null = null;
   private pendingHello = false;
@@ -145,6 +149,8 @@ export class LiveClient {
     this.createSocket = options.createSocket;
     this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
     this.debounceMs = options.debounceMs ?? LIVE_DEBOUNCE_MS;
+    this.connectTimeoutMs =
+      options.connectTimeoutMs ?? CLIENT_CONNECT_TIMEOUT_MS;
     this.heartbeatTimeoutMs =
       options.heartbeatTimeoutMs ?? LIVE_HEARTBEAT_TIMEOUT_MS;
     this.backoffBaseMs = options.backoffBaseMs ?? LIVE_BACKOFF_BASE_MS;
@@ -275,11 +281,13 @@ export class LiveClient {
       return;
     }
     this.socket = ws;
+    this.startConnectTimer(gen);
 
     ws.onopen = () => {
       if (gen !== this.generation || !this.desiredConnected) {
         return;
       }
+      this.clearConnectTimer();
       this.setStatus("connected");
       this.resetHeartbeatTimer();
     };
@@ -325,6 +333,7 @@ export class LiveClient {
         return;
       }
       this.socket = null;
+      this.clearConnectTimer();
       this.clearHeartbeatTimer();
 
       const terminal = terminalReasonForCloseCode(event.code);
@@ -405,6 +414,37 @@ export class LiveClient {
     }, delayMs);
   }
 
+  private startConnectTimer(gen: number): void {
+    this.clearConnectTimer();
+    if (this.connectTimeoutMs <= 0) {
+      return;
+    }
+    this.connectTimer = this.scheduler.setTimeout(() => {
+      this.connectTimer = null;
+      if (gen !== this.generation || !this.desiredConnected) {
+        return;
+      }
+      const active = this.socket;
+      this.socket = null;
+      if (active) {
+        active.onopen = null;
+        active.onmessage = null;
+        active.onclose = null;
+        active.onerror = null;
+        active.onping = null;
+        active.close(4000, "connect timeout");
+      }
+      this.scheduleReconnect();
+    }, this.connectTimeoutMs);
+  }
+
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) {
+      this.scheduler.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
   private clearReconnectTimer(): void {
     if (this.reconnectTimer !== null) {
       this.scheduler.clearTimeout(this.reconnectTimer);
@@ -428,6 +468,7 @@ export class LiveClient {
 
   private clearAllTimers(): void {
     this.clearReconnectTimer();
+    this.clearConnectTimer();
     this.clearHeartbeatTimer();
     this.clearDebounceTimer();
   }
