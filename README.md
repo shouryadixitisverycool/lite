@@ -6,7 +6,17 @@ A gym tracker for you and your friends. You log workouts, see when your friends 
 
 ## Status
 
-Planning. Nothing runs yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
+Early. The server skeleton runs (health checks, version info, migrations) but has no features yet. The apps don't exist yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the plan.
+
+## Run the server
+
+```sh
+cp .env.example .env   # set POSTGRES_PASSWORD
+docker compose up -d --build
+curl localhost:8080/v1/meta
+```
+
+Details in [server/README.md](server/README.md).
 
 ## Planned
 

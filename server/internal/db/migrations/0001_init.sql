@@ -1,0 +1,3 @@
+-- First migration. Intentionally empty: it proves the runner works end to end.
+-- Domain tables arrive in later migrations. Rules for this directory are in
+-- README.md next to this file.
