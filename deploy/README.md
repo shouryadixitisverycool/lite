@@ -117,7 +117,14 @@ Then on your laptop:
 scp you@your-server:lite/lite-backups.tar.gz .
 ```
 
-To restore from that copy, put it in `~/lite` on the server and unpack it with `sudo tar -xzf lite-backups.tar.gz`. That recreates `backups/` with the `.dump` files the next section uses.
+To restore from that copy, send it back from your laptop and unpack it on the server:
+
+```sh
+scp lite-backups.tar.gz you@your-server:lite/     # on your laptop
+cd ~/lite && sudo tar -xzf lite-backups.tar.gz     # on the server
+```
+
+That puts the `.dump` files back in `~/lite/backups`, where the next section expects them.
 
 ## Restore
 
@@ -132,11 +139,15 @@ sudo cat backups/lite-20261215-030000.dump | sudo docker compose exec -T db pg_r
 sudo docker compose up -d
 ```
 
-Use the file name of the backup you want. If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, put those in place of `lite` after `-U` and after `-d` / at the end of `dropdb` and `createdb`.
+Use the file name of the backup you want (`sudo ls -lt backups` lists them, newest first). For a manual dump, use `lite-manual.dump` in place of `backups/...`. If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, put those in place of `lite` after `-U` and after `-d` / at the end of `dropdb` and `createdb`.
 
 If `pg_restore` prints an error, nothing was restored (it runs as one transaction), and the database is empty. Fix the problem and run the `dropdb`, `createdb` and `pg_restore` lines again.
 
-To move to a new machine, follow Install there with your old `.env` (see step 3). Copy `lite-backups.tar.gz` into `~/lite` with `scp`, unpack it with `sudo tar -xzf lite-backups.tar.gz`, and run the restore steps above.
+### Move to a new machine
+
+1. Follow Install on the new machine with your old `.env` (see step 3).
+2. Copy `lite-backups.tar.gz` over and unpack it in `~/lite`, as in "Copy backups off the machine" above.
+3. Run the restore steps above with the newest file **from the old machine**. Check the dates with `sudo ls -lt backups`. The newest file is usually one the new install made when it started, and that's a backup of an empty database.
 
 ## Roll back one version
 
