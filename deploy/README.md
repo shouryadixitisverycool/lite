@@ -85,12 +85,7 @@ The server updates its database on startup. Take a backup first (next section) s
 
 When a release changes `docker-compose.yml` itself, its notes say so. Download it again (step 2 of Install, without the `.env` line) and keep your `.env`.
 
-By default you get the newest release. To stay on one version, set it in `.env`:
-
-```sh
-LITE_VERSION=0.3.1    # exactly this release
-LITE_VERSION=0.3      # newest 0.3.x, so you only get bug fixes
-```
+By default you get the newest release. To stay on one version, set it in `.env`, for example `LITE_VERSION=0.3.1`. You then get no updates until you change it.
 
 ## Back up
 
@@ -113,7 +108,7 @@ To take one right now, for example before an update:
 
 ```sh
 cd ~/lite
-sudo tar -czf lite-backups.tar.gz backups && sudo chown "$USER" lite-backups.tar.gz && chmod 600 lite-backups.tar.gz
+sudo sh -c 'umask 077; tar -czf lite-backups.tar.gz backups' && sudo chown "$USER" lite-backups.tar.gz
 ```
 
 Then on your laptop:
@@ -121,6 +116,8 @@ Then on your laptop:
 ```sh
 scp you@your-server:lite/lite-backups.tar.gz .
 ```
+
+To restore from that copy, put it in `~/lite` on the server and unpack it with `sudo tar -xzf lite-backups.tar.gz`. That recreates `backups/` with the `.dump` files the next section uses.
 
 ## Restore
 
@@ -139,7 +136,7 @@ Use the file name of the backup you want. If you changed `POSTGRES_USER` or `POS
 
 If `pg_restore` prints an error, nothing was restored (it runs as one transaction), and the database is empty. Fix the problem and run the `dropdb`, `createdb` and `pg_restore` lines again.
 
-To move to a new machine, follow Install there with your old `.env` (see step 3), copy a backup over with `scp`, and run the restore steps with that file's path in the `sudo cat` line.
+To move to a new machine, follow Install there with your old `.env` (see step 3). Copy `lite-backups.tar.gz` into `~/lite` with `scp`, unpack it with `sudo tar -xzf lite-backups.tar.gz`, and run the restore steps above.
 
 ## Roll back one version
 

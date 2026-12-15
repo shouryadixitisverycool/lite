@@ -15,8 +15,9 @@
 #   previous     the stable server-v* tag release notes should start from
 #
 # refs/tags/server-vX.Y.Z  -> X.Y.Z, plus X.Y and latest when this is the
-#                             highest release in that line (so tagging a fix
-#                             for an old line never moves latest backwards)
+#                             highest release in that line or overall, so a
+#                             late patch to an older line (tagged on an older
+#                             main commit) never moves latest backwards
 # refs/tags/server-vX.Y.Z-pre -> X.Y.Z-pre only
 # refs/heads/main          -> edge and sha-<short sha>
 set -euo pipefail

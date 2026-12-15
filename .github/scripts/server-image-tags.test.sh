@@ -28,7 +28,7 @@ prerelease=false
 latest=true
 previous="
 
-check "patch after minor bump keeps latest" refs/tags/server-v0.1.1 "server-v0.1.0
+check "late patch to an older line keeps latest" refs/tags/server-v0.1.1 "server-v0.1.0
 server-v0.2.0
 server-v0.1.1" "version=0.1.1
 tags<<EOF

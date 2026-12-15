@@ -191,14 +191,17 @@ jobs:
           fi
           # Re-running a tag that already has a release would push a new
           # digest under the same version.
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if err=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null); then
             echo "::error::$GITHUB_REF_NAME already has a release. Tag a new version instead of re-running this one."
+            exit 1
+          elif [ "$err" != "release not found" ]; then
+            echo "::error::Couldn't check for an existing release: $err"
             exit 1
           fi
           # server-v0.1.5 on a commit that already contains server-v0.2.0
           # would move the 0.1 image onto 0.2 code.
           base=$(sed -E 's/^(server-v[0-9]+\.[0-9]+\.[0-9]+).*/\1/' <<<"$GITHUB_REF_NAME")
-          for t in $(git tag -l 'server-v*' | grep -E '^server-v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$base" || true); do
+          for t in $(git tag -l 'server-v*' | grep -E '^server-v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$GITHUB_REF_NAME" || true); do
             if [ "$(printf '%s\n%s\n' "$t" "$base" | sort -V | tail -n1)" = "$t" ] &&
               git merge-base --is-ancestor "$t" "$GITHUB_SHA"; then
               echo "::error::$GITHUB_SHA already contains $t, a higher version than $GITHUB_REF_NAME."

@@ -103,7 +103,9 @@ git push origin server-v0.2.0
 
 [`.github/workflows/server-release.yml`](../.github/workflows/server-release.yml) then builds for amd64 and arm64, pushes `ghcr.io/shouryadixitisverycool/lite-server` as `0.2.0`, `0.2` and `latest`, and creates a GitHub release with generated notes and `deploy/docker-compose.yml` and `env.example` attached, which is where [deploy/README.md](../deploy/README.md) downloads them from. A tag like `server-v0.2.0-rc.1` pushes only `0.2.0-rc.1` and makes a prerelease.
 
-The workflow refuses a tag that isn't on `main`, a tag that already has a release (tag a new patch version instead of re-running one), and a tag on a commit that already contains a higher release, such as `server-v0.1.5` on a commit after `server-v0.2.0`. Two tags pushed together run one after the other.
+The workflow refuses a tag that isn't on `main`, a tag that already has a release (tag a new patch version instead of re-running one), and a tag on a commit that already contains a higher release, such as `server-v0.1.5` on a commit after `server-v0.2.0`. A patch to an older line can only go on a `main` commit from before the newer release. It moves `0.1` but not `latest`.
+
+Push one tag at a time. Tag runs queue behind each other, but GitHub keeps only one waiting run, so a third tag pushed at once cancels the second. Re-run a cancelled one; nothing was published for it.
 
 Every push to `main` that touches `server/` also pushes `edge` and `sha-<commit>`. Don't run those on a server you care about.
 
