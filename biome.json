@@ -60,7 +60,7 @@
       }
     },
     {
-      "includes": ["packages/core/src/sqlite/*.node.test.ts"],
+      "includes": ["packages/core/src/**/*.node.test.ts"],
       "linter": {
         "rules": {
           "correctness": {

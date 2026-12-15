@@ -194,7 +194,7 @@ interface ServerWorkoutRecord {
   workout: PullWorkout;
 }
 
-class SimulatedSyncServer {
+export class SimulatedSyncServer {
   epoch = "epoch-1";
   serverTime = "2026-12-15T09:40:00.000Z";
   revs = new Map<Uuid, number>([
