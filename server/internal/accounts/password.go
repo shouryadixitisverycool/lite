@@ -119,7 +119,7 @@ func parseHash(encoded string) (params, error) {
 		return p, errBadHash
 	}
 	// Sanity bounds so a corrupted row can't make us allocate gigabytes.
-	if p.memory < 8*1024 || p.memory > 1024*1024 || p.time < 1 || p.time > 20 || p.threads < 1 {
+	if p.memory < 8*1024 || p.memory > 1024*1024 || p.time < 1 || p.time > 20 || p.threads < 1 || p.threads > 16 {
 		return p, errBadHash
 	}
 	var err error

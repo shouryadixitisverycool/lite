@@ -27,9 +27,13 @@ CREATE INDEX devices_user ON devices (user_id);
 CREATE TABLE server_invites (
   code_hash  bytea PRIMARY KEY,                    -- sha256 of the normalized code
   created_by uuid REFERENCES users (id) ON DELETE SET NULL, -- NULL: made with the admin CLI
+  -- Revoking this device deletes its unused codes. That happens in Go, before
+  -- the device row goes, so used codes keep their history.
+  created_device_id uuid REFERENCES devices (id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   used_by    uuid UNIQUE REFERENCES users (id) ON DELETE SET NULL,
   used_at    timestamptz
 );
-CREATE INDEX server_invites_created_by ON server_invites (created_by) WHERE used_at IS NULL;
+CREATE INDEX server_invites_created_by ON server_invites (created_by, created_at);
+CREATE INDEX server_invites_created_device ON server_invites (created_device_id) WHERE used_at IS NULL;

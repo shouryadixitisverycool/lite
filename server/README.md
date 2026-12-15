@@ -69,8 +69,9 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 - Passwords are 8 to 128 characters, no other rules. They're hashed with argon2id (19 MiB, 2 passes, 1 lane), about 50 to 70 ms on a Pi 5. The reasoning is in `internal/accounts/password.go`.
 - `platform` is `ios`, `android` or `other`. `name` is 1 to 64 characters, shown in the device list.
 - Each login makes a new device and token. The token is 32 random bytes; the server stores only its SHA-256. Tokens don't expire. Sign out a lost phone from another device's device list.
-- Invite codes are single use and last 7 days. Each user can hold 10 unused ones at a time.
+- Invite codes are single use and last 7 days. Each user can make 10 a week, used or not. Revoking a device deletes the unused codes it made, which is how you kill codes made from a stolen phone.
 - Login and register are rate limited per client IP and per username, in memory. Over the limit you get `429` with `Retry-After`. Behind a reverse proxy, set `LITE_TRUST_PROXY=true` or every client shares the proxy's IP.
+- Passwords and tokens travel in plain HTTP unless something in front adds TLS. Before opening the port beyond your home network, put a TLS proxy such as Caddy in front and don't forward 8080 itself.
 
 Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps switch on `error`.
 
@@ -82,7 +83,7 @@ Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps swi
 | 403 | `invalid_invite` | Invite code unknown, expired or used |
 | 404 | `not_found` | |
 | 409 | `username_taken` | Only reachable with a valid invite code, so it can't be used to list usernames |
-| 409 | `too_many_invites` | 10 unused codes already |
+| 409 | `too_many_invites` | 10 codes made in the last 7 days |
 | 413 | `too_large` | Body over 16 KiB |
 | 429 | `rate_limited` | See `Retry-After` |
 | 503 | `unavailable` | Database error while checking a token. Retry; don't sign out. |
@@ -99,7 +100,7 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Successful `/healthz` and `/readyz` requests log at `debug`. |
 | `LITE_LOG_FORMAT` | `json` | `json` or `text`. |
 | `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
-| `LITE_TRUST_PROXY` | `false` | `true` takes the client IP for rate limits from the last `X-Forwarded-For` entry. Only set it behind a reverse proxy that sets that header, or clients can fake their IP. |
+| `LITE_TRUST_PROXY` | `false` | `true` takes the client IP for rate limits from the last `X-Forwarded-For` entry, but only on requests from loopback or private addresses, where your proxy is. Set it behind a reverse proxy that sets that header. |
 
 The server checks all of them at startup and prints every problem at once.
 

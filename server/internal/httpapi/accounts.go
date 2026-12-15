@@ -114,6 +114,12 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	// Only well-formed usernames become limiter keys, so a key is at most 32
+	// bytes and junk can't fill the table.
+	if !accounts.ValidUsername(accounts.NormalizeUsername(req.Username)) {
+		a.fail(w, r, &accounts.ValidationError{Field: "username", Msg: "must be 3 to 32 of a-z, 0-9 and _"})
+		return
+	}
 	if !a.allow(w, a.limits.registerUser, accounts.NormalizeUsername(req.Username)) {
 		return
 	}
@@ -138,6 +144,12 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var req loginRequest
 	if !decode(w, r, &req) {
+		return
+	}
+	// A malformed username can't belong to an account, so answering at once
+	// reveals nothing, and it keeps junk out of the limiter table.
+	if !accounts.ValidUsername(accounts.NormalizeUsername(req.Username)) {
+		a.fail(w, r, accounts.ErrInvalidCredentials)
 		return
 	}
 	if !a.allow(w, a.limits.loginUser, accounts.NormalizeUsername(req.Username)) {
@@ -214,7 +226,7 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	code, exp, err := a.accounts.CreateInvite(r.Context(), &p.UserID)
+	code, exp, err := a.accounts.CreateInvite(r.Context(), &p)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -262,7 +274,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, "username_taken", "That username is taken.")
 	case errors.Is(err, accounts.ErrTooManyInvites):
 		writeError(w, http.StatusConflict, "too_many_invites",
-			"You have "+strconv.Itoa(accounts.MaxUnusedInvites)+" unused invite codes. Wait for one to be used or expire.")
+			"You can make "+strconv.Itoa(accounts.MaxInvites)+" invite codes a week. Try again later.")
 	case errors.Is(err, accounts.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Not found.")
 	case r.Context().Err() != nil:
@@ -276,8 +288,16 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 // clientIP is the TCP peer, or with TrustProxy the last X-Forwarded-For
 // entry, which is the one the proxy in front of us appended. Earlier entries
 // come from the client and can say anything.
+//
+// Even with TrustProxy, the header only counts when the peer is on loopback
+// or a private network, where the proxy would be. If the app port is also
+// reachable from the internet, a direct client can't fake its IP.
 func (a *API) clientIP(r *http.Request) string {
-	if a.trustProxy {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if a.trustProxy && fromProxy(host) {
 		xff := r.Header.Values("X-Forwarded-For")
 		if len(xff) > 0 {
 			last := xff[len(xff)-1]
@@ -289,11 +309,12 @@ func (a *API) clientIP(r *http.Request) string {
 			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
 	return host
+}
+
+func fromProxy(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
 // ipKey is the rate-limit key for the client. IPv6 clients usually get a whole

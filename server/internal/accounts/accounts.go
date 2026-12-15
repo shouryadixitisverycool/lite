@@ -38,9 +38,9 @@ func (e *ValidationError) Error() string { return e.Field + " " + e.Msg }
 const (
 	// InviteTTL is how long a server invite code stays valid.
 	InviteTTL = 7 * 24 * time.Hour
-	// MaxUnusedInvites caps the live codes one user can hold, so a stolen
-	// account can't mint an unlimited supply.
-	MaxUnusedInvites = 10
+	// MaxInvites caps the codes one user can create per InviteTTL, used or
+	// not, so a stolen account can't mint a steady supply.
+	MaxInvites = 10
 	// lastSeenEvery limits how often Authenticate writes last_seen_at.
 	// Without it every sync request would be a write.
 	lastSeenEvery = 5 * time.Minute
@@ -97,6 +97,9 @@ func New(ctx context.Context, pool *pgxpool.Pool) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	// If the argon2 parameters are ever raised, accounts with older, cheaper
+	// hashes would verify faster than this dummy and become distinguishable
+	// by timing. Whoever raises them should also rehash on successful login.
 	s.dummyHash = h
 	return s, nil
 }
@@ -106,6 +109,10 @@ func New(ctx context.Context, pool *pgxpool.Pool) (*Service, error) {
 func NormalizeUsername(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
+
+// ValidUsername reports whether a normalized username has the allowed form.
+// Callers use it to drop junk before it reaches a rate-limit table.
+func ValidUsername(u string) bool { return validateUsername(u) == nil }
 
 func validateUsername(u string) error {
 	if len(u) < 3 || len(u) > 32 {
@@ -322,44 +329,62 @@ func (s *Service) Devices(ctx context.Context, userID uuid.UUID) ([]Device, erro
 
 // RevokeDevice signs a device out. Its token stops working at once. A user can
 // only revoke their own devices; anyone else's ID gives ErrNotFound.
+//
+// Unused invite codes the device created are deleted too. Codes are shown only
+// once, so if a phone is stolen, its owner can't know which codes the thief
+// made; revoking the phone is how they kill them.
 func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND user_id = $2`, deviceID, userID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Codes first: deleting the device sets created_device_id to NULL.
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM server_invites WHERE created_device_id = $1 AND created_by = $2 AND used_at IS NULL`,
+			deviceID, userID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1 AND user_id = $2`, deviceID, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound // rolls back the invite delete too
+		}
+		return nil
+	})
 }
 
-// CreateInvite makes a server invite code. createdBy is nil for codes made
-// with the admin CLI, which have no cap. The code is returned once; only its
-// hash is stored.
-func (s *Service) CreateInvite(ctx context.Context, createdBy *uuid.UUID) (code string, expiresAt time.Time, err error) {
+// CreateInvite makes a server invite code. by is nil for codes made with the
+// admin CLI, which have no cap. The code is returned once; only its hash is
+// stored.
+func (s *Service) CreateInvite(ctx context.Context, by *Principal) (code string, expiresAt time.Time, err error) {
 	code = newInviteCode()
+	var userID, deviceID *uuid.UUID
+	if by != nil {
+		userID, deviceID = &by.UserID, &by.DeviceID
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if createdBy != nil {
+		if by != nil {
 			// Lock the user so two requests can't both pass the count.
 			var one int
-			if err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, *createdBy).Scan(&one); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, by.UserID).Scan(&one); err != nil {
 				return err
 			}
+			// Count used codes too. Otherwise redeeming codes frees up the
+			// cap and a stolen account can keep minting.
 			var n int
 			if err := tx.QueryRow(ctx,
 				`SELECT count(*) FROM server_invites
-				 WHERE created_by = $1 AND used_at IS NULL AND expires_at > now()`,
-				*createdBy).Scan(&n); err != nil {
+				 WHERE created_by = $1 AND created_at > now() - make_interval(secs => $2)`,
+				by.UserID, InviteTTL.Seconds()).Scan(&n); err != nil {
 				return err
 			}
-			if n >= MaxUnusedInvites {
+			if n >= MaxInvites {
 				return ErrTooManyInvites
 			}
 		}
 		return tx.QueryRow(ctx,
-			`INSERT INTO server_invites (code_hash, created_by, expires_at)
-			 VALUES ($1, $2, now() + make_interval(secs => $3)) RETURNING expires_at`,
-			sha(normalizeInviteCode(code)), createdBy, InviteTTL.Seconds()).Scan(&expiresAt)
+			`INSERT INTO server_invites (code_hash, created_by, created_device_id, expires_at)
+			 VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING expires_at`,
+			sha(normalizeInviteCode(code)), userID, deviceID, InviteTTL.Seconds()).Scan(&expiresAt)
 	})
 	if err != nil {
 		return "", time.Time{}, err

@@ -53,19 +53,21 @@ func TestBurstThenRefill(t *testing.T) {
 func TestSweepAndMaxKeys(t *testing.T) {
 	c := &clock{t: time.Unix(1_000_000, 0)}
 	l := New(1, time.Minute, c.now)
-	l.maxKeys = 3
-	for i := range 3 {
+	l.maxKeys = 20
+	for i := range 20 {
 		l.Allow(fmt.Sprint(i))
 	}
-	// Table full, nothing idle: a new key is refused.
-	if ok, _ := l.Allow("new"); ok {
-		t.Fatal("new key allowed with a full table")
-	}
-	// Once the old buckets have refilled they are dropped and the new key fits.
-	c.advance(2 * time.Minute)
+	// Table full, nothing idle: some buckets are evicted and the new key
+	// still gets in, so a flood can't lock out new clients.
 	if ok, _ := l.Allow("new"); !ok {
-		t.Fatal("new key refused after old buckets went idle")
+		t.Fatal("new key refused with a full table")
 	}
+	if n := l.Len(); n != 19 {
+		t.Fatalf("Len = %d after eviction, want 19 (20 - 2 + 1)", n)
+	}
+	// Once the old buckets have refilled they are swept.
+	c.advance(2 * time.Minute)
+	l.Allow("newer")
 	if n := l.Len(); n != 1 {
 		t.Fatalf("Len = %d after sweep, want 1", n)
 	}

@@ -45,7 +45,9 @@ services:
       LITE_LOG_LEVEL: ${LITE_LOG_LEVEL:-info}
       LITE_LOG_FORMAT: ${LITE_LOG_FORMAT:-json}
       # Behind a reverse proxy (Caddy, nginx) that sets X-Forwarded-For, set
-      # this so login rate limits see real client IPs.
+      # this so login rate limits see real client IPs. Then also change the
+      # port line below to "127.0.0.1:${LITE_PORT:-8080}:8080" so only the
+      # proxy can reach the server.
       # LITE_TRUST_PROXY: "true"
       # To turn on pprof, uncomment this and the 6060 port line below.
       # LITE_ADMIN_ADDR: ":6060"

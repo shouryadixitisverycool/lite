@@ -62,6 +62,8 @@ func TestClientIP(t *testing.T) {
 	}{
 		{"peer", false, "203.0.113.7:5000", nil, "203.0.113.7", "203.0.113.7"},
 		{"xff ignored without trust", false, "203.0.113.7:5000", []string{"198.51.100.1"}, "203.0.113.7", "203.0.113.7"},
+		{"xff ignored from a public peer", true, "203.0.113.7:5000", []string{"198.51.100.1"}, "203.0.113.7", "203.0.113.7"},
+		{"loopback proxy", true, "127.0.0.1:5000", []string{"198.51.100.3"}, "198.51.100.3", "198.51.100.3"},
 		{"last xff entry", true, "10.0.0.2:5000", []string{"1.1.1.1, 198.51.100.1"}, "198.51.100.1", "198.51.100.1"},
 		{"last of several headers", true, "10.0.0.2:5000", []string{"1.1.1.1", "198.51.100.2"}, "198.51.100.2", "198.51.100.2"},
 		{"junk xff falls back to peer", true, "10.0.0.2:5000", []string{"not-an-ip"}, "10.0.0.2", "10.0.0.2"},
@@ -285,6 +287,9 @@ func TestLoginFailuresLookAlike(t *testing.T) {
 		t.Fatalf("bodies differ:\n%s\n%s", wrong.raw, unknown.raw)
 	}
 	wantStatus(t, e.login("sam", strings.Repeat("x", 10_000)), http.StatusUnauthorized, "invalid_credentials")
+	// Junk usernames, including ones Postgres would reject, get the same 401.
+	wantStatus(t, e.login(strings.Repeat("a", 10_000), "wrong password"), http.StatusUnauthorized, "invalid_credentials")
+	wantStatus(t, e.login("a\x00b", "wrong password"), http.StatusUnauthorized, "invalid_credentials")
 	wantStatus(t, e.call("POST", "/v1/login", "", map[string]any{"username": "sam", "password": "correct horse battery"}),
 		http.StatusBadRequest, "invalid_request") // no device
 	wantStatus(t, e.call("POST", "/v1/login", "", "not an object"), http.StatusBadRequest, "invalid_request")
@@ -363,15 +368,36 @@ func TestInviteRace(t *testing.T) {
 func TestInviteCap(t *testing.T) {
 	e := newEnv(t)
 	tok := token(e.register(e.adminInvite(), "sam", "correct horse battery"))
-	for range accounts.MaxUnusedInvites {
+	for range accounts.MaxInvites {
 		wantStatus(t, e.call("POST", "/v1/server-invites", tok, nil), http.StatusCreated, "")
 	}
 	wantStatus(t, e.call("POST", "/v1/server-invites", tok, nil), http.StatusConflict, "too_many_invites")
-	// Expired codes stop counting.
-	if _, err := e.pool.Exec(context.Background(), `UPDATE server_invites SET expires_at = now() - interval '1 second'`); err != nil {
+	// Using codes doesn't free up the cap.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE server_invites SET used_at = now() WHERE created_by IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, e.call("POST", "/v1/server-invites", tok, nil), http.StatusConflict, "too_many_invites")
+	// Codes made over a week ago stop counting.
+	if _, err := e.pool.Exec(context.Background(), `UPDATE server_invites SET created_at = now() - interval '8 days'`); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, e.call("POST", "/v1/server-invites", tok, nil), http.StatusCreated, "")
+}
+
+func TestRevokeDeletesDevicesInvites(t *testing.T) {
+	e := newEnv(t)
+	reg := e.register(e.adminInvite(), "sam", "correct horse battery")
+	thief := token(e.login("sam", "correct horse battery"))
+	stolen := e.call("POST", "/v1/server-invites", thief, nil).str("code")
+	mine := e.call("POST", "/v1/server-invites", token(reg), nil).str("code")
+	if stolen == "" || mine == "" {
+		t.Fatal("no invite codes")
+	}
+	var thiefDevice string
+	_ = e.pool.QueryRow(context.Background(), `SELECT id::text FROM devices WHERE id <> $1`, reg.str("deviceId")).Scan(&thiefDevice)
+	wantStatus(t, e.call("DELETE", "/v1/devices/"+thiefDevice, token(reg), nil), http.StatusNoContent, "")
+	wantStatus(t, e.register(stolen, "mallory", "correct horse battery"), http.StatusForbidden, "invalid_invite")
+	wantStatus(t, e.register(mine, "ria", "correct horse battery"), http.StatusCreated, "")
 }
 
 func TestCannotRevokeOthersDevice(t *testing.T) {

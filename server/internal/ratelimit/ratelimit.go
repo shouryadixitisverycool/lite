@@ -47,9 +47,11 @@ func New(burst int, every time.Duration, now func() time.Time) *Limiter {
 // Allow takes one token from key's bucket. If the bucket is empty it returns
 // false and how long until a token is free.
 //
-// When the table is full and no idle bucket can be dropped, new keys are
-// refused. That fails closed: under a flood of distinct keys, logins wait
-// rather than letting guesses through unlimited.
+// When the table is full and no idle bucket can be dropped, a tenth of the
+// buckets are dropped at random to make room. Refusing new keys instead would
+// let anyone with enough addresses lock everyone out. Eviction lets a flood
+// reset some buckets, but each reset costs the attacker a large number of
+// requests, and the other limiter (per IP or per username) still applies.
 func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -66,7 +68,7 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 				l.sweep(now)
 			}
 			if len(l.buckets) >= l.maxKeys {
-				return false, l.every
+				l.evict(l.maxKeys / 10)
 			}
 		}
 		b = &bucket{tokens: l.burst, at: now}
@@ -98,6 +100,18 @@ func (l *Limiter) sweep(now time.Time) {
 		if l.refill(b, now) >= l.burst {
 			delete(l.buckets, k)
 		}
+	}
+}
+
+// evict drops n buckets. Go's map iteration order is random, so this picks
+// them at random.
+func (l *Limiter) evict(n int) {
+	for k := range l.buckets {
+		if n <= 0 {
+			return
+		}
+		delete(l.buckets, k)
+		n--
 	}
 }
 
