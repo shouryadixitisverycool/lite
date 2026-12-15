@@ -56,7 +56,10 @@ const FINISH_ATTEMPTS = 5;
 
 class FinishInterrupted extends Error {}
 
-type FlushResult = "ok" | "put_failed" | "delete_failed";
+/**
+ * "wait": results are waiting for pacing capacity. "hold": the watch is disconnected.
+ */
+type FlushResult = "ok" | "wait" | "hold" | "put_failed" | "delete_failed";
 
 /** `finishWorkout` refused to finish because a pending watch command could not be applied. */
 export class WatchCommandsFailedError extends Error {
@@ -157,6 +160,12 @@ export class WatchRelay {
   private readonly pending = new Map<string, WatchCommandItem>();
   /** Applied (committed) commands whose result hasn't gone out with their item deleted yet. */
   private readonly committed = new Map<string, WatchInboxEntry>();
+  /** Committed commands whose result was in a written state but whose delete failed. */
+  private readonly sentIds = new Set<Uuid>();
+  /** Items with no usable msgId whose delete failed. */
+  private readonly undeletable = new Set<string>();
+  /** From `onConnectionChange`. Results are held while false. */
+  private watchIsConnected = true;
   /** Results written to the watch recently, for pacing. */
   private recentAcks: Array<{ at: number; count: number }> = [];
   private processScheduled = false;
@@ -203,6 +212,7 @@ export class WatchRelay {
         void this.handleCommands(items);
       },
       onConnectionChange: (connected) => {
+        this.watchIsConnected = connected;
         if (connected) void this.resync();
       },
     });
@@ -259,7 +269,10 @@ export class WatchRelay {
     }, delayMs);
   }
 
-  /** Queues command items and handles them in `msgId` order. Resolves when they are done. */
+  /**
+   * Queues command items and handles them in `msgId` order. Resolves after the first pass. A
+   * backlog over 100 results, or a retry, continues in later passes.
+   */
   handleCommands(items: readonly WatchCommandItem[]): Promise<void> {
     this.addItems(items);
     if (this.processScheduled) return this.chain;
@@ -278,7 +291,9 @@ export class WatchRelay {
       // haven't changed. The pass below may already write it.
       this.lastPublishedJson = null;
       await this.listIntoPending();
-      await this.passInLock();
+      const flushed = await this.passInLock();
+      // A failed write in the pass is already being retried.
+      if (flushed === "put_failed") return;
       try {
         await this.publishInLock(false);
       } catch (error) {
@@ -348,7 +363,7 @@ export class WatchRelay {
           }
         } catch (error) {
           // Not finished. Results for commands applied so far still go out.
-          this.scheduleAfterPass(true);
+          this.scheduleAfterPass("put_failed");
           throw error;
         }
         this.activeWorkoutId = null;
@@ -363,7 +378,7 @@ export class WatchRelay {
           }
         }
         // A failed flush retries with backoff and writes the finished state with its results.
-        this.scheduleAfterPass(flushed !== "ok");
+        this.scheduleAfterPass(flushed);
       },
       true,
     );
@@ -436,12 +451,21 @@ export class WatchRelay {
    * the latest value of `/lite/v1/state`, so results written faster than that could replace
    * each other before the watch sees them.
    */
-  private async passInLock(): Promise<void> {
+  private async passInLock(): Promise<FlushResult> {
     this.cancelFollowUp();
-    const room = Math.max(0, this.capacity() - this.committed.size);
+    // Only results the watch hasn't been sent yet compete for capacity. Items whose result is
+    // already in the written state and only need their delete retried don't.
+    const room = Math.max(0, this.capacity() - this.unsentCommitted().length);
     const failed = await this.applyPendingInLock(room);
     const flushed = await this.flushCommittedInLock();
-    this.scheduleAfterPass(failed.length > 0 || flushed !== "ok");
+    this.scheduleAfterPass(failed.length > 0 ? "put_failed" : flushed);
+    return flushed;
+  }
+
+  private unsentCommitted(): Array<[string, WatchInboxEntry]> {
+    return [...this.committed.entries()].filter(
+      ([, entry]) => !this.sentIds.has(entry.msgId),
+    );
   }
 
   /**
@@ -450,7 +474,12 @@ export class WatchRelay {
    * before its item is gone would let a restart apply that command again.
    */
   private inboxKeep(): number {
-    return Math.max(WATCH_INBOX_LIMIT, this.committed.size + 1);
+    // Pending items count too: after a restart, `committed` is empty while the Data Layer
+    // still holds items whose rows were written before the crash.
+    return Math.max(
+      WATCH_INBOX_LIMIT,
+      this.committed.size + this.pending.size + 1,
+    );
   }
 
   /** How many more results may go out before the oldest recent write is a pass interval old. */
@@ -490,7 +519,9 @@ export class WatchRelay {
             path: item.path,
             why: parsed.why,
           });
-          await this.deleteItem(item.path);
+          if (!(await this.deleteItem(item.path))) {
+            this.undeletable.add(item.path);
+          }
         } else {
           work.push({ kind: "invalid", path: item.path, msgId: parsed.msgId });
         }
@@ -544,15 +575,39 @@ export class WatchRelay {
   }
 
   /**
-   * Step 4 for up to `capacity()` committed commands, oldest first: put their results last in
-   * `handled`, write the state, then delete each item whose `msgId` is in the state that was
-   * written. A failed write or delete keeps the item in `committed` for the next pass.
-   * Says what failed, if anything.
+   * Step 4. First retries deletes whose result was already in a written state. Then takes up
+   * to `capacity()` unsent results, oldest first, puts them last in `handled`, writes the
+   * state, and deletes each item whose `msgId` is in the state that was written. A failed write
+   * or delete keeps the item in `committed` for the next pass.
+   *
+   * While the watch is disconnected, nothing is sent or deleted: the watch would only get the
+   * latest state on reconnect, so earlier writes could be lost. `resync()` sends on reconnect.
    */
   private async flushCommittedInLock(): Promise<FlushResult> {
-    if (this.committed.size === 0) return "ok";
-    const batch = [...this.committed.entries()].slice(0, this.capacity());
-    if (batch.length === 0) return "ok";
+    let result: FlushResult = "ok";
+    for (const path of [...this.undeletable]) {
+      if (await this.deleteItem(path)) this.undeletable.delete(path);
+      else result = "delete_failed";
+    }
+    if (this.committed.size === 0) return result;
+    if (!this.watchIsConnected) return result === "ok" ? "hold" : result;
+
+    for (const [path, entry] of [...this.committed.entries()]) {
+      if (!this.sentIds.has(entry.msgId)) continue;
+      if (await this.deleteItem(path)) {
+        this.committed.delete(path);
+        this.sentIds.delete(entry.msgId);
+      } else {
+        result = "delete_failed";
+      }
+    }
+
+    const batch = this.unsentCommitted().slice(0, this.capacity());
+    if (batch.length === 0) {
+      return this.unsentCommitted().length > 0 && result === "ok"
+        ? "wait"
+        : result;
+    }
     for (const [, entry] of batch) this.ack(entry);
     try {
       await this.publishInLock(false);
@@ -561,23 +616,26 @@ export class WatchRelay {
       return "put_failed";
     }
     this.recentAcks.push({ at: this.now(), count: batch.length });
-    let result: FlushResult = "ok";
     for (const [path, entry] of batch) {
       if (!this.lastPublishedIds.has(entry.msgId)) continue;
-      try {
-        await this.transport.deleteCommand(path);
+      if (await this.deleteItem(path)) {
         this.committed.delete(path);
-      } catch (error) {
-        this.onError(error, `deleteCommand ${path}`);
+      } else {
+        // The result is in a written state. From now on only the delete is retried, so a
+        // stuck item doesn't keep taking space in `handled` from new taps.
+        this.sentIds.add(entry.msgId);
         result = "delete_failed";
       }
     }
     return result;
   }
 
-  /** After a pass: back off after a failure, otherwise come back for whatever is left. */
-  private scheduleAfterPass(failed: boolean): void {
-    if (failed) {
+  /**
+   * After a pass. Back off after a failure. Come back after the pacing interval when results
+   * are waiting for capacity. Hold while the watch is disconnected: reconnect resyncs.
+   */
+  private scheduleAfterPass(outcome: FlushResult): void {
+    if (outcome === "put_failed" || outcome === "delete_failed") {
       this.retryAttempt++;
       this.scheduleFollowUp(
         Math.min(
@@ -587,7 +645,8 @@ export class WatchRelay {
       );
       return;
     }
-    this.retryAttempt = 0;
+    if (outcome === "hold") return;
+    if (outcome === "ok") this.retryAttempt = 0;
     if (this.pending.size > 0 || this.committed.size > 0) {
       this.scheduleFollowUp(WATCH_BACKLOG_PASS_MS);
     }
@@ -598,7 +657,9 @@ export class WatchRelay {
     this.cancelFollowUp();
     this.followUpTimer = this.scheduler.setTimeout(() => {
       this.followUpTimer = null;
-      void this.exclusive("commands", () => this.passInLock());
+      void this.exclusive("commands", async () => {
+        await this.passInLock();
+      });
     }, delayMs);
   }
 
@@ -617,11 +678,13 @@ export class WatchRelay {
     }
   }
 
-  private async deleteItem(path: string): Promise<void> {
+  private async deleteItem(path: string): Promise<boolean> {
     try {
       await this.transport.deleteCommand(path);
+      return true;
     } catch (error) {
       this.onError(error, `deleteCommand ${path}`);
+      return false;
     }
   }
 

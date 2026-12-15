@@ -1761,6 +1761,107 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 6 fixes", () => {
+    it("holds results while the watch is disconnected and sends them on reconnect", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      const puts = h.transport.states.length;
+      const cmd = h.watch.done(fx.workoutId, S(fx, 0, 0), T(5));
+      h.transport.deliver(h.transport.put(cmd));
+      await h.relay.idle();
+      expect(setRow(h, S(fx, 0, 0))?.completedAt).toBe(T(5)); // applied at once
+      expect(h.transport.items.size).toBe(1); // but not deleted
+      expect(handledIds(h.transport.lastState)).not.toContain(cmd.msgId);
+      expect(h.scheduler.timers.size).toBe(0); // no polling while disconnected
+      h.transport.setConnected(true);
+      await settle(h);
+      expect(h.transport.states.length).toBeGreaterThan(puts);
+      expect(handledIds(h.transport.lastState)).toContain(cmd.msgId);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("finishing twice changes nothing", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      await h.relay.finishWorkout(fx.workoutId, T(31));
+      const ops = h.store.getOutbox().length;
+      await h.relay.finishWorkout(fx.workoutId, T(45));
+      expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
+      expect(h.store.getOutbox()).toHaveLength(ops);
+    });
+
+    it("after a crash, relisting over 500 items never prunes their inbox rows", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const older = h.watch.undone(fx.workoutId, S(fx, 2, 0)); // smallest msgId
+      const cmds = Array.from({ length: 520 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      for (const c of cmds) h.transport.put(c);
+      h.transport.failPuts = 1_000;
+      await h.relay.finishWorkout(fx.workoutId, T(31));
+      h.relay.stop();
+      const ops = h.store.getOutbox().length;
+      // Restart with an older command that arrived late.
+      h.transport.failPuts = 0;
+      h.transport.put(older);
+      const eventsBefore = h.events.length;
+      h.restart();
+      await h.relay.start();
+      await settle(h);
+      expect(h.store.getOutbox()).toHaveLength(ops);
+      expect(h.transport.items.size).toBe(0);
+      expect(
+        h.events
+          .slice(eventsBefore)
+          .filter((e) => e.type === "command_handled" && !e.duplicate),
+      ).toHaveLength(1); // only `older`, answered workout_finished
+    });
+
+    it("deletes that keep failing don't stall new taps", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const stuck = new Set<string>();
+      const realDelete = h.transport.deleteCommand.bind(h.transport);
+      h.transport.deleteCommand = async (path) => {
+        if (stuck.has(path)) throw new Error("deleteDataItems failed");
+        return realDelete(path);
+      };
+      const backlog = Array.from({ length: 150 }, () =>
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      for (const item of backlog.slice(0, 100)) stuck.add(item.path);
+      h.transport.deliver(...backlog);
+      await h.relay.idle();
+      await h.scheduler.advanceBy(1_000);
+      await h.relay.idle();
+      const tap = h.watch.done(fx.workoutId, S(fx, 0, 0), T(30));
+      h.transport.deliver(h.transport.put(tap));
+      await h.relay.idle();
+      await h.scheduler.advanceBy(1_000);
+      await h.relay.idle();
+      expect(setRow(h, S(fx, 0, 0))?.completedAt).toBe(T(30));
+      expect(handledIds(h.transport.lastState)).toContain(tap.msgId);
+      expect(h.transport.items.size).toBe(100); // only the stuck ones
+      h.relay.stop();
+    });
+
+    it("retries deleting an item with no usable ID", async () => {
+      const h = await harness();
+      await started(h);
+      const item = { path: "/lite/v1/cmd/garbage", data: "{}" };
+      h.transport.items.set(item.path, item.data);
+      h.transport.failDeletes = 2; // the first try and the same pass's retry
+      h.transport.deliver(item);
+      await h.relay.idle();
+      expect(h.transport.items.size).toBe(1);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();

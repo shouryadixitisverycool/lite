@@ -61,6 +61,9 @@ export function createSetActions(options: SetActionsOptions): SetActions {
     },
 
     async finishWorkout(tx, workoutId, finishedAt) {
+      // Finishing twice (a double tap, a retry) changes nothing.
+      const workout = await tx.getWorkout(workoutId);
+      if (workout?.finishedAt) return;
       const sets = await tx.listSetsByWorkout(workoutId);
       for (const set of sets) {
         if (set.completedAt === null) {
