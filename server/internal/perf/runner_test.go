@@ -89,6 +89,38 @@ func TestRunScenarioDuration(t *testing.T) {
 	}
 }
 
+func TestRunScenarioDurationRecordsStalledRequests(t *testing.T) {
+	// First request is fast; subsequent requests stall past Duration and hit
+	// per-op Timeout. The stalled request must be counted as an error (and fail
+	// the budget) rather than disappearing when Duration fires.
+	sc := FuncScenario{
+		ScenarioName: "stalled-duration",
+		RunFn: func(ctx context.Context, _ int, seq int64) error {
+			if seq == 1 {
+				return nil
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+	budget := Budget{Scenario: "stalled-duration", MaxP95: 50 * time.Millisecond}
+	res, err := RunScenario(context.Background(), sc, RunConfig{
+		Concurrency: 1,
+		Duration:    20 * time.Millisecond,
+		Timeout:     40 * time.Millisecond,
+		Budget:      &budget,
+	})
+	if err != nil {
+		t.Fatalf("RunScenario: %v", err)
+	}
+	if res.Summary.Errors == 0 {
+		t.Fatalf("expected stalled request to be counted as an error, got %+v", res.Summary)
+	}
+	if res.Passed {
+		t.Fatal("budget must fail when a request stalls and times out during --duration")
+	}
+}
+
 func TestRunScenarioWarmupAllFailAborts(t *testing.T) {
 	sc := FuncScenario{
 		ScenarioName: "broken",
@@ -197,25 +229,28 @@ func TestLoginScenarioLiveValidationAndCleanup(t *testing.T) {
 		t.Fatalf("successes=%d logoutCalls=%d, want 2/2", res.Summary.Successes, logoutCalls.Load())
 	}
 
-	// 2. Malformed or missing-token login response counts as an error.
-	loginBody.Store(`{"token":""}`)
-	sc = NewLoginScenario(client, srv.URL, creds, LoginScenarioOptions{CleanupTokens: true})
-	res, err = RunScenario(context.Background(), sc, RunConfig{Concurrency: 1, Samples: 2})
-	if err != nil {
-		t.Fatalf("RunScenario returned unexpected err: %v", err)
-	}
-	if res.Summary.Errors != 2 {
-		t.Fatalf("missing token errors = %d, want 2", res.Summary.Errors)
-	}
+	// 2. Malformed or missing-token login response counts as an error regardless
+	// of whether CleanupTokens is enabled.
+	for _, cleanup := range []bool{false, true} {
+		loginBody.Store(`{"token":""}`)
+		sc = NewLoginScenario(client, srv.URL, creds, LoginScenarioOptions{CleanupTokens: cleanup})
+		res, err = RunScenario(context.Background(), sc, RunConfig{Concurrency: 1, Samples: 2})
+		if err != nil {
+			t.Fatalf("RunScenario(cleanup=%v) returned unexpected err: %v", cleanup, err)
+		}
+		if res.Summary.Errors != 2 {
+			t.Fatalf("missing token (cleanup=%v) errors = %d, want 2", cleanup, res.Summary.Errors)
+		}
 
-	loginBody.Store(`not-json`)
-	sc = NewLoginScenario(client, srv.URL, creds, LoginScenarioOptions{CleanupTokens: true})
-	res, err = RunScenario(context.Background(), sc, RunConfig{Concurrency: 1, Samples: 1})
-	if err != nil {
-		t.Fatalf("RunScenario returned unexpected err: %v", err)
-	}
-	if res.Summary.Errors != 1 {
-		t.Fatalf("malformed json errors = %d, want 1", res.Summary.Errors)
+		loginBody.Store(`not-json`)
+		sc = NewLoginScenario(client, srv.URL, creds, LoginScenarioOptions{CleanupTokens: cleanup})
+		res, err = RunScenario(context.Background(), sc, RunConfig{Concurrency: 1, Samples: 1})
+		if err != nil {
+			t.Fatalf("RunScenario(cleanup=%v) returned unexpected err: %v", cleanup, err)
+		}
+		if res.Summary.Errors != 1 {
+			t.Fatalf("malformed json (cleanup=%v) errors = %d, want 1", cleanup, res.Summary.Errors)
+		}
 	}
 
 	// 3. Failing logout surfaces a cleanup error from RunScenario.

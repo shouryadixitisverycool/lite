@@ -392,18 +392,18 @@ func NewLoginScenario(client *http.Client, baseURL string, creds []LoginCredenti
 				return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 			}
 
+			var parsed struct {
+				Token string `json:"token"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				return fmt.Errorf("decode login response: %w", err)
+			}
+			if parsed.Token == "" {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				return errors.New("login response missing token")
+			}
 			if opts.CleanupTokens {
-				var parsed struct {
-					Token string `json:"token"`
-				}
-				if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-					_, _ = io.Copy(io.Discard, resp.Body)
-					return fmt.Errorf("decode login response: %w", err)
-				}
-				if parsed.Token == "" {
-					_, _ = io.Copy(io.Discard, resp.Body)
-					return errors.New("login response missing token")
-				}
 				mu.Lock()
 				createdTokens = append(createdTokens, parsed.Token)
 				mu.Unlock()

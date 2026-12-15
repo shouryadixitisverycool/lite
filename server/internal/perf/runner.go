@@ -157,8 +157,6 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 		}
 	}
 
-	measureCtx, cancelMeasure := context.WithCancel(ctx)
-	defer cancelMeasure()
 	var durationExpired atomic.Bool
 
 	var seq atomic.Int64
@@ -183,16 +181,19 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 			ready <- struct{}{}
 			<-start
 
-			for measureCtx.Err() == nil {
+			// Stop starting new requests once cfg.Duration expires, but let
+			// already-started requests complete under ctx / cfg.Timeout so
+			// stalled or slow requests are recorded rather than dropped.
+			for ctx.Err() == nil && !durationExpired.Load() {
 				n := seq.Add(1)
 				if cfg.Samples > 0 && int(n) > cfg.Samples {
 					break
 				}
 
-				opCtx := measureCtx
+				opCtx := ctx
 				var opCancel context.CancelFunc
 				if cfg.Timeout > 0 {
-					opCtx, opCancel = context.WithTimeout(measureCtx, cfg.Timeout)
+					opCtx, opCancel = context.WithTimeout(ctx, cfg.Timeout)
 				}
 				t0 := time.Now()
 				err := sc.RunOne(opCtx, workerID, n)
@@ -201,12 +202,6 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 					opCancel()
 				}
 
-				// Ignore cancellation triggered by the measurement duration
-				// expiring mid-request; count genuine parent cancellations or
-				// per-op timeouts as errors.
-				if err != nil && durationExpired.Load() && ctx.Err() == nil && errors.Is(err, context.Canceled) {
-					break
-				}
 				if err != nil {
 					localErrs++
 					if len(localErrMsgs) < maxRecordedErrors && !slices.Contains(localErrMsgs, err.Error()) {
@@ -229,7 +224,6 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 	if cfg.Duration > 0 {
 		stopTimer = time.AfterFunc(cfg.Duration, func() {
 			durationExpired.Store(true)
-			cancelMeasure()
 		})
 		defer stopTimer.Stop()
 	}

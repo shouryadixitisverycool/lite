@@ -61,7 +61,7 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
-func run(args []string) int {
+func run(args []string) (exitCode int) {
 	fs := flag.NewFlagSet("lite-bench", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 
@@ -185,7 +185,14 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "error: start embedded server: %v\n", err)
 			return 1
 		}
-		defer func() { _ = embedded.Close() }()
+		defer func() {
+			if closeErr := embedded.Close(); closeErr != nil {
+				fmt.Fprintf(os.Stderr, "error: close embedded server: %v\n", closeErr)
+				if exitCode == 0 {
+					exitCode = 1
+				}
+			}
+		}()
 
 		activeBaseURL = embedded.BaseURL
 		targetLabel = "embedded"
