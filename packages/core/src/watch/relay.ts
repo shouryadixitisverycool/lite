@@ -179,6 +179,8 @@ export class WatchRelay {
   /** From `NodeClient`. Results are held while false. */
   private watchIsConnected = true;
   private disconnectedAt = 0;
+  /** Pacing entries from just before a drop, to be written again on reconnect. */
+  private repeatOnReconnect: Array<{ at: number; count: number }> = [];
   private listedOnce = false;
   /** Results written to the watch recently, for pacing. */
   private recentAcks: Array<{ at: number; count: number }> = [];
@@ -234,39 +236,48 @@ export class WatchRelay {
     // NodeClient reports changes, not the state at subscribe time, so ask once. This runs as a
     // queued job: commands delivered meanwhile wait until the connection state is known.
     await this.exclusive("start", async () => {
-      let connected = true;
+      let connected: boolean;
       try {
         connected = await this.transport.isWatchConnected();
       } catch (error) {
+        // Unknown: keep what we last knew.
         this.onError(error, "isWatchConnected");
+        connected = this.watchIsConnected;
       }
-      if (!changedDuringStart) {
-        this.watchIsConnected = connected;
-        if (!connected) this.disconnectedAt = this.now();
-      }
+      if (!changedDuringStart) this.applyConnection(connected);
     });
+    if (this.stopped) return;
     await this.resync();
   }
 
   private setWatchConnected(connected: boolean): void {
-    if (connected === this.watchIsConnected) {
-      if (connected) void this.resync();
-      return;
+    const wasConnected = this.watchIsConnected;
+    this.applyConnection(connected);
+    if (connected) {
+      void this.resync();
+    } else if (wasConnected && this.pending.size > 0) {
+      // Keep applying what's queued, so the phone's screen stays current. Results are held.
+      void this.exclusive("commands", async () => {
+        await this.passInLock();
+      });
     }
-    const now = this.now();
+  }
+
+  /** The one place the connection flag changes. */
+  private applyConnection(connected: boolean): void {
+    if (connected === this.watchIsConnected) return;
     if (!connected) {
       this.watchIsConnected = false;
-      this.disconnectedAt = now;
+      this.disconnectedAt = this.now();
       this.cancelFollowUp();
       return;
     }
-    // The pacing window stood still while the watch was away: the last results written before
-    // the drop may never have reached it. Shift them forward so they still count for the rest
-    // of their interval, and the reconnect write repeats them before anything replaces them.
-    const away = Math.max(0, now - this.disconnectedAt);
-    this.recentAcks = this.recentAcks.map((r) => ({ ...r, at: r.at + away }));
+    // The last results written before the drop may never have reached the watch. The next
+    // resync writes them again before anything else, and gives that write a full interval.
+    const cutoff = this.disconnectedAt - WATCH_BACKLOG_PASS_MS;
+    this.repeatOnReconnect = this.recentAcks.filter((r) => r.at > cutoff);
+    this.recentAcks = [];
     this.watchIsConnected = true;
-    void this.resync();
   }
 
   stop(): void {
@@ -341,6 +352,22 @@ export class WatchRelay {
       // haven't changed. The pass below may already write it.
       this.lastPublishedJson = null;
       await this.listIntoPending();
+      if (this.repeatOnReconnect.length > 0 && this.watchIsConnected) {
+        // Repeat the results written just before the drop, then hold new ones back for a full
+        // interval from this write.
+        const repeat = this.repeatOnReconnect;
+        try {
+          await this.publishInLock(true);
+          this.repeatOnReconnect = [];
+          const count = repeat.reduce((n, r) => n + r.count, 0);
+          this.recentAcks.push({ at: this.now(), count });
+        } catch (error) {
+          this.onError(error, "putState");
+          this.retryPublishLater();
+          this.scheduleAfterPass("put_failed");
+          return;
+        }
+      }
       const flushed = await this.passInLock();
       // A failed write in the pass is already being retried.
       if (flushed === "put_failed") return;
@@ -641,13 +668,18 @@ export class WatchRelay {
    * latest state on reconnect, so earlier writes could be lost. `resync()` sends on reconnect.
    */
   private async flushCommittedInLock(): Promise<FlushResult> {
+    // While the watch is away nothing is written or deleted. Reconnect resyncs.
+    if (!this.watchIsConnected) {
+      return this.committed.size > 0 || this.undeletable.size > 0
+        ? "hold"
+        : "ok";
+    }
     let result: FlushResult = "ok";
     for (const path of [...this.undeletable]) {
       if (await this.deleteItem(path)) this.undeletable.delete(path);
       else result = "delete_failed";
     }
     if (this.committed.size === 0) return result;
-    if (!this.watchIsConnected) return result === "ok" ? "hold" : result;
 
     for (const path of [...this.committed.keys()]) {
       if (!this.sentPaths.has(path)) continue;

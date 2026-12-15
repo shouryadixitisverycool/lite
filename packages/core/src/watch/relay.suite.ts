@@ -2028,6 +2028,124 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("council round 8 fixes", () => {
+    async function batchThenDrop(
+      h: RelayHarness,
+      fx: WorkoutFixture,
+      dropAfterMs: number,
+    ) {
+      const first = Array.from({ length: 100 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(...first.map((c) => h.transport.put(c)));
+      await h.relay.idle();
+      await h.scheduler.advanceBy(dropAfterMs);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      const held = Array.from({ length: 150 }, () =>
+        h.watch.undone(fx.workoutId, S(fx, 2, 1)),
+      );
+      h.transport.deliver(...held.map((c) => h.transport.put(c)));
+      await h.relay.idle();
+      await h.scheduler.advanceBy(60_000);
+      return first.map((c) => c.msgId);
+    }
+
+    it("a drop late in the interval still gets a full second for the repeat", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = await batchThenDrop(h, fx, 950);
+      h.transport.setConnected(true);
+      await h.relay.idle();
+      await h.scheduler.advanceBy(60);
+      h.transport.deliver(
+        h.transport.put(h.watch.undone(fx.workoutId, S(fx, 2, 1))),
+      );
+      await h.relay.idle();
+      await h.scheduler.advanceBy(900);
+      await h.relay.idle();
+      // Everything written in the second after the repeat still carries the pre-drop results.
+      const ids = new Set(handledIds(h.transport.lastState));
+      for (const id of first) expect(ids.has(id)).toBe(true);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("stop and start across a drop repeat the pre-drop results first", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      const first = await batchThenDrop(h, fx, 500);
+      h.relay.stop();
+      h.transport.connected = true; // back while nobody listened
+      const logStart = h.transport.log.length;
+      await h.relay.start();
+      const firstPut = h.transport.log
+        .slice(logStart)
+        .find((e) => e.op === "put");
+      if (firstPut?.op !== "put") throw new Error("no write");
+      const ids = new Set(handledIds(firstPut.state));
+      for (const id of first) expect(ids.has(id)).toBe(true);
+      expect(h.transport.items.size).toBe(150); // held ones wait a full second
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+
+    it("a failed connection probe keeps the last known state", async () => {
+      const h = await harness();
+      const fx = await started(h);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      h.relay.stop();
+      h.transport.isWatchConnected = async () => {
+        throw new Error("ApiException: 17");
+      };
+      h.transport.put(h.watch.done(fx.workoutId, S(fx, 0, 0), T(5)));
+      await h.relay.start();
+      await h.relay.idle();
+      expect(setRow(h, S(fx, 0, 0))?.completedAt).toBe(T(5));
+      expect(h.transport.items.size).toBe(1); // held, not deleted
+      h.relay.stop();
+    });
+
+    it("a drop mid-backlog still applies what was queued", async () => {
+      const h = await harness();
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "a", sets: 150 }],
+      });
+      await h.relay.start();
+      h.transport.deliver(
+        ...nth(fx.setIds, 0).map((s) =>
+          h.transport.put(h.watch.done(fx.workoutId, s, T(5))),
+        ),
+      );
+      await h.relay.idle();
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      expect(h.store.listSets(fx.workoutId).every((r) => r.completedAt)).toBe(
+        true,
+      );
+      expect(h.scheduler.timers.size).toBe(0);
+      h.relay.stop();
+    });
+
+    it("nothing wakes the relay while the watch is away", async () => {
+      const h = await harness();
+      await started(h);
+      h.transport.setConnected(false);
+      await h.relay.idle();
+      const item = { path: "/lite/v1/cmd/garbage", data: "{}" };
+      h.transport.items.set(item.path, item.data);
+      h.transport.failDeletes = 5;
+      h.transport.deliver(item);
+      await h.relay.idle();
+      expect(h.scheduler.timers.size).toBe(0);
+      h.transport.failDeletes = 0;
+      h.transport.setConnected(true);
+      await settle(h);
+      expect(h.transport.items.size).toBe(0);
+    });
+  });
+
   describe("long workout", () => {
     it("30 exercises x 5 sets through the watch with duplicates and reordering", async () => {
       const h = await harness();
