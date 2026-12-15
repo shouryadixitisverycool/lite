@@ -10,6 +10,8 @@ import { SyncEngine, type SyncEngineEvent } from "../sync/engine.ts";
 import {
   createLocalWriter,
   type OutboxEntry,
+  type StoredExerciseEntry,
+  type StoredWorkoutSet,
   type SyncStore,
   type SyncStoreTx,
 } from "../sync/store.ts";
@@ -54,20 +56,48 @@ const mapExercise = (title: string): Uuid | null =>
  * store, so it also proves earlier sets are visible when it runs.
  */
 function weightPrJudge(calls: ImportedSetForPr[] = []) {
+  // Per transaction, the entries and sets of workouts other than the one
+  // being written. The importer writes a workout's sets before moving on and
+  // nothing else writes during these tests, so those rows don't change
+  // within the transaction. Keyed by tx, so a rolled-back transaction's
+  // reads are never reused. Without this the judge is O(sets x workouts)
+  // queries and the crash tests take seconds each.
+  const cache = new WeakMap<
+    SyncStoreTx,
+    Map<Uuid, { entries: StoredExerciseEntry[]; sets: StoredWorkoutSet[] }>
+  >();
   return async (tx: SyncStoreTx, set: ImportedSetForPr): Promise<PrKind[]> => {
     calls.push(set);
     if (set.weightG === null) return [];
+    let byWorkout = cache.get(tx);
+    if (!byWorkout) {
+      byWorkout = new Map();
+      cache.set(tx, byWorkout);
+    }
     const startedMs = Date.parse(set.workoutStartedAt);
+    if (byWorkout.has(set.workoutId)) {
+      throw new Error(
+        `weightPrJudge saw workout ${set.workoutId} again after caching it in the same tx`,
+      );
+    }
     let best: number | null = null;
     for (const w of await tx.listWorkouts(SAM)) {
       if (Date.parse(w.startedAt) > startedMs) continue;
+      let rows = byWorkout.get(w.id);
+      if (!rows) {
+        rows = {
+          entries: await tx.listEntriesByWorkout(w.id),
+          sets: await tx.listSetsByWorkout(w.id),
+        };
+        if (w.id !== set.workoutId) byWorkout.set(w.id, rows);
+      }
       const entries = new Set(
-        (await tx.listEntriesByWorkout(w.id))
+        rows.entries
           .filter((e) => e.exerciseId === set.exerciseId)
           .map((e) => e.id),
       );
       if (entries.size === 0) continue;
-      for (const s of await tx.listSetsByWorkout(w.id)) {
+      for (const s of rows.sets) {
         if (s.id === set.setId || s.completedAt === null) continue;
         if (!entries.has(s.entryId) || s.weightG === null) continue;
         best = best === null ? s.weightG : Math.max(best, s.weightG);

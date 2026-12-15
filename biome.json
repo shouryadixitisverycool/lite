@@ -60,7 +60,10 @@
       }
     },
     {
-      "includes": ["packages/core/src/**/*.node.test.ts"],
+      "includes": [
+        "packages/core/src/**/*.node.test.ts",
+        "packages/core/src/**/*.node.bench.ts"
+      ],
       "linter": {
         "rules": {
           "correctness": {

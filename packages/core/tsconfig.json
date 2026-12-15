@@ -7,6 +7,6 @@
     "moduleResolution": "NodeNext",
     "types": []
   },
-  "include": ["src", "vitest.config.ts"],
-  "exclude": ["src/**/*.node.test.ts"]
+  "include": ["src", "vitest.config.ts", "vitest.bench.config.ts"],
+  "exclude": ["src/**/*.node.test.ts", "src/**/*.node.bench.ts"]
 }

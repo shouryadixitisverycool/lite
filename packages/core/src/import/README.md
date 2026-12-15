@@ -37,4 +37,4 @@ There's no import state to save. Each transaction holds whole workouts, so after
 
 ## Speed
 
-`import-bench.node.test.ts` imports 400 workouts and 10,000 sets while tapping a live set every 25 ms. Transactions hold whole workouts up to 100 rows, about 11 ms each on `node:sqlite`. The longer ones are SQLite WAL auto-checkpoints, which happen inside whichever commit crosses 1,000 WAL pages, including a live set's own commit.
+`pnpm bench` runs `import.node.bench.ts`, which imports 400 workouts and 10,000 sets while tapping a live set every 25 ms. Transactions hold whole workouts up to 100 rows, about 11 ms each on `node:sqlite`. With `SqliteSyncStore`'s default idle checkpointing, live-set p95 stays under the 20 ms budget; with SQLite's default 1,000-page auto-checkpoint, live-set p95 spikes to 35 to 42 ms.
