@@ -362,6 +362,58 @@ describe("groupHevyRows", () => {
     });
   });
 
+  it("takes the custom kind from the oldest workout, whatever the row order", async () => {
+    const t = (start_time: string, o: Partial<HevyCsvRow>) =>
+      hevyRow({
+        title: start_time,
+        start_time,
+        exercise_title: "Plank",
+        weight_kg: "",
+        reps: "",
+        duration_seconds: "",
+        ...o,
+      });
+    const newestFirst = [
+      t("2024-03-01 10:00", { weight_kg: "10", reps: "5" }),
+      t("2024-02-01 10:00", {}),
+      t("2024-01-01 10:00", { duration_seconds: "60" }),
+      t("not a date", { reps: "3" }),
+    ];
+    for (const rows of [newestFirst, [...newestFirst].reverse()]) {
+      const grouped = await groupHevyRows(rows, UTC);
+      expect(grouped.kindByExerciseTitle.get("Plank")).toBe("duration");
+    }
+  });
+
+  it("reads an end time in the repeated hour as the second pass when the first is before the start", async () => {
+    const grouped = await groupHevyRows(
+      [
+        hevyRow({
+          start_time: "2024-11-03 01:45",
+          end_time: "2024-11-03 01:15",
+        }),
+      ],
+      { userId: USER, timeZone: "America/New_York" },
+    );
+    const w = grouped.workouts[0];
+    expect(w?.startedAtMs).toBe(Date.UTC(2024, 10, 3, 5, 45));
+    // Second 01:15 is EST (UTC-5).
+    expect(w?.finishedAtMs).toBe(Date.UTC(2024, 10, 3, 6, 15));
+  });
+
+  it("drops the second of two parseable workouts whose names collide", async () => {
+    const grouped = await groupHevyRows(
+      [
+        hevyRow({ title: "Push", start_time: "2024-01-15 07:30:00" }),
+        hevyRow({ title: "00:Push", start_time: "2024-01-15 07:30" }),
+      ],
+      UTC,
+    );
+    expect(grouped.workouts[0]?.id).not.toBeNull();
+    expect(grouped.workouts[1]?.startedAtMs).not.toBeNull();
+    expect(grouped.workouts[1]?.id).toBeNull();
+  });
+
   it("reads async iterables", async () => {
     async function* rows() {
       yield hevyRow();
@@ -379,6 +431,7 @@ describe("field helpers", () => {
     expect(parseNumber("0x10")).toBeNull();
     expect(parseNumber("Infinity")).toBeNull();
     expect(parseNumber("12,5")).toBe(12.5);
+    expect(parseNumber("1,000")).toBeNull();
     expect(parseNumber(" 8.0 ")).toBe(8);
     expect(parseNumber(".5")).toBe(0.5);
     expect(parseNumber("-2")).toBe(-2);
@@ -388,6 +441,7 @@ describe("field helpers", () => {
     expect(cleanText("  hi  ", 100)).toBe("hi");
     expect(cleanText("\u0000", 100)).toBeNull();
     expect(cleanText("abc   def", 4)).toBe("abc");
+    expect(cleanText("💪", 1)).toBeNull();
   });
 
   it("finds no kind in a row without numbers", () => {

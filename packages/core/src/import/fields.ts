@@ -24,11 +24,13 @@ function cutToLength(value: string, max: number): string {
 export function cleanText(raw: string, max: number): string | null {
   const trimmed = raw.replaceAll("\u0000", "").trim();
   if (trimmed === "") return null;
-  return cutToLength(trimmed, max).trimEnd();
+  const cut = cutToLength(trimmed, max).trimEnd();
+  return cut === "" ? null : cut;
 }
 
 const NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-const COMMA_DECIMAL_RE = /^[+-]?\d+,\d+$/;
+// One or two digits after the comma: "12,5" is 12.5, "1,000" doesn't parse.
+const COMMA_DECIMAL_RE = /^[+-]?\d+,\d{1,2}$/;
 
 /** Parses a decimal number. Empty or anything that doesn't parse is `null`. */
 export function parseNumber(raw: string | undefined): number | null {

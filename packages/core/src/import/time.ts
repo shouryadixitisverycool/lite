@@ -162,10 +162,16 @@ function zoneOffsetMs(timeZone: string, utcMs: number): number {
 const DAY_MS = 86_400_000;
 
 /**
+ * Which of two instants to use for a wall time that happens twice (the hour
+ * after clocks go back).
+ */
+export type FoldChoice = "first" | "second";
+
+/**
  * Converts a wall-clock time in `timeZone` to UTC ms.
  *
  * - A time that happens twice (the hour after clocks go back) resolves to
- *   the first one.
+ *   the first one, or the second with `fold: "second"`.
  * - A time that never happens (the hour skipped when clocks go forward) uses
  *   the offset from before the change, which lands after the gap: 02:30 on a
  *   spring-forward night becomes 03:30.
@@ -173,6 +179,7 @@ const DAY_MS = 86_400_000;
 export function zonedWallTimeToUtcMs(
   wallAsUtcMs: number,
   timeZone: string,
+  fold: FoldChoice = "first",
 ): number {
   const before = zoneOffsetMs(timeZone, wallAsUtcMs - DAY_MS);
   const after = zoneOffsetMs(timeZone, wallAsUtcMs + DAY_MS);
@@ -184,7 +191,7 @@ export function zonedWallTimeToUtcMs(
   if (candidates.length === 0) {
     return wallAsUtcMs - before;
   }
-  return Math.min(...candidates);
+  return fold === "first" ? Math.min(...candidates) : Math.max(...candidates);
 }
 
 /**
@@ -195,6 +202,7 @@ export function zonedWallTimeToUtcMs(
 export function parseHevyTimestamp(
   raw: string,
   timeZone: string,
+  fold: FoldChoice = "first",
 ): number | null {
   const wall = parseWallTime(raw);
   if (!wall) return null;
@@ -203,7 +211,7 @@ export function parseHevyTimestamp(
   const utc =
     wall.offsetMinutes !== null
       ? asUtc - wall.offsetMinutes * 60_000
-      : zonedWallTimeToUtcMs(asUtc, timeZone);
+      : zonedWallTimeToUtcMs(asUtc, timeZone, fold);
   // Keep the year at four digits so the RFC 3339 string stays valid.
   if (utc < 0 || utc >= Date.UTC(10000, 0, 1)) return null;
   return utc;

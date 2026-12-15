@@ -117,8 +117,8 @@ export async function groupHevyRows(
   const userId = options.userId.toLowerCase();
   const workouts: HevyWorkoutPlan[] = [];
   const occurrences = new Map<string, number>();
-  const kindByExerciseTitle = new Map<string, ExerciseKind>();
-  const kindPending = new Set<string>();
+  // Per title, the kind from the first numbered row of each workout that has one.
+  const kindCandidates = new Map<string, Map<HevyWorkoutPlan, ExerciseKind>>();
   let current: OpenWorkout | null = null;
   let rowCount = 0;
 
@@ -127,7 +127,12 @@ export async function groupHevyRows(
     const startedAtMs = parseHevyTimestamp(row.start_time, options.timeZone);
     let finishedAtMs: number | null = null;
     if (startedAtMs !== null) {
-      const end = parseHevyTimestamp(row.end_time, options.timeZone);
+      let end = parseHevyTimestamp(row.end_time, options.timeZone);
+      if (end !== null && end < startedAtMs) {
+        // A workout that crosses the repeated hour when clocks go back ends
+        // in the second pass through that hour.
+        end = parseHevyTimestamp(row.end_time, options.timeZone, "second");
+      }
       // A missing or unreadable end, or one before the start, becomes the start.
       finishedAtMs = end !== null && end >= startedAtMs ? end : startedAtMs;
     }
@@ -224,26 +229,46 @@ export async function groupHevyRows(
     });
 
     const title = row.exercise_title;
-    if (!kindByExerciseTitle.has(title)) {
+    let perWorkout = kindCandidates.get(title);
+    if (!perWorkout) {
+      perWorkout = new Map();
+      kindCandidates.set(title, perWorkout);
+    }
+    if (!perWorkout.has(workout.plan)) {
       const kind = kindFromRow(row);
-      if (kind !== null) {
-        kindByExerciseTitle.set(title, kind);
-        kindPending.delete(title);
-      } else {
-        kindPending.add(title);
-      }
+      if (kind !== null) perWorkout.set(workout.plan, kind);
     }
   }
   if (current) closeWorkout(current);
 
-  for (const title of kindPending) {
-    kindByExerciseTitle.set(title, "weightReps");
+  // The kind comes from the oldest workout that has a numbered row for the
+  // title (unreadable starts last, ties in file order), so exports of the
+  // same history in any row order, or with newer workouts added, agree.
+  // `kind` can't change once the server has it.
+  const kindByExerciseTitle = new Map<string, ExerciseKind>();
+  const age = (w: HevyWorkoutPlan) => w.startedAtMs ?? Number.POSITIVE_INFINITY;
+  for (const [title, perWorkout] of kindCandidates) {
+    let best: HevyWorkoutPlan | null = null;
+    for (const w of perWorkout.keys()) {
+      if (
+        best === null ||
+        age(w) < age(best) ||
+        (age(w) === age(best) && w.fileOrder < best.fileOrder)
+      ) {
+        best = w;
+      }
+    }
+    kindByExerciseTitle.set(
+      title,
+      best === null ? "weightReps" : (perWorkout.get(best) as ExerciseKind),
+    );
   }
 
-  // Two different (title, start_time, occurrence) triples can only hash the
-  // same name when `start_time` itself holds a colon-separated title tail,
-  // which never parses as a date. Keep the first and drop the rest anyway,
-  // so the writer never sees one ID twice.
+  // The name joins fields with colons, and timestamps contain colons, so two
+  // parseable workouts can hash the same name: start "2024-01-15 07:30" with
+  // title "00:Push" and start "2024-01-15 07:30:00" with title "Push". The
+  // name format is fixed by the spec, so keep the first and mark the rest
+  // unreadable; the writer never sees one ID twice.
   const seen = new Set<Uuid>();
   for (const w of workouts) {
     if (w.id === null) continue;

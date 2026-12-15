@@ -54,6 +54,9 @@ export interface HevyImportOptions {
    * set (local, and imported earlier in this run, including the earlier sets
    * of the same workout) is already in `tx`. Same contract as live logging:
    * sets that start later than this one are also in `tx` and must be ignored.
+   * So must sets of a different workout with the same `startedAt` (one
+   * imported earlier, say); the importer's own order breaks those ties only
+   * within a run.
    */
   computePrKinds: (
     tx: SyncStoreTx,
@@ -64,8 +67,9 @@ export interface HevyImportOptions {
    * change now that older history exists. The importer patches the ones that
    * really differ. Runs at the end of every run, even one that imported
    * nothing, so a run killed between the last chunk and this pass finishes it
-   * on the next try. `earliestImportedStartedAt` is `null` when this run
-   * wrote no workouts.
+   * on the next try. `earliestImportedStartedAt` is the earliest start of
+   * any workout from this file that is on the device now, whether this run
+   * or an earlier, interrupted one wrote it. It's `null` only when none is.
    */
   recomputePrKinds: (
     tx: SyncStoreTx,
@@ -208,9 +212,9 @@ function workoutRowCount(w: HevyWorkoutPlan): number {
 }
 
 function samePrKinds(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  return b.every((k) => set.has(k));
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size === sb.size && [...sb].every((k) => sa.has(k));
 }
 
 /**
@@ -350,7 +354,9 @@ async function runImport(
   };
   runOptions.onProgress?.({ ...progress });
 
-  let earliestImportedMs: number | null = null;
+  // Counted after commit, so a rolled-back chunk counts nothing.
+  const createdCustom = new Set<Uuid>();
+  const reusedCustom = new Set<Uuid>();
 
   for (let start = 0; start < toWrite.length; ) {
     if (start > 0) await yieldToUi();
@@ -371,11 +377,10 @@ async function runImport(
         entries: 0,
         sets: 0,
         ops: 0,
-        customCreated: 0,
-        customReused: 0,
+        customCreated: [] as Uuid[],
+        customExisting: [] as Uuid[],
         alreadyImported: 0,
         deletedBefore: 0,
-        earliestMs: null as number | null,
       };
       const meta = await tx.getMetadata();
       const deletedNow = new Set(meta.hevyDeletedSkippedIds);
@@ -400,14 +405,14 @@ async function runImport(
           if (ex.customKind === null || customDone.has(ex.id)) continue;
           customDone.add(ex.id);
           if ((await tx.getCustomExercise(ex.id)) !== null) {
-            r.customReused += 1;
+            r.customExisting.push(ex.id);
             continue;
           }
           await writer.createCustomExercise(tx, ex.id, {
             name: customExerciseName(e.rawExerciseTitle),
             kind: ex.customKind,
           });
-          r.customCreated += 1;
+          r.customCreated.push(ex.id);
           r.ops += 1;
         }
       }
@@ -462,14 +467,13 @@ async function runImport(
               distanceM: s.distanceM,
               rpe: s.rpe,
               completedAt: startedAt,
-              prKinds: [...prKinds],
+              prKinds: [...new Set(prKinds)],
             });
             r.sets += 1;
             r.ops += 1;
           }
         }
         r.workouts += 1;
-        if (r.earliestMs === null) r.earliestMs = w.startedAtMs;
       }
       return r;
     });
@@ -478,13 +482,14 @@ async function runImport(
     result.entriesImported += chunkResult.entries;
     result.setsImported += chunkResult.sets;
     result.opsAppended += chunkResult.ops;
-    result.customExercisesCreated += chunkResult.customCreated;
-    result.customExercisesReused += chunkResult.customReused;
+    for (const id of chunkResult.customCreated) createdCustom.add(id);
+    for (const id of chunkResult.customExisting) {
+      if (!createdCustom.has(id)) reusedCustom.add(id);
+    }
+    result.customExercisesCreated = createdCustom.size;
+    result.customExercisesReused = reusedCustom.size;
     result.skippedAlreadyImported += chunkResult.alreadyImported;
     result.skippedDeletedBefore += chunkResult.deletedBefore;
-    if (earliestImportedMs === null && chunkResult.earliestMs !== null) {
-      earliestImportedMs = chunkResult.earliestMs;
-    }
     progress.workoutsDone += chunk.length;
     progress.workoutsImported += chunkResult.workouts;
     progress.setsImported += chunkResult.sets;
@@ -497,18 +502,24 @@ async function runImport(
   runOptions.onProgress?.({ ...progress });
   const patches = await store.transaction(async (tx) => {
     await assertReady(tx);
+    // Earliest workout from this file on the device, written by this run or
+    // an interrupted earlier one. A resumed run alone would miss the latter.
+    let earliestMs: number | null = null;
+    for (const w of file.workouts) {
+      if (w.id === null || w.startedAtMs === null) continue;
+      if (earliestMs !== null && w.startedAtMs >= earliestMs) continue;
+      if ((await tx.getWorkout(w.id)) !== null) earliestMs = w.startedAtMs;
+    }
     const updates = await options.recomputePrKinds(tx, {
       earliestImportedStartedAt:
-        earliestImportedMs === null
-          ? null
-          : toWireTimestamp(earliestImportedMs),
+        earliestMs === null ? null : toWireTimestamp(earliestMs),
     });
     let n = 0;
     for (const u of updates) {
       const existing = await tx.getSet(u.setId);
       if (!existing || existing.ownerId !== userId) continue;
       if (samePrKinds(existing.prKinds, u.prKinds)) continue;
-      await writer.patchSet(tx, u.setId, { prKinds: [...u.prKinds] });
+      await writer.patchSet(tx, u.setId, { prKinds: [...new Set(u.prKinds)] });
       n += 1;
     }
     return n;

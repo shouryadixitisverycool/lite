@@ -248,6 +248,9 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
         onChunkCommitted: () => commits.push(store.getOutbox().length),
       });
       expect(result.workoutsImported).toBe(60);
+      // Created in one chunk and used in later ones is not "reused".
+      expect(result.customExercisesReused).toBe(0);
+      expect(result.customExercisesCreated).toBeGreaterThan(0);
       // 5 rows per workout, so 20 per chunk. Snapshot read, three chunks, the PR pass.
       expect(result.transactions).toBe(5);
       expect(commits).toHaveLength(3);
@@ -385,10 +388,19 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
         ).toHaveLength(partialWorkouts);
 
         const restarted = await harness.restart(store);
+        const contexts: Array<string | null> = [];
         const result = await importHevyRows(
           rows,
-          baseOptions(restarted, { computePrKinds: weightPrJudge() }),
+          baseOptions(restarted, {
+            computePrKinds: weightPrJudge(),
+            recomputePrKinds: (_tx, ctx) => {
+              contexts.push(ctx.earliestImportedStartedAt);
+              return [];
+            },
+          }),
         );
+        // Covers the workouts the crashed run wrote, not just this run's.
+        expect(contexts).toEqual(["2023-01-02T07:00:00.000Z"]);
         expect(result.skippedAlreadyImported).toBe(partialWorkouts);
         expect(result.workoutsImported).toBe(70 - partialWorkouts);
 
@@ -453,7 +465,11 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
         baseOptions(store, { recomputePrKinds: recompute }),
       );
       expect(result).toMatchObject({ workoutsImported: 0, prPatches: 1 });
-      expect(seen).toEqual(["2023-01-02T07:00:00.000Z", null]);
+      // The retry wrote nothing, but the file's workouts are on the device.
+      expect(seen).toEqual([
+        "2023-01-02T07:00:00.000Z",
+        "2023-01-02T07:00:00.000Z",
+      ]);
       const last = store.getOutbox().at(-1);
       expect(last).toMatchObject({
         entity: "set",
