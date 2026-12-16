@@ -229,17 +229,21 @@ export function createStoreLookupPreviousPerformance(): LookupPreviousPerformanc
     const result = new Map<Uuid, PreviousPerformance>();
     const current = await tx.getWorkout(workoutId);
     if (!current) return result;
-    // Start time as a time, then id. An unparsable startedAt sorts first.
-    const order = (a: StoredWorkout, b: StoredWorkout) => {
-      const ms = (w: StoredWorkout) => {
-        const t = Date.parse(w.startedAt);
-        return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
-      };
-      return ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    // Start time as a time, then id. An unparsable startedAt sorts first. Parsed once each.
+    const key = (w: StoredWorkout) => {
+      const t = Date.parse(w.startedAt);
+      return { w, ms: Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY };
     };
+    type Keyed = ReturnType<typeof key>;
+    const order = (a: Keyed, b: Keyed) =>
+      a.ms - b.ms || (a.w.id < b.w.id ? -1 : a.w.id > b.w.id ? 1 : 0);
+    const now = key(current);
     const history = (await tx.listWorkouts(current.ownerId))
-      .filter((w) => w.finishedAt !== null && order(w, current) < 0)
-      .sort((a, b) => order(b, a));
+      .filter((w) => w.finishedAt !== null)
+      .map(key)
+      .filter((k) => order(k, now) < 0)
+      .sort((a, b) => order(b, a))
+      .map((k) => k.w);
     const wanted = new Set(queries.map((q) => q.exerciseId));
     // exerciseId -> that exercise's sets in its most recent workout, in position order.
     const found = new Map<Uuid, StoredWorkoutSet[]>();
