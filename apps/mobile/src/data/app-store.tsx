@@ -128,6 +128,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [local, session, resumeProfile]);
   useEffect(() => {
     if (!app) return;
+    // The store can finish opening after the user has already left the app.
+    if (AppState.currentState !== "active") app.sync.setForeground(false);
     const sub = AppState.addEventListener("change", (s) =>
       app.sync.setForeground(s === "active"),
     );
