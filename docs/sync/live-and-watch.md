@@ -12,7 +12,7 @@ That keeps one code path for data. Everything the friends screen shows, live or 
 
 `GET /v1/live` with `Upgrade: websocket`, plus the usual `Authorization` and `X-Lite-Protocol` headers. React Native's `WebSocket` accepts headers in its third constructor argument on both platforms.
 
-The client opens the socket when the app comes to the foreground and closes it when the app goes to the background. One socket per app.
+The client opens the socket when the app comes to the foreground and may close it when the app goes to the background. One socket per app. Closing the socket doesn't stop the [sync loop](push-pull.md#the-sync-loop): on Android it keeps pushing and pulling while the workout foreground service is up, so sets logged with the phone in a pocket still reach friends.
 
 ### Messages
 
@@ -31,7 +31,7 @@ Sent once after connect. The client pulls when it gets this, because it may have
 Something `owner` wrote changed, and you might be able to see it. `owner` is yourself (a change from your other device) or a friend. The client pulls. The server sends this after:
 
 - a push from `owner` commits. Sent to all of `owner`'s friends' sockets and `owner`'s own sockets, except the socket of the device that pushed (matched by `deviceId`).
-- an invite is accepted, or a friendship ends. Sent to both users.
+- an invite is accepted, someone registers with your server invite code (see [registering with a server invite](push-pull.md#registering-with-a-server-invite)), or a friendship ends. Sent to both users.
 
 The server doesn't check whether the change is visible to the recipient. A friend editing a routine wakes you for an empty pull, which hits the fast path. Checking would cost a query per recipient on every push.
 

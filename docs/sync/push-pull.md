@@ -73,6 +73,8 @@ One cycle:
 
 Triggers (app foreground, network back, a local write, a live `hello` or `changed`, pull to refresh) mark the loop dirty. If a cycle is running, another runs right after it, and only one: any number of triggers during a cycle add up to one follow-up. Otherwise one starts at once. Failures back off as in [retries](../sync-protocol.md#retries-and-backoff), and the triggers listed there cut a backoff short.
 
+The loop runs while the app is open. On Android it also runs while the workout foreground service is up, with the app in the background, so a workout logged with the phone in a pocket still reaches friends. Local writes and the other triggers keep marking it dirty there. The [live socket](live-and-watch.md#connecting) may be closed then, so no live trigger arrives, but push and pull work the same. Running the loop with the app closed and no workout in progress is [left for later](../sync-protocol.md#left-for-later-on-purpose).
+
 Running push and pull in one loop closes a race. If a pull's snapshot were taken while a push was in flight, the page could lack a set that the push just sent. The push response would clear the outbox row, and the page would then delete the set locally as "not on the server". With one loop, every page is fetched after the previous push committed. Writes the user makes while a page is in flight are pending ops, and the [pending-op rules](#pending-ops-win-locally) protect them.
 
 ## Push
@@ -366,6 +368,20 @@ In one `READ COMMITTED` transaction, in this order:
 6. Insert both friendship rows and bump each user's `rev` once. Every operation that touches two users' counters locks in user ID order.
 
 After commit, the server sends a live `changed` to both. Each pulls, sees the other in `owners` with no cursor entry, and gets their whole visible history.
+
+### Registering with a server invite
+
+A server invite code (`POST /v1/server-invites`, accounts PR) lets someone create an account. If a user made the code, `POST /v1/register` also makes the new user and that user friends, so a new person needs one code, not a code and a friend link. Codes made with `lite-server admin invite` have no creator and give no friendship. Neither does a code whose creator's account is gone, or a creator who already has 200 friends (`MaxFriends`). Registration still succeeds in all three cases.
+
+The friendship is part of the register transaction:
+
+1. Lock the invite row and the creator's `sync_state` row in the statement that checks the code. The new user's rows aren't visible to anyone else yet, so this is the only lock another transaction can wait on.
+2. After inserting the user and their `sync_state` row (`rev = 1`), one statement checks the creator's friend count, inserts both friendship rows, and bumps each user's `rev` once, the same writes as step 6 of an accept. The new user ends at `rev = 2`.
+3. A failure anywhere rolls all of it back, and the code stays unused.
+
+After commit, the server sends a live `changed` to both users, as for an accept. The new user has no socket yet, so in practice it nudges the creator, whose next pull shows the new friend in `owners`. The new user's first pull already lists the creator, with `friendsSince` set, and brings their visible history.
+
+A friend invite between the two afterwards gets `409 already_friends`. The register response doesn't change.
 
 ### Unfriend
 

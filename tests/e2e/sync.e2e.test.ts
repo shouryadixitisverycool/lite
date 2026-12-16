@@ -181,18 +181,11 @@ describe("lite-server x @lite/core contract", {
     assert.equal(alice.status, 201, JSON.stringify(alice.body));
     alicePhone = device("alice-phone", alice.body);
 
-    const invite = await api<{ code: string; expiresAt: string }>(
-      stack.baseUrl,
-      "POST",
-      "/v1/server-invites",
-      {
-        token: alicePhone.token as string,
-      },
-    );
-    assert.equal(invite.status, 201);
+    // An admin code, so Bob and Alice aren't friends until the friend
+    // invite scenario below. A user's server invite would befriend them.
     const bob = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
       body: {
-        inviteCode: invite.body.code,
+        inviteCode: await stack.adminInvite(),
         username: "bob",
         password: PASSWORD,
         device: { name: "Bob Phone", platform: "android" },
@@ -377,17 +370,9 @@ describe("lite-server x @lite/core contract", {
     assert.equal(again.body.friend.userId, alicePhone.userId);
 
     // Anyone else finds it used up.
-    const serverInvite = await api<{ code: string }>(
-      stack.baseUrl,
-      "POST",
-      "/v1/server-invites",
-      {
-        token: alicePhone.token as string,
-      },
-    );
     const carol = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
       body: {
-        inviteCode: serverInvite.body.code,
+        inviteCode: await stack.adminInvite(),
         username: "carol",
         password: PASSWORD,
         device: { name: "Carol Phone", platform: "other" },
@@ -545,6 +530,90 @@ describe("lite-server x @lite/core contract", {
     // Alice herself still has the planned set.
     await alicePhone.sync();
     assert.equal(alicePhone.store.listSets(liveWorkoutId).length, 3);
+  });
+
+  test("registering with a friend's server invite makes you friends", async () => {
+    // New users, so the scenarios after this one keep their owner lists.
+    const dana = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
+      body: {
+        inviteCode: await stack.adminInvite(),
+        username: "dana",
+        password: PASSWORD,
+        device: { name: "Dana Phone", platform: "android" },
+      },
+    });
+    assert.equal(dana.status, 201, JSON.stringify(dana.body));
+    const danaPhone = device("dana-phone", dana.body);
+    await danaPhone.sync();
+    assert.deepEqual(
+      danaPhone.store.getMetadata().owners.map((o) => o.self),
+      [true],
+    );
+
+    // Dana has the app open while Eli signs up.
+    danaPhone.connectLive();
+    await waitFor("dana hello nudge", () =>
+      danaPhone.nudges.find((n) => n.reason === "live_hello"),
+    );
+    await danaPhone.settle();
+
+    const invite = await api<{ code: string; expiresAt: string }>(
+      stack.baseUrl,
+      "POST",
+      "/v1/server-invites",
+      { token: danaPhone.token as string },
+    );
+    assert.equal(invite.status, 201);
+    const nudgesBefore = danaPhone.nudges.length;
+    const eli = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
+      body: {
+        inviteCode: invite.body.code,
+        username: "eli",
+        password: PASSWORD,
+        device: { name: "Eli Phone", platform: "ios" },
+      },
+    });
+    assert.equal(eli.status, 201, JSON.stringify(eli.body));
+    const eliPhone = device("eli-phone", eli.body);
+
+    // The server nudges Dana, and Dana's next pull brings Eli in.
+    const changed = await waitFor("dana changed nudge", () =>
+      danaPhone.nudges
+        .slice(nudgesBefore)
+        .find((n) => n.reason === "live_changed"),
+    );
+    assert.ok(changed.owners.includes(eliPhone.userId));
+    await waitFor("dana sees eli as owner", () =>
+      danaPhone.store
+        .getMetadata()
+        .owners.some((o) => o.userId === eliPhone.userId && !o.self),
+    );
+
+    // Eli's first sync already has Dana.
+    await eliPhone.sync();
+    const danaOwner = eliPhone.store
+      .getMetadata()
+      .owners.find((o) => o.userId === danaPhone.userId);
+    assert.ok(danaOwner?.friendsSince);
+    assert.match(danaOwner.friendsSince, TS_MS);
+
+    // A friend invite between them now says they're already friends.
+    const inv = await api<CreateInviteResponse>(
+      stack.baseUrl,
+      "POST",
+      "/v1/invites",
+      { token: danaPhone.token as string },
+    );
+    assert.equal(inv.status, 201);
+    const acc = await api<{ error: string }>(
+      stack.baseUrl,
+      "POST",
+      `/v1/invites/${encodeURIComponent(inv.body.token)}/accept`,
+      { token: eliPhone.token as string },
+    );
+    assert.equal(acc.status, 409);
+    assert.equal(acc.body.error, "already_friends");
+    danaPhone.disconnectLive();
   });
 
   test("PR reactions use a deterministic UUIDv5 and never duplicate", async () => {

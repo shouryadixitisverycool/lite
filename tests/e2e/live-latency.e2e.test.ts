@@ -6,8 +6,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import {
-  type AcceptInviteResponse,
-  type CreateInviteResponse,
   libraryExerciseId,
   type SyncEngineEvent,
   type Uuid,
@@ -115,20 +113,7 @@ describe("live latency: push -> friend's store", {
     );
     const eli = await register("eli", serverInvite.body.code);
 
-    const inv = await api<CreateInviteResponse>(
-      stack.baseUrl,
-      "POST",
-      "/v1/invites",
-      { token: dana.token },
-    );
-    const acc = await api<AcceptInviteResponse>(
-      stack.baseUrl,
-      "POST",
-      `/v1/invites/${encodeURIComponent(inv.body.token)}/accept`,
-      { token: eli.token },
-    );
-    assert.equal(acc.status, 200, JSON.stringify(acc.body));
-
+    // Eli registered with Dana's server invite, which made them friends.
     const danaPhone = new Device(stack.baseUrl, wire, "dana-phone", dana);
     const eliPhone = new Device(stack.baseUrl, wire, "eli-phone", eli);
     devices.push(danaPhone, eliPhone);

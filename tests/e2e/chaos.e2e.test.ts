@@ -13,10 +13,8 @@ import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import {
-  type AcceptInviteResponse,
   CLIENT_IDLE_TIMEOUT_MS,
   CLIENT_RESPONSE_START_TIMEOUT_MS,
-  type CreateInviteResponse,
   createFetchSyncTransport,
   HTTP_BACKOFF_BASE_MS,
   HTTP_BACKOFF_MAX_MS,
@@ -591,22 +589,7 @@ describe("sync under bad networks", {
     });
     assert.equal(bob.status, 201, JSON.stringify(bob.body));
     bobSession = bob.body;
-    const friendInvite = await api<CreateInviteResponse>(
-      stack.baseUrl,
-      "POST",
-      "/v1/invites",
-      {
-        token: aliceSession.token,
-      },
-    );
-    const accepted = await api<AcceptInviteResponse>(
-      stack.baseUrl,
-      "POST",
-      `/v1/invites/${encodeURIComponent(friendInvite.body.token)}/accept`,
-      { token: bobSession.token },
-    );
-    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
-
+    // Bob registered with Alice's server invite, which made them friends.
     aliceTabletSession = await login("alice", "Alice Tablet");
     aliceOracleSession = await login("alice", "Alice Oracle");
     bobOracleSession = await login("bob", "Bob Oracle");

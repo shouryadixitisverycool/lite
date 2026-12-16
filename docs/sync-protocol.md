@@ -208,7 +208,7 @@ ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1
 - **Coalescing outbox operations.** Ten taps on a weight stepper should produce one operation because the UI writes on commit, not on every tap. If outboxes still get long, merge pending ops for the same row then.
 - **Exercise library updates from the server.** The library ships inside the app. New exercises arrive with app updates. See [library](sync/data-model.md#seeded-exercise-library).
 - **Photos and videos** on exercises, avatars.
-- **Background sync.** Sync runs while the app is open. iOS background fetch and Android WorkManager come later.
+- **Background sync.** The sync loop runs while the app is open, and on Android also while the workout foreground service is up, so friends see you training with the phone in your pocket. The live socket may close in the background (see [connecting](sync/live-and-watch.md#connecting)); push and pull keep going. Sync with the app closed and no workout running, through iOS background fetch or Android WorkManager, comes later.
 - **A standalone watch**, and watch-to-server sync.
 - **Comments**, notifications, push notifications for reactions.
 - **Account deletion and data export.** Belongs with the accounts PR.

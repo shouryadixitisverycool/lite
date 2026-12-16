@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 )
 
 // Errors returned by Service. HTTP handlers map each to one error code.
@@ -74,6 +77,15 @@ type Session struct {
 	User     User      `json:"user"`
 	DeviceID uuid.UUID `json:"deviceId"`
 	Token    string    `json:"token"`
+}
+
+// Friendship is the friendship Register made between the new user and the
+// person who created their invite code. PairRev is the committed
+// sync_state.rev of the smaller of the two user IDs, which the live hub needs
+// to order friend cache updates (see sync.Notifier).
+type Friendship struct {
+	FriendID uuid.UUID
+	PairRev  int64
 }
 
 // Principal is who a bearer token belongs to.
@@ -168,46 +180,60 @@ func CheckLogin(username, password string, dev DeviceInfo) error {
 }
 
 // Register creates an account with a server invite code and signs in the
-// device it came from.
+// device it came from. If a user created the code, the new user and that user
+// become friends in the same transaction, and the returned Friendship is
+// non-nil. Codes made with the admin CLI, codes whose creator was deleted, and
+// creators already at sync.MaxFriends give no friendship.
 //
 // The invite is checked before the username, so someone without a valid code
 // can't use this to find out which usernames exist, and before the password is
 // hashed, so junk requests can't make the server burn CPU.
-func (s *Service) Register(ctx context.Context, inviteCode, username, password string, dev DeviceInfo) (Session, error) {
+func (s *Service) Register(ctx context.Context, inviteCode, username, password string, dev DeviceInfo) (Session, *Friendship, error) {
 	username = NormalizeUsername(username)
 	if err := validateUsername(username); err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
 	if err := validatePassword(password); err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
 	dev, err := cleanDevice(dev)
 	if err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
 	code := normalizeInviteCode(inviteCode)
 	if code == "" {
-		return Session{}, ErrInvalidInvite
+		return Session{}, nil, ErrInvalidInvite
 	}
 	codeHash := sha(code)
 
 	const usable = `SELECT 1 FROM server_invites WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`
 	var one int
 	if err := s.pool.QueryRow(ctx, usable, codeHash).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
-		return Session{}, ErrInvalidInvite
+		return Session{}, nil, ErrInvalidInvite
 	} else if err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
 
 	pwHash, err := s.hasher.hash(ctx, password)
 	if err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
 
 	var sess Session
+	var friendship *Friendship
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Lock the invite so two registrations can't both use it.
-		if err := tx.QueryRow(ctx, usable+` FOR UPDATE`, codeHash).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
+		// Lock the invite so two registrations can't both use it, and lock its
+		// creator's sync_state row so the friend count below can't race a
+		// friend invite accept or another registration. The new user's own
+		// rows aren't visible to anyone else yet, so this is the only lock
+		// other transactions can contend on, and there's no lock order to get
+		// wrong.
+		var inviterID *uuid.UUID
+		if err := tx.QueryRow(ctx,
+			`SELECT created_by, (SELECT 1 FROM sync_state WHERE user_id = created_by FOR UPDATE)
+			 FROM server_invites
+			 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE`,
+			codeHash).Scan(&inviterID, new(*int)); errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidInvite
 		} else if err != nil {
 			return err
@@ -227,6 +253,13 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 			u.ID); err != nil {
 			return err
 		}
+		if inviterID != nil {
+			f, err := befriendInviter(ctx, tx, u, *inviterID)
+			if err != nil {
+				return err
+			}
+			friendship = f
+		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO profiles (user_id, display_name, weight_unit, rev, updated_at)
 			 VALUES ($1, $2, 'kg', 1, $3) ON CONFLICT (user_id) DO NOTHING`,
@@ -242,9 +275,59 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 		return err
 	})
 	if err != nil {
-		return Session{}, err
+		return Session{}, nil, err
 	}
-	return sess, nil
+	return sess, friendship, nil
+}
+
+// befriendInviter makes u and the invite's creator friends in one statement,
+// the same rows a friend invite accept writes: two friendship rows and one rev
+// bump for each user. It returns nil if the creator is at sync.MaxFriends. The
+// caller must already hold the creator's sync_state lock.
+func befriendInviter(ctx context.Context, tx pgx.Tx, u User, inviterID uuid.UUID) (*Friendship, error) {
+	// The upsert covers a creator with no sync_state row, which pull treats
+	// as rev 0, so they still end up with rev 1.
+	rows, err := tx.Query(ctx,
+		`WITH room AS (
+		   SELECT count(*) < $4 AS ok FROM friendships WHERE user_id = $2
+		 ), pair AS (
+		   INSERT INTO friendships (user_id, friend_id, created_at)
+		   SELECT v.a, v.b, $3 FROM room, (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS v (a, b)
+		   WHERE room.ok
+		 )
+		 INSERT INTO sync_state (user_id, rev)
+		 SELECT v.id, 1 FROM room, (VALUES ($1::uuid), ($2)) AS v (id)
+		 WHERE room.ok
+		 ON CONFLICT (user_id) DO UPDATE SET rev = sync_state.rev + 1
+		 RETURNING user_id, rev`,
+		u.ID, inviterID, u.CreatedAt.Truncate(time.Millisecond), syncsvc.MaxFriends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var f *Friendship
+	smaller := smallerID(u.ID, inviterID)
+	for rows.Next() {
+		var id uuid.UUID
+		var rev int64
+		if err := rows.Scan(&id, &rev); err != nil {
+			return nil, err
+		}
+		if f == nil {
+			f = &Friendship{FriendID: inviterID}
+		}
+		if id == smaller {
+			f.PairRev = rev
+		}
+	}
+	return f, rows.Err()
+}
+
+func smallerID(a, b uuid.UUID) uuid.UUID {
+	if bytes.Compare(a[:], b[:]) <= 0 {
+		return a
+	}
+	return b
 }
 
 // Login checks a username and password and signs in a new device.
