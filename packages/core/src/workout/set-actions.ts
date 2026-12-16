@@ -4,9 +4,9 @@ import type {
   StoredWorkoutSet,
   SyncStoreTx,
 } from "../sync/store.ts";
+import { compareByPosition } from "./order.ts";
 import {
   type CompletionTarget,
-  compareByPosition,
   type LookupPreviousPerformance,
   needsPrevious,
   type PlannedSetValues,
@@ -56,7 +56,10 @@ export interface SetActions {
     workoutId: Uuid,
     targets: readonly CompletionTarget[],
   ): Promise<Map<Uuid, PlannedSetValues>>;
-  /** Unticks a set: clears `completedAt` and `prKinds`. Weight and reps stay. */
+  /**
+   * Unticks a set: clears `completedAt` and `prKinds`. Weight and reps stay, including values
+   * `completeSet` filled: after done and undone they are the set's own values, not hints.
+   */
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   /**
    * Finishes a workout (decision 11): deletes every incomplete set, then writes `finishedAt`.

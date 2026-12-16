@@ -150,7 +150,7 @@ export interface WatchRelayOptions {
  *
  * All work runs one job at a time: command batches, state writes and `finishWorkout` never
  * interleave. Call `notifyChanged()` after every write that can change the workout: phone taps,
- * edits, and pulls that touched the active workout.
+ * edits, and pulls that touched the active workout or the user's finished workouts.
  */
 export class WatchRelay {
   private readonly store: SyncStore;
@@ -296,7 +296,11 @@ export class WatchRelay {
     this.cancelFollowUp();
   }
 
-  /** Something in the workout may have changed. Writes the state within `coalesceMs`. */
+  /**
+   * Something in the workout may have changed. Writes the state within `coalesceMs`. Also call
+   * it after a pull that changed one of the user's finished workouts: `upcoming` shows weight and
+   * reps from them. An unchanged state costs one build and no Data Layer write.
+   */
   notifyChanged(): void {
     if (this.stopped) return;
     // The change may have started or pulled in a newer workout. Look it up again.

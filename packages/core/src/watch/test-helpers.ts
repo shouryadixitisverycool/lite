@@ -17,10 +17,10 @@ import {
   type SyncStore,
   type WatchInboxEntry,
 } from "../sync/store.ts";
-import {
-  compareByPosition,
-  type LookupPreviousPerformance,
-  type PreviousPerformance,
+import { compareByPosition } from "../workout/order.ts";
+import type {
+  LookupPreviousPerformance,
+  PreviousPerformance,
 } from "../workout/previous-performance.ts";
 import { createSetActions, type SetActions } from "../workout/set-actions.ts";
 import type { WatchCommandItem } from "./commands.ts";
@@ -219,17 +219,27 @@ export const fakeDetectPrKinds = async (
  */
 export function createStoreLookupPreviousPerformance(): LookupPreviousPerformance & {
   calls: number;
+  lastBatchSize: number;
 } {
   const lookup = async (
     ...[tx, workoutId, queries]: Parameters<LookupPreviousPerformance>
   ): Promise<Map<Uuid, PreviousPerformance>> => {
     lookup.calls++;
+    lookup.lastBatchSize = queries.length;
     const result = new Map<Uuid, PreviousPerformance>();
     const current = await tx.getWorkout(workoutId);
     if (!current) return result;
+    // Start time as a time, then id. An unparsable startedAt sorts first.
+    const order = (a: StoredWorkout, b: StoredWorkout) => {
+      const ms = (w: StoredWorkout) => {
+        const t = Date.parse(w.startedAt);
+        return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+      };
+      return ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    };
     const history = (await tx.listWorkouts(current.ownerId))
-      .filter((w) => w.id !== workoutId && w.finishedAt !== null)
-      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+      .filter((w) => w.finishedAt !== null && order(w, current) < 0)
+      .sort((a, b) => order(b, a));
     const wanted = new Set(queries.map((q) => q.exerciseId));
     // exerciseId -> that exercise's sets in its most recent workout, in position order.
     const found = new Map<Uuid, StoredWorkoutSet[]>();
@@ -253,6 +263,7 @@ export function createStoreLookupPreviousPerformance(): LookupPreviousPerformanc
     return result;
   };
   lookup.calls = 0;
+  lookup.lastBatchSize = 0;
   return lookup;
 }
 

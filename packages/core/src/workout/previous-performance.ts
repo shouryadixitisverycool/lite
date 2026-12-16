@@ -25,9 +25,12 @@ export interface PreviousPerformanceQuery {
  *
  * Contract, for each query:
  *
- * - Look at the user's finished workouts other than `workoutId`, newest `startedAt` first, and
- *   take the first one that has an entry for `exerciseId`. If it has several, use the one with
- *   the lowest `position`.
+ * - Look at the user's finished workouts that started before `workoutId`, newest first, and
+ *   take the first one that has an entry for `exerciseId`. "Before" and "newest" compare
+ *   `startedAt` as a time (not as a string), then `id`; an unparsable `startedAt` sorts before
+ *   every real one. So editing an old workout fills from the workout before it, not last week.
+ * - If that workout has several entries for the exercise, use the first in `position` order,
+ *   ties by `id`. Every entry for the exercise in the running workout gets that one.
  * - Return that entry's set number `setNumber` (same 1-based, warm-ups-included counting). Its
  *   `weightG` and `reps` are returned as stored, nulls included.
  * - Leave the key out when there is no such workout, or that entry has fewer sets. Don't fall
@@ -112,11 +115,4 @@ export async function planCompletions(
     planned.set(t.set.id, fillFromPrevious(t.set, previous?.get(t.set.id)));
   }
   return planned;
-}
-
-export function compareByPosition(
-  a: { position: number; id: Uuid },
-  b: { position: number; id: Uuid },
-): number {
-  return a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }

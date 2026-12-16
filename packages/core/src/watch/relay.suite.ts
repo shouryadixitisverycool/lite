@@ -2527,6 +2527,38 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         weightG: 100_000,
         reps: 5,
       });
+      expect(nth(h.transport.lastState.upcoming, 0)).toMatchObject({
+        setId: shown.setId,
+        weightG: 100_000,
+        reps: 5,
+        weightFromPrevious: false,
+        repsFromPrevious: false,
+      });
+    });
+
+    it("uses only workouts that started before this one, newest by time then id", async () => {
+      const h = await harness();
+      // Two finished workouts at the same instant, written in different precisions. The higher
+      // id (0x44) wins the tie.
+      await pastWorkout(h, 0x43, "2026-12-08T09:00:00Z", [[[40_000, 4]]]);
+      await pastWorkout(h, 0x44, "2026-12-08T09:00:00.000Z", [[[45_000, 5]]]);
+      // Later than today's workout: never a "previous" one, even though it's finished.
+      await pastWorkout(h, 0x60, "2026-12-20T09:00:00.000Z", [[[99_000, 9]]]);
+      await today(h, [{ sets: 1 }]);
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0)).toMatchObject({
+        weightG: 45_000,
+        reps: 5,
+      });
+    });
+
+    it("looks up only the sets upcoming shows", async () => {
+      const h = await harness();
+      await pastWorkout(h, 0x40, "2026-12-08T09:00:00.000Z", [[[60_000, 10]]]);
+      await today(h, [{ sets: 12 }]);
+      await h.relay.start();
+      expect(h.transport.lastState.upcoming).toHaveLength(10);
+      expect(h.lookupPreviousPerformance.lastBatchSize).toBe(10);
     });
 
     it("a watch tap and a phone tap on an empty set write the same row and op", async () => {

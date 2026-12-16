@@ -21,10 +21,10 @@ import type {
   SyncStoreTx,
   WatchInboxEntry,
 } from "../sync/store.ts";
-import {
-  type CompletionTarget,
-  compareByPosition,
-  type PlannedSetValues,
+import { compareByPosition } from "../workout/order.ts";
+import type {
+  CompletionTarget,
+  PlannedSetValues,
 } from "../workout/previous-performance.ts";
 
 export { compareByPosition };
