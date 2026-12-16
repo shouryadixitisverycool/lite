@@ -132,12 +132,12 @@ export interface SqliteSyncStoreOptions {
  * Transactions run one at a time on the single connection: each one is
  * BEGIN IMMEDIATE, the callback, then COMMIT, or ROLLBACK if the callback
  * throws. Reads from app screens go through `read()` so they never see a
- * half-written transaction. WAL checkpoints run on the same queue, between
- * transactions, when the store is idle.
+ * half-written transaction. WAL checkpoints and incremental WAL syncs run on
+ * the same queue, between transactions.
  */
 export class SqliteSyncStore implements SyncStore {
   private chain: Promise<void> = Promise.resolve();
-  /** Operations queued or running, checkpoints included. */
+  /** Operations currently running or queued on `chain`. */
   private queued = 0;
 
   private readonly db: SqlDatabase;
@@ -147,6 +147,7 @@ export class SqliteSyncStore implements SyncStore {
     db: SqlDatabase,
     options: SqliteSyncStoreOptions,
     initialPendingPages: number,
+    walMode: boolean,
   ) {
     this.db = db;
     this.checkpoints =
@@ -158,6 +159,7 @@ export class SqliteSyncStore implements SyncStore {
             () => this.queued,
             options.checkpoint ?? {},
             initialPendingPages,
+            walMode,
           );
   }
 
@@ -174,6 +176,7 @@ export class SqliteSyncStore implements SyncStore {
         : validateCheckpointOptions(checkpointOpts);
     await migrateSqliteSchema(db);
     let initialPendingPages = 0;
+    let walMode = true;
     if (validated !== null) {
       // Per connection, so set on every open. A second connection to the
       // same file keeps SQLite's default of 1,000 pages.
@@ -187,6 +190,9 @@ export class SqliteSyncStore implements SyncStore {
       const startup = await runCheckpoint(db, "PASSIVE", "startup", {
         ...(checkpointOpts?.now ? { now: checkpointOpts.now } : {}),
       });
+      if (startup.walFrames < 0) {
+        walMode = false;
+      }
       if (startup.busy && startup.walFrames > 0) {
         initialPendingPages = startup.walFrames;
       }
@@ -194,7 +200,7 @@ export class SqliteSyncStore implements SyncStore {
         checkpointOpts?.onCheckpoint?.(startup);
       }
     }
-    return new SqliteSyncStore(db, options, initialPendingPages);
+    return new SqliteSyncStore(db, options, initialPendingPages, walMode);
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
@@ -215,6 +221,9 @@ export class SqliteSyncStore implements SyncStore {
 
   transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
+      if (this.checkpoints?.hasPendingPragmaRestore) {
+        await this.checkpoints.retryPendingRestores();
+      }
       await this.db.exec("BEGIN IMMEDIATE");
       const state = { active: true, changes: 0 };
       try {
@@ -245,6 +254,9 @@ export class SqliteSyncStore implements SyncStore {
    */
   read<T>(fn: (db: SqlDatabase) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
+      if (this.checkpoints?.hasPendingPragmaRestore) {
+        await this.checkpoints.retryPendingRestores();
+      }
       await this.db.exec("BEGIN");
       try {
         const result = await fn(this.db);
