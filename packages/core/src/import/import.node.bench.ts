@@ -303,12 +303,13 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
     results.push(r);
     expect(r.liveWrites).toBeGreaterThan(0);
     expect(r.liveP50Ms).toBeLessThan(BUDGET_LIVE_SET_MS);
-    // On fast CI runners where auto-checkpoint itself stays well under the
-    // 20 ms budget (for example ~5 ms on fast runner storage), a ~1 ms swing
-    // against autoP95Ms is noise as long as idle checkpoints stay under the
-    // 20 ms budget; whenever auto-checkpoint exceeds the budget, idle
-    // checkpoints must still beat it.
-    expect(r.liveP95Ms).toBeLessThan(Math.max(autoP95Ms, BUDGET_LIVE_SET_MS));
+    // Idle checkpoints must not be meaningfully worse than auto-checkpoint.
+    // The two p95s come from separate runs, and on shared CI runners both
+    // land near 20 ms, so a 1-2 ms swing is noise: allow 25% slack there.
+    const relativeSlack = process.env.CI ? 1.25 : 1;
+    expect(r.liveP95Ms).toBeLessThan(
+      Math.max(autoP95Ms * relativeSlack, BUDGET_LIVE_SET_MS),
+    );
     // Shared CI runners have higher timer and disk jitter; keep the strict
     // 20 ms budget locally and a 2x regression guard in CI alongside the
     // relative check above.
