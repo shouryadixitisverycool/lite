@@ -124,7 +124,7 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 - `weightG` and `reps` are what a tap on the set logs. That's the set's own value, or, when the user left it empty, the value from the set's previous performance: the same set number of the same exercise in the user's newest finished workout that started before this one and had it (`LookupPreviousPerformance` in `packages/core/src/workout/previous-performance.ts` has the full rule). Each field is filled on its own, and a value the user entered, 0 included, is never replaced. Null means a tap logs it empty.
 - `weightFromPrevious` and `repsFromPrevious` are true when that field came from the previous performance. The watch can show those values greyed, like the phone's hints. A tap logs them either way. Phones from before these fields don't send them, so the watch treats a missing key as false (see [versioning](../sync-protocol.md#watch-and-phone) for unknown and missing keys).
 - Once a tap fills a set, the values are the set's own. Unticking keeps them, so the next state shows them with both flags false, and other devices pull them as real values. If done and undone for an empty set reach the phone in reverse order, the late done is skipped and the set stays empty, so the next state shows the same numbers as hints with the flags true. Either way the set is incomplete. Telling a filled value from a typed one on undo would need stored state the set doesn't have.
-- The tap fills from the phone's current view of the workout. If the phone reordered or added sets since the watch's last state, the tap can log a different previous set than the watch showed, like any other phone edit that wins a race.
+- The tap fills from the phone's current view of the workout. If the phone reordered, added or deleted sets since the watch's last state, the tap can log a different previous set than the watch showed, like any other phone edit that wins a race.
 - `restSeconds` is the entry's `restSeconds`, null for no rest.
 - `restEndsAt` is wall-clock time: the `completedAt` of the most recently completed set (latest `completedAt`, not position) plus its entry's `restSeconds`. It's null when no set is done, that entry has no rest, or no set is left. It can be in the past, and the watch doesn't buzz for a past time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
 - `lastPr` is the completed set with non-empty `prKinds` and the latest `completedAt`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for. Unticking a PR set can move `lastPr` back to an older set, which the watch has already buzzed for.
@@ -144,7 +144,7 @@ The state is at most about 19 KiB: 10 upcoming sets with 100-character names, a 
 
 | `t` | Fields | Phone does |
 |---|---|---|
-| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone. Empty weight or reps are filled from the previous performance, the values `upcoming` showed unless the phone reordered the sets since |
+| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone. Empty weight or reps are filled from the previous performance, the values `upcoming` showed unless the phone reordered, added or deleted sets since |
 | `setUndone` | `workoutId`, `setId` | Same `core` call as unticking a set on the phone |
 
 `msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.

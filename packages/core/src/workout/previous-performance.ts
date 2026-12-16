@@ -30,8 +30,8 @@ export interface PreviousPerformanceQuery {
  *   `startedAt` as a time (not as a string), then `id`, where the greater `id` counts as newer
  *   (the same rule the watch relay uses to pick the running workout). An unparsable
  *   `startedAt` sorts before every real one. So editing an old workout fills from the workout before it, not last week.
- * - If that workout has several entries for the exercise, use the first in `position` order,
- *   ties by `id`. Every entry for the exercise in the running workout gets that one.
+ * - If that workout has several entries for the exercise, use the first in `compareByPosition`
+ *   order (lower `position`, then the smaller `id`). Every entry for the exercise in the running workout gets that one.
  * - Return that entry's set number `setNumber`, counting its sets in `compareByPosition` order
  *   (1-based, warm-ups included, the same counting as the running workout). Its
  *   `weightG` and `reps` are returned as stored, nulls included.
