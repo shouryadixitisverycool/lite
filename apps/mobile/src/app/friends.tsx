@@ -4,7 +4,7 @@ import {
   readFriendsOverview,
 } from "@lite/core";
 import { Stack, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -45,14 +45,23 @@ export default function FriendsScreen() {
     nowMs: number;
   } | null>(null);
 
+  // Reads repeat on a timer, so a read that keeps failing alerts once, not every minute.
+  const failing = useRef(false);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
     // readFriendsOverview adds the stored server clock offset for the 3-hour training-now check.
     void app.store
       .read((db) => readFriendsOverview(db, { nowMs }))
       .then(
-        (overview) => setView({ overview, nowMs }),
-        (e: unknown) => Alert.alert("Couldn't load friends", String(e)),
+        (overview) => {
+          failing.current = false;
+          setView({ overview, nowMs });
+        },
+        (e: unknown) => {
+          if (failing.current) return;
+          failing.current = true;
+          Alert.alert("Couldn't load friends", String(e));
+        },
       );
   }, [app]);
   useFocusEffect(
@@ -60,7 +69,10 @@ export default function FriendsScreen() {
       let timer: ReturnType<typeof setInterval> | null = null;
       const start = () => {
         refresh();
-        timer ??= setInterval(refresh, CLOCK_REFRESH_MS);
+        // Focus can arrive with the app in the background, e.g. when the
+        // store changes. The clock waits for the "active" event then.
+        if (AppState.currentState === "active")
+          timer ??= setInterval(refresh, CLOCK_REFRESH_MS);
       };
       const stop = () => {
         if (timer !== null) clearInterval(timer);
