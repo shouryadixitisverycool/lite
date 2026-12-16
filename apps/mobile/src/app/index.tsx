@@ -10,6 +10,7 @@ import { Link, Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Text, themedStyles } from "@/ui/theme";
@@ -45,8 +46,8 @@ export default function WorkoutScreen() {
   useEffect(() => {
     void refresh();
     return app.sync.engine.subscribe((e) => {
-      // A push-only cycle changed nothing here; the write already re-read.
-      if (e.type === "cycle_succeeded" && e.pulledRows > 0) void refresh();
+      // The write path already re-read its own change.
+      if (cycleChangedRows(e)) void refresh();
     });
   }, [app, refresh]);
 

@@ -100,6 +100,11 @@ export type SyncEngineEvent =
   | {
       type: "cycle_succeeded";
       pushedOps: number;
+      /**
+       * Pushed ops the server rejected. Their rows may have changed locally
+       * (reverted to the server's copy, or deleted) without a pulled row.
+       */
+      rejectedOps: number;
       pulledPages: number;
       pulledRows: number;
     }
@@ -1355,6 +1360,7 @@ export class SyncEngine {
       // Step 1: Push batches from the head of the outbox until empty.
       // If a push fails, stop here and back off — never pull after a failed push.
       let totalPushedOps = 0;
+      let totalRejectedOps = 0;
       if (!skipPushDuringFullResync) {
         for (;;) {
           if (this.isAborted(gen)) {
@@ -1482,6 +1488,7 @@ export class SyncEngine {
             });
 
             totalPushedOps += batch.entries.length;
+            totalRejectedOps += outcome.rejectedCount;
             for (const notice of outcome.notices) {
               this.emit(notice);
             }
@@ -1620,6 +1627,7 @@ export class SyncEngine {
       this.emit({
         type: "cycle_succeeded",
         pushedOps: totalPushedOps,
+        rejectedOps: totalRejectedOps,
         pulledPages,
         pulledRows,
       });

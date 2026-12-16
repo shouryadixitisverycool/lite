@@ -27,7 +27,7 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
-import { type SyncLoop, startSync } from "@/sync/sync-loop";
+import { cycleChangedRows, type SyncLoop, startSync } from "@/sync/sync-loop";
 import { Text } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
@@ -156,10 +156,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }),
         )
         .catch(() => {});
-    // Only a pull can change the profile. Cycles that pulled nothing (most
-    // of them, one per logged set) skip the read.
     const unsubscribe = app.sync.engine.subscribe((e) => {
-      if (e.type === "cycle_succeeded" && e.pulledRows > 0) readUnit();
+      if (cycleChangedRows(e)) readUnit();
     });
     // The first cycle starts with the store and can finish before this
     // effect subscribes, so read once now as well.

@@ -1491,6 +1491,12 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         events.filter((e) => e.type === "workoutDeletedElsewhere"),
       ).toEqual([{ type: "workoutDeletedElsewhere", workoutId: wApp }]);
       expect(store.getMetadata().hevyDeletedSkippedIds).toEqual([wHevy]);
+      // The local rows changed with nothing pulled, and the event says so.
+      const done = events.find((e) => e.type === "cycle_succeeded");
+      expect(done).toMatchObject({ pulledRows: 0 });
+      expect(
+        done?.type === "cycle_succeeded" ? done.rejectedOps : 0,
+      ).toBeGreaterThan(0);
     });
 
     it("marks rejected creates sync_error BEFORE applying current so new rows survive whole-workout replacement, and silently drops forbidden reactions", async () => {

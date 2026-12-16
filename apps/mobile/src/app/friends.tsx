@@ -77,7 +77,9 @@ export default function FriendsScreen() {
         state === "active" ? start() : stop(),
       );
       const unsubscribe = app.sync.engine.subscribe((e) => {
-        if (e.type === "cycle_succeeded" && e.pulledRows > 0) refresh();
+        // Every cycle: an owners-list change (a new friend, an unfriend, a
+        // rename) counts no pulled rows, and nobody logs sets from this screen.
+        if (e.type === "cycle_succeeded") refresh();
       });
       return () => {
         stop();

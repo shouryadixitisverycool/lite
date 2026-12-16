@@ -4,11 +4,20 @@ import {
   LiveClient,
   type LiveSocketFactory,
   SyncEngine,
+  type SyncEngineEvent,
   type SyncStore,
   type SyncTriggerReason,
   type Uuid,
 } from "@lite/core";
 import type { Session } from "@/account/client";
+
+/**
+ * Whether a cycle changed local rows: a pull brought some, or the server
+ * rejected a push and its row reverted. Push-only cycles, one per logged
+ * set, change nothing on screen, so readers skip them.
+ */
+export const cycleChangedRows = (e: SyncEngineEvent) =>
+  e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0);
 
 export interface SyncLoop {
   engine: SyncEngine;
