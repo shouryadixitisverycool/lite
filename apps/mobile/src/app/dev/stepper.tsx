@@ -1,3 +1,4 @@
+import type { WeightUnit } from "@lite/core";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -17,6 +18,13 @@ export default function StepperDev() {
       />
       <Demo label="Dumbbell" equipment="dumbbell" start={20000} />
       <Demo label="Machine" equipment="machine" start={40000} />
+      <Demo
+        label="Barbell in pounds, last time 135 lb"
+        equipment="barbell"
+        unit="lb"
+        start={56699}
+        lastTime={61235}
+      />
     </ScrollView>
   );
 }
@@ -26,6 +34,7 @@ function Demo(props: {
   equipment: string;
   start: number;
   lastTime?: number;
+  unit?: WeightUnit;
 }) {
   const [grams, setGrams] = useState(props.start);
   const [commits, setCommits] = useState(0);
@@ -35,6 +44,7 @@ function Demo(props: {
       <NumberStepper
         valueGrams={grams}
         equipment={props.equipment}
+        unit={props.unit ?? "kg"}
         lastTimeGrams={props.lastTime ?? null}
         onCommit={(g) => {
           setGrams(g);

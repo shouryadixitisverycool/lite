@@ -1,36 +1,38 @@
 // NumberStepper's hold, repeat and commit rules, kept free of React Native so
 // vitest can drive them with fake timers. The component feeds it slot changes
 // and pad input and renders whatever value it reports.
-import { kgToGrams } from "@lite/core";
+import { gramsToUnit, unitToGrams, type WeightUnit } from "@lite/core";
 import { repeatDelayMs, stepHaptic } from "./stepper-logic";
 
-export const MAX_KG = 1000; // data-model.md caps weightG at 1,000,000.
+export const MAX_GRAMS = 1_000_000; // data-model.md caps weightG at 1,000,000.
 
 export type StepperHaptic = "tick" | "click" | "confirm";
 
 /** What the stepper reads at the moment it acts, so callers can pass fresh props. */
 export interface StepperInputs {
   equipment: string | null;
+  /** Steps and haptics work in this unit. The value stays in grams. */
+  unit: WeightUnit;
   lastTimeGrams?: number | null;
   onCommit(valueGrams: number): void;
 }
 
 export interface StepperController {
-  readonly valueKg: number;
+  readonly valueGrams: number;
   /**
    * The committed weight changed from outside, e.g. after a save. During a
    * drag it only updates what counts as committed, so a re-read can't move
    * the number under the finger.
    */
   sync(valueGrams: number): void;
-  /** The thumb sits on a slot worth `stepKg`; 0 is the rest slot. Repeats while held. */
-  hold(stepKg: number): void;
+  /** The thumb sits on a slot worth `step` (in the input unit); 0 is the rest slot. Repeats while held. */
+  hold(step: number): void;
   /** The finger lifted or the gesture was taken away. Stops repeats and commits. */
   release(): void;
   /** One accessibility step, committed at once. */
-  nudge(stepKg: number): void;
+  nudge(step: number): void;
   /** A weight confirmed on the number pad. */
-  enter(valueKg: number): void;
+  enter(valueGrams: number): void;
   /** Stops any repeat. Call on unmount. */
   dispose(): void;
 }
@@ -39,9 +41,9 @@ export function createStepperController(opts: {
   initialGrams: number;
   inputs(): StepperInputs;
   haptic(kind: StepperHaptic): void;
-  onChange(valueKg: number): void;
+  onChange(valueGrams: number): void;
 }): StepperController {
-  let value = opts.initialGrams / 1000;
+  let value = opts.initialGrams;
   let committed = opts.initialGrams;
   let held = 0;
   // True from the first step of a drag until release, even while the thumb
@@ -55,24 +57,28 @@ export function createStepperController(opts: {
   }
 
   function step(by: number) {
-    const from = value;
-    const to = Math.min(MAX_KG, Math.max(0, kgToGrams(from + by) / 1000));
-    if (to === from) return;
-    const { equipment, lastTimeGrams } = opts.inputs();
+    const { equipment, unit, lastTimeGrams } = opts.inputs();
+    const from = gramsToUnit(value, unit);
+    const grams = Math.min(
+      MAX_GRAMS,
+      Math.max(0, unitToGrams(from + by, unit)),
+    );
+    if (grams === value) return;
     opts.haptic(
-      stepHaptic(from, to, {
+      stepHaptic(from, gramsToUnit(grams, unit), {
         barbell: equipment === "barbell",
-        lastTimeKg: lastTimeGrams == null ? null : lastTimeGrams / 1000,
+        lastTime:
+          lastTimeGrams == null ? null : gramsToUnit(lastTimeGrams, unit),
+        unit,
       }),
     );
-    set(to);
+    set(grams);
   }
 
   function commit() {
-    const grams = kgToGrams(value);
-    if (grams === committed) return;
-    committed = grams;
-    opts.inputs().onCommit(grams);
+    if (value === committed) return;
+    committed = value;
+    opts.inputs().onCommit(value);
   }
 
   function stop() {
@@ -88,13 +94,13 @@ export function createStepperController(opts: {
   }
 
   return {
-    get valueKg() {
+    get valueGrams() {
       return value;
     },
     sync(valueGrams) {
       committed = valueGrams;
       if (dragging) return;
-      set(valueGrams / 1000);
+      set(valueGrams);
     },
     hold(by) {
       if (by === held) return;
@@ -116,11 +122,16 @@ export function createStepperController(opts: {
       step(by);
       commit();
     },
-    enter(valueKg) {
-      const grams = kgToGrams(valueKg);
-      if (grams === kgToGrams(value)) return;
-      if (grams === opts.inputs().lastTimeGrams) opts.haptic("confirm");
-      set(valueKg);
+    enter(grams) {
+      const { unit, lastTimeGrams } = opts.inputs();
+      const shown = (g: number) => gramsToUnit(g, unit);
+      // Pounds round to 0.01 lb, so OK on the number already shown can map
+      // back to a gram or two off the stored weight. That's not a change.
+      if (shown(grams) === shown(value)) return;
+      if (lastTimeGrams != null && shown(grams) === shown(lastTimeGrams)) {
+        opts.haptic("confirm");
+      }
+      set(grams);
       commit();
     },
     dispose: stop,

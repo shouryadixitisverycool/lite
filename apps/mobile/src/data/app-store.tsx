@@ -5,16 +5,18 @@ import {
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
+  type WeightUnit,
 } from "@lite/core";
 import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { Text } from "react-native";
 import type { Session } from "@/account/client";
-import { loadSession } from "@/account/session-store";
+import { loadSession, profilePendingFor } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
+import { readWeightUnit } from "./profile";
 import { reownLocalRows } from "./reown";
 
 /** The local database, open before anyone signs in. */
@@ -29,6 +31,8 @@ export interface AppStore extends LocalDb {
   writer: LocalWriter;
   actions: SetActions;
   ownerId: Uuid;
+  /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
+  weightUnit: WeightUnit;
 }
 
 async function openLocalDb(): Promise<LocalDb> {
@@ -47,12 +51,16 @@ async function openAppStore(
   // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
   await reownLocalRows(local.store, local.db, ownerId);
   const writer = createLocalWriter({ ownerId, generateId: local.newId });
+  const weightUnit = await local.store.read((db) =>
+    readWeightUnit(db, ownerId),
+  );
   return {
     ...local,
     session,
     writer,
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
+    weightUnit,
   };
 }
 
@@ -65,26 +73,43 @@ const AppStoreContext = createContext<AppStore | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // A new account that closed on "About you" goes back there before the app opens.
+  const [resumeProfile, setResumeProfile] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    Promise.all([openLocalDb(), loadSession()]).then(
-      ([l, s]) => {
+    Promise.all([
+      openLocalDb(),
+      loadSession(),
+      profilePendingFor().catch(() => null),
+    ]).then(
+      ([l, s, pendingFor]) => {
         setLocal(l);
         setSession(s);
+        setResumeProfile(s !== null && pendingFor === s.user.id);
       },
       (e: unknown) => setError(String(e)),
     );
   }, []);
   useEffect(() => {
-    if (local && session)
+    if (local && session && !resumeProfile)
       openAppStore(local, session).then(setApp, (e: unknown) =>
         setError(String(e)),
       );
-  }, [local, session]);
+  }, [local, session, resumeProfile]);
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
-  if (!session) return <Onboarding local={local} onDone={setSession} />;
+  if (!session || resumeProfile)
+    return (
+      <Onboarding
+        local={local}
+        resumeProfileFor={resumeProfile && session ? session : undefined}
+        onDone={(s) => {
+          setResumeProfile(false);
+          setSession(s);
+        }}
+      />
+    );
   if (!app) return null;
   return <AppStoreContext value={app}>{children}</AppStoreContext>;
 }

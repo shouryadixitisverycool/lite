@@ -11,13 +11,13 @@ describe("repeatDelayMs", () => {
 });
 
 describe("stepHaptic", () => {
-  const barbell = { barbell: true, lastTimeKg: null };
+  const barbell = { barbell: true, lastTime: null, unit: "kg" } as const;
 
   it("ticks on an ordinary step", () => {
     expect(stepHaptic(60, 62.5, barbell)).toBe("tick");
-    expect(stepHaptic(20, 22, { barbell: false, lastTimeKg: null })).toBe(
-      "tick",
-    );
+    expect(
+      stepHaptic(20, 22, { barbell: false, lastTime: null, unit: "kg" }),
+    ).toBe("tick");
   });
 
   it("clicks when a barbell step adds or removes a pair of 20 kg plates", () => {
@@ -29,17 +29,25 @@ describe("stepHaptic", () => {
   });
 
   it("never clicks for non-barbell equipment", () => {
-    expect(stepHaptic(58, 60, { barbell: false, lastTimeKg: null })).toBe(
-      "tick",
-    );
+    expect(
+      stepHaptic(58, 60, { barbell: false, lastTime: null, unit: "kg" }),
+    ).toBe("tick");
   });
 
   it("confirms on reaching last time's weight, over a plate click", () => {
-    expect(stepHaptic(57.5, 60, { barbell: true, lastTimeKg: 60 })).toBe(
-      "confirm",
-    );
-    expect(stepHaptic(40, 42, { barbell: false, lastTimeKg: 42 })).toBe(
-      "confirm",
-    );
+    expect(
+      stepHaptic(57.5, 60, { barbell: true, lastTime: 60, unit: "kg" }),
+    ).toBe("confirm");
+    expect(
+      stepHaptic(40, 42, { barbell: false, lastTime: 42, unit: "kg" }),
+    ).toBe("confirm");
+  });
+
+  it("clicks on 45 lb plate pairs in pounds", () => {
+    const lb = { barbell: true, lastTime: null, unit: "lb" } as const;
+    // 130 lb is 42.5 / side, 135 lb is 45 / side.
+    expect(stepHaptic(130, 135, lb)).toBe("click");
+    expect(stepHaptic(135, 140, lb)).toBe("tick");
+    expect(stepHaptic(220, 225, lb)).toBe("click");
   });
 });

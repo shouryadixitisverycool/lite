@@ -20,6 +20,7 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
   const total = LINES.join("").length;
   const done = shown >= total;
   const spring = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useRef(false);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -27,7 +28,10 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
     AccessibilityInfo.isReduceMotionEnabled().then(
       (reduce) => {
         if (cancelled) return;
-        if (reduce) return setShown(total);
+        if (reduce) {
+          reduceMotion.current = true;
+          return setShown(total);
+        }
         let n = 0;
         const tick = () => {
           n += 1;
@@ -50,15 +54,17 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
   }, [total]);
 
   useEffect(() => {
+    if (!done) return;
+    // Reduced motion: the button is just there, with no bounce or growth.
+    if (reduceMotion.current) return spring.setValue(1);
     // Low stiffness and damping so the button overshoots and settles slowly.
-    if (done)
-      Animated.spring(spring, {
-        toValue: 1,
-        stiffness: 60,
-        damping: 6,
-        mass: 1,
-        useNativeDriver: true,
-      }).start();
+    Animated.spring(spring, {
+      toValue: 1,
+      stiffness: 60,
+      damping: 6,
+      mass: 1,
+      useNativeDriver: true,
+    }).start();
   }, [done, spring]);
 
   let left = shown;

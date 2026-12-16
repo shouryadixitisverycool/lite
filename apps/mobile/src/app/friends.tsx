@@ -1,7 +1,9 @@
 import {
   type FriendOverview,
   type FriendsOverview,
+  formatWeight,
   readFriendsOverview,
+  type WeightUnit,
 } from "@lite/core";
 import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -104,7 +106,12 @@ export default function FriendsScreen() {
         <>
           <WeekStrip letters={letters} friends={overview.friends} />
           {overview.friends.map((f) => (
-            <FriendRow key={f.owner.userId} friend={f} nowMs={nowMs} />
+            <FriendRow
+              key={f.owner.userId}
+              friend={f}
+              nowMs={nowMs}
+              unit={app.weightUnit}
+            />
           ))}
         </>
       )}
@@ -130,9 +137,12 @@ export default function FriendsScreen() {
 function FriendRow({
   friend,
   nowMs,
+  unit,
 }: {
   friend: FriendOverview;
   nowMs: number;
+  /** The viewer's unit, so a friend's PR reads in the weights you think in. */
+  unit: WeightUnit;
 }) {
   const { activity, lastWorkout } = friend;
   const name = friend.owner.displayName;
@@ -168,7 +178,7 @@ function FriendRow({
                 {[
                   "PR",
                   exerciseId && nameOf(exerciseId),
-                  set.weightG !== null && `${set.weightG / 1000} kg`,
+                  set.weightG !== null && formatWeight(set.weightG, unit),
                   set.reps !== null && `× ${set.reps}`,
                   // Timed and distance records have no weight or reps.
                   set.durationS !== null && clockLabel(set.durationS),

@@ -22,6 +22,8 @@ import {
   signUp,
 } from "@/account/client";
 import {
+  clearProfilePending,
+  markProfilePending,
   markSplashSeen,
   saveSession,
   splashSeen,
@@ -44,21 +46,30 @@ const device: DeviceInfo = {
 
 type Step = "splash" | "account" | { profileFor: Session };
 
-/** First launch (docs/UI.md, "Onboarding"): the splash once, then the account, then at most two profile questions. */
+/**
+ * First launch (docs/UI.md, "Onboarding"): the splash once, then the account,
+ * then at most two profile questions. `resumeProfileFor` reopens those
+ * questions for a new account whose answers never got saved.
+ */
 export function Onboarding({
   local,
+  resumeProfileFor,
   onDone,
 }: {
   local: LocalDb;
+  resumeProfileFor?: Session | undefined;
   onDone: (session: Session) => void;
 }) {
-  const [step, setStep] = useState<Step | null>(null);
+  const [step, setStep] = useState<Step | null>(
+    resumeProfileFor ? { profileFor: resumeProfileFor } : null,
+  );
   useEffect(() => {
+    if (resumeProfileFor) return;
     splashSeen().then(
       (seen) => setStep(seen ? "account" : "splash"),
       () => setStep("splash"),
     );
-  }, []);
+  }, [resumeProfileFor]);
 
   if (step === null) return null;
   if (step === "splash")
@@ -109,6 +120,7 @@ function Account({
       return;
     }
     try {
+      if (creating) await markProfilePending(result.session.user.id);
       await saveSession(result.session);
     } catch {
       setBusy(false);
@@ -222,6 +234,8 @@ function Profile({
       setBusy(false);
       return setError("Couldn't save. Try again.");
     }
+    // The profile row is saved, so a failure here only asks the questions once more.
+    await clearProfilePending().catch(() => {});
     onDone(session);
   };
 
