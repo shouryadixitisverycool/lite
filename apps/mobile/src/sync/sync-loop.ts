@@ -1,0 +1,69 @@
+import {
+  createFetchSyncTransport,
+  type FetchLike,
+  LiveClient,
+  type LiveSocketFactory,
+  SyncEngine,
+  type SyncStore,
+  type SyncTriggerReason,
+} from "@lite/core";
+import type { Session } from "@/account/client";
+
+export interface SyncLoop {
+  engine: SyncEngine;
+  /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
+  trigger(reason: SyncTriggerReason): void;
+  /**
+   * /v1/live stays open only in the foreground. Coming back also runs a cycle.
+   * Background sync during a workout (spec-review finding 2) waits on dixit's spec change.
+   */
+  setForeground(active: boolean): void;
+  stop(): void;
+}
+
+/** Starts push-then-pull for a signed-in session and opens /v1/live. Call stop() on sign-out. */
+export function startSync(options: {
+  session: Session;
+  store: SyncStore;
+  createSocket: LiveSocketFactory;
+  fetch?: FetchLike;
+}): SyncLoop {
+  const { session, store } = options;
+  const getToken = () => session.token;
+  const engine = new SyncEngine({
+    store,
+    transport: createFetchSyncTransport({
+      baseUrl: session.serverUrl,
+      getToken,
+      ...(options.fetch && { fetch: options.fetch }),
+    }),
+    selfUserId: session.user.id,
+    // shortcut: the app never sets prKinds (see set-actions.ts), so there is nothing to recompute. Recompute here once PR detection lands.
+    recomputePrs: async () => {},
+  });
+  const live = new LiveClient({
+    baseUrl: session.serverUrl,
+    getToken,
+    createSocket: options.createSocket,
+    onNudge: (e) => engine.requestCycle(e.reason),
+    onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
+  });
+  let stopped = false;
+  engine.start();
+  live.connect();
+  return {
+    engine,
+    trigger: (reason) => engine.trigger(reason),
+    setForeground(active) {
+      if (stopped) return;
+      if (!active) return live.disconnect();
+      live.connect();
+      engine.trigger("foreground");
+    },
+    stop() {
+      stopped = true;
+      live.disconnect();
+      engine.stop();
+    },
+  };
+}

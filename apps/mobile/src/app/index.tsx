@@ -45,10 +45,11 @@ export default function WorkoutScreen() {
     void refresh();
   }, [refresh]);
 
-  // Every write goes through one store transaction, then the screen re-reads. Resolves false if the save failed.
+  // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
     app.store
       .transaction(fn)
+      .then(() => app.sync.trigger("local_write"))
       .then(refresh)
       .then(
         () => true,

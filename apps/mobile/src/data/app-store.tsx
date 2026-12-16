@@ -1,6 +1,7 @@
 import {
   createLocalWriter,
   createUuidv7Generator,
+  type LiveSocket,
   type LocalWriter,
   type SqlDatabase,
   SqliteSyncStore,
@@ -10,6 +11,7 @@ import {
 import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import type { Session } from "@/account/client";
 import {
   loadSession,
@@ -18,6 +20,7 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
+import { type SyncLoop, startSync } from "@/sync/sync-loop";
 import { Text } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
@@ -38,6 +41,7 @@ export interface AppStore extends LocalDb {
   ownerId: Uuid;
   /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
   weightUnit: WeightUnit;
+  sync: SyncLoop;
 }
 
 async function openLocalDb(): Promise<LocalDb> {
@@ -73,8 +77,21 @@ async function openAppStore(
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
     weightUnit,
+    sync: startSync({
+      session,
+      store: local.store,
+      createSocket: ({ url, headers }) =>
+        new RNWebSocket(url, null, { headers }),
+    }),
   };
 }
+
+// React Native's WebSocket takes headers in a third argument the DOM typings lack (docs/sync/live-and-watch.md).
+const RNWebSocket = WebSocket as unknown as new (
+  url: string,
+  protocols: null,
+  options: { headers: Record<string, string> },
+) => LiveSocket;
 
 const AppStoreContext = createContext<AppStore | null>(null);
 
@@ -109,6 +126,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         setError(String(e)),
       );
   }, [local, session, resumeProfile]);
+  useEffect(() => {
+    if (!app) return;
+    const sub = AppState.addEventListener("change", (s) =>
+      app.sync.setForeground(s === "active"),
+    );
+    return () => {
+      sub.remove();
+      app.sync.stop();
+    };
+  }, [app]);
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)

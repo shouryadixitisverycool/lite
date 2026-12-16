@@ -12,7 +12,7 @@ const JUN: Uuid = "00000000-0000-7000-8000-00000000f002";
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-00000000f${n.toString(16).padStart(3, "0")}`;
 
-/** Dev only. Writes the rows a pull would bring, without outbox ops. Replaces the owners list. */
+/** Dev only. Writes the rows a pull would bring, without outbox ops. */
 export async function seedFakeFriends(
   tx: SyncStoreTx,
   selfId: Uuid,
@@ -22,11 +22,26 @@ export async function seedFakeFriends(
   const [squat, bench, , , row] = EXERCISES;
   if (!squat || !bench || !row) throw new Error("exercise list changed");
 
+  // Keeps the owners a pull brought. The next pull drops the fake ones again, since the server doesn't list them.
+  const fake = [
+    { userId: MIRA, self: false, displayName: "Mira", friendsSince: null },
+    { userId: JUN, self: false, displayName: "Jun", friendsSince: null },
+  ];
+  const { owners } = await tx.getMetadata();
+  const real = owners.filter((o) => o.userId !== MIRA && o.userId !== JUN);
   await tx.setMetadata({
     owners: [
-      { userId: selfId, self: true, displayName: "You", friendsSince: null },
-      { userId: MIRA, self: false, displayName: "Mira", friendsSince: null },
-      { userId: JUN, self: false, displayName: "Jun", friendsSince: null },
+      ...(real.length > 0
+        ? real
+        : [
+            {
+              userId: selfId,
+              self: true,
+              displayName: "You",
+              friendsSince: null,
+            },
+          ]),
+      ...fake,
     ],
   });
 

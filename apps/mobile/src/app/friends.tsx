@@ -29,7 +29,7 @@ const CLOCK_REFRESH_MS = 60_000;
 // shortcut: friends' custom exercises show as "Unknown exercise" until core ships the exercise library and the app reads custom_exercises.
 const nameOf = (id: string) => exerciseById(id)?.name;
 
-/** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database. */
+/** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database, which pull fills. */
 export default function FriendsScreen() {
   const styles = useStyles();
   const app = useAppStore();
@@ -57,6 +57,7 @@ export default function FriendsScreen() {
         },
       );
   }, [app]);
+  // Read now, once a minute for the clock, and after every sync cycle while the screen is open, so a friend's set shows without leaving it.
   useFocusEffect(
     useCallback(() => {
       let timer: ReturnType<typeof setInterval> | null = null;
@@ -75,11 +76,15 @@ export default function FriendsScreen() {
       const sub = AppState.addEventListener("change", (state) =>
         state === "active" ? start() : stop(),
       );
+      const unsubscribe = app.sync.engine.subscribe((e) => {
+        if (e.type === "cycle_succeeded") refresh();
+      });
       return () => {
         stop();
         sub.remove();
+        unsubscribe();
       };
-    }, [refresh]),
+    }, [app, refresh]),
   );
 
   if (!view) return null;
