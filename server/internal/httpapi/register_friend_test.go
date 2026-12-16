@@ -319,7 +319,8 @@ func TestRegisterNotBlockedByCreateInvite(t *testing.T) {
 		var n int
 		if err := e.pool.QueryRow(ctx,
 			`SELECT count(*) FROM pg_stat_activity
-			 WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO server_invites%'`).Scan(&n); err != nil {
+			 WHERE datname = current_database() AND wait_event_type = 'Lock'
+			   AND query LIKE 'INSERT INTO server_invites%'`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n > 0 {
