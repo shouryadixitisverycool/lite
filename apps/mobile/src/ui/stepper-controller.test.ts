@@ -273,6 +273,27 @@ describe("in pounds", () => {
     expect(haptics).toEqual(["confirm"]);
   });
 
+  it("stores last time's exact grams for a typed weight that shows as it", () => {
+    // Last time 22.5 kg shows as 49.6 lb, which maps back to 22498 g.
+    const { ctl, commits, haptics } = setup(20_000, {
+      unit: "lb",
+      lastTimeGrams: 22_500,
+    });
+    ctl.enter(unitToGrams(49.6, "lb"));
+    expect(commits).toEqual([22_500]);
+    expect(haptics).toEqual(["confirm"]);
+  });
+
+  it("stops repeating a pound step once the unit turns to kg", () => {
+    const { ctl, props, values } = setup(61_235, { unit: "lb" });
+    ctl.hold(5); // 140 lb
+    props.unit = "kg";
+    vi.advanceTimersByTime(1_000);
+    expect(values).toEqual([63_503]);
+    ctl.hold(2.5); // the next move, in kg slots
+    expect(ctl.valueGrams).toBe(66_003);
+  });
+
   it("follows a unit change without a remount", () => {
     const { ctl, props, commits } = setup(60_000);
     props.unit = "lb";

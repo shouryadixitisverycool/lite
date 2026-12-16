@@ -87,7 +87,15 @@ export function createStepperController(opts: {
   }
 
   function repeat(by: number, fired: number) {
+    const unit = opts.inputs().unit;
     timer = setTimeout(() => {
+      // `by` is a step in the unit the hold began in. If the unit changed,
+      // stop and let the next move pick the new slot size.
+      if (opts.inputs().unit !== unit) {
+        timer = null;
+        held = 0;
+        return;
+      }
       step(by);
       repeat(by, fired + 1);
     }, repeatDelayMs(fired));
@@ -128,10 +136,12 @@ export function createStepperController(opts: {
       // Pounds round to 0.01 lb, so OK on the number already shown can map
       // back to a gram or two off the stored weight. That's not a change.
       if (shown(grams) === shown(value)) return;
-      if (lastTimeGrams != null && shown(grams) === shown(lastTimeGrams)) {
-        opts.haptic("confirm");
-      }
-      set(grams);
+      // Typing last time's weight as shown stores last time's exact grams,
+      // not the pound round trip (49.6 lb is 22498 g, last time was 22500).
+      const lastTime =
+        lastTimeGrams != null && shown(grams) === shown(lastTimeGrams);
+      if (lastTime) opts.haptic("confirm");
+      set(lastTime ? lastTimeGrams : grams);
       commit();
     },
     dispose: stop,
