@@ -17,7 +17,11 @@ export interface StepperInputs {
 
 export interface StepperController {
   readonly valueKg: number;
-  /** The committed weight changed from outside, e.g. after a save. */
+  /**
+   * The committed weight changed from outside, e.g. after a save. During a
+   * hold it only updates what counts as committed, so a re-read can't move
+   * the number under the finger.
+   */
   sync(valueGrams: number): void;
   /** The thumb sits on a slot worth `stepKg`; 0 is the rest slot. Repeats while held. */
   hold(stepKg: number): void;
@@ -86,6 +90,7 @@ export function createStepperController(opts: {
     },
     sync(valueGrams) {
       committed = valueGrams;
+      if (held !== 0) return;
       set(valueGrams / 1000);
     },
     hold(by) {
@@ -108,10 +113,8 @@ export function createStepperController(opts: {
     },
     enter(valueKg) {
       const grams = kgToGrams(valueKg);
-      const { lastTimeGrams } = opts.inputs();
-      if (grams !== kgToGrams(value) && grams === lastTimeGrams) {
-        opts.haptic("confirm");
-      }
+      if (grams === kgToGrams(value)) return;
+      if (grams === opts.inputs().lastTimeGrams) opts.haptic("confirm");
       set(valueKg);
       commit();
     },
