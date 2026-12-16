@@ -9,6 +9,19 @@ export interface LocalDataOwner {
 export const sameOwner = (a: LocalDataOwner, b: LocalDataOwner) =>
   a.userId === b.userId && a.serverUrl === b.serverUrl;
 
+/**
+ * The user the last pull ran as, from the owners list. Covers installs that
+ * synced before the data owner was recorded and lost their session since.
+ */
+export async function readSyncedUserId(
+  db: SqlDatabase,
+): Promise<string | null> {
+  const row = await db.get<{ user_id: string }>(
+    "SELECT user_id FROM owners WHERE self = 1 LIMIT 1",
+  );
+  return row ? String(row.user_id) : null;
+}
+
 /** Local changes not yet pushed, for "N changes haven't synced". */
 export async function countPendingChanges(db: SqlDatabase): Promise<number> {
   const row = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM outbox");

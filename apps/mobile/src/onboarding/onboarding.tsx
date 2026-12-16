@@ -33,6 +33,7 @@ import {
 } from "@/account/session-store";
 import {
   countPendingChanges,
+  readSyncedUserId,
   sameOwner,
   wipeLocalData,
 } from "@/data/account-switch";
@@ -137,8 +138,14 @@ function Account({
     try {
       // lite.db holds one account. Another account or server wipes it first,
       // after a warning if changes haven't synced (sync-protocol.md).
-      const previous = await localDataOwner();
-      if (previous && !sameOwner(previous, owner)) {
+      const recorded = await localDataOwner();
+      const syncedAs = recorded
+        ? null
+        : await local.store.read(readSyncedUserId);
+      const otherAccount = recorded
+        ? !sameOwner(recorded, owner)
+        : syncedAs !== null && syncedAs !== owner.userId;
+      if (otherAccount) {
         const pending = await local.store.read(countPendingChanges);
         if (pending > 0 && !(await confirmDataLoss(pending))) {
           setBusy(false);

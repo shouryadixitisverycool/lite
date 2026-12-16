@@ -8,6 +8,7 @@ import {
 import { expect, it } from "vitest";
 import {
   countPendingChanges,
+  readSyncedUserId,
   sameOwner,
   wipeLocalData,
 } from "./account-switch";
@@ -47,6 +48,26 @@ it("counts unsynced changes, then wipes every row and the sync state", async () 
   expect(meta.cursor).toBeNull();
   // The store still works after the wipe.
   await store.read((d) => readFriendsOverview(d, { nowMs: Date.now() }));
+});
+
+it("reads the user the last pull ran as", async () => {
+  const db = expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:")));
+  const store = await SqliteSyncStore.open(db);
+  expect(await store.read(readSyncedUserId)).toBeNull();
+  await store.transaction((tx) =>
+    tx.setMetadata({
+      owners: [
+        { userId: ME, self: true, displayName: "Sam", friendsSince: null },
+        {
+          userId: nextId(),
+          self: false,
+          displayName: "Kai",
+          friendsSince: null,
+        },
+      ],
+    }),
+  );
+  expect(await store.read(readSyncedUserId)).toBe(ME);
 });
 
 it("treats another user or another server as a different owner", () => {
