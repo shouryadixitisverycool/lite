@@ -289,3 +289,35 @@ func TestRegisterFriendshipConcurrency(t *testing.T) {
 		t.Fatalf("sam rev = %d, want %d", got, 1+n+1)
 	}
 }
+
+// CreateInvite locks the creator's users row. Register's friendship insert
+// needs KEY SHARE on that row for its foreign keys, so the lock must not be
+// FOR UPDATE, or Register, CreateInvite and RevokeDevice can deadlock.
+func TestRegisterNotBlockedByCreateInviteLock(t *testing.T) {
+	e := newSyncEnv(t)
+	samID, _, samTok := e.registerUser("sam")
+	code := e.serverInvite(samTok)
+
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The same lock CreateInvite takes.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, samID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan resp, 1)
+	go func() { done <- e.register(code, "ria", "correct horse battery") }()
+	select {
+	case r := <-done:
+		wantStatus(t, r, http.StatusCreated, "")
+	case <-time.After(5 * time.Second):
+		t.Fatal("register blocked behind CreateInvite's users lock")
+	}
+	if n := e.friendshipRows(); n != 2 {
+		t.Fatalf("friendships = %d, want 2", n)
+	}
+}

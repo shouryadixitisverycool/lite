@@ -224,10 +224,16 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Lock the invite so two registrations can't both use it, and lock its
 		// creator's sync_state row so the friend count below can't race a
-		// friend invite accept or another registration. The new user's own
-		// rows aren't visible to anyone else yet, so this is the only lock
-		// other transactions can contend on, and there's no lock order to get
-		// wrong.
+		// friend invite accept or another registration. Postgres takes the
+		// subquery's lock first: sync_state, then the invite. No other path
+		// locks an invite and then a sync_state row, so the order can't form a
+		// cycle. Every user has a sync_state row (the users_bootstrap_sync_state
+		// trigger), so the creator's lock is always taken.
+		//
+		// The friendship insert later takes KEY SHARE on the creator's users
+		// row. CreateInvite locks that row FOR NO KEY UPDATE, not FOR UPDATE,
+		// so the two don't conflict. If they did, Register, CreateInvite and
+		// RevokeDevice on the creator's device could deadlock.
 		var inviterID *uuid.UUID
 		if err := tx.QueryRow(ctx,
 			`SELECT created_by, (SELECT 1 FROM sync_state WHERE user_id = created_by FOR UPDATE)
@@ -285,8 +291,8 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 // bump for each user. It returns nil if the creator is at sync.MaxFriends. The
 // caller must already hold the creator's sync_state lock.
 func befriendInviter(ctx context.Context, tx pgx.Tx, u User, inviterID uuid.UUID) (*Friendship, error) {
-	// The upsert covers a creator with no sync_state row, which pull treats
-	// as rev 0, so they still end up with rev 1.
+	// An upsert rather than an UPDATE matches how AcceptInvite treats a
+	// missing sync_state row, though the users trigger always creates one.
 	rows, err := tx.Query(ctx,
 		`WITH room AS (
 		   SELECT count(*) < $4 AS ok FROM friendships WHERE user_id = $2
@@ -469,9 +475,13 @@ func (s *Service) CreateInvite(ctx context.Context, by *Principal) (code string,
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if by != nil {
-			// Lock the user so two requests can't both pass the count.
+			// Lock the user so two requests can't both pass the count. NO KEY
+			// UPDATE still serializes CreateInvite calls but lets foreign key
+			// checks (KEY SHARE) through. With FOR UPDATE, a Register befriending
+			// this user, this call and a RevokeDevice of by.DeviceID could wait
+			// on each other in a cycle.
 			var one int
-			if err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, by.UserID).Scan(&one); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, by.UserID).Scan(&one); err != nil {
 				return err
 			}
 			// Count used codes too. Otherwise redeeming codes frees up the

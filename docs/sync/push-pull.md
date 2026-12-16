@@ -365,7 +365,7 @@ In one `READ COMMITTED` transaction, in this order:
 3. `UPDATE invites SET accepted_by = $caller, accepted_at = now() WHERE token_hash = $h AND accepted_by IS NULL`. If it updates no row, read the invite again. Because the transaction is `READ COMMITTED`, the read sees the committed `accepted_by`: if it's the caller, a parallel retry won, so answer `200` with the friend and write nothing; anyone else means `410`.
 4. Create both users' `sync_state` rows if missing (`INSERT ... ON CONFLICT DO NOTHING`) and lock them in user ID order. This serializes two people accepting each other's invites at the same moment.
 5. If they're already friends, `409 already_friends` (the transaction rolls back, so the invite stays unused).
-6. Insert both friendship rows and bump each user's `rev` once. Every operation that touches two users' counters locks in user ID order.
+6. Insert both friendship rows and bump each user's `rev` once. Every operation that touches two existing users' counters locks in user ID order. Registering with a server invite is the one exception, because the new user's row didn't exist before that transaction.
 
 After commit, the server sends a live `changed` to both. Each pulls, sees the other in `owners` with no cursor entry, and gets their whole visible history.
 
@@ -375,7 +375,7 @@ A server invite code (`POST /v1/server-invites`, accounts PR) lets someone creat
 
 The friendship is part of the register transaction:
 
-1. Lock the invite row and the creator's `sync_state` row in the statement that checks the code. The new user's rows aren't visible to anyone else yet, so this is the only lock another transaction can wait on.
+1. Lock the creator's `sync_state` row and the invite row, in that order, in the statement that checks the code. No other path locks an invite and then a `sync_state` row. The new user's rows aren't visible to anyone else yet, so the creator's row is the only `sync_state` lock taken. That's why this step doesn't need the user ID order from step 6 of an accept.
 2. After inserting the user and their `sync_state` row (`rev = 1`), one statement checks the creator's friend count, inserts both friendship rows, and bumps each user's `rev` once, the same writes as step 6 of an accept. The new user ends at `rev = 2`.
 3. A failure anywhere rolls all of it back, and the code stays unused.
 
