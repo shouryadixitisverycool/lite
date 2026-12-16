@@ -187,9 +187,21 @@ describe("sync", () => {
     expect(commits).toEqual([62_500, 67_500]);
   });
 
-  it("shows an outside change again once the hold ends", () => {
+  it("keeps the dragged weight while the thumb rests on the middle slot", () => {
+    const { ctl, commits } = setup(60_000);
+    ctl.hold(2.5);
+    ctl.release(); // commits 62.5, the save is in flight
+    ctl.hold(2.5); // 65
+    ctl.hold(0); // back to the middle, finger still down
+    ctl.sync(62_500); // the first save's re-read lands
+    ctl.release();
+    expect(commits).toEqual([62_500, 65_000]);
+  });
+
+  it("shows an outside change again once the drag ends", () => {
     const { ctl } = setup(60_000);
-    ctl.hold(0);
+    ctl.hold(2.5);
+    ctl.release();
     ctl.sync(70_000);
     expect(ctl.valueKg).toBe(70);
   });

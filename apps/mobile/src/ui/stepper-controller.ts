@@ -19,7 +19,7 @@ export interface StepperController {
   readonly valueKg: number;
   /**
    * The committed weight changed from outside, e.g. after a save. During a
-   * hold it only updates what counts as committed, so a re-read can't move
+   * drag it only updates what counts as committed, so a re-read can't move
    * the number under the finger.
    */
   sync(valueGrams: number): void;
@@ -44,6 +44,9 @@ export function createStepperController(opts: {
   let value = opts.initialGrams / 1000;
   let committed = opts.initialGrams;
   let held = 0;
+  // True from the first step of a drag until release, even while the thumb
+  // rests on the middle slot, so a re-read can't replace the dragged weight.
+  let dragging = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   function set(next: number) {
@@ -90,13 +93,14 @@ export function createStepperController(opts: {
     },
     sync(valueGrams) {
       committed = valueGrams;
-      if (held !== 0) return;
+      if (dragging) return;
       set(valueGrams / 1000);
     },
     hold(by) {
       if (by === held) return;
       stop();
       held = by;
+      if (by !== 0) dragging = true;
       if (by !== 0) {
         step(by);
         repeat(by, 0);
@@ -105,6 +109,7 @@ export function createStepperController(opts: {
     release() {
       stop();
       held = 0;
+      dragging = false;
       commit();
     },
     nudge(by) {
