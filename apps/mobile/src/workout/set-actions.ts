@@ -10,6 +10,25 @@ import { fillFromHint, hintFor } from "./logic";
 
 /** The same shape as `SetActions` in dixit's #14 (`packages/core/src/workout/set-actions.ts`). */
 export interface SetActions {
+  /**
+   * Starts a workout unless the owner already has one open, so a second tap
+   * on "Start workout" before the screen re-reads adds nothing.
+   */
+  startWorkout(
+    tx: SyncStoreTx,
+    ownerId: Uuid,
+    workoutId: Uuid,
+    startedAt: Timestamp,
+  ): Promise<void>;
+  /** Adds an entry with one empty set at the end of an open workout. Does nothing once it's finished. */
+  addExercise(
+    tx: SyncStoreTx,
+    workoutId: Uuid,
+    exerciseId: Uuid,
+    ids: { entryId: Uuid; setId: Uuid },
+  ): Promise<void>;
+  /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
+  addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
   /** Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row"). */
   completeSet(
     tx: SyncStoreTx,
@@ -45,7 +64,49 @@ export function createSetActions(options: {
 }): SetActions {
   const { writer, db } = options;
 
+  // Positions and the finished check come from inside the transaction, so
+  // taps queued behind a finish or behind each other see the latest rows.
+  const nextPosition = (rows: { position: number }[]) =>
+    rows.reduce((max, r) => Math.max(max, r.position + 1), 0);
+  const isOpen = async (tx: SyncStoreTx, workoutId: Uuid) => {
+    const workout = await tx.getWorkout(workoutId);
+    return workout !== null && workout.finishedAt === null;
+  };
+
   return {
+    async startWorkout(tx, ownerId, workoutId, startedAt) {
+      const open = await db.get(
+        "SELECT 1 FROM workouts WHERE owner_id = ? AND finished_at IS NULL LIMIT 1",
+        [ownerId],
+      );
+      if (open) return;
+      await writer.createWorkout(tx, workoutId, {
+        title: "Workout",
+        startedAt,
+      });
+    },
+
+    async addExercise(tx, workoutId, exerciseId, { entryId, setId }) {
+      if (!(await isOpen(tx, workoutId))) return;
+      const position = nextPosition(await tx.listEntriesByWorkout(workoutId));
+      await writer.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId,
+        position,
+      });
+      await writer.createSet(tx, setId, { workoutId, entryId, position: 0 });
+    },
+
+    async addSet(tx, entryId, setId) {
+      const entry = await tx.getEntry(entryId);
+      if (!entry || !(await isOpen(tx, entry.workoutId))) return;
+      await writer.createSet(tx, setId, {
+        workoutId: entry.workoutId,
+        entryId,
+        position: nextPosition(await tx.listSetsByEntry(entryId)),
+      });
+    },
+
     async completeSet(tx, setId, completedAt) {
       const set = await tx.getSet(setId);
       if (!set) throw new Error(`Set ${setId} not found locally`);

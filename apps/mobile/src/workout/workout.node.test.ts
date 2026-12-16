@@ -228,6 +228,69 @@ describe("addReps", () => {
   });
 });
 
+describe("startWorkout", () => {
+  it("starts one workout however many taps queue before the re-read", async () => {
+    const t = await setup();
+    await Promise.all(
+      [nextId(), nextId(), nextId()].map((id) =>
+        t.run((tx) => t.actions.startWorkout(tx, ME, id, NOW)),
+      ),
+    );
+    const workouts = await t.run((tx) => tx.listWorkouts(ME));
+    expect(workouts).toHaveLength(1);
+  });
+
+  it("starts a new one once the last is finished", async () => {
+    const t = await setup();
+    const first = nextId();
+    await t.run((tx) => t.actions.startWorkout(tx, ME, first, NOW));
+    await t.run((tx) => t.actions.finishWorkout(tx, first, NOW));
+    await t.run((tx) => t.actions.startWorkout(tx, ME, nextId(), NOW));
+    expect(await t.run((tx) => tx.listWorkouts(ME))).toHaveLength(2);
+  });
+});
+
+describe("addExercise and addSet", () => {
+  it("append at the end, even when taps queue before the re-read", async () => {
+    const t = await setup();
+    const { workoutId } = await t.workout(NOW, []);
+    const entryId = nextId();
+    await t.run((tx) =>
+      t.actions.addExercise(tx, workoutId, BENCH, {
+        entryId,
+        setId: nextId(),
+      }),
+    );
+    await Promise.all([
+      t.run((tx) => t.actions.addSet(tx, entryId, nextId())),
+      t.run((tx) => t.actions.addSet(tx, entryId, nextId())),
+    ]);
+    const sets = await t.run((tx) => tx.listSetsByEntry(entryId));
+    expect(sets.map((s) => s.position).sort()).toEqual([0, 1, 2]);
+  });
+
+  it("add nothing to a workout that finished first", async () => {
+    const t = await setup();
+    const { workoutId } = await t.workout(NOW, [[BENCH, [[60_000, 5, true]]]]);
+    const [entry] = await t.run((tx) => tx.listEntriesByWorkout(workoutId));
+    const entryId = entry?.id as Uuid;
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    await t.run((tx) => t.actions.addSet(tx, entryId, nextId()));
+    await t.run((tx) =>
+      t.actions.addExercise(tx, workoutId, SQUAT, {
+        entryId: nextId(),
+        setId: nextId(),
+      }),
+    );
+    expect(await t.run((tx) => tx.listSetsByWorkout(workoutId))).toHaveLength(
+      1,
+    );
+    expect(
+      await t.run((tx) => tx.listEntriesByWorkout(workoutId)),
+    ).toHaveLength(1);
+  });
+});
+
 describe("finishWorkout", () => {
   it("deletes the incomplete sets and writes finishedAt", async () => {
     const t = await setup();

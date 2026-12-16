@@ -66,10 +66,7 @@ export default function WorkoutScreen() {
           label="Start workout"
           onPress={() =>
             write((tx) =>
-              app.writer.createWorkout(tx, app.newId(), {
-                title: "Workout",
-                startedAt: now(),
-              }),
+              app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
             )
           }
         />
@@ -108,7 +105,6 @@ export default function WorkoutScreen() {
         <Entry
           key={entry.id}
           app={app}
-          workoutId={view.id}
           entry={entry}
           currentSetId={p.currentSetId}
           editing={editing}
@@ -124,19 +120,10 @@ export default function WorkoutScreen() {
               style={styles.pickerRow}
               onPress={() => {
                 setPicking(false);
-                const entryId = app.newId();
-                void write(async (tx) => {
-                  await app.writer.createEntry(tx, entryId, {
-                    workoutId: view.id,
-                    exerciseId: ex.id,
-                    position: view.entries.length,
-                  });
-                  await app.writer.createSet(tx, app.newId(), {
-                    workoutId: view.id,
-                    entryId,
-                    position: 0,
-                  });
-                });
+                const ids = { entryId: app.newId(), setId: app.newId() };
+                void write((tx) =>
+                  app.actions.addExercise(tx, view.id, ex.id, ids),
+                );
               }}
             >
               <Text style={styles.pickerText}>{ex.name}</Text>
@@ -154,7 +141,6 @@ export default function WorkoutScreen() {
 
 function Entry(props: {
   app: AppStore;
-  workoutId: Uuid;
   entry: EntryView;
   currentSetId: Uuid | null;
   editing: Uuid | null;
@@ -188,13 +174,7 @@ function Entry(props: {
       <Button
         label="Add set"
         onPress={() =>
-          write((tx) =>
-            app.writer.createSet(tx, app.newId(), {
-              workoutId: props.workoutId,
-              entryId: entry.id,
-              position: entry.sets.length,
-            }),
-          )
+          write((tx) => app.actions.addSet(tx, entry.id, app.newId()))
         }
       />
     </View>
