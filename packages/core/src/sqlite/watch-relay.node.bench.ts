@@ -132,5 +132,107 @@ describe("watch tap timings on SQLite with three years of history", () => {
     timings.stateP50Ms = Number(p(state, 0.5).toFixed(2));
     timings.stateP95Ms = Number(p(state, 0.95).toFixed(2));
     expect(p(saved, 0.95)).toBeLessThan(BUDGET_SET_SAVED_MS);
+    h.transport.putState = realPut;
+    h.events.push = realPush;
+  });
+
+  it(`a tap on an empty set fills it from history in < ${BUDGET_SET_SAVED_MS} ms (p95)`, async () => {
+    // A newer workout whose sets are all empty, so every tap and every state build goes through
+    // the previous-performance lookup. Its 6 exercises match the history's, so the reference
+    // lookup (test-helpers.ts) finds them all in the newest past workout.
+    const empty = await seedWorkout(h.store, h.writer, {
+      group: 2,
+      startedAt: "2026-12-15T10:00:00.000Z",
+      entries: Array.from({ length: 6 }, (_, i) => ({
+        name: `Ex ${i}`,
+        sets: 4,
+        weightG: null,
+        reps: null,
+      })),
+    });
+    await h.relay.publishNow();
+    await h.relay.idle();
+    expect(h.transport.lastState.workoutId).toBe(empty.workoutId);
+    expect(h.transport.lastState.upcoming[0]?.weightFromPrevious).toBe(true);
+
+    let committedAt = 0;
+    let publishedAt = 0;
+    const realPut = h.transport.putState.bind(h.transport);
+    h.transport.putState = async (json) => {
+      await realPut(json);
+      publishedAt = performance.now();
+    };
+    const realPush = h.events.push.bind(h.events);
+    h.events.push = (...e) => {
+      if (e[0]?.type === "command_handled") committedAt = performance.now();
+      return realPush(...e);
+    };
+    const sets = empty.setIds.flat();
+    const saved: number[] = [];
+    const state: number[] = [];
+    const callsBefore = h.lookupPreviousPerformance.calls;
+    for (let i = 0; i < SAMPLES + 20; i++) {
+      const s = sets[i % sets.length] as string;
+      // Empty the set again outside the measurement, so every tap fills.
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, s, {
+          completedAt: null,
+          prKinds: [],
+          weightG: null,
+          reps: null,
+        }),
+      );
+      h.relay.notifyChanged();
+      await h.scheduler.advanceBy(60_000);
+      await h.relay.idle();
+      const item = h.transport.put(
+        h.watch.done(empty.workoutId, s, "2026-12-15T10:30:00.000Z"),
+      );
+      committedAt = 0;
+      publishedAt = 0;
+      const t0 = performance.now();
+      h.transport.deliver(item);
+      await h.relay.idle();
+      expect(committedAt).toBeGreaterThan(t0);
+      expect(publishedAt).toBeGreaterThanOrEqual(committedAt);
+      if (i >= 20) {
+        saved.push(committedAt - t0);
+        state.push(publishedAt - t0);
+      }
+    }
+    expect(h.errors).toEqual([]);
+    expect(h.store.listSets(empty.workoutId).at(0)?.weightG).not.toBeNull();
+    // Per tap: one lookup in completeSet, one for the state after it, one for the state after
+    // the reset. Never one per upcoming set.
+    expect(h.lookupPreviousPerformance.calls - callsBefore).toBeLessThanOrEqual(
+      3 * (SAMPLES + 20),
+    );
+    // The reference lookup alone, for 10 queries: the part the math module replaces.
+    const lookupMs: number[] = [];
+    const exerciseIds = empty.exerciseIds;
+    for (let i = 0; i < SAMPLES; i++) {
+      const t0 = performance.now();
+      await h.store.transaction((tx) =>
+        h.lookupPreviousPerformance(
+          tx,
+          empty.workoutId,
+          Array.from({ length: 10 }, (_, q) => ({
+            setId: sets[q] as string,
+            exerciseId: exerciseIds[Math.floor(q / 4)] as string,
+            setNumber: (q % 4) + 1,
+          })),
+        ),
+      );
+      lookupMs.push(performance.now() - t0);
+    }
+    lookupMs.sort((a, b) => a - b);
+    timings.referenceLookupP50Ms = Number(p(lookupMs, 0.5).toFixed(2));
+    saved.sort((a, b) => a - b);
+    state.sort((a, b) => a - b);
+    timings.emptySavedP50Ms = Number(p(saved, 0.5).toFixed(2));
+    timings.emptySavedP95Ms = Number(p(saved, 0.95).toFixed(2));
+    timings.emptyStateP50Ms = Number(p(state, 0.5).toFixed(2));
+    timings.emptyStateP95Ms = Number(p(state, 0.95).toFixed(2));
+    expect(p(saved, 0.95)).toBeLessThan(BUDGET_SET_SAVED_MS);
   });
 });

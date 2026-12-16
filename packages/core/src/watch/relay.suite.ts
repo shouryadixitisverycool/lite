@@ -125,6 +125,8 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         type: "normal",
         weightG: 100_000,
         reps: 8,
+        weightFromPrevious: false,
+        repsFromPrevious: false,
         durationS: null,
         distanceM: null,
         restSeconds: 120,
@@ -138,6 +140,8 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         "type",
         "weightG",
         "reps",
+        "weightFromPrevious",
+        "repsFromPrevious",
         "durationS",
         "distanceM",
         "restSeconds",
@@ -2310,6 +2314,302 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(h.transport.lastState.handled.every((r) => r.ok)).toBe(true);
       expect(h.errors).toEqual([]);
       expect(SAM).toBeTruthy();
+    });
+  });
+
+  describe("previous performance", () => {
+    /**
+     * A finished workout with the same exercises as `today` (seedWorkout keys exercises by entry
+     * index). `values[e][n]` is [weightG, reps] for set n of entry e.
+     */
+    async function pastWorkout(
+      h: RelayHarness,
+      group: number,
+      startedAt: string,
+      values: Array<Array<[number | null, number | null]>>,
+      finished = true,
+    ): Promise<WorkoutFixture> {
+      const fx = await seedWorkout(h.store, h.writer, {
+        group,
+        startedAt,
+        entries: values.map((sets, i) => ({
+          name: `Lift ${i}`,
+          sets: sets.length,
+        })),
+      });
+      await h.store.transaction(async (tx) => {
+        for (const [e, sets] of values.entries()) {
+          for (const [n, [weightG, reps]] of sets.entries()) {
+            // Complete first: completing an empty set would fill it from older history.
+            await h.actions.completeSet(tx, S(fx, e, n), startedAt);
+            await h.writer.patchSet(tx, S(fx, e, n), { weightG, reps });
+          }
+        }
+        if (finished) {
+          await h.writer.patchWorkout(tx, fx.workoutId, {
+            finishedAt: startedAt,
+          });
+        }
+      });
+      return fx;
+    }
+
+    /** Today: lift 0 with 3 sets and lift 1 with 2 sets, everything empty unless given. */
+    async function today(
+      h: RelayHarness,
+      entries: Array<{
+        sets: number;
+        weightG?: number | null;
+        reps?: number | null;
+      }> = [{ sets: 3 }, { sets: 2 }],
+    ): Promise<WorkoutFixture> {
+      return seedWorkout(h.store, h.writer, {
+        group: 0x50,
+        startedAt: "2026-12-15T09:00:00.000Z",
+        entries: entries.map((e, i) => ({
+          name: `Lift ${i}`,
+          sets: e.sets,
+          weightG: e.weightG === undefined ? null : e.weightG,
+          reps: e.reps === undefined ? null : e.reps,
+        })),
+      });
+    }
+
+    it("upcoming shows the last finished workout's weight and reps for empty sets", async () => {
+      const h = await harness();
+      // An older workout, a newer one, and an unfinished one that must be skipped.
+      await pastWorkout(h, 0x40, "2026-12-01T09:00:00.000Z", [
+        [
+          [50_000, 5],
+          [50_000, 5],
+          [50_000, 5],
+        ],
+        [
+          [20_000, 12],
+          [20_000, 12],
+        ],
+      ]);
+      await pastWorkout(h, 0x41, "2026-12-08T09:00:00.000Z", [
+        [
+          [60_000, 10],
+          [62_500, 8],
+        ],
+        [
+          [22_500, 12],
+          [22_500, null],
+        ],
+      ]);
+      await pastWorkout(
+        h,
+        0x42,
+        "2026-12-10T09:00:00.000Z",
+        [[[999_000, 1]], [[999_000, 1]]],
+        false,
+      );
+      const fx = await today(h);
+      await h.relay.start();
+      const up = h.transport.lastState.upcoming;
+      expect(
+        up.map((u) => [
+          u.setId,
+          u.weightG,
+          u.reps,
+          u.weightFromPrevious,
+          u.repsFromPrevious,
+        ]),
+      ).toEqual([
+        [S(fx, 0, 0), 60_000, 10, true, true],
+        [S(fx, 0, 1), 62_500, 8, true, true],
+        // The newest workout had only two sets of lift 0: no fallback to the older one.
+        [S(fx, 0, 2), null, null, false, false],
+        [S(fx, 1, 0), 22_500, 12, true, true],
+        // A null in the previous set leaves the field empty.
+        [S(fx, 1, 1), 22_500, null, true, false],
+      ]);
+    });
+
+    it("never replaces values the user entered, and fills each field on its own", async () => {
+      const h = await harness();
+      await pastWorkout(h, 0x40, "2026-12-08T09:00:00.000Z", [
+        [
+          [60_000, 10],
+          [60_000, 10],
+          [60_000, 10],
+        ],
+      ]);
+      const fx = await seedWorkout(h.store, h.writer, {
+        group: 0x50,
+        entries: [{ name: "Lift 0", sets: 3, weightG: null, reps: null }],
+      });
+      await h.store.transaction(async (tx) => {
+        await h.writer.patchSet(tx, S(fx, 0, 0), { weightG: 70_000, reps: 3 });
+        await h.writer.patchSet(tx, S(fx, 0, 1), { weightG: 70_000 });
+        await h.writer.patchSet(tx, S(fx, 0, 2), { reps: 0 });
+      });
+      await h.relay.start();
+      expect(
+        h.transport.lastState.upcoming.map((u) => [
+          u.weightG,
+          u.reps,
+          u.weightFromPrevious,
+          u.repsFromPrevious,
+        ]),
+      ).toEqual([
+        [70_000, 3, false, false],
+        [70_000, 10, false, true],
+        // 0 reps is an entered value, not an empty one.
+        [60_000, 0, true, false],
+      ]);
+
+      for (const n of [0, 1, 2]) {
+        h.transport.deliver(
+          h.transport.put(h.watch.done(fx.workoutId, S(fx, 0, n), T(10 + n))),
+        );
+        await h.relay.idle();
+      }
+      expect(
+        [0, 1, 2].map((n) => {
+          const row = must(setRow(h, S(fx, 0, n)));
+          return [row.weightG, row.reps];
+        }),
+      ).toEqual([
+        [70_000, 3],
+        [70_000, 10],
+        [60_000, 0],
+      ]);
+    });
+
+    it("a watch tap on an empty set logs exactly what the watch showed", async () => {
+      const h = await harness();
+      await pastWorkout(h, 0x40, "2026-12-08T09:00:00.000Z", [
+        [
+          [100_000, 5],
+          [100_000, 5],
+          [100_000, 5],
+        ],
+        [
+          [20_000, 12],
+          [20_000, 12],
+        ],
+      ]);
+      const fx = await today(h);
+      await h.relay.start();
+      const shown = nth(h.transport.lastState.upcoming, 0);
+      expect(shown.setId).toBe(S(fx, 0, 0));
+
+      h.transport.deliver(
+        h.transport.put(h.watch.done(fx.workoutId, shown.setId, T(10))),
+      );
+      await h.relay.idle();
+      const row = must(setRow(h, shown.setId));
+      expect([row.weightG, row.reps]).toEqual([shown.weightG, shown.reps]);
+      // PR detection runs on the filled weight (the fake counts >= 100 kg).
+      expect(row.prKinds).toEqual(["weight"]);
+      expect(h.transport.lastState.lastPr).toEqual({
+        setId: shown.setId,
+        kinds: ["weight"],
+      });
+      // The filled values travel in the same outbox op as completedAt.
+      const ops = opsFor(h, shown.setId);
+      expect(nth(ops, -1).fields).toMatchObject({
+        completedAt: T(10),
+        weightG: 100_000,
+        reps: 5,
+        prKinds: ["weight"],
+      });
+      // Unticking keeps the values: they are the set's own now.
+      h.transport.deliver(
+        h.transport.put(h.watch.undone(fx.workoutId, shown.setId)),
+      );
+      await h.relay.idle();
+      expect(must(setRow(h, shown.setId))).toMatchObject({
+        completedAt: null,
+        weightG: 100_000,
+        reps: 5,
+      });
+    });
+
+    it("a watch tap and a phone tap on an empty set write the same row and op", async () => {
+      const watchSide = await harness();
+      const phoneSide = await harness();
+      const sides = [watchSide, phoneSide];
+      const fxs: WorkoutFixture[] = [];
+      for (const h of sides) {
+        await pastWorkout(h, 0x40, "2026-12-08T09:00:00.000Z", [[[80_000, 6]]]);
+        fxs.push(await today(h, [{ sets: 1 }]));
+        await h.relay.start();
+      }
+      const [a, b] = fxs as [WorkoutFixture, WorkoutFixture];
+      watchSide.transport.deliver(
+        watchSide.transport.put(
+          watchSide.watch.done(a.workoutId, S(a, 0, 0), T(9)),
+        ),
+      );
+      await watchSide.relay.idle();
+      await phoneSide.store.transaction((tx) =>
+        phoneSide.actions.completeSet(tx, S(b, 0, 0), T(9)),
+      );
+      const strip = (h: RelayHarness) =>
+        h.store
+          .getOutbox()
+          .map(({ opId: _o, createdAt: _c, seq: _s, ...rest }) => rest);
+      expect(strip(watchSide)).toEqual(strip(phoneSide));
+      expect(setRow(watchSide, S(a, 0, 0))).toEqual(
+        setRow(phoneSide, S(b, 0, 0)),
+      );
+      expect(setRow(watchSide, S(a, 0, 0))).toMatchObject({
+        weightG: 80_000,
+        reps: 6,
+      });
+    });
+
+    it("one lookup per state build for all upcoming sets, none when nothing is empty", async () => {
+      const h = await harness();
+      await pastWorkout(h, 0x40, "2026-12-08T09:00:00.000Z", [
+        [
+          [60_000, 10],
+          [60_000, 10],
+          [60_000, 10],
+        ],
+        [
+          [20_000, 12],
+          [20_000, 12],
+        ],
+      ]);
+      await today(h);
+      const before = h.lookupPreviousPerformance.calls;
+      await h.relay.start();
+      expect(h.lookupPreviousPerformance.calls - before).toBe(1);
+      expect(h.transport.states).toHaveLength(1);
+
+      const full = await harness();
+      await pushDay(full);
+      await full.relay.start();
+      expect(full.lookupPreviousPerformance.calls).toBe(0);
+    });
+
+    it("a set with no history stays empty, and a tap logs it empty", async () => {
+      const h = await harness();
+      const fx = await today(h, [{ sets: 1 }]);
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0)).toMatchObject({
+        weightG: null,
+        reps: null,
+        weightFromPrevious: false,
+        repsFromPrevious: false,
+      });
+      h.transport.deliver(
+        h.transport.put(h.watch.done(fx.workoutId, S(fx, 0, 0), T(9))),
+      );
+      await h.relay.idle();
+      expect(must(setRow(h, S(fx, 0, 0)))).toMatchObject({
+        weightG: null,
+        reps: null,
+        completedAt: T(9),
+      });
+      expect(nth(opsFor(h, S(fx, 0, 0)), -1).fields).not.toHaveProperty(
+        "weightG",
+      );
     });
   });
 

@@ -508,8 +508,18 @@ export interface WatchUpcomingSet {
   setNumber: number;
   setCount: number;
   type: OpenString<SetType>;
+  /** What a tap logs: the set's own value, or the previous performance when it is empty. */
   weightG: number | null;
+  /** Same rule as `weightG`. */
   reps: number | null;
+  /**
+   * True when `weightG` comes from the previous performance, not the user. The watch can show it
+   * greyed like the phone's hint. A tap logs it either way. Older phones don't send it: treat a
+   * missing key as false.
+   */
+  weightFromPrevious: boolean;
+  /** Same as `weightFromPrevious`, for `reps`. */
+  repsFromPrevious: boolean;
   durationS: number | null;
   distanceM: number | null;
   restSeconds: number | null;

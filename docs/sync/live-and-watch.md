@@ -103,10 +103,12 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
   "upcoming": [
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 3, "setCount": 4, "type": "normal",
-      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 },
+      "weightG": 100000, "reps": 5, "weightFromPrevious": false, "repsFromPrevious": false,
+      "durationS": null, "distanceM": null, "restSeconds": 120 },
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 4, "setCount": 4, "type": "normal",
-      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 }
+      "weightG": 100000, "reps": 5, "weightFromPrevious": true, "repsFromPrevious": false,
+      "durationS": null, "distanceM": null, "restSeconds": 120 }
   ],
   "restEndsAt": "2026-12-15T09:14:30.000Z",
   "lastPr": { "setId": "...", "kinds": ["weight"] },
@@ -119,6 +121,8 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 - `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
 - Workout order is entry `position`, then set `position` within the entry. Supersets don't change it in month one.
 - `setNumber` is the set's 1-based place among all sets of its entry, warm-ups included. `setCount` is the number of sets in the entry, done or not. So after two of four bench sets are done, the current one is `setNumber: 3, setCount: 4`.
+- `weightG` and `reps` are what a tap on the set logs. That's the set's own value, or, when the user left it empty, the value from the set's previous performance: the same set number of the same exercise in the user's last finished workout that had it (`LookupPreviousPerformance` in `packages/core/src/workout/previous-performance.ts` has the full rule). Each field is filled on its own, and a value the user entered, 0 included, is never replaced. Null means a tap logs it empty.
+- `weightFromPrevious` and `repsFromPrevious` are true when that field came from the previous performance. The watch can show those values greyed, like the phone's hints. A tap logs them either way. Phones from before this field don't send it, so the watch treats a missing key as false, and it must ignore keys it doesn't know.
 - `restSeconds` is the entry's `restSeconds`, null for no rest.
 - `restEndsAt` is wall-clock time: the `completedAt` of the most recently completed set (latest `completedAt`, not position) plus its entry's `restSeconds`. It's null when no set is done, that entry has no rest, or no set is left. It can be in the past, and the watch doesn't buzz for a past time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
 - `lastPr` is the completed set with non-empty `prKinds` and the latest `completedAt`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for. Unticking a PR set can move `lastPr` back to an older set, which the watch has already buzzed for.
@@ -127,7 +131,7 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 
 The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device. Changes within 16 ms (about one frame) go out as one write. The phone skips a write whose bytes match the last one it made, except on app start and when `NodeClient` reports the watch connected again, when it always writes.
 
-The state is at most about 18 KiB: 10 upcoming sets with 100-character names, a 100-character title and 100 `handled` results. The Data Layer's limit for one item is 100 KiB. If a state is ever bigger, the phone drops the oldest `handled` results until it fits.
+The state is at most about 19 KiB: 10 upcoming sets with 100-character names, a 100-character title and 100 `handled` results. The Data Layer's limit for one item is 100 KiB. If a state is ever bigger, the phone drops the oldest `handled` results until it fits.
 
 ### Watch to phone: commands
 
@@ -138,7 +142,7 @@ The state is at most about 18 KiB: 10 upcoming sets with 100-character names, a 
 
 | `t` | Fields | Phone does |
 |---|---|---|
-| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone, with the set's current weight and reps |
+| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone. Empty weight or reps are filled from the previous performance, the values `upcoming` showed |
 | `setUndone` | `workoutId`, `setId` | Same `core` call as unticking a set on the phone |
 
 `msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.

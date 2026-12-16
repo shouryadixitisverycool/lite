@@ -17,6 +17,11 @@ import {
   type SyncStore,
   type WatchInboxEntry,
 } from "../sync/store.ts";
+import {
+  compareByPosition,
+  type LookupPreviousPerformance,
+  type PreviousPerformance,
+} from "../workout/previous-performance.ts";
 import { createSetActions, type SetActions } from "../workout/set-actions.ts";
 import type { WatchCommandItem } from "./commands.ts";
 import {
@@ -208,6 +213,49 @@ export const fakeDetectPrKinds = async (
   set: { weightG: number | null },
 ): Promise<PrKind[]> => ((set.weightG ?? 0) >= 100_000 ? ["weight"] : []);
 
+/**
+ * Follows the `LookupPreviousPerformance` contract with plain store reads. Stands in for the
+ * math module. `calls` counts invocations so tests can check batching.
+ */
+export function createStoreLookupPreviousPerformance(): LookupPreviousPerformance & {
+  calls: number;
+} {
+  const lookup = async (
+    ...[tx, workoutId, queries]: Parameters<LookupPreviousPerformance>
+  ): Promise<Map<Uuid, PreviousPerformance>> => {
+    lookup.calls++;
+    const result = new Map<Uuid, PreviousPerformance>();
+    const current = await tx.getWorkout(workoutId);
+    if (!current) return result;
+    const history = (await tx.listWorkouts(current.ownerId))
+      .filter((w) => w.id !== workoutId && w.finishedAt !== null)
+      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+    const wanted = new Set(queries.map((q) => q.exerciseId));
+    // exerciseId -> that exercise's sets in its most recent workout, in position order.
+    const found = new Map<Uuid, StoredWorkoutSet[]>();
+    for (const w of history) {
+      if (found.size === wanted.size) break;
+      const entries = (await tx.listEntriesByWorkout(w.id))
+        .filter((e) => wanted.has(e.exerciseId) && !found.has(e.exerciseId))
+        .sort(compareByPosition);
+      for (const e of entries) {
+        if (found.has(e.exerciseId)) continue;
+        found.set(
+          e.exerciseId,
+          (await tx.listSetsByEntry(e.id)).sort(compareByPosition),
+        );
+      }
+    }
+    for (const q of queries) {
+      const prev = found.get(q.exerciseId)?.[q.setNumber - 1];
+      if (prev) result.set(q.setId, { weightG: prev.weightG, reps: prev.reps });
+    }
+    return result;
+  };
+  lookup.calls = 0;
+  return lookup;
+}
+
 export async function seedWorkout(
   store: RelayTestStore,
   writer: LocalWriter,
@@ -219,7 +267,10 @@ export async function seedWorkout(
       name: string;
       sets: number;
       restSeconds?: number | null;
-      weightG?: number;
+      /** Null leaves the field empty. Defaults to 60 kg. */
+      weightG?: number | null;
+      /** Null leaves the field empty. Defaults to 8. */
+      reps?: number | null;
     }>;
   },
 ): Promise<WorkoutFixture> {
@@ -257,8 +308,8 @@ export async function seedWorkout(
           workoutId,
           entryId,
           position: si,
-          weightG: entry.weightG ?? 60_000,
-          reps: 8,
+          weightG: entry.weightG === undefined ? 60_000 : entry.weightG,
+          reps: entry.reps === undefined ? 8 : entry.reps,
         });
         ids.push(setId);
       }
@@ -274,6 +325,9 @@ export interface RelayHarness {
   store: RelayTestStore;
   writer: LocalWriter;
   actions: SetActions;
+  lookupPreviousPerformance: ReturnType<
+    typeof createStoreLookupPreviousPerformance
+  >;
   transport: FakeWatchTransport;
   scheduler: FakeScheduler;
   watch: FakeWatch;
@@ -291,9 +345,11 @@ export function createHarness(
   const scheduler = new FakeScheduler();
   const clock = () => scheduler.nowMs;
   const writer = createLocalWriter({ ownerId: SAM, now: clock });
+  const lookupPreviousPerformance = createStoreLookupPreviousPerformance();
   const actions = createSetActions({
     writer,
     detectPrKinds: fakeDetectPrKinds,
+    lookupPreviousPerformance,
   });
   const transport = new FakeWatchTransport();
   const events: WatchRelayEvent[] = [];
@@ -314,6 +370,7 @@ export function createHarness(
     store,
     writer,
     actions,
+    lookupPreviousPerformance,
     transport,
     scheduler,
     watch: new FakeWatch(clock),

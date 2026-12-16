@@ -36,6 +36,7 @@ import {
   customExerciseNameResolver,
   type ExerciseNameResolver,
   encodeWatchStatePayload,
+  type PlanCompletionsFn,
 } from "./state.ts";
 
 type Work =
@@ -157,6 +158,7 @@ export class WatchRelay {
   private readonly selfUserId: Uuid;
   private readonly actions: SetActions;
   private readonly resolveExerciseName: ExerciseNameResolver;
+  private readonly planCompletions: PlanCompletionsFn;
   private readonly findActiveWorkoutOverride:
     | ((tx: SyncStoreTx) => Promise<StoredWorkout | null>)
     | null;
@@ -205,6 +207,8 @@ export class WatchRelay {
     this.transport = options.transport;
     this.selfUserId = options.selfUserId;
     this.actions = options.actions;
+    this.planCompletions = (tx, workoutId, targets) =>
+      this.actions.planCompletions(tx, workoutId, targets);
     this.resolveExerciseName =
       options.resolveExerciseName ?? customExerciseNameResolver;
     this.findActiveWorkoutOverride = options.findActiveWorkout ?? null;
@@ -844,6 +848,7 @@ export class WatchRelay {
         selfUserId: this.selfUserId,
         workout: await this.findActiveWorkout(tx),
         resolveExerciseName: this.resolveExerciseName,
+        planCompletions: this.planCompletions,
         sessionAcks: acks,
         unsent: new Set(
           this.unsentCommitted()
