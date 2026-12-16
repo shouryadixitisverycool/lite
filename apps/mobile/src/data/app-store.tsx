@@ -146,17 +146,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener("change", (s) =>
       app.sync.setForeground(s === "active"),
     );
-    const unsubscribe = app.sync.engine.subscribe((e) => {
-      if (e.type !== "cycle_succeeded") return;
+    const readUnit = () =>
       void app.store
         .read((db) => readWeightUnit(db, app.ownerId))
         .then((unit) =>
-          setPulledUnit((p) =>
-            p?.app === app && p.unit === unit ? p : { app, unit },
-          ),
+          setPulledUnit((p) => {
+            const current = p?.app === app ? p.unit : app.weightUnit;
+            return unit === current ? p : { app, unit };
+          }),
         )
         .catch(() => {});
+    // Only a pull can change the profile. Cycles that pulled nothing (most
+    // of them, one per logged set) skip the read.
+    const unsubscribe = app.sync.engine.subscribe((e) => {
+      if (e.type === "cycle_succeeded" && e.pulledRows > 0) readUnit();
     });
+    // The first cycle starts with the store and can finish before this
+    // effect subscribes, so read once now as well.
+    readUnit();
     return () => {
       sub.remove();
       unsubscribe();

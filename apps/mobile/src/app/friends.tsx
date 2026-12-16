@@ -77,7 +77,7 @@ export default function FriendsScreen() {
         state === "active" ? start() : stop(),
       );
       const unsubscribe = app.sync.engine.subscribe((e) => {
-        if (e.type === "cycle_succeeded") refresh();
+        if (e.type === "cycle_succeeded" && e.pulledRows > 0) refresh();
       });
       return () => {
         stop();

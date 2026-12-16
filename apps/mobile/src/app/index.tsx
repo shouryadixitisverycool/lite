@@ -45,7 +45,8 @@ export default function WorkoutScreen() {
   useEffect(() => {
     void refresh();
     return app.sync.engine.subscribe((e) => {
-      if (e.type === "cycle_succeeded") void refresh();
+      // A push-only cycle changed nothing here; the write already re-read.
+      if (e.type === "cycle_succeeded" && e.pulledRows > 0) void refresh();
     });
   }, [app, refresh]);
 
