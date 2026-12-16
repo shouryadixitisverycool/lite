@@ -1,2 +1,5 @@
+# LF everywhere, so Biome and gofmt pass on Windows checkouts with core.autocrlf=true.
+* text=auto eol=lf
+
 # Migration checksums cover raw bytes; keep line endings identical on every OS.
 server/internal/db/migrations/*.sql text eol=lf
