@@ -21,6 +21,7 @@ import {
 import { AppState } from "react-native";
 import type { Session } from "@/account/client";
 import {
+  clearSession,
   loadSession,
   localDataOwner,
   profilePendingFor,
@@ -112,6 +113,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // A new account that closed on "About you" goes back there before the app opens.
   const [resumeProfile, setResumeProfile] = useState(false);
+  // The server rejected the token (401, or live closed with 4401).
+  const [signedOut, setSignedOut] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A pull can bring a unit set on another phone, e.g. on the first sign-in here.
@@ -158,6 +161,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         .catch(() => {});
     const unsubscribe = app.sync.engine.subscribe((e) => {
       if (cycleChangedRows(e)) readUnit();
+      // Sync has stopped for good on this token. Drop it and ask for a new
+      // sign-in. Local rows and the outbox stay, and the same account keeps
+      // them; they push once it signs in again.
+      if (e.type === "blocked" && e.block.kind === "unauthorized") {
+        void clearSession().catch(() => {});
+        setSignedOut(true);
+        setApp(null);
+        setSession(null);
+      }
     });
     // The first cycle starts with the store and can finish before this
     // effect subscribes, so read once now as well.
@@ -183,7 +195,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       <Onboarding
         local={local}
         resumeProfileFor={resumeProfile && session ? session : undefined}
+        signInAgain={signedOut}
         onDone={(s) => {
+          setSignedOut(false);
           setResumeProfile(false);
           setSession(s);
         }}

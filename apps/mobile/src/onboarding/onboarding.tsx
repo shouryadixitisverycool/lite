@@ -57,22 +57,29 @@ type Step = "splash" | "account" | { profileFor: Session };
 export function Onboarding({
   local,
   resumeProfileFor,
+  signInAgain = false,
   onDone,
 }: {
   local: LocalDb;
   resumeProfileFor?: Session | undefined;
+  /** The server rejected the saved sign-in. Opens on "Sign in" with a note. */
+  signInAgain?: boolean;
   onDone: (session: Session) => void;
 }) {
   const [step, setStep] = useState<Step | null>(
-    resumeProfileFor ? { profileFor: resumeProfileFor } : null,
+    resumeProfileFor
+      ? { profileFor: resumeProfileFor }
+      : signInAgain
+        ? "account"
+        : null,
   );
   useEffect(() => {
-    if (resumeProfileFor) return;
+    if (resumeProfileFor || signInAgain) return;
     splashSeen().then(
       (seen) => setStep(seen ? "account" : "splash"),
       () => setStep("splash"),
     );
-  }, [resumeProfileFor]);
+  }, [resumeProfileFor, signInAgain]);
 
   if (step === null) return null;
   if (step === "splash")
@@ -89,6 +96,7 @@ export function Onboarding({
     return (
       <Account
         local={local}
+        signInAgain={signInAgain}
         onSignedIn={(session, created) =>
           created ? setStep({ profileFor: session }) : onDone(session)
         }
@@ -100,20 +108,26 @@ export function Onboarding({
 // shortcut: joining takes a server invite code only. The friend invite deep link (lite://invite) comes later, once UI.md open question 1 is settled.
 function Account({
   local,
+  signInAgain,
   onSignedIn,
 }: {
   local: LocalDb;
+  signInAgain: boolean;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
   const styles = useStyles();
   const c = useColors();
-  const [creating, setCreating] = useState(true);
+  const [creating, setCreating] = useState(!signInAgain);
   const [serverUrl, setServerUrl] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    signInAgain
+      ? "Your sign-in expired. Sign in again to sync. Workouts on this phone stay."
+      : null,
+  );
 
   const submit = async () => {
     setBusy(true);
