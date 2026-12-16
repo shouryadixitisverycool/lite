@@ -319,6 +319,9 @@ export class SqliteSyncStore implements SyncStore {
    */
   read<T>(fn: (db: SqlDatabase) => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
+      if (this.checkpoints?.hasPendingPragmaRestore) {
+        await this.checkpoints.retryPendingRestores();
+      }
       await this.db.exec("BEGIN");
       try {
         const result = await fn(this.db);

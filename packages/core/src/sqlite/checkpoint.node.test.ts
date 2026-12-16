@@ -739,7 +739,6 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     db.exec("PRAGMA synchronous = NORMAL");
 
     // When another connection holds a write lock, flushWal returns false
-    // When another connection holds a write lock, flushWal returns false
     // immediately instead of stalling 5 s on busy_timeout.
     writer2.exec("BEGIN IMMEDIATE");
     const t0 = performance.now();
@@ -978,14 +977,46 @@ describe("SqliteSyncStore WAL checkpointing", () => {
 
     await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009601");
     await clock.advanceBy(10);
-    await store.read(async () => undefined);
     expect(errors).toHaveLength(1);
     expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 2 });
 
     // Next transaction retries the failed restore before BEGIN IMMEDIATE.
     await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009602");
     expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
+
+    // Also verify read() retries a failed busy_timeout restore.
+    let failNextTimeoutRestore = true;
+    const raw2 = createNodeSqliteDriver(db);
+    const timeoutErrors: unknown[] = [];
+    const driver2 = {
+      ...raw2,
+      async exec(sql: string) {
+        if (sql === "PRAGMA busy_timeout = 5000" && failNextTimeoutRestore) {
+          failNextTimeoutRestore = false;
+          throw new Error("simulated timeout restore failure");
+        }
+        return raw2.exec(sql);
+      },
+    };
+    const store2 = await SqliteSyncStore.open(driver2, {
+      checkpoint: {
+        idleMs: 10_000,
+        capPages: 500,
+        walSyncPages: 10,
+        timers: clock.timers,
+        now: clock.now,
+        onCheckpoint: (e) => {
+          if ("error" in e) timeoutErrors.push(e.error);
+        },
+      },
+    });
+    await store2.onBackground();
+    expect(timeoutErrors).toHaveLength(1);
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 0 });
+    await store2.read((q) => q.get("SELECT 1"));
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     store.stopCheckpoints();
+    store2.stopCheckpoints();
   });
 
   it("shrinks the WAL on idle even when no more writes follow a cap PASSIVE checkpoint", async () => {

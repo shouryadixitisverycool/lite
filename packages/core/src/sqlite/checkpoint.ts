@@ -506,17 +506,22 @@ export class CheckpointScheduler {
           this.clearBgTimer();
           this.enqueueCap();
         } else {
-          if (this.shouldSyncWal() && !this.syncQueued) {
-            this.syncDeferrals++;
-            if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
-              this.enqueueWalSync(true);
-            }
-          }
           this.capDeferrals++;
           if (this.capDeferrals >= MAX_CAP_DEFERRALS) {
             this.clearBgTimer();
+            // If a WAL sync is also due, queue it right ahead of the forced
+            // cap so the cap does not absorb the dirty WAL fsync.
+            if (this.shouldSyncWal() && !this.syncQueued) {
+              this.enqueueWalSync();
+            }
             this.enqueueCap();
           } else {
+            if (this.shouldSyncWal() && !this.syncQueued) {
+              this.syncDeferrals++;
+              if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
+                this.enqueueWalSync();
+              }
+            }
             this.armBgTimer();
           }
         }
@@ -528,7 +533,7 @@ export class CheckpointScheduler {
       this.syncDeferrals++;
       if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
         this.clearBgTimer();
-        this.enqueueWalSync(false);
+        this.enqueueWalSync();
       } else {
         this.armBgTimer();
       }
@@ -609,7 +614,7 @@ export class CheckpointScheduler {
       if (this.shouldSyncWal() && !this.syncQueued) {
         // Flush unsynced WAL first, then yield once before the cap page copy
         // so a live tap can land between the fsync and the checkpoint.
-        this.enqueueWalSync(true);
+        this.enqueueWalSync();
         if (!this.capQueued) this.armBgTimer();
         return;
       }
@@ -619,7 +624,7 @@ export class CheckpointScheduler {
       return;
     }
     if (this.shouldSyncWal() && !this.syncQueued) {
-      this.enqueueWalSync(false);
+      this.enqueueWalSync();
     }
   }
 
@@ -634,7 +639,7 @@ export class CheckpointScheduler {
     );
   }
 
-  private enqueueWalSync(allowAtCap: boolean): void {
+  private enqueueWalSync(): void {
     this.syncQueued = true;
     this.syncDeferrals = 0;
     const generation = this.bgGeneration;
@@ -646,8 +651,7 @@ export class CheckpointScheduler {
             generation !== this.bgGeneration ||
             !this.walMode ||
             this.unsyncedPages === 0 ||
-            this.pendingPages === 0 ||
-            (!allowAtCap && this.pendingPages >= this.nextCapAtPages)
+            this.pendingPages === 0
           ) {
             return;
           }
@@ -734,7 +738,10 @@ export class CheckpointScheduler {
       : this.queue.enqueueBackground;
     return enqueue(async () => {
       try {
-        if (this.idleStopped && reason === "idle") {
+        if (
+          reason === "idle" &&
+          (this.idleStopped || generation !== this.bgGeneration)
+        ) {
           return {
             mode,
             reason,
@@ -824,9 +831,12 @@ export class CheckpointScheduler {
             this.capDeferrals = 0;
           }
           if (reason === "background") {
-            // Invalidate any cap/sync queued before this onBackground() ran so
-            // shutdown (`await onBackground(); db.close()`) cannot race them.
+            // Invalidate any cap/idle/sync queued before this onBackground()
+            // ran and clear any timer armed while it waited, so shutdown
+            // (`stopCheckpoints(); await onBackground(); db.close()`) cannot
+            // race stale background work.
             this.bgGeneration++;
+            this.clearBgTimer();
           }
           this.armIdle(this.nextBusyDelay());
         } else {
