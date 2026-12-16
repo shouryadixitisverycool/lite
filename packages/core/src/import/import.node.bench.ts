@@ -27,8 +27,7 @@ import type { ImportedSetForPr } from "./types.ts";
  *
  * The default SQLite configuration turns off `wal_autocheckpoint` and moves
  * checkpoints off the user's tap (idle checkpoints, incremental background WAL
- * flushes, and a low-priority PASSIVE safety cap with deferred truncation),
- * keeping live-set p95 under the 20 ms budget from ARCHITECTURE.md and
+ * flushes, and a PASSIVE safety cap with deferred truncation), keeping live-set p95 under the 20 ms budget from ARCHITECTURE.md and
  * preventing long cap stalls even during a 10,000-set import. The
  * auto-checkpoint row stays alongside it as a before/after baseline. The PR
  * hook is an O(1) in-memory stand-in, so its cost isn't in these numbers.
