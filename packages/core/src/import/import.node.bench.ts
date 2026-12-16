@@ -26,13 +26,15 @@ import type { ImportedSetForPr } from "./types.ts";
  * behind a chunk or a checkpoint counts.
  *
  * The default SQLite configuration turns off `wal_autocheckpoint` and moves
- * checkpoints off the user's tap (idle PASSIVE checkpoints plus a TRUNCATE
- * safety cap), keeping live-set p95 under the 20 ms budget from
- * ARCHITECTURE.md even during a 10,000-set import. The auto-checkpoint row
- * stays alongside it as a before/after baseline. The PR hook is an O(1)
- * in-memory stand-in, so its cost isn't in these numbers.
+ * checkpoints off the user's tap (idle checkpoints, incremental background WAL
+ * flushes, and a low-priority PASSIVE safety cap with deferred truncation),
+ * keeping live-set p95 under the 20 ms budget from ARCHITECTURE.md and
+ * preventing long cap stalls even during a 10,000-set import. The
+ * auto-checkpoint row stays alongside it as a before/after baseline. The PR
+ * hook is an O(1) in-memory stand-in, so its cost isn't in these numbers.
  */
 const BUDGET_LIVE_SET_MS = 20;
+const BUDGET_LIVE_SET_MAX_MS = 60;
 const TAP_EVERY_MS = 25;
 const SELF: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const LIVE_WORKOUT: Uuid = "0193c8a1-0000-7000-8000-0000000d0001";
@@ -96,16 +98,23 @@ interface BenchResult {
   liveMaxMs: number;
   ops: number;
   checkpoints: string;
+  walPeakBytes: string;
   walBytes: string;
 }
 
-function walSize(path: string | null): string {
-  if (path === null) return "-";
+function walFileBytes(path: string | null): number {
+  if (path === null) return -1;
   try {
-    return `${(statSync(`${path}-wal`).size / 1024 / 1024).toFixed(1)} MiB`;
+    return statSync(`${path}-wal`).size;
   } catch {
-    return "0";
+    return 0;
   }
+}
+
+function formatWalBytes(bytes: number): string {
+  if (bytes < 0) return "-";
+  if (bytes === 0) return "0";
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 }
 
 async function runBench(
@@ -135,6 +144,11 @@ async function runBench(
   const holds: number[] = [];
   const live: number[] = [];
   const pending: Promise<void>[] = [];
+  let peakWal = walFileBytes(dbPath);
+  const sampleWal = () => {
+    const size = walFileBytes(dbPath);
+    if (size > peakWal) peakWal = size;
+  };
   let done = false;
   let liveN = 0;
   // Taps happen every TAP_EVERY_MS on a fixed schedule. A tap that lands
@@ -161,6 +175,7 @@ async function runBench(
         )
         .then(() => {
           live.push(performance.now() - dueAt);
+          sampleWal();
         }),
     );
   };
@@ -179,8 +194,15 @@ async function runBench(
   const started = performance.now();
   nextTapAt = started;
   setTimeout(tick, 0);
+  const trackedStore: SyncStore = {
+    transaction: async (fn) => {
+      const out = await store.transaction(fn);
+      sampleWal();
+      return out;
+    },
+  };
   const result = await importHevyRows(rows, {
-    store: timedStore(store, holds),
+    store: timedStore(trackedStore, holds),
     userId: SELF,
     timeZone: "Europe/London",
     mapExercise: (title) => (title.includes("(") ? BENCH : null),
@@ -196,6 +218,7 @@ async function runBench(
   }
   done = true;
   await Promise.all(pending);
+  sampleWal();
 
   expect(result.workoutsImported).toBe(400);
   expect(result.setsImported).toBe(10_000);
@@ -206,7 +229,8 @@ async function runBench(
       cp.length === 0
         ? "-"
         : `${cp.length}, max ${Math.max(...cp.map((c) => c.durationMs)).toFixed(1)} ms`,
-    walBytes: walSize(dbPath),
+    walPeakBytes: formatWalBytes(peakWal),
+    walBytes: formatWalBytes(walFileBytes(dbPath)),
     totalMs,
     transactions: result.transactions,
     longestTxMs: Math.max(...holds),
@@ -226,11 +250,11 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
     console.log(
       [
         "",
-        "| Store | Total | Transactions | Longest tx | Live sets | Live p50 | Live p95 | Live max | Ops | Store checkpoints | WAL at end |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Store | Total | Transactions | Longest tx | Live sets | Live p50 | Live p95 | Live max | Ops | Store checkpoints | WAL peak | WAL at end |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
         ...results.map(
           (r) =>
-            `| ${r.store} | ${f(r.totalMs)} ms | ${r.transactions} | ${f(r.longestTxMs)} ms | ${r.liveWrites} | ${f(r.liveP50Ms)} ms | ${f(r.liveP95Ms)} ms | ${f(r.liveMaxMs)} ms | ${r.ops} | ${r.checkpoints} | ${r.walBytes} |`,
+            `| ${r.store} | ${f(r.totalMs)} ms | ${r.transactions} | ${f(r.longestTxMs)} ms | ${r.liveWrites} | ${f(r.liveP50Ms)} ms | ${f(r.liveP95Ms)} ms | ${f(r.liveMaxMs)} ms | ${r.ops} | ${r.checkpoints} | ${r.walPeakBytes} | ${r.walBytes} |`,
         ),
         "",
       ].join("\n"),
@@ -288,5 +312,11 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
       ? BUDGET_LIVE_SET_MS * 2
       : BUDGET_LIVE_SET_MS;
     expect(r.liveP95Ms).toBeLessThan(p95Limit);
+    // Guard against the old ~80-110 ms blocking TRUNCATE cap stall without
+    // flaking on shared CI runners.
+    const maxLimit = process.env.CI
+      ? BUDGET_LIVE_SET_MAX_MS * 1.5
+      : BUDGET_LIVE_SET_MAX_MS;
+    expect(r.liveMaxMs).toBeLessThan(maxLimit);
   }, 120_000);
 });

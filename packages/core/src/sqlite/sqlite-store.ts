@@ -127,18 +127,34 @@ export interface SqliteSyncStoreOptions {
 }
 
 /**
+ * Max normal operations allowed to jump ahead of a waiting background
+ * maintenance job (cap checkpoint or WAL sync) before the background job runs.
+ * Lets a waiting live tap finish ahead of maintenance without letting a steady
+ * write stream starve the safety cap.
+ */
+const MAX_BG_PREEMPTS = 2;
+
+interface QueueEntry {
+  run: () => Promise<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+}
+
+/**
  * `SyncStore` backed by SQLite through a `SqlDatabase` adapter.
  *
  * Transactions run one at a time on the single connection: each one is
  * BEGIN IMMEDIATE, the callback, then COMMIT, or ROLLBACK if the callback
  * throws. Reads from app screens go through `read()` so they never see a
- * half-written transaction. WAL checkpoints run on the same queue, between
- * transactions, when the store is idle.
+ * half-written transaction. WAL checkpoints and incremental WAL syncs run on a
+ * low-priority lane of the same queue, between transactions, yielding to
+ * waiting user operations without starving.
  */
 export class SqliteSyncStore implements SyncStore {
-  private chain: Promise<void> = Promise.resolve();
-  /** Operations queued or running, checkpoints included. */
-  private queued = 0;
+  private running = false;
+  private readonly normalQueue: QueueEntry[] = [];
+  private readonly bgQueue: QueueEntry[] = [];
+  private normalPreempts = 0;
 
   private readonly db: SqlDatabase;
   private readonly checkpoints: CheckpointScheduler | null;
@@ -147,6 +163,7 @@ export class SqliteSyncStore implements SyncStore {
     db: SqlDatabase,
     options: SqliteSyncStoreOptions,
     initialPendingPages: number,
+    walMode: boolean,
   ) {
     this.db = db;
     this.checkpoints =
@@ -154,10 +171,18 @@ export class SqliteSyncStore implements SyncStore {
         ? null
         : new CheckpointScheduler(
             db,
-            (run) => this.enqueue(run),
-            () => this.queued,
+            {
+              enqueueNormal: (run) => this.enqueue(run),
+              enqueueBackground: (run) => this.enqueueBackground(run),
+              activeOrQueued: () =>
+                (this.running ? 1 : 0) +
+                this.normalQueue.length +
+                this.bgQueue.length,
+              pendingNormal: () => this.normalQueue.length,
+            },
             options.checkpoint ?? {},
             initialPendingPages,
+            walMode,
           );
   }
 
@@ -174,6 +199,7 @@ export class SqliteSyncStore implements SyncStore {
         : validateCheckpointOptions(checkpointOpts);
     await migrateSqliteSchema(db);
     let initialPendingPages = 0;
+    let walMode = true;
     if (validated !== null) {
       // Per connection, so set on every open. A second connection to the
       // same file keeps SQLite's default of 1,000 pages.
@@ -187,6 +213,9 @@ export class SqliteSyncStore implements SyncStore {
       const startup = await runCheckpoint(db, "PASSIVE", "startup", {
         ...(checkpointOpts?.now ? { now: checkpointOpts.now } : {}),
       });
+      if (startup.walFrames < 0) {
+        walMode = false;
+      }
       if (startup.busy && startup.walFrames > 0) {
         initialPendingPages = startup.walFrames;
       }
@@ -194,23 +223,65 @@ export class SqliteSyncStore implements SyncStore {
         checkpointOpts?.onCheckpoint?.(startup);
       }
     }
-    return new SqliteSyncStore(db, options, initialPendingPages);
+    return new SqliteSyncStore(db, options, initialPendingPages, walMode);
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
-    this.queued++;
-    const settle = () => {
-      this.queued--;
-    };
-    const next = this.chain.then(run, run);
-    // Registered before `this.chain` so `queued` decrements before the next
-    // queued operation starts, without adding a microtask to `next`.
-    next.then(settle, settle);
-    this.chain = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
+    return new Promise<T>((resolve, reject) => {
+      this.normalQueue.push({
+        run,
+        resolve: resolve as (value: unknown) => void,
+        reject,
+      });
+      this.drain();
+    });
+  }
+
+  private enqueueBackground<T>(run: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.bgQueue.push({
+        run,
+        resolve: resolve as (value: unknown) => void,
+        reject,
+      });
+      this.drain();
+    });
+  }
+
+  private drain(): void {
+    if (this.running) return;
+    let next: QueueEntry | undefined;
+    if (
+      this.bgQueue.length > 0 &&
+      (this.normalQueue.length === 0 || this.normalPreempts >= MAX_BG_PREEMPTS)
+    ) {
+      next = this.bgQueue.shift();
+      this.normalPreempts = 0;
+    } else if (this.normalQueue.length > 0) {
+      next = this.normalQueue.shift();
+      if (this.bgQueue.length > 0) {
+        this.normalPreempts++;
+      } else {
+        this.normalPreempts = 0;
+      }
+    }
+    if (!next) return;
+    this.running = true;
+    const item = next;
+    Promise.resolve()
+      .then(item.run)
+      .then(
+        (value) => {
+          this.running = false;
+          item.resolve(value);
+          this.drain();
+        },
+        (error) => {
+          this.running = false;
+          item.reject(error);
+          this.drain();
+        },
+      );
   }
 
   transaction<T>(fn: (tx: SyncStoreTx) => Promise<T>): Promise<T> {

@@ -40,19 +40,32 @@ export interface TimerApi {
 
 export interface SqliteCheckpointOptions {
   /**
-   * Run a PASSIVE checkpoint once the store has had no write transaction for
-   * this long. Default 1,000 ms. A set tapped every minute leaves 59 s of idle.
+   * Run a checkpoint once the store has had no write transaction for this long.
+   * Default 1,000 ms. A set tapped every minute leaves 59 s of idle. Normally
+   * runs `PASSIVE`; if a prior safety-cap checkpoint grew the WAL past
+   * `journalSizeLimitBytes`, runs a non-blocking `TRUNCATE` to reclaim disk
+   * space once writes pause.
    */
   idleMs?: number;
   /**
    * Safety cap for when the store is never idle. Once the estimated WAL
-   * size since the last checkpoint passes this many pages, a non-blocking
-   * TRUNCATE checkpoint is queued behind the transactions already waiting.
-   * Default 16,384 pages (64 MiB at SQLite's default 4 KiB page): a
-   * 10,000-set import crosses it once. A lower cap means more checkpoints
-   * during a long import, and a live set that lands behind one waits for it.
+   * size since the last checkpoint passes this many pages, a `PASSIVE`
+   * checkpoint runs on the low-priority queue so the WAL is reused in place
+   * without blocking on `TRUNCATE`. Default 16,384 pages (64 MiB at SQLite's
+   * default 4 KiB page): a 10,000-set import crosses it once.
    */
   capPages?: number;
+  /**
+   * Incremental WAL flush threshold in estimated pages while writes run
+   * without an idle pause. Under `synchronous = NORMAL`, commits append to
+   * `-wal` without calling `fsync`, so a cap checkpoint at 16k pages would
+   * otherwise flush 50+ MiB of dirty WAL in one blocking call. Every
+   * `walSyncPages` pages, a short background sync (~8-10 ms) flushes `-wal`
+   * between transactions so the later `PASSIVE` cap only copies pages to the
+   * main database file. Default 1,024 pages (~4 MiB). Pass `0` to disable
+   * incremental WAL flushes.
+   */
+  walSyncPages?: number;
   /**
    * `PRAGMA journal_size_limit`: when SQLite resets the WAL after a full
    * checkpoint, it shrinks the file to this size. Default 4 MiB.
@@ -60,7 +73,7 @@ export interface SqliteCheckpointOptions {
   journalSizeLimitBytes?: number;
   /** Called after every checkpoint, including failed ones (with `error`). */
   onCheckpoint?: (result: CheckpointResult | { error: unknown }) => void;
-  /** Timers for the idle checkpoint. Defaults to `globalThis`. */
+  /** Timers for idle and background checkpoint scheduling. Defaults to `globalThis`. */
   timers?: TimerApi;
   /** Clock for idle tracking. Defaults to `performance.now` or `Date.now`. */
   now?: () => number;
@@ -69,11 +82,13 @@ export interface SqliteCheckpointOptions {
 export interface ValidatedCheckpointOptions {
   idleMs: number;
   capPages: number;
+  walSyncPages: number;
   journalSizeLimitBytes: number;
 }
 
 export const DEFAULT_IDLE_MS = 1_000;
 export const DEFAULT_CAP_PAGES = 16_384;
+export const DEFAULT_WAL_SYNC_PAGES = 1_024;
 export const DEFAULT_JOURNAL_SIZE_LIMIT_BYTES = 4 * 1024 * 1024;
 
 /** Validates checkpoint options before any database PRAGMA runs. */
@@ -82,6 +97,7 @@ export function validateCheckpointOptions(
 ): ValidatedCheckpointOptions {
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
   const capPages = options.capPages ?? DEFAULT_CAP_PAGES;
+  const walSyncPages = options.walSyncPages ?? DEFAULT_WAL_SYNC_PAGES;
   const journalSizeLimitBytes =
     options.journalSizeLimitBytes ?? DEFAULT_JOURNAL_SIZE_LIMIT_BYTES;
   if (!Number.isFinite(idleMs) || idleMs < 0) {
@@ -92,6 +108,11 @@ export function validateCheckpointOptions(
       `capPages must be a finite number > 0 (got ${capPages})`,
     );
   }
+  if (!Number.isFinite(walSyncPages) || walSyncPages < 0) {
+    throw new RangeError(
+      `walSyncPages must be a finite number >= 0 (got ${walSyncPages})`,
+    );
+  }
   if (!Number.isFinite(journalSizeLimitBytes) || journalSizeLimitBytes < 0) {
     throw new RangeError(
       `journalSizeLimitBytes must be a finite number >= 0 (got ${journalSizeLimitBytes})`,
@@ -100,6 +121,7 @@ export function validateCheckpointOptions(
   return {
     idleMs,
     capPages,
+    walSyncPages: Math.floor(walSyncPages),
     journalSizeLimitBytes: Math.floor(journalSizeLimitBytes),
   };
 }
@@ -120,6 +142,22 @@ export const PAGES_PER_CHANGED_ROW = 1;
 /** Max backoff when a checkpoint keeps returning busy. */
 const MAX_BUSY_BACKOFF_MS = 30_000;
 
+/**
+ * Max additional write commits allowed after crossing `nextCapAtPages` while
+ * waiting for a macrotask yield before the safety cap enqueues directly.
+ * Prevents a tight microtask write loop (or unadvanced fake timers) from
+ * starving the cap checkpoint.
+ */
+const MAX_CAP_DEFERRALS = 4;
+
+/**
+ * Short timer yield before queuing a background WAL flush or cap checkpoint.
+ * Giving already-due user input / timer callbacks a 5 ms turn ahead of
+ * background maintenance prevents a flush or cap from stacking ahead of a
+ * live tap that became due during the preceding chunk.
+ */
+const BG_YIELD_MS = 5;
+
 interface CheckpointRow extends SqlRow {
   busy: number;
   log: number;
@@ -128,6 +166,27 @@ interface CheckpointRow extends SqlRow {
 
 interface BusyTimeoutRow extends SqlRow {
   timeout: number;
+}
+
+interface SynchronousRow extends SqlRow {
+  synchronous: number;
+}
+
+interface UserVersionRow extends SqlRow {
+  user_version: number;
+}
+
+function isSqliteBusyError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const errcode = (error as { errcode?: unknown }).errcode;
+  if (errcode === 5 || errcode === 6) return true;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown }).message === "string"
+        ? (error as { message: string }).message
+        : "";
+  return /database is locked|sqlite_busy|sqlite_locked/i.test(message);
 }
 
 function defaultTimers(): TimerApi {
@@ -214,55 +273,160 @@ export async function runCheckpoint(
   }
 }
 
+export interface FlushWalOptions {
+  /** Called if restoring `synchronous` or `busy_timeout` throws. */
+  onRestoreError?: (error: unknown) => void;
+}
+
 /**
- * Decides when `SqliteSyncStore` checkpoints. It never runs SQL itself: the
- * store passes `enqueue`, which puts the checkpoint on the same queue as
- * transactions, so a checkpoint always runs between two transactions and
- * never inside one.
+ * Flushes pending `-wal` pages to disk under `synchronous = NORMAL` by running
+ * a zero-diff `PRAGMA user_version = <current>` transaction under temporary
+ * `synchronous = FULL` and `busy_timeout = 0`.
+ *
+ * Returns `true` if the WAL was flushed, `false` if skipped (non-NORMAL
+ * synchronous mode or another connection held the write lock). Must not run
+ * inside a transaction.
+ */
+export async function flushWal(
+  db: SqlDatabase,
+  options: FlushWalOptions = {},
+): Promise<boolean> {
+  const syncRow = await db.get<SynchronousRow>("PRAGMA synchronous");
+  // Only needed under synchronous = NORMAL (1). Under FULL (2) or EXTRA (3),
+  // every commit already synced the WAL; under OFF (0), respect the caller.
+  if (Number(syncRow?.synchronous) !== 1) return false;
+
+  let savedTimeout: number | null = null;
+  let clearedTimeout = false;
+  let switchedSync = false;
+  let inTx = false;
+  try {
+    const prev = await db.get<BusyTimeoutRow>("PRAGMA busy_timeout");
+    const ms = Number(prev?.timeout ?? 5000);
+    if (Number.isFinite(ms) && ms > 0) {
+      savedTimeout = Math.floor(ms);
+      await db.exec("PRAGMA busy_timeout = 0");
+      clearedTimeout = true;
+    }
+    await db.exec("PRAGMA synchronous = FULL");
+    switchedSync = true;
+    await db.exec("BEGIN IMMEDIATE");
+    inTx = true;
+    const uvRow = await db.get<UserVersionRow>("PRAGMA user_version");
+    const uv = Number(uvRow?.user_version ?? 0);
+    if (!Number.isInteger(uv)) {
+      await db.exec("ROLLBACK").catch(() => undefined);
+      inTx = false;
+      return false;
+    }
+    await db.exec(`PRAGMA user_version = ${uv}`);
+    await db.exec("COMMIT");
+    inTx = false;
+    return true;
+  } catch (error) {
+    if (inTx) {
+      await db.exec("ROLLBACK").catch(() => undefined);
+    }
+    if (isSqliteBusyError(error)) {
+      return false;
+    }
+    throw error;
+  } finally {
+    if (switchedSync) {
+      await db.exec("PRAGMA synchronous = NORMAL").catch((error) => {
+        options.onRestoreError?.(error);
+      });
+    }
+    if (clearedTimeout && savedTimeout !== null) {
+      await db.exec(`PRAGMA busy_timeout = ${savedTimeout}`).catch((error) => {
+        options.onRestoreError?.(error);
+      });
+    }
+  }
+}
+
+export interface CheckpointQueue {
+  /** High-priority lane: explicit checkpoints and `onBackground()`. */
+  enqueueNormal<T>(run: () => Promise<T>): Promise<T>;
+  /** Low-priority lane: idle, cap, and incremental WAL syncs. */
+  enqueueBackground<T>(run: () => Promise<T>): Promise<T>;
+  /** Total active or queued operations across both lanes. */
+  activeOrQueued(): number;
+  /** Normal-lane operations currently waiting to start. */
+  pendingNormal(): number;
+}
+
+/**
+ * Decides when `SqliteSyncStore` checkpoints. It never runs SQL directly: the
+ * store passes a two-lane `CheckpointQueue`, so checkpoints always run between
+ * transactions and background maintenance yields to waiting user work without
+ * ever starving.
  */
 export class CheckpointScheduler {
   private readonly idleMs: number;
   private readonly capPages: number;
+  private readonly walSyncPages: number;
+  private readonly journalSizeLimitBytes: number;
+  private readonly walMode: boolean;
   private readonly timers: TimerApi;
   private readonly now: () => number;
   private readonly onCheckpoint: SqliteCheckpointOptions["onCheckpoint"];
   private readonly db: SqlDatabase;
-  private readonly enqueue: <T>(run: () => Promise<T>) => Promise<T>;
-  private readonly queueLength: () => number;
+  private readonly queue: CheckpointQueue;
 
   /** Estimated WAL pages appended since the last complete checkpoint. */
   private pendingPages = 0;
+  /** Estimated WAL pages appended since the last WAL sync or checkpoint. */
+  private unsyncedPages = 0;
   /** Next estimated-page threshold that triggers a cap checkpoint. */
   private nextCapAtPages: number;
+  /** Next unsynced-page threshold that triggers an incremental WAL flush. */
+  private nextSyncAtPages: number;
   private lastWriteAt = 0;
   private busyRetries = 0;
-  private timer: unknown = null;
+  private idleTimer: unknown = null;
+  private bgTimer: unknown = null;
   private capQueued = false;
+  private syncQueued = false;
+  private capDeferrals = 0;
+  /** True while `PRAGMA journal_size_limit = -1` is active after a cap PASSIVE. */
+  private journalLimitLifted = false;
+  /** True after a cap PASSIVE grew the WAL and idle/background should shrink it. */
+  private walNeedsShrink = false;
   /** True after `stop()`: disables idle timers, keeps safety cap active. */
   private idleStopped = false;
 
   constructor(
     db: SqlDatabase,
-    enqueue: <T>(run: () => Promise<T>) => Promise<T>,
-    queueLength: () => number,
+    queue: CheckpointQueue,
     options: SqliteCheckpointOptions,
     initialPendingPages = 0,
+    walMode = true,
   ) {
     const validated = validateCheckpointOptions(options);
     this.db = db;
-    this.enqueue = enqueue;
-    this.queueLength = queueLength;
+    this.queue = queue;
     this.idleMs = validated.idleMs;
     this.capPages = validated.capPages;
+    this.walSyncPages = validated.walSyncPages;
+    this.journalSizeLimitBytes = validated.journalSizeLimitBytes;
+    this.walMode = walMode;
     this.timers = options.timers ?? defaultTimers();
     this.now = options.now ?? defaultNow();
     this.lastWriteAt = this.now();
     this.onCheckpoint = options.onCheckpoint;
     this.pendingPages = Math.max(0, initialPendingPages);
+    this.unsyncedPages = this.pendingPages;
     this.nextCapAtPages =
       this.pendingPages >= this.capPages
         ? this.pendingPages + this.capPages
         : this.capPages;
+    this.nextSyncAtPages =
+      this.walSyncPages > 0
+        ? this.unsyncedPages >= this.walSyncPages
+          ? this.unsyncedPages + this.walSyncPages
+          : this.walSyncPages
+        : Number.POSITIVE_INFINITY;
     if (this.pendingPages > 0) {
       this.armIdle(this.idleMs);
     }
@@ -283,53 +447,149 @@ export class CheckpointScheduler {
     if (changedRows <= 0) return;
     this.lastWriteAt = this.now();
     this.busyRetries = 0;
-    this.pendingPages +=
-      PAGES_PER_WRITE_TX + changedRows * PAGES_PER_CHANGED_ROW;
+    const delta = PAGES_PER_WRITE_TX + changedRows * PAGES_PER_CHANGED_ROW;
+    this.pendingPages += delta;
+    this.unsyncedPages += delta;
+
     if (this.pendingPages >= this.nextCapAtPages) {
       if (!this.capQueued) {
-        this.capQueued = true;
-        void this.run("TRUNCATE", "cap", false, false).catch(() => undefined);
+        if (this.idleStopped) {
+          this.clearBgTimer();
+          this.enqueueCap();
+        } else {
+          this.capDeferrals++;
+          if (this.capDeferrals >= MAX_CAP_DEFERRALS) {
+            this.clearBgTimer();
+            this.enqueueCap();
+          } else {
+            this.armBgTimer();
+          }
+        }
       }
       return;
+    }
+
+    if (this.shouldSyncWal() && !this.syncQueued && !this.idleStopped) {
+      this.armBgTimer();
     }
     this.armIdle(this.idleMs);
   }
 
-  /** Queues a checkpoint now. Resolves after it ran. */
+  /** Queues a checkpoint now on the normal lane. Resolves after it ran. */
   checkpoint(
     mode: CheckpointMode,
     reason: CheckpointReason,
     waitForBusy = reason !== "background",
   ): Promise<CheckpointResult> {
-    if (reason === "background") this.clearIdle();
-    return this.run(mode, reason, false, waitForBusy);
+    if (reason === "background") {
+      this.clearIdle();
+      this.clearBgTimer();
+    }
+    return this.run(mode, reason, false, waitForBusy, true);
   }
 
   /**
-   * Stops the idle checkpoint timer. The safety cap stays active so further
-   * writes cannot grow the WAL without bound while `wal_autocheckpoint = 0`.
+   * Stops the idle checkpoint timer and any pending macrotask deferral timer.
+   * The safety cap stays active so further writes cannot grow the WAL without
+   * bound while `wal_autocheckpoint = 0`.
    */
   stop(): void {
     this.idleStopped = true;
     this.clearIdle();
+    this.clearBgTimer();
+  }
+
+  private shouldSyncWal(): boolean {
+    return (
+      this.walMode &&
+      this.walSyncPages > 0 &&
+      this.unsyncedPages >= this.nextSyncAtPages
+    );
   }
 
   private clearIdle(): void {
-    if (this.timer !== null) {
-      this.timers.clearTimeout(this.timer);
-      this.timer = null;
+    if (this.idleTimer !== null) {
+      this.timers.clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private clearBgTimer(): void {
+    if (this.bgTimer !== null) {
+      this.timers.clearTimeout(this.bgTimer);
+      this.bgTimer = null;
     }
   }
 
   private armIdle(delayMs: number): void {
-    if (this.timer !== null || this.idleStopped) return;
-    this.timer = this.timers.setTimeout(
+    if (this.idleTimer !== null || this.idleStopped) return;
+    this.idleTimer = this.timers.setTimeout(
       () => {
-        this.timer = null;
+        this.idleTimer = null;
         this.onIdleTimer();
       },
       Math.max(1, delayMs),
     );
+  }
+
+  private armBgTimer(): void {
+    if (this.bgTimer !== null || this.idleStopped) return;
+    this.bgTimer = this.timers.setTimeout(() => {
+      this.bgTimer = null;
+      this.onBgTimer();
+    }, BG_YIELD_MS);
+  }
+
+  private onBgTimer(): void {
+    if (this.pendingPages >= this.nextCapAtPages) {
+      if (!this.capQueued) {
+        this.enqueueCap();
+      }
+      return;
+    }
+    if (this.shouldSyncWal() && !this.syncQueued) {
+      this.enqueueWalSync();
+    }
+  }
+
+  private enqueueCap(): void {
+    this.capQueued = true;
+    this.capDeferrals = 0;
+    void this.run("PASSIVE", "cap", false, false, false).catch(() => undefined);
+  }
+
+  private enqueueWalSync(): void {
+    this.syncQueued = true;
+    void this.queue
+      .enqueueBackground(async () => {
+        try {
+          if (
+            !this.walMode ||
+            this.unsyncedPages === 0 ||
+            this.pendingPages === 0 ||
+            this.pendingPages >= this.nextCapAtPages
+          ) {
+            return;
+          }
+          const flushed = await flushWal(this.db, {
+            onRestoreError: (error) => {
+              this.onCheckpoint?.({ error });
+            },
+          });
+          if (flushed) {
+            this.unsyncedPages = 0;
+            this.nextSyncAtPages = this.walSyncPages;
+          } else {
+            this.nextSyncAtPages = this.unsyncedPages + this.walSyncPages;
+          }
+        } catch (error) {
+          this.nextSyncAtPages = this.unsyncedPages + this.walSyncPages;
+          this.onCheckpoint?.({ error });
+        } finally {
+          this.syncQueued = false;
+        }
+      })
+      .catch(() => undefined);
   }
 
   private nextBusyDelay(): number {
@@ -340,10 +600,12 @@ export class CheckpointScheduler {
   }
 
   private onIdleTimer(): void {
-    if (this.idleStopped || this.pendingPages === 0) return;
+    if (this.idleStopped || (this.pendingPages === 0 && !this.walNeedsShrink)) {
+      return;
+    }
     // If anything is running or queued (even a long transaction past idleMs),
     // wait a real interval instead of clamping (idleMs - idleFor) to 1 ms.
-    if (this.queueLength() > 0) {
+    if (this.queue.activeOrQueued() > 0) {
       this.armIdle(this.idleMs > 0 ? this.idleMs : 50);
       return;
     }
@@ -352,7 +614,22 @@ export class CheckpointScheduler {
       this.armIdle(this.idleMs - Math.max(0, idleFor));
       return;
     }
-    void this.run("PASSIVE", "idle", true, false).catch(() => undefined);
+    const mode: CheckpointMode = this.walNeedsShrink ? "TRUNCATE" : "PASSIVE";
+    void this.run(mode, "idle", true, false, false).catch(() => undefined);
+  }
+
+  private async liftJournalSizeLimit(): Promise<void> {
+    if (!this.walMode || this.journalLimitLifted) return;
+    await this.db.exec("PRAGMA journal_size_limit = -1");
+    this.journalLimitLifted = true;
+  }
+
+  private async restoreJournalSizeLimit(): Promise<void> {
+    if (!this.walMode || !this.journalLimitLifted) return;
+    await this.db.exec(
+      `PRAGMA journal_size_limit = ${this.journalSizeLimitBytes}`,
+    );
+    this.journalLimitLifted = false;
   }
 
   private run(
@@ -360,8 +637,12 @@ export class CheckpointScheduler {
     reason: CheckpointReason,
     yieldToWork: boolean,
     waitForBusy: boolean,
+    normalLane: boolean,
   ): Promise<CheckpointResult> {
-    return this.enqueue(async () => {
+    const enqueue = normalLane
+      ? this.queue.enqueueNormal
+      : this.queue.enqueueBackground;
+    return enqueue(async () => {
       try {
         if (this.idleStopped && reason === "idle") {
           return {
@@ -374,8 +655,8 @@ export class CheckpointScheduler {
           };
         }
         // If an earlier checkpoint (e.g. onBackground()) already drained the
-        // WAL before this queued cap ran, skip the redundant TRUNCATE so
-        // shutdown doesn't race a close after awaiting onBackground().
+        // WAL before this queued cap ran, skip the redundant pass so shutdown
+        // doesn't race a close after awaiting onBackground().
         if (reason === "cap" && this.pendingPages === 0) {
           return {
             mode,
@@ -386,10 +667,9 @@ export class CheckpointScheduler {
             durationMs: 0,
           };
         }
-        // An idle checkpoint gives way to a transaction queued behind it: the
-        // user's tap goes first and the timer tries again.
-        // queueLength() counts this checkpoint too.
-        if (yieldToWork && this.queueLength() > 1) {
+        // An idle checkpoint gives way to any normal transaction queued behind
+        // it: the user's tap goes first and the timer tries again.
+        if (yieldToWork && this.queue.pendingNormal() > 0) {
           this.armIdle(this.idleMs);
           return {
             mode,
@@ -402,6 +682,16 @@ export class CheckpointScheduler {
         }
         let result: CheckpointResult;
         try {
+          if (reason === "cap") {
+            // Lift journal_size_limit so the next commit resets the WAL write
+            // pointer in place without paying an inline ftruncate stall on a
+            // live user tap. Idle or onBackground() restores the limit and
+            // truncates once writes pause.
+            await this.liftJournalSizeLimit();
+            if (this.walMode) this.walNeedsShrink = true;
+          } else if (mode === "TRUNCATE" || reason === "background") {
+            await this.restoreJournalSizeLimit();
+          }
           result = await runCheckpoint(this.db, mode, reason, {
             now: this.now,
             waitForBusy,
@@ -412,6 +702,7 @@ export class CheckpointScheduler {
         } catch (error) {
           if (reason === "cap") {
             this.nextCapAtPages = this.pendingPages + this.capPages;
+            this.capDeferrals = 0;
           }
           this.onCheckpoint?.({ error });
           // Don't re-arm on thrown errors (e.g. a closed connection). The next
@@ -428,14 +719,28 @@ export class CheckpointScheduler {
             // Back off the next cap trigger so a stuck reader doesn't trigger
             // another cap checkpoint on every single commit.
             this.nextCapAtPages = this.pendingPages + this.capPages;
+            this.capDeferrals = 0;
           }
           this.armIdle(this.nextBusyDelay());
         } else {
           // The checkpoint runs on the queue, so every commit so far, including
           // ones that landed while it waited, was in the WAL it copied.
           this.pendingPages = 0;
+          this.unsyncedPages = 0;
+          this.nextSyncAtPages =
+            this.walSyncPages > 0
+              ? this.walSyncPages
+              : Number.POSITIVE_INFINITY;
           this.nextCapAtPages = this.capPages;
+          this.capDeferrals = 0;
           this.busyRetries = 0;
+          this.clearBgTimer();
+          if (mode === "TRUNCATE") {
+            this.walNeedsShrink = false;
+          } else if (this.walNeedsShrink && !this.idleStopped) {
+            // Arm idle so the WAL file shrinks to 0 B once the write burst ends.
+            this.armIdle(this.idleMs);
+          }
         }
         this.onCheckpoint?.(result);
         return result;
