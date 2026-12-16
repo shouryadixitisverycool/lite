@@ -11,66 +11,38 @@ import {
 } from "react-native";
 import { Haptic } from "./haptic";
 import type { NumberStepperProps } from "./number-stepper";
-import { repeatDelayMs, stepHaptic } from "./stepper-logic";
-
-const MAX_KG = 1000; // data-model.md caps weightG at 1,000,000.
+import {
+  createStepperController,
+  MAX_KG,
+  type StepperController,
+} from "./stepper-controller";
 
 export function NumberStepper(props: NumberStepperProps) {
   const { small, big } = stepSizesKg(props.equipment);
   const [kg, setKg] = useState(props.valueGrams / 1000);
   const [padOpen, setPadOpen] = useState(false);
 
-  // The pan handlers are created once, so they read the latest props and value through refs.
+  // The pan handlers are created once, so they read the latest props through a ref.
   const latest = useRef({ props, small, big });
   latest.current = { props, small, big };
-  const valueRef = useRef(kg);
-  const committedRef = useRef(props.valueGrams);
-  const stepRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const widthRef = useRef(0);
   const thumbX = useRef(new Animated.Value(0)).current;
+  const ctlRef = useRef<StepperController | null>(null);
+  if (ctlRef.current === null) {
+    ctlRef.current = createStepperController({
+      initialGrams: props.valueGrams,
+      inputs: () => latest.current.props,
+      haptic: (kind) => Haptic[kind](),
+      onChange: setKg,
+    });
+  }
+  const ctl = ctlRef.current;
 
   useEffect(() => {
-    committedRef.current = props.valueGrams;
-    valueRef.current = props.valueGrams / 1000;
-    setKg(props.valueGrams / 1000);
-  }, [props.valueGrams]);
+    ctl.sync(props.valueGrams);
+  }, [ctl, props.valueGrams]);
 
-  function applyStep(step: number) {
-    const { props } = latest.current;
-    const from = valueRef.current;
-    const to = Math.min(MAX_KG, Math.max(0, kgToGrams(from + step) / 1000));
-    if (to === from) return;
-    const lastTimeKg =
-      props.lastTimeGrams == null ? null : props.lastTimeGrams / 1000;
-    Haptic[
-      stepHaptic(from, to, {
-        barbell: props.equipment === "barbell",
-        lastTimeKg,
-      })
-    ]();
-    valueRef.current = to;
-    setKg(to);
-  }
-
-  function commit(valueKg: number) {
-    const grams = kgToGrams(valueKg);
-    if (grams === committedRef.current) return;
-    committedRef.current = grams;
-    latest.current.props.onCommit(grams);
-  }
-
-  function stopRepeat() {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = null;
-  }
-
-  function repeat(step: number, fired: number) {
-    timerRef.current = setTimeout(() => {
-      applyStep(step);
-      repeat(step, fired + 1);
-    }, repeatDelayMs(fired));
-  }
+  useEffect(() => () => ctl.dispose(), [ctl]);
 
   // Five equal slots across the track: big down, small down, rest, small up, big up.
   function stepAt(dx: number) {
@@ -83,10 +55,8 @@ export function NumberStepper(props: NumberStepperProps) {
   }
 
   const release = () => {
-    stopRepeat();
-    stepRef.current = 0;
     Animated.spring(thumbX, { toValue: 0, useNativeDriver: true }).start();
-    commit(valueRef.current);
+    ctl.release();
   };
 
   const pan = useRef(
@@ -97,26 +67,12 @@ export function NumberStepper(props: NumberStepperProps) {
         const reach = (widthRef.current * 2) / 5;
         const dx = Math.max(-reach, Math.min(reach, g.dx));
         thumbX.setValue(dx);
-        const step = stepAt(dx);
-        if (step === stepRef.current) return;
-        stopRepeat();
-        stepRef.current = step;
-        if (step !== 0) {
-          applyStep(step);
-          repeat(step, 0);
-        }
+        ctl.hold(stepAt(dx));
       },
       onPanResponderRelease: release,
       onPanResponderTerminate: release,
     }),
   ).current;
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    [],
-  );
 
   const perSide = platesPerSideKg(kg);
 
@@ -135,8 +91,7 @@ export function NumberStepper(props: NumberStepperProps) {
       onAccessibilityAction={(e) => {
         const action = e.nativeEvent.actionName;
         if (action === "activate") return setPadOpen(true);
-        applyStep(action === "increment" ? small : -small);
-        commit(valueRef.current);
+        ctl.nudge(action === "increment" ? small : -small);
       }}
     >
       <Pressable onPress={() => setPadOpen(true)} style={styles.number}>
@@ -169,9 +124,7 @@ export function NumberStepper(props: NumberStepperProps) {
         onCancel={() => setPadOpen(false)}
         onConfirm={(value) => {
           setPadOpen(false);
-          valueRef.current = value;
-          setKg(value);
-          commit(value);
+          ctl.enter(value);
         }}
       />
     </View>
