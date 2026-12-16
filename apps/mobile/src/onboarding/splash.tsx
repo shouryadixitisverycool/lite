@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  Animated,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Text, themedStyles } from "@/ui/theme";
 
 const LINES = ["Log every set.", "See when friends train.", "That's lite."];
 const CHAR_MS = 45;
@@ -15,6 +9,7 @@ const LINE_PAUSE_MS = 400;
 
 /** One animated screen: the lines type out one by one, then "Get started" springs in. */
 export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
+  const styles = useStyles();
   // How many characters of all lines together are showing.
   const [shown, setShown] = useState(0);
   const total = LINES.join("").length;
@@ -123,16 +118,16 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((c) => ({
   screen: { flex: 1, padding: 24, justifyContent: "space-between" },
   lines: { flex: 1, justifyContent: "center", gap: 8 },
   line: { fontSize: 32, fontWeight: "600", minHeight: 40 },
   button: {
     minHeight: 56,
     borderRadius: 28,
-    backgroundColor: "#6750A4",
+    backgroundColor: c.primary,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonText: { color: "white", fontSize: 18, fontWeight: "600" },
-});
+  buttonText: { color: c.onPrimary, fontSize: 18, fontWeight: "600" },
+}));
