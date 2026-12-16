@@ -102,12 +102,17 @@ export type SyncEngineEvent =
       pushedOps: number;
       /**
        * Pushed ops the server rejected since the last cycle_succeeded,
-       * including ones from cycles whose pull then failed. Their rows may
-       * have changed locally (reverted to the server's copy, or deleted)
-       * without a pulled row.
+       * including ones from cycles that then failed. Their rows may have
+       * changed locally (reverted to the server's copy, or deleted) without
+       * a pulled row.
        */
       rejectedOps: number;
       pulledPages: number;
+      /**
+       * Rows pulled since the last cycle_succeeded, including pages that
+       * committed in a cycle that then failed. The cycle's own result counts
+       * only its own rows.
+       */
       pulledRows: number;
     }
   | {
@@ -591,9 +596,11 @@ export class SyncEngine {
   private attempt = 0;
   private nextRetryAtMs: number | null = null;
   private retryAfterUntilMs: number | null = null;
-  // Rejections whose local reverts no cycle_succeeded has reported yet. A
-  // cycle can commit them in its push and then fail in its pull.
+  // Local changes no cycle_succeeded has reported yet. A cycle commits its
+  // push and each pull page as it goes and can still fail after that, e.g.
+  // on its next page or the PR recompute. The next success reports them.
   private unreportedRejectedOps = 0;
+  private unreportedPulledRows = 0;
   /** The failure behind the current backoff got no HTTP response at all. */
   private backoffAfterNetworkError = false;
   /** A live signal already cut this failure streak's backoff short. */
@@ -812,13 +819,17 @@ export class SyncEngine {
     this.pendingReachableSignal = false;
   }
 
-  /** A request succeeded: the next failure starts a fresh streak. */
-  private takeUnreportedRejectedOps(): number {
-    const n = this.unreportedRejectedOps;
+  private takeUnreported(): { rejectedOps: number; pulledRows: number } {
+    const taken = {
+      rejectedOps: this.unreportedRejectedOps,
+      pulledRows: this.unreportedPulledRows,
+    };
     this.unreportedRejectedOps = 0;
-    return n;
+    this.unreportedPulledRows = 0;
+    return taken;
   }
 
+  /** A request succeeded: the next failure starts a fresh streak. */
   private resetBackoffStreak(): void {
     this.attempt = 0;
     this.backoffAfterNetworkError = false;
@@ -1574,6 +1585,7 @@ export class SyncEngine {
 
         pulledPages += 1;
         pulledRows += counts.rows;
+        this.unreportedPulledRows += counts.rows;
         pulledSets += counts.sets;
 
         this.emit({
@@ -1637,9 +1649,8 @@ export class SyncEngine {
       this.emit({
         type: "cycle_succeeded",
         pushedOps: totalPushedOps,
-        rejectedOps: this.takeUnreportedRejectedOps(),
         pulledPages,
-        pulledRows,
+        ...this.takeUnreported(),
       });
 
       return {
