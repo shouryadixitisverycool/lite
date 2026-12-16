@@ -10,7 +10,14 @@ import {
 } from "@lite/core";
 import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
-import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { AppState } from "react-native";
 import type { Session } from "@/account/client";
 import {
@@ -107,6 +114,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [resumeProfile, setResumeProfile] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A pull can bring a unit set on another phone, e.g. on the first sign-in here.
+  const [pulledUnit, setPulledUnit] = useState<{
+    app: AppStore;
+    unit: WeightUnit;
+  } | null>(null);
   useEffect(() => {
     Promise.all([
       openLocalDb(),
@@ -134,11 +146,31 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener("change", (s) =>
       app.sync.setForeground(s === "active"),
     );
+    const unsubscribe = app.sync.engine.subscribe((e) => {
+      if (e.type !== "cycle_succeeded") return;
+      void app.store
+        .read((db) => readWeightUnit(db, app.ownerId))
+        .then((unit) =>
+          setPulledUnit((p) =>
+            p?.app === app && p.unit === unit ? p : { app, unit },
+          ),
+        )
+        .catch(() => {});
+    });
     return () => {
       sub.remove();
+      unsubscribe();
       app.sync.stop();
     };
   }, [app]);
+  // Same object unless the unit changed, so a cycle doesn't re-render every screen.
+  const value = useMemo(
+    () =>
+      app && pulledUnit?.app === app && pulledUnit.unit !== app.weightUnit
+        ? { ...app, weightUnit: pulledUnit.unit }
+        : app,
+    [app, pulledUnit],
+  );
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)
@@ -152,8 +184,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }}
       />
     );
-  if (!app) return null;
-  return <AppStoreContext value={app}>{children}</AppStoreContext>;
+  if (!value) return null;
+  return <AppStoreContext value={value}>{children}</AppStoreContext>;
 }
 
 export function useAppStore(): AppStore {
