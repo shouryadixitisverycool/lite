@@ -21,6 +21,23 @@ import type {
   SyncStoreTx,
   WatchInboxEntry,
 } from "../sync/store.ts";
+import { compareByPosition } from "../workout/order.ts";
+import type {
+  CompletionTarget,
+  PlannedSetValues,
+} from "../workout/previous-performance.ts";
+
+export { compareByPosition };
+
+/**
+ * `SetActions.planCompletions`: what a tap would log for each set. Passing the set actions' own
+ * method keeps `upcoming` and `completeSet` on one source.
+ */
+export type PlanCompletionsFn = (
+  tx: SyncStoreTx,
+  workoutId: Uuid,
+  targets: readonly CompletionTarget[],
+) => Promise<ReadonlyMap<Uuid, PlannedSetValues>>;
 
 /**
  * Resolves an exercise name for the watch. Library exercises ship inside the app, so the app
@@ -38,13 +55,6 @@ export const customExerciseNameResolver: ExerciseNameResolver = async (
   tx,
   exerciseId,
 ) => (await tx.getCustomExercise(exerciseId))?.name ?? null;
-
-export function compareByPosition(
-  a: { position: number; id: Uuid },
-  b: { position: number; id: Uuid },
-): number {
-  return a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
 
 /** Lowercase string order. For UUIDv7 that is creation order. */
 export function compareMsgIds(a: Uuid, b: Uuid): number {
@@ -74,7 +84,8 @@ export interface WorkoutWatchView {
 }
 
 /**
- * The workout part of the state message, from rows already loaded. Pure.
+ * The workout part of the state message, from rows already loaded. Reads through `tx` only
+ * for exercise names and the `plan` lookup.
  *
  * - Workout order is entry `position`, then set `position` within the entry (ties by ID).
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.
@@ -82,12 +93,15 @@ export interface WorkoutWatchView {
  * - `restEndsAt` is the most recently completed set's `completedAt` plus its entry's
  *   `restSeconds`. Null when nothing is done, the entry has no rest, or no set is left.
  * - `lastPr` is the most recently completed set with non-empty `prKinds`.
+ * - `weightG` and `reps` are what a tap logs: the set's own values, with nulls filled by `plan`
+ *   (one call for all upcoming sets). Without `plan`, the set's own values.
  */
 export async function buildWorkoutView(
   tx: SyncStoreTx,
   entries: readonly StoredExerciseEntry[],
   sets: readonly StoredWorkoutSet[],
   resolveName: ExerciseNameResolver,
+  plan?: PlanCompletionsFn,
 ): Promise<WorkoutWatchView> {
   const sortedEntries = [...entries].sort(compareByPosition);
   const setsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
@@ -102,6 +116,8 @@ export async function buildWorkoutView(
 
   const entryById = new Map<Uuid, StoredExerciseEntry>();
   const upcoming: WatchUpcomingSet[] = [];
+  const targets: CompletionTarget[] = [];
+  let workoutId: Uuid | null = null;
   const names = new Map<Uuid, string>();
   let lastDone: StoredWorkoutSet | null = null;
   let lastPrSet: StoredWorkoutSet | null = null;
@@ -134,10 +150,26 @@ export async function buildWorkoutView(
         type: set.type,
         weightG: set.weightG,
         reps: set.reps,
+        weightFromPrevious: false,
+        repsFromPrevious: false,
         durationS: set.durationS,
         distanceM: set.distanceM,
         restSeconds: entry.restSeconds,
       });
+      targets.push({ set, exerciseId: entry.exerciseId, setNumber: i + 1 });
+      workoutId ??= set.workoutId;
+    }
+  }
+
+  if (plan !== undefined && workoutId !== null) {
+    const planned = await plan(tx, workoutId, targets);
+    for (const u of upcoming) {
+      const p = planned.get(u.setId);
+      if (p === undefined) continue;
+      u.weightG = p.weightG;
+      u.reps = p.reps;
+      u.weightFromPrevious = p.weightFromPrevious;
+      u.repsFromPrevious = p.repsFromPrevious;
     }
   }
 
@@ -194,6 +226,8 @@ export interface BuildWatchStateOptions {
   selfUserId: Uuid;
   workout: StoredWorkout | null;
   resolveExerciseName: ExerciseNameResolver;
+  /** Fills `upcoming` weight and reps the way a tap would. Pass `SetActions.planCompletions`. */
+  planCompletions?: PlanCompletionsFn;
   sessionAcks: readonly WatchInboxEntry[];
   /** msgIds of applied commands whose result the relay hasn't sent yet. */
   unsent?: ReadonlySet<Uuid>;
@@ -243,6 +277,7 @@ export async function buildWatchState(
     entries,
     sets,
     options.resolveExerciseName,
+    options.planCompletions,
   );
   return {
     v: WATCH_PROTOCOL_VERSION,
@@ -261,7 +296,7 @@ export async function buildWatchState(
 /**
  * Serializes the state. If it would exceed the Data Layer's item limit, drops the oldest
  * `handled` results until it fits. With the field limits in sync-protocol.md the worst case is
- * about 18 KiB, so this only guards against a bug.
+ * about 19 KiB, so this only guards against a bug.
  */
 export function encodeWatchState(
   state: WatchStatePayload,

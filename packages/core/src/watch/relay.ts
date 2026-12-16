@@ -36,6 +36,7 @@ import {
   customExerciseNameResolver,
   type ExerciseNameResolver,
   encodeWatchStatePayload,
+  type PlanCompletionsFn,
 } from "./state.ts";
 
 type Work =
@@ -149,7 +150,7 @@ export interface WatchRelayOptions {
  *
  * All work runs one job at a time: command batches, state writes and `finishWorkout` never
  * interleave. Call `notifyChanged()` after every write that can change the workout: phone taps,
- * edits, and pulls that touched the active workout.
+ * edits, and pulls that touched the active workout or the user's finished workouts.
  */
 export class WatchRelay {
   private readonly store: SyncStore;
@@ -157,6 +158,7 @@ export class WatchRelay {
   private readonly selfUserId: Uuid;
   private readonly actions: SetActions;
   private readonly resolveExerciseName: ExerciseNameResolver;
+  private readonly planCompletions: PlanCompletionsFn;
   private readonly findActiveWorkoutOverride:
     | ((tx: SyncStoreTx) => Promise<StoredWorkout | null>)
     | null;
@@ -205,6 +207,8 @@ export class WatchRelay {
     this.transport = options.transport;
     this.selfUserId = options.selfUserId;
     this.actions = options.actions;
+    this.planCompletions = (tx, workoutId, targets) =>
+      this.actions.planCompletions(tx, workoutId, targets);
     this.resolveExerciseName =
       options.resolveExerciseName ?? customExerciseNameResolver;
     this.findActiveWorkoutOverride = options.findActiveWorkout ?? null;
@@ -292,7 +296,11 @@ export class WatchRelay {
     this.cancelFollowUp();
   }
 
-  /** Something in the workout may have changed. Writes the state within `coalesceMs`. */
+  /**
+   * Something in the workout may have changed. Writes the state within `coalesceMs`. Also call
+   * it after a pull that changed one of the user's finished workouts: `upcoming` shows weight and
+   * reps from them. An unchanged state costs one build and no Data Layer write.
+   */
   notifyChanged(): void {
     if (this.stopped) return;
     // The change may have started or pulled in a newer workout. Look it up again.
@@ -844,6 +852,7 @@ export class WatchRelay {
         selfUserId: this.selfUserId,
         workout: await this.findActiveWorkout(tx),
         resolveExerciseName: this.resolveExerciseName,
+        planCompletions: this.planCompletions,
         sessionAcks: acks,
         unsent: new Set(
           this.unsentCommitted()

@@ -111,6 +111,8 @@ An old client ignores entities it doesn't know, but its cursor still moves past 
 
 The phone and watch apps install separately and can be out of date with each other. Every Data Layer payload carries `"v": 1`, its own version number, independent of the server protocol. If the watch receives a payload with a higher `v` than it knows, it shows "Update the watch app" and sends nothing. If the phone receives a command with a higher `v`, it leaves it in the Data Layer unprocessed.
 
+Both sides ignore keys they don't know, so a new optional field can be added without changing `v`. A missing optional field takes its documented default. Kotlin's `kotlinx.serialization` needs `ignoreUnknownKeys = true` for this. A change that old builds would misread, such as a new meaning for an existing field, still needs a higher `v`.
+
 ## Wire format
 
 - JSON over HTTPS. Field names are camelCase.

@@ -103,10 +103,12 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
   "upcoming": [
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 3, "setCount": 4, "type": "normal",
-      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 },
+      "weightG": 100000, "reps": 5, "weightFromPrevious": false, "repsFromPrevious": false,
+      "durationS": null, "distanceM": null, "restSeconds": 120 },
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 4, "setCount": 4, "type": "normal",
-      "weightG": 100000, "reps": 5, "durationS": null, "distanceM": null, "restSeconds": 120 }
+      "weightG": 100000, "reps": 5, "weightFromPrevious": true, "repsFromPrevious": false,
+      "durationS": null, "distanceM": null, "restSeconds": 120 }
   ],
   "restEndsAt": "2026-12-15T09:14:30.000Z",
   "lastPr": { "setId": "...", "kinds": ["weight"] },
@@ -119,15 +121,19 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 - `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
 - Workout order is entry `position`, then set `position` within the entry. Supersets don't change it in month one.
 - `setNumber` is the set's 1-based place among all sets of its entry, warm-ups included. `setCount` is the number of sets in the entry, done or not. So after two of four bench sets are done, the current one is `setNumber: 3, setCount: 4`.
+- `weightG` and `reps` are what a tap on the set logs. That's the set's own value, or, when the user left it empty, the value from the set's previous performance: the same set number of the same exercise in the user's newest finished workout that started before this one and had it (`LookupPreviousPerformance` in `packages/core/src/workout/previous-performance.ts` has the full rule). Each field is filled on its own, and a value the user entered, 0 included, is never replaced. Null means a tap logs it empty.
+- `weightFromPrevious` and `repsFromPrevious` are true when that field came from the previous performance. The watch can show those values greyed, like the phone's hints. A tap logs them either way. Phones from before these fields don't send them, so the watch treats a missing key as false (see [versioning](../sync-protocol.md#watch-and-phone) for unknown and missing keys).
+- Once a tap fills a set, the values are the set's own. Unticking keeps them, so the next state shows them with both flags false, and other devices pull them as real values. If done and undone for an empty set reach the phone in reverse order, the late done is skipped and the set stays empty, so the next state shows the same numbers as hints with the flags true. Either way the set is incomplete. Telling a filled value from a typed one on undo would need stored state the set doesn't have.
+- The tap fills from the phone's current view of the workout. If the phone reordered, added or deleted sets since the watch's last state, the tap can log a different previous set than the watch showed, like any other phone edit that wins a race.
 - `restSeconds` is the entry's `restSeconds`, null for no rest.
 - `restEndsAt` is wall-clock time: the `completedAt` of the most recently completed set (latest `completedAt`, not position) plus its entry's `restSeconds`. It's null when no set is done, that entry has no rest, or no set is left. It can be in the past, and the watch doesn't buzz for a past time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
 - `lastPr` is the completed set with non-empty `prKinds` and the latest `completedAt`. The watch buzzes when `lastPr.setId` changes to one it hasn't buzzed for. Unticking a PR set can move `lastPr` back to an older set, which the watch has already buzzed for.
 - `handled` holds the last 100 command results, newest last. The watch uses it to clear pending commands and to show failures. A result the phone sends again for a duplicate delivery counts as new and goes last, even if the command is older than the other 99.
 - `phoneMaxV` is the highest command version the phone understands. The watch never sends a higher `v`. If it would need to, it shows "Update lite on your phone".
 
-The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device. Changes within 16 ms (about one frame) go out as one write. The phone skips a write whose bytes match the last one it made, except on app start and when `NodeClient` reports the watch connected again, when it always writes.
+The phone rewrites the state item whenever the workout changes, from any source: a tap on the phone, a watch command, or a pull that brought in an edit from another device. A pull that changed one of the user's finished workouts counts too, because `upcoming` shows values from them. Changes within 16 ms (about one frame) go out as one write. The phone skips a write whose bytes match the last one it made, except on app start and when `NodeClient` reports the watch connected again, when it always writes.
 
-The state is at most about 18 KiB: 10 upcoming sets with 100-character names, a 100-character title and 100 `handled` results. The Data Layer's limit for one item is 100 KiB. If a state is ever bigger, the phone drops the oldest `handled` results until it fits.
+The state is at most about 19 KiB: 10 upcoming sets with 100-character names, a 100-character title and 100 `handled` results. The Data Layer's limit for one item is 100 KiB. If a state is ever bigger, the phone drops the oldest `handled` results until it fits.
 
 ### Watch to phone: commands
 
@@ -138,14 +144,14 @@ The state is at most about 18 KiB: 10 upcoming sets with 100-character names, a 
 
 | `t` | Fields | Phone does |
 |---|---|---|
-| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone, with the set's current weight and reps |
+| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone. Empty weight or reps are filled from the previous performance, the values `upcoming` showed unless the phone reordered, added or deleted sets since |
 | `setUndone` | `workoutId`, `setId` | Same `core` call as unticking a set on the phone |
 
 `msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.
 
 `completedAt` is an RFC 3339 UTC timestamp with a 4-digit year, ending in `Z`, with 0 to 9 fraction digits. `Instant.now().toString()` on the watch is fine, including on a whole second, where it drops the fraction. The phone stores it with exactly three fraction digits, like every other timestamp. Anything else, including an offset other than `Z` or a date that doesn't exist such as February 30, gets `invalid`.
 
-The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field.
+The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field. A tap on a set with empty weight or reps does write the filled values, in the same op as `completedAt`, exactly like accepting the hint on the phone. If another device typed a weight into that set and the phone hasn't pulled it yet, the later op wins, as with any phone edit.
 
 The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list only when a state arrives whose `handled` list contains its `msgId`. Commands and state updates live at different Data Layer paths and can arrive out of order, so the watch never clears a command just because its item was deleted or because a newer command was handled.
 
