@@ -8,6 +8,13 @@ import type {
 import { readLastTime } from "./last-time";
 import { fillFromHint, hintFor } from "./logic";
 
+/** Thrown by a set edit that reached a workout already finished, e.g. a tap queued behind Finish. */
+export class WorkoutFinishedError extends Error {
+  constructor() {
+    super("The workout is already finished");
+  }
+}
+
 /** The same shape as `SetActions` in dixit's #14 (`packages/core/src/workout/set-actions.ts`). */
 export interface SetActions {
   /**
@@ -36,6 +43,7 @@ export interface SetActions {
     completedAt: Timestamp,
   ): Promise<void>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
+  setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
   /**
    * Adds `delta` to the set's stored reps, or to `emptyReps` when it has none,
    * clamped to 0..1000. Reads inside the transaction, so quick taps each count.
@@ -73,6 +81,15 @@ export function createSetActions(options: {
     return workout !== null && workout.finishedAt === null;
   };
 
+  // Set edits throw once the workout is finished, so the screen skips the
+  // haptic and rest timer that follow a save.
+  const openSet = async (tx: SyncStoreTx, setId: Uuid) => {
+    const set = await tx.getSet(setId);
+    if (!set) throw new Error(`Set ${setId} not found locally`);
+    if (!(await isOpen(tx, set.workoutId))) throw new WorkoutFinishedError();
+    return set;
+  };
+
   return {
     async startWorkout(tx, ownerId, workoutId, startedAt) {
       const open = await db.get(
@@ -108,8 +125,7 @@ export function createSetActions(options: {
     },
 
     async completeSet(tx, setId, completedAt) {
-      const set = await tx.getSet(setId);
-      if (!set) throw new Error(`Set ${setId} not found locally`);
+      const set = await openSet(tx, setId);
       let fill = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
@@ -129,12 +145,17 @@ export function createSetActions(options: {
     },
 
     async uncompleteSet(tx, setId) {
+      await openSet(tx, setId);
       await writer.patchSet(tx, setId, { completedAt: null });
     },
 
+    async setWeight(tx, setId, weightG) {
+      await openSet(tx, setId);
+      await writer.patchSet(tx, setId, { weightG });
+    },
+
     async addReps(tx, setId, delta, emptyReps) {
-      const set = await tx.getSet(setId);
-      if (!set) throw new Error(`Set ${setId} not found locally`);
+      const set = await openSet(tx, setId);
       const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
       if (reps !== set.reps) await writer.patchSet(tx, setId, { reps });
     },

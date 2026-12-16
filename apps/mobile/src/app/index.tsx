@@ -20,6 +20,7 @@ import {
   type SetRow,
   type WorkoutView,
 } from "@/workout/read-workout";
+import { WorkoutFinishedError } from "@/workout/set-actions";
 
 // shortcut: placeholder colors until item 4's kit gets real tokens. ACCENT marks done rows and nothing else (docs/UI.md).
 const ACCENT = "#C8E6C9";
@@ -52,6 +53,8 @@ export default function WorkoutScreen() {
       .then(
         () => true,
         (e: unknown) => {
+          // A tap queued behind Finish. The finish already re-read the screen.
+          if (e instanceof WorkoutFinishedError) return false;
           Alert.alert("Couldn't save", String(e));
           return false;
         },
@@ -248,7 +251,7 @@ function SetRowView(props: {
             equipment={props.equipment}
             lastTimeGrams={hint?.weightG ?? null}
             onCommit={(weightG) =>
-              void write((tx) => app.writer.patchSet(tx, set.id, { weightG }))
+              void write((tx) => app.actions.setWeight(tx, set.id, weightG))
             }
           />
           {/* shortcut: NumberStepper is weight-only (grams, kg pad), so reps get plain − and + buttons. Generalize the stepper if reps need drag. */}

@@ -3,13 +3,14 @@ import {
   createLocalWriter,
   type SqlDatabase,
   SqliteSyncStore,
+  type SyncStoreTx,
   type Uuid,
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { readActiveWorkout } from "./read-workout";
-import { createSetActions } from "./set-actions";
+import { createSetActions, WorkoutFinishedError } from "./set-actions";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const BENCH: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
@@ -288,6 +289,31 @@ describe("addExercise and addSet", () => {
     expect(
       await t.run((tx) => tx.listEntriesByWorkout(workoutId)),
     ).toHaveLength(1);
+  });
+});
+
+describe("set edits after Finish", () => {
+  it("throw WorkoutFinishedError and change nothing", async () => {
+    const t = await setup();
+    const { workoutId, setIds } = await t.workout(NOW, [
+      [BENCH, [[60_000, 5, true]]],
+    ]);
+    const id = setIds[0]?.[0] as Uuid;
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+
+    for (const edit of [
+      (tx: SyncStoreTx) => t.actions.uncompleteSet(tx, id),
+      (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
+      (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
+      (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
+    ]) {
+      await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
+    }
+    expect(await t.getSet(id)).toMatchObject({
+      weightG: 60_000,
+      reps: 5,
+      completedAt: NOW,
+    });
   });
 });
 
