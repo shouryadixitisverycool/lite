@@ -17,7 +17,9 @@ import {
 import { useAppStore } from "@/data/app-store";
 import { seedFakeFriends } from "@/friends/dev-seed";
 import {
+  clockLabel,
   dayLetters,
+  distanceLabel,
   durationLabel,
   setsLabel,
   trainingNowLabel,
@@ -168,6 +170,9 @@ function FriendRow({
                   exerciseId && nameOf(exerciseId),
                   set.weightG !== null && `${set.weightG / 1000} kg`,
                   set.reps !== null && `× ${set.reps}`,
+                  // Timed and distance records have no weight or reps.
+                  set.durationS !== null && clockLabel(set.durationS),
+                  set.distanceM !== null && distanceLabel(set.distanceM),
                 ]
                   .filter(Boolean)
                   .join(" ")}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  clockLabel,
   dayLetters,
+  distanceLabel,
   durationLabel,
   setsLabel,
   trainingNowLabel,
@@ -76,5 +78,21 @@ describe("dayLetters", () => {
     // 2026-12-14 is a Monday.
     const boundaries = [14, 15, 16, 17].map((d) => at(d, 0));
     expect(dayLetters(boundaries)).toEqual(["M", "T", "W"]);
+  });
+});
+
+describe("clockLabel", () => {
+  it("shows seconds, then m:ss, then h:mm:ss", () => {
+    expect(clockLabel(45)).toBe("45 s");
+    expect(clockLabel(125)).toBe("2:05");
+    expect(clockLabel(3725)).toBe("1:02:05");
+  });
+});
+
+describe("distanceLabel", () => {
+  it("shows meters under a kilometer, then km to 10 m", () => {
+    expect(distanceLabel(800)).toBe("800 m");
+    expect(distanceLabel(5250)).toBe("5.25 km");
+    expect(distanceLabel(10_000)).toBe("10 km");
   });
 });

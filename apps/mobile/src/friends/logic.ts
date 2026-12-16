@@ -52,3 +52,19 @@ export function dayLetters(boundariesMs: readonly number[]): string[] {
     .slice(0, -1)
     .map((ms) => "SMTWTFS"[new Date(ms).getDay()] ?? "");
 }
+
+/** A timed set, like "45 s", "2:05" or "1:02:05". */
+export function clockLabel(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+
+/** A distance set, like "800 m" or "5.25 km". */
+export function distanceLabel(meters: number): string {
+  if (meters < 1000) return `${meters} m`;
+  return `${Math.round(meters / 10) / 100} km`;
+}
