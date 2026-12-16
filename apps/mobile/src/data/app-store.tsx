@@ -80,6 +80,7 @@ async function openAppStore(
     sync: startSync({
       session,
       store: local.store,
+      generateId: local.newId,
       createSocket: ({ url, headers }) =>
         new RNWebSocket(url, null, { headers }),
     }),

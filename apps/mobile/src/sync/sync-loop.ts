@@ -6,6 +6,7 @@ import {
   SyncEngine,
   type SyncStore,
   type SyncTriggerReason,
+  type Uuid,
 } from "@lite/core";
 import type { Session } from "@/account/client";
 
@@ -26,6 +27,8 @@ export function startSync(options: {
   session: Session;
   store: SyncStore;
   createSocket: LiveSocketFactory;
+  /** The app's id generator. Core's default needs crypto.getRandomValues, which React Native lacks. */
+  generateId: () => Uuid;
   fetch?: FetchLike;
 }): SyncLoop {
   const { session, store } = options;
@@ -38,6 +41,7 @@ export function startSync(options: {
       ...(options.fetch && { fetch: options.fetch }),
     }),
     selfUserId: session.user.id,
+    generateId: options.generateId,
     // shortcut: the app never sets prKinds (see set-actions.ts), so there is nothing to recompute. Recompute here once PR detection lands.
     recomputePrs: async () => {},
   });

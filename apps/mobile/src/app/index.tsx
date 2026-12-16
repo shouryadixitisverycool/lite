@@ -41,9 +41,13 @@ export default function WorkoutScreen() {
       app.store.read((db) => readActiveWorkout(db, app.ownerId)).then(setView),
     [app],
   );
+  // Read now, and again after every sync cycle, so a workout pulled from another device shows.
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    return app.sync.engine.subscribe((e) => {
+      if (e.type === "cycle_succeeded") void refresh();
+    });
+  }, [app, refresh]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>

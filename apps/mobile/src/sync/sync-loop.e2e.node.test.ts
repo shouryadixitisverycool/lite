@@ -38,7 +38,13 @@ async function device(session: Session) {
     const res = await globalThis.fetch(input, init as RequestInit);
     return { status: res.status, headers: res.headers, text: () => res.text() };
   };
-  const sync = startSync({ session, store, fetch, createSocket });
+  const sync = startSync({
+    session,
+    store,
+    fetch,
+    createSocket,
+    generateId: newId,
+  });
   const writer = createLocalWriter({
     ownerId: session.user.id,
     generateId: newId,
