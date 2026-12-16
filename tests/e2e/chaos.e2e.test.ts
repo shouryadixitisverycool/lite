@@ -769,6 +769,11 @@ describe("sync under bad networks", {
     // the phone is cut off, the tablet renames the workout. The phone's retry
     // must come back `duplicate` and must not put its older title back.
     {
+      await until(
+        "alice idle before set 3 batch",
+        () => alicePhone.engine.getState().status === "idle",
+        10_000,
+      );
       const ev = alicePhone.events.length;
       const mark = wire.mark();
       phoneLog.trigger = false;
@@ -843,6 +848,11 @@ describe("sync under bad networks", {
 
     // Set 4: Alice's pull is cut mid-response. The push already landed.
     {
+      await until(
+        "alice idle before set 4 pull fault",
+        () => alicePhone.engine.getState().status === "idle",
+        10_000,
+      );
       const ev = alicePhone.events.length;
       const pullMark = wire.mark();
       const fired = proxyA.armHttp({
@@ -1357,9 +1367,20 @@ describe("sync under bad networks", {
       );
       const ev2 = alicePhone.events.length;
       const mark2 = wire.mark();
+      const hole2At = performance.now();
       proxyA.setOffline("blackhole");
       await phoneLog.patchSet(setIds[0] as Uuid, { reps: 11 });
-      await sleep(8_000);
+      // Wait until retry #2 has actually started into the blackhole (and at
+      // least 8 s has elapsed) so a slow CI runner can never restore the link
+      // before the 2x scaled retry connects.
+      await until(
+        "retry #2 started in blackhole",
+        () =>
+          alicePhone.events.slice(ev2).filter((e) => e.type === "cycle_started")
+            .length >= 2,
+        15_000,
+      );
+      await sleep(Math.max(8_000 - (performance.now() - hole2At), 250));
       const back2 = performance.now();
       proxyA.setOnline();
       await recover(S, back2, [alicePhone], [bobPhone], 60_000);
@@ -1376,6 +1397,13 @@ describe("sync under bad networks", {
           return failed.length >= 2 ? failed : undefined;
         },
         10_000,
+      );
+      assert.equal(
+        wire
+          .since(mark2, "alice-phone", "/v1/sync/pull")
+          .filter((r) => r.error !== null).length,
+        0,
+        "no trailing pull was trapped by the 8 s blackhole",
       );
       assert.match(hung[0]?.error ?? "", /abort|timed out/i);
       assert.ok(
