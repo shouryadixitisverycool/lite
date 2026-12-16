@@ -292,10 +292,13 @@ func TestRegisterFriendshipConcurrency(t *testing.T) {
 
 // CreateInvite locks the creator's users row. Register's friendship insert
 // needs KEY SHARE on that row for its foreign keys, so the lock must not be
-// FOR UPDATE, or Register, CreateInvite and RevokeDevice can deadlock.
-func TestRegisterNotBlockedByCreateInviteLock(t *testing.T) {
+// FOR UPDATE, or Register, CreateInvite and RevokeDevice can deadlock. This
+// parks a real CreateInvite while it holds that lock (its invite insert waits
+// on the device row, the way it would behind a RevokeDevice) and checks that
+// a registration with the same creator's code still goes through.
+func TestRegisterNotBlockedByCreateInvite(t *testing.T) {
 	e := newSyncEnv(t)
-	samID, _, samTok := e.registerUser("sam")
+	_, samDevice, samTok := e.registerUser("sam")
 	code := e.serverInvite(samTok)
 
 	ctx := context.Background()
@@ -304,9 +307,28 @@ func TestRegisterNotBlockedByCreateInviteLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The same lock CreateInvite takes.
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, samID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM devices WHERE id = $1 FOR UPDATE`, samDevice); err != nil {
 		t.Fatal(err)
+	}
+
+	created := make(chan resp, 1)
+	go func() { created <- e.call("POST", "/v1/server-invites", samTok, nil) }()
+	// Wait until CreateInvite holds the users lock and is stuck on the device.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var n int
+		if err := e.pool.QueryRow(ctx,
+			`SELECT count(*) FROM pg_stat_activity
+			 WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO server_invites%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("CreateInvite never blocked on the device row")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	done := make(chan resp, 1)
@@ -317,6 +339,47 @@ func TestRegisterNotBlockedByCreateInviteLock(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("register blocked behind CreateInvite's users lock")
 	}
+	if n := e.friendshipRows(); n != 2 {
+		t.Fatalf("friendships = %d, want 2", n)
+	}
+
+	_ = tx.Rollback(ctx)
+	wantStatus(t, <-created, http.StatusCreated, "")
+}
+
+// A failure after the friendship writes rolls them back with the rest of the
+// registration, and the code stays usable.
+func TestRegisterRollsBackFriendship(t *testing.T) {
+	e := newSyncEnv(t)
+	samID, _, samTok := e.registerUser("sam")
+	code := e.serverInvite(samTok)
+	samRev := e.rev(samID)
+
+	// Make the device insert, Register's last statement, fail for one name.
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `
+		CREATE FUNCTION fail_device() RETURNS trigger AS $$
+		BEGIN
+		  IF NEW.name = 'Broken Phone' THEN RAISE EXCEPTION 'injected failure'; END IF;
+		  RETURN NEW;
+		END $$ LANGUAGE plpgsql;
+		CREATE TRIGGER fail_device BEFORE INSERT ON devices FOR EACH ROW EXECUTE FUNCTION fail_device();`); err != nil {
+		t.Fatal(err)
+	}
+	r := e.call("POST", "/v1/register", "", map[string]any{
+		"inviteCode": code, "username": "ria", "password": "correct horse battery",
+		"device": map[string]string{"name": "Broken Phone", "platform": "android"},
+	})
+	wantStatus(t, r, http.StatusInternalServerError, "internal")
+	if n := e.friendshipRows(); n != 0 {
+		t.Fatalf("friendships after failed register = %d, want 0", n)
+	}
+	if got := e.rev(samID); got != samRev {
+		t.Fatalf("sam rev = %d, want unchanged %d", got, samRev)
+	}
+
+	ria := e.register(code, "ria", "correct horse battery")
+	wantStatus(t, ria, http.StatusCreated, "")
 	if n := e.friendshipRows(); n != 2 {
 		t.Fatalf("friendships = %d, want 2", n)
 	}
