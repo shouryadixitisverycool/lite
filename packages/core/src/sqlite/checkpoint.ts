@@ -50,7 +50,7 @@ export interface SqliteCheckpointOptions {
   /**
    * Safety cap for when the store is never idle. Once the estimated WAL
    * size since the last checkpoint passes this many pages, a `PASSIVE`
-   * checkpoint runs on the low-priority queue so the WAL is reused in place
+   * checkpoint runs on the store queue so the WAL is reused in place
    * without blocking on `TRUNCATE`. Default 16,384 pages (64 MiB at SQLite's
    * default 4 KiB page): a 10,000-set import crosses it once.
    */
@@ -462,6 +462,8 @@ export class CheckpointScheduler {
   /** Retries any failed `synchronous` or `busy_timeout` restore on the queue. */
   async retryPendingRestores(): Promise<void> {
     if (this.pendingSyncRestore) {
+      // Safe to hard-code NORMAL: `flushWal()` only changes `synchronous` when
+      // it was already NORMAL (1).
       try {
         await this.db.exec("PRAGMA synchronous = NORMAL");
         this.pendingSyncRestore = false;
@@ -633,7 +635,6 @@ export class CheckpointScheduler {
       try {
         if (
           this.idleStopped ||
-          this.backgroundPending > 0 ||
           !this.walMode ||
           this.unsyncedPages === 0 ||
           this.pendingPages === 0
@@ -842,8 +843,10 @@ export class CheckpointScheduler {
               this.onCheckpoint?.({ error });
             }
             this.walNeedsShrink = this.journalLimitLifted;
-          } else if (this.walNeedsShrink && !this.idleStopped) {
-            // Arm idle so the WAL file shrinks to 0 B once the write burst ends.
+          }
+          if (this.walNeedsShrink && !this.idleStopped) {
+            // Arm idle so the WAL shrinks to 0 B after a cap PASSIVE, or
+            // retries restoring journal_size_limit if that PRAGMA failed.
             this.armIdle(this.idleMs);
           }
         }
