@@ -17,6 +17,16 @@ export interface SetActions {
     completedAt: Timestamp,
   ): Promise<void>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
+  /**
+   * Adds `delta` to the set's stored reps, or to `emptyReps` when it has none,
+   * clamped to 0..1000. Reads inside the transaction, so quick taps each count.
+   */
+  addReps(
+    tx: SyncStoreTx,
+    setId: Uuid,
+    delta: number,
+    emptyReps: number,
+  ): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
@@ -59,6 +69,13 @@ export function createSetActions(options: {
 
     async uncompleteSet(tx, setId) {
       await writer.patchSet(tx, setId, { completedAt: null });
+    },
+
+    async addReps(tx, setId, delta, emptyReps) {
+      const set = await tx.getSet(setId);
+      if (!set) throw new Error(`Set ${setId} not found locally`);
+      const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
+      if (reps !== set.reps) await writer.patchSet(tx, setId, { reps });
     },
 
     async finishWorkout(tx, workoutId, finishedAt) {

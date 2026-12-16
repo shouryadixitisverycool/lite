@@ -174,6 +174,60 @@ describe("uncompleteSet", () => {
   });
 });
 
+describe("addReps", () => {
+  it("counts every tap when several run before the screen re-reads", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[60_000, 8, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    // Three taps queued from the same render, as quick taps on + would be.
+    await Promise.all([
+      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
+      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
+      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
+    ]);
+    expect((await t.getSet(id))?.reps).toBe(11);
+
+    await Promise.all([
+      t.run((tx) => t.actions.addReps(tx, id, -1, 0)),
+      t.run((tx) => t.actions.addReps(tx, id, -1, 0)),
+    ]);
+    expect((await t.getSet(id))?.reps).toBe(9);
+  });
+
+  it("starts from last time's reps when the set has none", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[null, null, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    await t.run((tx) => t.actions.addReps(tx, id, 1, 6));
+    expect((await t.getSet(id))?.reps).toBe(7);
+  });
+
+  it("stays within 0 to 1000 reps", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [60_000, 0, false],
+          [60_000, 1000, false],
+        ],
+      ],
+    ]);
+    const [low, high] = today.setIds[0] as [Uuid, Uuid];
+
+    await t.run((tx) => t.actions.addReps(tx, low, -1, 0));
+    await t.run((tx) => t.actions.addReps(tx, high, 1, 0));
+    expect((await t.getSet(low))?.reps).toBe(0);
+    expect((await t.getSet(high))?.reps).toBe(1000);
+  });
+});
+
 describe("finishWorkout", () => {
   it("deletes the incomplete sets and writes finishedAt", async () => {
     const t = await setup();

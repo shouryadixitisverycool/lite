@@ -278,9 +278,7 @@ function SetRowView(props: {
               onPress={() => {
                 Haptic.tick();
                 void write((tx) =>
-                  app.writer.patchSet(tx, set.id, {
-                    reps: Math.max(0, reps - 1),
-                  }),
+                  app.actions.addReps(tx, set.id, -1, hint?.reps ?? 0),
                 );
               }}
             />
@@ -290,9 +288,7 @@ function SetRowView(props: {
               onPress={() => {
                 Haptic.tick();
                 void write((tx) =>
-                  app.writer.patchSet(tx, set.id, {
-                    reps: Math.min(1000, reps + 1),
-                  }),
+                  app.actions.addReps(tx, set.id, 1, hint?.reps ?? 0),
                 );
               }}
             />
