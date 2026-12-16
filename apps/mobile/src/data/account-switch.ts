@@ -6,8 +6,19 @@ export interface LocalDataOwner {
   serverUrl: string;
 }
 
+/**
+ * "HTTPS://Lite.Example.com/" and "https://lite.example.com" are one server:
+ * the scheme and host are case-insensitive and a trailing slash means nothing.
+ * The path keeps its case.
+ */
+export function serverKey(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  const m = /^([a-z][a-z0-9+.-]*:\/\/[^/]*)(.*)$/i.exec(trimmed);
+  return m ? (m[1] ?? "").toLowerCase() + (m[2] ?? "") : trimmed;
+}
+
 export const sameOwner = (a: LocalDataOwner, b: LocalDataOwner) =>
-  a.userId === b.userId && a.serverUrl === b.serverUrl;
+  a.userId === b.userId && serverKey(a.serverUrl) === serverKey(b.serverUrl);
 
 /**
  * The user the last pull ran as, from the owners list. Covers installs that

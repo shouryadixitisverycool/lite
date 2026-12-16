@@ -78,3 +78,16 @@ it("treats another user or another server as a different owner", () => {
     false,
   );
 });
+
+it("treats case and a trailing slash in the server URL as the same server", () => {
+  const a = { userId: ME, serverUrl: "https://lite.example.com" };
+  expect(sameOwner(a, { ...a, serverUrl: "HTTPS://LITE.example.com/" })).toBe(
+    true,
+  );
+  expect(
+    sameOwner(
+      { ...a, serverUrl: "https://lite.example.com/Lite" },
+      { ...a, serverUrl: "https://lite.example.com/lite" },
+    ),
+  ).toBe(false);
+});
