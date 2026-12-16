@@ -296,7 +296,7 @@ func seedEmptyAccounts(ctx context.Context, acc *accounts.Service, users, device
 		}
 		username := fmt.Sprintf("bench_user_%02d", i+1)
 		password := fmt.Sprintf("bench-pass-%02d-correct-horse", i+1)
-		sess, err := acc.Register(ctx, code, username, password, accounts.DeviceInfo{
+		sess, _, err := acc.Register(ctx, code, username, password, accounts.DeviceInfo{
 			Name:     "Bench Phone",
 			Platform: "android",
 		})
@@ -330,7 +330,7 @@ func seedDatasetAccounts(ctx context.Context, pool *pgxpool.Pool, acc *accounts.
 	if err != nil {
 		return nil, SeedStats{}, fmt.Errorf("create template invite: %w", err)
 	}
-	sess, err := acc.Register(ctx, code, "bench_hash_template", datasetPassword, accounts.DeviceInfo{Name: "template", Platform: "other"})
+	sess, _, err := acc.Register(ctx, code, "bench_hash_template", datasetPassword, accounts.DeviceInfo{Name: "template", Platform: "other"})
 	if err != nil {
 		return nil, SeedStats{}, fmt.Errorf("register template user: %w", err)
 	}

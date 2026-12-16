@@ -102,7 +102,7 @@ One screen, at most one row per friend:
 - **PR reaction.** One tap. No comment threads.
 - **Week strip.** Who trained on which day this week.
 
-No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link.
+No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link, or from signing up with a server invite code a friend made.
 
 ## Speed targets
 
