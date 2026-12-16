@@ -1499,6 +1499,65 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       ).toBeGreaterThan(0);
     });
 
+    it("reports a rejection on the next cycle_succeeded when its own pull failed", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      const w = "0193c8a1-0000-7000-8000-000000007101";
+      await store.transaction((tx) =>
+        writer.createWorkout(tx, w, {
+          title: "Push",
+          startedAt: "2026-12-15T08:00:00.000Z",
+        }),
+      );
+
+      const events: SyncEngineEvent[] = [];
+      let pulls = 0;
+      const transport: SyncTransport = {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => ({
+          ok: true,
+          status: 200,
+          data: {
+            rev: 2,
+            results: req.ops.map((op) => ({
+              opId: op.opId,
+              status: "rejected" as const,
+              code: "invalid" as const,
+              message: "bad title",
+              current: null,
+            })),
+          },
+        }),
+        pull: async () =>
+          ++pulls === 1
+            ? {
+                ok: false,
+                kind: "http",
+                status: 500,
+                errorBody: null,
+                retryAfterMs: null,
+              }
+            : { ok: true, status: 200, data: makeEmptyPull() },
+      };
+      const engine = createTestEngine({
+        store,
+        transport,
+        selfUserId: SAM,
+        onEvent: (ev) => events.push(ev),
+      });
+
+      expect((await engine.runCycle()).status).toBe("backoff");
+      expect(events.some((e) => e.type === "cycle_succeeded")).toBe(false);
+      await engine.runCycle();
+      const done = events.filter((e) => e.type === "cycle_succeeded");
+      expect(done).toHaveLength(1);
+      expect(done[0]).toMatchObject({ rejectedOps: 1, pulledRows: 0 });
+    });
+
     it("marks rejected creates sync_error BEFORE applying current so new rows survive whole-workout replacement, and silently drops forbidden reactions", async () => {
       const store = await makeSyncedStore(harness);
       const writer = createLocalWriter({ ownerId: SAM });
