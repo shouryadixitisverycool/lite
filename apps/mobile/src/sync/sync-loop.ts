@@ -38,6 +38,10 @@ export function startSync(options: {
     transport: createFetchSyncTransport({
       baseUrl: session.serverUrl,
       getToken,
+      // React Native's fetch resolves only once the whole body is in, so with
+      // streaming on, the response-start timer would also cap a slow pull's
+      // download and keep timing it out.
+      streaming: false,
       ...(options.fetch && { fetch: options.fetch }),
     }),
     selfUserId: session.user.id,
