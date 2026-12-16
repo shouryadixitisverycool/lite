@@ -8,7 +8,11 @@ import type {
 import { readLastTime } from "./last-time";
 import { fillFromHint, hintFor } from "./logic";
 
-/** Thrown by a set edit that reached a workout already finished, e.g. a tap queued behind Finish. */
+/**
+ * Thrown by a set edit that reached a finished workout, e.g. a tap queued
+ * behind Finish. Also for a set that's gone, since Finish deletes the sets
+ * that weren't done.
+ */
 export class WorkoutFinishedError extends Error {
   constructor() {
     super("The workout is already finished");
@@ -85,8 +89,8 @@ export function createSetActions(options: {
   // haptic and rest timer that follow a save.
   const openSet = async (tx: SyncStoreTx, setId: Uuid) => {
     const set = await tx.getSet(setId);
-    if (!set) throw new Error(`Set ${setId} not found locally`);
-    if (!(await isOpen(tx, set.workoutId))) throw new WorkoutFinishedError();
+    if (!set || !(await isOpen(tx, set.workoutId)))
+      throw new WorkoutFinishedError();
     return set;
   };
 

@@ -317,6 +317,26 @@ describe("set edits after Finish", () => {
   });
 });
 
+describe("edits to a set Finish deleted", () => {
+  it("throw WorkoutFinishedError too", async () => {
+    const t = await setup();
+    const { workoutId, setIds } = await t.workout(NOW, [
+      [BENCH, [[null, null, false]]],
+    ]);
+    const id = setIds[0]?.[0] as Uuid;
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    expect(await t.getSet(id)).toBeNull();
+
+    for (const edit of [
+      (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
+      (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
+      (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
+    ]) {
+      await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
+    }
+  });
+});
+
 describe("finishWorkout", () => {
   it("deletes the incomplete sets and writes finishedAt", async () => {
     const t = await setup();
