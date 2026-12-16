@@ -74,7 +74,7 @@ export default function WorkoutScreen() {
   if (view === null) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "Lite" }} />
+        <Stack.Screen options={{ title: "Lite", headerRight: FriendsLink }} />
         <Button
           label="Start workout"
           onPress={() => {
@@ -84,9 +84,6 @@ export default function WorkoutScreen() {
             );
           }}
         />
-        <Link href="/friends">
-          <Text style={styles.link}>Friends</Text>
-        </Link>
         <Link href="/dev/stepper">
           <Text style={styles.link}>Try the NumberStepper</Text>
         </Link>
@@ -116,7 +113,9 @@ export default function WorkoutScreen() {
   return (
     <>
       <ScrollView contentContainerStyle={styles.screen}>
-        <Stack.Screen options={{ title: "Workout" }} />
+        <Stack.Screen
+          options={{ title: "Workout", headerRight: FriendsLink }}
+        />
         {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
         <Text style={styles.count}>
           {p.done}/{p.total} sets
@@ -161,6 +160,15 @@ export default function WorkoutScreen() {
       </ScrollView>
       <RestBar timer={rest} onChange={setRest} />
     </>
+  );
+}
+
+/** In the header, so Friends stays one tap away during a workout too. */
+function FriendsLink() {
+  return (
+    <Link href="/friends">
+      <Text style={styles.link}>Friends</Text>
+    </Link>
   );
 }
 

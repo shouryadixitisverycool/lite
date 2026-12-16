@@ -7,6 +7,7 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,10 @@ const LIVE = "#2E7D32";
 const MUTED = "#79747E";
 const PR = "#FFE08A";
 
+// "Training now" ends 3 hours after a friend's last activity and day labels
+// change at midnight, so the screen re-reads this often while it's visible.
+const CLOCK_REFRESH_MS = 60_000;
+
 // shortcut: friends' custom exercises show as "Unknown exercise" until core ships the exercise library and the app reads custom_exercises.
 const nameOf = (id: string) => exerciseById(id)?.name;
 
@@ -50,7 +55,27 @@ export default function FriendsScreen() {
         (e: unknown) => Alert.alert("Couldn't load friends", String(e)),
       );
   }, [app]);
-  useFocusEffect(refresh);
+  useFocusEffect(
+    useCallback(() => {
+      let timer: ReturnType<typeof setInterval> | null = null;
+      const start = () => {
+        refresh();
+        timer ??= setInterval(refresh, CLOCK_REFRESH_MS);
+      };
+      const stop = () => {
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+      };
+      start();
+      const sub = AppState.addEventListener("change", (state) =>
+        state === "active" ? start() : stop(),
+      );
+      return () => {
+        stop();
+        sub.remove();
+      };
+    }, [refresh]),
+  );
 
   if (!view) return null;
   const { overview, nowMs } = view;
@@ -119,7 +144,7 @@ function FriendRow({
               .join(", ")}
           </Text>
           {lastWorkout.exercises.map((e) => (
-            <Text key={e.exerciseId} style={styles.summary}>
+            <Text key={e.entryId} style={styles.summary}>
               {setsLabel(e.completedSetCount, e.exerciseId, nameOf)}
             </Text>
           ))}

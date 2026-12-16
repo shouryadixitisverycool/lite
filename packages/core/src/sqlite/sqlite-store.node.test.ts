@@ -399,7 +399,7 @@ describe("SqliteSyncStore on disk", () => {
     expect(ria?.lastWorkout?.completedSetCount).toBe(2);
     expect(ria?.lastWorkout?.exerciseIds).toEqual([BENCH]);
     expect(ria?.lastWorkout?.exercises).toEqual([
-      { exerciseId: BENCH, completedSetCount: 2 },
+      { entryId: u(0x101), exerciseId: BENCH, completedSetCount: 2 },
     ]);
     expect(ria?.lastWorkout?.prSets).toHaveLength(1);
     expect(ria?.lastWorkout?.prSets[0]?.exerciseId).toBe(BENCH);
