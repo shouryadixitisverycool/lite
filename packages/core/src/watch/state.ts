@@ -84,7 +84,8 @@ export interface WorkoutWatchView {
 }
 
 /**
- * The workout part of the state message, from rows already loaded. Pure.
+ * The workout part of the state message, from rows already loaded. Reads through `tx` only
+ * for exercise names and the `plan` lookup.
  *
  * - Workout order is entry `position`, then set `position` within the entry (ties by ID).
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.

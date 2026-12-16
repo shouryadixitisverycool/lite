@@ -234,5 +234,7 @@ describe("watch tap timings on SQLite with three years of history", () => {
     timings.emptyStateP50Ms = Number(p(state, 0.5).toFixed(2));
     timings.emptyStateP95Ms = Number(p(state, 0.95).toFixed(2));
     expect(p(saved, 0.95)).toBeLessThan(BUDGET_SET_SAVED_MS);
+    h.transport.putState = realPut;
+    h.events.push = realPush;
   });
 });

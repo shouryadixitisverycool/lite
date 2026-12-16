@@ -16,7 +16,8 @@ import {
 /**
  * Decides which PR kinds a set earns at the moment it is completed. Belongs to the workout-math
  * module; the relay and the phone UI receive it injected. `set` already carries the new
- * `completedAt`. Return an empty array for "no PR".
+ * `completedAt` and any weight and reps filled from the previous performance; the stored row
+ * has neither yet, so judge `set`, not a fresh read. Return an empty array for "no PR".
  */
 export type DetectPrKinds = (
   tx: SyncStoreTx,

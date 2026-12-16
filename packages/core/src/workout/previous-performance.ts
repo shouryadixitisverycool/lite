@@ -27,11 +27,13 @@ export interface PreviousPerformanceQuery {
  *
  * - Look at the user's finished workouts that started before `workoutId`, newest first, and
  *   take the first one that has an entry for `exerciseId`. "Before" and "newest" compare
- *   `startedAt` as a time (not as a string), then `id`; an unparsable `startedAt` sorts before
- *   every real one. So editing an old workout fills from the workout before it, not last week.
+ *   `startedAt` as a time (not as a string), then `id`, where the greater `id` counts as newer
+ *   (the same rule the watch relay uses to pick the running workout). An unparsable
+ *   `startedAt` sorts before every real one. So editing an old workout fills from the workout before it, not last week.
  * - If that workout has several entries for the exercise, use the first in `position` order,
  *   ties by `id`. Every entry for the exercise in the running workout gets that one.
- * - Return that entry's set number `setNumber` (same 1-based, warm-ups-included counting). Its
+ * - Return that entry's set number `setNumber`, counting its sets in `compareByPosition` order
+ *   (1-based, warm-ups included, the same counting as the running workout). Its
  *   `weightG` and `reps` are returned as stored, nulls included.
  * - Leave the key out when there is no such workout, or that entry has fewer sets. Don't fall
  *   back to an older workout or another set number: the hint must match what the phone UI shows.
