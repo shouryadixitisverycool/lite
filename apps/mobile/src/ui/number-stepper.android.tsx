@@ -52,6 +52,11 @@ export function NumberStepper(props: NumberStepperProps) {
 
   useEffect(() => () => ctl.dispose(), [ctl]);
 
+  // The open pad's digits are in the old unit. Close it rather than let OK
+  // read them in the new one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on a unit change only
+  useEffect(() => setPadOpen(false), [unit]);
+
   // Five equal slots across the track: big down, small down, rest, small up, big up.
   function stepAt(dx: number) {
     const slot = widthRef.current / 5;

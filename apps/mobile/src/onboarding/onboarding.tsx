@@ -6,6 +6,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -23,11 +24,18 @@ import {
 } from "@/account/client";
 import {
   clearProfilePending,
+  localDataOwner,
   markProfilePending,
   markSplashSeen,
   saveSession,
+  setLocalDataOwner,
   splashSeen,
 } from "@/account/session-store";
+import {
+  countPendingChanges,
+  sameOwner,
+  wipeLocalData,
+} from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { Splash } from "./splash";
@@ -85,6 +93,7 @@ export function Onboarding({
   if (step === "account")
     return (
       <Account
+        local={local}
         onSignedIn={(session, created) =>
           created ? setStep({ profileFor: session }) : onDone(session)
         }
@@ -95,8 +104,10 @@ export function Onboarding({
 
 // shortcut: joining takes a server invite code only. The friend invite deep link (lite://invite) comes later, once UI.md open question 1 is settled.
 function Account({
+  local,
   onSignedIn,
 }: {
+  local: LocalDb;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
   const [creating, setCreating] = useState(true);
@@ -117,6 +128,28 @@ function Account({
     if (!result.ok) {
       setBusy(false);
       setError(result.message);
+      return;
+    }
+    const owner = {
+      userId: result.session.user.id,
+      serverUrl: result.session.serverUrl,
+    };
+    try {
+      // lite.db holds one account. Another account or server wipes it first,
+      // after a warning if changes haven't synced (sync-protocol.md).
+      const previous = await localDataOwner();
+      if (previous && !sameOwner(previous, owner)) {
+        const pending = await local.store.read(countPendingChanges);
+        if (pending > 0 && !(await confirmDataLoss(pending))) {
+          setBusy(false);
+          return;
+        }
+        await wipeLocalData(local.store, local.db);
+      }
+      await setLocalDataOwner(owner);
+    } catch {
+      setBusy(false);
+      setError("Couldn't switch accounts on this phone. Try again.");
       return;
     }
     try {
@@ -200,6 +233,24 @@ function Account({
         </Pressable>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function confirmDataLoss(pending: number): Promise<boolean> {
+  return new Promise((resolve) =>
+    Alert.alert(
+      "Sign in to a different account?",
+      `${pending} ${pending === 1 ? "change hasn't" : "changes haven't"} synced and will be lost.`,
+      [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+        {
+          text: "Sign in",
+          style: "destructive",
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
   );
 }
 

@@ -12,7 +12,12 @@ import { openDatabaseAsync } from "expo-sqlite";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { Text } from "react-native";
 import type { Session } from "@/account/client";
-import { loadSession, profilePendingFor } from "@/account/session-store";
+import {
+  loadSession,
+  localDataOwner,
+  profilePendingFor,
+  setLocalDataOwner,
+} from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
@@ -48,6 +53,13 @@ async function openAppStore(
   session: Session,
 ): Promise<AppStore> {
   const ownerId = session.user.id;
+  // Installs signed in before the owner was recorded get it now, so a later
+  // sign-in to another account knows to wipe.
+  if ((await localDataOwner().catch(() => null)) === null)
+    await setLocalDataOwner({
+      userId: ownerId,
+      serverUrl: session.serverUrl,
+    }).catch(() => {});
   // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
   await reownLocalRows(local.store, local.db, ownerId);
   const writer = createLocalWriter({ ownerId, generateId: local.newId });

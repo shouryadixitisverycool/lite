@@ -1,0 +1,35 @@
+import type { SqlDatabase, SqliteSyncStore } from "@lite/core";
+
+/** Whose data `lite.db` holds. Kept apart from the session, which can be lost. */
+export interface LocalDataOwner {
+  userId: string;
+  serverUrl: string;
+}
+
+export const sameOwner = (a: LocalDataOwner, b: LocalDataOwner) =>
+  a.userId === b.userId && a.serverUrl === b.serverUrl;
+
+/** Local changes not yet pushed, for "N changes haven't synced". */
+export async function countPendingChanges(db: SqlDatabase): Promise<number> {
+  const row = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM outbox");
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Empties every table and resets the sync state, for signing into a
+ * different account on this install (sync-protocol.md, "Auth assumption").
+ * Lists tables from sqlite_master, so tables added by later migrations go too.
+ */
+export function wipeLocalData(
+  store: SqliteSyncStore,
+  db: SqlDatabase,
+): Promise<void> {
+  // Raw SQL inside store.transaction runs on the same connection, inside its BEGIN.
+  return store.transaction(async () => {
+    const tables = await db.all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+    );
+    for (const { name } of tables) await db.run(`DELETE FROM "${name}"`);
+    await db.run("INSERT INTO sync_meta (id) VALUES (1)");
+  });
+}
