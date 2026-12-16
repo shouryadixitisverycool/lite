@@ -505,12 +505,24 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     store.stopCheckpoints();
     expect(clock.pendingCount).toBe(0);
 
-    // Further writes arm no idle timer, but the safety cap still triggers.
+    // Further writes arm no idle timer, and the safety cap runs non-blocking
+    // TRUNCATE without leaving journal_size_limit lifted.
     await seedWorkout(store, "0193c8a1-0000-7000-8000-000000005003");
     await seedWorkout(store, "0193c8a1-0000-7000-8000-000000005004");
     await store.read(async () => undefined);
     expect(clock.pendingCount).toBe(0);
-    expect(results.some((r) => r.reason === "cap" && !r.busy)).toBe(true);
+    expect(
+      results.some(
+        (r) => r.reason === "cap" && r.mode === "TRUNCATE" && !r.busy,
+      ),
+    ).toBe(true);
+    expect(
+      (
+        db.prepare("PRAGMA journal_size_limit").get() as {
+          journal_size_limit: number;
+        }
+      ).journal_size_limit,
+    ).toBeGreaterThanOrEqual(0);
 
     // Explicit checkpointNow still works after stopCheckpoints().
     const manual = await store.checkpointNow("TRUNCATE");
@@ -727,6 +739,7 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     db.exec("PRAGMA synchronous = NORMAL");
 
     // When another connection holds a write lock, flushWal returns false
+    // When another connection holds a write lock, flushWal returns false
     // immediately instead of stalling 5 s on busy_timeout.
     writer2.exec("BEGIN IMMEDIATE");
     const t0 = performance.now();
@@ -736,6 +749,242 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
     writer2.exec("ROLLBACK");
 
+    // If PRAGMA user_version returns null/missing, flushWal aborts without
+    // writing user_version = 0 and restores pragmas cleanly.
+    const execCalls: string[] = [];
+    const nullUvDriver = {
+      ...driver,
+      async exec(sql: string) {
+        execCalls.push(sql);
+        return driver.exec(sql);
+      },
+      async get<T extends Record<string, unknown>>(
+        sql: string,
+        params?: readonly (string | number | Uint8Array | null)[],
+      ) {
+        if (sql === "PRAGMA user_version") return null;
+        return driver.get<T>(sql, params);
+      },
+    };
+    expect(await flushWal(nullUvDriver)).toBe(false);
+    expect(execCalls.some((s) => s.includes("user_version ="))).toBe(false);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual(versionBefore);
+    expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
+
+    store.stopCheckpoints();
+  });
+
+  it("schedules incremental WAL flushes at walSyncPages on timer yield and in tight microtask loops", async () => {
+    const path = nextPath("scheduled-sync");
+    const db = openDb(path);
+    const clock = new FakeClock();
+    const raw = createNodeSqliteDriver(db);
+    let fullSyncCalls = 0;
+    const driver = {
+      ...raw,
+      async exec(sql: string) {
+        if (sql === "PRAGMA synchronous = FULL") fullSyncCalls++;
+        return raw.exec(sql);
+      },
+    };
+    const store = await SqliteSyncStore.open(driver, {
+      checkpoint: {
+        idleMs: 10_000,
+        capPages: 500,
+        walSyncPages: 25,
+        timers: clock.timers,
+        now: clock.now,
+      },
+    });
+
+    // 1. Timer-driven flush: 3 workouts (~30 est pages) cross walSyncPages=25.
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009101");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009102");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009103");
+    expect(fullSyncCalls).toBe(0);
+    await clock.advanceBy(10);
+    await store.read(async () => undefined);
+    expect(fullSyncCalls).toBe(1);
+    expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
+
+    // Counter reset: next 3 workouts trigger a second flush after timer yield.
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009104");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009105");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009106");
+    await clock.advanceBy(10);
+    await store.read(async () => undefined);
+    expect(fullSyncCalls).toBe(2);
+
+    // 2. Tight microtask loop without ever advancing FakeClock: MAX_SYNC_DEFERRALS
+    // still forces flushes so a tight writer cannot starve incremental syncs.
+    for (let i = 0; i < 12; i++) {
+      await seedWorkout(
+        store,
+        `0193c8a1-0000-7000-8000-${(0x9200 + i).toString(16).padStart(12, "0")}`,
+      );
+    }
+    await store.read(async () => undefined);
+    expect(fullSyncCalls).toBeGreaterThanOrEqual(3);
+    expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
+
+    store.stopCheckpoints();
+  });
+
+  it("keeps journal_size_limit lifted across a busy TRUNCATE so the next live tap does not inline-truncate", async () => {
+    const path = nextPath("busy-after-cap");
+    const db = openDb(path);
+    const reader = openDb(path);
+    const clock = new FakeClock();
+    const results: CheckpointResult[] = [];
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
+      checkpoint: {
+        idleMs: 1_000,
+        capPages: 25,
+        walSyncPages: 0,
+        journalSizeLimitBytes: 16 * 1024,
+        timers: clock.timers,
+        now: clock.now,
+        onCheckpoint: (e) => {
+          if ("mode" in e) results.push(e);
+        },
+      },
+    });
+    results.length = 0;
+
+    // Cross capPages = 25 so cap PASSIVE completes and lifts journal_size_limit.
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009301");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009302");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009303");
+    await clock.advanceBy(10);
+    await store.read(async () => undefined);
+    expect(results.some((r) => r.reason === "cap" && !r.busy)).toBe(true);
+    expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({
+      journal_size_limit: -1,
+    });
+    const walAfterCap = walBytes(path);
+    expect(walAfterCap).toBeGreaterThan(16 * 1024);
+
+    // One write reuses the WAL from frame 1 without shrinking (limit is -1),
+    // then an external reader pins a WAL read mark so TRUNCATE copies all
+    // frames yet still returns busy: true.
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009304");
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM workouts").get();
+    const bgBusy = await store.onBackground();
+    expect(bgBusy.busy).toBe(true);
+    // Limit must remain -1 so the next commit doesn't inline-truncate.
+    expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({
+      journal_size_limit: -1,
+    });
+
+    // Release reader and run a live user commit: WAL must NOT shrink inline.
+    reader.exec("COMMIT");
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009305");
+    expect(walBytes(path)).toBeGreaterThanOrEqual(walAfterCap);
+
+    // Next non-busy TRUNCATE empties the WAL and restores journal_size_limit.
+    const bgDone = await store.onBackground();
+    expect(bgDone.busy).toBe(false);
+    expect(walBytes(path)).toBe(0);
+    expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({
+      journal_size_limit: 16 * 1024,
+    });
+    store.stopCheckpoints();
+  });
+
+  it("does not run stale queued cap/sync jobs after a busy onBackground() during shutdown", async () => {
+    const path = nextPath("busy-shutdown");
+    const db = openDb(path);
+    const reader = openDb(path);
+    const clock = new FakeClock();
+    const events: (CheckpointResult | { error: unknown })[] = [];
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
+      checkpoint: {
+        idleMs: 1_000,
+        capPages: 10,
+        walSyncPages: 10,
+        timers: clock.timers,
+        now: clock.now,
+        onCheckpoint: (e) => events.push(e),
+      },
+    });
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009401");
+    await store.checkpointNow("TRUNCATE");
+    events.length = 0;
+
+    // External reader forces onBackground() to return busy: true.
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM workouts").get();
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const writer = createLocalWriter({ ownerId: SAM });
+    const inFlight = store.transaction(async (tx) => {
+      await gate;
+      await writer.createWorkout(tx, "0193c8a1-0000-7000-8000-000000009402", {
+        title: "InFlightBusyShutdown",
+        startedAt: "2026-12-15T09:00:00.000Z",
+      });
+    });
+    store.stopCheckpoints();
+    const bgPromise = store.onBackground();
+    release();
+    await inFlight;
+    const bg = await bgPromise;
+    expect(bg.busy).toBe(true);
+    db.close();
+
+    // Any queued cap/sync job from before onBackground() must short-circuit
+    // without touching the closed connection.
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+    reader.exec("COMMIT");
+    expect(events.filter((e) => "error" in e)).toEqual([]);
+  });
+
+  it("retries a failed synchronous restore on the next transaction instead of sticking in FULL", async () => {
+    const path = nextPath("retry-restore");
+    const db = openDb(path);
+    const clock = new FakeClock();
+    const raw = createNodeSqliteDriver(db);
+    let failNextNormalRestore = true;
+    const errors: unknown[] = [];
+    const driver = {
+      ...raw,
+      async exec(sql: string) {
+        if (sql === "PRAGMA synchronous = NORMAL" && failNextNormalRestore) {
+          failNextNormalRestore = false;
+          throw new Error("simulated restore failure");
+        }
+        return raw.exec(sql);
+      },
+    };
+    const store = await SqliteSyncStore.open(driver, {
+      checkpoint: {
+        idleMs: 10_000,
+        capPages: 500,
+        walSyncPages: 10,
+        timers: clock.timers,
+        now: clock.now,
+        onCheckpoint: (e) => {
+          if ("error" in e) errors.push(e.error);
+        },
+      },
+    });
+
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009601");
+    await clock.advanceBy(10);
+    await store.read(async () => undefined);
+    expect(errors).toHaveLength(1);
+    expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 2 });
+
+    // Next transaction retries the failed restore before BEGIN IMMEDIATE.
+    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009602");
+    expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
     store.stopCheckpoints();
   });
 

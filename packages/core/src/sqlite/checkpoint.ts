@@ -121,7 +121,7 @@ export function validateCheckpointOptions(
   return {
     idleMs,
     capPages,
-    walSyncPages: Math.floor(walSyncPages),
+    walSyncPages: walSyncPages === 0 ? 0 : Math.ceil(walSyncPages),
     journalSizeLimitBytes: Math.floor(journalSizeLimitBytes),
   };
 }
@@ -143,12 +143,13 @@ export const PAGES_PER_CHANGED_ROW = 1;
 const MAX_BUSY_BACKOFF_MS = 30_000;
 
 /**
- * Max additional write commits allowed after crossing `nextCapAtPages` while
- * waiting for a macrotask yield before the safety cap enqueues directly.
- * Prevents a tight microtask write loop (or unadvanced fake timers) from
- * starving the cap checkpoint.
+ * Max additional write commits allowed after crossing `nextCapAtPages` or
+ * `nextSyncAtPages` while waiting for the yield timer before enqueuing
+ * directly. Prevents a tight microtask write loop (or unadvanced fake timers)
+ * from starving either incremental WAL flushes or the safety cap.
  */
 const MAX_CAP_DEFERRALS = 4;
+const MAX_SYNC_DEFERRALS = 4;
 
 /**
  * Short timer yield before queuing a background WAL flush or cap checkpoint.
@@ -179,7 +180,12 @@ interface UserVersionRow extends SqlRow {
 function isSqliteBusyError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const errcode = (error as { errcode?: unknown }).errcode;
-  if (errcode === 5 || errcode === 6) return true;
+  if (
+    typeof errcode === "number" &&
+    ((errcode & 0xff) === 5 || (errcode & 0xff) === 6)
+  ) {
+    return true;
+  }
   const message =
     error instanceof Error
       ? error.message
@@ -222,7 +228,7 @@ export interface RunCheckpointOptions {
    */
   waitForBusy?: boolean;
   /** Called if restoring `PRAGMA busy_timeout` throws after the checkpoint. */
-  onRestoreError?: (error: unknown) => void;
+  onRestoreError?: (error: unknown, timeoutMs?: number) => void;
 }
 
 /** Runs `PRAGMA wal_checkpoint(mode)`. Must not run inside a transaction. */
@@ -266,8 +272,9 @@ export async function runCheckpoint(
     };
   } finally {
     if (clearedTimeout && savedTimeout !== null) {
-      await db.exec(`PRAGMA busy_timeout = ${savedTimeout}`).catch((error) => {
-        options.onRestoreError?.(error);
+      const restoreMs = savedTimeout;
+      await db.exec(`PRAGMA busy_timeout = ${restoreMs}`).catch((error) => {
+        options.onRestoreError?.(error, restoreMs);
       });
     }
   }
@@ -275,7 +282,11 @@ export async function runCheckpoint(
 
 export interface FlushWalOptions {
   /** Called if restoring `synchronous` or `busy_timeout` throws. */
-  onRestoreError?: (error: unknown) => void;
+  onRestoreError?: (
+    error: unknown,
+    pragma?: "synchronous" | "busy_timeout",
+    timeoutMs?: number,
+  ) => void;
 }
 
 /**
@@ -284,8 +295,8 @@ export interface FlushWalOptions {
  * `synchronous = FULL` and `busy_timeout = 0`.
  *
  * Returns `true` if the WAL was flushed, `false` if skipped (non-NORMAL
- * synchronous mode or another connection held the write lock). Must not run
- * inside a transaction.
+ * synchronous mode, missing `user_version` pragma result, or another
+ * connection held the write lock). Must not run inside a transaction.
  */
 export async function flushWal(
   db: SqlDatabase,
@@ -313,14 +324,19 @@ export async function flushWal(
     await db.exec("BEGIN IMMEDIATE");
     inTx = true;
     const uvRow = await db.get<UserVersionRow>("PRAGMA user_version");
-    const uv = Number(uvRow?.user_version ?? 0);
+    const rawUv = uvRow?.user_version;
+    if (rawUv === null || rawUv === undefined) {
+      await db.exec("ROLLBACK").catch(() => undefined);
+      inTx = false;
+      return false;
+    }
+    const uv = Number(rawUv);
     if (!Number.isInteger(uv)) {
       await db.exec("ROLLBACK").catch(() => undefined);
       inTx = false;
       return false;
     }
-    await db.exec(`PRAGMA user_version = ${uv}`);
-    await db.exec("COMMIT");
+    await db.exec(`PRAGMA user_version = ${uv}; COMMIT;`);
     inTx = false;
     return true;
   } catch (error) {
@@ -334,12 +350,13 @@ export async function flushWal(
   } finally {
     if (switchedSync) {
       await db.exec("PRAGMA synchronous = NORMAL").catch((error) => {
-        options.onRestoreError?.(error);
+        options.onRestoreError?.(error, "synchronous");
       });
     }
     if (clearedTimeout && savedTimeout !== null) {
-      await db.exec(`PRAGMA busy_timeout = ${savedTimeout}`).catch((error) => {
-        options.onRestoreError?.(error);
+      const restoreMs = savedTimeout;
+      await db.exec(`PRAGMA busy_timeout = ${restoreMs}`).catch((error) => {
+        options.onRestoreError?.(error, "busy_timeout", restoreMs);
       });
     }
   }
@@ -389,10 +406,16 @@ export class CheckpointScheduler {
   private capQueued = false;
   private syncQueued = false;
   private capDeferrals = 0;
+  private syncDeferrals = 0;
+  /** Bumped on `stop()` and `onBackground()` to invalidate stale bg jobs. */
+  private bgGeneration = 0;
   /** True while `PRAGMA journal_size_limit = -1` is active after a cap PASSIVE. */
   private journalLimitLifted = false;
   /** True after a cap PASSIVE grew the WAL and idle/background should shrink it. */
   private walNeedsShrink = false;
+  /** Retry state if restoring `synchronous` or `busy_timeout` ever fails. */
+  private pendingSyncRestore = false;
+  private pendingBusyTimeoutRestore: number | null = null;
   /** True after `stop()`: disables idle timers, keeps safety cap active. */
   private idleStopped = false;
 
@@ -442,6 +465,32 @@ export class CheckpointScheduler {
     this.lastWriteAt = this.now();
   }
 
+  /** True when a prior pragma restore failed and should be retried before SQL. */
+  get hasPendingPragmaRestore(): boolean {
+    return this.pendingSyncRestore || this.pendingBusyTimeoutRestore !== null;
+  }
+
+  /** Retries any failed `synchronous` or `busy_timeout` restore on the queue. */
+  async retryPendingRestores(): Promise<void> {
+    if (this.pendingSyncRestore) {
+      try {
+        await this.db.exec("PRAGMA synchronous = NORMAL");
+        this.pendingSyncRestore = false;
+      } catch (error) {
+        this.onCheckpoint?.({ error });
+      }
+    }
+    if (this.pendingBusyTimeoutRestore !== null) {
+      const ms = this.pendingBusyTimeoutRestore;
+      try {
+        await this.db.exec(`PRAGMA busy_timeout = ${ms}`);
+        this.pendingBusyTimeoutRestore = null;
+      } catch (error) {
+        this.onCheckpoint?.({ error });
+      }
+    }
+  }
+
   /** Call after a write transaction commits, with the rows it changed. */
   noteCommit(changedRows: number): void {
     if (changedRows <= 0) return;
@@ -457,6 +506,12 @@ export class CheckpointScheduler {
           this.clearBgTimer();
           this.enqueueCap();
         } else {
+          if (this.shouldSyncWal() && !this.syncQueued) {
+            this.syncDeferrals++;
+            if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
+              this.enqueueWalSync(true);
+            }
+          }
           this.capDeferrals++;
           if (this.capDeferrals >= MAX_CAP_DEFERRALS) {
             this.clearBgTimer();
@@ -470,7 +525,13 @@ export class CheckpointScheduler {
     }
 
     if (this.shouldSyncWal() && !this.syncQueued && !this.idleStopped) {
-      this.armBgTimer();
+      this.syncDeferrals++;
+      if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
+        this.clearBgTimer();
+        this.enqueueWalSync(false);
+      } else {
+        this.armBgTimer();
+      }
     }
     this.armIdle(this.idleMs);
   }
@@ -482,10 +543,11 @@ export class CheckpointScheduler {
     waitForBusy = reason !== "background",
   ): Promise<CheckpointResult> {
     if (reason === "background") {
+      this.bgGeneration++;
       this.clearIdle();
       this.clearBgTimer();
     }
-    return this.run(mode, reason, false, waitForBusy, true);
+    return this.run(mode, reason, false, waitForBusy, true, this.bgGeneration);
   }
 
   /**
@@ -495,6 +557,7 @@ export class CheckpointScheduler {
    */
   stop(): void {
     this.idleStopped = true;
+    this.bgGeneration++;
     this.clearIdle();
     this.clearBgTimer();
   }
@@ -541,38 +604,62 @@ export class CheckpointScheduler {
   }
 
   private onBgTimer(): void {
+    if (this.idleStopped) return;
     if (this.pendingPages >= this.nextCapAtPages) {
+      if (this.shouldSyncWal() && !this.syncQueued) {
+        // Flush unsynced WAL first, then yield once before the cap page copy
+        // so a live tap can land between the fsync and the checkpoint.
+        this.enqueueWalSync(true);
+        if (!this.capQueued) this.armBgTimer();
+        return;
+      }
       if (!this.capQueued) {
         this.enqueueCap();
       }
       return;
     }
     if (this.shouldSyncWal() && !this.syncQueued) {
-      this.enqueueWalSync();
+      this.enqueueWalSync(false);
     }
   }
 
   private enqueueCap(): void {
     this.capQueued = true;
     this.capDeferrals = 0;
-    void this.run("PASSIVE", "cap", false, false, false).catch(() => undefined);
+    // When idle timers are stopped, no idle pass will ever run to shrink the
+    // WAL later, so run non-blocking TRUNCATE instead of lifting the limit.
+    const mode: CheckpointMode = this.idleStopped ? "TRUNCATE" : "PASSIVE";
+    void this.run(mode, "cap", false, false, false, this.bgGeneration).catch(
+      () => undefined,
+    );
   }
 
-  private enqueueWalSync(): void {
+  private enqueueWalSync(allowAtCap: boolean): void {
     this.syncQueued = true;
+    this.syncDeferrals = 0;
+    const generation = this.bgGeneration;
     void this.queue
       .enqueueBackground(async () => {
         try {
           if (
+            this.idleStopped ||
+            generation !== this.bgGeneration ||
             !this.walMode ||
             this.unsyncedPages === 0 ||
             this.pendingPages === 0 ||
-            this.pendingPages >= this.nextCapAtPages
+            (!allowAtCap && this.pendingPages >= this.nextCapAtPages)
           ) {
             return;
           }
+          if (this.hasPendingPragmaRestore) {
+            await this.retryPendingRestores();
+          }
           const flushed = await flushWal(this.db, {
-            onRestoreError: (error) => {
+            onRestoreError: (error, pragma, timeoutMs) => {
+              if (pragma === "synchronous") this.pendingSyncRestore = true;
+              if (pragma === "busy_timeout" && timeoutMs !== undefined) {
+                this.pendingBusyTimeoutRestore = timeoutMs;
+              }
               this.onCheckpoint?.({ error });
             },
           });
@@ -615,7 +702,9 @@ export class CheckpointScheduler {
       return;
     }
     const mode: CheckpointMode = this.walNeedsShrink ? "TRUNCATE" : "PASSIVE";
-    void this.run(mode, "idle", true, false, false).catch(() => undefined);
+    void this.run(mode, "idle", true, false, false, this.bgGeneration).catch(
+      () => undefined,
+    );
   }
 
   private async liftJournalSizeLimit(): Promise<void> {
@@ -638,6 +727,7 @@ export class CheckpointScheduler {
     yieldToWork: boolean,
     waitForBusy: boolean,
     normalLane: boolean,
+    generation: number,
   ): Promise<CheckpointResult> {
     const enqueue = normalLane
       ? this.queue.enqueueNormal
@@ -654,10 +744,13 @@ export class CheckpointScheduler {
             durationMs: 0,
           };
         }
-        // If an earlier checkpoint (e.g. onBackground()) already drained the
-        // WAL before this queued cap ran, skip the redundant pass so shutdown
-        // doesn't race a close after awaiting onBackground().
-        if (reason === "cap" && this.pendingPages === 0) {
+        // If an earlier checkpoint or shutdown `onBackground()` superseded
+        // this queued cap (even if `onBackground()` returned busy), skip it so
+        // closing the DB after `await store.onBackground()` cannot race it.
+        if (
+          reason === "cap" &&
+          (this.pendingPages === 0 || generation !== this.bgGeneration)
+        ) {
           return {
             mode,
             reason,
@@ -680,22 +773,26 @@ export class CheckpointScheduler {
             durationMs: 0,
           };
         }
+        if (this.hasPendingPragmaRestore) {
+          await this.retryPendingRestores();
+        }
         let result: CheckpointResult;
         try {
-          if (reason === "cap") {
+          if (reason === "cap" && mode === "PASSIVE") {
             // Lift journal_size_limit so the next commit resets the WAL write
             // pointer in place without paying an inline ftruncate stall on a
-            // live user tap. Idle or onBackground() restores the limit and
-            // truncates once writes pause.
+            // live user tap. Idle or onBackground() restores the limit after a
+            // non-busy TRUNCATE empties the WAL.
             await this.liftJournalSizeLimit();
             if (this.walMode) this.walNeedsShrink = true;
-          } else if (mode === "TRUNCATE" || reason === "background") {
-            await this.restoreJournalSizeLimit();
           }
           result = await runCheckpoint(this.db, mode, reason, {
             now: this.now,
             waitForBusy,
-            onRestoreError: (error) => {
+            onRestoreError: (error, timeoutMs) => {
+              if (timeoutMs !== undefined) {
+                this.pendingBusyTimeoutRestore = timeoutMs;
+              }
               this.onCheckpoint?.({ error });
             },
           });
@@ -703,6 +800,9 @@ export class CheckpointScheduler {
           if (reason === "cap") {
             this.nextCapAtPages = this.pendingPages + this.capPages;
             this.capDeferrals = 0;
+          }
+          if (reason === "background") {
+            this.bgGeneration++;
           }
           this.onCheckpoint?.({ error });
           // Don't re-arm on thrown errors (e.g. a closed connection). The next
@@ -712,6 +812,8 @@ export class CheckpointScheduler {
         if (result.busy) {
           // Another connection held a lock or read mark. Keep the estimate (or
           // raise it to the real WAL size if larger) and retry with backoff.
+          // Leave journal_size_limit lifted if it was already -1 so a live tap
+          // after the reader closes doesn't pay an inline ftruncate stall.
           if (result.walFrames > this.pendingPages) {
             this.pendingPages = result.walFrames;
           }
@@ -721,12 +823,18 @@ export class CheckpointScheduler {
             this.nextCapAtPages = this.pendingPages + this.capPages;
             this.capDeferrals = 0;
           }
+          if (reason === "background") {
+            // Invalidate any cap/sync queued before this onBackground() ran so
+            // shutdown (`await onBackground(); db.close()`) cannot race them.
+            this.bgGeneration++;
+          }
           this.armIdle(this.nextBusyDelay());
         } else {
           // The checkpoint runs on the queue, so every commit so far, including
           // ones that landed while it waited, was in the WAL it copied.
           this.pendingPages = 0;
           this.unsyncedPages = 0;
+          this.syncDeferrals = 0;
           this.nextSyncAtPages =
             this.walSyncPages > 0
               ? this.walSyncPages
@@ -735,8 +843,19 @@ export class CheckpointScheduler {
           this.capDeferrals = 0;
           this.busyRetries = 0;
           this.clearBgTimer();
+          if (reason === "background") {
+            this.bgGeneration++;
+          }
           if (mode === "TRUNCATE") {
-            this.walNeedsShrink = false;
+            // Only restore journal_size_limit once TRUNCATE actually emptied
+            // the WAL, so a busy TRUNCATE never exposes a later tap to inline
+            // walLimitSize truncation.
+            try {
+              await this.restoreJournalSizeLimit();
+            } catch (error) {
+              this.onCheckpoint?.({ error });
+            }
+            this.walNeedsShrink = this.journalLimitLifted;
           } else if (this.walNeedsShrink && !this.idleStopped) {
             // Arm idle so the WAL file shrinks to 0 B once the write burst ends.
             this.armIdle(this.idleMs);

@@ -314,9 +314,7 @@ describe("Hevy import benchmark: 2 years, 10,000 sets", () => {
     expect(r.liveP95Ms).toBeLessThan(p95Limit);
     // Guard against the old ~80-110 ms blocking TRUNCATE cap stall without
     // flaking on shared CI runners.
-    const maxLimit = process.env.CI
-      ? BUDGET_LIVE_SET_MAX_MS * 1.5
-      : BUDGET_LIVE_SET_MAX_MS;
+    const maxLimit = process.env.CI ? 75 : BUDGET_LIVE_SET_MAX_MS;
     expect(r.liveMaxMs).toBeLessThan(maxLimit);
   }, 120_000);
 });
