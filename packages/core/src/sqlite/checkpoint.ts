@@ -143,13 +143,12 @@ export const PAGES_PER_CHANGED_ROW = 1;
 const MAX_BUSY_BACKOFF_MS = 30_000;
 
 /**
- * Max additional write commits allowed after crossing `nextCapAtPages` or
- * `nextSyncAtPages` while waiting for the yield timer before enqueuing
- * directly. Prevents a tight microtask write loop (or unadvanced fake timers)
- * from starving either incremental WAL flushes or the safety cap.
+ * Max additional write commits allowed after crossing `nextCapAtPages` while
+ * waiting for the yield timer before enqueuing directly. Prevents a tight
+ * microtask write loop (or unadvanced fake timers) from starving the safety
+ * cap.
  */
 const MAX_CAP_DEFERRALS = 4;
-const MAX_SYNC_DEFERRALS = 4;
 
 /**
  * Short timer yield before queuing a background WAL flush or cap checkpoint.
@@ -406,7 +405,6 @@ export class CheckpointScheduler {
   private capQueued = false;
   private syncQueued = false;
   private capDeferrals = 0;
-  private syncDeferrals = 0;
   /** Bumped on `stop()` and `onBackground()` to invalidate stale bg jobs. */
   private bgGeneration = 0;
   /** True while `PRAGMA journal_size_limit = -1` is active after a cap PASSIVE. */
@@ -516,11 +514,8 @@ export class CheckpointScheduler {
             }
             this.enqueueCap();
           } else {
-            if (this.shouldSyncWal() && !this.syncQueued) {
-              this.syncDeferrals++;
-              if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
-                this.enqueueWalSync();
-              }
+            if (this.shouldForceWalSync() && !this.syncQueued) {
+              this.enqueueWalSync();
             }
             this.armBgTimer();
           }
@@ -530,8 +525,7 @@ export class CheckpointScheduler {
     }
 
     if (this.shouldSyncWal() && !this.syncQueued && !this.idleStopped) {
-      this.syncDeferrals++;
-      if (this.syncDeferrals >= MAX_SYNC_DEFERRALS) {
+      if (this.shouldForceWalSync()) {
         this.clearBgTimer();
         this.enqueueWalSync();
       } else {
@@ -575,6 +569,18 @@ export class CheckpointScheduler {
     );
   }
 
+  /**
+   * True when a tight microtask write loop has kept writing past a full second
+   * `walSyncPages` window without yielding to the macrotask timer, so we must
+   * enqueue `flushWal()` directly instead of waiting for `bgTimer`.
+   */
+  private shouldForceWalSync(): boolean {
+    return (
+      this.shouldSyncWal() &&
+      this.unsyncedPages >= this.nextSyncAtPages + this.walSyncPages
+    );
+  }
+
   private clearIdle(): void {
     if (this.idleTimer !== null) {
       this.timers.clearTimeout(this.idleTimer);
@@ -612,10 +618,10 @@ export class CheckpointScheduler {
     if (this.idleStopped) return;
     if (this.pendingPages >= this.nextCapAtPages) {
       if (this.shouldSyncWal() && !this.syncQueued) {
-        // Flush unsynced WAL first, then yield once before the cap page copy
-        // so a live tap can land between the fsync and the checkpoint.
+        // Flush unsynced WAL first; `enqueueWalSync()` re-arms `bgTimer` in
+        // its `finally` block once the flush finishes so a live tap gets a
+        // full yield window between the fsync and the cap page copy.
         this.enqueueWalSync();
-        if (!this.capQueued) this.armBgTimer();
         return;
       }
       if (!this.capQueued) {
@@ -641,7 +647,6 @@ export class CheckpointScheduler {
 
   private enqueueWalSync(): void {
     this.syncQueued = true;
-    this.syncDeferrals = 0;
     const generation = this.bgGeneration;
     void this.queue
       .enqueueBackground(async () => {
@@ -678,6 +683,14 @@ export class CheckpointScheduler {
           this.onCheckpoint?.({ error });
         } finally {
           this.syncQueued = false;
+          if (
+            !this.idleStopped &&
+            generation === this.bgGeneration &&
+            this.pendingPages >= this.nextCapAtPages &&
+            !this.capQueued
+          ) {
+            this.armBgTimer();
+          }
         }
       })
       .catch(() => undefined);
@@ -844,7 +857,6 @@ export class CheckpointScheduler {
           // ones that landed while it waited, was in the WAL it copied.
           this.pendingPages = 0;
           this.unsyncedPages = 0;
-          this.syncDeferrals = 0;
           this.nextSyncAtPages =
             this.walSyncPages > 0
               ? this.walSyncPages

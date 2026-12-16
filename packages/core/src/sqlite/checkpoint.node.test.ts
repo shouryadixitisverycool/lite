@@ -816,8 +816,9 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     await store.read(async () => undefined);
     expect(fullSyncCalls).toBe(2);
 
-    // 2. Tight microtask loop without ever advancing FakeClock: MAX_SYNC_DEFERRALS
-    // still forces flushes so a tight writer cannot starve incremental syncs.
+    // 2. Tight microtask loop without ever advancing FakeClock: crossing a
+    // second `walSyncPages` window still forces flushes so a tight writer
+    // cannot starve incremental syncs.
     for (let i = 0; i < 12; i++) {
       await seedWorkout(
         store,
