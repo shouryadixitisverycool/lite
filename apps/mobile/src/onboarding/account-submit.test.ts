@@ -13,6 +13,8 @@ const session: Session = {
   token: "t",
 };
 
+const details = "https://lite.example.com sam";
+
 describe("creating an account", () => {
   it("retries only the local save after the server registered the account", async () => {
     const register = vi.fn(
@@ -25,16 +27,31 @@ describe("creating an account", () => {
     const saveLocally = vi.fn(async () => saves.shift() as LocalSave);
     const submit = createAccountSubmit(saveLocally);
 
-    expect(await submit(true, register)).toEqual({
+    expect(await submit(true, details, register)).toEqual({
       ok: false,
       message: "Couldn't save the sign-in on this phone.",
     });
-    expect(await submit(true, register)).toEqual({
+    expect(await submit(true, details, register)).toEqual({
       ok: true,
       session,
       created: true,
     });
     expect(register).toHaveBeenCalledTimes(1);
     expect(saveLocally).toHaveBeenLastCalledWith(session, true);
+  });
+
+  it("registers again when the server or username changed", async () => {
+    const register = vi.fn(
+      async (): Promise<SignInResult> => ({ ok: true, session }),
+    );
+    const saveLocally = vi
+      .fn<() => Promise<LocalSave>>()
+      .mockResolvedValueOnce({ ok: false, message: "Try again." })
+      .mockResolvedValueOnce({ ok: true });
+    const submit = createAccountSubmit(saveLocally);
+
+    await submit(true, details, register);
+    await submit(true, "https://lite.example.com alex", register);
+    expect(register).toHaveBeenCalledTimes(2);
   });
 });
