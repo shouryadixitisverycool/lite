@@ -39,6 +39,7 @@ import {
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { askNotificationPermission } from "@/ui/rest-notification";
+import { createAccountSubmit } from "./account-submit";
 import { Splash } from "./splash";
 
 // shortcut: placeholder colors until item 4's kit gets real tokens.
@@ -119,55 +120,59 @@ function Account({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // useState keeps one submitter, and the session it registered, across renders.
+  const [submitter] = useState(() =>
+    createAccountSubmit(async (session, created) => {
+      const owner = { userId: session.user.id, serverUrl: session.serverUrl };
+      try {
+        // lite.db holds one account. Another account or server wipes it first,
+        // after a warning if changes haven't synced (sync-protocol.md).
+        const recorded = await localDataOwner();
+        const syncedAs = recorded
+          ? null
+          : await local.store.read(readSyncedUserId);
+        const otherAccount = recorded
+          ? !sameOwner(recorded, owner)
+          : syncedAs !== null && syncedAs !== owner.userId;
+        if (otherAccount) {
+          const pending = await local.store.read(countPendingChanges);
+          if (pending > 0 && !(await confirmDataLoss(pending)))
+            return { ok: false, message: null };
+          await wipeLocalData(local.store, local.db);
+        }
+        await setLocalDataOwner(owner);
+      } catch {
+        return {
+          ok: false,
+          message: "Couldn't switch accounts on this phone. Try again.",
+        };
+      }
+      try {
+        if (created) await markProfilePending(session.user.id);
+        await saveSession(session);
+      } catch {
+        return {
+          ok: false,
+          message: "Couldn't save the sign-in on this phone. Try again.",
+        };
+      }
+      return { ok: true };
+    }),
+  );
+
   const submit = async () => {
     setBusy(true);
     setError(null);
     const params = { serverUrl, username: username.trim(), password, device };
-    const result = creating
-      ? await signUp({ ...params, inviteCode })
-      : await signIn(params);
+    const result = await submitter(creating, () =>
+      creating ? signUp({ ...params, inviteCode }) : signIn(params),
+    );
     if (!result.ok) {
       setBusy(false);
       setError(result.message);
       return;
     }
-    const owner = {
-      userId: result.session.user.id,
-      serverUrl: result.session.serverUrl,
-    };
-    try {
-      // lite.db holds one account. Another account or server wipes it first,
-      // after a warning if changes haven't synced (sync-protocol.md).
-      const recorded = await localDataOwner();
-      const syncedAs = recorded
-        ? null
-        : await local.store.read(readSyncedUserId);
-      const otherAccount = recorded
-        ? !sameOwner(recorded, owner)
-        : syncedAs !== null && syncedAs !== owner.userId;
-      if (otherAccount) {
-        const pending = await local.store.read(countPendingChanges);
-        if (pending > 0 && !(await confirmDataLoss(pending))) {
-          setBusy(false);
-          return;
-        }
-        await wipeLocalData(local.store, local.db);
-      }
-      await setLocalDataOwner(owner);
-    } catch {
-      setBusy(false);
-      setError("Couldn't switch accounts on this phone. Try again.");
-      return;
-    }
-    try {
-      if (creating) await markProfilePending(result.session.user.id);
-      await saveSession(result.session);
-    } catch {
-      setBusy(false);
-      setError("Couldn't save the sign-in on this phone. Try again.");
-      return;
-    }
-    onSignedIn(result.session, creating);
+    onSignedIn(result.session, result.created);
   };
 
   return (
