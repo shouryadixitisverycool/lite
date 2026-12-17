@@ -48,6 +48,11 @@ export interface FriendWorkoutSummary {
   durationMs: number | null;
   /** Exercise ids in entry order. Map to muscles with the exercise library. */
   exerciseIds: Uuid[];
+  /**
+   * Completed sets per entry, in entry order, skipping entries with none. For
+   * "3 sets Bench Press". An exercise can appear twice, so key rows by `entryId`.
+   */
+  exercises: { entryId: Uuid; exerciseId: Uuid; completedSetCount: number }[];
   completedSetCount: number;
   prSets: FriendPrSet[];
 }
@@ -158,6 +163,13 @@ async function summarize(
     workout,
     durationMs: Number.isNaN(durationMs) ? null : durationMs,
     exerciseIds: entries.map((e) => e.exerciseId),
+    exercises: entries
+      .map((e) => ({
+        entryId: e.id,
+        exerciseId: e.exerciseId,
+        completedSetCount: completed.filter((s) => s.entryId === e.id).length,
+      }))
+      .filter((e) => e.completedSetCount > 0),
     completedSetCount: completed.length,
     prSets: prSets.map((set) => ({
       set,
