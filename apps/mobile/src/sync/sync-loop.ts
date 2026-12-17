@@ -63,6 +63,8 @@ export function startSync(options: {
     getToken,
     createSocket: options.createSocket,
     onNudge: (e) => engine.requestCycle(e.reason),
+    // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
+    onAlive: () => engine.noteServerReachable(),
     onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
   });
   let stopped = false;

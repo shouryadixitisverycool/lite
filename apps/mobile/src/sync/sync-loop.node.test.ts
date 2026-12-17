@@ -102,6 +102,19 @@ it("a 4401 close from /v1/live blocks sync until sign-in", async () => {
   sync.stop();
 });
 
+it("a live ping runs the retry that an offline cycle left waiting", async () => {
+  const { sync, requests, sockets } = await setup();
+  // No hello: it spends the same once-per-streak bypass a ping would use.
+  sockets[0]?.onopen?.();
+  expect(sync.engine.getState().status).toBe("backoff");
+
+  const before = requests.length;
+  sockets[0]?.onmessage?.({ data: JSON.stringify({ t: "ping" }) });
+  await flush();
+  expect(requests.length).toBeGreaterThan(before);
+  sync.stop();
+});
+
 it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {
   // React Native has no crypto.getRandomValues, so core's default generator can't make the sync_errors id there.
   const json = (body: unknown) => ({
