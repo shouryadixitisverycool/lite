@@ -5,6 +5,7 @@ import {
   type LocalWriter,
   type SqlDatabase,
   SqliteSyncStore,
+  type SyncBlockState,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
@@ -18,7 +19,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { AppState } from "react-native";
+import { AppState, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Session } from "@/account/client";
 import {
   clearSession,
@@ -28,8 +30,13 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
-import { cycleChangedRows, type SyncLoop, startSync } from "@/sync/sync-loop";
-import { Text } from "@/ui/theme";
+import {
+  cycleChangedRows,
+  type SyncLoop,
+  startSync,
+  updateBanner,
+} from "@/sync/sync-loop";
+import { Text, themedStyles } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
 import { readWeightUnit } from "./profile";
@@ -122,6 +129,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     app: AppStore;
     unit: WeightUnit;
   } | null>(null);
+  // Sync stopped until one side updates; logging carries on.
+  const [banner, setBanner] = useState<{ app: AppStore; text: string } | null>(
+    null,
+  );
   useEffect(() => {
     Promise.all([
       openLocalDb(),
@@ -168,16 +179,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setApp(null);
       setSession(null);
     };
+    const onBlock = (block: SyncBlockState) => {
+      if (block.kind === "unauthorized") return signInAgain();
+      const text = updateBanner(block);
+      if (text) setBanner({ app, text });
+    };
     const unsubscribe = app.sync.engine.subscribe((e) => {
       if (cycleChangedRows(e)) readUnit();
-      if (e.type === "blocked" && e.block.kind === "unauthorized")
-        signInAgain();
+      if (e.type === "blocked") onBlock(e.block);
     });
     // The first cycle starts with the store and can finish, or be refused,
     // before this effect subscribes, so check both once now as well.
     readUnit();
-    if (app.sync.engine.getState().block?.kind === "unauthorized")
-      signInAgain();
+    const block = app.sync.engine.getState().block;
+    if (block) onBlock(block);
     return () => {
       sub.remove();
       unsubscribe();
@@ -208,8 +223,31 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       />
     );
   if (!value) return null;
-  return <AppStoreContext value={value}>{children}</AppStoreContext>;
+  return (
+    <AppStoreContext value={value}>
+      {children}
+      {banner?.app === app && <SyncBanner text={banner.text} />}
+    </AppStoreContext>
+  );
 }
+
+function SyncBanner({ text }: { text: string }) {
+  const styles = useStyles();
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View
+      style={[styles.banner, { paddingBottom: 12 + bottom }]}
+      accessibilityRole="alert"
+    >
+      <Text style={styles.bannerText}>{text}</Text>
+    </View>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  banner: { backgroundColor: c.warn, paddingHorizontal: 16, paddingTop: 12 },
+  bannerText: { fontSize: 15 },
+}));
 
 export function useAppStore(): AppStore {
   const app = use(AppStoreContext);

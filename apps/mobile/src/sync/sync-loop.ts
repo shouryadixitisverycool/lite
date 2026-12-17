@@ -3,6 +3,7 @@ import {
   type FetchLike,
   LiveClient,
   type LiveSocketFactory,
+  type SyncBlockState,
   SyncEngine,
   type SyncEngineEvent,
   type SyncStore,
@@ -18,6 +19,18 @@ import type { Session } from "@/account/client";
  */
 export const cycleChangedRows = (e: SyncEngineEvent) =>
   e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0);
+
+/**
+ * The banner for a block that needs an update on one side
+ * (docs/sync-protocol.md, "Protocol version"). Logging keeps working and the
+ * outbox waits. Null for the other blocks.
+ */
+export function updateBanner(block: SyncBlockState): string | null {
+  if (block.kind === "protocol_too_old") return "Update lite to keep syncing.";
+  if (block.kind === "protocol_too_new")
+    return "Your lite server is older than this app. Ask whoever runs it to update.";
+  return null;
+}
 
 export interface SyncLoop {
   engine: SyncEngine;
