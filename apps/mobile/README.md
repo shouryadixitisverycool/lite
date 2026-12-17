@@ -32,4 +32,5 @@ Windows also needs long paths turned on (`LongPathsEnabled` set to 1 under `HKLM
 
 ## Credits
 
+- The rest timer's phases (`packages/core/src/rest-timer.ts`) and the lock-screen notification settings in `modules/rest-notification` follow [LiftLog](https://github.com/LiamMorrow/LiftLog) (AGPL-3.0): `rest-timer.tsx`, `Rest.medium` and the `workout-worker` module's `WorkoutNotificationManager.kt`. No code is copied.
 - `src/ui/haptic.android.ts` picks its Android effects and API-level fallbacks the way [Ischys](https://github.com/ischys-app/Ischys)'s `frontend/src/lib/haptics.ts` (MIT) does. No code is copied.
