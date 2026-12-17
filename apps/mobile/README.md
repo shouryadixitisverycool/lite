@@ -29,3 +29,7 @@ cmake.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk\\cmake\\3.31.6
 ```
 
 Windows also needs long paths turned on (`LongPathsEnabled` set to 1 under `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`).
+
+## Credits
+
+- `src/ui/haptic.android.ts` picks its Android effects and API-level fallbacks the way [Ischys](https://github.com/ischys-app/Ischys)'s `frontend/src/lib/haptics.ts` (MIT) does. No code is copied.
