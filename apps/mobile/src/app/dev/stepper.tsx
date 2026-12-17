@@ -1,9 +1,10 @@
 import type { WeightUnit } from "@lite/core";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Surface } from "@/ui/surface";
+import { Text } from "@/ui/theme";
 
 /** Dev screen to try NumberStepper by hand. Each commit is counted, so ten steps in one drag must show one commit. */
 export default function StepperDev() {

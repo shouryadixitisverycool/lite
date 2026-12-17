@@ -10,8 +10,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
@@ -40,13 +38,9 @@ import {
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { askNotificationPermission } from "@/ui/rest-notification";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
 import { Splash } from "./splash";
-
-// shortcut: placeholder colors until item 4's kit gets real tokens.
-const MUTED = "#79747E";
-const ERROR = "#B3261E";
-const SELECTED = "#E8DEF8";
 
 const device: DeviceInfo = {
   name:
@@ -113,6 +107,8 @@ function Account({
   local: LocalDb;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
+  const styles = useStyles();
+  const c = useColors();
   const [creating, setCreating] = useState(true);
   const [serverUrl, setServerUrl] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -238,7 +234,7 @@ function Account({
           style={styles.button}
         >
           {busy ? (
-            <ActivityIndicator color="white" />
+            <ActivityIndicator color={c.onPrimary} />
           ) : (
             <Text style={styles.buttonText}>
               {creating ? "Create account" : "Sign in"}
@@ -278,6 +274,7 @@ function Profile({
   session: Session;
   onDone: (session: Session) => void;
 }) {
+  const styles = useStyles();
   const [name, setName] = useState(session.user.username);
   const [unit, setUnit] = useState<WeightUnit>("kg");
   const [error, setError] = useState<string | null>(null);
@@ -356,6 +353,8 @@ function Field({
   label,
   ...input
 }: { label: string } & React.ComponentProps<typeof TextInput>) {
+  const styles = useStyles();
+  const c = useColors();
   return (
     <View>
       <Text style={styles.label}>{label}</Text>
@@ -364,6 +363,7 @@ function Field({
         autoCapitalize="none"
         autoCorrect={false}
         style={styles.input}
+        placeholderTextColor={c.muted}
         {...input}
       />
     </View>
@@ -379,6 +379,7 @@ function Choice({
   selected: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="radio"
@@ -391,15 +392,16 @@ function Choice({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((c) => ({
   screen: { flex: 1 },
   form: { padding: 24, gap: 16 },
   title: { fontSize: 28, fontWeight: "600" },
-  label: { color: MUTED, marginBottom: 4 },
+  label: { color: c.muted, marginBottom: 4 },
   input: {
     borderWidth: 1,
-    borderColor: MUTED,
+    borderColor: c.muted,
     borderRadius: 8,
+    color: c.text,
     paddingHorizontal: 12,
     minHeight: 48,
     fontSize: 16,
@@ -410,18 +412,18 @@ const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: MUTED,
+    borderColor: c.muted,
     alignItems: "center",
     justifyContent: "center",
   },
-  choiceSelected: { backgroundColor: SELECTED, borderColor: SELECTED },
-  error: { color: ERROR },
+  choiceSelected: { backgroundColor: c.secondary, borderColor: c.secondary },
+  error: { color: c.error },
   button: {
     minHeight: 48,
     borderRadius: 24,
-    backgroundColor: "#6750A4",
+    backgroundColor: c.primary,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonText: { color: "white", fontSize: 16, fontWeight: "600" },
-});
+  buttonText: { color: c.onPrimary, fontSize: 16, fontWeight: "600" },
+}));

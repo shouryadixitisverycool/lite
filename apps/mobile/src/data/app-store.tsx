@@ -10,7 +10,6 @@ import {
 import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
-import { Text } from "react-native";
 import type { Session } from "@/account/client";
 import {
   loadSession,
@@ -19,6 +18,7 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
+import { Text } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
 import { readWeightUnit } from "./profile";
