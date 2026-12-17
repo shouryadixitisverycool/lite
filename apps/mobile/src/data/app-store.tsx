@@ -159,21 +159,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }),
         )
         .catch(() => {});
+    // Sync has stopped for good on this token. Drop it and ask for a new
+    // sign-in. Local rows and the outbox stay, and the same account keeps
+    // them; they push once it signs in again.
+    const signInAgain = () => {
+      void clearSession().catch(() => {});
+      setSignedOut(true);
+      setApp(null);
+      setSession(null);
+    };
     const unsubscribe = app.sync.engine.subscribe((e) => {
       if (cycleChangedRows(e)) readUnit();
-      // Sync has stopped for good on this token. Drop it and ask for a new
-      // sign-in. Local rows and the outbox stay, and the same account keeps
-      // them; they push once it signs in again.
-      if (e.type === "blocked" && e.block.kind === "unauthorized") {
-        void clearSession().catch(() => {});
-        setSignedOut(true);
-        setApp(null);
-        setSession(null);
-      }
+      if (e.type === "blocked" && e.block.kind === "unauthorized")
+        signInAgain();
     });
-    // The first cycle starts with the store and can finish before this
-    // effect subscribes, so read once now as well.
+    // The first cycle starts with the store and can finish, or be refused,
+    // before this effect subscribes, so check both once now as well.
     readUnit();
+    if (app.sync.engine.getState().block?.kind === "unauthorized")
+      signInAgain();
     return () => {
       sub.remove();
       unsubscribe();

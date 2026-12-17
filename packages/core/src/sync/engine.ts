@@ -107,6 +107,7 @@ export type SyncEngineEvent =
        * a pulled row.
        */
       rejectedOps: number;
+      /** This cycle's pages only, so it can be 0 while pulledRows isn't. */
       pulledPages: number;
       /**
        * Rows pulled since the last cycle_succeeded, including pages that
