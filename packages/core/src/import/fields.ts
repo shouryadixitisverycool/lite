@@ -1,4 +1,5 @@
 import type { ExerciseKind, SetType } from "../protocol/types.ts";
+import { GRAMS_PER_LB } from "../weight.ts";
 import type { HevyCsvRow } from "./types.ts";
 
 /**
@@ -56,7 +57,6 @@ export const LIMITS = {
   distanceM: [0, 1_000_000],
 } as const;
 
-const GRAMS_PER_LB = 453.59237;
 const METERS_PER_MILE = 1609.344;
 
 export function mapWeightG(row: HevyCsvRow): number | null {

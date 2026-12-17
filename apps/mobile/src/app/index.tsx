@@ -1,4 +1,5 @@
 import {
+  formatWeight,
   type RestTimer,
   restSecondsAfter,
   type SyncStoreTx,
@@ -18,7 +19,6 @@ import {
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
-import { askNotificationPermission } from "@/ui/rest-notification";
 import { EXERCISES, exerciseById } from "@/workout/exercises";
 import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
 import {
@@ -78,7 +78,6 @@ export default function WorkoutScreen() {
         <Button
           label="Start workout"
           onPress={() => {
-            askNotificationPermission();
             void write((tx) =>
               app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
             );
@@ -265,7 +264,7 @@ function SetRowView(props: {
           <Field
             value={set.weightG}
             hint={hint?.weightG}
-            format={(g) => `${g / 1000} kg`}
+            format={(g) => formatWeight(g, app.weightUnit)}
           />
           <Field
             value={set.reps}
@@ -288,12 +287,13 @@ function SetRowView(props: {
           <NumberStepper
             valueGrams={set.weightG ?? hint?.weightG ?? 0}
             equipment={props.equipment}
+            unit={app.weightUnit}
             lastTimeGrams={hint?.weightG ?? null}
             onCommit={(weightG) =>
               void write((tx) => app.actions.setWeight(tx, set.id, weightG))
             }
           />
-          {/* shortcut: NumberStepper is weight-only (grams, kg pad), so reps get plain − and + buttons. Generalize the stepper if reps need drag. */}
+          {/* shortcut: NumberStepper is weight-only (grams, unit pad), so reps get plain − and + buttons. Generalize the stepper if reps need drag. */}
           <View style={styles.reps}>
             <Button
               label="−"

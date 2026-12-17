@@ -1,30 +1,63 @@
+import type { WeightUnit } from "./protocol/types.ts";
+
 /** Weights are stored as integer grams (data-model.md). Converts on commit. */
 export function kgToGrams(kg: number): number {
   return Math.round(kg * 1000);
 }
 
-// shortcut: kg only. Pound step sizes are open question 2 in docs/UI.md, add them once someone checks real gyms.
-const SMALL_STEP_KG = new Map([
-  ["barbell", 2.5],
-  ["dumbbell", 2],
-  ["machine", 5],
-]);
+export const GRAMS_PER_LB = 453.59237;
 
 /**
- * Stepper step sizes for an exercise's `equipment` (Flexify's values).
- * Other or missing equipment gets the barbell step.
+ * Stored grams as a number in `unit`. Kilograms are exact. Pounds round to
+ * 0.01 lb, so 102058 g shows as 225 lb again (sync-protocol.md).
  */
-export function stepSizesKg(equipment: string | null): {
-  small: number;
-  big: number;
-} {
-  const small = (equipment !== null && SMALL_STEP_KG.get(equipment)) || 2.5;
+export function gramsToUnit(grams: number, unit: WeightUnit): number {
+  if (unit === "lb") return Math.round((grams / GRAMS_PER_LB) * 100) / 100;
+  return grams / 1000;
+}
+
+/** A weight typed or stepped in `unit`, as the whole grams the store keeps. */
+export function unitToGrams(value: number, unit: WeightUnit): number {
+  return Math.round(value * (unit === "lb" ? GRAMS_PER_LB : 1000));
+}
+
+/** "62.5 kg", "135 lb". */
+export function formatWeight(grams: number, unit: WeightUnit): string {
+  return `${gramsToUnit(grams, unit)} ${unit}`;
+}
+
+// shortcut: the pound steps (5 lb, 10 lb on machines) are a guess. Open question 2 in docs/UI.md; change them once someone checks real gyms.
+const SMALL_STEP: Record<WeightUnit, ReadonlyMap<string, number>> = {
+  kg: new Map([
+    ["barbell", 2.5],
+    ["dumbbell", 2],
+    ["machine", 5],
+  ]),
+  lb: new Map([
+    ["barbell", 5],
+    ["dumbbell", 5],
+    ["machine", 10],
+  ]),
+};
+
+/**
+ * Stepper step sizes in `unit` for an exercise's `equipment` (Flexify's kg
+ * values). Other or missing equipment gets the barbell step.
+ */
+export function stepSizes(
+  equipment: string | null,
+  unit: WeightUnit = "kg",
+): { small: number; big: number } {
+  const steps = SMALL_STEP[unit];
+  const small =
+    (equipment !== null && steps.get(equipment)) || steps.get("barbell") || 0;
   return { small, big: small * 2 };
 }
 
-export const BAR_KG = 20;
+/** The empty bar: 20 kg, or 45 lb in a pound gym. */
+export const BAR_WEIGHT: Record<WeightUnit, number> = { kg: 20, lb: 45 };
 
-/** Plate weight on each side of a barbell loaded to `totalKg`, for the "37.5 / side" line. */
-export function platesPerSideKg(totalKg: number): number {
-  return Math.max(0, (totalKg - BAR_KG) / 2);
+/** Plate weight on each side of a barbell loaded to `total` (in `unit`), for the "37.5 / side" line. */
+export function platesPerSide(total: number, unit: WeightUnit = "kg"): number {
+  return Math.max(0, (total - BAR_WEIGHT[unit]) / 2);
 }
