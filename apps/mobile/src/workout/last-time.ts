@@ -1,0 +1,26 @@
+import type { SqlDatabase, Uuid } from "@lite/core";
+import type { WeightReps } from "./logic";
+
+/**
+ * The owner's completed sets of `exerciseId` from the most recently started workout other than
+ * `workoutId` that has any, in position order. Call it inside `store.read()` or a transaction.
+ */
+// shortcut: no index on exercise_entries.exercise_id, so this walks the owner's entries (a few thousand after years). Add the index in a core migration if it shows up in a profile.
+export function readLastTime(
+  db: SqlDatabase,
+  ownerId: Uuid,
+  exerciseId: Uuid,
+  workoutId: Uuid,
+): Promise<WeightReps[]> {
+  return db.all<{ weightG: number | null; reps: number | null }>(
+    `SELECT weight_g AS weightG, reps FROM sets
+     WHERE completed_at IS NOT NULL AND entry_id = (
+       SELECT e.id FROM exercise_entries e JOIN workouts w ON w.id = e.workout_id
+       WHERE e.owner_id = ? AND e.exercise_id = ? AND e.workout_id <> ?
+         AND EXISTS (SELECT 1 FROM sets c WHERE c.entry_id = e.id AND c.completed_at IS NOT NULL)
+       ORDER BY w.started_at_ms DESC, e.position DESC
+       LIMIT 1)
+     ORDER BY position, id`,
+    [ownerId, exerciseId, workoutId],
+  );
+}
