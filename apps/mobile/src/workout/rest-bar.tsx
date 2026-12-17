@@ -6,6 +6,7 @@ import {
 } from "@lite/core";
 import { useEffect, useReducer, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Haptic } from "@/ui/haptic";
 import {
   hideRestNotification,
@@ -37,10 +38,13 @@ export function RestBar(props: {
 }) {
   const { timer, onChange } = props;
   const state = useRestTick(timer);
+  // The bar sits at the screen's bottom edge, so keep the chips above the home indicator or gesture bar.
+  const { bottom } = useSafeAreaInsets();
   return (
     <View
       style={[
         styles.bar,
+        { paddingBottom: 12 + bottom },
         state && { backgroundColor: PHASE_COLORS[state.phase] },
       ]}
     >
