@@ -1,4 +1,10 @@
-import { kgToGrams, platesPerSideKg, stepSizesKg } from "@lite/core";
+import {
+  gramsToUnit,
+  platesPerSide,
+  stepSizes,
+  unitToGrams,
+  type WeightUnit,
+} from "@lite/core";
 import { useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -13,13 +19,15 @@ import { Haptic } from "./haptic";
 import type { NumberStepperProps } from "./number-stepper";
 import {
   createStepperController,
-  MAX_KG,
+  MAX_GRAMS,
   type StepperController,
 } from "./stepper-controller";
 
 export function NumberStepper(props: NumberStepperProps) {
-  const { small, big } = stepSizesKg(props.equipment);
-  const [kg, setKg] = useState(props.valueGrams / 1000);
+  const { unit } = props;
+  const { small, big } = stepSizes(props.equipment, unit);
+  const [grams, setGrams] = useState(props.valueGrams);
+  const shown = gramsToUnit(grams, unit);
   const [padOpen, setPadOpen] = useState(false);
 
   // The pan handlers are created once, so they read the latest props through a ref.
@@ -33,7 +41,7 @@ export function NumberStepper(props: NumberStepperProps) {
       initialGrams: props.valueGrams,
       inputs: () => latest.current.props,
       haptic: (kind) => Haptic[kind](),
-      onChange: setKg,
+      onChange: setGrams,
     });
   }
   const ctl = ctlRef.current;
@@ -43,6 +51,11 @@ export function NumberStepper(props: NumberStepperProps) {
   }, [ctl, props.valueGrams]);
 
   useEffect(() => () => ctl.dispose(), [ctl]);
+
+  // The open pad's digits are in the old unit. Close it rather than let OK
+  // read them in the new one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on a unit change only
+  useEffect(() => setPadOpen(false), [unit]);
 
   // Five equal slots across the track: big down, small down, rest, small up, big up.
   function stepAt(dx: number) {
@@ -74,7 +87,7 @@ export function NumberStepper(props: NumberStepperProps) {
     }),
   ).current;
 
-  const perSide = platesPerSideKg(kg);
+  const perSide = platesPerSide(shown, unit);
 
   return (
     <View
@@ -82,7 +95,7 @@ export function NumberStepper(props: NumberStepperProps) {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Weight"
-      accessibilityValue={{ text: `${kg} kilograms` }}
+      accessibilityValue={{ text: `${shown} ${UNIT_WORDS[unit]}` }}
       accessibilityActions={[
         { name: "increment" },
         { name: "decrement" },
@@ -95,8 +108,8 @@ export function NumberStepper(props: NumberStepperProps) {
       }}
     >
       <Pressable onPress={() => setPadOpen(true)} style={styles.number}>
-        <Text style={styles.value}>{kg}</Text>
-        <Text style={styles.unit}>kg</Text>
+        <Text style={styles.value}>{shown}</Text>
+        <Text style={styles.unit}>{unit}</Text>
       </Pressable>
       {props.equipment === "barbell" && perSide > 0 && (
         <Text style={styles.plates}>{perSide} / side</Text>
@@ -120,16 +133,22 @@ export function NumberStepper(props: NumberStepperProps) {
       </View>
       <NumberPad
         visible={padOpen}
-        initial={kg}
+        initial={shown}
+        unit={unit}
         onCancel={() => setPadOpen(false)}
         onConfirm={(value) => {
           setPadOpen(false);
-          ctl.enter(value);
+          ctl.enter(unitToGrams(value, unit));
         }}
       />
     </View>
   );
 }
+
+const UNIT_WORDS: Record<WeightUnit, string> = {
+  kg: "kilograms",
+  lb: "pounds",
+};
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
 
@@ -137,12 +156,17 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
 function NumberPad(props: {
   visible: boolean;
   initial: number;
+  unit: WeightUnit;
   onCancel(): void;
-  onConfirm(valueKg: number): void;
+  /** The typed weight, in `unit`. */
+  onConfirm(value: number): void;
 }) {
   const [draft, setDraft] = useState("");
   const value = Number(draft);
-  const valid = draft !== "" && draft !== "." && value <= MAX_KG;
+  const valid =
+    draft !== "" &&
+    draft !== "." &&
+    value <= gramsToUnit(MAX_GRAMS, props.unit);
 
   function press(key: string) {
     if (key === "⌫") return setDraft((d) => d.slice(0, -1));
@@ -161,7 +185,9 @@ function NumberPad(props: {
     >
       <View style={styles.backdrop}>
         <View style={styles.pad}>
-          <Text style={styles.draft}>{draft || "0"} kg</Text>
+          <Text style={styles.draft}>
+            {draft || "0"} {props.unit}
+          </Text>
           <View style={styles.keys}>
             {KEYS.map((key) => (
               <Pressable
@@ -181,7 +207,7 @@ function NumberPad(props: {
             <Pressable
               style={[styles.action, !valid && styles.disabled]}
               disabled={!valid}
-              onPress={() => props.onConfirm(kgToGrams(value) / 1000)}
+              onPress={() => props.onConfirm(value)}
             >
               <Text style={styles.keyText}>OK</Text>
             </Pressable>

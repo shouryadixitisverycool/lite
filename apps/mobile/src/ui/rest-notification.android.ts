@@ -37,8 +37,7 @@ export function hideRestNotification() {
   native?.hide();
 }
 
-// TODO(item 8): onboarding asks for notification permission (docs/UI.md, "Onboarding"). Drop this ask then.
-// After two denials Android stops showing the dialog, so asking at each workout start doesn't nag.
+// Onboarding asks once, on "Get started" (docs/UI.md, "Onboarding"), not mid-set.
 export function askNotificationPermission() {
   if (typeof Platform.Version === "number" && Platform.Version >= 33)
     void PermissionsAndroid.request(
