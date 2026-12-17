@@ -65,10 +65,9 @@ export function createStepperController(opts: {
     );
     if (grams === value) return;
     opts.haptic(
-      stepHaptic(from, gramsToUnit(grams, unit), {
+      stepHaptic(value, grams, {
         barbell: equipment === "barbell",
-        lastTime:
-          lastTimeGrams == null ? null : gramsToUnit(lastTimeGrams, unit),
+        lastTimeGrams: lastTimeGrams ?? null,
         unit,
       }),
     );

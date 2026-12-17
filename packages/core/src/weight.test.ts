@@ -78,4 +78,9 @@ describe("platesPerSide", () => {
     expect(platesPerSide(10)).toBe(0);
     expect(platesPerSide(45, "lb")).toBe(0);
   });
+
+  it("prints whole grams, never float noise, for a weight off the plate grid", () => {
+    expect(platesPerSide(22.56)).toBe(1.28);
+    expect(platesPerSide(100.01)).toBe(40.005);
+  });
 });

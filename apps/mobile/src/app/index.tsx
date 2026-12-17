@@ -8,17 +8,11 @@ import {
 } from "@lite/core";
 import { Link, Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
+import { Text, themedStyles } from "@/ui/theme";
 import { EXERCISES, exerciseById } from "@/workout/exercises";
 import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
 import {
@@ -30,15 +24,11 @@ import {
 import { RestBar } from "@/workout/rest-bar";
 import { WorkoutFinishedError } from "@/workout/set-actions";
 
-// shortcut: placeholder colors until item 4's kit gets real tokens. ACCENT marks done rows and nothing else (docs/UI.md).
-const ACCENT = "#C8E6C9";
-const CURRENT_TINT = "#F3EDF7";
-const HINT = "#9E9E9E";
-
 const now = () => new Date().toISOString();
 
 /** The workout screen: log sets against last time's values (docs/UI.md, "The set row"). */
 export default function WorkoutScreen() {
+  const styles = useStyles();
   const app = useAppStore();
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   const [editing, setEditing] = useState<Uuid | null>(null);
@@ -164,6 +154,7 @@ export default function WorkoutScreen() {
 
 /** In the header, so Friends stays one tap away during a workout too. */
 function FriendsLink() {
+  const styles = useStyles();
   return (
     <Link href="/friends">
       <Text style={styles.link}>Friends</Text>
@@ -181,6 +172,7 @@ function Entry(props: {
   /** A set was saved as done. `restSeconds` is null when no rest follows it. */
   onSetDone(restSeconds: number | null): void;
 }) {
+  const styles = useStyles();
   const { app, entry, write } = props;
   const types = entry.sets.map((s) => s.type);
   const exercise = exerciseById(entry.exerciseId);
@@ -231,6 +223,7 @@ function SetRowView(props: {
   write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
   onDone(): void;
 }) {
+  const styles = useStyles();
   const { app, set, hint, write } = props;
   const done = set.completedAt !== null;
   const reps = set.reps ?? hint?.reps ?? 0;
@@ -327,6 +320,7 @@ function Field(props: {
   hint: number | null | undefined;
   format(n: number): string;
 }) {
+  const styles = useStyles();
   if (props.value !== null)
     return <Text style={styles.field}>{props.format(props.value)}</Text>;
   return (
@@ -337,6 +331,7 @@ function Field(props: {
 }
 
 function Button(props: { label: string; onPress(): void }) {
+  const styles = useStyles();
   return (
     <Pressable
       style={styles.button}
@@ -348,16 +343,17 @@ function Button(props: { label: string; onPress(): void }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 16 },
-  link: { color: "#6750A4", fontSize: 16 },
+  link: { color: c.primary, fontSize: 16 },
   count: { fontSize: 18, fontWeight: "600" },
   entry: { gap: 4 },
   exercise: { fontSize: 18, fontWeight: "600" },
   row: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   rowLine: { flexDirection: "row", alignItems: "center", gap: 12 },
-  current: { backgroundColor: CURRENT_TINT },
-  done: { backgroundColor: ACCENT },
+  current: { backgroundColor: c.surface },
+  // The done colour marks done rows and nothing else (docs/UI.md).
+  done: { backgroundColor: c.done },
   label: { width: 32, fontSize: 16, fontWeight: "600", textAlign: "center" },
   fields: {
     flex: 1,
@@ -367,7 +363,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   field: { fontSize: 18 },
-  hint: { color: HINT },
+  hint: { color: c.muted },
   check: {
     width: 48,
     height: 48,
@@ -375,9 +371,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: "#79747E",
+    borderColor: c.muted,
   },
-  checkDone: { borderColor: "#2E7D32" },
+  checkDone: { borderColor: c.success },
   checkText: { fontSize: 22 },
   editor: { gap: 12, paddingTop: 12 },
   reps: {
@@ -396,7 +392,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#E8DEF8",
+    backgroundColor: c.secondary,
   },
   buttonText: { fontSize: 16 },
-});
+}));

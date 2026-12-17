@@ -57,7 +57,14 @@ export function stepSizes(
 /** The empty bar: 20 kg, or 45 lb in a pound gym. */
 export const BAR_WEIGHT: Record<WeightUnit, number> = { kg: 20, lb: 45 };
 
-/** Plate weight on each side of a barbell loaded to `total` (in `unit`), for the "37.5 / side" line. */
+/**
+ * Plate weight on each side of a barbell loaded to `total` (in `unit`), for
+ * the "37.5 / side" line. Worked out in whole grams, so 22.56 kg shows
+ * 1.28 / side, not 1.2799999999999994.
+ */
 export function platesPerSide(total: number, unit: WeightUnit = "kg"): number {
-  return Math.max(0, (total - BAR_WEIGHT[unit]) / 2);
+  const sideG = Math.round(
+    (unitToGrams(total, unit) - unitToGrams(BAR_WEIGHT[unit], unit)) / 2,
+  );
+  return Math.max(0, gramsToUnit(sideG, unit));
 }

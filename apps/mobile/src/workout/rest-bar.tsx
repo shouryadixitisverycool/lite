@@ -5,19 +5,20 @@ import {
   startRest,
 } from "@lite/core";
 import { useEffect, useReducer, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Haptic } from "@/ui/haptic";
 import {
   hideRestNotification,
   showRestNotification,
 } from "@/ui/rest-notification";
+import { type Colors, Text, themedStyles, useColors } from "@/ui/theme";
 
-// shortcut: placeholder colors, as on the set rows. Ready is green and over is orange (docs/UI.md, from LiftLog).
-const PHASE_COLORS: Record<RestPhase, string> = {
-  resting: "#E7E0EC",
-  ready: "#C8E6C9",
-  over: "#FFE0B2",
+// Ready is green and over is orange (docs/UI.md, from LiftLog).
+const PHASE_COLORS: Record<RestPhase, keyof Colors> = {
+  resting: "surface",
+  ready: "done",
+  over: "warn",
 };
 
 const PHASE_NAMES: Record<RestPhase, string> = {
@@ -36,8 +37,10 @@ export function RestBar(props: {
   timer: RestTimer | null;
   onChange(timer: RestTimer | null): void;
 }) {
+  const styles = useStyles();
   const { timer, onChange } = props;
   const state = useRestTick(timer);
+  const c = useColors();
   // The bar sits at the screen's bottom edge, so keep the chips above the home indicator or gesture bar.
   const { bottom } = useSafeAreaInsets();
   return (
@@ -45,7 +48,7 @@ export function RestBar(props: {
       style={[
         styles.bar,
         { paddingBottom: 12 + bottom },
-        state && { backgroundColor: PHASE_COLORS[state.phase] },
+        state && { backgroundColor: c[PHASE_COLORS[state.phase]] },
       ]}
     >
       {timer && state && (
@@ -133,6 +136,7 @@ function Chip(props: {
   accessibilityLabel: string;
   onPress(): void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       style={styles.chip}
@@ -145,12 +149,12 @@ function Chip(props: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((c) => ({
   bar: {
     padding: 12,
     gap: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: "#79747E",
+    borderColor: c.muted,
   },
   row: {
     flexDirection: "row",
@@ -172,7 +176,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#E8DEF8",
+    backgroundColor: c.secondary,
   },
   chipText: { fontSize: 16 },
-});
+}));

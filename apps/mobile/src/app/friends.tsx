@@ -7,15 +7,7 @@ import {
 } from "@lite/core";
 import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, AppState, Pressable, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { seedFakeFriends } from "@/friends/dev-seed";
 import {
@@ -27,12 +19,8 @@ import {
   trainingNowLabel,
   whenLabel,
 } from "@/friends/logic";
+import { Text, themedStyles } from "@/ui/theme";
 import { exerciseById } from "@/workout/exercises";
-
-// shortcut: placeholder colors until item 4's kit gets real tokens.
-const LIVE = "#2E7D32";
-const MUTED = "#79747E";
-const PR = "#FFE08A";
 
 // "Training now" ends 3 hours after a friend's last activity and day labels
 // change at midnight, so the screen re-reads this often while it's visible.
@@ -43,6 +31,7 @@ const nameOf = (id: string) => exerciseById(id)?.name;
 
 /** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database. */
 export default function FriendsScreen() {
+  const styles = useStyles();
   const app = useAppStore();
   const [view, setView] = useState<{
     overview: FriendsOverview;
@@ -144,6 +133,7 @@ function FriendRow({
   /** The viewer's unit, so a friend's PR reads in the weights you think in. */
   unit: WeightUnit;
 }) {
+  const styles = useStyles();
   const { activity, lastWorkout } = friend;
   const name = friend.owner.displayName;
   return (
@@ -205,6 +195,7 @@ function WeekStrip({
   letters: string[];
   friends: FriendOverview[];
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.strip}>
       <View style={styles.stripRow}>
@@ -238,13 +229,13 @@ function WeekStrip({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 16 },
-  muted: { color: MUTED, fontSize: 14 },
+  muted: { color: c.muted, fontSize: 14 },
   row: { gap: 4 },
   name: { fontSize: 18, fontWeight: "600" },
   live: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: LIVE },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.success },
   liveText: { fontSize: 16, flexShrink: 1 },
   summary: { fontSize: 16 },
   pr: {
@@ -252,27 +243,27 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    backgroundColor: PR,
+    backgroundColor: c.pr,
   },
   prText: { fontSize: 14, fontWeight: "600" },
   strip: { gap: 6 },
   stripRow: { flexDirection: "row", alignItems: "center" },
   stripName: { width: 72, fontSize: 14 },
-  cell: { flex: 1, alignItems: "center", textAlign: "center", color: MUTED },
+  cell: { flex: 1, alignItems: "center", textAlign: "center", color: c.muted },
   day: {
     width: 14,
     height: 14,
     borderRadius: 7,
     borderWidth: 1,
-    borderColor: MUTED,
+    borderColor: c.muted,
   },
-  dayOn: { backgroundColor: LIVE, borderColor: LIVE },
+  dayOn: { backgroundColor: c.success, borderColor: c.success },
   button: {
     minHeight: 48,
     paddingHorizontal: 16,
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#E8DEF8",
+    backgroundColor: c.secondary,
   },
-});
+}));
