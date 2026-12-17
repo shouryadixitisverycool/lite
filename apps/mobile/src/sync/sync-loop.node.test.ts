@@ -1,0 +1,216 @@
+import { DatabaseSync } from "node:sqlite";
+import {
+  createLocalWriter,
+  type FetchLike,
+  type LiveSocket,
+  SqliteSyncStore,
+  type Uuid,
+} from "@lite/core";
+import { expect, it } from "vitest";
+import { expoSqliteDriver } from "../data/expo-sqlite-driver";
+import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { startSync, updateBanner } from "./sync-loop";
+
+const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+let idCounter = 0;
+const newId = (): Uuid =>
+  `0193c8a1-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`;
+
+// By default every request fails as if offline, so cycles end in backoff without a server.
+const offline: FetchLike = async () => {
+  throw new Error("offline");
+};
+
+const json = (body: unknown) => ({
+  status: 200,
+  headers: { get: () => null },
+  text: async () => JSON.stringify(body),
+});
+
+const meta = {
+  version: "t",
+  commit: "t",
+  protocolVersion: 1,
+  minProtocolVersion: 1,
+};
+
+const emptyPull = () => ({
+  serverTime: new Date().toISOString(),
+  owners: [{ userId: ME, self: true, displayName: "Me", friendsSince: null }],
+  profile: null,
+  workouts: [],
+  customExercises: [],
+  routines: [],
+  routineFolders: [],
+  bodyWeights: [],
+  reactions: [],
+  deleted: [],
+  cursor: "c",
+  hasMore: false,
+  reset: false,
+});
+
+async function setup(server: FetchLike = offline) {
+  const store = await SqliteSyncStore.open(
+    expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:"))),
+  );
+  const requests: string[] = [];
+  const fetch: FetchLike = (url, init) => {
+    requests.push(new URL(url).pathname);
+    return server(url, init);
+  };
+  const sockets: (LiveSocket & { closed: boolean; url: string })[] = [];
+  const sync = startSync({
+    session: {
+      serverUrl: "http://lite.test",
+      user: { id: ME, username: "me", createdAt: "2026-12-16T00:00:00Z" },
+      deviceId: "0193c8a1-0000-7000-8000-0000000000d1",
+      token: "tok",
+    },
+    store,
+    fetch,
+    generateId: newId,
+    createSocket: ({ url }) => {
+      const s = {
+        url,
+        closed: false,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        close() {
+          s.closed = true;
+        },
+      };
+      sockets.push(s);
+      return s;
+    },
+  });
+  await flush();
+  return { sync, store, requests, sockets };
+}
+
+it("runs a cycle and opens /v1/live on start", async () => {
+  const { sync, requests, sockets } = await setup();
+  expect(requests.length).toBeGreaterThan(0);
+  expect(sockets.map((s) => s.url)).toEqual(["ws://lite.test/v1/live"]);
+  sync.stop();
+});
+
+it("closes the socket in the background and reopens it, with a cycle, in the foreground", async () => {
+  const { sync, requests, sockets } = await setup();
+  sync.setForeground(false);
+  expect(sockets[0]?.closed).toBe(true);
+
+  const before = requests.length;
+  sync.setForeground(true);
+  await flush();
+  expect(sockets).toHaveLength(2);
+  expect(requests.length).toBeGreaterThan(before);
+  sync.stop();
+});
+
+it("stop closes the socket and sends nothing after", async () => {
+  const { sync, requests, sockets } = await setup();
+  sync.stop();
+  expect(sockets[0]?.closed).toBe(true);
+  const before = requests.length;
+  sync.trigger("local_write");
+  sync.setForeground(true);
+  await flush();
+  expect(requests.length).toBe(before);
+  expect(sockets).toHaveLength(1);
+});
+
+it("a 4401 close from /v1/live blocks sync until sign-in", async () => {
+  const { sync, sockets } = await setup();
+  sockets[0]?.onclose?.({ code: 4401 });
+  expect(sync.engine.getState().block).toEqual({ kind: "unauthorized" });
+  sync.stop();
+});
+
+it("a live ping runs the retry that an offline cycle left waiting", async () => {
+  const { sync, requests, sockets } = await setup();
+  // No hello: it spends the same once-per-streak bypass a ping would use.
+  sockets[0]?.onopen?.();
+  expect(sync.engine.getState().status).toBe("backoff");
+
+  const before = requests.length;
+  sockets[0]?.onmessage?.({ data: JSON.stringify({ t: "ping" }) });
+  await flush();
+  expect(requests.length).toBeGreaterThan(before);
+  sync.stop();
+});
+
+it("a cycle that succeeds after an offline one reopens a live socket waiting to reconnect", async () => {
+  let online = false;
+  const { sync, sockets } = await setup(async (url) => {
+    if (!online) throw new Error("offline");
+    return json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+  });
+  // The first connect fails, so the socket waits out a reconnect backoff.
+  sockets[0]?.onclose?.({ code: 1006 });
+  expect(sockets).toHaveLength(1);
+
+  online = true;
+  await sync.engine.requestCycle("online");
+  expect(sockets).toHaveLength(2);
+  sync.stop();
+});
+
+it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {
+  // React Native has no crypto.getRandomValues, so core's default generator can't make the sync_errors id there.
+  const pushed: { opId: string }[] = [];
+  const { sync, store } = await setup(async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === "/v1/meta") return json(meta);
+    if (path === "/v1/sync/push") {
+      const { ops } = JSON.parse(init?.body ?? "{}") as {
+        ops: { opId: string }[];
+      };
+      pushed.push(...ops);
+      return json({
+        rev: 1,
+        results: ops.map((o) => ({
+          opId: o.opId,
+          status: "rejected",
+          code: "invalid",
+          message: "bad",
+          current: null,
+        })),
+      });
+    }
+    return json(emptyPull());
+  });
+  const writer = createLocalWriter({ ownerId: ME, generateId: newId });
+  await store.transaction((tx) =>
+    writer.createWorkout(tx, newId(), {
+      title: "W",
+      startedAt: new Date().toISOString(),
+    }),
+  );
+  await sync.engine.requestCycle("local_write");
+
+  expect(pushed).toHaveLength(1);
+  const [errors, outbox] = await store.transaction(async (tx) => [
+    await tx.listSyncErrors(),
+    await tx.listOutbox(),
+  ]);
+  expect(errors.map((e) => e.id)).toEqual([
+    expect.stringMatching(/^0193c8a1-0000-7000-8000-/),
+  ]);
+  expect(outbox).toEqual([]);
+  sync.stop();
+});
+
+it("names the side to update when the protocol blocks sync", () => {
+  expect(
+    updateBanner({ kind: "protocol_too_old", minProtocolVersion: 3 }),
+  ).toBe("Update lite to keep syncing.");
+  expect(updateBanner({ kind: "protocol_too_new" })).toBe(
+    "Your lite server is older than this app. Ask whoever runs it to update.",
+  );
+  expect(updateBanner({ kind: "unauthorized" })).toBeNull();
+});
