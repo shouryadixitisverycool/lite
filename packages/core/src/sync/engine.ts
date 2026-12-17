@@ -100,7 +100,20 @@ export type SyncEngineEvent =
   | {
       type: "cycle_succeeded";
       pushedOps: number;
+      /**
+       * Pushed ops the server rejected since the last cycle_succeeded,
+       * including ones from cycles that then failed. Their rows may have
+       * changed locally (reverted to the server's copy, or deleted) without
+       * a pulled row.
+       */
+      rejectedOps: number;
+      /** This cycle's pages only, so it can be 0 while pulledRows isn't. */
       pulledPages: number;
+      /**
+       * Rows pulled since the last cycle_succeeded, including pages that
+       * committed in a cycle that then failed. The cycle's own result counts
+       * only its own rows.
+       */
       pulledRows: number;
     }
   | {
@@ -584,6 +597,11 @@ export class SyncEngine {
   private attempt = 0;
   private nextRetryAtMs: number | null = null;
   private retryAfterUntilMs: number | null = null;
+  // Local changes no cycle_succeeded has reported yet. A cycle commits its
+  // push and each pull page as it goes and can still fail after that, e.g.
+  // on its next page or the PR recompute. The next success reports them.
+  private unreportedRejectedOps = 0;
+  private unreportedPulledRows = 0;
   /** The failure behind the current backoff got no HTTP response at all. */
   private backoffAfterNetworkError = false;
   /** A live signal already cut this failure streak's backoff short. */
@@ -800,6 +818,16 @@ export class SyncEngine {
     this.pendingImmediateBypass = false;
     this.pendingHelloSignal = false;
     this.pendingReachableSignal = false;
+  }
+
+  private takeUnreported(): { rejectedOps: number; pulledRows: number } {
+    const taken = {
+      rejectedOps: this.unreportedRejectedOps,
+      pulledRows: this.unreportedPulledRows,
+    };
+    this.unreportedRejectedOps = 0;
+    this.unreportedPulledRows = 0;
+    return taken;
   }
 
   /** A request succeeded: the next failure starts a fresh streak. */
@@ -1482,6 +1510,7 @@ export class SyncEngine {
             });
 
             totalPushedOps += batch.entries.length;
+            this.unreportedRejectedOps += outcome.rejectedCount;
             for (const notice of outcome.notices) {
               this.emit(notice);
             }
@@ -1557,6 +1586,7 @@ export class SyncEngine {
 
         pulledPages += 1;
         pulledRows += counts.rows;
+        this.unreportedPulledRows += counts.rows;
         pulledSets += counts.sets;
 
         this.emit({
@@ -1621,7 +1651,7 @@ export class SyncEngine {
         type: "cycle_succeeded",
         pushedOps: totalPushedOps,
         pulledPages,
-        pulledRows,
+        ...this.takeUnreported(),
       });
 
       return {

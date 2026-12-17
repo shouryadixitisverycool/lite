@@ -1,24 +1,42 @@
 import {
   createLocalWriter,
   createUuidv7Generator,
+  type LiveSocket,
   type LocalWriter,
   type SqlDatabase,
   SqliteSyncStore,
+  type SyncBlockState,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
 import { getRandomBytes } from "expo-crypto";
 import { openDatabaseAsync } from "expo-sqlite";
-import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { AppState, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Session } from "@/account/client";
 import {
+  clearSession,
   loadSession,
   localDataOwner,
   profilePendingFor,
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
-import { Text } from "@/ui/theme";
+import {
+  cycleChangedRows,
+  type SyncLoop,
+  startSync,
+  updateBanner,
+} from "@/sync/sync-loop";
+import { Text, themedStyles } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { expoSqliteDriver } from "./expo-sqlite-driver";
 import { readWeightUnit } from "./profile";
@@ -38,6 +56,7 @@ export interface AppStore extends LocalDb {
   ownerId: Uuid;
   /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
   weightUnit: WeightUnit;
+  sync: SyncLoop;
 }
 
 async function openLocalDb(): Promise<LocalDb> {
@@ -73,8 +92,22 @@ async function openAppStore(
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
     weightUnit,
+    sync: startSync({
+      session,
+      store: local.store,
+      generateId: local.newId,
+      createSocket: ({ url, headers }) =>
+        new RNWebSocket(url, null, { headers }),
+    }),
   };
 }
+
+// React Native's WebSocket takes headers in a third argument the DOM typings lack (docs/sync/live-and-watch.md).
+const RNWebSocket = WebSocket as unknown as new (
+  url: string,
+  protocols: null,
+  options: { headers: Record<string, string> },
+) => LiveSocket;
 
 const AppStoreContext = createContext<AppStore | null>(null);
 
@@ -87,8 +120,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // A new account that closed on "About you" goes back there before the app opens.
   const [resumeProfile, setResumeProfile] = useState(false);
+  // The server rejected the token (401, or live closed with 4401).
+  const [signedOut, setSignedOut] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A pull can bring a unit set on another phone, e.g. on the first sign-in here.
+  const [pulledUnit, setPulledUnit] = useState<{
+    app: AppStore;
+    unit: WeightUnit;
+  } | null>(null);
+  // Sync stopped until one side updates; logging carries on.
+  const [banner, setBanner] = useState<{ app: AppStore; text: string } | null>(
+    null,
+  );
   useEffect(() => {
     Promise.all([
       openLocalDb(),
@@ -109,6 +153,60 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         setError(String(e)),
       );
   }, [local, session, resumeProfile]);
+  useEffect(() => {
+    if (!app) return;
+    // The store can finish opening after the user has already left the app.
+    if (AppState.currentState !== "active") app.sync.setForeground(false);
+    const sub = AppState.addEventListener("change", (s) =>
+      app.sync.setForeground(s === "active"),
+    );
+    const readUnit = () =>
+      void app.store
+        .read((db) => readWeightUnit(db, app.ownerId))
+        .then((unit) =>
+          setPulledUnit((p) => {
+            const current = p?.app === app ? p.unit : app.weightUnit;
+            return unit === current ? p : { app, unit };
+          }),
+        )
+        .catch(() => {});
+    // Sync has stopped for good on this token. Drop it and ask for a new
+    // sign-in. Local rows and the outbox stay, and the same account keeps
+    // them; they push once it signs in again.
+    const signInAgain = () => {
+      void clearSession().catch(() => {});
+      setSignedOut(true);
+      setApp(null);
+      setSession(null);
+    };
+    const onBlock = (block: SyncBlockState) => {
+      if (block.kind === "unauthorized") return signInAgain();
+      const text = updateBanner(block);
+      if (text) setBanner({ app, text });
+    };
+    const unsubscribe = app.sync.engine.subscribe((e) => {
+      if (cycleChangedRows(e)) readUnit();
+      if (e.type === "blocked") onBlock(e.block);
+    });
+    // The first cycle starts with the store and can finish, or be refused,
+    // before this effect subscribes, so check both once now as well.
+    readUnit();
+    const block = app.sync.engine.getState().block;
+    if (block) onBlock(block);
+    return () => {
+      sub.remove();
+      unsubscribe();
+      app.sync.stop();
+    };
+  }, [app]);
+  // Same object unless the unit changed, so a cycle doesn't re-render every screen.
+  const value = useMemo(
+    () =>
+      app && pulledUnit?.app === app && pulledUnit.unit !== app.weightUnit
+        ? { ...app, weightUnit: pulledUnit.unit }
+        : app,
+    [app, pulledUnit],
+  );
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)
@@ -116,15 +214,40 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       <Onboarding
         local={local}
         resumeProfileFor={resumeProfile && session ? session : undefined}
+        signInAgain={signedOut}
         onDone={(s) => {
+          setSignedOut(false);
           setResumeProfile(false);
           setSession(s);
         }}
       />
     );
-  if (!app) return null;
-  return <AppStoreContext value={app}>{children}</AppStoreContext>;
+  if (!value) return null;
+  return (
+    <AppStoreContext value={value}>
+      {children}
+      {banner?.app === app && <SyncBanner text={banner.text} />}
+    </AppStoreContext>
+  );
 }
+
+function SyncBanner({ text }: { text: string }) {
+  const styles = useStyles();
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View
+      style={[styles.banner, { paddingBottom: 12 + bottom }]}
+      accessibilityRole="alert"
+    >
+      <Text style={styles.bannerText}>{text}</Text>
+    </View>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  banner: { backgroundColor: c.warn, paddingHorizontal: 16, paddingTop: 12 },
+  bannerText: { fontSize: 15 },
+}));
 
 export function useAppStore(): AppStore {
   const app = use(AppStoreContext);

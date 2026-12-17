@@ -1,4 +1,4 @@
-import { getItemAsync, setItemAsync } from "expo-secure-store";
+import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import Storage from "expo-sqlite/kv-store";
 import type { LocalDataOwner } from "@/data/account-switch";
 import type { Session } from "./client";
@@ -21,6 +21,9 @@ export async function loadSession(): Promise<Session | null> {
 
 export const saveSession = (session: Session) =>
   setItemAsync(SESSION_KEY, JSON.stringify(session));
+
+/** Forgets the token after the server rejected it. lite.db and its outbox stay. */
+export const clearSession = () => deleteItemAsync(SESSION_KEY);
 
 export const splashSeen = async () =>
   (await Storage.getItem(SPLASH_SEEN_KEY)) === "1";

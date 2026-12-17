@@ -1491,6 +1491,130 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         events.filter((e) => e.type === "workoutDeletedElsewhere"),
       ).toEqual([{ type: "workoutDeletedElsewhere", workoutId: wApp }]);
       expect(store.getMetadata().hevyDeletedSkippedIds).toEqual([wHevy]);
+      // The local rows changed with nothing pulled, and the event says so.
+      const done = events.find((e) => e.type === "cycle_succeeded");
+      expect(done).toMatchObject({ pulledRows: 0 });
+      expect(
+        done?.type === "cycle_succeeded" ? done.rejectedOps : 0,
+      ).toBeGreaterThan(0);
+    });
+
+    it("reports a rejection on the next cycle_succeeded when its own pull failed", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      const w = "0193c8a1-0000-7000-8000-000000007101";
+      await store.transaction((tx) =>
+        writer.createWorkout(tx, w, {
+          title: "Push",
+          startedAt: "2026-12-15T08:00:00.000Z",
+        }),
+      );
+
+      const events: SyncEngineEvent[] = [];
+      let pulls = 0;
+      const transport: SyncTransport = {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => ({
+          ok: true,
+          status: 200,
+          data: {
+            rev: 2,
+            results: req.ops.map((op) => ({
+              opId: op.opId,
+              status: "rejected" as const,
+              code: "invalid" as const,
+              message: "bad title",
+              current: null,
+            })),
+          },
+        }),
+        pull: async () =>
+          ++pulls === 1
+            ? {
+                ok: false,
+                kind: "http",
+                status: 500,
+                errorBody: null,
+                retryAfterMs: null,
+              }
+            : { ok: true, status: 200, data: makeEmptyPull() },
+      };
+      const engine = createTestEngine({
+        store,
+        transport,
+        selfUserId: SAM,
+        onEvent: (ev) => events.push(ev),
+      });
+
+      expect((await engine.runCycle()).status).toBe("backoff");
+      expect(events.some((e) => e.type === "cycle_succeeded")).toBe(false);
+      await engine.runCycle();
+      const done = events.filter((e) => e.type === "cycle_succeeded");
+      expect(done).toHaveLength(1);
+      expect(done[0]).toMatchObject({ rejectedOps: 1, pulledRows: 0 });
+    });
+
+    it("reports rows from a committed page on the next cycle_succeeded when a later page failed", async () => {
+      const store = await makeSyncedStore(harness);
+      const events: SyncEngineEvent[] = [];
+      let pulls = 0;
+      const transport: SyncTransport = {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async () => ({
+          ok: true,
+          status: 200,
+          data: { rev: 1, results: [] },
+        }),
+        pull: async () => {
+          pulls += 1;
+          if (pulls === 1)
+            return {
+              ok: true,
+              status: 200,
+              data: {
+                ...makeEmptyPull(),
+                cursor: "c1",
+                hasMore: true,
+                profile: {
+                  id: SAM,
+                  displayName: "Sam",
+                  weightUnit: "lb",
+                  updatedAt: "2026-12-15T08:00:00.000Z",
+                },
+              },
+            };
+          if (pulls === 2)
+            return {
+              ok: false,
+              kind: "http",
+              status: 500,
+              errorBody: null,
+              retryAfterMs: null,
+            };
+          return { ok: true, status: 200, data: makeEmptyPull() };
+        },
+      };
+      const engine = createTestEngine({
+        store,
+        transport,
+        selfUserId: SAM,
+        onEvent: (ev) => events.push(ev),
+      });
+
+      expect((await engine.runCycle()).status).toBe("backoff");
+      const second = await engine.runCycle();
+      expect(second).toMatchObject({ status: "ok", pulledRows: 0 });
+      const done = events.filter((e) => e.type === "cycle_succeeded");
+      expect(done).toHaveLength(1);
+      expect(done[0]).toMatchObject({ pulledRows: 1 });
     });
 
     it("marks rejected creates sync_error BEFORE applying current so new rows survive whole-workout replacement, and silently drops forbidden reactions", async () => {

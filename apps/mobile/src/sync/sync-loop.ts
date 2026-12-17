@@ -1,0 +1,106 @@
+import {
+  createFetchSyncTransport,
+  type FetchLike,
+  LiveClient,
+  type LiveSocketFactory,
+  type SyncBlockState,
+  SyncEngine,
+  type SyncEngineEvent,
+  type SyncStore,
+  type SyncTriggerReason,
+  type Uuid,
+} from "@lite/core";
+import type { Session } from "@/account/client";
+
+/**
+ * Whether a cycle changed local rows: a pull brought some, or the server
+ * rejected a push and its row reverted. Push-only cycles, one per logged
+ * set, change nothing on screen, so readers skip them.
+ */
+export const cycleChangedRows = (e: SyncEngineEvent) =>
+  e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0);
+
+/**
+ * The banner for a block that needs an update on one side
+ * (docs/sync-protocol.md, "Protocol version"). Logging keeps working and the
+ * outbox waits. Null for the other blocks.
+ */
+export function updateBanner(block: SyncBlockState): string | null {
+  if (block.kind === "protocol_too_old") return "Update lite to keep syncing.";
+  if (block.kind === "protocol_too_new")
+    return "Your lite server is older than this app. Ask whoever runs it to update.";
+  return null;
+}
+
+export interface SyncLoop {
+  engine: SyncEngine;
+  /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
+  trigger(reason: SyncTriggerReason): void;
+  /**
+   * /v1/live stays open only in the foreground. Coming back also runs a cycle.
+   * Background sync during a workout (spec-review finding 2) waits on dixit's spec change.
+   */
+  setForeground(active: boolean): void;
+  stop(): void;
+}
+
+/** Starts push-then-pull for a signed-in session and opens /v1/live. Call stop() on sign-out. */
+export function startSync(options: {
+  session: Session;
+  store: SyncStore;
+  createSocket: LiveSocketFactory;
+  /** The app's id generator. Core's default needs crypto.getRandomValues, which React Native lacks. */
+  generateId: () => Uuid;
+  fetch?: FetchLike;
+}): SyncLoop {
+  const { session, store } = options;
+  const getToken = () => session.token;
+  const engine = new SyncEngine({
+    store,
+    transport: createFetchSyncTransport({
+      baseUrl: session.serverUrl,
+      getToken,
+      // React Native's fetch resolves only once the whole body is in, so with
+      // streaming on, the response-start timer would also cap a slow pull's
+      // download and keep timing it out.
+      streaming: false,
+      ...(options.fetch && { fetch: options.fetch }),
+    }),
+    selfUserId: session.user.id,
+    generateId: options.generateId,
+    // shortcut: the app never sets prKinds (see set-actions.ts), so there is nothing to recompute. Recompute here once PR detection lands.
+    recomputePrs: async () => {},
+  });
+  const live = new LiveClient({
+    baseUrl: session.serverUrl,
+    getToken,
+    createSocket: options.createSocket,
+    onNudge: (e) => engine.requestCycle(e.reason),
+    // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
+    onAlive: () => engine.noteServerReachable(),
+    onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
+  });
+  // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
+  const unsubscribe = engine.subscribe((e) => {
+    if (e.type === "cycle_succeeded") live.noteServerReachable();
+  });
+  let stopped = false;
+  engine.start();
+  live.connect();
+  return {
+    engine,
+    trigger: (reason) => engine.trigger(reason),
+    setForeground(active) {
+      if (stopped) return;
+      if (!active) return live.disconnect();
+      live.connect();
+      engine.trigger("foreground");
+    },
+    stop() {
+      stopped = true;
+      unsubscribe();
+      live.disconnect();
+      engine.stop();
+    },
+  };
+}
