@@ -71,7 +71,9 @@ export default function WorkoutScreen() {
   if (view === null) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "Lite", headerRight: FriendsLink }} />
+        <Stack.Screen
+          options={{ title: "Lite", headerRight: renderFriendsLink }}
+        />
         <Button
           label="Start workout"
           onPress={() => {
@@ -110,7 +112,7 @@ export default function WorkoutScreen() {
     <>
       <ScrollView contentContainerStyle={styles.screen}>
         <Stack.Screen
-          options={{ title: "Workout", headerRight: FriendsLink }}
+          options={{ title: "Workout", headerRight: renderFriendsLink }}
         />
         {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
         <Text style={styles.count}>
@@ -158,6 +160,14 @@ export default function WorkoutScreen() {
     </>
   );
 }
+
+/**
+ * React Navigation calls `headerRight` as a plain function, not as a
+ * component, so FriendsLink's hooks must run inside its own element. Passing
+ * FriendsLink directly put them in the navigator's render and crashed with
+ * "Rendered more hooks than during the previous render".
+ */
+const renderFriendsLink = () => <FriendsLink />;
 
 /** In the header, so Friends stays one tap away during a workout too. */
 function FriendsLink() {
