@@ -67,6 +67,10 @@ export function startSync(options: {
     onAlive: () => engine.noteServerReachable(),
     onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
   });
+  // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
+  const unsubscribe = engine.subscribe((e) => {
+    if (e.type === "cycle_succeeded") live.noteServerReachable();
+  });
   let stopped = false;
   engine.start();
   live.connect();
@@ -81,6 +85,7 @@ export function startSync(options: {
     },
     stop() {
       stopped = true;
+      unsubscribe();
       live.disconnect();
       engine.stop();
     },

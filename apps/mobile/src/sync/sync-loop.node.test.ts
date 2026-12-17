@@ -23,6 +23,35 @@ const offline: FetchLike = async () => {
   throw new Error("offline");
 };
 
+const json = (body: unknown) => ({
+  status: 200,
+  headers: { get: () => null },
+  text: async () => JSON.stringify(body),
+});
+
+const meta = {
+  version: "t",
+  commit: "t",
+  protocolVersion: 1,
+  minProtocolVersion: 1,
+};
+
+const emptyPull = () => ({
+  serverTime: new Date().toISOString(),
+  owners: [{ userId: ME, self: true, displayName: "Me", friendsSince: null }],
+  profile: null,
+  workouts: [],
+  customExercises: [],
+  routines: [],
+  routineFolders: [],
+  bodyWeights: [],
+  reactions: [],
+  deleted: [],
+  cursor: "c",
+  hasMore: false,
+  reset: false,
+});
+
 async function setup(server: FetchLike = offline) {
   const store = await SqliteSyncStore.open(
     expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:"))),
@@ -115,23 +144,28 @@ it("a live ping runs the retry that an offline cycle left waiting", async () => 
   sync.stop();
 });
 
+it("a cycle that succeeds after an offline one reopens a live socket waiting to reconnect", async () => {
+  let online = false;
+  const { sync, sockets } = await setup(async (url) => {
+    if (!online) throw new Error("offline");
+    return json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+  });
+  // The first connect fails, so the socket waits out a reconnect backoff.
+  sockets[0]?.onclose?.({ code: 1006 });
+  expect(sockets).toHaveLength(1);
+
+  online = true;
+  await sync.engine.requestCycle("online");
+  expect(sockets).toHaveLength(2);
+  sync.stop();
+});
+
 it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {
   // React Native has no crypto.getRandomValues, so core's default generator can't make the sync_errors id there.
-  const json = (body: unknown) => ({
-    status: 200,
-    headers: { get: () => null },
-    text: async () => JSON.stringify(body),
-  });
   const pushed: { opId: string }[] = [];
   const { sync, store } = await setup(async (url, init) => {
     const path = new URL(url).pathname;
-    if (path === "/v1/meta")
-      return json({
-        version: "t",
-        commit: "t",
-        protocolVersion: 1,
-        minProtocolVersion: 1,
-      });
+    if (path === "/v1/meta") return json(meta);
     if (path === "/v1/sync/push") {
       const { ops } = JSON.parse(init?.body ?? "{}") as {
         ops: { opId: string }[];
@@ -148,23 +182,7 @@ it("records a rejected op with the app's id generator, so it leaves the outbox",
         })),
       });
     }
-    return json({
-      serverTime: new Date().toISOString(),
-      owners: [
-        { userId: ME, self: true, displayName: "Me", friendsSince: null },
-      ],
-      profile: null,
-      workouts: [],
-      customExercises: [],
-      routines: [],
-      routineFolders: [],
-      bodyWeights: [],
-      reactions: [],
-      deleted: [],
-      cursor: "c",
-      hasMore: false,
-      reset: false,
-    });
+    return json(emptyPull());
   });
   const writer = createLocalWriter({ ownerId: ME, generateId: newId });
   await store.transaction((tx) =>
