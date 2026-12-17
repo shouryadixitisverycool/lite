@@ -33,6 +33,7 @@ import {
   countPendingChanges,
   readSyncedUserId,
   sameOwner,
+  serverKey,
   wipeLocalData,
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
@@ -174,7 +175,8 @@ function Account({
     setBusy(true);
     setError(null);
     const params = { serverUrl, username: username.trim(), password, device };
-    const result = await submitter(creating, () =>
+    const details = `${serverKey(serverUrl)} ${params.username}`;
+    const result = await submitter(creating, details, () =>
       creating ? signUp({ ...params, inviteCode }) : signIn(params),
     );
     if (!result.ok) {
