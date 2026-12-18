@@ -14,9 +14,7 @@ name: android-apk
 on:
   push:
     tags: ["app-v*"]
-    branches:
-      - main
-      - ci/android-apk-build # TODO(remove-before-merge): temporary branch trigger for CI testing
+    branches: [main]
     # GitHub ignores paths for tag pushes, so every app-v* tag runs.
     paths:
       - "apps/mobile/**"
