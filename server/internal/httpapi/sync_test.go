@@ -306,6 +306,21 @@ func TestRequestOrigin(t *testing.T) {
 			host:    "localhost:8080",
 			want:    "http://localhost:8080",
 		},
+		{
+			name:    "empty x-forwarded-proto header from trusted proxy stays http",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "172.18.0.1:45678",
+			host:    "localhost:8080",
+			xfp:     []string{"", " , "},
+			want:    "http://localhost:8080",
+		},
+		{
+			name:   "last x-forwarded-proto entry wins when trusted proxies empty for private peer",
+			remote: "172.18.0.3:45678",
+			host:   "lite.example.com",
+			xfp:    []string{"http, https"},
+			want:   "https://lite.example.com",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

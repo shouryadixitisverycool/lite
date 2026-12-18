@@ -314,9 +314,8 @@ func lastHeaderValue(values []string) string {
 
 // trustForwardedProto reports whether X-Forwarded-Proto from peer host may be
 // believed for invite URLs. When TrustedProxies is configured, only those
-// peers are trusted. When TrustedProxies is empty (as in the bundled Docker
-// Compose + Caddy deployment), loopback and private network peers are trusted
-// while arbitrary public-internet peers are not.
+// peers are trusted. When TrustedProxies is empty, loopback and private
+// network peers are trusted while public-internet peers are not.
 func (a *API) trustForwardedProto(host string) bool {
 	if len(a.trustedProxies) > 0 {
 		return a.fromProxy(host)

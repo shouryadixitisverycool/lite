@@ -27,6 +27,7 @@ on:
       - "server/internal/config/config.go"
       - "deploy/**"
       - "docker-compose.yml"
+      - ".env.example"
       - ".github/workflows/server-release.yml"
       - ".github/scripts/server-image-tags*"
       - ".github/scripts/compose-env*"

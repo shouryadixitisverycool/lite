@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that deploy/docker-compose.yml and docker-compose.yml pass server
-# LITE_* config vars through with safe defaults and trust Caddy under the
-# bundled https profile. Run: bash .github/scripts/compose-env.test.sh
+# LITE_* config vars through with safe defaults and that deploy/.env.example
+# enables proxy trust for the bundled Caddy profile.
+# Run: bash .github/scripts/compose-env.test.sh
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -59,8 +60,8 @@ mapfile -t config_vars < <(
     sed -E 's/^getenv\("(.*)"$/\1/' |
     sort -u
 )
-if [[ ${#config_vars[@]} -eq 0 ]]; then
-  echo "FAIL could not parse LITE_* vars from server/internal/config/config.go" >&2
+if [[ ${#config_vars[@]} -lt 9 ]]; then
+  echo "FAIL expected at least 9 LITE_* vars from server/internal/config/config.go, got ${#config_vars[@]}" >&2
   exit 1
 fi
 
@@ -103,46 +104,44 @@ EOF
     LITE_ADMIN_ADDR "127.0.0.1:6060"
 done
 
-# Bundled Caddy profile in deploy/docker-compose.yml.
-caddy_default_json=$(render deploy/docker-compose.yml "$(cat <<'EOF'
+# An unrelated COMPOSE_PROFILES value must neither start Caddy nor enable proxy trust.
+unrelated_profile_json=$(render deploy/docker-compose.yml "$(cat <<'EOF'
 POSTGRES_PASSWORD=ci-only-password
-COMPOSE_PROFILES=https
-LITE_DOMAIN=lite.example.com
+COMPOSE_PROFILES=debug
 EOF
 )")
-assert_eq "deploy https profile starts caddy" \
-  "$(jq -r '.services | has("caddy")' <<<"$caddy_default_json")" "true"
-check_env_map "deploy https profile defaults" "$caddy_default_json" \
-  LITE_TRUSTED_PROXIES "172.16.0.0/12" \
-  LITE_PUBLIC_URL ""
-
-caddy_override_json=$(render deploy/docker-compose.yml "$(cat <<'EOF'
-POSTGRES_PASSWORD=ci-only-password
-COMPOSE_PROFILES=https
-LITE_DOMAIN=lite.example.com
-LITE_TRUSTED_PROXIES=10.0.0.0/8
-EOF
-)")
-check_env_map "deploy https profile explicit override" "$caddy_override_json" \
-  LITE_TRUSTED_PROXIES "10.0.0.0/8"
-
-caddy_empty_json=$(render deploy/docker-compose.yml "$(cat <<'EOF'
-POSTGRES_PASSWORD=ci-only-password
-COMPOSE_PROFILES=https
-LITE_DOMAIN=lite.example.com
-LITE_TRUSTED_PROXIES=
-EOF
-)")
-check_env_map "deploy https profile explicit empty" "$caddy_empty_json" \
+assert_eq "unrelated COMPOSE_PROFILES does not start caddy" \
+  "$(jq -r '.services | has("caddy")' <<<"$unrelated_profile_json")" "false"
+check_env_map "unrelated COMPOSE_PROFILES keeps empty trust" "$unrelated_profile_json" \
   LITE_TRUSTED_PROXIES ""
 
-# Rendered with deploy/.env.example (only setting POSTGRES_PASSWORD).
-example_env=$(sed 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only-password/' deploy/.env.example)
-example_json=$(render deploy/docker-compose.yml "$example_env")
+# Bundled deploy/.env.example enables Caddy and trusts Docker's bridge range.
+deploy_example_env=$(sed 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only-password/' deploy/.env.example)
+deploy_example_json=$(render deploy/docker-compose.yml "$deploy_example_env")
 assert_eq "deploy/.env.example starts caddy" \
-  "$(jq -r '.services | has("caddy")' <<<"$example_json")" "true"
-check_env_map "deploy/.env.example defaults" "$example_json" \
+  "$(jq -r '.services | has("caddy")' <<<"$deploy_example_json")" "true"
+check_env_map "deploy/.env.example defaults" "$deploy_example_json" \
   LITE_TRUSTED_PROXIES "172.16.0.0/12" \
   LITE_PUBLIC_URL ""
+
+# Following the "Without a domain" steps disables Caddy and clears proxy trust.
+lan_env=$(printf '%s\nLITE_PUBLISH=8080\n' "$(grep -vE '^(COMPOSE_PROFILES|LITE_TRUSTED_PROXIES)=' <<<"$deploy_example_env")")
+lan_json=$(render deploy/docker-compose.yml "$lan_env")
+assert_eq "LAN mode does not start caddy" \
+  "$(jq -r '.services | has("caddy")' <<<"$lan_json")" "false"
+check_env_map "LAN mode keeps empty trust" "$lan_json" \
+  LITE_TRUSTED_PROXIES ""
+
+# Root .env.example keeps safe empty defaults on root docker-compose.yml.
+root_example_env=$(sed 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only-password/' .env.example)
+root_example_json=$(render docker-compose.yml "$root_example_env")
+check_env_map "root .env.example defaults" "$root_example_json" \
+  LITE_LOG_LEVEL "info" \
+  LITE_LOG_FORMAT "json" \
+  LITE_TRUSTED_PROXIES "" \
+  LITE_PUBLIC_URL "" \
+  LITE_SHUTDOWN_TIMEOUT "" \
+  LITE_LIVE_PING_INTERVAL "" \
+  LITE_ADMIN_ADDR ""
 
 exit "$fail"
