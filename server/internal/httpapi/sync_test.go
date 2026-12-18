@@ -218,7 +218,7 @@ func TestRequestOrigin(t *testing.T) {
 		trusted   []netip.Prefix
 		remote    string
 		host      string
-		xfp       string
+		xfp       []string
 		want      string
 	}{
 		{
@@ -226,21 +226,29 @@ func TestRequestOrigin(t *testing.T) {
 			publicURL: "https://gym.example.com",
 			remote:    "203.0.113.5:4000",
 			host:      "evil.example",
-			xfp:       "http",
+			xfp:       []string{"http"},
 			want:      "https://gym.example.com",
+		},
+		{
+			name:      "explicit public url overrides missing x-forwarded-proto",
+			publicURL: "https://gym.example.com:8443",
+			trusted:   []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:    "172.18.0.1:45678",
+			host:      "127.0.0.1:8080",
+			want:      "https://gym.example.com:8443",
 		},
 		{
 			name:   "docker private proxy trusts x-forwarded-proto when trusted proxies empty",
 			remote: "172.18.0.3:45678",
 			host:   "lite.example.com",
-			xfp:    "https",
+			xfp:    []string{"https"},
 			want:   "https://lite.example.com",
 		},
 		{
 			name:   "public internet peer cannot spoof x-forwarded-proto",
 			remote: "203.0.113.5:4000",
 			host:   "lite.example.com",
-			xfp:    "https",
+			xfp:    []string{"https"},
 			want:   "http://lite.example.com",
 		},
 		{
@@ -248,7 +256,7 @@ func TestRequestOrigin(t *testing.T) {
 			trusted: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")},
 			remote:  "172.18.0.3:45678",
 			host:    "lite.example.com",
-			xfp:     "https",
+			xfp:     []string{"https"},
 			want:    "http://lite.example.com",
 		},
 		{
@@ -256,8 +264,47 @@ func TestRequestOrigin(t *testing.T) {
 			trusted: []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")},
 			remote:  "10.0.0.1:45678",
 			host:    "lite.example.com",
-			xfp:     "https",
+			xfp:     []string{"https"},
 			want:    "https://lite.example.com",
+		},
+		{
+			name:    "ipv4-mapped ipv6 trusted proxy accepted",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "[::ffff:172.18.0.1]:45678",
+			host:    "lite.example.com",
+			xfp:     []string{"HTTPS"},
+			want:    "https://lite.example.com",
+		},
+		{
+			name:    "last x-forwarded-proto entry wins in comma list",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "172.18.0.1:45678",
+			host:    "lite.example.com",
+			xfp:     []string{"http, https"},
+			want:    "https://lite.example.com",
+		},
+		{
+			name:    "last x-forwarded-proto header wins across multiple headers",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "172.18.0.1:45678",
+			host:    "lite.example.com",
+			xfp:     []string{"http", "https"},
+			want:    "https://lite.example.com",
+		},
+		{
+			name:    "client cannot spoof https before an http trusted proxy",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "172.18.0.1:45678",
+			host:    "lite.example.com",
+			xfp:     []string{"https, http"},
+			want:    "http://lite.example.com",
+		},
+		{
+			name:    "missing x-forwarded-proto from trusted proxy stays http",
+			trusted: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+			remote:  "172.18.0.1:45678",
+			host:    "localhost:8080",
+			want:    "http://localhost:8080",
 		},
 	}
 	for _, tt := range tests {
@@ -269,14 +316,52 @@ func TestRequestOrigin(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1/invites", nil)
 			req.RemoteAddr = tt.remote
 			req.Host = tt.host
-			if tt.xfp != "" {
-				req.Header.Set("X-Forwarded-Proto", tt.xfp)
+			for _, v := range tt.xfp {
+				req.Header.Add("X-Forwarded-Proto", v)
 			}
 			if got := a.requestOrigin(req); got != tt.want {
 				t.Fatalf("requestOrigin() = %q, want %q", got, tt.want)
 			}
 		})
 	}
+}
+
+func TestInviteRedirectUsesForwardedProtoAndPublicURL(t *testing.T) {
+	tok := strings.Repeat("a", 43)
+
+	t.Run("trusted proxy x-forwarded-proto", func(t *testing.T) {
+		a := New(slog.New(slog.DiscardHandler), fakeDB{}, Options{
+			TrustedProxies: []netip.Prefix{netip.MustParsePrefix("172.16.0.0/12")},
+		})
+		req := httptest.NewRequest(http.MethodGet, "/i/"+tok, nil)
+		req.SetPathValue("token", tok)
+		req.RemoteAddr = "172.18.0.1:45678"
+		req.Host = "lite.example.com"
+		req.Header.Add("X-Forwarded-Proto", "http")
+		req.Header.Add("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		a.inviteRedirect(rec, req)
+		want := "lite://invite?server=https%3A%2F%2Flite.example.com&token=" + tok
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+			t.Fatalf("redirect = %d %q, want 302 %q", rec.Code, rec.Header().Get("Location"), want)
+		}
+	})
+
+	t.Run("public url overrides host and missing proto", func(t *testing.T) {
+		a := New(slog.New(slog.DiscardHandler), fakeDB{}, Options{
+			PublicURL: "https://mybox.tailnet.ts.net:8443",
+		})
+		req := httptest.NewRequest(http.MethodGet, "/i/"+tok, nil)
+		req.SetPathValue("token", tok)
+		req.RemoteAddr = "172.18.0.1:45678"
+		req.Host = "127.0.0.1:8080"
+		rec := httptest.NewRecorder()
+		a.inviteRedirect(rec, req)
+		want := "lite://invite?server=https%3A%2F%2Fmybox.tailnet.ts.net%3A8443&token=" + tok
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+			t.Fatalf("redirect = %d %q, want 302 %q", rec.Code, rec.Header().Get("Location"), want)
+		}
+	})
 }
 
 // --- Full Postgres 18 integration tests ---

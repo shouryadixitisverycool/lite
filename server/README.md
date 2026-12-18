@@ -131,7 +131,7 @@ LITE_ADMIN_ADDR=127.0.0.1:6060 go run ./cmd/lite-server
 go tool pprof http://127.0.0.1:6060/debug/pprof/heap
 ```
 
-In Docker, uncomment `LITE_ADMIN_ADDR` and the `127.0.0.1:6060:6060` port line in `docker-compose.yml`.
+In Docker, set `LITE_ADMIN_ADDR=:6060` in `.env` and uncomment the `127.0.0.1:6060:6060` port line in `docker-compose.yml`.
 
 ## Tests
 

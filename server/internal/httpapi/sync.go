@@ -286,11 +286,7 @@ func (a *API) requestOrigin(r *http.Request) string {
 			host = r.RemoteAddr
 		}
 		if a.trustForwardedProto(host) {
-			proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
-			if i := strings.IndexByte(proto, ','); i >= 0 {
-				proto = strings.TrimSpace(proto[:i])
-			}
-			if strings.EqualFold(proto, "https") {
+			if strings.EqualFold(lastHeaderValue(r.Header.Values("X-Forwarded-Proto")), "https") {
 				scheme = "https"
 			}
 		}
@@ -299,6 +295,21 @@ func (a *API) requestOrigin(r *http.Request) string {
 		return scheme + "://localhost"
 	}
 	return scheme + "://" + r.Host
+}
+
+// lastHeaderValue returns the last non-empty comma-separated entry across all
+// occurrences of a header, which is the value appended by the closest proxy.
+// Earlier entries come from the client and can be forged.
+func lastHeaderValue(values []string) string {
+	for i := len(values) - 1; i >= 0; i-- {
+		parts := strings.Split(values[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if v := strings.TrimSpace(parts[j]); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // trustForwardedProto reports whether X-Forwarded-Proto from peer host may be

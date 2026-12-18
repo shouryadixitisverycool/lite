@@ -6,12 +6,18 @@ on:
     paths:
       - "server/**"
       - "docker-compose.yml"
+      - "deploy/docker-compose.yml"
+      - "deploy/.env.example"
       - ".github/workflows/server.yml"
+      - ".github/scripts/compose-env.test.sh"
   pull_request:
     paths:
       - "server/**"
       - "docker-compose.yml"
+      - "deploy/docker-compose.yml"
+      - "deploy/.env.example"
       - ".github/workflows/server.yml"
+      - ".github/scripts/compose-env.test.sh"
 
 permissions:
   contents: read
@@ -65,6 +71,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Compose env passthrough tests
+        working-directory: .
+        run: bash .github/scripts/compose-env.test.sh
       # No QEMU needed: the Dockerfile cross-compiles in the builder stage
       # and the final stage has no RUN steps.
       - uses: docker/setup-buildx-action@v4
