@@ -54,7 +54,7 @@ The `caddy` container gets a free certificate from Let's Encrypt and renews it o
 
 ### Without a domain
 
-For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` line and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
+For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` and `LITE_TRUSTED_PROXIES` lines and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose --profile https rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
 
 ## What's running
 
@@ -167,9 +167,41 @@ Going back more than one release isn't guaranteed to work. If you need to, resto
 
 When the fix is out, put a `#` back in front of the `LITE_VERSION` line in `.env` and [update](#update).
 
-## HTTPS with a Caddy you already run
+## Behind a reverse proxy
 
-If the machine already runs Caddy for other sites, run `sudo docker compose rm -sf caddy` to remove the bundled one, which would hold ports 80 and 443, then delete the `COMPOSE_PROFILES=https` line from `.env` and add this to your Caddyfile:
+If you already run a reverse proxy on this machine, such as Caddy, nginx, Traefik or `tailscale serve`, first stop and remove the bundled Caddy so it does not hold ports 80 and 443:
+
+```sh
+cd ~/lite
+sudo docker compose --profile https rm -sf caddy
+```
+
+Next, delete `COMPOSE_PROFILES=https` from `.env`, check the two proxy variables below, and apply the change with `sudo docker compose up -d`:
+
+- `LITE_TRUSTED_PROXIES`: comma-separated IPs or CIDRs for your proxy. In Docker, a proxy on the host reaches the container through the compose bridge gateway, usually in `172.16.0.0/12`. Without this, every client arrives as that gateway IP and shares one login and registration rate-limit bucket. Keep `LITE_PUBLISH` bound to `127.0.0.1` whenever this is set, or direct callers can spoof `X-Forwarded-For`. The bundled `.env.example` already sets `172.16.0.0/12` for both bundled Caddy and host proxies. If your Docker daemon uses a custom address pool outside `172.16.0.0/12`, inspect `lite_default` with `docker network inspect lite_default` and put that subnet here.
+- `LITE_PUBLIC_URL`: the external `https://` origin, scheme and host with optional port and no path, that the server puts into friend invite URLs and deep links. Set this if your proxy does not send `X-Forwarded-Proto: https` or rewrites `Host`.
+
+### Tailscale serve
+
+Pick a free local port, such as `8080`, or another port if `8080` is busy. In `.env`, delete `COMPOSE_PROFILES=https` and set:
+
+```sh
+LITE_PUBLISH=127.0.0.1:<port>
+LITE_TRUSTED_PROXIES=172.16.0.0/12
+LITE_PUBLIC_URL=https://<machine>.<tailnet>.ts.net:<port>
+```
+
+Start the server with `sudo docker compose up -d`, then expose it over HTTPS on your tailnet:
+
+```sh
+tailscale serve --bg --https=<port> http://127.0.0.1:<port>
+```
+
+To serve on the default HTTPS port 443 instead, keep `LITE_PUBLISH=127.0.0.1:8080`, set `LITE_PUBLIC_URL=https://<machine>.<tailnet>.ts.net` without a port, and run `tailscale serve --bg --https=443 http://127.0.0.1:8080`.
+
+### Caddy, nginx or Traefik
+
+For a Caddy you already run on the host, add this to your Caddyfile:
 
 ```
 lite.example.com {
@@ -177,7 +209,9 @@ lite.example.com {
 }
 ```
 
-The server sets an `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up. Any other reverse proxy (nginx, Traefik) works the same way. Point it at `127.0.0.1:8080` and turn on WebSocket support, which live updates will use.
+Keep `LITE_TRUSTED_PROXIES=172.16.0.0/12` in `.env`, and set `LITE_PUBLIC_URL=https://lite.example.com` if you want to pin the invite origin.
+
+Nginx and Traefik work the same way. Point the proxy at `127.0.0.1:8080`, forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and enable WebSocket upgrades for `/v1/live`. The server sets `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up.
 
 ## Remove
 
