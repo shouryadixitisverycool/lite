@@ -15,10 +15,7 @@ const RELEASE_BUILD_TYPE_SIGNING =
 
 const RELEASE_SIGNING_BLOCK = `
         def releaseSigningProps = [
-            'LITE_RELEASE_STORE_FILE',
-            'LITE_RELEASE_STORE_PASSWORD',
-            'LITE_RELEASE_KEY_ALIAS',
-            'LITE_RELEASE_KEY_PASSWORD',
+${RELEASE_SIGNING_PROPS.map((prop) => `            '${prop}',`).join("\n")}
         ]
         def presentReleaseSigningProps = releaseSigningProps.findAll {
             def v = findProperty(it)

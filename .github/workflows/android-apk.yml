@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/') && 0 || 1 }}
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
 
       - name: Resolve build metadata and validate release tag
         id: meta
@@ -108,7 +108,7 @@ jobs:
           done < <(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
 
           others=$(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
-          all=$({ printf '%s\n' "$others"; [[ -z "$pre" ]] && echo "$tag"; } | grep -v '^$' | sort -V || true)
+          all=$({ printf '%s\n' "$others"; if [[ -z "$pre" ]]; then echo "$tag"; fi; } | grep -v '^$' | sort -V || true)
 
           previous=""
           if [[ -n "$others" ]]; then
@@ -234,7 +234,7 @@ jobs:
           [ -n "$ANDROID_KEY_PASSWORD" ] && count=$((count + 1))
 
           if [ "$count" -eq 0 ]; then
-            echo "::warning::Release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing. Falling back to the debug keystore; this APK cannot be upgraded in place by future CI builds."
+            echo "::warning::Release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing. Falling back to React Native's public template debug.keystore: anyone can sign updates with that key, and switching to release signing later will require uninstalling and reinstalling."
             echo "mode=debug" >> "$GITHUB_OUTPUT"
             echo "keystore_path=" >> "$GITHUB_OUTPUT"
             exit 0
@@ -246,8 +246,8 @@ jobs:
           fi
 
           ks="$RUNNER_TEMP/release.keystore"
+          install -m 600 /dev/null "$ks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ks"
-          chmod 600 "$ks"
           if [ ! -s "$ks" ]; then
             echo "::error::Decoded ANDROID_KEYSTORE_BASE64 is empty."
             exit 1
@@ -300,7 +300,7 @@ jobs:
           echo "$pkg_line"
           echo "$abi_line"
 
-          if ! grep -q "name='app.lite'" <<<"$pkg_line"; then
+          if ! grep -qF "name='app.lite'" <<<"$pkg_line"; then
             echo "::error::Unexpected package line: $pkg_line"
             exit 1
           fi
@@ -378,6 +378,11 @@ jobs:
           SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
         run: |
           set -euo pipefail
+          if [ "$SIGNING_MODE" != "release" ]; then
+            echo "::error::Refusing to publish a GitHub release signed with the public template debug keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD, then re-run the workflow."
+            exit 1
+          fi
+
           {
             echo "Android arm64-v8a APK for Lite $VERSION."
             echo ""
@@ -390,13 +395,9 @@ jobs:
             echo "Or download \`$APK_FILENAME\` on your phone and open it."
             echo ""
             echo "SHA-256: \`$APK_SHA256\`"
-            if [ "$SIGNING_MODE" != "release" ]; then
-              echo ""
-              echo "Note: signed with a one-off debug key because release signing secrets were not set. Upgrading in place from another build requires reinstalling."
-            fi
           } > notes.md
 
-          args=(--verify-tag --title "App $VERSION" --notes-file notes.md --generate-notes)
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "App $VERSION" --notes-file notes.md --generate-notes)
           if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           args+=("--latest=$LATEST")
