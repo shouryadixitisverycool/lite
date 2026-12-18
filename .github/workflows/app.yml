@@ -49,6 +49,11 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: apps/mobile/.jest-cache
+          key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}
+          restore-keys: jest-${{ runner.os }}-
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Typecheck
@@ -57,5 +62,7 @@ jobs:
         run: pnpm lint
       - name: Test
         run: pnpm test
+      - name: Render tests
+        run: pnpm test:render
       - name: Bench
         run: pnpm bench

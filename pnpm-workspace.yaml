@@ -3,3 +3,5 @@ packages:
   - packages/*
   # apps/wear is a Gradle project, not a JS package.
   - "!apps/wear"
+allowBuilds:
+  "@parcel/watcher": false

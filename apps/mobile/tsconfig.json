@@ -6,5 +6,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["src/**/*.node.test.ts"]
+  "exclude": ["src/**/*.node.test.ts", "src/**/*.render.test.tsx"]
 }
