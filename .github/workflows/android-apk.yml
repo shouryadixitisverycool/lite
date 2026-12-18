@@ -161,18 +161,18 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Resolve Android SDK and NDK versions
+      - name: Resolve Android NDK version
         id: android-sdk
         working-directory: apps/mobile
         run: |
           set -euo pipefail
-          read -r ndk_version compile_sdk build_tools < <(node -e '
+          read -r ndk_version build_tools < <(node -e '
             const fs = require("fs");
             const path = require("path");
             const rnPkg = require.resolve("react-native/package.json");
             const toml = fs.readFileSync(path.join(path.dirname(rnPkg), "gradle", "libs.versions.toml"), "utf8");
             const get = (k, fallback) => (toml.match(new RegExp("^" + k + "\\s*=\\s*\"([^\"]+)\"", "m"))?.[1] ?? fallback);
-            console.log(get("ndkVersion", "27.1.12297006"), get("compileSdk", "37"), get("buildTools", "37.0.0"));
+            console.log(get("ndkVersion", "27.1.12297006"), get("buildTools", "37.0.0"));
           ')
 
           ndk_preinstalled=false
@@ -180,24 +180,11 @@ jobs:
             ndk_preinstalled=true
           fi
 
-          platform_preinstalled=false
-          if [ -d "$ANDROID_HOME/platforms/android-$compile_sdk" ]; then
-            platform_preinstalled=true
-          fi
-
-          build_tools_preinstalled=false
-          if [ -d "$ANDROID_HOME/build-tools/$build_tools" ]; then
-            build_tools_preinstalled=true
-          fi
-
-          echo "Needed: ndk=$ndk_version (preinstalled=$ndk_preinstalled), platform=android-$compile_sdk (preinstalled=$platform_preinstalled), build-tools=$build_tools (preinstalled=$build_tools_preinstalled)"
+          echo "Needed: ndk=$ndk_version (preinstalled=$ndk_preinstalled), build-tools=$build_tools"
           {
             echo "ndk_version=$ndk_version"
             echo "ndk_preinstalled=$ndk_preinstalled"
-            echo "compile_sdk=$compile_sdk"
-            echo "platform_preinstalled=$platform_preinstalled"
             echo "build_tools=$build_tools"
-            echo "build_tools_preinstalled=$build_tools_preinstalled"
           } >> "$GITHUB_OUTPUT"
 
       - name: Cache Android NDK
@@ -208,37 +195,15 @@ jobs:
           path: ${{ env.ANDROID_HOME }}/ndk/${{ steps.android-sdk.outputs.ndk_version }}
           key: android-ndk-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}
 
-      - name: Cache Android platform and build-tools
-        id: sdk-cache
-        if: steps.android-sdk.outputs.platform_preinstalled != 'true' || steps.android-sdk.outputs.build_tools_preinstalled != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.ANDROID_HOME }}/platforms/android-${{ steps.android-sdk.outputs.compile_sdk }}
-            ${{ env.ANDROID_HOME }}/build-tools/${{ steps.android-sdk.outputs.build_tools }}
-          key: android-sdk-${{ runner.os }}-api${{ steps.android-sdk.outputs.compile_sdk }}-bt${{ steps.android-sdk.outputs.build_tools }}
-
-      - name: Install missing Android SDK packages
+      - name: Install Android NDK
+        if: steps.android-sdk.outputs.ndk_preinstalled != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         env:
           NDK_VERSION: ${{ steps.android-sdk.outputs.ndk_version }}
-          COMPILE_SDK: ${{ steps.android-sdk.outputs.compile_sdk }}
-          BUILD_TOOLS: ${{ steps.android-sdk.outputs.build_tools }}
         run: |
           set -euo pipefail
-          pkgs=()
-          [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] && pkgs+=("ndk;$NDK_VERSION")
-          [ ! -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK" ] && pkgs+=("platforms;android-$COMPILE_SDK")
-          [ ! -d "$ANDROID_HOME/build-tools/$BUILD_TOOLS" ] && pkgs+=("build-tools;$BUILD_TOOLS")
-
-          if [ "${#pkgs[@]}" -eq 0 ]; then
-            echo "All required Android SDK packages are present."
-            exit 0
-          fi
-
-          echo "Installing: ${pkgs[*]}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null || true
-          "$sdkmanager" "${pkgs[@]}"
+          "$sdkmanager" "ndk;$NDK_VERSION"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
