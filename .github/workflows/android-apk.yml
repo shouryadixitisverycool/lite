@@ -41,7 +41,6 @@ jobs:
       apk_filename: ${{ steps.meta.outputs.apk_filename }}
       artifact_name: ${{ steps.meta.outputs.artifact_name }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
-      latest: ${{ steps.meta.outputs.latest }}
       previous: ${{ steps.meta.outputs.previous }}
       signing_mode: ${{ steps.signing.outputs.mode }}
       apk_sha256: ${{ steps.verify.outputs.sha256 }}
@@ -64,7 +63,6 @@ jobs:
               echo "apk_filename=lite-${short_sha}-arm64.apk"
               echo "artifact_name=lite-android-apk"
               echo "prerelease=false"
-              echo "latest=false"
               echo "previous="
             } >> "$GITHUB_OUTPUT"
             exit 0
@@ -114,7 +112,6 @@ jobs:
           done < <(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
 
           others=$(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
-          all=$({ printf '%s\n' "$others"; if [[ -z "$pre" ]]; then echo "$tag"; fi; } | grep -v '^$' | sort -V || true)
 
           previous=""
           if [[ -n "$others" ]]; then
@@ -122,11 +119,8 @@ jobs:
           fi
 
           prerelease=false
-          latest=false
           if [[ -n "$pre" ]]; then
             prerelease=true
-          elif [[ "$(tail -n1 <<<"$all")" == "$tag" ]]; then
-            latest=true
           fi
 
           {
@@ -134,7 +128,6 @@ jobs:
             echo "apk_filename=lite-${version}-arm64.apk"
             echo "artifact_name=lite-${version}-arm64"
             echo "prerelease=$prerelease"
-            echo "latest=$latest"
             echo "previous=$previous"
           } >> "$GITHUB_OUTPUT"
 
@@ -384,14 +377,23 @@ jobs:
           APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
           APK_SHA256: ${{ needs.build.outputs.apk_sha256 }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
-          LATEST: ${{ needs.build.outputs.latest }}
           PREVIOUS: ${{ needs.build.outputs.previous }}
           SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
         run: |
           set -euo pipefail
           if [ "$SIGNING_MODE" != "release" ]; then
-            echo "::error::Refusing to publish a GitHub release signed with the public template debug keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD, then re-run the workflow."
+            echo "::error::Refusing to publish a GitHub release signed with the public template debug keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD, then re-run all jobs."
             exit 1
+          fi
+
+          stable='^app-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          latest=false
+          if [ "$PRERELEASE" != "true" ]; then
+            remote_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-v" --jq '.[].ref | sub("^refs/tags/"; "")')
+            highest_tag=$(grep -E "$stable" <<<"$remote_tags" | sort -V | tail -n1 || true)
+            if [ -z "$highest_tag" ] || [ "$highest_tag" = "$GITHUB_REF_NAME" ]; then
+              latest=true
+            fi
           fi
 
           {
@@ -411,5 +413,15 @@ jobs:
           args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "App $VERSION" --notes-file notes.md --generate-notes)
           if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
-          args+=("--latest=$LATEST")
+          args+=("--latest=$latest")
           gh release create "$GITHUB_REF_NAME" "${args[@]}" "dist/$APK_FILENAME" "dist/${APK_FILENAME}.sha256"
+
+          # Close any race where a higher stable app-v* release finished between
+          # the tag check above and gh release create.
+          if [ "$latest" = true ]; then
+            published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+            newest_release=$(grep -E "$stable" <<<"$published_tags" | sort -V | tail -n1 || true)
+            if [ -n "$newest_release" ] && [ "$newest_release" != "$GITHUB_REF_NAME" ]; then
+              gh release edit "$newest_release" --repo "$GITHUB_REPOSITORY" --latest
+            fi
+          fi
