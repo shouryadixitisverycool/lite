@@ -175,14 +175,16 @@ jobs:
             console.log(get("ndkVersion", "27.1.12297006"), get("buildTools", "37.0.0"));
           ')
 
+          ndk_path="$ANDROID_HOME/ndk/$ndk_version"
           ndk_preinstalled=false
-          if [ -d "$ANDROID_HOME/ndk/$ndk_version" ]; then
+          if [ -d "$ndk_path" ]; then
             ndk_preinstalled=true
           fi
 
-          echo "Needed: ndk=$ndk_version (preinstalled=$ndk_preinstalled), build-tools=$build_tools"
+          echo "Needed: ndk=$ndk_version (preinstalled=$ndk_preinstalled, path=$ndk_path), build-tools=$build_tools"
           {
             echo "ndk_version=$ndk_version"
+            echo "ndk_path=$ndk_path"
             echo "ndk_preinstalled=$ndk_preinstalled"
             echo "build_tools=$build_tools"
           } >> "$GITHUB_OUTPUT"
@@ -192,7 +194,7 @@ jobs:
         if: steps.android-sdk.outputs.ndk_preinstalled != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.ANDROID_HOME }}/ndk/${{ steps.android-sdk.outputs.ndk_version }}
+          path: ${{ steps.android-sdk.outputs.ndk_path }}
           key: android-ndk-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}
 
       - name: Install Android NDK
