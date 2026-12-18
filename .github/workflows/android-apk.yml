@@ -27,9 +27,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Cancel superseded runs on main or a branch. Queue tag runs so two tags
-  # pushed together never cancel each other.
-  group: android-apk-${{ startsWith(github.ref, 'refs/tags/') && 'tags' || github.ref }}
+  # Cancel superseded runs on main or a branch. Give each tag its own group so
+  # multiple tags pushed together never evict a pending release build.
+  group: android-apk-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
@@ -83,6 +83,12 @@ jobs:
           patch="${BASH_REMATCH[3]}"
           pre="${BASH_REMATCH[4]}"
           version="${major}.${minor}.${patch}${pre}"
+
+          app_version=$(jq -r '.expo.version' apps/mobile/app.json)
+          if [ "$app_version" != "$version" ]; then
+            echo "::error::Tag $tag expects expo.version=$version, but apps/mobile/app.json has \"$app_version\". Bump expo.version in apps/mobile/app.json on main before tagging."
+            exit 1
+          fi
 
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$tag points at $GITHUB_SHA, which is not on main. Tag a commit from main."
@@ -275,6 +281,7 @@ jobs:
           APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           BUILD_TOOLS: ${{ steps.android-sdk.outputs.build_tools }}
+          EXPECTED_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && steps.meta.outputs.version || '' }}
         run: |
           set -euo pipefail
           src="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
@@ -302,6 +309,10 @@ jobs:
 
           if ! grep -qF "name='app.lite'" <<<"$pkg_line"; then
             echo "::error::Unexpected package line: $pkg_line"
+            exit 1
+          fi
+          if [ -n "$EXPECTED_VERSION" ] && ! grep -qF "versionName='$EXPECTED_VERSION'" <<<"$pkg_line"; then
+            echo "::error::Expected versionName='$EXPECTED_VERSION', got: $pkg_line"
             exit 1
           fi
           if [ "$abi_line" != "native-code: 'arm64-v8a'" ]; then
