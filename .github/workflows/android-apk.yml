@@ -1,0 +1,427 @@
+name: android-apk
+
+# Builds an arm64-v8a Android release APK on ubuntu-latest (x64), since the NDK
+# and Hermes have no linux-arm64 build.
+#
+#   push to main (mobile/core/lockfile) -> build APK, upload 14-day artifact
+#   workflow_dispatch                   -> build APK, upload 14-day artifact
+#   tag app-vX.Y.Z[-pre]                -> build APK, upload artifact, publish
+#                                          GitHub release with APK and SHA-256
+#
+# Third-party actions are pinned by commit SHA.
+# Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+
+on:
+  push:
+    tags: ["app-v*"]
+    branches: [main]
+    # GitHub ignores paths for tag pushes, so every app-v* tag runs.
+    paths:
+      - "apps/mobile/**"
+      - "packages/core/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Cancel superseded runs on main or a branch. Give each tag its own group so
+  # multiple tags pushed together never evict a pending release build.
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      apk_filename: ${{ steps.meta.outputs.apk_filename }}
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      previous: ${{ steps.meta.outputs.previous }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
+      apk_sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
+
+      - name: Resolve build metadata and validate release tag
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            short_sha="${GITHUB_SHA:0:7}"
+            {
+              echo "version=sha-${short_sha}"
+              echo "apk_filename=lite-${short_sha}-arm64.apk"
+              echo "artifact_name=lite-android-apk"
+              echo "prerelease=false"
+              echo "previous="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          tag="$GITHUB_REF_NAME"
+          semver='^app-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          stable='^app-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+          if [[ ! "$tag" =~ $semver ]]; then
+            echo "::error::$tag is not app-vX.Y.Z or app-vX.Y.Z-prerelease"
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[3]}"
+          pre="${BASH_REMATCH[4]}"
+          version="${major}.${minor}.${patch}${pre}"
+
+          app_version=$(jq -r '.expo.version' apps/mobile/app.json)
+          if [ "$app_version" != "$version" ]; then
+            echo "::error::Tag $tag expects expo.version=$version, but apps/mobile/app.json has \"$app_version\". Bump expo.version in apps/mobile/app.json on main before tagging."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$tag points at $GITHUB_SHA, which is not on main. Tag a commit from main."
+            exit 1
+          fi
+
+          if err=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" 2>&1 >/dev/null); then
+            echo "::error::$tag already has a release. Tag a new version instead of re-running this one."
+            exit 1
+          elif [ "$err" != "release not found" ]; then
+            echo "::error::Could not check for an existing release: $err"
+            exit 1
+          fi
+
+          base="app-v${major}.${minor}.${patch}"
+          while IFS= read -r other; do
+            [ -z "$other" ] && continue
+            if [ "$(printf '%s\n%s\n' "$other" "$base" | sort -V | tail -n1)" = "$other" ] &&
+              git merge-base --is-ancestor "$other" "$GITHUB_SHA"; then
+              echo "::error::$GITHUB_SHA already contains $other, a higher version than $tag."
+              exit 1
+            fi
+          done < <(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
+
+          others=$(git tag -l 'app-v*' | grep -E "$stable" | grep -vxF "$tag" || true)
+
+          previous=""
+          if [[ -n "$others" ]]; then
+            previous=$({ printf '%s\n' "$others"; echo "$tag"; } | sort -V | grep -B1 -xF "$tag" | grep -vxF "$tag" || true)
+          fi
+
+          prerelease=false
+          if [[ -n "$pre" ]]; then
+            prerelease=true
+          fi
+
+          {
+            echo "version=$version"
+            echo "apk_filename=lite-${version}-arm64.apk"
+            echo "artifact_name=lite-${version}-arm64"
+            echo "prerelease=$prerelease"
+            echo "previous=$previous"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Corepack installs the pnpm version pinned in package.json's packageManager field.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Find pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Resolve Android NDK version
+        id: android-sdk
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          read -r ndk_version build_tools < <(node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const rnPkg = require.resolve("react-native/package.json");
+            const toml = fs.readFileSync(path.join(path.dirname(rnPkg), "gradle", "libs.versions.toml"), "utf8");
+            const get = (k, fallback) => (toml.match(new RegExp("^" + k + "\\s*=\\s*\"([^\"]+)\"", "m"))?.[1] ?? fallback);
+            console.log(get("ndkVersion", "27.1.12297006"), get("buildTools", "37.0.0"));
+          ')
+
+          ndk_path="$ANDROID_HOME/ndk/$ndk_version"
+          ndk_preinstalled=false
+          if [ -d "$ndk_path" ]; then
+            ndk_preinstalled=true
+          fi
+
+          echo "Needed: ndk=$ndk_version (preinstalled=$ndk_preinstalled, path=$ndk_path), build-tools=$build_tools"
+          {
+            echo "ndk_version=$ndk_version"
+            echo "ndk_path=$ndk_path"
+            echo "ndk_preinstalled=$ndk_preinstalled"
+            echo "build_tools=$build_tools"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Cache Android NDK
+        id: ndk-cache
+        if: steps.android-sdk.outputs.ndk_preinstalled != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.android-sdk.outputs.ndk_path }}
+          key: android-ndk-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}
+
+      - name: Install Android NDK
+        if: steps.android-sdk.outputs.ndk_preinstalled != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
+        env:
+          NDK_VERSION: ${{ steps.android-sdk.outputs.ndk_version }}
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "ndk;$NDK_VERSION"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: false
+          cache-cleanup: on-success
+
+      - name: Expo prebuild (Android)
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          CI=1 pnpm exec expo prebuild --platform android --no-install
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+      - name: Prepare signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          count=0
+          [ -n "$ANDROID_KEYSTORE_BASE64" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEY_ALIAS" ] && count=$((count + 1))
+          [ -n "$ANDROID_KEY_PASSWORD" ] && count=$((count + 1))
+
+          if [ "$count" -eq 0 ]; then
+            echo "::warning::Release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing. Falling back to React Native's public template debug.keystore: anyone can sign updates with that key, and switching to release signing later will require uninstalling and reinstalling."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$count" -ne 4 ]; then
+            echo "::error::Only $count of 4 Android signing secrets are set. Configure all four (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) or unset all of them."
+            exit 1
+          fi
+
+          ks="$RUNNER_TEMP/release.keystore"
+          install -m 600 /dev/null "$ks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ks"
+          if [ ! -s "$ks" ]; then
+            echo "::error::Decoded ANDROID_KEYSTORE_BASE64 is empty."
+            exit 1
+          fi
+          keytool -list -keystore "$ks" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "mode=release" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$ks" >> "$GITHUB_OUTPUT"
+
+      - name: Build arm64-v8a release APK
+        working-directory: apps/mobile/android
+        env:
+          ORG_GRADLE_PROJECT_LITE_RELEASE_STORE_FILE: ${{ steps.signing.outputs.keystore_path }}
+          ORG_GRADLE_PROJECT_LITE_RELEASE_STORE_PASSWORD: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ORG_GRADLE_PROJECT_LITE_RELEASE_KEY_ALIAS: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ORG_GRADLE_PROJECT_LITE_RELEASE_KEY_PASSWORD: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Stage and verify APK
+        id: verify
+        env:
+          APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          BUILD_TOOLS: ${{ steps.android-sdk.outputs.build_tools }}
+          EXPECTED_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && steps.meta.outputs.version || '' }}
+        run: |
+          set -euo pipefail
+          src="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$src" ]; then
+            echo "::error::Expected APK not found at $src"
+            exit 1
+          fi
+
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist"
+          cp "$src" "$dist/$APK_FILENAME"
+          (cd "$dist" && sha256sum "$APK_FILENAME" > "${APK_FILENAME}.sha256")
+
+          apk="$dist/$APK_FILENAME"
+          bt_dir="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          if [ ! -x "$bt_dir/aapt2" ]; then
+            bt_dir=$(dirname "$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name aapt2 | sort -V | tail -n1)")
+          fi
+
+          badging=$("$bt_dir/aapt2" dump badging "$apk")
+          pkg_line=$(grep -m1 '^package:' <<<"$badging")
+          abi_line=$(grep -m1 '^native-code:' <<<"$badging")
+          echo "$pkg_line"
+          echo "$abi_line"
+
+          if ! grep -qF "name='app.lite'" <<<"$pkg_line"; then
+            echo "::error::Unexpected package line: $pkg_line"
+            exit 1
+          fi
+          if [ -n "$EXPECTED_VERSION" ] && ! grep -qF "versionName='$EXPECTED_VERSION'" <<<"$pkg_line"; then
+            echo "::error::Expected versionName='$EXPECTED_VERSION', got: $pkg_line"
+            exit 1
+          fi
+          if [ "$abi_line" != "native-code: 'arm64-v8a'" ]; then
+            echo "::error::Expected arm64-v8a only, got: $abi_line"
+            exit 1
+          fi
+
+          abis=$(unzip -Z1 "$apk" 'lib/*' | awk -F/ '{print $2}' | sort -u)
+          if [ "$abis" != "arm64-v8a" ]; then
+            echo "::error::Expected only lib/arm64-v8a in APK, found: $abis"
+            exit 1
+          fi
+
+          certs=$("$bt_dir/apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          if [ "$SIGNING_MODE" = "release" ] && grep -q 'CN=Android Debug' <<<"$certs"; then
+            echo "::error::Release signing was requested, but the APK was signed with the debug certificate."
+            exit 1
+          fi
+
+          apk_sha256=$(awk '{print $1}' "$dist/${APK_FILENAME}.sha256")
+          apk_size=$(du -h "$apk" | awk '{print $1}')
+          echo "sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Android APK"
+            echo ""
+            echo "- File: \`$APK_FILENAME\` ($apk_size)"
+            echo "- Package: \`app.lite\`"
+            echo "- ABI: \`arm64-v8a\`"
+            echo "- Signing: \`$SIGNING_MODE\`"
+            echo "- SHA-256: \`$apk_sha256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/dist/${{ steps.meta.outputs.apk_filename }}
+            ${{ runner.temp }}/dist/${{ steps.meta.outputs.apk_filename }}.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: dist
+
+      - name: Verify APK checksum
+        working-directory: dist
+        env:
+          APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
+        run: sha256sum -c "${APK_FILENAME}.sha256"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APK_FILENAME: ${{ needs.build.outputs.apk_filename }}
+          APK_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+          SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGNING_MODE" != "release" ]; then
+            echo "::error::Refusing to publish a GitHub release signed with the public template debug keystore. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD, then re-run all jobs."
+            exit 1
+          fi
+
+          stable='^app-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          latest=false
+          if [ "$PRERELEASE" != "true" ]; then
+            remote_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-v" --jq '.[].ref | sub("^refs/tags/"; "")')
+            highest_tag=$(grep -E "$stable" <<<"$remote_tags" | sort -V | tail -n1 || true)
+            if [ -z "$highest_tag" ] || [ "$highest_tag" = "$GITHUB_REF_NAME" ]; then
+              latest=true
+            fi
+          fi
+
+          {
+            echo "Android arm64-v8a APK for Lite $VERSION."
+            echo ""
+            echo "Install over USB:"
+            echo ""
+            echo '```sh'
+            echo "adb install -r $APK_FILENAME"
+            echo '```'
+            echo ""
+            echo "Or download \`$APK_FILENAME\` on your phone and open it."
+            echo ""
+            echo "SHA-256: \`$APK_SHA256\`"
+          } > notes.md
+
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "App $VERSION" --notes-file notes.md --generate-notes)
+          if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          args+=("--latest=$latest")
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" "dist/$APK_FILENAME" "dist/${APK_FILENAME}.sha256"
+
+          # Close any race where a higher stable app-v* release finished between
+          # the tag check above and gh release create.
+          if [ "$latest" = true ]; then
+            published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+            newest_release=$(grep -E "$stable" <<<"$published_tags" | sort -V | tail -n1 || true)
+            if [ -n "$newest_release" ] && [ "$newest_release" != "$GITHUB_REF_NAME" ]; then
+              gh release edit "$newest_release" --repo "$GITHUB_REPOSITORY" --latest
+            fi
+          fi
