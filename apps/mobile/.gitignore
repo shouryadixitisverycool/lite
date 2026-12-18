@@ -3,6 +3,7 @@ node_modules/
 
 # Expo
 .expo/
+.jest-cache/
 dist/
 web-build/
 expo-env.d.ts
