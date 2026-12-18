@@ -45,6 +45,16 @@ services:
       LITE_DATABASE_URL: postgres://${POSTGRES_USER:-lite}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-lite}?sslmode=disable
       LITE_LOG_LEVEL: ${LITE_LOG_LEVEL:-info}
       LITE_LOG_FORMAT: ${LITE_LOG_FORMAT:-json}
+      # Comma-separated IPs or CIDRs for reverse proxies whose X-Forwarded-For
+      # and X-Forwarded-Proto headers the server trusts. Empty by default so
+      # direct connections cannot spoof headers. Set to 172.16.0.0/12 in .env
+      # (as .env.example does) when using the bundled Caddy profile or a host
+      # reverse proxy, and keep LITE_PUBLISH bound to 127.0.0.1.
+      LITE_TRUSTED_PROXIES: ${LITE_TRUSTED_PROXIES:-}
+      LITE_PUBLIC_URL: ${LITE_PUBLIC_URL:-}
+      LITE_SHUTDOWN_TIMEOUT: ${LITE_SHUTDOWN_TIMEOUT:-}
+      LITE_LIVE_PING_INTERVAL: ${LITE_LIVE_PING_INTERVAL:-}
+      LITE_ADMIN_ADDR: ${LITE_ADMIN_ADDR:-}
     ports:
       # Only this machine can reach port 8080 by default. Phones come in
       # through HTTPS (the caddy service below). LITE_PUBLISH=8080 opens
