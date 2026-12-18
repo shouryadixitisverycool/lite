@@ -124,6 +124,7 @@ function installFakeNetwork() {
   let rev = 0;
   let displayName = "alex";
   const sockets: FakeSocketInstance[] = [];
+  const unhandledRequests: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
 
@@ -137,7 +138,9 @@ function installFakeNetwork() {
     async (input: string, init?: { method?: string; body?: string }) => {
       const url = new URL(input);
       if (url.origin !== SERVER_URL) {
-        throw new Error(`Unexpected fetch origin in render test: ${input}`);
+        const message = `Unexpected fetch origin in render test: ${input}`;
+        unhandledRequests.push(message);
+        throw new Error(message);
       }
       if (url.pathname === "/v1/meta") {
         return jsonResponse(200, {
@@ -194,9 +197,9 @@ function installFakeNetwork() {
         };
         return jsonResponse(200, res);
       }
-      throw new Error(
-        `Unhandled fetch in render test: ${init?.method ?? "GET"} ${input}`,
-      );
+      const message = `Unhandled fetch in render test: ${init?.method ?? "GET"} ${input}`;
+      unhandledRequests.push(message);
+      throw new Error(message);
     },
   );
 
@@ -233,6 +236,7 @@ function installFakeNetwork() {
   return {
     fetchMock,
     sockets,
+    unhandledRequests,
     restore() {
       globalThis.fetch = originalFetch;
       globalThis.WebSocket = originalWebSocket;
@@ -269,21 +273,26 @@ describe("navigation render smoke test", () => {
 
   afterEach(async () => {
     let errors: string[] = [];
+    let unhandledFetches: string[] = [];
     try {
       // Unmount while the in-memory SQLite DB and fake network are still live
-      // so SyncLoop.stop() and unmount effects finish cleanly.
+      // so SyncLoop.stop() and unmount effects finish cleanly, then flush a
+      // microtask turn for any in-flight async reads before closing the DB.
       await cleanup();
+      await Promise.resolve();
+      await Promise.resolve();
     } finally {
       errors = [...consoleErrors];
+      unhandledFetches = [...(network?.unhandledRequests ?? [])];
       consoleErrorSpy?.mockRestore();
       consoleErrorSpy = null;
-      alertSpy?.mockRestore();
       alertSpy = null;
       jest.restoreAllMocks();
       network?.restore();
       network = null;
       mockSqliteDb?.close();
       mockSqliteDb = null;
+      // renderRouter enables fake timers internally; restore real timers per test.
       jest.useRealTimers();
     }
     if (errors.length > 0) {
@@ -291,10 +300,17 @@ describe("navigation render smoke test", () => {
         `Unexpected console.error during render test:\n${errors.join("\n")}`,
       );
     }
+    if (unhandledFetches.length > 0) {
+      throw new Error(
+        `Unhandled fetch requests during render test:\n${unhandledFetches.join("\n")}`,
+      );
+    }
   });
 
   it("walks first launch -> onboarding -> home -> workout -> friends without render or console errors", async () => {
     const router = await renderRouter("./src/app");
+    // Pin the fake clock installed by renderRouter so relative labels stay deterministic.
+    jest.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
 
     // 1. First launch shows the onboarding splash.
     const getStarted = await screen.findByRole("button", {

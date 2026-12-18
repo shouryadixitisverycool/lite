@@ -1,14 +1,14 @@
 /** @type {import("jest").Config} */
 module.exports = {
+  // Targets Android so the smoke test exercises Android-specific modules
+  // (rest-notification.android.ts, haptic.android.ts, number-stepper.android.tsx).
   preset: "jest-expo/android",
   testMatch: ["<rootDir>/src/**/*.render.test.tsx"],
+  // jest-expo sets passWithNoTests: true; override so a broken glob fails CI.
+  passWithNoTests: false,
+  // renderRouter lazily transforms src/app/* and @lite/core inside the test body,
+  // which can approach Jest's 5 s default on a cold cache.
+  testTimeout: 30_000,
   setupFilesAfterEnv: ["<rootDir>/jest.setup.cjs"],
   cacheDirectory: "<rootDir>/.jest-cache",
-  // jest-expo's default pattern negates `.pnpm`, which makes Babel transform every CJS dependency in pnpm's store.
-  // Require `.pnpm/` only on the outer segment so only RN/Expo/navigation packages are transformed.
-  transformIgnorePatterns: [
-    "/node_modules/(?!(\\.pnpm/|(jest-)?react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation))",
-    "/node_modules/react-native-reanimated/plugin/",
-    "/node_modules/@react-native/babel-preset/",
-  ],
 };
