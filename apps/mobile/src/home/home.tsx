@@ -1,8 +1,9 @@
 import { Link, Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
+import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
 import { HistoryItem } from "@/workout/history-item";
@@ -26,9 +27,9 @@ export function Home({ onStart }: { onStart: () => void }) {
     rows: HistoryRow[];
     friends: number;
   } | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      void app.store
+  const refresh = useCallback(
+    () =>
+      app.store
         .read(async (db) => ({
           rows: await readHistory(db, app.ownerId),
           friends:
@@ -38,8 +39,21 @@ export function Home({ onStart }: { onStart: () => void }) {
               )
             )?.n ?? 0,
         }))
-        .then(setData);
-    }, [app]),
+        .then(setData),
+    [app],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
+  // A workout finished on another device shows without leaving home.
+  useEffect(
+    () =>
+      app.sync.engine.subscribe((e) => {
+        if (e.type === "cycle_succeeded" && cycleChangedRows(e)) void refresh();
+      }),
+    [app, refresh],
   );
   if (!data) return null;
 
