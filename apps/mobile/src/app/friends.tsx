@@ -11,7 +11,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -117,8 +117,17 @@ export default function FriendsScreen() {
   );
 
   const react = useToggleReaction(refresh);
-  const { remove: removeFriend, removing: removingIds } =
-    useRemoveFriend(refresh);
+  const {
+    remove: removeFriend,
+    removing: removingIds,
+    removed: removedIds,
+    syncRemoved,
+  } = useRemoveFriend(refresh);
+  // Once a read no longer lists a removed friend, stop hiding them, so a
+  // later re-add shows up.
+  useEffect(() => {
+    if (view) syncRemoved(view.overview.friends.map((f) => f.owner.userId));
+  }, [view, syncRemoved]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -138,12 +147,12 @@ export default function FriendsScreen() {
   // The seeded library first, then the custom exercises the pull brought.
   const nameOf: NameOf = (id) =>
     resolveExerciseName(id, overview.customExerciseNames) ?? undefined;
-  const live = overview.friends.filter(
-    (f) => f.activity.kind === "training_now",
+  // Hide friends removed here whose drop hasn't reached the local owners list.
+  const friends = overview.friends.filter(
+    (f) => !removedIds.has(f.owner.userId),
   );
-  const others = overview.friends.filter(
-    (f) => f.activity.kind !== "training_now",
-  );
+  const live = friends.filter((f) => f.activity.kind === "training_now");
+  const others = friends.filter((f) => f.activity.kind !== "training_now");
   // Friends' timestamps come from server time, so "Today" and elapsed time
   // compare against server time too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
@@ -173,7 +182,7 @@ export default function FriendsScreen() {
           <Text style={styles.bannerText}>You and {added} are now friends</Text>
         </Pressable>
       ) : null}
-      {overview.friends.length === 0 ? (
+      {friends.length === 0 ? (
         <EmptyState onAdd={() => router.push("/add-friend")} />
       ) : (
         <>
@@ -190,7 +199,7 @@ export default function FriendsScreen() {
           <SectionTitle title="This week" />
           <WeekStrip
             letters={dayLetters(overview.dayBoundariesMs)}
-            friends={overview.friends}
+            friends={friends}
           />
           {others.length > 0 && <SectionTitle title="Recent" />}
           {others.map((f) => (

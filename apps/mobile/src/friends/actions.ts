@@ -59,6 +59,9 @@ export function useRemoveFriend(
 ) {
   const app = useAppStore();
   const [removing, setRemoving] = useState<ReadonlySet<Uuid>>(new Set());
+  // Removed on the server but maybe still in the local owners list: the pull
+  // that drops them can fail or wait out a backoff. Lists hide these.
+  const [removed, setRemoved] = useState<ReadonlySet<Uuid>>(new Set());
   const inFlight = useRef(new Set<Uuid>());
   // The request outlives the screen if you leave mid-way. Navigating then
   // would act on whatever screen you're on now.
@@ -100,6 +103,7 @@ export function useRemoveFriend(
                   return;
                 }
                 // Until a pull drops them from owners, they'd still be listed.
+                setRemoved((prev) => new Set(prev).add(owner.userId));
                 const synced = app.sync.engine.requestCycle("manual_refresh");
                 if (waitForSync) await synced;
                 settle(owner.userId);
@@ -111,7 +115,14 @@ export function useRemoveFriend(
       ),
     [app, onRemoved, settle, waitForSync],
   );
-  return { remove, removing };
+  /** Call with the friends a read found. Ids it no longer has stop being hidden. */
+  const syncRemoved = useCallback((present: readonly Uuid[]) => {
+    setRemoved((prev) => {
+      const still = [...prev].filter((id) => present.includes(id));
+      return still.length === prev.size ? prev : new Set(still);
+    });
+  }, []);
+  return { remove, removing, removed, syncRemoved };
 }
 
 /** Accepts a friend invite token and starts a sync, so the new friend's rows arrive right away. */

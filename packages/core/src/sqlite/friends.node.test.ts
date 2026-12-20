@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createLocalWriter,
   createNodeSqliteDriver,
+  localDayBoundaries,
   type PullOwner,
   reactionId,
   readFriendsOverview,
@@ -574,6 +575,41 @@ describe("readFriendWorkoutDetail", () => {
 });
 
 describe("readFriendsOverview enhancements", () => {
+  it("builds the default week-strip days from server time", async () => {
+    const { store } = await openMemory();
+    // The server's clock is an hour past the device's next local midnight, so
+    // device and server disagree on which day it is, in any time zone.
+    const nowMs = Date.parse("2026-12-15T21:30:00.000Z");
+    const d = new Date(nowMs);
+    const nextMidnight = new Date(
+      d.getFullYear(),
+      d.getMonth(),
+      d.getDate() + 1,
+    ).getTime();
+    const offset = nextMidnight - nowMs + 3_600_000;
+    expect(localDayBoundaries(nowMs + offset)).not.toEqual(
+      localDayBoundaries(nowMs),
+    );
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS, serverClockOffsetMs: offset });
+    });
+    const overview = await store.read((db) =>
+      readFriendsOverview(db, { nowMs }),
+    );
+    expect(overview.dayBoundariesMs).toEqual(
+      localDayBoundaries(nowMs + offset),
+    );
+  });
+
+  it("still rejects explicit boundaries that aren't ascending", async () => {
+    const { store } = await openMemory();
+    await expect(
+      store.read((db) =>
+        readFriendsOverview(db, { nowMs: 0, dayBoundariesMs: [2, 1] }),
+      ),
+    ).rejects.toThrow("strictly ascending");
+  });
+
   it("returns customExerciseNames for referenced exercises and ownerNames including self", async () => {
     const { store } = await openMemory();
     const liveWorkoutId = u(0x500);
