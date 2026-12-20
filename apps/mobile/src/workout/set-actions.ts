@@ -1,8 +1,14 @@
 import {
-  detectPrKinds,
+  detectPrKindsWithPriorBest,
+  type LoadPriorExercisePrBests,
   type LocalWriter,
+  readPriorExercisePrBests,
+  recomputeWorkoutExercisePrs,
+  type SetPatch,
   type SqlDatabase,
+  type StoredWorkoutSet,
   type SyncStoreTx,
+  samePrKinds,
   type Timestamp,
   type Uuid,
 } from "@lite/core";
@@ -94,6 +100,63 @@ export function createSetActions(options: {
     return set;
   };
 
+  const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
+    readPriorExercisePrBests(db, query);
+
+  // Writes a patch to a completed set together with its freshly computed
+  // `prKinds` in one outbox op, then recomputes any other sets of the same
+  // exercise in this workout using the same prior-workout baseline.
+  const patchCompletedSetAndRecompute = async (
+    tx: SyncStoreTx,
+    set: StoredWorkoutSet,
+    patch: SetPatch,
+    options: { alwaysIncludePrKinds: boolean },
+  ) => {
+    const updatedSet: StoredWorkoutSet = {
+      ...set,
+      ...(patch.weightG !== undefined ? { weightG: patch.weightG } : {}),
+      ...(patch.reps !== undefined ? { reps: patch.reps } : {}),
+      ...(patch.completedAt !== undefined
+        ? { completedAt: patch.completedAt }
+        : {}),
+    };
+    const entry = await tx.getEntry(set.entryId);
+    if (!entry || updatedSet.type === "warmup") {
+      const needsPrPatch =
+        options.alwaysIncludePrKinds || !samePrKinds(set.prKinds, []);
+      await writer.patchSet(tx, set.id, {
+        ...patch,
+        ...(needsPrPatch ? { prKinds: [] } : {}),
+      });
+      return;
+    }
+    const workout = await tx.getWorkout(set.workoutId);
+    const priorBest = workout
+      ? await loadPriorBest(tx, {
+          ownerId: set.ownerId,
+          exerciseId: entry.exerciseId,
+          beforeStartedAt: workout.startedAt,
+          excludeWorkoutId: workout.id,
+        })
+      : undefined;
+    const prKinds = priorBest
+      ? await detectPrKindsWithPriorBest(tx, updatedSet, priorBest)
+      : [];
+    const needsPrPatch =
+      options.alwaysIncludePrKinds || !samePrKinds(set.prKinds, prKinds);
+    await writer.patchSet(tx, set.id, {
+      ...patch,
+      ...(needsPrPatch ? { prKinds } : {}),
+    });
+    await recomputeWorkoutExercisePrs(tx, writer, {
+      ownerId: set.ownerId,
+      workoutId: set.workoutId,
+      exerciseId: entry.exerciseId,
+      loadPriorBest,
+      ...(priorBest ? { priorBest } : {}),
+    });
+  };
+
   return {
     async startWorkout(tx, ownerId, workoutId, startedAt) {
       const open = await db.get(
@@ -145,24 +208,57 @@ export function createSetActions(options: {
         );
         fill = fillFromHint(set, hintFor(index, lastTime));
       }
-      const prKinds = await detectPrKinds(tx, { ...set, ...fill, completedAt });
-      await writer.patchSet(tx, setId, { ...fill, completedAt, prKinds });
+      await patchCompletedSetAndRecompute(
+        tx,
+        set,
+        { ...fill, completedAt },
+        { alwaysIncludePrKinds: true },
+      );
     },
 
     async uncompleteSet(tx, setId) {
-      await openSet(tx, setId);
+      const set = await openSet(tx, setId);
       await writer.patchSet(tx, setId, { completedAt: null, prKinds: [] });
+      if (set.type === "warmup") return;
+      const entry = await tx.getEntry(set.entryId);
+      if (entry) {
+        await recomputeWorkoutExercisePrs(tx, writer, {
+          ownerId: set.ownerId,
+          workoutId: set.workoutId,
+          exerciseId: entry.exerciseId,
+          loadPriorBest,
+        });
+      }
     },
 
     async setWeight(tx, setId, weightG) {
-      await openSet(tx, setId);
-      await writer.patchSet(tx, setId, { weightG });
+      const set = await openSet(tx, setId);
+      if (set.completedAt === null) {
+        await writer.patchSet(tx, setId, { weightG });
+        return;
+      }
+      await patchCompletedSetAndRecompute(
+        tx,
+        set,
+        { weightG },
+        { alwaysIncludePrKinds: false },
+      );
     },
 
     async addReps(tx, setId, delta, emptyReps) {
       const set = await openSet(tx, setId);
       const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
-      if (reps !== set.reps) await writer.patchSet(tx, setId, { reps });
+      if (reps === set.reps) return;
+      if (set.completedAt === null) {
+        await writer.patchSet(tx, setId, { reps });
+        return;
+      }
+      await patchCompletedSetAndRecompute(
+        tx,
+        set,
+        { reps },
+        { alwaysIncludePrKinds: false },
+      );
     },
 
     async finishWorkout(tx, workoutId, finishedAt) {

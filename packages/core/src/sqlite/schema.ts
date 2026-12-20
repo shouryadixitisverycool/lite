@@ -229,6 +229,14 @@ CREATE TABLE watch_inbox (
 CREATE INDEX watch_inbox_set_ok ON watch_inbox (set_id, msg_id) WHERE ok = 1;
 `,
   },
+  {
+    version: 3,
+    // Serves PR detection's prior-workout max query without scanning every
+    // workout or entry for the user.
+    sql: `
+CREATE INDEX exercise_entries_owner_exercise ON exercise_entries (owner_id, exercise_id);
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

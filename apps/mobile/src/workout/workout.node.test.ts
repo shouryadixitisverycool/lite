@@ -204,6 +204,174 @@ describe("uncompleteSet", () => {
   });
 });
 
+describe("PR badge maintenance across edits and undo", () => {
+  it("removes the PR badge when lowering weight on a completed PR set", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[70_000, 8, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    expect((await t.getSet(id))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    await t.run((tx) => t.actions.setWeight(tx, id, 50_000));
+    expect(await t.getSet(id)).toMatchObject({
+      weightG: 50_000,
+      reps: 8,
+      prKinds: [],
+    });
+  });
+
+  it("adds PR badges when raising weight or reps on a completed non-PR set", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[50_000, 8, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    expect((await t.getSet(id))?.prKinds).toEqual([]);
+
+    // Raise weight above 60 kg -> earns weight, oneRm, volume.
+    await t.run((tx) => t.actions.setWeight(tx, id, 70_000));
+    expect((await t.getSet(id))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Raise reps from 8 to 9 -> also earns reps.
+    await t.run((tx) => t.actions.addReps(tx, id, 1, 0));
+    expect((await t.getSet(id))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+      "reps",
+    ]);
+
+    // Lower weight back to 50 kg and reps back to 8 -> badges cleared.
+    await t.run((tx) => t.actions.setWeight(tx, id, 50_000));
+    await t.run((tx) => t.actions.addReps(tx, id, -1, 0));
+    expect((await t.getSet(id))?.prKinds).toEqual([]);
+  });
+
+  it("keeps later completed sets accurate when earlier sets are edited, unticked, or completed out of order", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [70_000, 8, false],
+          [75_000, 8, false],
+        ],
+      ],
+    ]);
+    const set1 = today.setIds[0]?.[0] as Uuid;
+    const set2 = today.setIds[0]?.[1] as Uuid;
+
+    // Complete ascending sets: 70 kg then 75 kg; both earn weight/oneRm/volume.
+    await t.run((tx) =>
+      t.actions.completeSet(tx, set1, "2026-12-16T09:05:00.000Z"),
+    );
+    await t.run((tx) =>
+      t.actions.completeSet(tx, set2, "2026-12-16T09:10:00.000Z"),
+    );
+    expect((await t.getSet(set1))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Raise set 1 above set 2 (80 kg > 75 kg): set 2's stale PR badges clear!
+    await t.run((tx) => t.actions.setWeight(tx, set1, 80_000));
+    expect((await t.getSet(set1))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([]);
+
+    // Untick set 1 (80 kg): set 2 (75 kg) beats 60 kg baseline again!
+    await t.run((tx) => t.actions.uncompleteSet(tx, set1));
+    expect((await t.getSet(set1))?.prKinds).toEqual([]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Re-complete set 1 (80 kg) with an earlier completedAt than set 2:
+    // set 2's stale PR badges clear again!
+    await t.run((tx) =>
+      t.actions.completeSet(tx, set1, "2026-12-16T09:05:00.000Z"),
+    );
+    expect((await t.getSet(set1))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([]);
+
+    // Lower set 1 below set 2 (65 kg): set 2 (75 kg) regains PR badges!
+    await t.run((tx) => t.actions.setWeight(tx, set1, 65_000));
+    expect((await t.getSet(set1))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+  });
+
+  it("clears set 2 PR badges when unticking the first-ever baseline set", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [70_000, 8, false],
+          [75_000, 8, false],
+        ],
+      ],
+    ]);
+    const set1 = today.setIds[0]?.[0] as Uuid;
+    const set2 = today.setIds[0]?.[1] as Uuid;
+
+    await t.run((tx) =>
+      t.actions.completeSet(tx, set1, "2026-12-16T09:05:00.000Z"),
+    );
+    await t.run((tx) =>
+      t.actions.completeSet(tx, set2, "2026-12-16T09:10:00.000Z"),
+    );
+    expect((await t.getSet(set1))?.prKinds).toEqual([]);
+    expect((await t.getSet(set2))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Unticking set 1 leaves set 2 as the first-ever completed set -> no PR.
+    await t.run((tx) => t.actions.uncompleteSet(tx, set1));
+    expect((await t.getSet(set2))?.prKinds).toEqual([]);
+  });
+});
+
 describe("addReps", () => {
   it("counts every tap when several run before the screen re-reads", async () => {
     const t = await setup();

@@ -11,6 +11,7 @@ import {
   detectPrKinds,
   PR_KIND_ORDER,
   recomputeAllPrs,
+  recomputeWorkoutExercisePrs,
 } from "./pr-detection.ts";
 import { createSetActions } from "./set-actions.ts";
 
@@ -783,5 +784,102 @@ describe("recomputeAllPrs", () => {
     expect(
       h.store.listSets(w.workoutId).find((s) => s.id === set3Id)?.prKinds,
     ).toEqual(["weight", "oneRm", "volume"]);
+  });
+});
+
+describe("recomputeWorkoutExercisePrs", () => {
+  it("recomputes only the target exercise in the target workout and is idempotent", async () => {
+    const h = makeHarness();
+    await h.addWorkout({
+      startedAt: "2026-12-01T09:00:00.000Z",
+      entries: [
+        { exerciseId: BENCH, sets: [{ weightG: 60_000, reps: 5 }] },
+        { exerciseId: SQUAT, sets: [{ weightG: 100_000, reps: 5 }] },
+      ],
+    });
+    const w = await h.addWorkout({
+      startedAt: "2026-12-05T09:00:00.000Z",
+      entries: [
+        {
+          exerciseId: BENCH,
+          position: 0,
+          sets: [
+            {
+              weightG: 80_000,
+              reps: 5,
+              completedAt: "2026-12-05T09:05:00Z",
+              prKinds: [],
+            },
+            {
+              weightG: 75_000,
+              reps: 5,
+              completedAt: "2026-12-05T09:10:00Z",
+              prKinds: ["weight"],
+            },
+          ],
+        },
+        {
+          // Unrelated exercise with stale PR badge should NOT be touched.
+          exerciseId: SQUAT,
+          position: 1,
+          sets: [
+            {
+              weightG: 90_000,
+              reps: 5,
+              completedAt: "2026-12-05T09:15:00Z",
+              prKinds: ["weight"],
+            },
+          ],
+        },
+        {
+          // Second entry for BENCH in the same workout.
+          exerciseId: BENCH,
+          position: 2,
+          sets: [
+            {
+              weightG: 85_000,
+              reps: 5,
+              completedAt: "2026-12-05T09:20:00Z",
+              prKinds: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const patched = await h.store.transaction((tx) =>
+      recomputeWorkoutExercisePrs(tx, h.writer, {
+        ownerId: SAM,
+        workoutId: w.workoutId,
+        exerciseId: BENCH,
+      }),
+    );
+    expect(patched).toBe(3);
+
+    const sets = h.store.listSets(w.workoutId);
+    expect(sets.find((s) => s.id === w.setAt(0, 0))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect(sets.find((s) => s.id === w.setAt(0, 1))?.prKinds).toEqual([]);
+    expect(sets.find((s) => s.id === w.setAt(1, 0))?.prKinds).toEqual([
+      "weight",
+    ]);
+    expect(sets.find((s) => s.id === w.setAt(2, 0))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Second run is a no-op.
+    const second = await h.store.transaction((tx) =>
+      recomputeWorkoutExercisePrs(tx, h.writer, {
+        ownerId: SAM,
+        workoutId: w.workoutId,
+        exerciseId: BENCH,
+      }),
+    );
+    expect(second).toBe(0);
   });
 });

@@ -22,7 +22,50 @@ export const PR_KIND_ORDER = [
   "distance",
 ] as const satisfies readonly PrKind[];
 
-type SetMetrics = Record<PrKind, number | null>;
+/**
+ * Best recorded values per PR metric across a set of completed non-warmup sets.
+ * `null` means no prior positive value exists for that metric.
+ *
+ * `oneRm` is stored in exact `30_000x` scaled Epley units
+ * (`reps === 1 ? weightG * 30 : weightG * (30 + reps)`) so integer gram/rep
+ * comparisons avoid IEEE-754 float noise on ties.
+ */
+export type ExercisePrBests = Record<PrKind, number | null>;
+
+export interface PriorExercisePrQuery {
+  ownerId: Uuid;
+  exerciseId: Uuid;
+  beforeStartedAt: Timestamp;
+  excludeWorkoutId: Uuid;
+}
+
+/**
+ * Loads the best metrics for `(ownerId, exerciseId)` across all completed
+ * non-warmup sets in workouts with `startedAt < beforeStartedAt` (excluding
+ * `excludeWorkoutId`). Backed by a single indexed SQL query in SQLite, or by
+ * `SyncStoreTx` traversal in in-memory stores.
+ */
+export type LoadPriorExercisePrBests = (
+  tx: SyncStoreTx,
+  query: PriorExercisePrQuery,
+) => Promise<ExercisePrBests>;
+
+export interface CreatePrDetectorOptions {
+  loadPriorBest?: LoadPriorExercisePrBests;
+}
+
+export interface RecomputeWorkoutExercisePrsOptions {
+  ownerId: Uuid;
+  workoutId: Uuid;
+  exerciseId: Uuid;
+  loadPriorBest?: LoadPriorExercisePrBests;
+  /**
+   * Optional preloaded prior-workout bests for `(ownerId, exerciseId)` before
+   * this workout's `startedAt`, avoiding a duplicate history query when the
+   * caller already fetched it in the same transaction.
+   */
+  priorBest?: ExercisePrBests;
+}
 
 type SetMetricInput = Pick<
   StoredWorkoutSet,
@@ -40,7 +83,7 @@ function scaledEpley1RM(weightG: number, reps: number): number {
   return reps === 1 ? weightG * 30 : weightG * (30 + reps);
 }
 
-function emptyBestMetrics(): SetMetrics {
+export function emptyExercisePrBests(): ExercisePrBests {
   return {
     weight: null,
     oneRm: null,
@@ -51,11 +94,11 @@ function emptyBestMetrics(): SetMetrics {
   };
 }
 
-function cloneBestMetrics(best: SetMetrics | undefined): SetMetrics {
-  return best ? { ...best } : emptyBestMetrics();
+function cloneBestMetrics(best: ExercisePrBests | undefined): ExercisePrBests {
+  return best ? { ...best } : emptyExercisePrBests();
 }
 
-function extractMetrics(set: SetMetricInput): SetMetrics {
+function extractMetrics(set: SetMetricInput): ExercisePrBests {
   const weight = set.weightG !== null && set.weightG > 0 ? set.weightG : null;
   const reps = set.reps !== null && set.reps > 0 ? set.reps : null;
   const volume = weight !== null && reps !== null ? weight * reps : null;
@@ -68,14 +111,17 @@ function extractMetrics(set: SetMetricInput): SetMetrics {
   return { weight, oneRm, volume, reps, duration, distance };
 }
 
-function hasAnyPositiveMetric(metrics: SetMetrics): boolean {
+function hasAnyPositiveMetric(metrics: ExercisePrBests): boolean {
   for (const kind of PR_KIND_ORDER) {
     if (metrics[kind] !== null) return true;
   }
   return false;
 }
 
-function mergeMetricsIntoBest(best: SetMetrics, metrics: SetMetrics): void {
+function mergeMetricsIntoBest(
+  best: ExercisePrBests,
+  metrics: ExercisePrBests,
+): void {
   for (const kind of PR_KIND_ORDER) {
     const value = metrics[kind];
     if (value === null) continue;
@@ -86,13 +132,9 @@ function mergeMetricsIntoBest(best: SetMetrics, metrics: SetMetrics): void {
   }
 }
 
-function mergeBestIntoBest(target: SetMetrics, source: SetMetrics): void {
-  mergeMetricsIntoBest(target, source);
-}
-
 function computePrKindsFromMetrics(
-  metrics: SetMetrics,
-  bestPrior: SetMetrics,
+  metrics: ExercisePrBests,
+  bestPrior: ExercisePrBests,
 ): PrKind[] {
   const prs: PrKind[] = [];
   for (const kind of PR_KIND_ORDER) {
@@ -144,7 +186,14 @@ function isPrEligible(set: StoredWorkoutSet): boolean {
   return set.completedAt !== null && set.type !== "warmup";
 }
 
-function samePrKinds(a: readonly string[], b: readonly string[]): boolean {
+/**
+ * True when two `prKinds` arrays contain the exact same set of unique kinds
+ * (ignoring ordering differences, while rejecting duplicates).
+ */
+export function samePrKinds(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
   if (a.length !== b.length) return false;
   if (a.length === 0) return true;
   const setA = new Set(a);
@@ -153,6 +202,108 @@ function samePrKinds(a: readonly string[], b: readonly string[]): boolean {
     if (!setA.has(kind)) return false;
   }
   return true;
+}
+
+async function loadPriorExercisePrBestsFromTx(
+  tx: SyncStoreTx,
+  query: PriorExercisePrQuery,
+): Promise<ExercisePrBests> {
+  const workouts = await tx.listWorkouts(query.ownerId);
+  const bestPrior = emptyExercisePrBests();
+
+  for (const otherWorkout of workouts) {
+    if (otherWorkout.id === query.excludeWorkoutId) continue;
+    if (compareTimestamps(otherWorkout.startedAt, query.beforeStartedAt) >= 0) {
+      continue;
+    }
+
+    const entries = await tx.listEntriesByWorkout(otherWorkout.id);
+    const matchingEntries = entries.filter(
+      (e) => e.exerciseId === query.exerciseId,
+    );
+    if (matchingEntries.length === 0) continue;
+
+    for (const matchingEntry of matchingEntries) {
+      const sets = await tx.listSetsByEntry(matchingEntry.id);
+      for (const candidate of sets) {
+        if (candidate.ownerId !== query.ownerId) continue;
+        if (!isPrEligible(candidate)) continue;
+        mergeMetricsIntoBest(bestPrior, extractMetrics(candidate));
+      }
+    }
+  }
+
+  return bestPrior;
+}
+
+/**
+ * Detects which PR kinds `set` earns given preloaded `priorWorkoutBest` from
+ * strictly earlier workouts, layering in earlier completed non-warmup sets of
+ * the same exercise from `set.workoutId`.
+ */
+export async function detectPrKindsWithPriorBest(
+  tx: SyncStoreTx,
+  set: StoredWorkoutSet,
+  priorWorkoutBest: ExercisePrBests,
+): Promise<PrKind[]> {
+  if (!isPrEligible(set)) return [];
+  const targetMetrics = extractMetrics(set);
+  if (!hasAnyPositiveMetric(targetMetrics)) return [];
+
+  const entry = await tx.getEntry(set.entryId);
+  if (!entry) return [];
+
+  const bestPrior = cloneBestMetrics(priorWorkoutBest);
+  const workoutEntries = await tx.listEntriesByWorkout(set.workoutId);
+  const matchingEntries = workoutEntries.filter(
+    (e) => e.exerciseId === entry.exerciseId,
+  );
+
+  for (const matchingEntry of matchingEntries) {
+    const sets = await tx.listSetsByEntry(matchingEntry.id);
+    for (const candidate of sets) {
+      if (candidate.id === set.id) continue;
+      if (candidate.ownerId !== set.ownerId) continue;
+      if (!isPrEligible(candidate)) continue;
+      if (compareSameWorkoutSets(candidate, matchingEntry, set, entry) >= 0) {
+        continue;
+      }
+      mergeMetricsIntoBest(bestPrior, extractMetrics(candidate));
+    }
+  }
+
+  return computePrKindsFromMetrics(targetMetrics, bestPrior);
+}
+
+/**
+ * Builds a {@link DetectPrKinds} function backed by a custom prior-workout
+ * history loader (such as `readPriorExercisePrBests` on SQLite). Defaults to
+ * scanning via `SyncStoreTx`.
+ */
+export function createPrDetector(
+  options: CreatePrDetectorOptions = {},
+): DetectPrKinds {
+  const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
+
+  return async (tx: SyncStoreTx, set: StoredWorkoutSet): Promise<PrKind[]> => {
+    if (!isPrEligible(set)) return [];
+    const targetMetrics = extractMetrics(set);
+    if (!hasAnyPositiveMetric(targetMetrics)) return [];
+
+    const [entry, workout] = await Promise.all([
+      tx.getEntry(set.entryId),
+      tx.getWorkout(set.workoutId),
+    ]);
+    if (!entry || !workout) return [];
+
+    const priorWorkoutBest = await loadPriorBest(tx, {
+      ownerId: set.ownerId,
+      exerciseId: entry.exerciseId,
+      beforeStartedAt: workout.startedAt,
+      excludeWorkoutId: workout.id,
+    });
+    return detectPrKindsWithPriorBest(tx, set, priorWorkoutBest);
+  };
 }
 
 /**
@@ -184,56 +335,81 @@ function samePrKinds(a: readonly string[], b: readonly string[]): boolean {
  *
  * Returned kinds are ordered canonically by {@link PR_KIND_ORDER}.
  */
-export const detectPrKinds: DetectPrKinds = async (
+export const detectPrKinds: DetectPrKinds = createPrDetector();
+
+/**
+ * Recomputes `prKinds` for every set of `exerciseId` within a single workout
+ * (`workoutId`), patching only sets whose `prKinds` actually changed.
+ *
+ * Used after editing a completed set (`setWeight`, `addReps`), unticking a set
+ * (`uncompleteSet`), or completing a set out of order so earlier and later sets
+ * of that exercise in the same workout never keep stale PR badges.
+ *
+ * Returns the number of sets patched.
+ */
+export async function recomputeWorkoutExercisePrs(
   tx: SyncStoreTx,
-  set: StoredWorkoutSet,
-): Promise<PrKind[]> => {
-  if (!isPrEligible(set)) return [];
-  const targetMetrics = extractMetrics(set);
-  if (!hasAnyPositiveMetric(targetMetrics)) return [];
+  writer: LocalWriter,
+  options: RecomputeWorkoutExercisePrsOptions,
+): Promise<number> {
+  const { ownerId, workoutId, exerciseId } = options;
+  const workout = await tx.getWorkout(workoutId);
+  if (!workout || workout.ownerId !== ownerId) return 0;
 
-  const [entry, workout] = await Promise.all([
-    tx.getEntry(set.entryId),
-    tx.getWorkout(set.workoutId),
-  ]);
-  if (!entry || !workout) return [];
+  const entries = await tx.listEntriesByWorkout(workoutId);
+  const matchingEntries = entries.filter((e) => e.exerciseId === exerciseId);
+  if (matchingEntries.length === 0) return 0;
 
-  const workouts = await tx.listWorkouts(set.ownerId);
-  const bestPrior = emptyBestMetrics();
+  const eligible: Array<{
+    set: StoredWorkoutSet;
+    entry: StoredExerciseEntry;
+  }> = [];
+  let patched = 0;
 
-  for (const otherWorkout of workouts) {
-    const startCmp = compareTimestamps(
-      otherWorkout.startedAt,
-      workout.startedAt,
-    );
-    if (startCmp > 0) continue;
-    if (startCmp === 0 && otherWorkout.id !== workout.id) continue;
-
-    const entries = await tx.listEntriesByWorkout(otherWorkout.id);
-    const matchingEntries = entries.filter(
-      (e) => e.exerciseId === entry.exerciseId,
-    );
-    if (matchingEntries.length === 0) continue;
-
-    const sameWorkout = otherWorkout.id === workout.id;
-    for (const matchingEntry of matchingEntries) {
-      const sets = await tx.listSetsByEntry(matchingEntry.id);
-      for (const candidate of sets) {
-        if (candidate.id === set.id) continue;
-        if (!isPrEligible(candidate)) continue;
-        if (
-          sameWorkout &&
-          compareSameWorkoutSets(candidate, matchingEntry, set, entry) >= 0
-        ) {
-          continue;
+  for (const entry of matchingEntries) {
+    const sets = await tx.listSetsByEntry(entry.id);
+    for (const set of sets) {
+      if (set.ownerId !== ownerId) continue;
+      if (!isPrEligible(set)) {
+        if (!samePrKinds(set.prKinds, [])) {
+          await writer.patchSet(tx, set.id, { prKinds: [] });
+          patched += 1;
         }
-        mergeMetricsIntoBest(bestPrior, extractMetrics(candidate));
+        continue;
       }
+      eligible.push({ set, entry });
     }
   }
 
-  return computePrKindsFromMetrics(targetMetrics, bestPrior);
-};
+  if (eligible.length === 0) return patched;
+
+  const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
+  const priorBest =
+    options.priorBest !== undefined
+      ? cloneBestMetrics(options.priorBest)
+      : await loadPriorBest(tx, {
+          ownerId,
+          exerciseId,
+          beforeStartedAt: workout.startedAt,
+          excludeWorkoutId: workout.id,
+        });
+
+  eligible.sort((a, b) =>
+    compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
+  );
+
+  for (const { set } of eligible) {
+    const metrics = extractMetrics(set);
+    const expected = computePrKindsFromMetrics(metrics, priorBest);
+    mergeMetricsIntoBest(priorBest, metrics);
+    if (!samePrKinds(set.prKinds, expected)) {
+      await writer.patchSet(tx, set.id, { prKinds: expected });
+      patched += 1;
+    }
+  }
+
+  return patched;
+}
 
 /**
  * Recomputes `prKinds` across all of `ownerId`'s workouts in chronological
@@ -259,7 +435,7 @@ export async function recomputeAllPrs(
   );
 
   // Best metrics across all workouts with a strictly earlier `startedAt`.
-  const committedBestByExercise = new Map<Uuid, SetMetrics>();
+  const committedBestByExercise = new Map<Uuid, ExercisePrBests>();
   let patched = 0;
 
   let index = 0;
@@ -277,7 +453,7 @@ export async function recomputeAllPrs(
       index += 1;
     }
 
-    const groupBestByExercise = new Map<Uuid, SetMetrics>();
+    const groupBestByExercise = new Map<Uuid, ExercisePrBests>();
 
     for (const workout of group) {
       const [entries, sets] = await Promise.all([
@@ -320,7 +496,7 @@ export async function recomputeAllPrs(
         );
         let groupBest = groupBestByExercise.get(exerciseId);
         if (!groupBest) {
-          groupBest = emptyBestMetrics();
+          groupBest = emptyExercisePrBests();
           groupBestByExercise.set(exerciseId, groupBest);
         }
 
@@ -340,10 +516,10 @@ export async function recomputeAllPrs(
     for (const [exerciseId, groupBest] of groupBestByExercise) {
       let committed = committedBestByExercise.get(exerciseId);
       if (!committed) {
-        committed = emptyBestMetrics();
+        committed = emptyExercisePrBests();
         committedBestByExercise.set(exerciseId, committed);
       }
-      mergeBestIntoBest(committed, groupBest);
+      mergeMetricsIntoBest(committed, groupBest);
     }
   }
 

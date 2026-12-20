@@ -1,0 +1,112 @@
+import {
+  createPrDetector,
+  type ExercisePrBests,
+  emptyExercisePrBests,
+  type PriorExercisePrQuery,
+} from "../workout/pr-detection.ts";
+import type { DetectPrKinds } from "../workout/set-actions.ts";
+import type { SqlDatabase } from "./driver.ts";
+
+type PriorPrBestsRow = {
+  max_weight_g: number | null;
+  max_scaled_one_rm: number | null;
+  max_volume: number | null;
+  max_reps: number | null;
+  max_duration_s: number | null;
+  max_distance_m: number | null;
+};
+
+// Unary `+` on `w.owner_id` and `s.owner_id` keeps the defensive owner check
+// while preventing SQLite's planner (without ANALYZE) from picking `sets_owner`
+// or `workouts_owner_*` over `exercise_entries_owner_exercise` -> PK -> `sets_entry`.
+const SELECT_MAX_PROJECTION = `
+SELECT
+  MAX(CASE WHEN s.weight_g > 0 THEN s.weight_g END) AS max_weight_g,
+  MAX(
+    CASE
+      WHEN s.weight_g > 0 AND s.reps > 0 THEN
+        CASE WHEN s.reps = 1 THEN s.weight_g * 30 ELSE s.weight_g * (30 + s.reps) END
+    END
+  ) AS max_scaled_one_rm,
+  MAX(
+    CASE
+      WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps
+    END
+  ) AS max_volume,
+  MAX(CASE WHEN s.reps > 0 THEN s.reps END) AS max_reps,
+  MAX(CASE WHEN s.duration_s > 0 THEN s.duration_s END) AS max_duration_s,
+  MAX(CASE WHEN s.distance_m > 0 THEN s.distance_m END) AS max_distance_m
+FROM exercise_entries e
+JOIN workouts w ON w.id = e.workout_id
+JOIN sets s ON s.entry_id = e.id
+WHERE e.owner_id = ?
+  AND e.exercise_id = ?
+  AND +w.owner_id = ?
+  AND w.id != ?`;
+
+const PRIOR_BY_MS_SQL = `${SELECT_MAX_PROJECTION}
+  AND w.started_at_ms < ?
+  AND +s.owner_id = ?
+  AND s.completed_at IS NOT NULL
+  AND s.type != 'warmup'`;
+
+const PRIOR_BY_FALLBACK_SQL = `${SELECT_MAX_PROJECTION}
+  AND (w.started_at_ms IS NOT NULL OR w.started_at < ?)
+  AND +s.owner_id = ?
+  AND s.completed_at IS NOT NULL
+  AND s.type != 'warmup'`;
+
+function numOrNull(v: number | null | undefined): number | null {
+  return v === null || v === undefined ? null : Number(v);
+}
+
+/**
+ * Computes the owner's prior-workout PR baselines for one exercise in a single
+ * indexed SQL query using `exercise_entries_owner_exercise`, `workouts`' PK,
+ * and `sets_entry`. Safe to run inside a `SqliteSyncStore.transaction` on the
+ * store's `SqlDatabase` connection.
+ */
+export async function readPriorExercisePrBests(
+  db: SqlDatabase,
+  query: PriorExercisePrQuery,
+): Promise<ExercisePrBests> {
+  const beforeMs = Date.parse(query.beforeStartedAt);
+  const row = Number.isFinite(beforeMs)
+    ? await db.get<PriorPrBestsRow>(PRIOR_BY_MS_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        beforeMs,
+        query.ownerId,
+      ])
+    : await db.get<PriorPrBestsRow>(PRIOR_BY_FALLBACK_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        query.beforeStartedAt,
+        query.ownerId,
+      ]);
+
+  if (!row) return emptyExercisePrBests();
+  return {
+    weight: numOrNull(row.max_weight_g),
+    oneRm: numOrNull(row.max_scaled_one_rm),
+    volume: numOrNull(row.max_volume),
+    reps: numOrNull(row.max_reps),
+    duration: numOrNull(row.max_duration_s),
+    distance: numOrNull(row.max_distance_m),
+  };
+}
+
+/**
+ * Fast SQLite-backed {@link DetectPrKinds} that reads all prior-workout PR
+ * baselines in one indexed SQL query and layers in earlier sets of the current
+ * workout from `tx`.
+ */
+export function createSqlitePrDetector(db: SqlDatabase): DetectPrKinds {
+  return createPrDetector({
+    loadPriorBest: (_tx, query) => readPriorExercisePrBests(db, query),
+  });
+}
