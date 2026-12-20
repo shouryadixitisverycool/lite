@@ -33,7 +33,7 @@ import {
 import {
   buildWatchState,
   compareMsgIds,
-  customExerciseNameResolver,
+  defaultExerciseNameResolver,
   type ExerciseNameResolver,
   encodeWatchStatePayload,
   type PlanCompletionsFn,
@@ -210,7 +210,7 @@ export class WatchRelay {
     this.planCompletions = (tx, workoutId, targets) =>
       this.actions.planCompletions(tx, workoutId, targets);
     this.resolveExerciseName =
-      options.resolveExerciseName ?? customExerciseNameResolver;
+      options.resolveExerciseName ?? defaultExerciseNameResolver;
     this.findActiveWorkoutOverride = options.findActiveWorkout ?? null;
     this.scheduler = options.scheduler ?? createDefaultScheduler();
     this.now = options.now ?? (() => Date.now());
