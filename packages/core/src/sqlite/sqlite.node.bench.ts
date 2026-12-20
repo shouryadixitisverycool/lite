@@ -11,7 +11,9 @@ import {
   type PullOwner,
   type PullResponse,
   type PullWorkout,
+  readCustomExercises,
   readPriorExercisePrBests,
+  readRecentExerciseIds,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
@@ -25,6 +27,7 @@ import {
 const BUDGET_SAVE_SET_MS = 20;
 const BUDGET_FRIENDS_SCREEN_MS = 100;
 const BUDGET_PULL_WORKOUT_MS = 20;
+const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = Date.parse("2026-12-15T09:00:00.000Z");
@@ -233,6 +236,24 @@ beforeAll(async () => {
       notes: null,
       syncError: false,
     });
+
+    // Seed custom exercises per user for picker benchmarks.
+    for (const owner of owners) {
+      for (let c = 0; c < 30; c++) {
+        await tx.upsertCustomExercise({
+          id: id(),
+          ownerId: owner.userId,
+          updatedAt: iso(NOW_MS - c * DAY_MS),
+          name: `Custom Exercise ${String(c).padStart(2, "0")}`,
+          kind: "weightReps",
+          equipment: c % 2 === 0 ? "barbell" : "dumbbell",
+          primaryMuscles: ["chest"],
+          secondaryMuscles: ["triceps"],
+          archived: c >= 25,
+          syncError: false,
+        });
+      }
+    }
   });
 
   // The friend workout the pull benchmark keeps replacing: their latest.
@@ -404,6 +425,27 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(liveFriends).toBe(2);
     timings.friendsScreenMs = Number(p95(samples).toFixed(3));
     expect(p95(samples)).toBeLessThan(BUDGET_FRIENDS_SCREEN_MS);
+  });
+
+  it(`reads custom and recent exercises for the picker, p95 < ${BUDGET_EXERCISE_PICKER_SQL_MS} ms`, async () => {
+    const driver = createNodeSqliteDriver(db);
+    const customSamples: number[] = [];
+    const recentSamples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const t0 = performance.now();
+      const custom = await readCustomExercises(driver, SELF);
+      customSamples.push(performance.now() - t0);
+      expect(custom).toHaveLength(25);
+
+      const t1 = performance.now();
+      const recent = await readRecentExerciseIds(driver, SELF, 20);
+      recentSamples.push(performance.now() - t1);
+      expect(recent).toHaveLength(20);
+    }
+    timings.readCustomExercisesMs = Number(p95(customSamples).toFixed(3));
+    timings.readRecentExerciseIdsMs = Number(p95(recentSamples).toFixed(3));
+    expect(p95(customSamples)).toBeLessThan(BUDGET_EXERCISE_PICKER_SQL_MS);
+    expect(p95(recentSamples)).toBeLessThan(BUDGET_EXERCISE_PICKER_SQL_MS);
   });
 
   it(`pulls and applies one changed friend workout, p95 < ${BUDGET_PULL_WORKOUT_MS} ms`, async () => {

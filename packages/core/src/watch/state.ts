@@ -1,3 +1,4 @@
+import { getLibraryExerciseName } from "../library/catalog.ts";
 import {
   WATCH_HANDLED_LIMIT,
   WATCH_PROTOCOL_VERSION,
@@ -50,11 +51,22 @@ export type ExerciseNameResolver = (
 
 export const UNKNOWN_EXERCISE_NAME = "Exercise";
 
-/** Looks up custom exercises in the store. Library names need the app's resolver. */
+/** Looks up custom exercises in the store. */
 export const customExerciseNameResolver: ExerciseNameResolver = async (
   tx,
   exerciseId,
 ) => (await tx.getCustomExercise(exerciseId))?.name ?? null;
+
+/**
+ * Resolves seeded library exercise names first (in O(1) without touching the
+ * store), then falls back to custom exercises in `tx`.
+ */
+export const defaultExerciseNameResolver: ExerciseNameResolver = async (
+  tx,
+  exerciseId,
+) =>
+  getLibraryExerciseName(exerciseId) ??
+  (await customExerciseNameResolver(tx, exerciseId));
 
 /** Lowercase string order. For UUIDv7 that is creation order. */
 export function compareMsgIds(a: Uuid, b: Uuid): number {
