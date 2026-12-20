@@ -160,7 +160,7 @@ function Form({
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.group}>
-          <Text style={styles.label} accessibilityRole="header">
+          <Text role="small" accessibilityRole="header">
             Name
           </Text>
           <TextField
@@ -177,7 +177,7 @@ function Form({
             returnKeyType="done"
           />
           {error && !error.ok && (
-            <Text style={styles.error} accessibilityRole="alert">
+            <Text role="small" style={styles.error} accessibilityRole="alert">
               {error.error}
             </Text>
           )}
@@ -191,14 +191,7 @@ function Form({
           )}
         </View>
 
-        <ChipGroup
-          label="What you log"
-          note={
-            existing
-              ? "Can't change after creating. It decides what your logged sets mean."
-              : "Can't change later. It decides what your logged sets mean."
-          }
-        >
+        <ChipGroup label="What you log" note="Can't change after saving.">
           {EXERCISE_KINDS.map((kind) => (
             <Chip
               key={kind}
@@ -242,7 +235,7 @@ function Form({
         />
       </ScrollView>
       {/* Pinned above the keyboard, so saving never means scrolling past every muscle. */}
-      <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
+      <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
         {canAdd && (
           <Button
             label="Save and add to workout"
@@ -331,17 +324,9 @@ async function saveDraft(
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
+  flex: { flex: 1, backgroundColor: c.background },
   screen: { padding: 16, gap: 24, paddingBottom: 40 },
   group: { gap: 8 },
-  label: { fontSize: 15, fontWeight: "600" },
-  error: { fontSize: 14, color: c.error },
-  bar: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: c.background,
-    borderTopWidth: 1,
-    borderTopColor: c.surface,
-  },
+  error: { color: c.error },
+  bar: { gap: 8, paddingHorizontal: 16, paddingTop: 8 },
 }));

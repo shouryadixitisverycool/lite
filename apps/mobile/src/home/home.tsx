@@ -198,6 +198,14 @@ export function Home({ onStart }: { onStart: () => void }) {
             ))}
           </>
         )}
+        {/* The library and custom exercises, outside a workout. */}
+        <View style={styles.exercises}>
+          <Button
+            label="Exercises"
+            kind="plain"
+            onPress={() => router.push("/exercises")}
+          />
+        </View>
         {__DEV__ && (
           <Link href="/dev/stepper" style={styles.dev}>
             <Text role="small">Try the NumberStepper (dev)</Text>
@@ -265,6 +273,7 @@ const useStyles = themedStyles((c, dark) => ({
   },
   curFill: { backgroundColor: c.text },
   barLabels: { flexDirection: "row", paddingHorizontal: 16, marginTop: 6 },
+  exercises: { paddingHorizontal: 4, paddingTop: 16, alignItems: "flex-start" },
   dev: { padding: 16 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
 }));

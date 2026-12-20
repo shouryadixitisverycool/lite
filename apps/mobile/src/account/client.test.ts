@@ -240,6 +240,21 @@ describe("signUp", () => {
     return { server, result };
   };
 
+  it("asks for an empty invite code without a request", async () => {
+    const server = fakeServer({});
+    expect(
+      await signUp({
+        serverUrl: "https://lite.example.test",
+        inviteCode: "  ",
+        username: "test_lifter",
+        password: "correct horse",
+        device: DEVICE,
+        fetch: server.fetch,
+      }),
+    ).toEqual({ ok: false, message: "Enter the invite code." });
+    expect(server.calls).toHaveLength(0);
+  });
+
   it("registers with the trimmed invite code and returns the session", async () => {
     const { server, result } = register({ status: 201, body: SESSION });
     expect(await result).toEqual({

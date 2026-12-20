@@ -44,6 +44,9 @@ export function signUp(
 ): Promise<SignInResult> {
   const { username, password, device } = params;
   const inviteCode = params.inviteCode.trim();
+  // Asked here, because the server would answer "wrong invite code" to an empty one.
+  if (!inviteCode)
+    return Promise.resolve({ ok: false, message: "Enter the invite code." });
   return post(params, "/v1/register", {
     inviteCode,
     username,
