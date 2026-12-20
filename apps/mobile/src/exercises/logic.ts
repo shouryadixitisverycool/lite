@@ -229,21 +229,30 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
- * Only the fields that changed, so a save that changes nothing sends no op.
+ * Only the fields the user changed since the form opened, so a save that
+ * changes nothing sends no op.
+ *
+ * `baseline` is the draft as the form first filled it in, not the row as it
+ * is now. Sync can replace the row while the form is open (another phone
+ * edited it), and diffing against that newer row would turn every field the
+ * user never touched into a patch that undoes the other phone's change.
+ *
  * Never includes `kind`, which can't change after creation
- * (docs/sync/data-model.md, "customExercise").
+ * (docs/sync/data-model.md, "customExercise"). `name` is the checked name
+ * from `checkDraft`.
  */
 export function patchFields(
-  existing: StoredCustomExercise,
+  baseline: CustomExerciseDraft,
   draft: CustomExerciseDraft,
   name: string,
 ): CustomExercisePatch {
   const patch: CustomExercisePatch = {};
-  if (name !== existing.name) patch.name = name;
-  if (draft.equipment !== existing.equipment) patch.equipment = draft.equipment;
-  if (!sameList(draft.primaryMuscles, existing.primaryMuscles))
+  // Compare what was typed, so tidying a name nobody touched sends nothing.
+  if (draft.name !== baseline.name && name !== baseline.name) patch.name = name;
+  if (draft.equipment !== baseline.equipment) patch.equipment = draft.equipment;
+  if (!sameList(draft.primaryMuscles, baseline.primaryMuscles))
     patch.primaryMuscles = [...draft.primaryMuscles];
-  if (!sameList(draft.secondaryMuscles, existing.secondaryMuscles))
+  if (!sameList(draft.secondaryMuscles, baseline.secondaryMuscles))
     patch.secondaryMuscles = [...draft.secondaryMuscles];
   return patch;
 }

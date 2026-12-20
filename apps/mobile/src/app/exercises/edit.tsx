@@ -84,9 +84,13 @@ function Form({
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
-  const [draft, setDraft] = useState<CustomExerciseDraft>(() =>
+  // What the form opened with. Saving diffs against this, never against
+  // `existing`, which sync replaces if another phone edits the exercise
+  // meanwhile. Fields the user didn't touch then keep the other phone's values.
+  const [baseline] = useState<CustomExerciseDraft>(() =>
     existing ? draftFrom(existing) : emptyDraft(initialName),
   );
+  const [draft, setDraft] = useState<CustomExerciseDraft>(baseline);
   const [error, setError] = useState<ReturnType<typeof checkDraft> | null>(
     null,
   );
@@ -101,7 +105,7 @@ function Form({
     if (!check.ok) return scroll.current?.scrollTo({ y: 0, animated: true });
     setBusy(andAdd ? "add" : "save");
     saveDraft(app, {
-      existing,
+      edit: existing ? { id: existing.id, baseline } : undefined,
       draft,
       name: check.name,
       addTo: andAdd ? workoutId : undefined,
@@ -281,16 +285,24 @@ function MusclePicker({
 async function saveDraft(
   app: AppStore,
   args: {
-    existing: StoredCustomExercise | undefined;
+    /** Set when editing: the exercise and the draft the form opened with. */
+    edit: { id: Uuid; baseline: CustomExerciseDraft } | undefined;
     draft: CustomExerciseDraft;
     name: string;
     addTo: Uuid | undefined;
   },
 ): Promise<void> {
-  const { existing, draft, name, addTo } = args;
+  const { edit, draft, name, addTo } = args;
   await writeLocal(app, async (tx) => {
-    if (existing) {
-      await updateCustomExercise(app.writer, tx, existing, draft, name);
+    if (edit) {
+      await updateCustomExercise(
+        app.writer,
+        tx,
+        edit.id,
+        edit.baseline,
+        draft,
+        name,
+      );
       return;
     }
     const id = app.newId();

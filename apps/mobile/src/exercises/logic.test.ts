@@ -249,17 +249,31 @@ describe("custom exercise drafts", () => {
   });
 
   it("patches only what changed, and never kind", () => {
-    const draft = draftFrom(ZERCHER);
-    expect(patchFields(ZERCHER, draft, ZERCHER.name)).toEqual({});
+    const baseline = draftFrom(ZERCHER);
+    expect(patchFields(baseline, baseline, ZERCHER.name)).toEqual({});
     const edited = {
-      ...toggleMuscle(draft, "forearms", "secondary"),
+      ...toggleMuscle(baseline, "forearms", "secondary"),
+      name: "Zercher hold",
       kind: "duration" as const,
       equipment: null,
     };
-    expect(patchFields(ZERCHER, edited, "Zercher hold")).toEqual({
+    expect(patchFields(baseline, edited, "Zercher hold")).toEqual({
       name: "Zercher hold",
       equipment: null,
       secondaryMuscles: ["biceps", "forearms"],
     });
+  });
+
+  it("diffs against what the form opened with, not a row sync replaced since", () => {
+    const baseline = draftFrom(ZERCHER);
+    // Another phone changed equipment and muscles after the form opened. The
+    // user only renamed it, so only the name goes out.
+    const renamed = { ...baseline, name: "Zercher walk" };
+    expect(patchFields(baseline, renamed, "Zercher walk")).toEqual({
+      name: "Zercher walk",
+    });
+    // Tidying spaces in a name nobody touched sends nothing.
+    const spaced = { ...baseline, name: "Zercher  carry" };
+    expect(patchFields(spaced, spaced, "Zercher carry")).toEqual({});
   });
 });

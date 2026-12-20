@@ -15,6 +15,7 @@ import {
   mergeExerciseCatalog,
   muscleLabel,
   PROTOCOL_VERSION,
+  type PullCustomExercise,
   type PullResponse,
   type PushRequest,
   type PushResponse,
@@ -110,6 +111,7 @@ interface FakeSocket extends LiveSocket {
 }
 
 // One class for the whole file: app-store.tsx reads globalThis.WebSocket once.
+const sockets: FakeSocket[] = [];
 class FakeWebSocket implements FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
@@ -117,6 +119,7 @@ class FakeWebSocket implements FakeSocket {
   onclose: ((event: { code: number; reason?: string }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   constructor() {
+    sockets.push(this);
     queueMicrotask(() => {
       if (!this.closed) this.onopen?.();
     });
@@ -128,11 +131,13 @@ class FakeWebSocket implements FakeSocket {
   }
 }
 
-/** A server with nothing on it that accepts every push. */
+/** A server that accepts every push. Pulls return `customExercises`, which a test can set. */
 function installFakeServer() {
   let rev = 0;
+  sockets.length = 0;
   const unhandled: string[] = [];
   const pushed: PushRequest["ops"] = [];
+  const state = { customExercises: [] as PullCustomExercise[] };
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
   const json = (status: number, body: unknown) => ({
@@ -154,6 +159,15 @@ function installFakeServer() {
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
         pushed.push(...req.ops);
+        // Applies patches to rows the server holds, so the next pull doesn't undo them.
+        for (const op of req.ops) {
+          if (op.entity !== "customExercise" || !("fields" in op)) continue;
+          state.customExercises = state.customExercises.map((row) =>
+            row.id === op.id
+              ? { ...row, ...op.fields, updatedAt: new Date().toISOString() }
+              : row,
+          );
+        }
         const res: PushResponse = {
           rev: ++rev,
           results: req.ops.map((op) => ({ opId: op.opId, status: "applied" })),
@@ -173,7 +187,7 @@ function installFakeServer() {
           ],
           profile: null,
           workouts: [],
-          customExercises: [],
+          customExercises: state.customExercises,
           routines: [],
           routineFolders: [],
           bodyWeights: [],
@@ -194,6 +208,16 @@ function installFakeServer() {
   return {
     pushed,
     unhandled,
+    state,
+    /** The server tells the app an owner changed something, as /v1/live does. */
+    async changed(owner: Uuid) {
+      const socket = sockets.filter((x) => !x.closed).at(-1);
+      if (!socket) throw new Error("no open live socket");
+      await act(async () => {
+        socket.onmessage?.({ data: JSON.stringify({ t: "changed", owner }) });
+      });
+      await act(() => jest.advanceTimersByTimeAsync(1_500));
+    },
     restore() {
       globalThis.fetch = originalFetch;
       globalThis.WebSocket = originalWebSocket;
@@ -472,5 +496,70 @@ describe("exercise picker and custom exercises", () => {
     expect(customRows()).toEqual([
       expect.objectContaining({ name: "Farmer hold", archived: 0 }),
     ]);
+  });
+  it("saves only the fields the user changed when another phone edited the exercise meanwhile", async () => {
+    const router = await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Zercher carry",
+    );
+    await fireEvent.press(button("Barbell"));
+    await fireEvent.press(button("Primary muscles: Quadriceps"));
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    const [row] = customRows();
+    if (!row) throw new Error("not created");
+
+    // Open the form on the exercise as it is now.
+    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Details for Zercher carry"));
+    await fireEvent.press(await findButton("Edit"));
+    const nameField = await screen.findByLabelText("Exercise name");
+    await fireEvent.changeText(nameField, "Typed before sync");
+
+    // Another phone changes equipment and muscles; the next pull brings it.
+    net.state.customExercises = [
+      {
+        id: row.id,
+        ownerId: USER_ID,
+        updatedAt: new Date(Date.now() + 60_000).toISOString(),
+        name: "Zercher carry",
+        kind: "weightReps",
+        equipment: "kettlebell",
+        primaryMuscles: ["forearms"],
+        secondaryMuscles: ["traps"],
+        archived: false,
+      },
+    ];
+    await net.changed(USER_ID);
+    await waitFor(() =>
+      expect(customRows()[0]).toMatchObject({ equipment: "kettlebell" }),
+    );
+    // The form keeps what was typed through the sync.
+    expect(screen.getByLabelText("Exercise name").props.value).toBe(
+      "Typed before sync",
+    );
+
+    // The user only renames it.
+    const pushedBefore = net.pushed.length;
+    await fireEvent.changeText(nameField, "Zercher walk");
+    await fireEvent.press(button("Save changes"));
+    await waitFor(() =>
+      expect(customRows()[0]).toMatchObject({ name: "Zercher walk" }),
+    );
+    expect(customRows()[0]).toMatchObject({
+      equipment: "kettlebell",
+      primary_muscles_json: JSON.stringify(["forearms"]),
+    });
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(
+      net.pushed
+        .slice(pushedBefore)
+        .map((op) => ("fields" in op ? op.fields : null)),
+    ).toEqual([{ name: "Zercher walk" }]);
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 });

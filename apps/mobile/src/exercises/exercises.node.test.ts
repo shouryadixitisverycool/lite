@@ -84,7 +84,8 @@ describe("custom exercises", () => {
       updateCustomExercise(
         writer,
         tx,
-        existing,
+        id,
+        draftFrom(existing),
         draftFrom(existing),
         "Banded walk",
       ),
@@ -95,8 +96,9 @@ describe("custom exercises", () => {
       updateCustomExercise(
         writer,
         tx,
-        existing,
-        { ...draftFrom(existing), equipment: null },
+        id,
+        draftFrom(existing),
+        { ...draftFrom(existing), name: "Monster walk", equipment: null },
         "Monster walk",
       ),
     );
@@ -129,12 +131,67 @@ describe("custom exercises", () => {
       updateCustomExercise(
         writer,
         tx,
-        existing,
+        id,
+        draftFrom(existing),
         { ...draftFrom(existing), kind: "duration" },
         "Plank",
       ),
     );
     expect((await read()).custom[0]?.kind).toBe("weightReps");
+  });
+
+  it("keeps another phone's changes that synced in while the form was open", async () => {
+    const { store, writer, write, read, outbox } = await setup();
+    const id = nextId();
+    await write((tx) =>
+      createCustomExercise(
+        writer,
+        tx,
+        id,
+        toggleMuscle(
+          { ...emptyDraft(), equipment: "barbell" },
+          "quadriceps",
+          "primary",
+        ),
+        "Zercher carry",
+      ),
+    );
+    const [opened] = (await read()).custom;
+    if (!opened) throw new Error("missing");
+    // The form opens and freezes what it started from.
+    const baseline = draftFrom(opened);
+
+    // Another phone changes equipment and muscles; a pull writes its row.
+    await store.transaction((tx) =>
+      tx.upsertCustomExercise({
+        ...opened,
+        updatedAt: "2026-12-20T12:00:00.000Z",
+        equipment: "kettlebell",
+        primaryMuscles: ["forearms"],
+        secondaryMuscles: ["traps"],
+      }),
+    );
+    const before = (await outbox()).length;
+
+    // The user only renamed it.
+    await write((tx) =>
+      updateCustomExercise(
+        writer,
+        tx,
+        id,
+        baseline,
+        { ...baseline, name: "Zercher walk" },
+        "Zercher walk",
+      ),
+    );
+    expect((await read()).custom[0]).toMatchObject({
+      name: "Zercher walk",
+      equipment: "kettlebell",
+      primaryMuscles: ["forearms"],
+      secondaryMuscles: ["traps"],
+    });
+    const ops = (await outbox()).slice(before);
+    expect(ops.map((op) => op.fields)).toEqual([{ name: "Zercher walk" }]);
   });
 
   it("resolves custom exercises by id next to the library", async () => {

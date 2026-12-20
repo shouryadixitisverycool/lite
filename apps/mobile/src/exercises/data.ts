@@ -45,13 +45,14 @@ export function createCustomExercise(
 export async function updateCustomExercise(
   writer: LocalWriter,
   tx: SyncStoreTx,
-  existing: StoredCustomExercise,
+  id: Uuid,
+  baseline: CustomExerciseDraft,
   draft: CustomExerciseDraft,
   name: string,
 ): Promise<void> {
-  const patch = patchFields(existing, draft, name);
+  const patch = patchFields(baseline, draft, name);
   if (Object.keys(patch).length === 0) return;
-  await writer.patchCustomExercise(tx, existing.id, patch);
+  await writer.patchCustomExercise(tx, id, patch);
 }
 
 /** Custom exercises are never deleted, only archived (docs/sync/data-model.md). */
