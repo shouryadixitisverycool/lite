@@ -353,8 +353,15 @@ describe("navigation render smoke test", () => {
 
     // Exercise adding an exercise, opening the stepper editor, and logging a set.
     await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
-    await fireEvent.press(await screen.findByText("Squat"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell squat",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Barbell Squat" }),
+    );
     expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(screen.getByText("Barbell Squat")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Edit weight and reps" }),
     );

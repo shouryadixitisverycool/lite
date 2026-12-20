@@ -1,0 +1,476 @@
+import { DatabaseSync } from "node:sqlite";
+import { format } from "node:util";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+import {
+  getLibraryExercise,
+  type LiveSocket,
+  libraryExerciseId,
+  mergeExerciseCatalog,
+  muscleLabel,
+  PROTOCOL_VERSION,
+  type PullResponse,
+  type PushRequest,
+  type PushResponse,
+  searchExercises,
+  type Uuid,
+} from "@lite/core";
+import { router as expoRouter } from "expo-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+} from "expo-router/testing-library";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
+
+const mockSecureStore = new Map<string, string>();
+const mockKvStore = new Map<string, string>();
+let mockSqliteDb: DatabaseSync | null = null;
+
+jest.mock("expo-sqlite", () => ({
+  openDatabaseAsync: jest.fn(async () => {
+    if (!mockSqliteDb) throw new Error("test database not initialized");
+    const { fakeExpoDatabase } = require("@/data/fake-expo-database");
+    return fakeExpoDatabase(mockSqliteDb);
+  }),
+}));
+
+jest.mock("expo-sqlite/kv-store", () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
+    setItem: jest.fn(async (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    }),
+    removeItem: jest.fn(async (key: string) => {
+      mockKvStore.delete(key);
+    }),
+  },
+}));
+
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(
+    async (key: string) => mockSecureStore.get(key) ?? null,
+  ),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStore.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStore.delete(key);
+  }),
+}));
+
+jest.mock("expo-crypto", () => ({
+  getRandomBytes: (count: number) => {
+    const { randomBytes } = require("node:crypto");
+    return new Uint8Array(randomBytes(count));
+  },
+}));
+
+jest.mock("expo-haptics", () => ({
+  AndroidHaptics: {
+    Segment_Tick: "Segment_Tick",
+    Clock_Tick: "Clock_Tick",
+    Virtual_Key: "Virtual_Key",
+    Confirm: "Confirm",
+    Long_Press: "Long_Press",
+  },
+  ImpactFeedbackStyle: { Light: "Light", Medium: "Medium", Heavy: "Heavy" },
+  NotificationFeedbackType: {
+    Success: "Success",
+    Warning: "Warning",
+    Error: "Error",
+  },
+  performAndroidHapticsAsync: jest.fn(async () => {}),
+  notificationAsync: jest.fn(async () => {}),
+  impactAsync: jest.fn(async () => {}),
+  selectionAsync: jest.fn(async () => {}),
+}));
+
+const NOW = Date.parse("2026-06-15T12:00:00.000Z");
+const SERVER_URL = "https://lite.example.test";
+const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const DEVICE_ID: Uuid = "0193c8a1-0000-7000-8000-000000000002";
+
+const BENCH_ID = libraryExerciseId("Barbell_Bench_Press_-_Medium_Grip");
+const BENCH = getLibraryExercise(BENCH_ID);
+if (!BENCH) throw new Error("library changed");
+
+interface FakeSocket extends LiveSocket {
+  closed: boolean;
+}
+
+// One class for the whole file: app-store.tsx reads globalThis.WebSocket once.
+class FakeWebSocket implements FakeSocket {
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: ((event: { code: number; reason?: string }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  constructor() {
+    queueMicrotask(() => {
+      if (!this.closed) this.onopen?.();
+    });
+  }
+  close(code = 1000, reason = "") {
+    if (this.closed) return;
+    this.closed = true;
+    this.onclose?.({ code, reason });
+  }
+}
+
+/** A server with nothing on it that accepts every push. */
+function installFakeServer() {
+  let rev = 0;
+  const unhandled: string[] = [];
+  const pushed: PushRequest["ops"] = [];
+  const originalFetch = globalThis.fetch;
+  const originalWebSocket = globalThis.WebSocket;
+  const json = (status: number, body: unknown) => ({
+    status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  globalThis.fetch = jest.fn(
+    async (input: string, init?: { method?: string; body?: string }) => {
+      const url = new URL(input);
+      const method = init?.method ?? "GET";
+      if (url.origin === SERVER_URL && url.pathname === "/v1/meta")
+        return json(200, {
+          version: "test",
+          commit: "test",
+          protocolVersion: PROTOCOL_VERSION,
+          minProtocolVersion: PROTOCOL_VERSION,
+        });
+      if (url.pathname === "/v1/sync/push" && method === "POST") {
+        const req = JSON.parse(init?.body ?? "{}") as PushRequest;
+        pushed.push(...req.ops);
+        const res: PushResponse = {
+          rev: ++rev,
+          results: req.ops.map((op) => ({ opId: op.opId, status: "applied" })),
+        };
+        return json(200, res);
+      }
+      if (url.pathname === "/v1/sync/pull") {
+        const res: PullResponse = {
+          serverTime: new Date().toISOString(),
+          owners: [
+            {
+              userId: USER_ID,
+              self: true,
+              displayName: "alex",
+              friendsSince: null,
+            },
+          ],
+          profile: null,
+          workouts: [],
+          customExercises: [],
+          routines: [],
+          routineFolders: [],
+          bodyWeights: [],
+          reactions: [],
+          deleted: [],
+          cursor: String(++rev),
+          hasMore: false,
+          reset: false,
+        };
+        return json(200, res);
+      }
+      unhandled.push(`${method} ${input}`);
+      throw new Error(`Unhandled fetch ${method} ${input}`);
+    },
+  ) as unknown as typeof globalThis.fetch;
+  globalThis.WebSocket =
+    FakeWebSocket as unknown as typeof globalThis.WebSocket;
+  return {
+    pushed,
+    unhandled,
+    restore() {
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWebSocket;
+    },
+  };
+}
+
+const customRows = () =>
+  mockSqliteDb
+    ?.prepare(
+      "SELECT id, name, kind, equipment, primary_muscles_json, archived FROM custom_exercises",
+    )
+    .all() as {
+    id: string;
+    name: string;
+    kind: string;
+    equipment: string | null;
+    primary_muscles_json: string;
+    archived: number;
+  }[];
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const findButton = (name: string | RegExp) =>
+  screen.findByRole("button", { name });
+const selected = (name: string) =>
+  button(name).props.accessibilityState?.selected === true;
+
+describe("exercise picker and custom exercises", () => {
+  let consoleErrors: string[] = [];
+  let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
+  let net: ReturnType<typeof installFakeServer>;
+  let appStateBefore: unknown;
+
+  beforeEach(() => {
+    mockSecureStore.clear();
+    mockKvStore.clear();
+    mockSecureStore.set(
+      "session",
+      JSON.stringify({
+        serverUrl: SERVER_URL,
+        user: {
+          id: USER_ID,
+          username: "alex",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+        deviceId: DEVICE_ID,
+        token: "test-token",
+      }),
+    );
+    mockSqliteDb = new DatabaseSync(":memory:");
+    net = installFakeServer();
+    appStateBefore = AppState.currentState;
+    (AppState as { currentState: unknown }).currentState = "active";
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(true);
+    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    consoleErrors = [];
+    jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      consoleErrors.push(format(...args));
+    });
+  });
+
+  afterEach(async () => {
+    let errors: string[] = [];
+    let unhandled: string[] = [];
+    try {
+      await cleanup();
+      await Promise.resolve();
+      await Promise.resolve();
+    } finally {
+      errors = [...consoleErrors];
+      unhandled = [...net.unhandled];
+      jest.restoreAllMocks();
+      net.restore();
+      (AppState as { currentState: unknown }).currentState = appStateBefore;
+      mockSqliteDb?.close();
+      mockSqliteDb = null;
+      jest.useRealTimers();
+    }
+    if (errors.length > 0)
+      throw new Error(`Unexpected console.error:\n${errors.join("\n")}`);
+    if (unhandled.length > 0)
+      throw new Error(`Unhandled fetches:\n${unhandled.join("\n")}`);
+  });
+
+  async function startWorkout() {
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/" });
+    await fireEvent.press(await findButton("Start workout"));
+    expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    return router;
+  }
+
+  async function openPicker() {
+    await fireEvent.press(button("Add exercise"));
+    return screen.findByLabelText("Search exercises");
+  }
+
+  it("searches, filters, shows instructions, adds a library exercise and remembers it as recent", async () => {
+    const router = await startWorkout();
+    const search = await openPicker();
+    expect(router.getPathname()).toBe("/exercises");
+    expect(screen.getByText("All exercises")).toBeTruthy();
+    expect(screen.queryByText("Recent")).toBeNull();
+
+    // Partial and multi-token queries.
+    await fireEvent.changeText(search, "bench");
+    const all = mergeExerciseCatalog([]);
+    const benchCount = searchExercises(all, { query: "bench" }).length;
+    expect(await screen.findByText(`${benchCount} exercises`)).toBeTruthy();
+    await fireEvent.changeText(search, "pull up");
+    expect(await findButton("Pullups")).toBeTruthy();
+
+    // Muscle and equipment filters stack with the query.
+    await fireEvent.changeText(search, "bench");
+    await fireEvent.press(button("Muscle: Any"));
+    await fireEvent.press(button("Chest"));
+    expect(button("Muscle: Chest")).toBeTruthy();
+    await fireEvent.press(button("Equipment: Any"));
+    await fireEvent.press(button("Barbell"));
+    const filtered = searchExercises(all, {
+      query: "bench",
+      muscle: "chest",
+      equipment: "barbell",
+    });
+    expect(
+      await screen.findByText(`${filtered.length} exercises`),
+    ).toBeTruthy();
+    expect(filtered.length).toBeLessThan(benchCount);
+    expect(await findButton(BENCH.name)).toBeTruthy();
+
+    // ⓘ opens details without adding anything.
+    await fireEvent.press(button(`Details for ${BENCH.name}`));
+    expect(await screen.findByText("How to do it")).toBeTruthy();
+    expect(screen.getByText(BENCH.instructions[0] ?? "")).toBeTruthy();
+    expect(
+      screen.getByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
+    ).toBeTruthy();
+    expect(screen.getByText("Weight & Reps")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+
+    await fireEvent.press(button("Add to workout"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(screen.getByText(BENCH.name)).toBeTruthy();
+    expect(screen.getByText("Chest · Barbell")).toBeTruthy();
+
+    // The barbell's plates-per-side line shows, so equipment resolved.
+    await fireEvent.press(button("Edit weight and reps"));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    expect(await screen.findByText("1/1 sets")).toBeTruthy();
+
+    // The next time the picker opens, the exercise is in Recent.
+    await openPicker();
+    expect(await screen.findByText("Recent")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: BENCH.name }).length).toBe(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("creates a custom exercise from a search, adds it, edits it, archives and unarchives it", async () => {
+    const router = await startWorkout();
+    const search = await openPicker();
+
+    await fireEvent.changeText(search, "Nordic curl");
+    expect(
+      await screen.findByText('Nothing matches "Nordic curl".'),
+    ).toBeTruthy();
+    await fireEvent.press(button('Create "Nordic curl"'));
+    expect(router.getPathname()).toBe("/exercises/edit");
+    expect(screen.getByLabelText("Exercise name").props.value).toBe(
+      "Nordic curl",
+    );
+
+    // Kind is chosen once; equipment and muscles are chips.
+    await fireEvent.press(button("Bodyweight Reps"));
+    expect(selected("Bodyweight Reps")).toBe(true);
+    await fireEvent.press(button("Bodyweight"));
+    await fireEvent.press(button("Primary muscles: Hamstrings"));
+    await fireEvent.press(button("Secondary muscles: Glutes"));
+    await fireEvent.press(button("Save and add to workout"));
+
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(screen.getByText("Nordic curl")).toBeTruthy();
+    expect(screen.getByText("Hamstrings · Bodyweight")).toBeTruthy();
+    expect(customRows()).toEqual([
+      expect.objectContaining({
+        name: "Nordic curl",
+        kind: "repsOnly",
+        equipment: "bodyweight",
+        archived: 0,
+      }),
+    ]);
+    // It syncs, so friends can see its name.
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(net.pushed.map((op) => op.entity)).toContain("customExercise");
+
+    // Tapping the name in the workout opens its details.
+    await fireEvent.press(button("Nordic curl"));
+    expect(await screen.findByText("Custom")).toBeTruthy();
+    await fireEvent.press(button("Edit"));
+    expect(await screen.findByLabelText("Exercise name")).toBeTruthy();
+    // Kind can't change after creation.
+    expect(button("Weight & Reps").props.accessibilityState?.disabled).toBe(
+      true,
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText("Exercise name"),
+      "Nordic drop",
+    );
+    await fireEvent.press(button("None"));
+    await fireEvent.press(button("Save changes"));
+    expect(await screen.findByText("Nordic drop")).toBeTruthy();
+    expect(customRows()[0]).toMatchObject({
+      name: "Nordic drop",
+      kind: "repsOnly",
+      equipment: null,
+    });
+
+    // Archive hides it from the picker; it moves to Custom → Archived.
+    await fireEvent.press(button("Archive"));
+    expect(await findButton("Unarchive")).toBeTruthy();
+    expect(customRows()[0]?.archived).toBe(1);
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    const again = await openPicker();
+    await fireEvent.changeText(again, "nordic");
+    expect(await screen.findByText("0 exercises")).toBeTruthy();
+    await fireEvent.changeText(again, "");
+    await fireEvent.press(button("Only my custom exercises"));
+    expect(await screen.findByText("Archived")).toBeTruthy();
+    expect(screen.getByText("0 custom exercises")).toBeTruthy();
+
+    // Tapping an archived one opens details instead of adding it.
+    await fireEvent.press(button("Nordic drop"));
+    await fireEvent.press(await findButton("Unarchive"));
+    expect(await findButton("Archive")).toBeTruthy();
+    expect(customRows()[0]?.archived).toBe(0);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("won't save a duplicate name and offers to unarchive the archived one", async () => {
+    const router = await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Farmer hold",
+    );
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    expect(customRows()).toHaveLength(1);
+
+    // Archive it from its details.
+    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Details for Farmer hold"));
+    await fireEvent.press(await findButton("Archive"));
+    await waitFor(() => expect(customRows()[0]?.archived).toBe(1));
+    await act(() => expoRouter.back());
+
+    // The same name again, in other case and spacing.
+    await fireEvent.press(await findButton("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "  farmer   HOLD ",
+    );
+    await fireEvent.press(button("Save"));
+    expect(
+      await screen.findByText(
+        '"Farmer hold" is in your archived exercises. Unarchive it instead?',
+      ),
+    ).toBeTruthy();
+    await fireEvent.press(button('Unarchive "Farmer hold"'));
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    expect(customRows()).toEqual([
+      expect.objectContaining({ name: "Farmer hold", archived: 0 }),
+    ]);
+  });
+});
