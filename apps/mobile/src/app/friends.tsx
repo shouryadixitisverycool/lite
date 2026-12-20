@@ -20,7 +20,7 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { useToggleReaction } from "@/friends/actions";
+import { useRemoveFriend, useToggleReaction } from "@/friends/actions";
 import {
   Button,
   Card,
@@ -117,6 +117,8 @@ export default function FriendsScreen() {
   );
 
   const react = useToggleReaction(refresh);
+  const { remove: removeFriend, removing: removingId } =
+    useRemoveFriend(refresh);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -201,6 +203,8 @@ export default function FriendsScreen() {
               }
               onPress={openWorkout}
               onReact={react}
+              onRemove={() => removeFriend(f.owner)}
+              removing={removingId === f.owner.userId}
             />
           ))}
         </>
@@ -305,6 +309,8 @@ function FriendRow({
   reactions,
   onPress,
   onReact,
+  onRemove,
+  removing,
 }: {
   friend: FriendOverview;
   nowMs: number;
@@ -316,14 +322,28 @@ function FriendRow({
   ) => ReturnType<typeof reactionSummary>;
   onPress: (workoutId: string) => void;
   onReact: ReturnType<typeof useToggleReaction>;
+  onRemove: () => void;
+  removing: boolean;
 }) {
   const styles = useStyles();
   const { lastWorkout } = friend;
   const name = friend.owner.displayName;
+  // No workout screen to open yet, so removing happens here.
   if (!lastWorkout)
     return (
       <Card>
-        <Text style={styles.name}>{name}</Text>
+        <View style={styles.headRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          <Button
+            label="Remove"
+            kind="danger"
+            busy={removing}
+            accessibilityLabel={`Remove ${name}`}
+            onPress={onRemove}
+          />
+        </View>
         <Text style={styles.muted}>No workouts yet</Text>
       </Card>
     );

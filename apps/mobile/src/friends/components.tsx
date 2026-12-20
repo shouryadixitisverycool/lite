@@ -9,18 +9,25 @@ import {
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { namesLabel, type ReactionSummary } from "./logic";
 
-/** True when the system asks for less motion. Starts true, so nothing animates before the answer. */
-export function useReduceMotion(): boolean {
-  const [reduce, setReduce] = useState(true);
+// The last answer from the system, so rows that mount later know it at once.
+let lastReduceMotion: boolean | null = null;
+
+/**
+ * Whether the system asks for less motion: null until it answers. Starts from
+ * the last known answer, then asks again and follows changes.
+ */
+export function useReduceMotion(): boolean | null {
+  const [reduce, setReduce] = useState(lastReduceMotion);
   useEffect(() => {
     let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then(
-      (r) => live && setReduce(r),
-      () => {},
-    );
+    const update = (r: boolean) => {
+      lastReduceMotion = r;
+      if (live) setReduce(r);
+    };
+    AccessibilityInfo.isReduceMotionEnabled().then(update, () => update(true));
     const sub = AccessibilityInfo.addEventListener(
       "reduceMotionChanged",
-      setReduce,
+      update,
     );
     return () => {
       live = false;
@@ -33,7 +40,7 @@ export function useReduceMotion(): boolean {
 /** The green "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
   const styles = useStyles();
-  const reduce = useReduceMotion();
+  const reduce = useReduceMotion() !== false;
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduce) return;
@@ -81,7 +88,11 @@ export function LiveDot({ size = 10 }: { size?: number }) {
   );
 }
 
-/** Fades a row in when it arrives while the screen is open, like a friend's new set. */
+/**
+ * Fades a row in when it arrives while the screen is open, like a friend's
+ * new set. `animate` counts only on mount: the row starts hidden, then fades
+ * in once the system says motion is fine, or shows at once if it isn't.
+ */
 export function FadeIn({
   animate,
   children,
@@ -90,16 +101,19 @@ export function FadeIn({
   children: ReactNode;
 }) {
   const reduce = useReduceMotion();
-  const run = animate && !reduce;
-  const opacity = useRef(new Animated.Value(run ? 0 : 1)).current;
+  const fade = useRef(animate && reduce !== true).current;
+  const opacity = useRef(new Animated.Value(fade ? 0 : 1)).current;
   useEffect(() => {
-    if (!run) return opacity.setValue(1);
-    Animated.timing(opacity, {
+    if (!fade || reduce === null) return;
+    if (reduce) return opacity.setValue(1);
+    const anim = Animated.timing(opacity, {
       toValue: 1,
       duration: 250,
       useNativeDriver: true,
-    }).start();
-  }, [run, opacity]);
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [fade, reduce, opacity]);
   return <Animated.View style={{ opacity }}>{children}</Animated.View>;
 }
 

@@ -31,8 +31,10 @@ import {
   AccessibilityInfo,
   Alert,
   type AlertButton,
+  Animated,
   AppState,
   Share,
+  StyleSheet,
 } from "react-native";
 
 const mockSecureStore = new Map<string, string>();
@@ -371,6 +373,19 @@ function installFakeServer() {
   };
 }
 
+/** The opacity of the closest ancestor of `text` that sets one. */
+function opacityAround(text: string): unknown {
+  let node = screen.getByText(text).parent;
+  while (node) {
+    const style = StyleSheet.flatten(node.props.style) as
+      | { opacity?: unknown }
+      | undefined;
+    if (style && style.opacity !== undefined) return style.opacity;
+    node = node.parent;
+  }
+  return undefined;
+}
+
 const reactionRow = (setId: Uuid) =>
   mockSqliteDb
     ?.prepare("SELECT removed FROM reactions WHERE set_id = ? AND owner_id = ?")
@@ -529,6 +544,65 @@ describe("friends and live follow-along", () => {
     expect(screen.queryByText("Training now")).toBeNull();
     expect(screen.getByText(/20 min · 3 sets$/)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])(
+    "with reduce motion %s, a set arriving mid-watch starts at opacity %d",
+    async (reduce, start) => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(reduce);
+      await open(`/friend-workout/${MIRA_WORKOUT}`);
+      expect(await screen.findByText("20 min · 2 sets")).toBeTruthy();
+      // Sets there on the first read never fade.
+      expect(opacityAround("Squat")).toBeUndefined();
+
+      const live = net.server.workouts[0];
+      if (!live) throw new Error("fixture");
+      live.entries[0]?.sets.push(
+        set("0193c8a1-0000-7000-8000-0000000000f3", 2, 85, 3, 0),
+      );
+      live.updatedAt = ago(0);
+      const timing = jest.spyOn(Animated, "timing");
+      await net.changed(MIRA);
+      expect(await screen.findByText("85 kg × 3")).toBeTruthy();
+      expect(opacityAround("85 kg × 3")).toBe(start);
+      // The preset mocks the native driver, so the value never moves in
+      // tests. Check that the fade started instead.
+      const fades = timing.mock.calls.filter(
+        ([, config]) => config.toValue === 1 && config.duration === 250,
+      );
+      expect(fades).toHaveLength(reduce ? 0 : 1);
+    },
+  );
+
+  it("removes a friend who hasn't logged a workout yet", async () => {
+    const NOA: Uuid = "0193c8a1-0000-7000-8000-0000000000a4";
+    net.server.owners.push({
+      userId: NOA,
+      self: false,
+      displayName: "Noa",
+      friendsSince: null,
+    });
+    await open("/friends");
+    expect(await screen.findByText("No workouts yet")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Remove Noa" }));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    const [title, , buttons] = alertSpy.mock.calls[0] ?? [];
+    expect(title).toBe("Remove Noa?");
+    const remove = (buttons as AlertButton[]).find(
+      (b) => b.style === "destructive",
+    );
+    await act(async () => remove?.onPress?.());
+    expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
+    await waitFor(() =>
+      expect(screen.queryByText("No workouts yet")).toBeNull(),
+    );
+    expect(screen.queryAllByText("Noa")).toHaveLength(0);
+    expect(screen.getByText("Squat, 2 sets done")).toBeTruthy();
   });
 
   it("shows a live friend who hasn't logged a set yet", async () => {

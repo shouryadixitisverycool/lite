@@ -1,9 +1,9 @@
 import { toggleReaction, type Uuid } from "@lite/core";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
-import { acceptFriendInvite } from "./client";
+import { acceptFriendInvite, unfriendUser } from "./client";
 
 export interface ReactionTarget {
   targetOwnerId: Uuid;
@@ -40,6 +40,45 @@ export function useToggleReaction(onChanged: () => unknown) {
     },
     [app, onChanged],
   );
+}
+
+/**
+ * Returns `remove(owner)`, which asks for confirmation, unfriends on the
+ * server, starts a sync so their rows go, then calls `onRemoved`. `removing`
+ * is the user id being removed, for a busy state.
+ */
+export function useRemoveFriend(onRemoved: () => unknown) {
+  const app = useAppStore();
+  const [removing, setRemoving] = useState<Uuid | null>(null);
+  const remove = useCallback(
+    (owner: { userId: Uuid; displayName: string }) =>
+      Alert.alert(
+        `Remove ${owner.displayName}?`,
+        "You'll stop seeing each other's workouts. To be friends again, one of you sends a new invite.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Remove",
+            style: "destructive",
+            onPress: () => {
+              setRemoving(owner.userId);
+              void unfriendUser({
+                session: app.session,
+                userId: owner.userId,
+              }).then((r) => {
+                setRemoving(null);
+                if (!r.ok)
+                  return Alert.alert("Couldn't remove friend", r.message);
+                app.sync.trigger("foreground");
+                return onRemoved();
+              });
+            },
+          },
+        ],
+      ),
+    [app, onRemoved],
+  );
+  return { remove, removing };
 }
 
 /** Accepts a friend invite token and starts a sync, so the new friend's rows arrive right away. */

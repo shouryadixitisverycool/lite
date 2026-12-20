@@ -19,8 +19,11 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { type ReactionTarget, useToggleReaction } from "@/friends/actions";
-import { unfriendUser } from "@/friends/client";
+import {
+  type ReactionTarget,
+  useRemoveFriend,
+  useToggleReaction,
+} from "@/friends/actions";
 import {
   Button,
   Card,
@@ -67,7 +70,6 @@ export default function FriendWorkoutScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
-  const [removing, setRemoving] = useState(false);
 
   const failing = useRef(false);
   const refresh = useCallback(() => {
@@ -134,6 +136,7 @@ export default function FriendWorkoutScreen() {
 
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/friends");
+  const { remove, removing } = useRemoveFriend(goBack);
 
   const title = view?.detail?.owner.displayName ?? "Workout";
   const header = <Stack.Screen options={{ title }} />;
@@ -158,34 +161,6 @@ export default function FriendWorkoutScreen() {
       </View>
     );
   }
-
-  const removeFriend = () => {
-    const name = detail.owner.displayName;
-    Alert.alert(
-      `Remove ${name}?`,
-      `You'll stop seeing each other's workouts. To be friends again, one of you sends a new invite.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () => {
-            setRemoving(true);
-            void unfriendUser({
-              session: app.session,
-              userId: detail.owner.userId,
-            }).then((r) => {
-              setRemoving(false);
-              if (!r.ok)
-                return Alert.alert("Couldn't remove friend", r.message);
-              app.sync.trigger("foreground");
-              goBack();
-            });
-          },
-        },
-      ],
-    );
-  };
 
   return (
     <ScrollView
@@ -228,8 +203,8 @@ export default function FriendWorkoutScreen() {
         <Button
           label="Remove friend"
           kind="danger"
-          busy={removing}
-          onPress={removeFriend}
+          busy={removing === detail.owner.userId}
+          onPress={() => remove(detail.owner)}
         />
       </View>
     </ScrollView>
