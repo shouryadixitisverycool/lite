@@ -101,13 +101,13 @@ ARCHITECTURE.md describes the screen. From the research:
 
 ## Code we can reuse
 
-lite is AGPL-3.0, so:
+lite is MITNC-1.0 (`LicenseRef-MITNC-1.0`), so copyleft (GPL/AGPL) code cannot be copied in — take ideas only, not code:
 
-- **LiftLog (AGPL-3.0)** can be copied with attribution. It runs Expo 58 with `@expo/ui` and `.android.tsx` twins, the same layout as ours. The useful parts are the rest timer notification module and the "training now" and week strip pieces.
-- **Ischys (MIT)** for `haptics.ts`. It's an Expo app with a Wear OS bridge too.
-- **Kenko (GPL-3.0)** is compatible but written in Kotlin Compose, so we take ideas, not code. It's maintained on Codeberg (`codeberg.org/iamlooker/kenko`). The GitHub repo is a mirror.
+- **LiftLog (AGPL-3.0)** is incompatible with MITNC-1.0, so we take ideas, not code. It runs Expo 58 with `@expo/ui` and `.android.tsx` twins, the same layout as ours. The useful reference parts are the rest timer notification module and the "training now" and week strip pieces.
+- **Ischys (MIT)** for `haptics.ts` (keep the upstream MIT notice if copying). It's an Expo app with a Wear OS bridge too.
+- **Kenko (GPL-3.0)** is incompatible (and written in Kotlin Compose), so we take ideas, not code. It's maintained on Codeberg (`codeberg.org/iamlooker/kenko`). The GitHub repo is a mirror.
 
-Copied files keep their license header and get a line in the README's credits.
+Copied files keep their upstream license header and get a line in the README's credits.
 
 ## Not designed yet
 

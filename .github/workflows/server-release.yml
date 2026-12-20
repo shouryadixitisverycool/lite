@@ -250,13 +250,13 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.tags.outputs.version }}
-            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.licenses=LicenseRef-MITNC-1.0
           # GHCR reads the description and repo link of a multi-arch image
           # from the index.
           annotations: |
             index:org.opencontainers.image.description=Server for lite, a self-hosted gym tracker
             index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            index:org.opencontainers.image.licenses=AGPL-3.0-only
+            index:org.opencontainers.image.licenses=LicenseRef-MITNC-1.0
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
