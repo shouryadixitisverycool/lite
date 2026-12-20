@@ -241,6 +241,8 @@ function initialServer() {
     holdPull: null as Promise<void> | null,
     /** Pulls answer 503 while set, like a server having a bad minute. */
     failPulls: false,
+    /** Who accepting INVITE_TOKEN makes you friends with. */
+    inviter: { userId: SAM, displayName: "Sam" },
   };
 }
 
@@ -349,13 +351,14 @@ function installFakeServer() {
         if (server.holdAccept) await server.holdAccept;
         if (decodeURIComponent(accept[1] ?? "") !== INVITE_TOKEN)
           return json(404, { error: "invite_not_found" });
-        server.owners.push({
-          userId: SAM,
-          self: false,
-          displayName: "Sam",
-          friendsSince: new Date().toISOString(),
-        });
-        return json(200, { friend: { userId: SAM, displayName: "Sam" } });
+        const { inviter } = server;
+        if (!server.owners.some((o) => o.userId === inviter.userId))
+          server.owners.push({
+            ...inviter,
+            self: false,
+            friendsSince: new Date().toISOString(),
+          });
+        return json(200, { friend: inviter });
       }
       const unfriend = /^\/v1\/friends\/([^/]+)$/.exec(url.pathname);
       if (unfriend && method === "DELETE") {
@@ -644,7 +647,9 @@ describe("friends and live follow-along", () => {
     expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
   });
 
-  it("keeps a removed friend hidden when the pull after removing fails, and shows them if re-added", async () => {
+  // Removes Noa (no workouts, so the card has Remove) from the friends list
+  // while every pull fails, so the local owners list keeps Noa.
+  async function removeNoaWhilePullsFail() {
     const NOA: Uuid = "0193c8a1-0000-7000-8000-0000000000a4";
     const noa = {
       userId: NOA,
@@ -653,14 +658,10 @@ describe("friends and live follow-along", () => {
       friendsSince: null,
     };
     net.server.owners.push(noa);
-    await open("/friends");
+    const router = await open("/friends");
     expect(await screen.findByText("No workouts yet")).toBeTruthy();
-    // The DELETE works, but every pull after it fails, so the local owners
-    // list keeps Noa.
-    const [, , buttons] = await (async () => {
-      await fireEvent.press(screen.getByRole("button", { name: "Remove Noa" }));
-      return alertSpy.mock.calls[0] ?? [];
-    })();
+    await fireEvent.press(screen.getByRole("button", { name: "Remove Noa" }));
+    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
     net.server.failPulls = true;
     await act(async () =>
       (buttons as AlertButton[])
@@ -670,16 +671,61 @@ describe("friends and live follow-along", () => {
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(screen.queryAllByText("Noa")).toHaveLength(0));
     expect(screen.queryByRole("button", { name: "Remove Noa" })).toBeNull();
+    return { router, noa };
+  }
 
-    // The server recovers and the pull drops Noa. Later Noa is a friend
-    // again: the hide was only until the owners list caught up.
-    net.server.failPulls = false;
-    await net.changed(NOA);
+  it("keeps a removed friend hidden while pulls fail, and shows them once a later pull lists them again", async () => {
+    const { noa } = await removeNoaWhilePullsFail();
+    // Noa adds us back before any pull got through, so no read ever saw Noa
+    // gone. The first pull that works lists Noa, and that's the truth.
     net.server.owners.push(noa);
-    await net.changed(NOA);
+    net.server.failPulls = false;
+    await net.changed(noa.userId);
     expect(
       await screen.findByRole("button", { name: "Remove Noa" }),
     ).toBeTruthy();
+  });
+
+  it("shows a removed friend again as soon as you accept their invite", async () => {
+    const { router, noa } = await removeNoaWhilePullsFail();
+    net.server.inviter = { userId: noa.userId, displayName: "Noa" };
+    await fireEvent.press(screen.getByRole("button", { name: "Add friend" }));
+    await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
+    const input = await screen.findByLabelText("Invite link or code");
+    await fireEvent.changeText(input, `${SERVER_URL}/i/${INVITE_TOKEN}`);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Accept invite" }),
+    );
+    expect(await screen.findByText("You and Noa are now friends")).toBeTruthy();
+    // Pulls still fail, and the stale local list has Noa: show them.
+    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(
+      await screen.findByRole("button", { name: "Remove Noa" }),
+    ).toBeTruthy();
+  });
+
+  it("hides a friend removed from their workout screen on the friends list, even when the pull fails", async () => {
+    const router = await open("/friends");
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Remove friend" }),
+    );
+    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    net.server.failPulls = true;
+    await act(async () =>
+      (buttons as AlertButton[])
+        .find((b) => b.style === "destructive")
+        ?.onPress?.(),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
+    await waitFor(() =>
+      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+    );
+    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
   });
 
   it("treats a friend already removed elsewhere as removed, without an error", async () => {

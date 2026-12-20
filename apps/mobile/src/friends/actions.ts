@@ -1,7 +1,14 @@
 import { toggleReaction, type Uuid } from "@lite/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import type { SyncLoop } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { acceptFriendInvite, unfriendUser } from "./client";
 
@@ -43,6 +50,85 @@ export function useToggleReaction(onChanged: () => unknown) {
 }
 
 /**
+ * Friends removed on the server whose drop may not have reached the local
+ * owners list yet: the pull after the DELETE can fail or wait out a backoff.
+ * One set per sync session, shared by every screen, so a removal on the
+ * workout screen also hides the friend on the friends list underneath.
+ *
+ * An id stops being hidden when a sync cycle that started after its removal
+ * succeeds (that pull's owners list is the server's, so if they're in it they
+ * were added back), or when this device accepts their invite again.
+ */
+interface HiddenFriends {
+  /** For each hidden id, how many cycles had started when its DELETE worked. */
+  removedAt: Map<Uuid, number>;
+  cyclesStarted: number;
+  snapshot: ReadonlySet<Uuid>;
+  listeners: Set<() => void>;
+}
+
+const hiddenBySync = new WeakMap<SyncLoop, HiddenFriends>();
+
+function publish(h: HiddenFriends) {
+  h.snapshot = new Set(h.removedAt.keys());
+  for (const listener of h.listeners) listener();
+}
+
+function hiddenFriends(sync: SyncLoop): HiddenFriends {
+  const existing = hiddenBySync.get(sync);
+  if (existing) return existing;
+  const h: HiddenFriends = {
+    removedAt: new Map(),
+    cyclesStarted: 0,
+    snapshot: new Set(),
+    listeners: new Set(),
+  };
+  // Lives as long as the session's engine. Cycles run one at a time, so the
+  // one that succeeds is the latest started.
+  sync.engine.subscribe((e) => {
+    if (e.type === "cycle_started") h.cyclesStarted += 1;
+    if (e.type !== "cycle_succeeded") return;
+    let changed = false;
+    for (const [id, at] of h.removedAt) {
+      if (at < h.cyclesStarted) {
+        h.removedAt.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) publish(h);
+  });
+  hiddenBySync.set(sync, h);
+  return h;
+}
+
+function hideRemovedFriend(sync: SyncLoop, userId: Uuid) {
+  const h = hiddenFriends(sync);
+  h.removedAt.set(userId, h.cyclesStarted);
+  publish(h);
+}
+
+function unhideFriend(sync: SyncLoop, userId: Uuid) {
+  const h = hiddenFriends(sync);
+  if (h.removedAt.delete(userId)) publish(h);
+}
+
+/** Friends removed on the server that lists should hide for now. */
+export function useHiddenFriends(): ReadonlySet<Uuid> {
+  const app = useAppStore();
+  const h = hiddenFriends(app.sync);
+  return useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) => {
+        h.listeners.add(onChange);
+        return () => h.listeners.delete(onChange);
+      },
+      [h],
+    ),
+    () => h.snapshot,
+  );
+}
+
+/**
  * Returns `remove(owner)`, which asks for confirmation, unfriends on the
  * server, starts a sync so the local owners list drops them, then calls
  * `onRemoved` if the screen is still open. `removing` holds the user ids with
@@ -59,9 +145,6 @@ export function useRemoveFriend(
 ) {
   const app = useAppStore();
   const [removing, setRemoving] = useState<ReadonlySet<Uuid>>(new Set());
-  // Removed on the server but maybe still in the local owners list: the pull
-  // that drops them can fail or wait out a backoff. Lists hide these.
-  const [removed, setRemoved] = useState<ReadonlySet<Uuid>>(new Set());
   const inFlight = useRef(new Set<Uuid>());
   // The request outlives the screen if you leave mid-way. Navigating then
   // would act on whatever screen you're on now.
@@ -103,7 +186,7 @@ export function useRemoveFriend(
                   return;
                 }
                 // Until a pull drops them from owners, they'd still be listed.
-                setRemoved((prev) => new Set(prev).add(owner.userId));
+                hideRemovedFriend(app.sync, owner.userId);
                 const synced = app.sync.engine.requestCycle("manual_refresh");
                 if (waitForSync) await synced;
                 settle(owner.userId);
@@ -115,20 +198,15 @@ export function useRemoveFriend(
       ),
     [app, onRemoved, settle, waitForSync],
   );
-  /** Call with the friends a read found. Ids it no longer has stop being hidden. */
-  const syncRemoved = useCallback((present: readonly Uuid[]) => {
-    setRemoved((prev) => {
-      const still = [...prev].filter((id) => present.includes(id));
-      return still.length === prev.size ? prev : new Set(still);
-    });
-  }, []);
-  return { remove, removing, removed, syncRemoved };
+  return { remove, removing };
 }
 
 /** Accepts a friend invite token and starts a sync, so the new friend's rows arrive right away. */
 export async function acceptInvite(app: AppStore, token: string) {
   const result = await acceptFriendInvite({ session: app.session, token });
   if (result.ok) {
+    // Friends again: don't keep hiding them while a pull catches up.
+    unhideFriend(app.sync, result.friend.userId);
     app.sync.trigger("foreground");
     void app.sync.engine.requestCycle("manual_refresh");
   }

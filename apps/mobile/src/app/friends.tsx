@@ -11,7 +11,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -21,7 +21,11 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { useRemoveFriend, useToggleReaction } from "@/friends/actions";
+import {
+  useHiddenFriends,
+  useRemoveFriend,
+  useToggleReaction,
+} from "@/friends/actions";
 import {
   Button,
   Card,
@@ -117,17 +121,9 @@ export default function FriendsScreen() {
   );
 
   const react = useToggleReaction(refresh);
-  const {
-    remove: removeFriend,
-    removing: removingIds,
-    removed: removedIds,
-    syncRemoved,
-  } = useRemoveFriend(refresh);
-  // Once a read no longer lists a removed friend, stop hiding them, so a
-  // later re-add shows up.
-  useEffect(() => {
-    if (view) syncRemoved(view.overview.friends.map((f) => f.owner.userId));
-  }, [view, syncRemoved]);
+  const { remove: removeFriend, removing: removingIds } =
+    useRemoveFriend(refresh);
+  const removedIds = useHiddenFriends();
 
   const onRefresh = () => {
     setRefreshing(true);
