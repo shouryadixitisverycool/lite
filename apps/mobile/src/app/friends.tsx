@@ -190,7 +190,7 @@ export default function FriendsScreen() {
             letters={dayLetters(overview.dayBoundariesMs)}
             friends={overview.friends}
           />
-          {others.length > 0 && <SectionTitle title="Last workout" />}
+          {others.length > 0 && <SectionTitle title="Recent" />}
           {others.map((f) => (
             <FriendRow
               key={f.owner.userId}
@@ -333,9 +333,12 @@ function FriendRow({
     return (
       <Card>
         <View style={styles.headRow}>
-          <Text style={styles.name} numberOfLines={1}>
-            {name}
-          </Text>
+          <View style={styles.newFriend}>
+            <Text style={styles.name} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={styles.muted}>No workouts yet</Text>
+          </View>
           <Button
             label="Remove"
             kind="danger"
@@ -344,7 +347,6 @@ function FriendRow({
             onPress={onRemove}
           />
         </View>
-        <Text style={styles.muted}>No workouts yet</Text>
       </Card>
     );
   const meta = [
@@ -469,8 +471,9 @@ const useStyles = themedStyles((c) => ({
   bannerText: { fontSize: 15, fontWeight: "600", color: c.success },
   emptyTitle: { fontSize: 20, fontWeight: "700" },
   emptyAction: { marginTop: 8, alignItems: "flex-start" },
-  headRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { flex: 1, fontSize: 18, fontWeight: "600" },
+  newFriend: { flex: 1, gap: 4 },
   meta: { color: c.muted, fontSize: 14, fontVariant: ["tabular-nums"] },
   liveStatus: { fontSize: 16 },
   follow: { color: c.primary, fontSize: 15, fontWeight: "600" },

@@ -147,6 +147,9 @@ function ServerInviteCard() {
         <>
           <Text
             style={[styles.code, styles.bigCode]}
+            // One line: a code split mid-group is hard to read out or type.
+            numberOfLines={1}
+            adjustsFontSizeToFit
             selectable
             accessibilityLabel={`Sign-up code ${state.code}`}
           >
@@ -271,7 +274,12 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 10,
     backgroundColor: c.background,
   },
-  bigCode: { fontSize: 22, letterSpacing: 2, textAlign: "center" },
+  bigCode: {
+    fontSize: 20,
+    letterSpacing: 1,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
   input: {
     minHeight: 48,
     borderRadius: 12,

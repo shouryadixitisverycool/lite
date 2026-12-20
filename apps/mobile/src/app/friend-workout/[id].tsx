@@ -326,10 +326,12 @@ const useStyles = themedStyles((c) => ({
   status: { gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
   statusLive: {
     borderRadius: 16,
-    padding: 16,
+    // Both axes, because `status` sets paddingHorizontal, which beats padding.
+    paddingHorizontal: 16,
+    paddingVertical: 16,
     backgroundColor: c.surface,
   },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   liveTitle: { fontSize: 20, fontWeight: "700" },
   workoutTitle: { fontSize: 24, fontWeight: "700" },
   statusMeta: { fontSize: 15, color: c.muted, fontVariant: ["tabular-nums"] },

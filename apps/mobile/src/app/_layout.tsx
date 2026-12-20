@@ -5,7 +5,7 @@ import { AppStoreProvider } from "@/data/app-store";
 import { useColors } from "@/ui/theme";
 
 // A deep link like lite://invite opens with home underneath, so back works.
-export const unstable_settings = { initialRouteName: "index" };
+export const unstable_settings = { anchor: "index" };
 
 export default function RootLayout() {
   const c = useColors();
@@ -26,7 +26,8 @@ export default function RootLayout() {
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         <AppStoreProvider>
-          <Stack>
+          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal. */}
+          <Stack screenOptions={{ presentation: "card" }}>
             <Stack.Screen
               name="add-friend"
               options={{ presentation: "modal" }}

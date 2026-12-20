@@ -57,7 +57,13 @@ export function LiveDot({ size = 10 }: { size?: number }) {
       pulse.setValue(0);
     };
   }, [reduce, pulse]);
-  const box = { width: size * 2, height: size * 2 };
+  // The box leaves room for the ring. Negative margins keep the dot itself
+  // flush with the text around it.
+  const box = {
+    width: size * 2,
+    height: size * 2,
+    marginHorizontal: -size / 2,
+  };
   const dot = { width: size, height: size, borderRadius: size / 2 };
   return (
     <View style={[styles.dotBox, box]} importantForAccessibility="no">
@@ -286,7 +292,8 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 4,
     minHeight: 32,
-    minWidth: 44,
+    // Wide enough for the icon and a count, so reacting doesn't shift the row.
+    minWidth: 64,
     paddingHorizontal: 10,
     borderRadius: 16,
     borderWidth: 1,
