@@ -539,12 +539,13 @@ describe("addExercise and addSet", () => {
     const entryId = entry?.id as Uuid;
     await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
     await t.run((tx) => t.actions.addSet(tx, entryId, nextId()));
-    await t.run((tx) =>
+    const added = await t.run((tx) =>
       t.actions.addExercise(tx, workoutId, SQUAT, {
         entryId: nextId(),
         setId: nextId(),
       }),
     );
+    expect(added).toBe(false);
     expect(await t.run((tx) => tx.listSetsByWorkout(workoutId))).toHaveLength(
       1,
     );

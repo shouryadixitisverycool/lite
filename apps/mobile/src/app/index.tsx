@@ -78,7 +78,9 @@ export default function WorkoutScreen() {
         },
       );
 
-  if (view === undefined) return null;
+  // Wait for the catalog too, or a custom exercise would show as
+  // "Unknown exercise" with barbell steps until its read lands.
+  if (view === undefined || !catalog.ready) return null;
   if (view === null) {
     return (
       <View style={styles.screen}>

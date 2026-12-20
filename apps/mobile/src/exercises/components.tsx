@@ -3,7 +3,7 @@ import { memo, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Chip } from "@/ui/chip";
 import { Text, themedStyles } from "@/ui/theme";
-import { exerciseSubtitle } from "./logic";
+import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
 
 /**
  * One exercise in the picker. Tapping the row picks it; the ⓘ button opens its
@@ -29,7 +29,7 @@ export const ExerciseRow = memo(function ExerciseRow({
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
         onPress={() => onPress(item)}
         accessibilityRole="button"
-        accessibilityLabel={item.name}
+        accessibilityLabel={exerciseA11yLabel(item)}
         accessibilityHint={pickHint}
       >
         <Text style={styles.name} numberOfLines={2}>
