@@ -187,13 +187,18 @@ export function toggleMuscle(
   };
 }
 
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
 /**
  * What two names must share to count as the same: case, spacing and
  * punctuation don't matter. A name with no letters or digits (only emoji or
- * symbols) keeps its symbols, or every such name would clash with every other.
+ * symbols) compares as typed instead. Normalizing would leave it empty or with
+ * just the invisible emoji variation selector (U+FE0F), and every such name
+ * would clash with every other.
  */
 function nameKey(name: string): string {
-  return normalizeSearchText(name) || name.trim().toLowerCase();
+  const norm = normalizeSearchText(name);
+  return HAS_LETTER_OR_DIGIT.test(norm) ? norm : name.trim().toLowerCase();
 }
 
 export type DraftCheck =

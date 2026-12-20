@@ -261,6 +261,10 @@ describe("custom exercise drafts", () => {
   it("tells emoji-only names apart, but still matches them exactly", () => {
     const lift = custom("0193c8a1-0000-7000-8000-0000000000d5", "🏋️");
     expect(checkDraft(emptyDraft("💪"), [lift]).ok).toBe(true);
+    // Both end in the invisible emoji variation selector (U+FE0F), which
+    // normalizing keeps, so they must not compare by that alone.
+    expect(checkDraft(emptyDraft("❤️"), [lift]).ok).toBe(true);
+    expect(checkDraft(emptyDraft("🏋️ 💪"), [lift]).ok).toBe(true);
     expect(checkDraft(emptyDraft("---"), [lift]).ok).toBe(true);
     expect(checkDraft(emptyDraft(" 🏋️ "), [lift]).ok).toBe(false);
   });
