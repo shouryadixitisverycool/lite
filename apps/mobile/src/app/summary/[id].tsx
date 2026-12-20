@@ -86,7 +86,8 @@ export default function SummaryScreen() {
             rows: recordRows(
               e.records.kinds,
               e.records.before,
-              bestsOf(e.sets),
+              // Core leaves warm-ups out of records.
+              bestsOf(e.sets.filter((s) => s.type !== "warmup")),
               unit,
             ),
           },

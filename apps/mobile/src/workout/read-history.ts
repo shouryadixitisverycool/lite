@@ -51,7 +51,11 @@ export async function readHistory(
   }));
 }
 
-export type SummarySet = WeightReps & { id: Uuid; prKinds: string[] };
+export type SummarySet = WeightReps & {
+  id: Uuid;
+  type: string;
+  prKinds: string[];
+};
 
 export interface SummaryEntry {
   id: Uuid;
@@ -98,9 +102,9 @@ export async function readWorkoutSummary(
     [workoutId],
   );
   const sets = await db.all<
-    WeightReps & { id: Uuid; entryId: Uuid; prKindsJson: string }
+    WeightReps & { id: Uuid; entryId: Uuid; type: string; prKindsJson: string }
   >(
-    `SELECT id, entry_id AS entryId, weight_g AS weightG, reps, pr_kinds_json AS prKindsJson
+    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, pr_kinds_json AS prKindsJson
      FROM sets WHERE workout_id = ? AND completed_at IS NOT NULL ORDER BY position, id`,
     [workoutId],
   );

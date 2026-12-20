@@ -11,7 +11,7 @@ import {
   unitToGrams,
 } from "@lite/core";
 import { Link, Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
@@ -58,6 +58,8 @@ export default function WorkoutScreen() {
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // A second tap on the closing sheet would push a second summary.
+  const finishing = useRef(false);
   const [offline, setOffline] = useState(() =>
     ["backoff", "blocked"].includes(app.sync.engine.getState().status),
   );
@@ -160,10 +162,15 @@ export default function WorkoutScreen() {
 
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
   function finish() {
+    if (finishing.current) return;
+    finishing.current = true;
     setConfirming(false);
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
-        if (!saved) return;
+        if (!saved) {
+          finishing.current = false;
+          return;
+        }
         setRest(null);
         router.push({
           pathname: "/summary/[id]",
@@ -215,7 +222,13 @@ export default function WorkoutScreen() {
           kind="plain"
           onPress={() => router.push("/friends")}
         />
-        <Button label="Finish" onPress={() => setConfirming(true)} />
+        <Button
+          label="Finish"
+          onPress={() => {
+            finishing.current = false;
+            setConfirming(true);
+          }}
+        />
       </View>
       <FinishSheet
         visible={confirming}
