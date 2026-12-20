@@ -16,6 +16,13 @@ const DEEP_LINK_RE = /^lite:\/\/invite\/?\?([^#]*)(?:#.*)?$/i;
 const WEB_INVITE_RE =
   /^([hH][tT][tT][pP][sS]?:\/\/[^/\s?#]+)\/i\/([^/\s?#]+)\/?(?:[?#].*)?$/;
 
+// A server sign-up code: 20 Crockford base32 characters, shown in groups of
+// five (server/internal/accounts/secrets.go). Friend tokens are 43 base64url
+// characters, so a code-shaped paste is never a friend token.
+const SIGNUP_CODE_RE = /^[0-9a-z]{5}(?:[- ]?[0-9a-z]{5}){3}$/i;
+
+const SIGNUP_CODE_MESSAGE =
+  "That's a sign-up code. It's for creating an account, not for adding a friend. Ask for an invite link.";
 const EMPTY_INPUT_MESSAGE = "Paste an invite link or code.";
 const INVALID_INPUT_MESSAGE =
   "That doesn't look like a valid invite link or code.";
@@ -68,6 +75,10 @@ export function parseFriendInviteInput(
       return { ok: false, reason: "invalid", message: INVALID_INPUT_MESSAGE };
     }
     return checkOriginMatch(token, inviteOrigin, currentServerUrl);
+  }
+
+  if (SIGNUP_CODE_RE.test(input)) {
+    return { ok: false, reason: "invalid", message: SIGNUP_CODE_MESSAGE };
   }
 
   if (TOKEN_RE.test(input)) {

@@ -358,7 +358,9 @@ describe("navigation render smoke test", () => {
       "barbell squat",
     );
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Barbell Squat" }),
+      await screen.findByRole("button", {
+        name: "Barbell Squat, Quadriceps, Barbell",
+      }),
     );
     expect(await screen.findByText("0 min, 0 of 1 sets")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();

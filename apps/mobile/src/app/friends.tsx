@@ -21,7 +21,12 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { useRemoveFriend, useToggleReaction } from "@/friends/actions";
+import {
+  beginFriendsRead,
+  useHiddenFriends,
+  useRemoveFriend,
+  useToggleReaction,
+} from "@/friends/actions";
 import {
   Button,
   Card,
@@ -69,6 +74,7 @@ export default function FriendsScreen() {
   const failing = useRef(false);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const readLanded = beginFriendsRead(app.sync);
     // readFriendsOverview adds the stored server clock offset for the 3-hour training-now check.
     return app.store
       .read((db) => readFriendsOverview(db, { nowMs }))
@@ -76,6 +82,9 @@ export default function FriendsScreen() {
         (overview) => {
           failing.current = false;
           setView({ overview, nowMs });
+          // Same tick as the new view, so a caught-up friend is never shown
+          // from the read before.
+          readLanded();
         },
         (e: unknown) => {
           if (failing.current) return;
@@ -117,8 +126,9 @@ export default function FriendsScreen() {
   );
 
   const react = useToggleReaction(refresh);
-  const { remove: removeFriend, removing: removingId } =
+  const { remove: removeFriend, removing: removingIds } =
     useRemoveFriend(refresh);
+  const removedIds = useHiddenFriends();
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -138,13 +148,14 @@ export default function FriendsScreen() {
   // The seeded library first, then the custom exercises the pull brought.
   const nameOf: NameOf = (id) =>
     resolveExerciseName(id, overview.customExerciseNames) ?? undefined;
-  const live = overview.friends.filter(
-    (f) => f.activity.kind === "training_now",
+  // Hide friends removed here whose drop hasn't reached the local owners list.
+  const friends = overview.friends.filter(
+    (f) => !removedIds.has(f.owner.userId),
   );
-  const others = overview.friends.filter(
-    (f) => f.activity.kind !== "training_now",
-  );
-  // Friends' timestamps come from server time, so live elapsed time does too.
+  const live = friends.filter((f) => f.activity.kind === "training_now");
+  const others = friends.filter((f) => f.activity.kind !== "training_now");
+  // Friends' timestamps come from server time, so "Today" and elapsed time
+  // compare against server time too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
   const openWorkout = (id: string) =>
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
@@ -172,7 +183,7 @@ export default function FriendsScreen() {
           <Text style={styles.bannerText}>You and {added} are now friends</Text>
         </Pressable>
       ) : null}
-      {overview.friends.length === 0 ? (
+      {friends.length === 0 ? (
         <EmptyState onAdd={() => router.push("/add-friend")} />
       ) : (
         <>
@@ -189,14 +200,14 @@ export default function FriendsScreen() {
           <SectionTitle title="This week" />
           <WeekStrip
             letters={dayLetters(overview.dayBoundariesMs)}
-            friends={overview.friends}
+            friends={friends}
           />
           {others.length > 0 && <SectionTitle title="Recent" />}
           {others.map((f) => (
             <FriendRow
               key={f.owner.userId}
               friend={f}
-              nowMs={nowMs}
+              nowMs={serverNowMs}
               unit={app.weightUnit}
               nameOf={nameOf}
               reactions={(set) =>
@@ -205,7 +216,7 @@ export default function FriendsScreen() {
               onPress={openWorkout}
               onReact={react}
               onRemove={() => removeFriend(f.owner)}
-              removing={removingId === f.owner.userId}
+              removing={removingIds.has(f.owner.userId)}
             />
           ))}
         </>
@@ -294,7 +305,10 @@ function LiveRow({
         <Text style={styles.name} numberOfLines={1}>
           {name}
         </Text>
-        {elapsed && <Text style={styles.meta}>{elapsed}</Text>}
+        {/* Both say "Just started" in a workout's first minute with no sets. */}
+        {elapsed && elapsed !== status && (
+          <Text style={styles.meta}>{elapsed}</Text>
+        )}
       </View>
       <Text style={styles.liveStatus}>{status}</Text>
       <Text style={styles.follow}>Follow along ›</Text>
@@ -359,27 +373,37 @@ function FriendRow({
   const shown = lastWorkout.exercises.slice(0, SUMMARY_LINES);
   const hidden = lastWorkout.exercises.length - shown.length;
   return (
-    <Card
-      onPress={() => onPress(lastWorkout.workout.id)}
-      accessibilityLabel={`${name}, last workout ${meta}`}
-      accessibilityHint="Shows every set"
-    >
-      <View style={styles.headRow}>
-        <Text style={styles.name} numberOfLines={1}>
-          {name}
-        </Text>
-        {meta ? <Text style={styles.meta}>{meta}</Text> : null}
-      </View>
-      {shown.map((e) => (
-        <Text key={e.entryId} style={styles.summary}>
-          {setsLabel(e.completedSetCount, e.exerciseId, nameOf)}
-        </Text>
-      ))}
-      {hidden > 0 && (
-        <Text style={styles.muted}>
-          and {hidden} more {hidden === 1 ? "exercise" : "exercises"}
-        </Text>
-      )}
+    <Card>
+      {/* Only the summary opens the workout. The PR rows sit beside it, not
+          inside it: an accessible Pressable merges its children into one
+          screen-reader element, which would hide the reaction chips. */}
+      <Pressable
+        onPress={() => onPress(lastWorkout.workout.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`${name}, last workout ${meta}`}
+        accessibilityHint="Shows every set"
+        style={({ pressed }) => [
+          styles.summaryBlock,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.headRow}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          {meta ? <Text style={styles.meta}>{meta}</Text> : null}
+        </View>
+        {shown.map((e) => (
+          <Text key={e.entryId} style={styles.summary}>
+            {setsLabel(e.completedSetCount, e.exerciseId, nameOf)}
+          </Text>
+        ))}
+        {hidden > 0 && (
+          <Text style={styles.muted}>
+            and {hidden} more {hidden === 1 ? "exercise" : "exercises"}
+          </Text>
+        )}
+      </Pressable>
       {lastWorkout.prSets.map(({ set, exerciseId, reactions: list }) => {
         const label = [
           exerciseId && (nameOf(exerciseId) ?? "Unknown exercise"),
@@ -428,6 +452,7 @@ function WeekStrip({
       <View
         style={styles.stripRow}
         importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
       >
         <View style={styles.stripName} />
         {letters.map((l, i) => (
@@ -479,6 +504,8 @@ const useStyles = themedStyles((c) => ({
   liveStatus: { fontSize: 16 },
   follow: { color: c.primary, fontSize: 15, fontWeight: "600" },
   summary: { fontSize: 15 },
+  summaryBlock: { gap: 8 },
+  pressed: { opacity: 0.7 },
   prRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   prPill: {
     flex: 1,

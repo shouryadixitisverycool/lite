@@ -36,6 +36,8 @@ describe("SQLite exercise read helpers", () => {
     const idZebra = nextId();
     const idAlpha = nextId();
     const idBetaLower = nextId();
+    const idAccentUpper = nextId();
+    const idAccentLower = nextId();
     const idArchived = nextId();
     const idRia = nextId();
 
@@ -58,6 +60,18 @@ describe("SQLite exercise read helpers", () => {
         equipment: "machine",
         primaryMuscles: ["quadriceps"],
       });
+      await samWriter.createCustomExercise(tx, idAccentLower, {
+        name: "élan Row",
+        kind: "weightReps",
+        equipment: "dumbbell",
+        primaryMuscles: ["middle_back"],
+      });
+      await samWriter.createCustomExercise(tx, idAccentUpper, {
+        name: "Étau Press",
+        kind: "weightReps",
+        equipment: "barbell",
+        primaryMuscles: ["shoulders"],
+      });
       await samWriter.createCustomExercise(tx, idArchived, {
         name: "Cable Pullover",
         kind: "weightReps",
@@ -74,7 +88,13 @@ describe("SQLite exercise read helpers", () => {
     });
 
     const active = await readCustomExercises(driver, SAM);
-    expect(active.map((e) => e.id)).toEqual([idAlpha, idBetaLower, idZebra]);
+    expect(active.map((e) => e.id)).toEqual([
+      idAlpha,
+      idBetaLower,
+      idZebra,
+      idAccentLower,
+      idAccentUpper,
+    ]);
     expect(active.every((e) => e.ownerId === SAM && !e.archived)).toBe(true);
 
     const all = await readCustomExercises(driver, SAM, {
@@ -85,6 +105,8 @@ describe("SQLite exercise read helpers", () => {
       idBetaLower,
       idArchived,
       idZebra,
+      idAccentLower,
+      idAccentUpper,
     ]);
 
     expect(await readCustomExercises(driver, RIA)).toHaveLength(1);
@@ -256,6 +278,10 @@ describe("SQLite exercise read helpers", () => {
           details.some((d) => d.includes("custom_exercises_owner")),
           sql,
         ).toBe(true);
+        expect(
+          details.some((d) => d.includes("USE TEMP B-TREE FOR ORDER BY")),
+          sql,
+        ).toBe(false);
       }
       if (sql.includes("exercise_entries")) {
         expect(

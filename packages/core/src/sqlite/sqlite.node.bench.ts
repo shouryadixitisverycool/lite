@@ -7,11 +7,14 @@ import {
   applyPullPageInTx,
   createLocalWriter,
   createNodeSqliteDriver,
-  createSqlitePrDetector,
+  type LoadExerciseWorkoutsFrom,
+  type LoadPriorExercisePrBests,
   type PullOwner,
   type PullResponse,
   type PullWorkout,
+  patchSetAndRecomputeExercisePrs,
   readCustomExercises,
+  readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
   readRecentExerciseIds,
   type SqlDatabase,
@@ -25,6 +28,7 @@ import {
  * a workout every other day, about 50,000 sets in total.
  */
 const BUDGET_SAVE_SET_MS = 20;
+const BUDGET_HISTORICAL_PR_EDIT_MS = 50;
 const BUDGET_FRIENDS_SCREEN_MS = 100;
 const BUDGET_PULL_WORKOUT_MS = 20;
 const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
@@ -347,12 +351,16 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(samples)).toBeLessThan(BUDGET_SAVE_SET_MS);
   });
 
-  it(`detects PRs and saves a set in one transaction, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
+  it(`completes and edits sets via patchSetAndRecomputeExercisePrs, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
     const writer = createLocalWriter({ ownerId: SELF, generateId: id });
     const driver = createNodeSqliteDriver(db);
-    const detectPr = createSqlitePrDetector(driver);
+    const loadPriorBest: LoadPriorExercisePrBests = (_tx, q) =>
+      readPriorExercisePrBests(driver, q);
+    const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, q) =>
+      readExerciseWorkoutsFrom(driver, q);
     const prWorkoutId = id();
     const prEntryId = id();
+    const setIds: Uuid[] = [];
     await store.transaction(async (tx) => {
       await writer.createWorkout(tx, prWorkoutId, {
         title: "PR Bench",
@@ -363,44 +371,100 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         exerciseId: liveExerciseId,
         position: 0,
       });
-    });
-
-    const samples: number[] = [];
-    for (let i = 0; i < SAMPLES; i++) {
-      const setId = id();
-      const completedAt = iso(NOW_MS + i * 1_000);
-      const started = performance.now();
-      await store.transaction(async (tx) => {
-        const prKinds = await detectPr(tx, {
-          id: setId,
-          ownerId: SELF,
-          workoutId: prWorkoutId,
-          entryId: prEntryId,
-          position: i,
-          type: "normal",
-          weightG: 100_000 + i * 500,
-          reps: 5,
-          durationS: null,
-          distanceM: null,
-          rpe: null,
-          completedAt,
-          prKinds: [],
-          syncError: false,
-        });
+      for (let i = 0; i < 10; i++) {
+        const setId = id();
+        setIds.push(setId);
         await writer.createSet(tx, setId, {
           workoutId: prWorkoutId,
           entryId: prEntryId,
           position: i,
           weightG: 100_000 + i * 500,
           reps: 5,
-          completedAt,
-          prKinds,
+          completedAt: null,
+        });
+      }
+    });
+
+    const samples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const targetId = setIds[i % setIds.length] as Uuid;
+      const completedAt = iso(NOW_MS + i * 1_000);
+      const started = performance.now();
+      await store.transaction(async (tx) => {
+        const existing = await tx.getSet(targetId);
+        if (!existing) throw new Error("missing set");
+        await patchSetAndRecomputeExercisePrs(tx, writer, existing, {
+          patch:
+            existing.completedAt === null
+              ? { completedAt }
+              : { weightG: 100_000 + i * 250 },
+          alwaysIncludePrKinds: existing.completedAt === null,
+          loadPriorBest,
+          loadExerciseWorkoutsFrom,
         });
       });
       samples.push(performance.now() - started);
     }
     timings.saveSetWithPrMs = Number(p95(samples).toFixed(3));
     expect(p95(samples)).toBeLessThan(BUDGET_SAVE_SET_MS);
+  });
+
+  it(`edits an earlier workout with many later workouts via patchSetAndRecomputeExercisePrs, p95 < ${BUDGET_HISTORICAL_PR_EDIT_MS} ms`, async () => {
+    const writer = createLocalWriter({ ownerId: SELF, generateId: id });
+    const driver = createNodeSqliteDriver(db);
+    const loadPriorBest: LoadPriorExercisePrBests = (_tx, q) =>
+      readPriorExercisePrBests(driver, q);
+    const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, q) =>
+      readExerciseWorkoutsFrom(driver, q);
+
+    // Pick a seeded workout of SELF for liveExerciseId ~1 year before NOW_MS
+    // so dozens of strictly later workouts containing liveExerciseId are
+    // read and recomputed on each edit.
+    const row = await store.read((q) =>
+      q.get(
+        `SELECT s.id AS set_id, w.id AS workout_id, w.started_at
+         FROM exercise_entries e
+         JOIN workouts w ON w.id = e.workout_id
+         JOIN sets s ON s.entry_id = e.id
+         WHERE e.owner_id = ?
+           AND e.exercise_id = ?
+           AND +w.owner_id = ?
+           AND w.started_at_ms <= ?
+           AND s.completed_at IS NOT NULL
+         ORDER BY w.started_at_ms DESC
+         LIMIT 1`,
+        [SELF, liveExerciseId, SELF, NOW_MS - 365 * DAY_MS],
+      ),
+    );
+    const historicalSetId = String(row?.set_id);
+    const laterCount = (
+      await readExerciseWorkoutsFrom(driver, {
+        ownerId: SELF,
+        exerciseId: liveExerciseId,
+        fromStartedAt: String(row?.started_at),
+        excludeWorkoutId: String(row?.workout_id),
+      })
+    ).length;
+    expect(laterCount).toBeGreaterThan(25);
+
+    const samples: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const weightG = i % 2 === 0 ? 250_000 : 60_000;
+      const started = performance.now();
+      await store.transaction(async (tx) => {
+        const existing = await tx.getSet(historicalSetId);
+        if (!existing) throw new Error("missing historical set");
+        await patchSetAndRecomputeExercisePrs(tx, writer, existing, {
+          patch: { weightG },
+          alwaysIncludePrKinds: false,
+          loadPriorBest,
+          loadExerciseWorkoutsFrom,
+        });
+      });
+      samples.push(performance.now() - started);
+    }
+    timings.editHistoricalSetWithPrMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_HISTORICAL_PR_EDIT_MS);
   });
 
   it(`opens the friends screen from cache, p95 < ${BUDGET_FRIENDS_SCREEN_MS} ms`, async () => {
@@ -551,6 +615,12 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       ownerId: SELF,
       exerciseId: liveExerciseId,
       beforeStartedAt: iso(NOW_MS),
+      excludeWorkoutId: liveWorkoutId,
+    });
+    await readExerciseWorkoutsFrom(recording, {
+      ownerId: SELF,
+      exerciseId: liveExerciseId,
+      fromStartedAt: iso(NOW_MS),
       excludeWorkoutId: liveWorkoutId,
     });
 

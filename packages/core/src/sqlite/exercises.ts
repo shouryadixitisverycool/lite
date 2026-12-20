@@ -10,9 +10,20 @@ export interface ReadCustomExercisesOptions {
 
 const DEFAULT_RECENT_EXERCISES_LIMIT = 20;
 
-const SELECT_CUSTOM_ACTIVE_SQL = `${selectSql(customExerciseCodec)} INDEXED BY custom_exercises_owner WHERE owner_id = ? AND archived = 0 ORDER BY LOWER(name), name, id`;
+const SELECT_CUSTOM_ACTIVE_SQL = `${selectSql(customExerciseCodec)} INDEXED BY custom_exercises_owner WHERE owner_id = ? AND archived = 0`;
 
-const SELECT_CUSTOM_ALL_SQL = `${selectSql(customExerciseCodec)} INDEXED BY custom_exercises_owner WHERE owner_id = ? ORDER BY LOWER(name), name, id`;
+const SELECT_CUSTOM_ALL_SQL = `${selectSql(customExerciseCodec)} INDEXED BY custom_exercises_owner WHERE owner_id = ?`;
+
+function compareCustomByName(
+  a: StoredCustomExercise,
+  b: StoredCustomExercise,
+): number {
+  const aLower = a.name.toLowerCase();
+  const bLower = b.name.toLowerCase();
+  if (aLower !== bLower) return aLower < bLower ? -1 : 1;
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
 
 // Streams workouts newest-first from `workouts_owner_started` without a sort
 // step, joining each workout's entries via `exercise_entries_workout` and
@@ -30,7 +41,8 @@ LIMIT ?`;
 
 /**
  * Reads an owner's custom exercises via the `custom_exercises_owner` index,
- * ordered case-insensitively by name. Excludes archived exercises by default.
+ * ordered case-insensitively by name (matching `mergeExerciseCatalog`,
+ * including non-ASCII names). Excludes archived exercises by default.
  */
 export async function readCustomExercises(
   db: SqlDatabase,
@@ -42,7 +54,7 @@ export async function readCustomExercises(
       ? SELECT_CUSTOM_ALL_SQL
       : SELECT_CUSTOM_ACTIVE_SQL;
   const rows = await db.all(sql, [ownerId]);
-  return rows.map(customExerciseCodec.decode);
+  return rows.map(customExerciseCodec.decode).sort(compareCustomByName);
 }
 
 /**
