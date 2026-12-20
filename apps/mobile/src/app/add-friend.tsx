@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Pressable,
@@ -191,16 +191,20 @@ function AcceptCard() {
   const app = useAppStore();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  // A ref, not the busy state: two submits in one frame both see busy false.
+  const sending = useRef(false);
   const [result, setResult] = useState<
     { ok: true; name: string } | { ok: false; message: string } | null
   >(null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
-    if (busy) return;
+    if (sending.current) return;
     const parsed = parseFriendInviteInput(input, app.session.serverUrl);
     if (!parsed.ok) return setResult({ ok: false, message: parsed.message });
+    sending.current = true;
     setBusy(true);
     void acceptInvite(app, parsed.token).then((r) => {
+      sending.current = false;
       setBusy(false);
       if (!r.ok) return setResult({ ok: false, message: r.message });
       setInput("");

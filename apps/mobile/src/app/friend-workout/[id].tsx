@@ -136,7 +136,11 @@ export default function FriendWorkoutScreen() {
 
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/friends");
-  const { remove, removing } = useRemoveFriend(goBack);
+  // Leave as soon as the server agrees. The sync that follows would turn this
+  // screen into "no longer available" before going back.
+  const { remove, removing } = useRemoveFriend(goBack, {
+    waitForSync: false,
+  });
 
   const title = view?.detail?.owner.displayName ?? "Workout";
   const header = <Stack.Screen options={{ title }} />;
@@ -233,7 +237,19 @@ function StatusCard({
           <Text style={styles.liveTitle}>Training now</Text>
         </View>
         <View style={styles.metaRow}>
-          {elapsed && <Text style={styles.statusMeta}>{elapsed} · </Text>}
+          {elapsed && (
+            <>
+              <Text style={styles.statusMeta}>{elapsed}</Text>
+              {/* Visual only: screen readers would say "dot". */}
+              <Text
+                style={styles.statusMeta}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              >
+                {" · "}
+              </Text>
+            </>
+          )}
           {/* Only the set count is live: elapsed time changes every minute
               and would be read out each time. */}
           <Text style={styles.statusMeta} accessibilityLiveRegion="polite">

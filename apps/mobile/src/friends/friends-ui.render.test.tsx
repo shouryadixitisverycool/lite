@@ -237,6 +237,8 @@ function initialServer() {
     holdAccept: null as Promise<void> | null,
     /** The same for unfriend responses. */
     holdDelete: null as Promise<void> | null,
+    /** The same for pulls. */
+    holdPull: null as Promise<void> | null,
   };
 }
 
@@ -309,6 +311,7 @@ function installFakeServer() {
         return json(200, res);
       }
       if (url.pathname === "/v1/sync/pull") {
+        if (server.holdPull) await server.holdPull;
         const friendIds = new Set(server.owners.map((o) => o.userId));
         const res: PullResponse = {
           serverTime: new Date(Date.now() + server.clockOffsetMs).toISOString(),
@@ -373,6 +376,7 @@ function installFakeServer() {
     calls,
     pushedEntities,
     unhandled,
+    pulls: () => calls.filter((c) => c.endsWith(" /v1/sync/pull")).length,
     /** The server tells the app a friend changed something, as /v1/live does. */
     async changed(owner: Uuid) {
       const socket = sockets.filter((s) => !s.closed).at(-1);
@@ -544,13 +548,13 @@ describe("friends and live follow-along", () => {
       expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
     );
     expect(await screen.findByText("2 sets")).toBeTruthy();
-    expect(screen.getByText("20 min · ")).toBeTruthy();
+    expect(screen.getByText("20 min")).toBeTruthy();
     // Only the set count is a live region; elapsed time ticks every minute.
     expect(screen.getByText("2 sets").props.accessibilityLiveRegion).toBe(
       "polite",
     );
     expect(
-      screen.getByText("20 min · ").props.accessibilityLiveRegion,
+      screen.getByText("20 min").props.accessibilityLiveRegion,
     ).toBeUndefined();
     expect(screen.getByText("Training now")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
@@ -638,7 +642,7 @@ describe("friends and live follow-along", () => {
   });
 
   it("treats a friend already removed elsewhere as removed, without an error", async () => {
-    await open("/friends");
+    const router = await open("/friends");
     await fireEvent.press(
       await screen.findByRole("button", { name: /^Jun, last workout/ }),
     );
@@ -654,8 +658,44 @@ describe("friends and live follow-along", () => {
         ?.onPress?.(),
     );
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
+    // It went through: back on friends, with Jun gone.
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await waitFor(() =>
+      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+    );
     // Only the confirmation: no "Couldn't remove friend".
     expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the workout screen as soon as the unfriend succeeds, before the pull", async () => {
+    const router = await open("/friends");
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Remove friend" }),
+    );
+    // Hold the pull that drops Jun: the screen must not wait for it, or it
+    // would repaint as "no longer available" first.
+    let release = () => {};
+    net.server.holdPull = new Promise((r) => {
+      release = r;
+    });
+    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    await act(async () =>
+      (buttons as AlertButton[])
+        .find((b) => b.style === "destructive")
+        ?.onPress?.(),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(
+      screen.queryByText("This workout is no longer available."),
+    ).toBeNull();
+    net.server.holdPull = null;
+    await act(async () => release());
+    await waitFor(() =>
+      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+    );
   });
 
   it("doesn't navigate when an unfriend finishes after you left the screen", async () => {
@@ -678,9 +718,14 @@ describe("friends and live follow-along", () => {
     );
     await act(async () => appRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    // The remove navigates only after the pull that follows the DELETE, so
+    // wait for that pull, then let everything after it settle.
+    const pullsBefore = net.pulls();
     await act(async () => release());
+    await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
+    await act(async () => {});
     await waitFor(() =>
-      expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`),
+      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
     );
     expect(router.getPathname()).toBe("/friends");
   });
@@ -711,10 +756,12 @@ describe("friends and live follow-along", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
     );
+    // A successful accept starts a pull after its navigation decision, so
+    // the pull means that decision has been made.
+    const pullsBefore = net.pulls();
     await act(async () => release());
-    await waitFor(() =>
-      expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`),
-    );
+    await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
+    await act(async () => {});
     expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`);
   });
 

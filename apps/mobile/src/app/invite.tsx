@@ -22,6 +22,8 @@ export default function InviteScreen() {
     [params, app.session.serverUrl],
   );
   const [busy, setBusy] = useState(false);
+  // A ref, not the busy state: two taps in one frame both see busy false.
+  const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Leaving mid-request must not drag you to friends from wherever you went.
   const mounted = useRef(true);
@@ -38,10 +40,12 @@ export default function InviteScreen() {
   const toFriends = () => router.dismissTo("/friends");
 
   const accept = () => {
-    if (!parsed.ok || busy) return;
+    if (!parsed.ok || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     void acceptInvite(app, parsed.token).then((r) => {
+      sending.current = false;
       if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);

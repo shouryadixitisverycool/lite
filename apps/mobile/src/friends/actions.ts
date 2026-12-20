@@ -44,11 +44,19 @@ export function useToggleReaction(onChanged: () => unknown) {
 
 /**
  * Returns `remove(owner)`, which asks for confirmation, unfriends on the
- * server, waits for a sync cycle so the local owners list drops them, then
- * calls `onRemoved` if the screen is still open. `removing` holds the user ids
- * with a request in flight, for busy states.
+ * server, starts a sync so the local owners list drops them, then calls
+ * `onRemoved` if the screen is still open. `removing` holds the user ids with
+ * a request in flight, for busy states.
+ *
+ * `waitForSync` (default true) holds the busy state and `onRemoved` until that
+ * sync finishes, for a list that would otherwise redraw the friend with an
+ * enabled Remove button. A screen that leaves on removal passes false: waiting
+ * would let it repaint as "no longer available" first.
  */
-export function useRemoveFriend(onRemoved: () => unknown) {
+export function useRemoveFriend(
+  onRemoved: () => unknown,
+  { waitForSync = true }: { waitForSync?: boolean } = {},
+) {
   const app = useAppStore();
   const [removing, setRemoving] = useState<ReadonlySet<Uuid>>(new Set());
   const inFlight = useRef(new Set<Uuid>());
@@ -92,7 +100,8 @@ export function useRemoveFriend(onRemoved: () => unknown) {
                   return;
                 }
                 // Until a pull drops them from owners, they'd still be listed.
-                await app.sync.engine.requestCycle("manual_refresh");
+                const synced = app.sync.engine.requestCycle("manual_refresh");
+                if (waitForSync) await synced;
                 settle(owner.userId);
                 if (mounted.current) await onRemoved();
               })();
@@ -100,7 +109,7 @@ export function useRemoveFriend(onRemoved: () => unknown) {
           },
         ],
       ),
-    [app, onRemoved, settle],
+    [app, onRemoved, settle, waitForSync],
   );
   return { remove, removing };
 }
