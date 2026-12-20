@@ -1,20 +1,14 @@
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Share,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, ScrollView, Share, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
-import { Button, Card } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
-import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { Button } from "@/ui/button";
+import { TextField } from "@/ui/text-field";
+import { fonts, Text, themedStyles } from "@/ui/theme";
 
 type Created<T> =
   | { kind: "idle" }
@@ -22,7 +16,7 @@ type Created<T> =
   | { kind: "error"; message: string }
   | ({ kind: "ready" } & T);
 
-/** Opened from the friends screen header. Invite a friend, invite someone to the server, or accept an invite. */
+/** Opened from the friends screen header, as a modal laid out like the spec's sheet: three sections with dividers, no cards. Invite a friend, invite someone to the server, or accept an invite. */
 export default function AddFriendScreen() {
   const styles = useStyles();
   return (
@@ -34,9 +28,9 @@ export default function AddFriendScreen() {
         <Stack.Screen
           options={{ title: "Add friend", headerRight: renderDoneButton }}
         />
-        <FriendInviteCard />
-        <ServerInviteCard />
-        <AcceptCard />
+        <FriendInvite />
+        <Accept />
+        <ServerInvite />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -46,20 +40,11 @@ export default function AddFriendScreen() {
 const renderDoneButton = () => <DoneButton />;
 
 function DoneButton() {
-  const styles = useStyles();
   const router = useRouter();
-  return (
-    <Pressable
-      onPress={() => router.back()}
-      accessibilityRole="button"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Done</Text>
-    </Pressable>
-  );
+  return <Button label="Done" kind="plain" onPress={() => router.back()} />;
 }
 
-function FriendInviteCard() {
+function FriendInvite() {
   const styles = useStyles();
   const app = useAppStore();
   const [state, setState] = useState<
@@ -76,20 +61,18 @@ function FriendInviteCard() {
     );
   };
   return (
-    <Card>
-      <Text style={styles.title}>Invite a friend</Text>
-      <Text style={styles.muted}>
-        For someone who already has an account on{" "}
-        {serverHost(app.session.serverUrl)}. The link works once.
+    <View style={styles.section}>
+      <Text role="heading">Invite a friend</Text>
+      <Text role="small">
+        For someone with an account on {serverHost(app.session.serverUrl)}. The
+        link works once.
       </Text>
       {state.kind === "ready" ? (
         <>
           <Text style={styles.code} selectable accessibilityLabel="Invite link">
             {state.url}
           </Text>
-          <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
-          </Text>
+          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
           <View style={styles.actions}>
             <Button
               label="Share link"
@@ -115,11 +98,11 @@ function FriendInviteCard() {
         </View>
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
+    </View>
   );
 }
 
-function ServerInviteCard() {
+function ServerInvite() {
   const styles = useStyles();
   const app = useAppStore();
   const host = serverHost(app.session.serverUrl);
@@ -137,11 +120,10 @@ function ServerInviteCard() {
     );
   };
   return (
-    <Card>
-      <Text style={styles.title}>Invite someone new</Text>
-      <Text style={styles.muted}>
-        A sign-up code for {host}. Whoever creates an account with it becomes
-        your friend automatically.
+    <View style={styles.section}>
+      <Text role="heading">Invite someone new</Text>
+      <Text role="small">
+        A sign-up code for {host}. Whoever signs up with it becomes your friend.
       </Text>
       {state.kind === "ready" ? (
         <>
@@ -155,9 +137,7 @@ function ServerInviteCard() {
           >
             {state.code}
           </Text>
-          <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
-          </Text>
+          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
           <View style={styles.actions}>
             <Button
               label="Share code"
@@ -181,13 +161,12 @@ function ServerInviteCard() {
         </View>
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
+    </View>
   );
 }
 
-function AcceptCard() {
+function Accept() {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -212,20 +191,16 @@ function AcceptCard() {
     });
   };
   return (
-    <Card>
-      <Text style={styles.title}>Have an invite?</Text>
-      <Text style={styles.muted}>
-        Paste the link or code a friend sent you.
-      </Text>
-      <TextInput
-        style={styles.input}
+    <View style={styles.section}>
+      <Text role="heading">Have an invite?</Text>
+      <Text role="small">Invite link or code</Text>
+      <TextField
         value={input}
         onChangeText={(t) => {
           setInput(t);
           if (result && !result.ok) setResult(null);
         }}
-        placeholder="Invite link or code"
-        placeholderTextColor={c.muted}
+        placeholder="Paste what your friend sent"
         accessibilityLabel="Invite link or code"
         autoCapitalize="none"
         autoCorrect={false}
@@ -247,7 +222,7 @@ function AcceptCard() {
           You and {result.name} are now friends
         </Text>
       )}
-    </Card>
+    </View>
   );
 }
 
@@ -261,11 +236,15 @@ function ErrorText({ children }: { children: string }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
-  title: { fontSize: 18, fontWeight: "600" },
-  muted: { color: c.muted, fontSize: 14 },
+  flex: { flex: 1, backgroundColor: c.surface },
+  screen: { paddingBottom: 32 },
+  section: {
+    padding: 16,
+    paddingTop: 20,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderColor: c.line,
+  },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -274,29 +253,16 @@ const useStyles = themedStyles((c) => ({
     marginTop: 4,
   },
   code: {
-    fontSize: 15,
-    borderRadius: 10,
+    borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    backgroundColor: c.background,
+    backgroundColor: c.secondary,
   },
   bigCode: {
-    fontSize: 20,
-    letterSpacing: 1,
+    fontFamily: fonts.condensed,
+    fontSize: 30,
     textAlign: "center",
-    fontVariant: ["tabular-nums"],
   },
-  input: {
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: c.line,
-    paddingHorizontal: 12,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: c.text,
-    backgroundColor: c.background,
-  },
-  error: { color: c.error, fontSize: 14 },
-  success: { color: c.text, fontSize: 15, fontWeight: "600" },
+  error: { color: c.error },
+  success: { fontWeight: "600" },
 }));

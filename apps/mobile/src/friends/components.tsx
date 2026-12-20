@@ -3,8 +3,6 @@ import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
 import { Text, themedStyles } from "@/ui/theme";
 import { namesLabel, type ReactionSummary } from "./logic";
 
-export { Button } from "@/ui/button";
-
 // The last answer from the system, so rows that mount later know it at once.
 let lastReduceMotion: boolean | null = null;
 
@@ -33,7 +31,7 @@ export function useReduceMotion(): boolean | null {
   return reduce;
 }
 
-/** The green "training now" dot. A soft ring pulses around it unless reduce motion is on. */
+/** The `ink` "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
   const styles = useStyles();
   const reduce = useReduceMotion() !== false;
@@ -96,7 +94,7 @@ export function LiveDot({ size = 10 }: { size?: number }) {
 }
 
 /**
- * Fades a row in when it arrives while the screen is open, like a friend's
+ * Fades a row in over 120 ms when it arrives while the screen is open, like a friend's
  * new set. `animate` counts only on mount: the row starts hidden, then fades
  * in once the system says motion is fine, or shows at once if it isn't.
  */
@@ -115,7 +113,7 @@ export function FadeIn({
     if (reduce) return opacity.setValue(1);
     const anim = Animated.timing(opacity, {
       toValue: 1,
-      duration: 250,
+      duration: 120,
       useNativeDriver: true,
     });
     anim.start();
@@ -124,54 +122,19 @@ export function FadeIn({
   return <Animated.View style={{ opacity }}>{children}</Animated.View>;
 }
 
-/** A rounded card that lifts off the screen background. Tappable when given `onPress`. */
-export function Card({
-  children,
-  onPress,
-  accessibilityLabel,
-  accessibilityHint,
-}: {
-  children: ReactNode;
-  onPress?: () => void;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-}) {
-  const styles = useStyles();
-  if (!onPress) return <View style={styles.card}>{children}</View>;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-    >
-      {children}
-    </Pressable>
-  );
-}
-
-export function SectionTitle({ title }: { title: string }) {
-  const styles = useStyles();
-  return (
-    <Text style={styles.section} accessibilityRole="header">
-      {title}
-    </Text>
-  );
-}
-
 /**
- * One-tap reaction on a friend's PR set. Shows the count, and fills in when
- * you've reacted. The label says who reacted, for screen readers.
+ * Clap on a friend's record set (spec, "Friends"). Reads "Clapped" once you
+ * have, with the count of claps after it. A second tap takes the clap back.
+ * The label says who clapped, for screen readers.
  */
-export function ReactionChip({
+export function ClapButton({
   summary,
   onPress,
   label,
 }: {
   summary: ReactionSummary;
   onPress: () => void;
-  /** What the PR was, like "Bench press 65 kg × 5". */
+  /** What the record was, like "Bench press 65 kg × 5". */
   label: string;
 }) {
   const styles = useStyles();
@@ -179,7 +142,6 @@ export function ReactionChip({
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={6}
       accessibilityRole="button"
       accessibilityState={{ selected: summary.reactedByMe }}
       accessibilityLabel={
@@ -187,76 +149,34 @@ export function ReactionChip({
           ? `Remove your reaction to ${label}`
           : `React to ${label}`
       }
-      accessibilityHint={who ? `Reacted: ${who}` : undefined}
-      style={({ pressed }) => [
-        styles.chip,
-        summary.reactedByMe && styles.chipOn,
-        pressed && styles.pressed,
-      ]}
+      accessibilityHint={who ? `Clapped: ${who}` : undefined}
+      style={({ pressed }) => [styles.clap, pressed && styles.pressed]}
     >
-      <Text style={styles.chipIcon}>👏</Text>
-      {summary.count > 0 && (
-        <Text
-          style={[styles.chipCount, summary.reactedByMe && styles.chipOnText]}
-        >
-          {summary.count}
-        </Text>
-      )}
+      <Text style={styles.clapText}>
+        {summary.reactedByMe ? "Clapped" : "Clap"}
+      </Text>
+      {summary.count > 0 && <Text role="small">{summary.count}</Text>}
     </Pressable>
   );
 }
 
-export function PrBadge({ children }: { children: string }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.badge}>
-      <Text style={styles.badgeText}>{children}</Text>
-    </View>
-  );
-}
-
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   dotBox: { alignItems: "center", justifyContent: "center" },
   dot: { backgroundColor: c.text },
   dotRing: { position: "absolute", backgroundColor: c.text },
-  card: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-    backgroundColor: c.surface,
-  },
   pressed: { opacity: 0.7 },
-  section: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    marginTop: 8,
-    marginHorizontal: 4,
-  },
-  chip: {
+  // The secondary button's look (ui/button.tsx), with room for the count.
+  clap: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    minHeight: 32,
-    // Wide enough for the icon and a count, so reacting doesn't shift the row.
-    minWidth: 64,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: c.secondary,
     justifyContent: "center",
+    gap: 6,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    ...(dark
+      ? { backgroundColor: c.secondary }
+      : { borderWidth: 1.5, borderColor: c.text }),
   },
-  chipOn: { backgroundColor: c.primary, borderColor: c.primary },
-  chipIcon: { fontSize: 15 },
-  chipCount: { fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  chipOnText: { color: c.onPrimary },
-  badge: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: c.secondary,
-  },
-  badgeText: { fontSize: 12, fontWeight: "700" },
+  clapText: { fontWeight: "600" },
 }));

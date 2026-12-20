@@ -39,7 +39,8 @@ import {
   Share,
   StyleSheet,
 } from "react-native";
-import { whenLabel } from "./logic";
+import { clockTime } from "../workout/summary-logic";
+import { latestLine } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -123,6 +124,17 @@ jest.mock("expo-haptics", () => ({
 
 const NOW = Date.parse("2026-06-15T12:00:00.000Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+
+/** Mira's live workout on the friends screen. */
+const MIRA_LIVE = `Legs, 2 sets since ${clockTime(Date.parse(ago(20)))}`;
+const JUN_BEST = "Incline Dumbbell Press 65 kg × 5";
+/** Jun's line under the week, by a clock at `nowMs`. */
+const junLine = (nowMs: number, startedAt = ago(26 * 60)) =>
+  latestLine(
+    { title: "Push", startedAtMs: Date.parse(startedAt), sets: 4 },
+    nowMs,
+    JUN_BEST,
+  );
 
 const SERVER_URL = "https://lite.example.test";
 const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -506,38 +518,39 @@ describe("friends and live follow-along", () => {
     return renderRouter("./src/app", { initialUrl: url });
   }
 
-  it("shows a live friend, a finished friend with a custom exercise, and toggles a PR reaction", async () => {
+  it("shows a live friend, a finished friend's record, and toggles a clap", async () => {
     await open("/friends");
 
-    // Live friend.
-    expect(await screen.findByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    // Live friend: on top, and again in the week with the workout so far.
+    expect(await screen.findByText(MIRA_LIVE)).toBeTruthy();
     expect(screen.getByText("Training now")).toBeTruthy();
-    expect(screen.getByText("20 min")).toBeTruthy();
-    expect(screen.getByText("Follow along ›")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Follow along with Mira/ }),
+    ).toBeTruthy();
+    expect(screen.getByText("Legs, 2 sets so far")).toBeTruthy();
 
-    // Finished friend, with the custom exercise name from custom_exercises.
-    expect(screen.getByText("3 sets Incline Dumbbell Press")).toBeTruthy();
-    expect(screen.getByText("1 set Zercher carry")).toBeTruthy();
-    expect(screen.getByText("Incline Dumbbell Press 65 kg × 5")).toBeTruthy();
+    // Finished friend: the record in the line, with a clap beside it.
+    expect(screen.getByText(junLine(NOW))).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
+    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
 
-    // The chip isn't inside the card's button. On iOS an accessible element
+    // The clap isn't inside the row's button. On iOS an accessible element
     // merges its children, so a nested chip would be unreachable by VoiceOver.
     expect(
-      within(
-        screen.getByRole("button", { name: /^Jun, last workout/ }),
-      ).queryAllByRole("button"),
+      within(screen.getByRole("button", { name: /^Jun, / })).queryAllByRole(
+        "button",
+      ),
     ).toHaveLength(0);
 
     // One tap reacts: written to SQLite, queued for push, shown at once.
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: "React to Jun's Incline Dumbbell Press 65 kg × 5",
       }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5",
       }),
     ).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
@@ -547,12 +560,12 @@ describe("friends and live follow-along", () => {
     // A second tap takes it back.
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5",
       }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: "React to Jun's Incline Dumbbell Press 65 kg × 5",
       }),
     ).toBeTruthy();
     expect(screen.queryByText("1")).toBeNull();
@@ -564,22 +577,23 @@ describe("friends and live follow-along", () => {
     const router = await open("/friends");
     await fireEvent.press(
       await screen.findByRole("button", {
-        name: "Mira is training now. Barbell Squat, 2 sets done",
+        name: /^Follow along with Mira/,
       }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
     );
     expect(await screen.findByText("2 sets")).toBeTruthy();
-    expect(screen.getByText("20 min")).toBeTruthy();
+    const startedLine = `Started ${clockTime(Date.parse(ago(20)))}, 20 min, `;
+    expect(screen.getByText(startedLine)).toBeTruthy();
     // Only the set count is a live region; elapsed time ticks every minute.
     expect(screen.getByText("2 sets").props.accessibilityLiveRegion).toBe(
       "polite",
     );
     expect(
-      screen.getByText("20 min").props.accessibilityLiveRegion,
+      screen.getByText(startedLine).props.accessibilityLiveRegion,
     ).toBeUndefined();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
     expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
 
@@ -592,16 +606,19 @@ describe("friends and live follow-along", () => {
     live.updatedAt = ago(0);
     await net.changed(MIRA);
     expect(await screen.findByText("85 kg × 3")).toBeTruthy();
-    expect(screen.getByText("Weight PR")).toBeTruthy();
+    expect(screen.getByLabelText("New best")).toBeTruthy();
     expect(screen.getByText("3 sets")).toBeTruthy();
 
     // Mira finishes. The banner turns into the finished summary.
     live.finishedAt = ago(0);
     live.updatedAt = ago(0);
     await net.changed(MIRA);
-    expect(await screen.findByText("Legs")).toBeTruthy();
-    expect(screen.queryByText("Training now")).toBeNull();
-    expect(screen.getByText(/20 min · 3 sets$/)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Legs, training now")).toBeNull(),
+    );
+    expect(screen.getByText("Legs")).toBeTruthy();
+    expect(screen.getByText("Today, 20 min, ")).toBeTruthy();
+    expect(screen.getByText("3 sets")).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -632,7 +649,7 @@ describe("friends and live follow-along", () => {
       // The preset mocks the native driver, so the value never moves in
       // tests. Check that the fade started instead.
       const fades = timing.mock.calls.filter(
-        ([, config]) => config.toValue === 1 && config.duration === 250,
+        ([, config]) => config.toValue === 1 && config.duration === 120,
       );
       expect(fades).toHaveLength(reduce ? 0 : 1);
     },
@@ -661,7 +678,7 @@ describe("friends and live follow-along", () => {
     // back with an enabled Remove button.
     expect(screen.queryByText("No workouts yet")).toBeNull();
     expect(screen.queryAllByText("Noa")).toHaveLength(0);
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    expect(screen.getByText(MIRA_LIVE)).toBeTruthy();
   });
 
   // Removes Noa (no workouts, so the card has Remove) from the friends list
@@ -758,7 +775,7 @@ describe("friends and live follow-along", () => {
   it("hides a friend removed from their workout screen on the friends list, even when the pull fails", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Remove friend" }),
@@ -772,16 +789,14 @@ describe("friends and live follow-along", () => {
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(junLine(NOW))).toBeNull());
+    expect(screen.getByText(MIRA_LIVE)).toBeTruthy();
   });
 
   it("treats a friend already removed elsewhere as removed, without an error", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Remove friend" }),
@@ -797,9 +812,7 @@ describe("friends and live follow-along", () => {
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     // It went through: back on friends, with Jun gone.
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText(junLine(NOW))).toBeNull());
     // Only the confirmation: no "Couldn't remove friend".
     expect(alertSpy).toHaveBeenCalledTimes(1);
   });
@@ -807,7 +820,7 @@ describe("friends and live follow-along", () => {
   it("leaves the workout screen as soon as the unfriend succeeds, before the pull", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Remove friend" }),
@@ -830,9 +843,7 @@ describe("friends and live follow-along", () => {
     ).toBeNull();
     net.server.holdPull = null;
     await act(async () => release());
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText(junLine(NOW))).toBeNull());
   });
 
   it("doesn't navigate when an unfriend finishes after you left the screen", async () => {
@@ -842,7 +853,7 @@ describe("friends and live follow-along", () => {
     });
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Remove friend" }),
@@ -861,9 +872,7 @@ describe("friends and live follow-along", () => {
     await act(async () => release());
     await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
     await act(async () => {});
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText(junLine(NOW))).toBeNull());
     expect(router.getPathname()).toBe("/friends");
   });
 
@@ -873,7 +882,7 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     const router = await open("/friends");
-    await screen.findByText("Barbell Squat, 2 sets done");
+    await screen.findByText(MIRA_LIVE);
     await act(async () =>
       appRouter.push(
         `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
@@ -888,7 +897,7 @@ describe("friends and live follow-along", () => {
     ).toMatchObject({ disabled: true });
     await act(async () => appRouter.back());
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Mira is training now/ }),
+      await screen.findByRole("button", { name: /^Follow along with Mira/ }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
@@ -909,19 +918,22 @@ describe("friends and live follow-along", () => {
     live.startedAt = ago(4 * 60 + 20);
     live.updatedAt = ago(4 * 60);
     await open(`/friend-workout/${MIRA_WORKOUT}`);
-    expect(await screen.findByText(/Not finished · 2 sets$/)).toBeTruthy();
-    expect(screen.queryByText("Training now")).toBeNull();
+    expect(await screen.findByText(/, Not finished,$/)).toBeTruthy();
+    expect(screen.getByText("2 sets")).toBeTruthy();
+    expect(screen.queryByLabelText("Legs, training now")).toBeNull();
   });
 
-  it("shows 'Just started' once on a live card in the first minute", async () => {
+  it("shows when a live friend started before their first set", async () => {
     const live = net.server.workouts[0];
     if (!live) throw new Error("fixture");
     live.entries = [];
     live.startedAt = ago(0);
     live.updatedAt = ago(0);
     await open("/friends");
-    expect(await screen.findByText("Training now")).toBeTruthy();
-    expect(screen.getAllByText("Just started")).toHaveLength(1);
+    expect(
+      await screen.findByText(`Legs, started ${clockTime(NOW)}`),
+    ).toBeTruthy();
+    expect(screen.getByText("Training now")).toBeTruthy();
   });
 
   it("shows a live friend who hasn't logged a set yet", async () => {
@@ -930,32 +942,30 @@ describe("friends and live follow-along", () => {
     live.entries = [];
     await open(`/friend-workout/${MIRA_WORKOUT}`);
     expect(
-      await screen.findByText(
-        "Just started. Sets will appear here as they log them.",
-      ),
+      await screen.findByText("Sets show up here as they log them."),
     ).toBeTruthy();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
   });
 
   it("opens a finished workout from the friends screen and reacts there", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${JUN_WORKOUT}`),
     );
     expect(await screen.findByText("Push")).toBeTruthy();
     expect(screen.getByText("Zercher carry")).toBeTruthy();
-    expect(screen.getByText("Weight PR")).toBeTruthy();
+    expect(screen.getByLabelText("New best")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "React to Incline Dumbbell Press 65 kg × 5 PR",
+        name: "React to Incline Dumbbell Press 65 kg × 5",
       }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "Remove your reaction to Incline Dumbbell Press 65 kg × 5 PR",
+        name: "Remove your reaction to Incline Dumbbell Press 65 kg × 5",
       }),
     ).toBeTruthy();
     expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
@@ -964,7 +974,7 @@ describe("friends and live follow-along", () => {
   it("removes a friend after confirming", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: /^Jun, / }),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Remove friend" }),
@@ -979,10 +989,8 @@ describe("friends and live follow-along", () => {
 
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(junLine(NOW))).toBeNull());
+    expect(screen.getByText(MIRA_LIVE)).toBeTruthy();
   });
 
   it("shows a missing workout without crashing", async () => {
@@ -1104,7 +1112,9 @@ describe("friends and live follow-along", () => {
   });
 
   it("labels a friend's last workout by the server's day, not the device's", async () => {
-    // The server's clock runs an hour past the device's next local midnight.
+    // The server's clock runs an hour past the device's next local midnight,
+    // so Jun's workout half an hour ago is today on the device and yesterday
+    // on the server.
     const d = new Date(NOW);
     const nextMidnight = new Date(
       d.getFullYear(),
@@ -1112,14 +1122,16 @@ describe("friends and live follow-along", () => {
       d.getDate() + 1,
     ).getTime();
     net.server.clockOffsetMs = nextMidnight - NOW + 3_600_000;
-    const started = Date.parse(ago(26 * 60));
-    const byServer = whenLabel(started, NOW + net.server.clockOffsetMs);
-    expect(byServer).not.toBe(whenLabel(started, NOW));
+    const jun = net.server.workouts[1];
+    if (!jun) throw new Error("fixture");
+    jun.startedAt = ago(30);
+    jun.finishedAt = ago(10);
+    jun.updatedAt = ago(10);
+    const byServer = junLine(NOW + net.server.clockOffsetMs, ago(30));
+    expect(byServer).not.toBe(junLine(NOW, ago(30)));
     await open("/friends");
     expect(
-      await screen.findByRole("button", {
-        name: `Jun, last workout ${byServer} · 1 h`,
-      }),
+      await screen.findByRole("button", { name: `Jun, ${byServer}` }),
     ).toBeTruthy();
   });
 
@@ -1151,8 +1163,9 @@ describe("friends and live follow-along", () => {
     net.server.owners = net.server.owners.filter((o) => o.self);
     const router = await open("/friends");
     expect(await screen.findByText("No friends yet")).toBeTruthy();
-    const ctas = screen.getAllByRole("button", { name: "Add friend" });
-    await fireEvent.press(ctas[ctas.length - 1] as never);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Invite a friend" }),
+    );
     await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
   });
 });

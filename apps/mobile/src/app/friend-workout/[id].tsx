@@ -25,24 +25,20 @@ import {
   useRemoveFriend,
   useToggleReaction,
 } from "@/friends/actions";
+import { ClapButton, FadeIn, LiveDot } from "@/friends/components";
 import {
-  Button,
-  Card,
-  FadeIn,
-  LiveDot,
-  PrBadge,
-  ReactionChip,
-} from "@/friends/components";
-import {
+  countLabel,
   durationLabel,
   elapsedLabel,
-  prKindLabel,
   reactionSummary,
   setValueLabel,
   whenLabel,
 } from "@/friends/logic";
+import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
+import { PrMark } from "@/workout/pr-mark";
+import { clockTime } from "@/workout/summary-logic";
 
 // Keeps elapsed time current while the friend trains. Sets arrive through sync, not this clock.
 const LIVE_CLOCK_MS = 30_000;
@@ -58,7 +54,8 @@ const setIds = (detail: FriendWorkoutDetail | null) =>
   detail?.entries.flatMap((e) => e.sets.map((s) => s.set.id)) ?? [];
 
 /**
- * One friend's workout, live or finished (docs/sync/live-and-watch.md,
+ * One friend's workout, live or finished, laid out like your own workout's
+ * list with no deck (spec, "Follow along") (docs/sync/live-and-watch.md,
  * "Friend is training now from start to end"). Re-reads after every sync
  * cycle, so each set the friend logs shows up while you watch.
  */
@@ -149,26 +146,21 @@ export default function FriendWorkoutScreen() {
 
   if (detail === null) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, styles.gone]}>
         {header}
-        <Card>
-          <Text style={styles.goneTitle}>
-            This workout is no longer available.
-          </Text>
-          <Text style={styles.muted}>
-            It was deleted, or you're no longer friends.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button label="Back" kind="primary" onPress={goBack} />
-          </View>
-        </Card>
+        <Text role="heading">This workout is no longer available.</Text>
+        <Text role="small">It was deleted, or you're no longer friends.</Text>
+        <View style={styles.goneAction}>
+          <Button label="Back" onPress={goBack} />
+        </View>
       </View>
     );
   }
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -179,14 +171,14 @@ export default function FriendWorkoutScreen() {
       }
     >
       {header}
-      <StatusCard detail={detail} nowMs={nowMs} />
+      <Status detail={detail} nowMs={nowMs} />
       {detail.isTrainingNow && detail.entries.length === 0 && (
-        <Text style={styles.waiting}>
-          Just started. Sets will appear here as they log them.
+        <Text role="small" style={styles.waiting}>
+          Sets show up here as they log them.
         </Text>
       )}
       {detail.entries.map((entry) => (
-        <EntryCard
+        <Entry
           key={entry.entry.id}
           entry={entry}
           unit={app.weightUnit}
@@ -215,7 +207,8 @@ export default function FriendWorkoutScreen() {
   );
 }
 
-function StatusCard({
+/** The workout's name, with the live dot while it runs, and one line under it: "Started 19:02, 20 min, 6 sets" or "Yesterday, 1 h, 18 sets". */
+function Status({
   detail,
   nowMs,
 }: {
@@ -223,68 +216,52 @@ function StatusCard({
   nowMs: number;
 }) {
   const styles = useStyles();
-  const sets = `${detail.completedSetCount} ${detail.completedSetCount === 1 ? "set" : "sets"}`;
-  if (detail.isTrainingNow) {
-    // The workout's times are server time.
-    const elapsed = elapsedLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    );
-    return (
-      <View style={[styles.status, styles.statusLive]}>
-        <View style={styles.statusRow}>
-          <LiveDot size={12} />
-          <Text style={styles.liveTitle}>Training now</Text>
-        </View>
-        <View style={styles.metaRow}>
-          {elapsed && (
-            <>
-              <Text style={styles.statusMeta}>{elapsed}</Text>
-              {/* Visual only: screen readers would say "dot". */}
-              <Text
-                style={styles.statusMeta}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              >
-                {" · "}
-              </Text>
-            </>
-          )}
-          {/* Only the set count is live: elapsed time changes every minute
-              and would be read out each time. */}
-          <Text style={styles.statusMeta} accessibilityLiveRegion="polite">
-            {sets}
-          </Text>
-        </View>
-      </View>
-    );
-  }
-  const meta = [
-    // Server time, like the workout's own timestamps.
-    whenLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    ),
-    // Not live and no finishedAt: the friend's phone went quiet for 3 hours
-    // mid-workout. Say so rather than looking like a finished workout.
-    detail.workout.finishedAt === null
-      ? "Not finished"
-      : durationLabel(detail.durationMs),
-    sets,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const title = detail.workout.title.trim() || "Workout";
+  const started = Date.parse(detail.workout.startedAt);
+  // The workout's times are server time.
+  const serverNowMs = nowMs + detail.serverClockOffsetMs;
+  const live = detail.isTrainingNow;
+  const elapsed = live ? elapsedLabel(started, serverNowMs) : null;
+  const meta = live
+    ? [
+        Number.isNaN(started) ? null : `Started ${clockTime(started)}`,
+        // "Started 19:02, Just started" says it twice.
+        elapsed === "Just started" ? null : elapsed,
+      ]
+    : [
+        whenLabel(started, serverNowMs),
+        // Not live and no finishedAt: the friend's phone went quiet for 3
+        // hours mid-workout. Say so rather than looking finished.
+        detail.workout.finishedAt === null
+          ? "Not finished"
+          : durationLabel(detail.durationMs),
+      ];
   return (
     <View style={styles.status}>
-      <Text style={styles.workoutTitle}>
-        {detail.workout.title.trim() || "Workout"}
-      </Text>
-      <Text style={styles.statusMeta}>{meta}</Text>
+      <View style={styles.titleRow}>
+        {live && <LiveDot />}
+        <Text
+          role="title"
+          style={styles.grow}
+          accessibilityLabel={live ? `${title}, training now` : undefined}
+        >
+          {title}
+        </Text>
+      </View>
+      <View style={styles.metaRow}>
+        <Text role="small">{[...meta.filter(Boolean), ""].join(", ")}</Text>
+        {/* Only the set count is live: elapsed time changes every minute
+            and would be read out each time. */}
+        <Text role="small" accessibilityLiveRegion="polite">
+          {countLabel(detail.completedSetCount, "set")}
+        </Text>
+      </View>
     </View>
   );
 }
 
-function EntryCard({
+/** One exercise: its name, then a row per logged set like your own workout's (index.tsx, SetRowView), with Clap on a record. */
+function Entry({
   entry,
   unit,
   isNew,
@@ -306,87 +283,91 @@ function EntryCard({
     "Unknown exercise";
   const labels = setLabels(entry.sets.map((s) => s.set.type));
   return (
-    <Card>
-      <Text style={styles.exercise}>{name}</Text>
+    <View style={styles.entry}>
+      <Text role="heading" style={styles.exercise}>
+        {name}
+      </Text>
       {entry.sets.map(({ set, reactions }, i) => {
-        const value = setValueLabel(set, unit);
-        const label = labels[i] ?? "Set";
+        const value = setValueLabel(set, unit) || "Done";
+        const label = labels[i] ?? "";
+        const pr = set.prKinds.length > 0;
         return (
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
-              <View style={styles.setLabel}>
-                <Text style={styles.setLabelText} numberOfLines={1}>
+              <View
+                style={styles.rowMain}
+                accessible
+                accessibilityLabel={`Set ${label}, ${value}${pr ? ", new best" : ""}`}
+              >
+                <Text role="small" style={styles.setNumber}>
                   {label}
                 </Text>
+                <Text role="value" style={styles.value}>
+                  {value}
+                </Text>
+                {pr && <PrMark />}
               </View>
-              <View style={styles.setBody}>
-                <Text style={styles.setValue}>{value || "Done"}</Text>
-                {set.prKinds.length > 0 && (
-                  <View style={styles.badges}>
-                    {set.prKinds.map((k) => (
-                      <PrBadge key={k}>{prKindLabel(k)}</PrBadge>
-                    ))}
-                  </View>
-                )}
-              </View>
-              {set.prKinds.length > 0 && (
-                <ReactionChip
-                  label={`${name} ${value} PR`}
+              {pr && (
+                <ClapButton
+                  label={`${name} ${value}`}
                   summary={summarize(reactions)}
                   onPress={() => onReact(set.id)}
                 />
               )}
+              <View
+                style={styles.check}
+                importantForAccessibility="no-hide-descendants"
+                accessibilityElementsHidden
+              >
+                <Text style={styles.checkText}>✓</Text>
+              </View>
             </View>
           </FadeIn>
         );
       })}
-    </Card>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: c.background },
+  content: { paddingBottom: 32 },
+  grow: { flex: 1, minWidth: 0 },
+  gone: { padding: 16, gap: 8 },
   goneAction: { marginTop: 8, alignItems: "flex-start" },
-  status: { gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
-  statusLive: {
-    borderRadius: 16,
-    // Both axes, because `status` sets paddingHorizontal, which beats padding.
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    backgroundColor: c.surface,
-  },
+  status: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 2 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  liveTitle: { fontSize: 20, fontWeight: "700" },
-  workoutTitle: { fontSize: 24, fontWeight: "700" },
-  statusMeta: { fontSize: 15, color: c.muted, fontVariant: ["tabular-nums"] },
-  waiting: { color: c.muted, fontSize: 15, textAlign: "center", padding: 24 },
-  exercise: { fontSize: 17, fontWeight: "600", marginBottom: 2 },
+  waiting: { padding: 16 },
+  // Sizes from the workout screen's open exercise and set rows (index.tsx).
+  entry: { borderTopWidth: 1, borderColor: c.line, paddingBottom: 8 },
+  exercise: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   setRow: {
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    minHeight: 40,
+    gap: 8,
+    paddingRight: 16,
   },
-  setLabel: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  setLabelText: { fontSize: 13, fontWeight: "700" },
-  setBody: {
+  rowMain: {
     flex: 1,
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 6,
+    gap: 12,
+    paddingLeft: 16,
   },
-  setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
-  badges: { flexDirection: "row", gap: 4 },
-  footer: { alignItems: "center", marginTop: 12 },
+  setNumber: { width: 16 },
+  value: { flexShrink: 1 },
+  check: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    // A friend's sets are all logged: the done colour marks them, as on yours.
+    backgroundColor: c.done,
+  },
+  checkText: { fontSize: 22, color: c.onDone },
+  footer: { padding: 8, alignItems: "flex-start" },
 }));

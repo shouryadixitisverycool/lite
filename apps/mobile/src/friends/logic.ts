@@ -1,6 +1,6 @@
 import { formatWeight, type WeightUnit } from "@lite/core";
-
-type NameOf = (exerciseId: string) => string | undefined;
+import { weekDays } from "../home/week";
+import { dateLabel, weekStart } from "../workout/summary-logic";
 
 const DAY_MS = 24 * 3_600_000;
 const midnight = (ms: number) => {
@@ -25,34 +25,6 @@ export function durationLabel(ms: number | null): string | null {
   const m = minutes % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
-
-/** The summary block line, like "3 sets Bench press" (docs/UI.md, "Friends screen"). */
-export function setsLabel(
-  count: number,
-  exerciseId: string,
-  nameOf: NameOf,
-): string {
-  const name = nameOf(exerciseId) ?? "Unknown exercise";
-  return `${count} ${count === 1 ? "set" : "sets"} ${name}`;
-}
-
-export function trainingNowLabel(
-  activity: { completedSetCount: number; currentExerciseId: string | null },
-  nameOf: NameOf,
-): string {
-  if (activity.completedSetCount === 0 || activity.currentExerciseId === null)
-    return "Just started";
-  const name = nameOf(activity.currentExerciseId) ?? "Unknown exercise";
-  const n = activity.completedSetCount;
-  return `${name}, ${n} ${n === 1 ? "set" : "sets"} done`;
-}
-
-/** One weekday letter per week-strip day, from `localDayBoundaries`. */
-export function dayLetters(boundariesMs: readonly number[]): string[] {
-  return boundariesMs
-    .slice(0, -1)
-    .map((ms) => "SMTWTFS"[new Date(ms).getDay()] ?? "");
 }
 
 /** A timed set, like "45 s", "2:05" or "1:02:05". */
@@ -116,20 +88,6 @@ export function distanceLabel(meters: number): string {
   return `${Math.round(meters / 10) / 100} km`;
 }
 
-const PR_KIND_LABELS: Record<string, string> = {
-  weight: "Weight PR",
-  reps: "Reps PR",
-  volume: "Volume PR",
-  oneRm: "1RM PR",
-  duration: "Time PR",
-  distance: "Distance PR",
-};
-
-/** The badge for one PR kind. Kinds from a newer app show as plain "PR". */
-export function prKindLabel(kind: string): string {
-  return PR_KIND_LABELS[kind] ?? "PR";
-}
-
 /** "Expires today", "Expires tomorrow" or "Expires in N days". Null when the time didn't parse. */
 export function expiresLabel(expiresAt: string, nowMs: number): string | null {
   const ms = Date.parse(expiresAt);
@@ -173,3 +131,62 @@ export function setValueLabel(
     .filter(Boolean)
     .join(" · ");
 }
+
+/** A workout row for the friends screen's week, from any owner. */
+export type WeekWorkout = {
+  id: string;
+  ownerId: string;
+  title: string;
+  startedAtMs: number;
+  /** Logged sets. */
+  sets: number;
+};
+
+const dayOfWeek = (ms: number) => (new Date(ms).getDay() + 6) % 7;
+
+/**
+ * One person's week (spec, "Friends"): sets per day Monday first (null on a
+ * rest day), the day of the workout still going, and the week's set total.
+ */
+export function personWeek(
+  rows: readonly WeekWorkout[],
+  ownerId: string,
+  liveId: string | null,
+  nowMs: number,
+): { days: (number | null)[]; liveDay: number | null; total: number } {
+  const week = rows.filter(
+    (r) =>
+      r.ownerId === ownerId && weekStart(r.startedAtMs) === weekStart(nowMs),
+  );
+  const live = week.find((r) => r.id === liveId);
+  return {
+    days: weekDays(week, nowMs),
+    liveDay: live ? dayOfWeek(live.startedAtMs) : null,
+    total: week.reduce((a, r) => a + r.sets, 0),
+  };
+}
+
+/**
+ * The line under a person's week: "Tuesday, Legs, 21 sets" this week, "Last
+ * trained Saturday 12 December, Upper, 15 sets" before it. `best` replaces
+ * the set count with the record, like "new best Squat 120 kg × 5".
+ */
+export function latestLine(
+  w: { title: string; startedAtMs: number; sets: number },
+  nowMs: number,
+  best?: string,
+): string {
+  const date = dateLabel(w.startedAtMs);
+  const day =
+    weekStart(w.startedAtMs) !== weekStart(nowMs)
+      ? `Last trained ${date}`
+      : date === dateLabel(nowMs)
+        ? "Today"
+        : (date.split(" ")[0] ?? date);
+  const what = best ? `new best ${best}` : countLabel(w.sets, "set");
+  return `${day}, ${w.title.trim() || "Workout"}, ${what}`;
+}
+
+/** "1 set", "6 sets". */
+export const countLabel = (n: number, word: string) =>
+  `${n} ${n === 1 ? word : `${word}s`}`;

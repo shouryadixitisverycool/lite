@@ -445,9 +445,9 @@ describe("navigation render smoke test", () => {
     expect(screen.getAllByText("Mira").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Jun").length).toBeGreaterThan(0);
 
-    // 6. The live friend's card opens the follow-along screen.
+    // 6. The live friend's Follow along opens the follow-along screen.
     await fireEvent.press(
-      screen.getByRole("button", { name: /^Mira is training now/ }),
+      screen.getByRole("button", { name: /^Follow along with Mira/ }),
     );
     await waitFor(() => {
       expect(router.getPathname()).toMatch(/^\/friend-workout\//);

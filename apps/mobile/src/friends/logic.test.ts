@@ -1,24 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   clockLabel,
-  dayLetters,
   distanceLabel,
   durationLabel,
   elapsedLabel,
   expiresLabel,
+  latestLine,
   namesLabel,
-  prKindLabel,
+  personWeek,
   reactionSummary,
-  setsLabel,
   setValueLabel,
-  trainingNowLabel,
   whenLabel,
 } from "./logic";
 
 // Local times, so the tests pass in any time zone.
 const at = (day: number, hour: number) =>
   new Date(2026, 11, day, hour).getTime();
-const name = (id: string) => (id === "bench" ? "Bench press" : undefined);
 
 describe("whenLabel", () => {
   const now = at(16, 9);
@@ -48,42 +45,6 @@ describe("durationLabel", () => {
   it("gives null for an unknown or negative duration", () => {
     expect(durationLabel(null)).toBeNull();
     expect(durationLabel(-1)).toBeNull();
-  });
-});
-
-describe("setsLabel", () => {
-  it("puts the count before the exercise name", () => {
-    expect(setsLabel(3, "bench", name)).toBe("3 sets Bench press");
-    expect(setsLabel(1, "bench", name)).toBe("1 set Bench press");
-  });
-
-  it("names an exercise the app doesn't know", () => {
-    expect(setsLabel(2, "custom", name)).toBe("2 sets Unknown exercise");
-  });
-});
-
-describe("trainingNowLabel", () => {
-  it("says Just started before the first completed set", () => {
-    expect(
-      trainingNowLabel({ completedSetCount: 0, currentExerciseId: null }, name),
-    ).toBe("Just started");
-  });
-
-  it("shows the current exercise and the completed set count", () => {
-    expect(
-      trainingNowLabel(
-        { completedSetCount: 4, currentExerciseId: "bench" },
-        name,
-      ),
-    ).toBe("Bench press, 4 sets done");
-  });
-});
-
-describe("dayLetters", () => {
-  it("labels each day of the strip by weekday", () => {
-    // 2026-12-14 is a Monday.
-    const boundaries = [14, 15, 16, 17].map((d) => at(d, 0));
-    expect(dayLetters(boundaries)).toEqual(["M", "T", "W"]);
   });
 });
 
@@ -191,14 +152,6 @@ describe("reactionSummary", () => {
   });
 });
 
-describe("prKindLabel", () => {
-  it("names known kinds and falls back for new ones", () => {
-    expect(prKindLabel("weight")).toBe("Weight PR");
-    expect(prKindLabel("oneRm")).toBe("1RM PR");
-    expect(prKindLabel("power")).toBe("PR");
-  });
-});
-
 describe("expiresLabel", () => {
   const now = at(16, 9);
   it("counts local calendar days", () => {
@@ -244,5 +197,62 @@ describe("setValueLabel", () => {
       setValueLabel({ ...blank, weightG: 20000, durationS: 60 }, "kg"),
     ).toBe("20 kg · 1:00");
     expect(setValueLabel({ ...blank, distanceM: 800 }, "kg")).toBe("800 m");
+  });
+});
+
+describe("personWeek", () => {
+  // Wednesday 16 December 2026, 9:00.
+  const now = at(16, 9);
+  const row = (id: string, ownerId: string, day: number, sets: number) => ({
+    id,
+    ownerId,
+    title: "Push",
+    startedAtMs: at(day, 8),
+    sets,
+  });
+  const rows = [
+    row("a", "me", 14, 14),
+    row("b", "me", 16, 5),
+    row("c", "me", 13, 9), // Sunday: last week
+    row("d", "kabir", 15, 12),
+  ];
+
+  it("counts sets per day from Monday, marks the live day and totals the week", () => {
+    expect(personWeek(rows, "me", "b", now)).toEqual({
+      days: [14, null, 5, null, null, null, null],
+      liveDay: 2,
+      total: 19,
+    });
+  });
+
+  it("has no live day when the live workout isn't this person's or this week's", () => {
+    expect(personWeek(rows, "kabir", "b", now).liveDay).toBeNull();
+    expect(personWeek(rows, "kabir", null, now).total).toBe(12);
+  });
+});
+
+describe("latestLine", () => {
+  const now = at(16, 9);
+  const w = (day: number, sets = 21) => ({
+    title: "Legs",
+    startedAtMs: at(day, 8),
+    sets,
+  });
+
+  it("names the day this week, Today for today", () => {
+    expect(latestLine(w(15), now)).toBe("Tuesday, Legs, 21 sets");
+    expect(latestLine(w(16, 1), now)).toBe("Today, Legs, 1 set");
+  });
+
+  it("puts a record in place of the set count", () => {
+    expect(latestLine(w(15), now, "Squat 120 kg × 5")).toBe(
+      "Tuesday, Legs, new best Squat 120 kg × 5",
+    );
+  });
+
+  it("gives the date for a workout before this week", () => {
+    expect(latestLine({ ...w(12), title: " " }, now)).toBe(
+      "Last trained Saturday 12 December, Workout, 21 sets",
+    );
   });
 });

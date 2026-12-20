@@ -3,6 +3,7 @@ import {
   type FriendsOverview,
   readFriendsOverview,
   resolveExerciseName,
+  type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
 import {
@@ -11,7 +12,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -27,36 +28,51 @@ import {
   useRemoveFriend,
   useToggleReaction,
 } from "@/friends/actions";
-import {
-  Button,
-  Card,
-  LiveDot,
-  ReactionChip,
-  SectionTitle,
-} from "@/friends/components";
+import { ClapButton, LiveDot } from "@/friends/components";
 import { seedFakeFriends } from "@/friends/dev-seed";
 import {
-  dayLetters,
-  durationLabel,
-  elapsedLabel,
+  countLabel,
+  latestLine,
+  personWeek,
   reactionSummary,
-  setsLabel,
   setValueLabel,
-  trainingNowLabel,
-  whenLabel,
+  type WeekWorkout,
 } from "@/friends/logic";
+import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { type HistoryRow, readHistory } from "@/workout/read-history";
+import { clockTime, weekStart } from "@/workout/summary-logic";
 
-// "Training now" ends 3 hours after a friend's last activity, elapsed time
-// counts minutes, and day labels change at midnight, so the screen re-reads
-// this often while it's visible.
+// "Training now" ends 3 hours after a friend's last activity and the week
+// turns over at midnight, so the screen re-reads this often while it's visible.
 const CLOCK_REFRESH_MS = 30_000;
-// A finished workout lists this many exercises, then "and N more".
-const SUMMARY_LINES = 4;
+const LETTERS = "MTWTFSS".split("");
+const DAY_NAMES =
+  "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(" ");
 
 type NameOf = (exerciseId: string) => string | undefined;
 
-/** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database, which pull fills. */
+/** Everyone's workouts from a week before this week's Monday, so a server clock a day off still finds the whole week. Run it inside `store.read()`. */
+async function readWeekWorkouts(
+  db: SqlDatabase,
+  nowMs: number,
+): Promise<(WeekWorkout & { open: number })[]> {
+  const rows = await db.all<
+    WeekWorkout & { open: number; startedAtMs: number | null }
+  >(
+    `SELECT w.id, w.owner_id AS ownerId, w.title, w.started_at_ms AS startedAtMs,
+       w.finished_at IS NULL AS open, COUNT(s.id) AS sets
+     FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id AND s.completed_at IS NOT NULL
+     WHERE w.owner_id IN (SELECT user_id FROM owners) AND w.started_at_ms >= ?
+     GROUP BY w.id`,
+    [weekStart(nowMs) - 7 * 86_400_000],
+  );
+  return rows.filter(
+    (r): r is WeekWorkout & { open: number } => r.startedAtMs !== null,
+  );
+}
+
+/** The friends screen (spec, "Friends"). Reads only the local database, which pull fills. */
 export default function FriendsScreen() {
   const styles = useStyles();
   const c = useColors();
@@ -66,6 +82,9 @@ export default function FriendsScreen() {
   const { added } = useLocalSearchParams<{ added?: string }>();
   const [view, setView] = useState<{
     overview: FriendsOverview;
+    week: (WeekWorkout & { open: number })[];
+    /** Your newest finished workout, for your line when this week is empty. */
+    mine: HistoryRow | null;
     nowMs: number;
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -77,11 +96,15 @@ export default function FriendsScreen() {
     const readLanded = beginFriendsRead(app.sync);
     // readFriendsOverview adds the stored server clock offset for the 3-hour training-now check.
     return app.store
-      .read((db) => readFriendsOverview(db, { nowMs }))
+      .read(async (db) => ({
+        overview: await readFriendsOverview(db, { nowMs }),
+        week: await readWeekWorkouts(db, nowMs),
+        mine: (await readHistory(db, app.ownerId))[0] ?? null,
+      }))
       .then(
-        (overview) => {
+        (read) => {
           failing.current = false;
-          setView({ overview, nowMs });
+          setView({ ...read, nowMs });
           // Same tick as the new view, so a caught-up friend is never shown
           // from the read before.
           readLanded();
@@ -144,7 +167,7 @@ export default function FriendsScreen() {
     />
   );
   if (!view) return header;
-  const { overview, nowMs } = view;
+  const { overview, week, mine, nowMs } = view;
   // The seeded library first, then the custom exercises the pull brought.
   const nameOf: NameOf = (id) =>
     resolveExerciseName(id, overview.customExerciseNames) ?? undefined;
@@ -153,16 +176,18 @@ export default function FriendsScreen() {
     (f) => !removedIds.has(f.owner.userId),
   );
   const live = friends.filter((f) => f.activity.kind === "training_now");
-  const others = friends.filter((f) => f.activity.kind !== "training_now");
-  // Friends' timestamps come from server time, so "Today" and elapsed time
+  // Friends' timestamps come from server time, so "Today" and the week
   // compare against server time too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
+  const today = (new Date(serverNowMs).getDay() + 6) % 7;
   const openWorkout = (id: string) =>
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
+  const myLive = week.find((w) => w.ownerId === app.ownerId && w.open === 1);
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -180,40 +205,80 @@ export default function FriendsScreen() {
           accessibilityHint="Dismisses this message"
           onPress={() => router.setParams({ added: undefined })}
         >
-          <Text style={styles.bannerText}>You and {added} are now friends</Text>
+          <Text style={styles.strong}>You and {added} are now friends</Text>
         </Pressable>
       ) : null}
       {friends.length === 0 ? (
-        <EmptyState onAdd={() => router.push("/add-friend")} />
+        <View style={styles.empty}>
+          <Text role="heading">No friends yet</Text>
+          <Button
+            label="Invite a friend"
+            kind="primary"
+            onPress={() => router.push("/add-friend")}
+          />
+        </View>
       ) : (
         <>
-          {live.length > 0 && <SectionTitle title="Training now" />}
-          {live.map((f) => (
+          {live.length > 0 && (
+            <View style={styles.section}>
+              <Text role="heading" accessibilityRole="header">
+                Training now
+              </Text>
+            </View>
+          )}
+          {live.map((f, i) => (
             <LiveRow
               key={f.owner.userId}
               friend={f}
-              nowMs={serverNowMs}
-              nameOf={nameOf}
-              onPress={openWorkout}
+              divider={i > 0}
+              onFollow={openWorkout}
             />
           ))}
-          <SectionTitle title="This week" />
-          <WeekStrip
-            letters={dayLetters(overview.dayBoundariesMs)}
-            friends={friends}
+          <View style={styles.section}>
+            <Text role="heading" accessibilityRole="header" style={styles.grow}>
+              This week
+            </Text>
+            <Text role="small">sets</Text>
+          </View>
+          <View
+            style={styles.week}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            {LETTERS.map((l, i) => (
+              <Text
+                // biome-ignore lint/suspicious/noArrayIndexKey: the seven days never reorder
+                key={i}
+                role="minimum"
+                style={[styles.letter, i === today && styles.today]}
+              >
+                {l}
+              </Text>
+            ))}
+          </View>
+          <PersonRow
+            name="You"
+            {...personWeek(week, app.ownerId, myLive?.id ?? null, nowMs)}
+            line={
+              myLive
+                ? `${myLive.title.trim() || "Workout"}, ${countLabel(myLive.sets, "set")} so far`
+                : mine
+                  ? latestLine(mine, nowMs)
+                  : "Your workouts show up here"
+            }
           />
-          {others.length > 0 && <SectionTitle title="Recent" />}
-          {others.map((f) => (
+          {friends.map((f) => (
             <FriendRow
               key={f.owner.userId}
               friend={f}
+              week={week}
               nowMs={serverNowMs}
               unit={app.weightUnit}
               nameOf={nameOf}
-              reactions={(set) =>
-                reactionSummary(set, app.ownerId, overview.ownerNames)
+              reactions={(list) =>
+                reactionSummary(list, app.ownerId, overview.ownerNames)
               }
-              onPress={openWorkout}
+              onOpen={openWorkout}
               onReact={react}
               onRemove={() => removeFriend(f.owner)}
               removing={removingIds.has(f.owner.userId)}
@@ -222,17 +287,21 @@ export default function FriendsScreen() {
         </>
       )}
       {__DEV__ && (
-        <Button
-          label="Seed fake friends (dev)"
-          kind="plain"
-          onPress={() =>
-            void app.store
-              .transaction((tx) => seedFakeFriends(tx, app.ownerId, Date.now()))
-              .then(refresh, (e: unknown) =>
-                Alert.alert("Couldn't seed", String(e)),
-              )
-          }
-        />
+        <View style={styles.dev}>
+          <Button
+            label="Seed fake friends (dev)"
+            kind="plain"
+            onPress={() =>
+              void app.store
+                .transaction((tx) =>
+                  seedFakeFriends(tx, app.ownerId, Date.now()),
+                )
+                .then(refresh, (e: unknown) =>
+                  Alert.alert("Couldn't seed", String(e)),
+                )
+            }
+          />
+        </View>
       )}
     </ScrollView>
   );
@@ -246,114 +315,200 @@ export default function FriendsScreen() {
 const renderAddFriendButton = () => <AddFriendButton />;
 
 function AddFriendButton() {
-  const styles = useStyles();
   const router = useRouter();
   return (
-    <Pressable
-      onPress={() => router.push("/add-friend")}
-      accessibilityRole="button"
-      accessibilityLabel="Add friend"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Add</Text>
-    </Pressable>
+    <Button label="Add friend" onPress={() => router.push("/add-friend")} />
   );
 }
 
-function EmptyState({ onAdd }: { onAdd: () => void }) {
-  const styles = useStyles();
-  return (
-    <Card>
-      <Text style={styles.emptyTitle}>No friends yet</Text>
-      <Text style={styles.muted}>
-        Invite a friend to see when they train, follow their sets live and react
-        to their PRs.
-      </Text>
-      <View style={styles.emptyAction}>
-        <Button label="Add friend" kind="primary" onPress={onAdd} />
-      </View>
-    </Card>
-  );
-}
-
+/** A friend training now: the live dot, their workout so far and Follow along. */
 function LiveRow({
   friend,
-  nowMs,
-  nameOf,
-  onPress,
+  divider,
+  onFollow,
 }: {
   friend: FriendOverview;
-  /** Server time, to match the workout's timestamps. */
-  nowMs: number;
-  nameOf: NameOf;
-  onPress: (workoutId: string) => void;
+  divider: boolean;
+  onFollow: (workoutId: string) => void;
 }) {
   const styles = useStyles();
   const { activity } = friend;
   if (activity.kind !== "training_now") return null;
   const name = friend.owner.displayName;
-  const elapsed = elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
-  const status = trainingNowLabel(activity, nameOf);
+  const n = activity.completedSetCount;
+  const title = activity.workout.title.trim() || "Workout";
+  const started = Date.parse(activity.workout.startedAt);
+  const since = Number.isNaN(started) ? "" : ` ${clockTime(started)}`;
+  const status =
+    n === 0
+      ? `${title}, started${since}`
+      : `${title}, ${countLabel(n, "set")} since${since}`;
   return (
-    <Card
-      onPress={() => onPress(activity.workout.id)}
-      accessibilityLabel={`${name} is training now. ${status}`}
-      accessibilityHint="Follow along live"
-    >
-      <View style={styles.headRow}>
-        <LiveDot />
-        <Text style={styles.name} numberOfLines={1}>
-          {name}
-        </Text>
-        {/* Both say "Just started" in a workout's first minute with no sets. */}
-        {elapsed && elapsed !== status && (
-          <Text style={styles.meta}>{elapsed}</Text>
-        )}
+    <View style={[styles.item, divider && styles.divider]}>
+      <LiveDot />
+      <View style={styles.grow} accessible>
+        <Text style={styles.strong}>{name}</Text>
+        <Text role="small">{status}</Text>
       </View>
-      <Text style={styles.liveStatus}>{status}</Text>
-      <Text style={styles.follow}>Follow along ›</Text>
-    </Card>
+      <Button
+        label="Follow along"
+        accessibilityLabel={`Follow along with ${name}. ${status}`}
+        onPress={() => onFollow(activity.workout.id)}
+      />
+    </View>
+  );
+}
+
+/**
+ * One person's week: name and set total, the seven days (filled with the set
+ * count, outlined while a workout is going, blank on rest days), and one line
+ * about their latest workout. A week with no workout has no strip.
+ */
+function PersonRow({
+  name,
+  days,
+  liveDay,
+  total,
+  line,
+  onOpen,
+  action,
+}: {
+  name: string;
+  days: (number | null)[];
+  liveDay: number | null;
+  total: number;
+  line: string;
+  /** Opens their workout from the name and line. */
+  onOpen?: () => void;
+  /** Clap or Remove, beside the line and outside the button around it: an accessible Pressable merges its children into one screen-reader element. */
+  action?: ReactNode;
+}) {
+  const styles = useStyles();
+  const trained = days.some((d) => d !== null);
+  const body = (
+    <>
+      <View style={styles.nameRow}>
+        <Text style={[styles.strong, styles.grow]}>{name}</Text>
+        {trained && <Text style={styles.strong}>{total}</Text>}
+      </View>
+      {trained && (
+        <View style={styles.strip}>
+          {days.map((sets, i) => (
+            <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: the seven days never reorder
+              key={i}
+              accessible
+              accessibilityLabel={`${DAY_NAMES[i]}, ${sets === null ? "rest" : countLabel(sets, "set")}${i === liveDay ? ", still going" : ""}`}
+              style={[
+                styles.day,
+                sets !== null && styles.trained,
+                i === liveDay && styles.going,
+              ]}
+            >
+              {sets !== null && (
+                <Text
+                  role="small"
+                  style={[styles.dayText, i === liveDay && styles.goingText]}
+                >
+                  {sets}
+                </Text>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
+    </>
+  );
+  const lineText = (
+    <Text role="small" style={styles.grow}>
+      {line}
+    </Text>
+  );
+  return (
+    <View style={styles.person}>
+      {onOpen ? (
+        <Pressable
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`${name}, ${line}`}
+          accessibilityHint="Shows every set"
+          style={({ pressed }) => [
+            styles.personBody,
+            pressed && styles.pressed,
+          ]}
+        >
+          {body}
+          {!action && lineText}
+        </Pressable>
+      ) : (
+        <View style={styles.personBody}>
+          {body}
+          {!action && lineText}
+        </View>
+      )}
+      {action && (
+        <View style={styles.lineRow}>
+          {lineText}
+          {action}
+        </View>
+      )}
+    </View>
   );
 }
 
 function FriendRow({
   friend,
+  week,
   nowMs,
   unit,
   nameOf,
   reactions,
-  onPress,
+  onOpen,
   onReact,
   onRemove,
   removing,
 }: {
   friend: FriendOverview;
+  week: readonly WeekWorkout[];
+  /** Server time, to match the friend's timestamps. */
   nowMs: number;
-  /** The viewer's unit, so a friend's PR reads in the weights you think in. */
+  /** The viewer's unit, so a friend's record reads in the weights you think in. */
   unit: WeightUnit;
   nameOf: NameOf;
   reactions: (
     list: readonly { ownerId: string }[],
   ) => ReturnType<typeof reactionSummary>;
-  onPress: (workoutId: string) => void;
+  onOpen: (workoutId: string) => void;
   onReact: ReturnType<typeof useToggleReaction>;
   onRemove: () => void;
   removing: boolean;
 }) {
-  const styles = useStyles();
-  const { lastWorkout } = friend;
-  const name = friend.owner.displayName;
+  const { activity, lastWorkout, owner } = friend;
+  const name = owner.displayName;
+  const liveWorkout = activity.kind === "training_now" ? activity : null;
+  const stats = personWeek(
+    week,
+    owner.userId,
+    liveWorkout?.workout.id ?? null,
+    nowMs,
+  );
+  if (liveWorkout)
+    return (
+      <PersonRow
+        name={name}
+        {...stats}
+        line={`${liveWorkout.workout.title.trim() || "Workout"}, ${countLabel(liveWorkout.completedSetCount, "set")} so far`}
+        onOpen={() => onOpen(liveWorkout.workout.id)}
+      />
+    );
   // No workout screen to open yet, so removing happens here.
   if (!lastWorkout)
     return (
-      <Card>
-        <View style={styles.headRow}>
-          <View style={styles.newFriend}>
-            <Text style={styles.name} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={styles.muted}>No workouts yet</Text>
-          </View>
+      <PersonRow
+        name={name}
+        {...stats}
+        line="No workouts yet"
+        action={
           <Button
             label="Remove"
             kind="danger"
@@ -361,181 +516,117 @@ function FriendRow({
             accessibilityLabel={`Remove ${name}`}
             onPress={onRemove}
           />
-        </View>
-      </Card>
+        }
+      />
     );
-  const meta = [
-    whenLabel(Date.parse(lastWorkout.workout.startedAt), nowMs),
-    durationLabel(lastWorkout.durationMs),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const shown = lastWorkout.exercises.slice(0, SUMMARY_LINES);
-  const hidden = lastWorkout.exercises.length - shown.length;
+  // The first record of the workout gets the line and the clap. The rest are on its workout screen.
+  const pr = lastWorkout.prSets[0];
+  const best = pr
+    ? [
+        pr.exerciseId && (nameOf(pr.exerciseId) ?? "Unknown exercise"),
+        setValueLabel(pr.set, unit),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : undefined;
+  const w = lastWorkout.workout;
   return (
-    <Card>
-      {/* Only the summary opens the workout. The PR rows sit beside it, not
-          inside it: an accessible Pressable merges its children into one
-          screen-reader element, which would hide the reaction chips. */}
-      <Pressable
-        onPress={() => onPress(lastWorkout.workout.id)}
-        accessibilityRole="button"
-        accessibilityLabel={`${name}, last workout ${meta}`}
-        accessibilityHint="Shows every set"
-        style={({ pressed }) => [
-          styles.summaryBlock,
-          pressed && styles.pressed,
-        ]}
-      >
-        <View style={styles.headRow}>
-          <Text style={styles.name} numberOfLines={1}>
-            {name}
-          </Text>
-          {meta ? <Text style={styles.meta}>{meta}</Text> : null}
-        </View>
-        {shown.map((e) => (
-          <Text key={e.entryId} style={styles.summary}>
-            {setsLabel(e.completedSetCount, e.exerciseId, nameOf)}
-          </Text>
-        ))}
-        {hidden > 0 && (
-          <Text style={styles.muted}>
-            and {hidden} more {hidden === 1 ? "exercise" : "exercises"}
-          </Text>
-        )}
-      </Pressable>
-      {lastWorkout.prSets.map(({ set, exerciseId, reactions: list }) => {
-        const label = [
-          exerciseId && (nameOf(exerciseId) ?? "Unknown exercise"),
-          setValueLabel(set, unit),
-        ]
-          .filter(Boolean)
-          .join(" ");
-        return (
-          <View key={set.id} style={styles.prRow}>
-            <View style={styles.prPill}>
-              <Text style={styles.prTag}>PR</Text>
-              <Text style={styles.prText} numberOfLines={1}>
-                {label}
-              </Text>
-            </View>
-            <ReactionChip
-              label={`${name}'s ${label} PR`}
-              summary={reactions(list)}
-              onPress={() =>
-                onReact({
-                  targetOwnerId: friend.owner.userId,
-                  workoutId: lastWorkout.workout.id,
-                  setId: set.id,
-                })
-              }
-            />
-          </View>
-        );
-      })}
-    </Card>
-  );
-}
-
-/** Who trained on which day, oldest day first (`localDayBoundaries`, today last). */
-function WeekStrip({
-  letters,
-  friends,
-}: {
-  letters: string[];
-  friends: FriendOverview[];
-}) {
-  const styles = useStyles();
-  const today = letters.length - 1;
-  return (
-    <Card>
-      <View
-        style={styles.stripRow}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      >
-        <View style={styles.stripName} />
-        {letters.map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
-          <Text key={i} style={[styles.cell, i === today && styles.today]}>
-            {l}
-          </Text>
-        ))}
-      </View>
-      {friends.map((f) => (
-        <View
-          key={f.owner.userId}
-          style={styles.stripRow}
-          accessible
-          accessibilityLabel={`${f.owner.displayName} trained ${f.trainedDays.filter(Boolean).length} of the last ${f.trainedDays.length} days`}
-        >
-          <Text style={styles.stripNameText} numberOfLines={1}>
-            {f.owner.displayName}
-          </Text>
-          {f.trainedDays.map((trained, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
-            <View key={i} style={styles.cellBox}>
-              <View style={[styles.day, trained && styles.dayOn]} />
-            </View>
-          ))}
-        </View>
-      ))}
-    </Card>
+    <PersonRow
+      name={name}
+      {...stats}
+      line={latestLine(
+        {
+          title: w.title,
+          startedAtMs: Date.parse(w.startedAt),
+          sets: lastWorkout.completedSetCount,
+        },
+        nowMs,
+        best,
+      )}
+      onOpen={() => onOpen(w.id)}
+      action={
+        pr &&
+        best && (
+          <ClapButton
+            label={`${name}'s ${best}`}
+            summary={reactions(pr.reactions)}
+            onPress={() =>
+              onReact({
+                targetOwnerId: owner.userId,
+                workoutId: w.id,
+                setId: pr.set.id,
+              })
+            }
+          />
+        )
+      }
+    />
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
-  muted: { color: c.muted, fontSize: 14 },
+  screen: { backgroundColor: c.background },
+  content: { paddingBottom: 32 },
+  grow: { flex: 1, minWidth: 0 },
+  strong: { fontWeight: "600" },
+  pressed: { opacity: 0.7 },
   banner: {
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    margin: 16,
+    marginBottom: 0,
+    borderRadius: 8,
+    padding: 16,
     backgroundColor: c.surface,
   },
-  bannerText: { fontSize: 15, fontWeight: "600" },
-  emptyTitle: { fontSize: 20, fontWeight: "700" },
-  emptyAction: { marginTop: 8, alignItems: "flex-start" },
-  headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  name: { flex: 1, fontSize: 18, fontWeight: "600" },
-  newFriend: { flex: 1, gap: 4 },
-  meta: { color: c.muted, fontSize: 14, fontVariant: ["tabular-nums"] },
-  liveStatus: { fontSize: 16 },
-  follow: { color: c.primary, fontSize: 15, fontWeight: "600" },
-  summary: { fontSize: 15 },
-  summaryBlock: { gap: 8 },
-  pressed: { opacity: 0.7 },
-  prRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  prPill: {
-    flex: 1,
+  empty: { padding: 16, paddingTop: 24, gap: 16, alignItems: "flex-start" },
+  section: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 8,
+  },
+  item: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 14,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  divider: { borderTopWidth: 1, borderColor: c.line },
+  week: {
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  letter: { flex: 1, textAlign: "center" },
+  today: { color: c.text, fontWeight: "600" },
+  person: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     gap: 8,
-    minHeight: 32,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    backgroundColor: c.secondary,
+    borderTopWidth: 1,
+    borderColor: c.line,
   },
-  prTag: { fontSize: 12, fontWeight: "800" },
-  prText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
-  stripRow: { flexDirection: "row", alignItems: "center", minHeight: 24 },
-  stripName: { width: 76 },
-  stripNameText: { width: 76, fontSize: 14, paddingRight: 8 },
-  cell: {
-    flex: 1,
-    textAlign: "center",
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-  },
-  today: { color: c.primary },
-  cellBox: { flex: 1, alignItems: "center" },
+  personBody: { gap: 8 },
+  nameRow: { flexDirection: "row", alignItems: "baseline", gap: 12 },
+  strip: { flexDirection: "row", gap: 6 },
   day: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: c.secondary,
+    flex: 1,
+    height: 30,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  dayOn: { backgroundColor: c.text },
+  trained: { backgroundColor: c.text },
+  going: {
+    backgroundColor: "transparent",
+    borderWidth: 2,
+    borderColor: c.text,
+  },
+  dayText: { color: c.background, fontWeight: "600" },
+  goingText: { color: c.text },
+  lineRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  dev: { padding: 8, alignItems: "flex-start" },
 }));

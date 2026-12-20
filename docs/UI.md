@@ -66,7 +66,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
-- The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
+- The set's own row shows the PR mark (see "The set row"). Friends see the same mark on the set in their follow-along screen, with a Clap button, and the friends screen puts the record in that friend's line with Clap beside it. The watch buzzes for it.
 
 ## Progress
 
@@ -92,8 +92,9 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 ARCHITECTURE.md describes the screen. From the research:
 
-- The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
-- "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- "Training now" lists each friend mid-workout with the workout's name, the count of completed sets and the start time ("Pull B, 6 sets since 19:02"), and a Follow along button (see [visibility](sync/push-pull.md#visibility)).
+- "This week" has one row per person, you first, on shared Monday-to-Sunday day columns: a filled day is a workout with its set count, an outlined day is a workout still going, and rest days are blank. Each row has the week's set total and one line about the person's latest workout, instead of Hevy's feed card. A friend's latest record goes in that line, with Clap beside it.
+- Follow along lays a friend's sets out like your own workout's list, read-only and with no deck.
 
 ## Not building
 
