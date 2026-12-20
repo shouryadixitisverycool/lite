@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost } from "@/friends/actions";
@@ -23,17 +23,29 @@ export default function InviteScreen() {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Leaving mid-request must not drag you to friends from wherever you went.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const host = serverHost(app.session.serverUrl);
-  const toFriends = () => router.replace("/friends");
+  // dismissTo pops back to a friends screen already on the stack (or replaces
+  // this one), so a link opened over the add-friend modal doesn't leave the
+  // modal and a stale friends screen underneath.
+  const toFriends = () => router.dismissTo("/friends");
 
   const accept = () => {
-    if (!parsed.ok) return;
+    if (!parsed.ok || busy) return;
     setBusy(true);
     setError(null);
     void acceptInvite(app, parsed.token).then((r) => {
+      if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);
-      router.replace({
+      router.dismissTo({
         pathname: "/friends",
         params: { added: r.friend.displayName },
       });
@@ -63,7 +75,12 @@ export default function InviteScreen() {
                 busy={busy}
                 onPress={accept}
               />
-              <Button label="Not now" kind="plain" onPress={toFriends} />
+              <Button
+                label="Not now"
+                kind="plain"
+                disabled={busy}
+                onPress={toFriends}
+              />
             </View>
           </>
         ) : (

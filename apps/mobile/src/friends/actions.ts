@@ -1,5 +1,5 @@
 import { toggleReaction, type Uuid } from "@lite/core";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
@@ -44,12 +44,27 @@ export function useToggleReaction(onChanged: () => unknown) {
 
 /**
  * Returns `remove(owner)`, which asks for confirmation, unfriends on the
- * server, starts a sync so their rows go, then calls `onRemoved`. `removing`
- * is the user id being removed, for a busy state.
+ * server, waits for a sync cycle so the local owners list drops them, then
+ * calls `onRemoved` if the screen is still open. `removing` holds the user ids
+ * with a request in flight, for busy states.
  */
 export function useRemoveFriend(onRemoved: () => unknown) {
   const app = useAppStore();
-  const [removing, setRemoving] = useState<Uuid | null>(null);
+  const [removing, setRemoving] = useState<ReadonlySet<Uuid>>(new Set());
+  const inFlight = useRef(new Set<Uuid>());
+  // The request outlives the screen if you leave mid-way. Navigating then
+  // would act on whatever screen you're on now.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const settle = useCallback((userId: Uuid) => {
+    inFlight.current.delete(userId);
+    setRemoving(new Set(inFlight.current));
+  }, []);
   const remove = useCallback(
     (owner: { userId: Uuid; displayName: string }) =>
       Alert.alert(
@@ -61,22 +76,31 @@ export function useRemoveFriend(onRemoved: () => unknown) {
             text: "Remove",
             style: "destructive",
             onPress: () => {
-              setRemoving(owner.userId);
-              void unfriendUser({
-                session: app.session,
-                userId: owner.userId,
-              }).then((r) => {
-                setRemoving(null);
-                if (!r.ok)
-                  return Alert.alert("Couldn't remove friend", r.message);
-                app.sync.trigger("foreground");
-                return onRemoved();
-              });
+              if (inFlight.current.has(owner.userId)) return;
+              inFlight.current.add(owner.userId);
+              setRemoving(new Set(inFlight.current));
+              void (async () => {
+                const r = await unfriendUser({
+                  session: app.session,
+                  userId: owner.userId,
+                });
+                // not_friends: an earlier request already did it.
+                if (!r.ok && r.kind !== "not_friends") {
+                  settle(owner.userId);
+                  if (mounted.current)
+                    Alert.alert("Couldn't remove friend", r.message);
+                  return;
+                }
+                // Until a pull drops them from owners, they'd still be listed.
+                await app.sync.engine.requestCycle("manual_refresh");
+                settle(owner.userId);
+                if (mounted.current) await onRemoved();
+              })();
             },
           },
         ],
       ),
-    [app, onRemoved],
+    [app, onRemoved, settle],
   );
   return { remove, removing };
 }

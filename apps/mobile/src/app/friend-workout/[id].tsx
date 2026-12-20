@@ -203,7 +203,7 @@ export default function FriendWorkoutScreen() {
         <Button
           label="Remove friend"
           kind="danger"
-          busy={removing === detail.owner.userId}
+          busy={removing.has(detail.owner.userId)}
           onPress={() => remove(detail.owner)}
         />
       </View>
@@ -227,23 +227,33 @@ function StatusCard({
       nowMs + detail.serverClockOffsetMs,
     );
     return (
-      <View
-        style={[styles.status, styles.statusLive]}
-        accessibilityLiveRegion="polite"
-      >
+      <View style={[styles.status, styles.statusLive]}>
         <View style={styles.statusRow}>
           <LiveDot size={12} />
           <Text style={styles.liveTitle}>Training now</Text>
         </View>
-        <Text style={styles.statusMeta}>
-          {[elapsed, sets].filter(Boolean).join(" · ")}
-        </Text>
+        <View style={styles.metaRow}>
+          {elapsed && <Text style={styles.statusMeta}>{elapsed} · </Text>}
+          {/* Only the set count is live: elapsed time changes every minute
+              and would be read out each time. */}
+          <Text style={styles.statusMeta} accessibilityLiveRegion="polite">
+            {sets}
+          </Text>
+        </View>
       </View>
     );
   }
   const meta = [
-    whenLabel(Date.parse(detail.workout.startedAt), nowMs),
-    durationLabel(detail.durationMs),
+    // Server time, like the workout's own timestamps.
+    whenLabel(
+      Date.parse(detail.workout.startedAt),
+      nowMs + detail.serverClockOffsetMs,
+    ),
+    // Not live and no finishedAt: the friend's phone went quiet for 3 hours
+    // mid-workout. Say so rather than looking like a finished workout.
+    detail.workout.finishedAt === null
+      ? "Not finished"
+      : durationLabel(detail.durationMs),
     sets,
   ]
     .filter(Boolean)
@@ -331,6 +341,7 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 16,
     backgroundColor: c.surface,
   },
+  metaRow: { flexDirection: "row", flexWrap: "wrap" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   liveTitle: { fontSize: 20, fontWeight: "700" },
   workoutTitle: { fontSize: 24, fontWeight: "700" },

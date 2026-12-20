@@ -310,3 +310,25 @@ describe("parseInviteParams", () => {
     );
   });
 });
+
+describe("sign-up codes pasted as friend invites", () => {
+  it("explains that a sign-up code isn't a friend invite", () => {
+    for (const code of [
+      "7KQ2M-XW9PD-0F3RT-HB8NC",
+      "7kq2m xw9pd 0f3rt hb8nc",
+      "7KQ2MXW9PD0F3RTHB8NC",
+    ]) {
+      expect(parseFriendInviteInput(code, CURRENT_SERVER)).toMatchObject({
+        ok: false,
+        reason: "invalid",
+        message: expect.stringContaining("sign-up code"),
+      });
+    }
+  });
+  it("still accepts a real friend token", () => {
+    expect(parseFriendInviteInput(TOKEN, CURRENT_SERVER)).toMatchObject({
+      ok: true,
+      token: TOKEN,
+    });
+  });
+});

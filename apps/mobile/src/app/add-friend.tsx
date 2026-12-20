@@ -195,6 +195,8 @@ function AcceptCard() {
     { ok: true; name: string } | { ok: false; message: string } | null
   >(null);
   const accept = () => {
+    // The keyboard's Go key calls this too, and it ignores the button's busy state.
+    if (busy) return;
     const parsed = parseFriendInviteInput(input, app.session.serverUrl);
     if (!parsed.ok) return setResult({ ok: false, message: parsed.message });
     setBusy(true);
