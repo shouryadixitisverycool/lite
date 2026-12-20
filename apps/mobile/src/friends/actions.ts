@@ -55,13 +55,18 @@ export function useToggleReaction(onChanged: () => unknown) {
  * One set per sync session, shared by every screen, so a removal on the
  * workout screen also hides the friend on the friends list underneath.
  *
- * An id stops being hidden when a sync cycle that started after its removal
- * succeeds (that pull's owners list is the server's, so if they're in it they
- * were added back), or when this device accepts their invite again.
+ * An id stops being hidden in two steps. A sync cycle that started after its
+ * removal succeeds: that pull's owners list is the server's, so the local
+ * data has caught up (if they're in it, they added you back). Then a list
+ * read that started after that cycle lands, so the screen never shows the
+ * friend from a read older than the pull. Accepting their invite on this
+ * device ends the hide at once.
  */
 interface HiddenFriends {
   /** For each hidden id, how many cycles had started when its DELETE worked. */
   removedAt: Map<Uuid, number>;
+  /** Hidden ids a successful pull has caught up with, until a list re-reads. */
+  caughtUp: Set<Uuid>;
   cyclesStarted: number;
   snapshot: ReadonlySet<Uuid>;
   listeners: Set<() => void>;
@@ -70,7 +75,7 @@ interface HiddenFriends {
 const hiddenBySync = new WeakMap<SyncLoop, HiddenFriends>();
 
 function publish(h: HiddenFriends) {
-  h.snapshot = new Set(h.removedAt.keys());
+  h.snapshot = new Set([...h.removedAt.keys(), ...h.caughtUp]);
   for (const listener of h.listeners) listener();
 }
 
@@ -79,23 +84,23 @@ function hiddenFriends(sync: SyncLoop): HiddenFriends {
   if (existing) return existing;
   const h: HiddenFriends = {
     removedAt: new Map(),
+    caughtUp: new Set(),
     cyclesStarted: 0,
     snapshot: new Set(),
     listeners: new Set(),
   };
   // Lives as long as the session's engine. Cycles run one at a time, so the
-  // one that succeeds is the latest started.
+  // one that succeeds is the latest started. Moving an id to caughtUp leaves
+  // the snapshot's contents the same, so nothing needs to re-render.
   sync.engine.subscribe((e) => {
     if (e.type === "cycle_started") h.cyclesStarted += 1;
     if (e.type !== "cycle_succeeded") return;
-    let changed = false;
     for (const [id, at] of h.removedAt) {
       if (at < h.cyclesStarted) {
         h.removedAt.delete(id);
-        changed = true;
+        h.caughtUp.add(id);
       }
     }
-    if (changed) publish(h);
   });
   hiddenBySync.set(sync, h);
   return h;
@@ -103,13 +108,30 @@ function hiddenFriends(sync: SyncLoop): HiddenFriends {
 
 function hideRemovedFriend(sync: SyncLoop, userId: Uuid) {
   const h = hiddenFriends(sync);
+  h.caughtUp.delete(userId);
   h.removedAt.set(userId, h.cyclesStarted);
   publish(h);
 }
 
 function unhideFriend(sync: SyncLoop, userId: Uuid) {
   const h = hiddenFriends(sync);
-  if (h.removedAt.delete(userId)) publish(h);
+  const had = h.removedAt.delete(userId);
+  if (h.caughtUp.delete(userId) || had) publish(h);
+}
+
+/**
+ * For a list about to read friends: returns a function to call once that read
+ * has landed in state. It ends the hide for friends a pull had caught up with
+ * before the read started, since the read reflects that pull.
+ */
+export function beginFriendsRead(sync: SyncLoop): () => void {
+  const h = hiddenFriends(sync);
+  const caughtUp = [...h.caughtUp];
+  return () => {
+    let changed = false;
+    for (const id of caughtUp) changed = h.caughtUp.delete(id) || changed;
+    if (changed) publish(h);
+  };
 }
 
 /** Friends removed on the server that lists should hide for now. */

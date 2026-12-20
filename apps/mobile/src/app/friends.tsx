@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
+  beginFriendsRead,
   useHiddenFriends,
   useRemoveFriend,
   useToggleReaction,
@@ -73,6 +74,7 @@ export default function FriendsScreen() {
   const failing = useRef(false);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const readLanded = beginFriendsRead(app.sync);
     // readFriendsOverview adds the stored server clock offset for the 3-hour training-now check.
     return app.store
       .read((db) => readFriendsOverview(db, { nowMs }))
@@ -80,6 +82,9 @@ export default function FriendsScreen() {
         (overview) => {
           failing.current = false;
           setView({ overview, nowMs });
+          // Same tick as the new view, so a caught-up friend is never shown
+          // from the read before.
+          readLanded();
         },
         (e: unknown) => {
           if (failing.current) return;

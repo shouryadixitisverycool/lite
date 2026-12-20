@@ -44,6 +44,22 @@ import { whenLabel } from "./logic";
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
+// When set, the friends screen's reads wait for it, so a test can look at the
+// screen between a sync cycle and the re-read it triggers.
+let mockOverviewGate: Promise<void> | null = null;
+
+jest.mock("@lite/core", () => {
+  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
+  return {
+    ...actual,
+    readFriendsOverview: async (
+      ...args: Parameters<typeof actual.readFriendsOverview>
+    ) => {
+      if (mockOverviewGate) await mockOverviewGate;
+      return actual.readFriendsOverview(...args);
+    },
+  };
+});
 
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
@@ -425,6 +441,7 @@ describe("friends and live follow-along", () => {
   let appStateBefore: unknown;
 
   beforeEach(() => {
+    mockOverviewGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -684,6 +701,39 @@ describe("friends and live follow-along", () => {
     expect(
       await screen.findByRole("button", { name: "Remove Noa" }),
     ).toBeTruthy();
+  });
+
+  it("keeps a removed friend hidden until the friends list has re-read after the sync", async () => {
+    const NOA: Uuid = "0193c8a1-0000-7000-8000-0000000000a4";
+    net.server.owners.push({
+      userId: NOA,
+      self: false,
+      displayName: "Noa",
+      friendsSince: null,
+    });
+    await open("/friends");
+    expect(await screen.findByText("No workouts yet")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Remove Noa" }));
+    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    // Hold every friends read from here: the pull that drops Noa succeeds and
+    // ends the hide, but the screen still shows its earlier read, which lists Noa.
+    let release = () => {};
+    mockOverviewGate = new Promise((r) => {
+      release = r;
+    });
+    const pullsBefore = net.pulls();
+    await act(async () =>
+      (buttons as AlertButton[])
+        .find((b) => b.style === "destructive")
+        ?.onPress?.(),
+    );
+    await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
+    await act(async () => {});
+    expect(screen.queryAllByText("Noa")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Remove Noa" })).toBeNull();
+    mockOverviewGate = null;
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByText("Noa")).toHaveLength(0));
   });
 
   it("shows a removed friend again as soon as you accept their invite", async () => {
