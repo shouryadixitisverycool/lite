@@ -1,9 +1,10 @@
-import type {
-  LocalWriter,
-  SqlDatabase,
-  SyncStoreTx,
-  Timestamp,
-  Uuid,
+import {
+  detectPrKinds,
+  type LocalWriter,
+  type SqlDatabase,
+  type SyncStoreTx,
+  type Timestamp,
+  type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
 import { fillFromHint, hintFor } from "./logic";
@@ -69,7 +70,6 @@ export interface SetActions {
 /**
  * `db` is the store's own connection. Reads on it inside a transaction see that transaction's writes.
  */
-// shortcut: temporary SetActions until dixit's #14 merges. Then build on core's createSetActions, keep the hint fill (or drop it if core's completeSet does it), and leave the screen alone. PR detection is skipped, so prKinds stays empty.
 export function createSetActions(options: {
   writer: LocalWriter;
   db: SqlDatabase;
@@ -145,12 +145,13 @@ export function createSetActions(options: {
         );
         fill = fillFromHint(set, hintFor(index, lastTime));
       }
-      await writer.patchSet(tx, setId, { ...fill, completedAt });
+      const prKinds = await detectPrKinds(tx, { ...set, ...fill, completedAt });
+      await writer.patchSet(tx, setId, { ...fill, completedAt, prKinds });
     },
 
     async uncompleteSet(tx, setId) {
       await openSet(tx, setId);
-      await writer.patchSet(tx, setId, { completedAt: null });
+      await writer.patchSet(tx, setId, { completedAt: null, prKinds: [] });
     },
 
     async setWeight(tx, setId, weightG) {

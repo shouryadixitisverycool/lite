@@ -101,6 +101,26 @@ describe("completeSet", () => {
       weightG: 62_500,
       reps: 6,
       completedAt: NOW,
+      prKinds: [],
+    });
+  });
+
+  it("writes detected prKinds when completing a set that beats prior history", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[70_000, null, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    // Reps fills from hint (8); 70 kg x 8 beats 60 kg x 8 on weight, oneRm, volume.
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+
+    expect(await t.getSet(id)).toMatchObject({
+      weightG: 70_000,
+      reps: 8,
+      completedAt: NOW,
+      prKinds: ["weight", "oneRm", "volume"],
     });
   });
 });
@@ -120,7 +140,7 @@ describe("completeSet, which workout is last time", () => {
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
       [BENCH, [[null, null, false]]],
     ]);
-    const id = today.setIds[0]![0]!;
+    const id = today.setIds[0]?.[0] as Uuid;
 
     await t.run((tx) => t.actions.completeSet(tx, id, NOW));
 
@@ -133,7 +153,7 @@ describe("completeSet, which workout is last time", () => {
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
       [BENCH, [[70_000, null, false]]],
     ]);
-    const id = today.setIds[0]![0]!;
+    const id = today.setIds[0]?.[0] as Uuid;
 
     await t.run((tx) => t.actions.completeSet(tx, id, NOW));
 
@@ -145,7 +165,7 @@ describe("completeSet, which workout is last time", () => {
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
       [BENCH, [[null, null, false]]],
     ]);
-    const id = today.setIds[0]![0]!;
+    const id = today.setIds[0]?.[0] as Uuid;
 
     await t.run((tx) => t.actions.completeSet(tx, id, NOW));
 
@@ -158,12 +178,20 @@ describe("completeSet, which workout is last time", () => {
 });
 
 describe("uncompleteSet", () => {
-  it("clears completedAt and keeps the logged values", async () => {
+  it("clears completedAt and prKinds and keeps the logged values", async () => {
     const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[50_000, 8, true]]]]);
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
-      [BENCH, [[60_000, 8, true]]],
+      [BENCH, [[60_000, 8, false]]],
     ]);
-    const id = today.setIds[0]![0]!;
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    expect((await t.getSet(id))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
 
     await t.run((tx) => t.actions.uncompleteSet(tx, id));
 
@@ -171,6 +199,7 @@ describe("uncompleteSet", () => {
       weightG: 60_000,
       reps: 8,
       completedAt: null,
+      prKinds: [],
     });
   });
 });
