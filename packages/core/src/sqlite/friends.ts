@@ -26,7 +26,9 @@ export interface FriendsOverviewOptions {
   nowMs: number;
   /**
    * Ascending boundaries for the week strip: n + 1 values give n days, and
-   * day i covers `[b[i], b[i + 1])`. Defaults to `localDayBoundaries(nowMs)`.
+   * day i covers `[b[i], b[i + 1])`. Defaults to
+   * `localDayBoundaries(nowMs + serverClockOffsetMs)`, so the days line up
+   * with friends' server-time timestamps.
    */
   dayBoundariesMs?: readonly number[];
   /** Training-now window. Defaults to 3 hours. */
@@ -345,6 +347,14 @@ async function readCustomExerciseNames(
   return names;
 }
 
+function assertAscending(boundaries: readonly number[]): void {
+  for (let i = 1; i < boundaries.length; i++) {
+    if ((boundaries[i] ?? 0) <= (boundaries[i - 1] ?? 0)) {
+      throw new Error("dayBoundariesMs must be strictly ascending");
+    }
+  }
+}
+
 /**
  * Builds the friends screen from local rows. Every query is an index lookup
  * by owner or workout, so the cost grows with the number of friends, not with
@@ -356,19 +366,16 @@ export async function readFriendsOverview(
 ): Promise<FriendsOverview> {
   const { nowMs } = options;
   const windowMs = options.windowMs ?? TRAINING_NOW_WINDOW_MS;
-  const dayBoundariesMs = [
-    ...(options.dayBoundariesMs ?? localDayBoundaries(nowMs)),
-  ];
-  for (let i = 1; i < dayBoundariesMs.length; i++) {
-    if ((dayBoundariesMs[i] ?? 0) <= (dayBoundariesMs[i - 1] ?? 0)) {
-      throw new Error("dayBoundariesMs must be strictly ascending");
-    }
-  }
+  if (options.dayBoundariesMs) assertAscending(options.dayBoundariesMs);
 
   const meta = await db.get<{ server_clock_offset_ms: number }>(
     "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
   );
   const serverClockOffsetMs = Number(meta?.server_clock_offset_ms ?? 0);
+  const dayBoundariesMs = [
+    ...(options.dayBoundariesMs ??
+      localDayBoundaries(nowMs + serverClockOffsetMs)),
+  ];
   const allOwnerRows = await db.all<OwnerRow>(
     "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
   );

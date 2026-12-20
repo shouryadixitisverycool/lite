@@ -62,7 +62,12 @@ export function LiveDot({ size = 10 }: { size?: number }) {
   };
   const dot = { width: size, height: size, borderRadius: size / 2 };
   return (
-    <View style={[styles.dotBox, box]} importantForAccessibility="no">
+    <View
+      style={[styles.dotBox, box]}
+      // Decoration: the text beside it already says "Training now".
+      importantForAccessibility="no"
+      accessibilityElementsHidden
+    >
       {!reduce && (
         <Animated.View
           style={[
