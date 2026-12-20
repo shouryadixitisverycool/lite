@@ -12,7 +12,7 @@ import {
 } from "@lite/core";
 import { Link, Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useReducer, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
@@ -35,6 +35,7 @@ import {
   setLabels,
   type WeightReps,
 } from "@/workout/logic";
+import { PrMark } from "@/workout/pr-mark";
 import {
   type EntryView,
   readActiveWorkout,
@@ -56,6 +57,7 @@ export default function WorkoutScreen() {
   // Set by sync events: a backoff or block means the outbox can't drain.
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [offline, setOffline] = useState(() =>
     ["backoff", "blocked"].includes(app.sync.engine.getState().status),
   );
@@ -133,6 +135,12 @@ export default function WorkoutScreen() {
           }}
         />
         <Button label="Exercises" onPress={() => router.push("/exercises")} />
+        {/* Stage 5 moves this under Recent (spec call 24). */}
+        <Button
+          label="All workouts"
+          kind="plain"
+          onPress={() => router.push("/history")}
+        />
         <Link href="/dev/stepper">
           <Text style={styles.link}>Try the NumberStepper</Text>
         </Link>
@@ -150,19 +158,18 @@ export default function WorkoutScreen() {
   const notSynced =
     offline && view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : "";
 
+  // Finish deletes the planned sets, then shows the summary (spec, "Finish").
   function finish() {
-    const go = () =>
-      void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
-        (saved) => saved && setRest(null),
-      );
-    if (p.toDrop === 0) return void go();
-    Alert.alert(
-      "Finish workout?",
-      `Finish and drop ${p.toDrop} ${p.toDrop === 1 ? "set" : "sets"} you didn't do?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Finish", style: "destructive", onPress: go },
-      ],
+    setConfirming(false);
+    void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
+      (saved) => {
+        if (!saved) return;
+        setRest(null);
+        router.push({
+          pathname: "/summary/[id]",
+          params: { id: workoutId, done: "1" },
+        });
+      },
     );
   }
 
@@ -208,8 +215,15 @@ export default function WorkoutScreen() {
           kind="plain"
           onPress={() => router.push("/friends")}
         />
-        <Button label="Finish" onPress={finish} />
+        <Button label="Finish" onPress={() => setConfirming(true)} />
       </View>
+      <FinishSheet
+        visible={confirming}
+        title={view.title}
+        toDrop={p.toDrop}
+        onFinish={finish}
+        onCancel={() => setConfirming(false)}
+      />
       <ScrollView style={styles.grow} contentContainerStyle={styles.list}>
         {view.entries.map((entry) => {
           const exercise = resolveExercise(
@@ -289,6 +303,50 @@ export default function WorkoutScreen() {
         </View>
       </View>
     </View>
+  );
+}
+
+/** The bottom sheet Finish opens, with how many planned sets it drops. Tapping outside keeps going. */
+function FinishSheet(props: {
+  visible: boolean;
+  title: string;
+  toDrop: number;
+  onFinish(): void;
+  onCancel(): void;
+}) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const n = props.toDrop;
+  return (
+    <Modal
+      visible={props.visible}
+      transparent
+      animationType="slide"
+      onRequestClose={props.onCancel}
+    >
+      <Pressable
+        style={styles.scrim}
+        onPress={props.onCancel}
+        accessibilityLabel="Keep going"
+      />
+      <View
+        testID="finish-sheet"
+        style={[styles.sheet, { paddingBottom: insets.bottom + 8 }]}
+      >
+        <Text role="title">Finish {props.title}?</Text>
+        {n > 0 && (
+          <Text style={styles.sheetLine}>
+            {n === 1
+              ? "1 planned set wasn't done and will be dropped."
+              : `${n} planned sets weren't done and will be dropped.`}
+          </Text>
+        )}
+        <View style={styles.sheetButtons}>
+          <Button label="Finish" kind="primary" onPress={props.onFinish} />
+          <Button label="Keep going" kind="plain" onPress={props.onCancel} />
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -470,7 +528,11 @@ function SetRowView(props: {
         <Text role="value" style={[styles.value, !own && styles.faintValue]}>
           {value}
         </Text>
-        {pr && <PrMark />}
+        {pr && (
+          <View style={styles.prSpace}>
+            <PrMark />
+          </View>
+        )}
         {showLast && (
           <Text role="small" numberOfLines={1} style={styles.grow}>
             {props.when} {lastText}
@@ -495,21 +557,6 @@ function valueText(weightG: number | null, reps: number | null, app: AppStore) {
   const w =
     weightG === null ? "–" : String(gramsToUnit(weightG, app.weightUnit));
   return `${w} × ${reps ?? "–"}`;
-}
-
-/** A record on your own logged set: the logged set's orange with an up arrow (spec call 12). */
-function PrMark() {
-  const styles = useStyles();
-  return (
-    <View
-      style={styles.pr}
-      accessible
-      accessibilityLabel="New best"
-      accessibilityRole="image"
-    >
-      <View style={styles.prArrow} />
-    </View>
-  );
 }
 
 type Field = "weight" | "reps";
@@ -785,25 +832,17 @@ const useStyles = themedStyles((c, dark) => ({
   setNumber: { width: 16 },
   value: { minWidth: 92 },
   faintValue: { color: c.faint, fontFamily: "Archivo-Regular" },
-  pr: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    backgroundColor: c.done,
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: -4,
+  prSpace: { marginLeft: -4 },
+  scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: {
+    backgroundColor: c.surface,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 24,
   },
-  prArrow: {
-    width: 0,
-    height: 0,
-    borderLeftWidth: 5,
-    borderRightWidth: 5,
-    borderBottomWidth: 8,
-    borderLeftColor: "transparent",
-    borderRightColor: "transparent",
-    borderBottomColor: c.onDone,
-  },
+  sheetLine: { color: c.muted, marginTop: 8 },
+  sheetButtons: { marginTop: 24, gap: 4 },
   check: {
     width: 48,
     height: 48,

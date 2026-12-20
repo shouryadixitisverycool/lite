@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { readHistory, readWorkoutSummary } from "./read-history";
 import { readActiveWorkout } from "./read-workout";
 import { createSetActions, WorkoutFinishedError } from "./set-actions";
 
@@ -67,7 +68,7 @@ async function setup() {
   const run = <T>(fn: Parameters<typeof store.transaction<T>>[0]) =>
     store.transaction(fn);
   const read = () => store.read((d) => readActiveWorkout(d, ME));
-  return { workout, getSet, run, actions, read };
+  return { workout, getSet, run, actions, read, db };
 }
 
 const NOW = "2026-12-16T09:30:00.000Z";
@@ -713,5 +714,167 @@ describe("readActiveWorkout", () => {
     expect(view?.startedAtMs).toBe(Date.parse("2026-12-16T09:00:00.000Z"));
     // The helper writes through the local writer, so the logged set waits in the outbox.
     expect(view?.unsynced).toBe(1);
+  });
+});
+
+describe("readHistory", () => {
+  it("lists finished workouts newest first with logged sets, volume and whether one set a record", async () => {
+    const t = await setup();
+    const older = await t.workout("2026-12-10T09:00:00.000Z", [
+      [BENCH, [[60_000, 8, true]]],
+    ]);
+    const newer = await t.workout("2026-12-14T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [null, null, false],
+          [62_500, 8, false],
+        ],
+      ],
+      [SQUAT, [[100_000, 5, true]]],
+    ]);
+    const [first, second] = newer.setIds[0] as [Uuid, Uuid];
+    await t.run(async (tx) => {
+      await t.actions.completeSet(tx, first, "2026-12-14T09:05:00.000Z");
+      await t.actions.finishWorkout(
+        tx,
+        older.workoutId,
+        "2026-12-10T09:40:00.000Z",
+      );
+      await t.actions.finishWorkout(
+        tx,
+        newer.workoutId,
+        "2026-12-14T09:41:00.000Z",
+      );
+    });
+    // Still going, so not in history.
+    await t.workout("2026-12-16T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+
+    const rows = await readHistory(t.db, ME);
+
+    expect(rows).toEqual([
+      {
+        id: newer.workoutId,
+        title: "W",
+        startedAtMs: Date.parse("2026-12-14T09:00:00.000Z"),
+        finishedAtMs: Date.parse("2026-12-14T09:41:00.000Z"),
+        // The unlogged 62.5 × 8 was dropped by Finish.
+        sets: 2,
+        volumeG: 60_000 * 8 + 100_000 * 5,
+        hasPr: false,
+      },
+      {
+        id: older.workoutId,
+        title: "W",
+        startedAtMs: Date.parse("2026-12-10T09:00:00.000Z"),
+        finishedAtMs: Date.parse("2026-12-10T09:40:00.000Z"),
+        sets: 1,
+        volumeG: 480_000,
+        hasPr: false,
+      },
+    ]);
+    expect(await t.getSet(second)).toBeNull();
+  });
+
+  it("flags a workout with a record set", async () => {
+    const t = await setup();
+    const before = await t.workout("2026-12-10T09:00:00.000Z", [
+      [BENCH, [[60_000, 8, true]]],
+    ]);
+    const today = await t.workout("2026-12-14T09:00:00.000Z", [
+      [BENCH, [[70_000, 8, false]]],
+    ]);
+    await t.run(async (tx) => {
+      await t.actions.finishWorkout(tx, before.workoutId, NOW);
+      await t.actions.completeSet(
+        tx,
+        today.setIds[0]?.[0] as Uuid,
+        "2026-12-14T09:05:00.000Z",
+      );
+      await t.actions.finishWorkout(
+        tx,
+        today.workoutId,
+        "2026-12-14T09:30:00.000Z",
+      );
+    });
+
+    const rows = await readHistory(t.db, ME);
+
+    expect(rows.map((r) => r.hasPr)).toEqual([true, false]);
+  });
+});
+
+describe("readWorkoutSummary", () => {
+  it("returns logged sets, last time before this workout and the bests a record beat", async () => {
+    const t = await setup();
+    const sat = await t.workout("2026-12-12T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [77_500, 8, true],
+          [77_500, 7, true],
+        ],
+      ],
+    ]);
+    const today = await t.workout("2026-12-16T19:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 8, false],
+          [80_000, 7, false],
+          [null, null, false],
+        ],
+      ],
+      // Nothing logged, so the summary leaves it out.
+      [SQUAT, [[null, null, false]]],
+    ]);
+    const [a, b] = today.setIds[0] as [Uuid, Uuid];
+    await t.run(async (tx) => {
+      await t.actions.finishWorkout(
+        tx,
+        sat.workoutId,
+        "2026-12-12T09:40:00.000Z",
+      );
+      await t.actions.completeSet(tx, a, "2026-12-16T19:05:00.000Z");
+      await t.actions.completeSet(tx, b, "2026-12-16T19:10:00.000Z");
+      await t.actions.finishWorkout(
+        tx,
+        today.workoutId,
+        "2026-12-16T19:41:00.000Z",
+      );
+    });
+    // A later workout must not count as last time for this one.
+    await t.workout("2026-12-18T09:00:00.000Z", [[BENCH, [[90_000, 1, true]]]]);
+
+    const s = await readWorkoutSummary(t.db, ME, today.workoutId);
+
+    expect(s).toMatchObject({
+      id: today.workoutId,
+      startedAtMs: Date.parse("2026-12-16T19:00:00.000Z"),
+      finishedAtMs: Date.parse("2026-12-16T19:41:00.000Z"),
+    });
+    expect(s?.entries).toHaveLength(1);
+    const bench = s?.entries[0];
+    expect(bench?.sets.map((x) => [x.weightG, x.reps])).toEqual([
+      [80_000, 8],
+      [80_000, 7],
+    ]);
+    expect(bench?.sets[0]?.prKinds).toContain("weight");
+    expect(bench?.lastTime.map((x) => [x.weightG, x.reps])).toEqual([
+      [77_500, 8],
+      [77_500, 7],
+    ]);
+    expect(bench?.lastTimeAtMs).toBe(Date.parse("2026-12-12T09:00:00.000Z"));
+    expect(bench?.records?.kinds).toContain("weight");
+    expect(bench?.records?.before).toMatchObject({
+      weight: 77_500,
+      reps: 8,
+      oneRm: 77_500 * 38,
+    });
+  });
+
+  it("returns null for a workout that isn't the owner's", async () => {
+    const t = await setup();
+    expect(await readWorkoutSummary(t.db, ME, nextId())).toBeNull();
   });
 });

@@ -117,7 +117,7 @@ Copied files keep their upstream license header and get a line in the README's c
 - Settings: sync errors ("N changes couldn't sync"), the import screen and its upload count, "N workouts skipped because you deleted them", devices and sign-out.
 - Body weight entry (decision 10 in the sync spec).
 - Routines and the routine editor.
-- The finish dialog. It needs the count of sets it will drop ("Finish and drop 3 sets you didn't do?") and the disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone).
+- The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions
 

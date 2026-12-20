@@ -22,6 +22,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert } from "react-native";
 
@@ -244,6 +245,31 @@ function installFakeNetwork() {
   };
 }
 
+/** Walks the splash and account forms to home. */
+async function onboard() {
+  // 1. First launch shows the onboarding splash.
+  const getStarted = await screen.findByRole("button", {
+    name: "Get started",
+  });
+  expect(screen.getByText("Log every set.")).toBeTruthy();
+  await fireEvent.press(getStarted);
+
+  // 2. Onboarding account creation form.
+  expect(await screen.findByText("Create your account")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Server URL"), SERVER_URL);
+  await fireEvent.changeText(screen.getByLabelText("Invite code"), "INVITE-1");
+  await fireEvent.changeText(screen.getByLabelText("Username"), "alex");
+  await fireEvent.changeText(
+    screen.getByLabelText("Password"),
+    "correct-horse-battery",
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "Create account" }));
+
+  // 3. Profile questions finish onboarding and mount the Stack (path that crashed in #36).
+  expect(await screen.findByText("About you")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+}
+
 describe("navigation render smoke test", () => {
   let consoleErrors: string[] = [];
   let consoleErrorSpy: jest.SpiedFunction<typeof console.error> | null = null;
@@ -312,33 +338,7 @@ describe("navigation render smoke test", () => {
     // Pin the fake clock installed by renderRouter so relative labels stay deterministic.
     jest.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
 
-    // 1. First launch shows the onboarding splash.
-    const getStarted = await screen.findByRole("button", {
-      name: "Get started",
-    });
-    expect(screen.getByText("Log every set.")).toBeTruthy();
-    await fireEvent.press(getStarted);
-
-    // 2. Onboarding account creation form.
-    expect(await screen.findByText("Create your account")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Server URL"), SERVER_URL);
-    await fireEvent.changeText(
-      screen.getByLabelText("Invite code"),
-      "INVITE-1",
-    );
-    await fireEvent.changeText(screen.getByLabelText("Username"), "alex");
-    await fireEvent.changeText(
-      screen.getByLabelText("Password"),
-      "correct-horse-battery",
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Create account" }),
-    );
-
-    // 3. Profile questions finish onboarding and mount the Stack (path that crashed in #36).
-    expect(await screen.findByText("About you")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
-
+    await onboard();
     const startWorkout = await screen.findByRole("button", {
       name: "Start workout",
     });
@@ -447,5 +447,88 @@ describe("navigation render smoke test", () => {
     expect(await screen.findByText("Remove friend")).toBeTruthy();
     expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("finishes through the sheet, shows the summary, and lists the workout in history", async () => {
+    const router = await renderRouter("./src/app");
+    jest.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
+    await onboard();
+
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Start workout" }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add exercise" }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell squat",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: "Barbell Squat, Quadriceps, Barbell",
+      }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Weight – kg" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "6" }));
+    await fireEvent.press(screen.getByRole("button", { name: "0" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "– reps" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    expect(await screen.findByLabelText("Set 2 of 2")).toBeTruthy();
+
+    // Finish asks first and counts the planned set it will drop.
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText("Finish Workout?")).toBeTruthy();
+    expect(
+      screen.getByText("1 planned set wasn't done and will be dropped."),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Keep going" }));
+    expect(screen.queryByText("Finish Workout?")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    await fireEvent.press(
+      within(await screen.findByTestId("finish-sheet")).getByRole("button", {
+        name: "Finish",
+      }),
+    );
+
+    // The summary: the dial, totals and the one logged set.
+    await waitFor(() => {
+      expect(router.getPathname()).toMatch(/^\/summary\//);
+    });
+    expect(
+      await screen.findByText("Your friends see this workout."),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText(/^0 minutes, \d+:\d\d to \d+:\d\d$/),
+    ).toBeTruthy();
+    expect(screen.getByText("480")).toBeTruthy();
+    expect(screen.getByLabelText("8 reps")).toBeTruthy();
+    expect(
+      mockSqliteDb?.prepare("SELECT COUNT(*) AS n FROM sets").get(),
+    ).toEqual({ n: 1 });
+
+    // Done goes home, and history lists the workout and opens its summary.
+    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "All workouts" }),
+    );
+    expect(await screen.findByText("This week")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: /^Workout, Mon 15, 1 set, 0 min, 480 kg$/,
+      }),
+    );
+    await waitFor(() => {
+      expect(router.getPathname()).toMatch(/^\/summary\//);
+    });
+    expect(await screen.findByText("Barbell Squat")).toBeTruthy();
+    expect(screen.queryByText("Your friends see this workout.")).toBeNull();
   });
 });
