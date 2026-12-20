@@ -8,7 +8,7 @@
  *   node scripts/build-exercise-library.mjs --input /path/to/free-exercise-db.json
  *   node scripts/build-exercise-library.mjs --check [--input /path/to/free-exercise-db.json]
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { libraryExerciseId } from "../packages/core/src/protocol/ids.ts";
@@ -431,6 +431,38 @@ async function loadRawExercises(inputPath) {
   return response.json();
 }
 
+/**
+ * Enforces the append-only rules from `docs/sync/data-model.md`:
+ * - Never remove or change any previously shipped exercise `id`.
+ * - Bump `LIBRARY_VERSION` whenever the exercise catalog changes.
+ */
+export function validateLibraryUpdate(previousLibrary, nextLibrary) {
+  const nextIds = new Set(nextLibrary.exercises.map((ex) => ex.id));
+  const missing = previousLibrary.exercises.filter((ex) => !nextIds.has(ex.id));
+  if (missing.length > 0) {
+    const sample = missing
+      .slice(0, 5)
+      .map((ex) => `${ex.name} (${ex.id})`)
+      .join(", ");
+    throw new Error(
+      `Refusing to remove ${missing.length} previously shipped exercise ID(s): ${sample}. ` +
+        "Stay on the current FREE_EXERCISE_DB_COMMIT or carry dropped entries forward from the existing exercises.json with hidden: true.",
+    );
+  }
+
+  const exercisesChanged =
+    JSON.stringify(previousLibrary.exercises) !==
+    JSON.stringify(nextLibrary.exercises);
+  if (
+    exercisesChanged &&
+    nextLibrary.libraryVersion <= previousLibrary.libraryVersion
+  ) {
+    throw new Error(
+      `Exercise catalog changed without bumping LIBRARY_VERSION (existing: ${previousLibrary.libraryVersion}, next: ${nextLibrary.libraryVersion}).`,
+    );
+  }
+}
+
 async function main() {
   const { input, check } = parseArgs(process.argv.slice(2));
   const raw = await loadRawExercises(input);
@@ -449,6 +481,11 @@ async function main() {
       `OK: ${library.exercises.length} exercises match pinned commit ${FREE_EXERCISE_DB_COMMIT}.`,
     );
     return;
+  }
+
+  if (existsSync(OUTPUT_PATH)) {
+    const existing = JSON.parse(readFileSync(OUTPUT_PATH, "utf8"));
+    validateLibraryUpdate(existing, library);
   }
 
   mkdirSync(dirname(OUTPUT_PATH), { recursive: true });

@@ -446,6 +446,43 @@ describe("searchExercises", () => {
     ).toEqual([CUSTOM_ID_2]);
   });
 
+  it("returns empty results for punctuation or symbol-only queries while keeping whitespace as browse mode", () => {
+    expect(searchExercises(catalog, { query: "" })).toHaveLength(
+      catalog.length,
+    );
+    expect(searchExercises(catalog, { query: "   " })).toHaveLength(
+      catalog.length,
+    );
+    for (const q of ["---", "???", "/", "!!!", "🔥"]) {
+      expect(searchExercises(catalog, { query: q }), `query="${q}"`).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("preserves field boundaries between metadata values when compact-matching", () => {
+    const ezBackExercise: ExerciseItem = {
+      id: CUSTOM_ID_1,
+      name: "Good Morning",
+      kind: "weightReps",
+      equipment: "ez_bar",
+      primaryMuscles: ["lower_back"],
+      secondaryMuscles: ["hamstrings"],
+      instructions: [],
+      source: "custom",
+      archived: false,
+      hidden: false,
+    };
+
+    expect(searchExercises([ezBackExercise], { query: "ezbar" })).toEqual([
+      ezBackExercise,
+    ]);
+    expect(searchExercises([ezBackExercise], { query: "lowerback" })).toEqual([
+      ezBackExercise,
+    ]);
+    expect(searchExercises([ezBackExercise], { query: "backez" })).toEqual([]);
+  });
+
   it("filters by muscle (primary ahead of secondary), equipment, customOnly, archived, and hidden", () => {
     const latsResults = searchExercises(catalog, { muscle: "lats" });
     expect(latsResults.length).toBeGreaterThan(20);
