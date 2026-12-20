@@ -6,6 +6,8 @@ export type SetRow = WeightReps & {
   id: Uuid;
   type: string;
   completedAt: string | null;
+  /** The records this set set, from core's PR detection. Empty for most sets. */
+  prKinds: string[];
 };
 
 export interface EntryView {
@@ -14,11 +16,17 @@ export interface EntryView {
   restSeconds: number | null;
   sets: SetRow[];
   lastTime: WeightReps[];
+  /** When last time's workout started, or null with no last time. */
+  lastTimeAtMs: number | null;
 }
 
 export interface WorkoutView {
   id: Uuid;
+  title: string;
+  startedAtMs: number;
   entries: EntryView[];
+  /** Logged sets of this workout still waiting in the outbox. */
+  unsynced: number;
 }
 
 /** The owner's newest unfinished workout, for the logging screen. Run it inside `store.read()`. */
@@ -26,8 +34,13 @@ export async function readActiveWorkout(
   db: SqlDatabase,
   ownerId: Uuid,
 ): Promise<WorkoutView | null> {
-  const workout = await db.get<{ id: Uuid }>(
-    `SELECT id FROM workouts WHERE owner_id = ? AND finished_at IS NULL
+  const workout = await db.get<{
+    id: Uuid;
+    title: string;
+    startedAt: string;
+    startedAtMs: number | null;
+  }>(
+    `SELECT id, title, started_at AS startedAt, started_at_ms AS startedAtMs FROM workouts WHERE owner_id = ? AND finished_at IS NULL
      ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
     [ownerId],
   );
@@ -41,21 +54,40 @@ export async function readActiveWorkout(
      WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],
   );
-  const sets = await db.all<SetRow & { entryId: Uuid }>(
-    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, completed_at AS completedAt
+  const sets = await db.all<
+    Omit<SetRow, "prKinds"> & { entryId: Uuid; prKindsJson: string }
+  >(
+    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, completed_at AS completedAt,
+       pr_kinds_json AS prKindsJson
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
+    [workout.id],
+  );
+  const unsynced = await db.get<{ n: number }>(
+    `SELECT COUNT(DISTINCT o.row_id) AS n FROM outbox o JOIN sets s ON s.id = o.row_id
+     WHERE o.entity = 'set' AND s.workout_id = ? AND s.completed_at IS NOT NULL`,
     [workout.id],
   );
   // One statement at a time: expo-sqlite gives no ordering promise for overlapping calls on one connection.
   const views: EntryView[] = [];
   for (const e of entries) {
+    const lastTime = await readLastTime(db, ownerId, e.exerciseId, workout.id);
     views.push({
       ...e,
       sets: sets
         .filter((s) => s.entryId === e.id)
-        .map(({ entryId: _, ...s }) => s),
-      lastTime: await readLastTime(db, ownerId, e.exerciseId, workout.id),
+        .map(({ entryId: _, prKindsJson, ...s }) => ({
+          ...s,
+          prKinds: JSON.parse(prKindsJson) as string[],
+        })),
+      lastTime,
+      lastTimeAtMs: lastTime[0]?.startedAtMs ?? null,
     });
   }
-  return { id: workout.id, entries: views };
+  return {
+    id: workout.id,
+    title: workout.title,
+    startedAtMs: workout.startedAtMs ?? Date.parse(workout.startedAt),
+    entries: views,
+    unsynced: unsynced?.n ?? 0,
+  };
 }

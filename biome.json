@@ -17,7 +17,24 @@
   },
   "linter": {
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "a11y": {
+        "useValidAriaRole": {
+          "level": "error",
+          "options": {
+            "allowInvalidRoles": [
+              "readout",
+              "timer",
+              "date",
+              "title",
+              "value",
+              "body",
+              "small",
+              "minimum"
+            ]
+          }
+        }
+      }
     }
   },
   "overrides": [

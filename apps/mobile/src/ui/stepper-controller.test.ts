@@ -4,6 +4,7 @@ import {
   createStepperController,
   type StepperHaptic,
   type StepperInputs,
+  typedWeight,
 } from "./stepper-controller";
 
 function setup(start: number, inputs: Partial<StepperInputs> = {}) {
@@ -133,35 +134,46 @@ describe("dispose", () => {
 });
 
 describe("number pad", () => {
-  it("commits a typed weight once and confirms when it reaches last time", () => {
-    const { ctl, commits, haptics } = setup(50_000, { lastTimeGrams: 60_000 });
-    ctl.enter(60_000);
-    expect(commits).toEqual([60_000]);
-    expect(haptics).toEqual(["confirm"]);
-    ctl.enter(60_000);
-    expect(commits).toEqual([60_000]);
-    expect(haptics).toEqual(["confirm"]);
+  it("confirms a typed weight that reaches last time", () => {
+    expect(typedWeight(60_000, 50_000, 60_000, "kg")).toEqual({
+      grams: 60_000,
+      confirm: true,
+    });
   });
 
-  it("writes nothing when OK confirms the weight already shown", () => {
-    const { ctl, commits, values } = setup(50_000);
-    ctl.enter(50_000);
-    expect(commits).toEqual([]);
-    expect(values).toEqual([]);
+  it("is no change when OK confirms the weight already shown", () => {
+    expect(typedWeight(50_000, 50_000, null, "kg")).toBeNull();
   });
 
-  it("plays nothing for other typed weights", () => {
-    const { ctl, commits, haptics } = setup(50_000, { lastTimeGrams: 60_000 });
-    ctl.enter(55_000);
-    expect(commits).toEqual([55_000]);
-    expect(haptics).toEqual([]);
+  it("stores other typed weights without a confirm", () => {
+    expect(typedWeight(55_000, 50_000, 60_000, "kg")).toEqual({
+      grams: 55_000,
+      confirm: false,
+    });
+    expect(typedWeight(55_000, null, null, "kg")).toEqual({
+      grams: 55_000,
+      confirm: false,
+    });
   });
 
-  it("reads last time at confirm, not at creation", () => {
-    const { ctl, haptics, props } = setup(50_000);
-    props.lastTimeGrams = 42_500;
-    ctl.enter(42_500);
-    expect(haptics).toEqual(["confirm"]);
+  it("is no change when OK maps the shown pounds a gram off", () => {
+    // 22.5 kg shows as 49.6 lb, which is 22498 g; 20 kg shows as 44.09 lb, 19999 g.
+    for (const start of [22_500, 20_000]) {
+      const typed = unitToGrams(gramsToUnit(start, "lb"), "lb");
+      expect(typedWeight(typed, start, start, "lb")).toBeNull();
+    }
+  });
+
+  it("confirms a typed weight that shows as last time's in pounds", () => {
+    expect(typedWeight(102_058, 61_235, 102_058, "lb")?.confirm).toBe(true);
+  });
+
+  it("stores last time's exact grams for a typed weight that shows as it", () => {
+    // Last time 22.5 kg shows as 49.6 lb, which maps back to 22498 g.
+    expect(typedWeight(unitToGrams(49.6, "lb"), 20_000, 22_500, "lb")).toEqual({
+      grams: 22_500,
+      confirm: true,
+    });
   });
 });
 
@@ -248,40 +260,6 @@ describe("in pounds", () => {
     ctl.hold(5); // 225: two 45s a side
     vi.advanceTimersByTime(200); // 230: last time
     expect(haptics).toEqual(["click", "confirm"]);
-  });
-
-  it("writes nothing when OK maps the shown pounds a gram off", () => {
-    // 22.5 kg shows as 49.6 lb, which is 22498 g; 20 kg shows as 44.09 lb, 19999 g.
-    for (const start of [22_500, 20_000]) {
-      const { ctl, commits, haptics } = setup(start, {
-        unit: "lb",
-        lastTimeGrams: start,
-      });
-      ctl.enter(unitToGrams(gramsToUnit(start, "lb"), "lb"));
-      expect(ctl.valueGrams).toBe(start);
-      expect(commits).toEqual([]);
-      expect(haptics).toEqual([]);
-    }
-  });
-
-  it("confirms a typed weight that shows as last time's", () => {
-    const { ctl, haptics } = setup(61_235, {
-      unit: "lb",
-      lastTimeGrams: 102_058,
-    });
-    ctl.enter(102_058);
-    expect(haptics).toEqual(["confirm"]);
-  });
-
-  it("stores last time's exact grams for a typed weight that shows as it", () => {
-    // Last time 22.5 kg shows as 49.6 lb, which maps back to 22498 g.
-    const { ctl, commits, haptics } = setup(20_000, {
-      unit: "lb",
-      lastTimeGrams: 22_500,
-    });
-    ctl.enter(unitToGrams(49.6, "lb"));
-    expect(commits).toEqual([22_500]);
-    expect(haptics).toEqual(["confirm"]);
   });
 
   it("stops repeating a pound step once the unit turns to kg", () => {

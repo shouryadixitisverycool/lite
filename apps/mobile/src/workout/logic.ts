@@ -1,4 +1,5 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
+import type { WeightUnit } from "@lite/core";
 
 export type WeightReps = {
   weightG: number | null;
@@ -65,4 +66,84 @@ export function setLabels(types: readonly string[]): string[] {
   return types.map((type) =>
     type === "normal" ? String(++n) : (LETTERS[type] ?? "Set"),
   );
+}
+
+const PLATES: Record<WeightUnit, number[]> = {
+  kg: [25, 20, 15, 10, 5, 2.5, 1.25],
+  lb: [45, 35, 25, 10, 5, 2.5],
+};
+
+/**
+ * The plates for one side of the bar, heaviest first, and what's left over
+ * when the plates can't make `perSide` exactly. Works in hundredths so 2.5
+ * and 1.25 add up without float drift.
+ */
+export function platesFor(
+  perSide: number,
+  unit: WeightUnit,
+): { plates: number[]; rest: number } {
+  let left = Math.round(perSide * 100);
+  const plates: number[] = [];
+  for (const p of PLATES[unit]) {
+    const c = Math.round(p * 100);
+    while (left >= c) {
+      plates.push(p);
+      left -= c;
+    }
+  }
+  return { plates, rest: left / 100 };
+}
+
+/** The five rep counts on the rep strip: centred on `center`, never below 1, and moved to `current` if it falls outside. */
+export function repWindow(center: number, current: number | null): number[] {
+  const startAt = (c: number) => Math.max(1, c - 2);
+  let start = startAt(center);
+  if (current !== null && (current < start || current > start + 4))
+    start = startAt(current);
+  return [0, 1, 2, 3, 4].map((i) => start + i);
+}
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** When last time was, for a set row: the weekday within the past six days, else "12 Dec". Local time. */
+export function lastTimeLabel(thenMs: number, nowMs: number): string {
+  const then = new Date(thenMs);
+  const midnight = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(new Date(nowMs)) - midnight(then)) / 864e5);
+  return days < 7
+    ? (DAYS[then.getDay()] ?? "")
+    : `${then.getDate()} ${MONTHS[then.getMonth()]}`;
+}
+
+/** What the workout screen has open: the user's pick, else the exercise holding the current set. */
+export type Focus = { entryId: string; setId: string | null } | null;
+
+/**
+ * The open exercise and the set in the deck. A picked set wins. A picked
+ * exercise shows its first unlogged set, and once it has none the screen
+ * moves on to the current set, so logging the last set of an exercise
+ * carries the deck to the next one.
+ */
+export function deckTarget(
+  entries: readonly {
+    id: string;
+    sets: readonly { id: string; completedAt: string | null }[];
+  }[],
+  focus: Focus,
+  currentSetId: string | null,
+): { entryId: string | null; setId: string | null } {
+  const picked = entries.find((e) => e.id === focus?.entryId);
+  if (picked && focus?.setId && picked.sets.some((s) => s.id === focus.setId))
+    return { entryId: picked.id, setId: focus.setId };
+  const firstOpen = (e: (typeof entries)[number]) =>
+    e.sets.find((s) => s.completedAt === null)?.id ?? null;
+  if (picked && (firstOpen(picked) || picked.sets.length === 0))
+    return { entryId: picked.id, setId: firstOpen(picked) };
+  const current = entries.find((e) =>
+    e.sets.some((s) => s.id === currentSetId),
+  );
+  if (current) return { entryId: current.id, setId: currentSetId };
+  return { entryId: picked?.id ?? entries.at(-1)?.id ?? null, setId: null };
 }

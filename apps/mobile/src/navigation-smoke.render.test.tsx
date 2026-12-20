@@ -345,9 +345,9 @@ describe("navigation render smoke test", () => {
     expect(router.getPathname()).toBe("/");
     expect(screen.getByText("Friends")).toBeTruthy();
 
-    // 4. Starting a workout renders the workout screen with the header Friends link.
+    // 4. Starting a workout renders the workout screen with its Friends button.
     await fireEvent.press(startWorkout);
-    expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    expect(await screen.findByText("0 min, 0 of 0 sets")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
 
@@ -360,18 +360,30 @@ describe("navigation render smoke test", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Barbell Squat" }),
     );
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText("0 min, 0 of 1 sets")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Edit weight and reps" }),
-    );
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText("1/1 sets")).toBeTruthy();
+    expect(await screen.findByText("0 min, 1 of 1 sets")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
-    const friendsLink = screen.getByText("Friends");
-    expect(friendsLink).toBeTruthy();
+    // +15 changes only this rest (FEEDBACK-1): the next set rests the usual 1:30 again.
+    expect(screen.getByText("1:30")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "15 seconds more" }),
+    );
+    expect(screen.getByText("1:45")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    await fireEvent.press(
+      await screen.findByRole("checkbox", { name: "Set 2 done" }),
+    );
+    expect(await screen.findByText("0 min, 2 of 2 sets")).toBeTruthy();
+    expect(screen.getByText("1:30")).toBeTruthy();
+    expect(
+      mockSqliteDb?.prepare("SELECT rest_seconds FROM exercise_entries").all(),
+    ).toEqual([{ rest_seconds: null }]);
+
+    const friendsLink = screen.getByRole("button", { name: "Friends" });
 
     // 5. Opening Friends navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);

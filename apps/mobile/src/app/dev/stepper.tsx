@@ -38,15 +38,18 @@ function Demo(props: {
   unit?: WeightUnit;
 }) {
   const [grams, setGrams] = useState(props.start);
+  const [live, setLive] = useState(props.start);
   const [commits, setCommits] = useState(0);
   return (
     <Surface>
       <Text>{props.label}</Text>
+      <Text role="heading">{live} g</Text>
       <NumberStepper
         valueGrams={grams}
         equipment={props.equipment}
         unit={props.unit ?? "kg"}
         lastTimeGrams={props.lastTime ?? null}
+        onChange={setLive}
         onCommit={(g) => {
           setGrams(g);
           setCommits((c) => c + 1);

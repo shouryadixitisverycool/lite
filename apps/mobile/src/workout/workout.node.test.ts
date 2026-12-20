@@ -602,6 +602,7 @@ describe("readActiveWorkout", () => {
         weightG: null,
         reps: null,
         completedAt: null,
+        prKinds: [],
       },
       {
         id: today.setIds[0]![1],
@@ -609,12 +610,19 @@ describe("readActiveWorkout", () => {
         weightG: 70_000,
         reps: 5,
         completedAt: "2026-12-16T09:00:00.000Z",
+        prKinds: [],
       },
     ]);
+    const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8 },
-      { weightG: 62_500, reps: 6 },
+      { weightG: 60_000, reps: 8, startedAtMs: lastAt },
+      { weightG: 62_500, reps: 6, startedAtMs: lastAt },
     ]);
+    expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
+    expect(view?.entries[1]?.lastTimeAtMs).toBeNull();
+    expect(view?.startedAtMs).toBe(Date.parse("2026-12-16T09:00:00.000Z"));
+    // The helper writes through the local writer, so the logged set waits in the outbox.
+    expect(view?.unsynced).toBe(1);
   });
 });
