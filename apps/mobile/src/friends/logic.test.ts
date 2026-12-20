@@ -5,8 +5,12 @@ import {
   distanceLabel,
   durationLabel,
   elapsedLabel,
+  expiresLabel,
+  namesLabel,
+  prKindLabel,
   reactionSummary,
   setsLabel,
+  setValueLabel,
   trainingNowLabel,
   whenLabel,
 } from "./logic";
@@ -184,5 +188,61 @@ describe("reactionSummary", () => {
         names: ["Friend"],
       },
     );
+  });
+});
+
+describe("prKindLabel", () => {
+  it("names known kinds and falls back for new ones", () => {
+    expect(prKindLabel("weight")).toBe("Weight PR");
+    expect(prKindLabel("oneRm")).toBe("1RM PR");
+    expect(prKindLabel("power")).toBe("PR");
+  });
+});
+
+describe("expiresLabel", () => {
+  const now = at(16, 9);
+  it("counts local calendar days", () => {
+    expect(expiresLabel(new Date(at(16, 20)).toISOString(), now)).toBe(
+      "Expires today",
+    );
+    expect(expiresLabel(new Date(at(17, 1)).toISOString(), now)).toBe(
+      "Expires tomorrow",
+    );
+    expect(expiresLabel(new Date(at(23, 9)).toISOString(), now)).toBe(
+      "Expires in 7 days",
+    );
+  });
+  it("handles past and unparsable times", () => {
+    expect(expiresLabel(new Date(at(15, 9)).toISOString(), now)).toBe(
+      "Expired",
+    );
+    expect(expiresLabel("soon", now)).toBeNull();
+  });
+});
+
+describe("namesLabel", () => {
+  it("joins names in reading order", () => {
+    expect(namesLabel([])).toBe("");
+    expect(namesLabel(["You"])).toBe("You");
+    expect(namesLabel(["Mira", "You"])).toBe("Mira and You");
+    expect(namesLabel(["Mira", "Jun", "You"])).toBe("Mira, Jun and You");
+  });
+});
+
+describe("setValueLabel", () => {
+  const blank = { weightG: null, reps: null, durationS: null, distanceM: null };
+  it("formats weight and reps in the viewer's unit", () => {
+    expect(setValueLabel({ ...blank, weightG: 65000, reps: 5 }, "kg")).toBe(
+      "65 kg × 5",
+    );
+    expect(setValueLabel({ ...blank, reps: 1 }, "kg")).toBe("1 rep");
+    expect(setValueLabel({ ...blank, reps: 12 }, "kg")).toBe("12 reps");
+  });
+  it("adds time and distance", () => {
+    expect(setValueLabel({ ...blank, durationS: 125 }, "kg")).toBe("2:05");
+    expect(
+      setValueLabel({ ...blank, weightG: 20000, durationS: 60 }, "kg"),
+    ).toBe("20 kg · 1:00");
+    expect(setValueLabel({ ...blank, distanceM: 800 }, "kg")).toBe("800 m");
   });
 });
