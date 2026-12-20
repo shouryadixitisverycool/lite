@@ -1,30 +1,22 @@
-import { gramsToUnit } from "@lite/core";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, SectionList, View } from "react-native";
+import { SectionList, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Text, themedStyles } from "@/ui/theme";
-import { PrMark } from "@/workout/pr-mark";
+import { HistoryItem } from "@/workout/history-item";
 import { type HistoryRow, readHistory } from "@/workout/read-history";
-import {
-  groupByWeek,
-  minutesBetween,
-  shortDay,
-  thousands,
-} from "@/workout/summary-logic";
+import { groupByWeek } from "@/workout/summary-logic";
 
 /** Every finished workout, newest first, grouped by week (spec, "History"). A row opens its summary. */
 export default function HistoryScreen() {
   const styles = useStyles();
   const app = useAppStore();
-  const router = useRouter();
   const [rows, setRows] = useState<HistoryRow[] | null>(null);
   useFocusEffect(
     useCallback(() => {
       void app.store.read((db) => readHistory(db, app.ownerId)).then(setRows);
     }, [app]),
   );
-  const unit = app.weightUnit;
   return (
     <>
       <Stack.Screen options={{ title: "Workouts" }} />
@@ -45,48 +37,22 @@ export default function HistoryScreen() {
               </Text>
             </View>
           )}
-          renderItem={({ item, index }) => {
-            const meta = `${item.sets} ${item.sets === 1 ? "set" : "sets"}, ${minutesBetween(item.startedAtMs, item.finishedAtMs)} min, ${thousands(gramsToUnit(item.volumeG, unit))} ${unit}`;
-            const day = new Date(item.startedAtMs).getDate();
-            return (
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: "/summary/[id]",
-                    params: { id: item.id },
-                  })
-                }
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title}, ${shortDay(item.startedAtMs)} ${day}, ${meta}${item.hasPr ? ", new best" : ""}`}
-                style={({ pressed }) => [
-                  styles.item,
-                  index > 0 && styles.divider,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={styles.date}>
-                  <Text role="date">{day}</Text>
-                  <Text role="minimum">{shortDay(item.startedAtMs)}</Text>
-                </View>
-                <View style={styles.grow}>
-                  <Text style={styles.strong}>{item.title}</Text>
-                  <Text role="small">{meta}</Text>
-                </View>
-                {item.hasPr && <PrMark />}
-              </Pressable>
-            );
-          }}
+          renderItem={({ item, index }) => (
+            <HistoryItem
+              item={item}
+              unit={app.weightUnit}
+              divider={index > 0}
+            />
+          )}
         />
       )}
     </>
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles(() => ({
   empty: { padding: 16 },
   grow: { flex: 1, minWidth: 0 },
-  strong: { fontWeight: "600" },
-  pressed: { opacity: 0.6 },
   section: {
     flexDirection: "row",
     alignItems: "baseline",
@@ -94,14 +60,4 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 20,
     paddingBottom: 8,
   },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    minHeight: 48,
-  },
-  divider: { borderTopWidth: 1, borderColor: c.line },
-  date: { width: 40, alignItems: "center" },
 }));

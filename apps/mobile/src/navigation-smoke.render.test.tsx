@@ -344,6 +344,14 @@ describe("navigation render smoke test", () => {
     });
     expect(router.getPathname()).toBe("/");
     expect(screen.getByText("Friends")).toBeTruthy();
+    // First run: today outlined on an empty week, one line and an invite instead of the chart and Recent.
+    expect(screen.getByText("Monday 15 June")).toBeTruthy();
+    expect(screen.getByLabelText("Monday, rest")).toBeTruthy();
+    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Invite a friend" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Workouts per week")).toBeNull();
 
     // 4. Starting a workout renders the workout screen with its Friends button.
     await fireEvent.press(startWorkout);
@@ -514,11 +522,21 @@ describe("navigation render smoke test", () => {
       mockSqliteDb?.prepare("SELECT COUNT(*) AS n FROM sets").get(),
     ).toEqual({ n: 1 });
 
-    // Done goes home, and history lists the workout and opens its summary.
+    // Done goes home: the week strip, the bars and Recent show the workout.
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "All workouts" }),
-    );
+    expect(await screen.findByText("1 workout, 1 set")).toBeTruthy();
+    expect(screen.getByLabelText("Monday, 1 set")).toBeTruthy();
+    expect(screen.getByLabelText("This week, 1 workout")).toBeTruthy();
+    expect(screen.getByText("Recent")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: /^Workout, Mon 15, 1 set, 0 min, 480 kg$/,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Your workouts show up here")).toBeNull();
+
+    // History lists the workout and opens its summary.
+    await fireEvent.press(screen.getByRole("button", { name: "All workouts" }));
     expect(await screen.findByText("This week")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", {

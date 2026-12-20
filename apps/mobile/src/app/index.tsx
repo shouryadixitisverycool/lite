@@ -10,12 +10,13 @@ import {
   type Uuid,
   unitToGrams,
 } from "@lite/core";
-import { Link, Stack, useFocusEffect, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { Home } from "@/home/home";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -118,35 +119,13 @@ export default function WorkoutScreen() {
   if (view === undefined || !catalog.ready) return null;
   if (view === null) {
     return (
-      <View style={styles.screen}>
-        <Stack.Screen
-          // Options merge, so undo the workout screen's hidden header after Finish.
-          options={{
-            title: "Lite",
-            headerShown: true,
-            headerRight: renderFriendsLink,
-          }}
-        />
-        <Button
-          label="Start workout"
-          kind="primary"
-          onPress={() => {
-            void write((tx) =>
-              app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
-            );
-          }}
-        />
-        <Button label="Exercises" onPress={() => router.push("/exercises")} />
-        {/* Stage 5 moves this under Recent (spec call 24). */}
-        <Button
-          label="All workouts"
-          kind="plain"
-          onPress={() => router.push("/history")}
-        />
-        <Link href="/dev/stepper">
-          <Text style={styles.link}>Try the NumberStepper</Text>
-        </Link>
-      </View>
+      <Home
+        onStart={() => {
+          void write((tx) =>
+            app.actions.startWorkout(tx, app.ownerId, app.newId(), now()),
+          );
+        }}
+      />
     );
   }
 
@@ -370,24 +349,6 @@ function useMinuteTick() {
     const id = setInterval(tick, 30_000);
     return () => clearInterval(id);
   }, []);
-}
-
-/**
- * React Navigation calls `headerRight` as a plain function, not as a
- * component, so FriendsLink's hooks must run inside its own element. Passing
- * FriendsLink directly put them in the navigator's render and crashed with
- * "Rendered more hooks than during the previous render".
- */
-const renderFriendsLink = () => <FriendsLink />;
-
-/** In the home header. The workout screen has its own Friends button. */
-function FriendsLink() {
-  const styles = useStyles();
-  return (
-    <Link href="/friends">
-      <Text style={styles.link}>Friends</Text>
-    </Link>
-  );
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */
@@ -778,8 +739,6 @@ function Deck(props: {
 }
 
 const useStyles = themedStyles((c, dark) => ({
-  screen: { padding: 16, gap: 16 },
-  link: { color: c.primary, fontSize: 16 },
   workout: { flex: 1, backgroundColor: c.background },
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
