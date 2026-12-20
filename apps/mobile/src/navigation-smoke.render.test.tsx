@@ -364,6 +364,19 @@ describe("navigation render smoke test", () => {
     );
     expect(await screen.findByText("0 min, 0 of 1 sets")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
+    // Type 60 kg on the pad and pick 8 on the rep strip before logging set 1.
+    await fireEvent.press(screen.getByRole("button", { name: "Weight – kg" }));
+    await fireEvent.press(screen.getByRole("button", { name: "6" }));
+    await fireEvent.press(screen.getByRole("button", { name: "0" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    expect(
+      await screen.findByRole("button", { name: "Weight 60 kg" }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "– reps" }));
+    await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
+    expect(
+      await screen.findByRole("button", { name: "Set 1, 60 × 8" }),
+    ).toBeTruthy();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByText("0 min, 1 of 1 sets")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
@@ -375,7 +388,16 @@ describe("navigation render smoke test", () => {
       screen.getByRole("button", { name: "15 seconds more" }),
     );
     expect(screen.getByText("1:45")).toBeTruthy();
+    // Add set from set 1 in the deck: the new set hints set 1's numbers and the deck moves to it (gap 6).
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 1, 60 × 8" }),
+    );
+    expect(await screen.findByLabelText("Set 1 of 1")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    expect(await screen.findByLabelText("Set 2 of 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Set 2, 60 × 8" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Weight 60 kg" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "8 reps" })).toBeTruthy();
     await fireEvent.press(
       await screen.findByRole("checkbox", { name: "Set 2 done" }),
     );
@@ -390,6 +412,14 @@ describe("navigation render smoke test", () => {
     expect(
       mockSqliteDb?.prepare("SELECT rest_seconds FROM exercise_entries").all(),
     ).toEqual([{ rest_seconds: null }]);
+    expect(
+      mockSqliteDb
+        ?.prepare("SELECT weight_g, reps FROM sets ORDER BY position")
+        .all(),
+    ).toEqual([
+      { weight_g: 60_000, reps: 8 },
+      { weight_g: 60_000, reps: 8 },
+    ]);
 
     const friendsLink = screen.getByRole("button", { name: "Friends" });
 

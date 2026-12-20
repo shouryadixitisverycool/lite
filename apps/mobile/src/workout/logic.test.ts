@@ -17,15 +17,28 @@ const done = (weightG: number | null, reps: number | null) => ({
 
 describe("hintFor", () => {
   const lastTime = [done(60_000, 8), done(62_500, 6), done(65_000, 5)];
+  const empty = done(null, null);
 
-  it("hints the set at the same index last time", () => {
-    expect(hintFor(0, lastTime)).toEqual({ weightG: 60_000, reps: 8 });
-    expect(hintFor(2, lastTime)).toEqual({ weightG: 65_000, reps: 5 });
+  it("hints last time's first set for the first set, or nothing", () => {
+    expect(hintFor(0, lastTime, [empty])).toEqual({ weightG: 60_000, reps: 8 });
+    expect(hintFor(0, [], [empty])).toBeNull();
   });
 
-  it("gives no hint past last time's set count, or with no last time", () => {
-    expect(hintFor(3, lastTime)).toBeNull();
-    expect(hintFor(0, [])).toBeNull();
+  it("hints a later set with the set above it, so Add set repeats it", () => {
+    const sets = [done(80_000, 5), empty];
+    expect(hintFor(1, lastTime, sets)).toEqual({ weightG: 80_000, reps: 5 });
+  });
+
+  it("carries the hint down through empty sets and fills one empty field", () => {
+    expect(hintFor(2, lastTime, [empty, empty, empty])).toEqual({
+      weightG: 60_000,
+      reps: 8,
+    });
+    expect(hintFor(1, lastTime, [done(70_000, null), empty])).toEqual({
+      weightG: 70_000,
+      reps: 8,
+    });
+    expect(hintFor(1, [], [empty, empty])).toBeNull();
   });
 });
 

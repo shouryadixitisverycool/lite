@@ -7,15 +7,27 @@ export type WeightReps = {
 };
 
 /**
- * Last time's values for the set at `index` in an exercise entry. `lastTime` is that exercise's
- * completed sets from its most recent earlier workout, in position order. Past their count there's no hint.
+ * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
+ * set takes last time's first set (`lastTime` is that exercise's completed sets from its most
+ * recent earlier workout, in position order). Every later set takes the set above it, its own
+ * values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
  */
 export function hintFor(
   index: number,
   lastTime: readonly WeightReps[],
+  sets: readonly WeightReps[],
 ): WeightReps | null {
-  const set = lastTime[index];
-  return set ? { weightG: set.weightG, reps: set.reps } : null;
+  const first = lastTime[0];
+  let hint: WeightReps | null = first
+    ? { weightG: first.weightG, reps: first.reps }
+    : null;
+  for (let i = 1; i <= index; i++) {
+    const above = sets[i - 1];
+    const weightG = above?.weightG ?? hint?.weightG ?? null;
+    const reps = above?.reps ?? hint?.reps ?? null;
+    hint = weightG === null && reps === null ? null : { weightG, reps };
+  }
+  return hint;
 }
 
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */

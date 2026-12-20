@@ -13,9 +13,9 @@ The goal is an app that's minimal and still powerful. Two things decide most cas
 Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.
 
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
-- If the field is empty, the row shows last time's weight and reps for that set as greyed hints. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
+- If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
 - `completeSet` in `core` fills empty weight and reps from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The phone's check and the watch's `setDone` both call it, so both log the same numbers, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. To show a hint, call `SetActions.planCompletions`, so the row shows exactly what the check logs.
-- Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out, because its hint is that same set.
+- Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
 - A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.

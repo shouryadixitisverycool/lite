@@ -231,9 +231,15 @@ export default function WorkoutScreen() {
               }
               onPick={(setId) => setFocus({ entryId: entry.id, setId })}
               onToggle={(set) => void toggle(entry, set, false)}
-              onAddSet={() =>
-                write((tx) => app.actions.addSet(tx, entry.id, app.newId()))
-              }
+              onAddSet={() => {
+                const setId = app.newId();
+                // The deck moves to the new set once it's saved (spec, "Add set").
+                void write((tx) =>
+                  app.actions.addSet(tx, entry.id, setId),
+                ).then(
+                  (saved) => saved && setFocus({ entryId: entry.id, setId }),
+                );
+              }}
             />
           ) : (
             <ClosedEntry
@@ -270,7 +276,7 @@ export default function WorkoutScreen() {
             app={app}
             entry={deckEntry}
             set={deckSet}
-            hint={hintFor(deckIndex, deckEntry.lastTime)}
+            hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
             equipment={deckExercise?.equipment ?? null}
             write={write}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
@@ -329,7 +335,7 @@ function ClosedEntry(props: {
   const name = props.exercise?.name ?? "Unknown exercise";
   const first = entry.sets[0];
   const weightG = first
-    ? (first.weightG ?? hintFor(0, entry.lastTime)?.weightG ?? null)
+    ? (first.weightG ?? hintFor(0, entry.lastTime, entry.sets)?.weightG ?? null)
     : null;
   const logged = entry.sets.filter((s) => s.completedAt !== null).length;
   return (
@@ -359,7 +365,7 @@ function ClosedEntry(props: {
                   done ? styles.onDone : styles.faintText,
                 ]}
               >
-                {cellReps(set, hintFor(i, entry.lastTime)) ?? ""}
+                {cellReps(set, hintFor(i, entry.lastTime, entry.sets)) ?? ""}
               </Text>
             </View>
           );
@@ -405,7 +411,7 @@ function OpenEntry(props: {
           app={props.app}
           set={set}
           label={labels[i] ?? ""}
-          hint={hintFor(i, entry.lastTime)}
+          hint={hintFor(i, entry.lastTime, entry.sets)}
           last={entry.lastTime[i] ?? null}
           when={when}
           inDeck={set.id === props.deckSetId}
@@ -443,8 +449,11 @@ function SetRowView(props: {
     app,
   );
   const lastText = last ? valueText(last.weightG, last.reps, app) : null;
-  // A planned row's hint is last time's set, so printing last time too says it twice (spec call 13).
-  const showLast = lastText !== null && (done || own) && props.when !== null;
+  // A planned row whose hint equals last time would say it twice (spec call 13).
+  const showLast =
+    lastText !== null &&
+    props.when !== null &&
+    (done || own || lastText !== value);
   const pr = done && set.prKinds.length > 0;
   return (
     <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
