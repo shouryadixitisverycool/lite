@@ -23,7 +23,7 @@ export function Barbell(props: { weight: number; unit: WeightUnit }) {
         key={i}
         style={[
           styles.plate,
-          { height: HEIGHT[unit][p] ?? 22, width: p >= BIG[unit] ? 26 : 18 },
+          { height: HEIGHT[unit][p] ?? 22, minWidth: p >= BIG[unit] ? 26 : 18 },
         ]}
       >
         <Text style={styles.label} maxFontSizeMultiplier={1}>
@@ -80,7 +80,9 @@ const useStyles = themedStyles((c) => ({
     marginHorizontal: 4,
     backgroundColor: c.muted,
   },
+  // Wider than its minimum when the number needs it ("1.25").
   plate: {
+    paddingHorizontal: 2,
     borderRadius: 3,
     backgroundColor: c.text,
     alignItems: "center",
