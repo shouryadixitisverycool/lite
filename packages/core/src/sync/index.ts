@@ -4,5 +4,6 @@ export * from "./backoff.ts";
 export * from "./engine.ts";
 export * from "./live.ts";
 export * from "./memory-store.ts";
+export * from "./reactions.ts";
 export * from "./store.ts";
 export * from "./transport.ts";

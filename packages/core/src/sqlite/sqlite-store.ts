@@ -20,7 +20,10 @@ import type { SqlDatabase, SqlRow, SqlRunResult, SqlValue } from "./driver.ts";
 import {
   type FriendsOverview,
   type FriendsOverviewOptions,
+  type FriendWorkoutDetail,
+  type FriendWorkoutDetailOptions,
   readFriendsOverview,
+  readFriendWorkoutDetail,
 } from "./friends.ts";
 import {
   bodyWeightCodec,
@@ -309,6 +312,13 @@ export class SqliteSyncStore implements SyncStore {
     options: FriendsOverviewOptions,
   ): Promise<FriendsOverview> {
     return this.read((db) => readFriendsOverview(db, options));
+  }
+
+  /** One friend's workout detail (live or finished), from local rows only. */
+  getFriendWorkoutDetail(
+    options: FriendWorkoutDetailOptions,
+  ): Promise<FriendWorkoutDetail | null> {
+    return this.read((db) => readFriendWorkoutDetail(db, options));
   }
 }
 
