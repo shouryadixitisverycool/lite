@@ -7,6 +7,7 @@ import {
   selectFriendActivity,
 } from "../sync/activity.ts";
 import type {
+  StoredExerciseEntry,
   StoredReaction,
   StoredWorkout,
   StoredWorkoutSet,
@@ -72,6 +73,47 @@ export interface FriendsOverview {
   dayBoundariesMs: number[];
   /** Friends in the order of the last pull's `owners` list. */
   friends: FriendOverview[];
+  /** Custom exercise names keyed by exercise id for all referenced exercises. */
+  customExerciseNames: Record<Uuid, string>;
+  /** Display names for all rows in `owners` (including self), keyed by user id. */
+  ownerNames: Record<Uuid, string>;
+}
+
+export interface FriendWorkoutDetailOptions {
+  workoutId: Uuid;
+  /** Device clock. The store adds `serverClockOffsetMs` for the live check. */
+  nowMs: number;
+  /** Training-now window. Defaults to 3 hours. */
+  windowMs?: number;
+}
+
+export interface FriendWorkoutDetailSet {
+  set: StoredWorkoutSet;
+  /**
+   * Active reactions on this set, oldest first. Reactions not yet confirmed
+   * by the server (no `updatedAt`) come last.
+   */
+  reactions: StoredReaction[];
+}
+
+export interface FriendWorkoutDetailEntry {
+  entry: StoredExerciseEntry;
+  customExerciseName: string | null;
+  sets: FriendWorkoutDetailSet[];
+}
+
+export interface FriendWorkoutDetail {
+  workout: StoredWorkout;
+  owner: PullOwner;
+  isTrainingNow: boolean;
+  serverClockOffsetMs: number;
+  /** finishedAt - startedAt, or null when in progress or either doesn't parse. */
+  durationMs: number | null;
+  completedSetCount: number;
+  entries: FriendWorkoutDetailEntry[];
+  customExerciseNames: Record<Uuid, string>;
+  /** Display names for all rows in `owners` (including self), keyed by user id. */
+  ownerNames: Record<Uuid, string>;
 }
 
 /**
@@ -277,6 +319,32 @@ async function readFriend(
   };
 }
 
+const CUSTOM_EXERCISE_LOOKUP_CHUNK_SIZE = 500;
+
+async function readCustomExerciseNames(
+  db: SqlDatabase,
+  exerciseIds: Iterable<Uuid>,
+): Promise<Record<Uuid, string>> {
+  const uniqueIds = Array.from(new Set(exerciseIds));
+  const names: Record<Uuid, string> = {};
+  for (
+    let i = 0;
+    i < uniqueIds.length;
+    i += CUSTOM_EXERCISE_LOOKUP_CHUNK_SIZE
+  ) {
+    const chunk = uniqueIds.slice(i, i + CUSTOM_EXERCISE_LOOKUP_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = await db.all<{ id: string; name: string }>(
+      `SELECT id, name FROM custom_exercises WHERE id IN (${placeholders})`,
+      chunk,
+    );
+    for (const row of rows) {
+      names[String(row.id)] = String(row.name);
+    }
+  }
+  return names;
+}
+
 /**
  * Builds the friends screen from local rows. Every query is an index lookup
  * by owner or workout, so the cost grows with the number of friends, not with
@@ -301,29 +369,186 @@ export async function readFriendsOverview(
     "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
   );
   const serverClockOffsetMs = Number(meta?.server_clock_offset_ms ?? 0);
-  const ownerRows = await db.all<OwnerRow>(
-    "SELECT user_id, self, display_name, friends_since FROM owners WHERE self = 0 ORDER BY position",
+  const allOwnerRows = await db.all<OwnerRow>(
+    "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
   );
 
-  const friends: FriendOverview[] = [];
-  for (const row of ownerRows) {
-    const owner: PullOwner = {
-      userId: String(row.user_id),
-      self: false,
-      displayName: String(row.display_name),
-      friendsSince:
-        row.friends_since === null ? null : String(row.friends_since),
-    };
-    friends.push(
-      await readFriend(
-        db,
-        owner,
-        nowMs,
-        serverClockOffsetMs,
-        windowMs,
-        dayBoundariesMs,
-      ),
-    );
+  const ownerNames: Record<Uuid, string> = {};
+  const friendOwners: PullOwner[] = [];
+  for (const row of allOwnerRows) {
+    const userId = String(row.user_id);
+    const displayName = String(row.display_name);
+    ownerNames[userId] = displayName;
+    if (Number(row.self) === 0) {
+      friendOwners.push({
+        userId,
+        self: false,
+        displayName,
+        friendsSince:
+          row.friends_since === null ? null : String(row.friends_since),
+      });
+    }
   }
-  return { serverClockOffsetMs, dayBoundariesMs, friends };
+
+  const friends: FriendOverview[] = [];
+  const referencedExerciseIds = new Set<Uuid>();
+  for (const owner of friendOwners) {
+    const friend = await readFriend(
+      db,
+      owner,
+      nowMs,
+      serverClockOffsetMs,
+      windowMs,
+      dayBoundariesMs,
+    );
+    if (
+      friend.activity.kind === "training_now" &&
+      friend.activity.currentExerciseId !== null
+    ) {
+      referencedExerciseIds.add(friend.activity.currentExerciseId);
+    }
+    if (friend.lastWorkout) {
+      for (const exercise of friend.lastWorkout.exercises) {
+        referencedExerciseIds.add(exercise.exerciseId);
+      }
+      for (const prSet of friend.lastWorkout.prSets) {
+        if (prSet.exerciseId !== null) {
+          referencedExerciseIds.add(prSet.exerciseId);
+        }
+      }
+    }
+    friends.push(friend);
+  }
+
+  const customExerciseNames = await readCustomExerciseNames(
+    db,
+    referencedExerciseIds,
+  );
+
+  return {
+    serverClockOffsetMs,
+    dayBoundariesMs,
+    friends,
+    customExerciseNames,
+    ownerNames,
+  };
+}
+
+/**
+ * Loads one friend's workout (live or finished) with its visible completed
+ * sets, active reactions, custom exercise names and owner display names.
+ * Returns `null` when the workout does not exist or does not belong to a
+ * friend (`owners.self = 0`).
+ */
+export async function readFriendWorkoutDetail(
+  db: SqlDatabase,
+  options: FriendWorkoutDetailOptions,
+): Promise<FriendWorkoutDetail | null> {
+  const { workoutId, nowMs } = options;
+  const windowMs = options.windowMs ?? TRAINING_NOW_WINDOW_MS;
+
+  const workoutRow = await db.get(`${selectSql(workoutCodec)} WHERE id = ?`, [
+    workoutId,
+  ]);
+  if (!workoutRow) return null;
+  const workout = workoutCodec.decode(workoutRow);
+
+  const ownerRow = await db.get<OwnerRow>(
+    "SELECT user_id, self, display_name, friends_since FROM owners WHERE user_id = ? AND self = 0",
+    [workout.ownerId],
+  );
+  if (!ownerRow) return null;
+  const owner: PullOwner = {
+    userId: String(ownerRow.user_id),
+    self: false,
+    displayName: String(ownerRow.display_name),
+    friendsSince:
+      ownerRow.friends_since === null ? null : String(ownerRow.friends_since),
+  };
+
+  const meta = await db.get<{ server_clock_offset_ms: number }>(
+    "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
+  );
+  const serverClockOffsetMs = Number(meta?.server_clock_offset_ms ?? 0);
+
+  const allOwnerRows = await db.all<{ user_id: string; display_name: string }>(
+    "SELECT user_id, display_name FROM owners ORDER BY position",
+  );
+  const ownerNames: Record<Uuid, string> = {};
+  for (const row of allOwnerRows) {
+    ownerNames[String(row.user_id)] = String(row.display_name);
+  }
+
+  const entryRows = await db.all(
+    `${selectSql(entryCodec)} WHERE workout_id = ? ORDER BY position, id`,
+    [workout.id],
+  );
+  const setRows = await db.all(
+    `${selectSql(setCodec)} WHERE workout_id = ? ORDER BY position, id`,
+    [workout.id],
+  );
+
+  const allEntries = entryRows.map(entryCodec.decode);
+  const setsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
+  for (const row of setRows) {
+    const set = setCodec.decode(row);
+    if (set.completedAt === null) continue;
+    const list = setsByEntry.get(set.entryId) ?? [];
+    list.push(set);
+    setsByEntry.set(set.entryId, list);
+  }
+
+  const visibleEntries = allEntries.filter(
+    (entry) => (setsByEntry.get(entry.id)?.length ?? 0) > 0,
+  );
+
+  const reactionsBySet = new Map<Uuid, StoredReaction[]>();
+  if (visibleEntries.length > 0) {
+    const reactionRows = await db.all(
+      `${selectSql(reactionCodec)} WHERE workout_id = ? AND removed = 0 ORDER BY updated_at_ms IS NULL, updated_at_ms, id`,
+      [workout.id],
+    );
+    for (const row of reactionRows) {
+      const reaction = reactionCodec.decode(row);
+      const list = reactionsBySet.get(reaction.setId) ?? [];
+      list.push(reaction);
+      reactionsBySet.set(reaction.setId, list);
+    }
+  }
+
+  const customExerciseNames = await readCustomExerciseNames(
+    db,
+    visibleEntries.map((entry) => entry.exerciseId),
+  );
+
+  let completedSetCount = 0;
+  const entries: FriendWorkoutDetailEntry[] = visibleEntries.map((entry) => {
+    const entrySets = setsByEntry.get(entry.id) ?? [];
+    completedSetCount += entrySets.length;
+    return {
+      entry,
+      customExerciseName: customExerciseNames[entry.exerciseId] ?? null,
+      sets: entrySets.map((set) => ({
+        set,
+        reactions: reactionsBySet.get(set.id) ?? [],
+      })),
+    };
+  });
+
+  const startedMs = Date.parse(workout.startedAt);
+  const finishedMs =
+    workout.finishedAt === null ? Number.NaN : Date.parse(workout.finishedAt);
+  const rawDurationMs = finishedMs - startedMs;
+
+  return {
+    workout,
+    owner,
+    isTrainingNow: isTrainingNow(workout, nowMs, serverClockOffsetMs, windowMs),
+    serverClockOffsetMs,
+    durationMs: Number.isNaN(rawDurationMs) ? null : rawDurationMs,
+    completedSetCount,
+    entries,
+    customExerciseNames,
+    ownerNames,
+  };
 }

@@ -1,0 +1,1004 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  createLocalWriter,
+  createNodeSqliteDriver,
+  type PullOwner,
+  reactionId,
+  readFriendsOverview,
+  readFriendWorkoutDetail,
+  type SqlDatabase,
+  SqliteSyncStore,
+  type StoredCustomExercise,
+  type StoredExerciseEntry,
+  type StoredReaction,
+  type StoredWorkout,
+  type StoredWorkoutSet,
+  toggleReaction,
+  type Uuid,
+} from "../index.ts";
+
+const dbs: { db: DatabaseSync; store: SqliteSyncStore }[] = [];
+
+afterEach(() => {
+  while (dbs.length > 0) {
+    const entry = dbs.pop();
+    if (!entry) continue;
+    entry.store.stopCheckpoints();
+    if (entry.db.isOpen) entry.db.close();
+  }
+});
+
+async function openMemory() {
+  const db = new DatabaseSync(":memory:");
+  const driver = createNodeSqliteDriver(db);
+  const store = await SqliteSyncStore.open(driver);
+  dbs.push({ db, store });
+  return { db, driver, store };
+}
+
+const u = (n: number): Uuid =>
+  `0193c8a1-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
+
+const SAM = u(0x1);
+const RIA = u(0x2);
+const KAI = u(0x3);
+const ZED = u(0x4);
+const LIB_BENCH = u(0x10);
+const CUSTOM_ZERCHER = u(0x20);
+const CUSTOM_SEAL_ROW = u(0x21);
+const CUSTOM_ARCHIVED = u(0x22);
+const CUSTOM_UNREFERENCED = u(0x23);
+
+const OWNERS: PullOwner[] = [
+  { userId: SAM, self: true, displayName: "Sam", friendsSince: null },
+  {
+    userId: RIA,
+    self: false,
+    displayName: "Ria",
+    friendsSince: "2026-12-01T00:00:00.000Z",
+  },
+  {
+    userId: KAI,
+    self: false,
+    displayName: "Kai",
+    friendsSince: "2026-12-02T00:00:00.000Z",
+  },
+  { userId: ZED, self: false, displayName: "Zed", friendsSince: null },
+];
+
+const NOW_MS = Date.parse("2026-12-15T12:00:00.000Z");
+const hoursAgo = (h: number): string =>
+  new Date(NOW_MS - h * 3_600_000).toISOString();
+
+function makeWorkout(
+  overrides: Partial<StoredWorkout> & Pick<StoredWorkout, "id" | "ownerId">,
+): StoredWorkout {
+  return {
+    updatedAt: hoursAgo(1),
+    title: "Workout",
+    notes: null,
+    startedAt: hoursAgo(2),
+    finishedAt: hoursAgo(1),
+    routineId: null,
+    source: "app",
+    syncError: false,
+    ...overrides,
+  };
+}
+
+function makeEntry(
+  overrides: Partial<StoredExerciseEntry> &
+    Pick<
+      StoredExerciseEntry,
+      "id" | "ownerId" | "workoutId" | "exerciseId" | "position"
+    >,
+): StoredExerciseEntry {
+  return {
+    supersetGroup: null,
+    restSeconds: 120,
+    notes: null,
+    syncError: false,
+    ...overrides,
+  };
+}
+
+function makeSet(
+  overrides: Partial<StoredWorkoutSet> &
+    Pick<
+      StoredWorkoutSet,
+      "id" | "ownerId" | "workoutId" | "entryId" | "position"
+    >,
+): StoredWorkoutSet {
+  return {
+    type: "normal",
+    weightG: 100_000,
+    reps: 5,
+    durationS: null,
+    distanceM: null,
+    rpe: 8,
+    completedAt: hoursAgo(1.5),
+    prKinds: [],
+    syncError: false,
+    ...overrides,
+  };
+}
+
+function makeCustomExercise(
+  overrides: Partial<StoredCustomExercise> &
+    Pick<StoredCustomExercise, "id" | "ownerId" | "name">,
+): StoredCustomExercise {
+  return {
+    updatedAt: hoursAgo(24),
+    kind: "weight_reps",
+    equipment: "barbell",
+    primaryMuscles: ["quads"],
+    secondaryMuscles: [],
+    archived: false,
+    syncError: false,
+    ...overrides,
+  };
+}
+
+function makeReaction(
+  overrides: Partial<StoredReaction> &
+    Pick<StoredReaction, "id" | "ownerId" | "workoutId" | "setId">,
+): StoredReaction {
+  return {
+    targetOwnerId: RIA,
+    updatedAt: hoursAgo(0.5),
+    removed: false,
+    syncError: false,
+    ...overrides,
+  };
+}
+
+describe("readFriendWorkoutDetail", () => {
+  it("loads a live in-progress workout, filtering incomplete sets and empty entries", async () => {
+    const { store } = await openMemory();
+    const workoutId = u(0x100);
+    const entry1 = u(0x101);
+    const entry2Hidden = u(0x102);
+    const set1 = u(0x110);
+    const set2Incomplete = u(0x111);
+    const set3HiddenEntry = u(0x112);
+
+    await store.transaction(async (tx) => {
+      // Server clock runs 30 min behind the device.
+      await tx.setMetadata({
+        serverClockOffsetMs: -30 * 60_000,
+        owners: OWNERS,
+      });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_SEAL_ROW,
+          ownerId: RIA,
+          name: "Seal Row",
+        }),
+      );
+      // Updated 3h10m ago by device clock = 2h40m ago by server clock (live).
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: workoutId,
+          ownerId: RIA,
+          title: "Lower",
+          startedAt: hoursAgo(3.5),
+          finishedAt: null,
+          updatedAt: hoursAgo(3 + 1 / 6),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: entry1,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: CUSTOM_ZERCHER,
+          position: 0,
+        }),
+      );
+      // Entry with only incomplete sets should be filtered out (pull visibility rule).
+      await tx.upsertEntry(
+        makeEntry({
+          id: entry2Hidden,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: CUSTOM_SEAL_ROW,
+          position: 1,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: set1,
+          ownerId: RIA,
+          workoutId,
+          entryId: entry1,
+          position: 0,
+          completedAt: hoursAgo(3.3),
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: set2Incomplete,
+          ownerId: RIA,
+          workoutId,
+          entryId: entry1,
+          position: 1,
+          completedAt: null,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: set3HiddenEntry,
+          ownerId: RIA,
+          workoutId,
+          entryId: entry2Hidden,
+          position: 0,
+          completedAt: null,
+        }),
+      );
+    });
+
+    const detail = await store.read((db) =>
+      readFriendWorkoutDetail(db, { workoutId, nowMs: NOW_MS }),
+    );
+    expect(detail).not.toBeNull();
+    expect(detail?.workout.id).toBe(workoutId);
+    expect(detail?.owner).toEqual(OWNERS[1]);
+    expect(detail?.isTrainingNow).toBe(true);
+    expect(detail?.serverClockOffsetMs).toBe(-30 * 60_000);
+    expect(detail?.durationMs).toBeNull();
+    expect(detail?.completedSetCount).toBe(1);
+    expect(detail?.entries).toHaveLength(1);
+    expect(detail?.entries[0]?.entry.id).toBe(entry1);
+    expect(detail?.entries[0]?.customExerciseName).toBe("Zercher Squat");
+    expect(detail?.entries[0]?.sets.map((s) => s.set.id)).toEqual([set1]);
+    expect(detail?.customExerciseNames).toEqual({
+      [CUSTOM_ZERCHER]: "Zercher Squat",
+    });
+    expect(detail?.ownerNames).toEqual({
+      [SAM]: "Sam",
+      [RIA]: "Ria",
+      [KAI]: "Kai",
+      [ZED]: "Zed",
+    });
+
+    // Respects a narrower custom windowMs.
+    const narrow = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+      windowMs: 2 * 3_600_000,
+    });
+    expect(narrow?.isTrainingNow).toBe(false);
+  });
+
+  it('handles a "Just started" live workout with 0 completed sets', async () => {
+    const { store } = await openMemory();
+    const workoutId = u(0x200);
+    const entryId = u(0x201);
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: workoutId,
+          ownerId: RIA,
+          title: "Push",
+          startedAt: hoursAgo(0.1),
+          finishedAt: null,
+          updatedAt: hoursAgo(0.05),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: entryId,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: LIB_BENCH,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x202),
+          ownerId: RIA,
+          workoutId,
+          entryId,
+          position: 0,
+          completedAt: null,
+        }),
+      );
+    });
+
+    const detail = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detail).not.toBeNull();
+    expect(detail?.isTrainingNow).toBe(true);
+    expect(detail?.durationMs).toBeNull();
+    expect(detail?.completedSetCount).toBe(0);
+    expect(detail?.entries).toEqual([]);
+    expect(detail?.customExerciseNames).toEqual({});
+  });
+
+  it("loads a finished workout with multiple exercises, custom names, and ordered reactions", async () => {
+    const { store } = await openMemory();
+    const workoutId = u(0x300);
+    const entryA = u(0x301);
+    const entryB = u(0x302);
+    const entryC = u(0x303);
+    const setA1 = u(0x310);
+    const setA2 = u(0x311);
+    const setB1 = u(0x312);
+    const setC1 = u(0x313);
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ARCHIVED,
+          ownerId: RIA,
+          name: "Old Press",
+          archived: true,
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_UNREFERENCED,
+          ownerId: RIA,
+          name: "Unrelated Lift",
+        }),
+      );
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: workoutId,
+          ownerId: RIA,
+          title: "Full Body",
+          startedAt: "2026-12-14T10:00:00.000Z",
+          finishedAt: "2026-12-14T11:15:00.000Z",
+          updatedAt: "2026-12-14T11:15:00.000Z",
+        }),
+      );
+      // Insert entries out of position order; entryA and entryB share position 0
+      // to verify (position, id) ordering.
+      await tx.upsertEntry(
+        makeEntry({
+          id: entryC,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: CUSTOM_ARCHIVED,
+          position: 1,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: entryB,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: CUSTOM_ZERCHER,
+          position: 0,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: entryA,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: LIB_BENCH,
+          position: 0,
+        }),
+      );
+
+      // Insert sets out of order as well.
+      await tx.upsertSet(
+        makeSet({
+          id: setA2,
+          ownerId: RIA,
+          workoutId,
+          entryId: entryA,
+          position: 1,
+          prKinds: ["weight"],
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: setA1,
+          ownerId: RIA,
+          workoutId,
+          entryId: entryA,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: setB1,
+          ownerId: RIA,
+          workoutId,
+          entryId: entryB,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: setC1,
+          ownerId: RIA,
+          workoutId,
+          entryId: entryC,
+          position: 0,
+        }),
+      );
+
+      // Reactions on setA2: pending (null) should sort last; fractional seconds
+      // sort numerically (00Z before 00.500Z); removed reaction is excluded.
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x320),
+          ownerId: SAM,
+          workoutId,
+          setId: setA2,
+          updatedAt: null,
+        }),
+      );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x321),
+          ownerId: KAI,
+          workoutId,
+          setId: setA2,
+          updatedAt: "2026-12-14T12:00:00.500Z",
+        }),
+      );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x322),
+          ownerId: ZED,
+          workoutId,
+          setId: setA2,
+          updatedAt: "2026-12-14T12:00:00Z",
+        }),
+      );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x323),
+          ownerId: u(0x5),
+          workoutId,
+          setId: setA2,
+          updatedAt: "2026-12-14T11:30:00.000Z",
+          removed: true,
+        }),
+      );
+    });
+
+    const detail = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detail).not.toBeNull();
+    expect(detail?.isTrainingNow).toBe(false);
+    expect(detail?.durationMs).toBe(75 * 60_000);
+    expect(detail?.completedSetCount).toBe(4);
+    expect(detail?.entries.map((e) => e.entry.id)).toEqual([
+      entryA,
+      entryB,
+      entryC,
+    ]);
+    expect(detail?.entries.map((e) => e.customExerciseName)).toEqual([
+      null,
+      "Zercher Squat",
+      "Old Press",
+    ]);
+    expect(detail?.entries[0]?.sets.map((s) => s.set.id)).toEqual([
+      setA1,
+      setA2,
+    ]);
+    expect(detail?.entries[0]?.sets[0]?.reactions).toEqual([]);
+    expect(detail?.entries[0]?.sets[1]?.reactions.map((r) => r.id)).toEqual([
+      u(0x322),
+      u(0x321),
+      u(0x320),
+    ]);
+    expect(detail?.customExerciseNames).toEqual({
+      [CUSTOM_ZERCHER]: "Zercher Squat",
+      [CUSTOM_ARCHIVED]: "Old Press",
+    });
+  });
+
+  it("returns null durationMs when finished workout timestamps do not parse", async () => {
+    const { store } = await openMemory();
+    const workoutId = u(0x350);
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: workoutId,
+          ownerId: RIA,
+          startedAt: "not-a-date",
+          finishedAt: "2026-12-14T11:00:00.000Z",
+        }),
+      );
+    });
+
+    const detail = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detail?.durationMs).toBeNull();
+  });
+
+  it("returns null for unknown, self-owned, or non-friend workouts", async () => {
+    const { store } = await openMemory();
+    const selfWorkoutId = u(0x400);
+    const strangerWorkoutId = u(0x401);
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertWorkout(makeWorkout({ id: selfWorkoutId, ownerId: SAM }));
+      await tx.upsertWorkout(
+        makeWorkout({ id: strangerWorkoutId, ownerId: u(0x999) }),
+      );
+    });
+
+    expect(
+      await store.getFriendWorkoutDetail({
+        workoutId: u(0x404),
+        nowMs: NOW_MS,
+      }),
+    ).toBeNull();
+    expect(
+      await store.getFriendWorkoutDetail({
+        workoutId: selfWorkoutId,
+        nowMs: NOW_MS,
+      }),
+    ).toBeNull();
+    expect(
+      await store.getFriendWorkoutDetail({
+        workoutId: strangerWorkoutId,
+        nowMs: NOW_MS,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("readFriendsOverview enhancements", () => {
+  it("returns customExerciseNames for referenced exercises and ownerNames including self", async () => {
+    const { store } = await openMemory();
+    const liveWorkoutId = u(0x500);
+    const liveEntryId = u(0x501);
+    const finishedWorkoutId = u(0x510);
+    const finishedEntry1 = u(0x511);
+    const finishedEntry2 = u(0x512);
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_SEAL_ROW,
+          ownerId: KAI,
+          name: "Seal Row",
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_UNREFERENCED,
+          ownerId: RIA,
+          name: "Never Referenced",
+        }),
+      );
+
+      // Ria is training now on CUSTOM_ZERCHER.
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: liveWorkoutId,
+          ownerId: RIA,
+          startedAt: hoursAgo(0.5),
+          finishedAt: null,
+          updatedAt: hoursAgo(0.1),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: liveEntryId,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          exerciseId: CUSTOM_ZERCHER,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x502),
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          entryId: liveEntryId,
+          position: 0,
+          completedAt: hoursAgo(0.1),
+        }),
+      );
+
+      // Kai has a finished workout using LIB_BENCH and CUSTOM_SEAL_ROW (PR).
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: finishedWorkoutId,
+          ownerId: KAI,
+          startedAt: hoursAgo(24),
+          finishedAt: hoursAgo(23),
+          updatedAt: hoursAgo(23),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finishedEntry1,
+          ownerId: KAI,
+          workoutId: finishedWorkoutId,
+          exerciseId: LIB_BENCH,
+          position: 0,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finishedEntry2,
+          ownerId: KAI,
+          workoutId: finishedWorkoutId,
+          exerciseId: CUSTOM_SEAL_ROW,
+          position: 1,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x513),
+          ownerId: KAI,
+          workoutId: finishedWorkoutId,
+          entryId: finishedEntry1,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x514),
+          ownerId: KAI,
+          workoutId: finishedWorkoutId,
+          entryId: finishedEntry2,
+          position: 0,
+          prKinds: ["weight"],
+        }),
+      );
+    });
+
+    const overview = await store.getFriendsOverview({ nowMs: NOW_MS });
+    expect(overview.ownerNames).toEqual({
+      [SAM]: "Sam",
+      [RIA]: "Ria",
+      [KAI]: "Kai",
+      [ZED]: "Zed",
+    });
+    expect(overview.customExerciseNames).toEqual({
+      [CUSTOM_ZERCHER]: "Zercher Squat",
+      [CUSTOM_SEAL_ROW]: "Seal Row",
+    });
+    expect(overview.friends.map((f) => f.owner.displayName)).toEqual([
+      "Ria",
+      "Kai",
+      "Zed",
+    ]);
+  });
+});
+
+describe("toggleReaction", () => {
+  it("creates, unreacts, and re-reacts with expected local rows and outbox ops", async () => {
+    const { store } = await openMemory();
+    const workoutId = u(0x600);
+    const entryId = u(0x601);
+    const setId = u(0x602);
+    const expectedId = reactionId(SAM, setId);
+    const writer = createLocalWriter({ ownerId: SAM });
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertWorkout(makeWorkout({ id: workoutId, ownerId: RIA }));
+      await tx.upsertEntry(
+        makeEntry({
+          id: entryId,
+          ownerId: RIA,
+          workoutId,
+          exerciseId: LIB_BENCH,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({ id: setId, ownerId: RIA, workoutId, entryId, position: 0 }),
+      );
+    });
+
+    // 1. Create reaction
+    const first = await store.transaction((tx) =>
+      toggleReaction(tx, writer, {
+        ownerId: SAM,
+        targetOwnerId: RIA,
+        workoutId,
+        setId,
+      }),
+    );
+    expect(first).toEqual({ id: expectedId, reacted: true });
+
+    const afterCreate = await store.transaction(async (tx) => ({
+      row: await tx.getReaction(expectedId),
+      outbox: await tx.listOutbox(),
+    }));
+    expect(afterCreate.row).toEqual({
+      id: expectedId,
+      ownerId: SAM,
+      targetOwnerId: RIA,
+      updatedAt: null,
+      workoutId,
+      setId,
+      removed: false,
+      syncError: false,
+    });
+    expect(afterCreate.outbox).toHaveLength(1);
+    expect(afterCreate.outbox[0]).toMatchObject({
+      entity: "reaction",
+      rowId: expectedId,
+      kind: "upsert",
+      fields: { workoutId, setId, removed: false },
+    });
+
+    // Visible in readFriendWorkoutDetail right away.
+    const detailReacted = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detailReacted?.entries[0]?.sets[0]?.reactions).toEqual([
+      afterCreate.row,
+    ]);
+
+    // 2. Unreact (removed: true)
+    const second = await store.transaction((tx) =>
+      toggleReaction(tx, writer, {
+        ownerId: SAM,
+        targetOwnerId: RIA,
+        workoutId,
+        setId,
+      }),
+    );
+    expect(second).toEqual({ id: expectedId, reacted: false });
+
+    const afterUnreact = await store.transaction(async (tx) => ({
+      row: await tx.getReaction(expectedId),
+      outbox: await tx.listOutbox(),
+    }));
+    expect(afterUnreact.row?.removed).toBe(true);
+    expect(afterUnreact.outbox).toHaveLength(2);
+    expect(afterUnreact.outbox[1]).toMatchObject({
+      entity: "reaction",
+      rowId: expectedId,
+      kind: "upsert",
+      fields: { removed: true },
+    });
+
+    const detailUnreacted = await store.getFriendWorkoutDetail({
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detailUnreacted?.entries[0]?.sets[0]?.reactions).toEqual([]);
+
+    // 3. Re-react (removed: false)
+    const third = await store.transaction((tx) =>
+      toggleReaction(tx, writer, {
+        ownerId: SAM,
+        targetOwnerId: RIA,
+        workoutId,
+        setId,
+      }),
+    );
+    expect(third).toEqual({ id: expectedId, reacted: true });
+
+    const afterRereact = await store.transaction(async (tx) => ({
+      row: await tx.getReaction(expectedId),
+      outbox: await tx.listOutbox(),
+    }));
+    expect(afterRereact.row?.removed).toBe(false);
+    expect(afterRereact.outbox).toHaveLength(3);
+    expect(afterRereact.outbox[2]).toMatchObject({
+      entity: "reaction",
+      rowId: expectedId,
+      kind: "upsert",
+      fields: { removed: false },
+    });
+  });
+
+  it("rejects reacting to your own set without writing to the store or outbox", async () => {
+    const { store } = await openMemory();
+    const writer = createLocalWriter({ ownerId: SAM });
+
+    await expect(
+      store.transaction((tx) =>
+        toggleReaction(tx, writer, {
+          ownerId: SAM,
+          targetOwnerId: SAM.toUpperCase(),
+          workoutId: u(0x650),
+          setId: u(0x651),
+        }),
+      ),
+    ).rejects.toThrow("Cannot react to your own set");
+
+    const outbox = await store.transaction((tx) => tx.listOutbox());
+    expect(outbox).toEqual([]);
+  });
+});
+
+describe("EXPLAIN QUERY PLAN", () => {
+  it("executes readFriendWorkoutDetail and readFriendsOverview with zero SCAN on data tables", async () => {
+    const { db, driver, store } = await openMemory();
+    const liveWorkoutId = u(0x700);
+    const liveEntryId = u(0x701);
+    const finishedWorkoutId = u(0x710);
+    const finishedEntryId = u(0x711);
+    const finishedSetId = u(0x712);
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_SEAL_ROW,
+          ownerId: RIA,
+          name: "Seal Row",
+        }),
+      );
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: liveWorkoutId,
+          ownerId: RIA,
+          startedAt: hoursAgo(0.5),
+          finishedAt: null,
+          updatedAt: hoursAgo(0.1),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: liveEntryId,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          exerciseId: CUSTOM_ZERCHER,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x702),
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          entryId: liveEntryId,
+          position: 0,
+        }),
+      );
+
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: finishedWorkoutId,
+          ownerId: RIA,
+          startedAt: hoursAgo(24),
+          finishedAt: hoursAgo(23),
+          updatedAt: hoursAgo(23),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finishedEntryId,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          exerciseId: CUSTOM_SEAL_ROW,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: finishedSetId,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finishedEntryId,
+          position: 0,
+          prKinds: ["weight"],
+        }),
+      );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x713),
+          ownerId: SAM,
+          workoutId: finishedWorkoutId,
+          setId: finishedSetId,
+        }),
+      );
+    });
+
+    const statements: string[] = [];
+    const recording: SqlDatabase = {
+      ...driver,
+      get: (sql, params) => {
+        statements.push(sql);
+        return driver.get(sql, params);
+      },
+      all: (sql, params) => {
+        statements.push(sql);
+        return driver.all(sql, params);
+      },
+    };
+
+    const overview = await readFriendsOverview(recording, { nowMs: NOW_MS });
+    expect(overview.customExerciseNames).toEqual({
+      [CUSTOM_ZERCHER]: "Zercher Squat",
+      [CUSTOM_SEAL_ROW]: "Seal Row",
+    });
+
+    const detail = await readFriendWorkoutDetail(recording, {
+      workoutId: finishedWorkoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detail?.completedSetCount).toBe(1);
+    expect(detail?.entries[0]?.sets[0]?.reactions).toHaveLength(1);
+    expect(detail?.customExerciseNames).toEqual({
+      [CUSTOM_SEAL_ROW]: "Seal Row",
+    });
+
+    const dataTables = [
+      "workouts",
+      "exercise_entries",
+      "sets",
+      "reactions",
+      "custom_exercises",
+    ];
+    expect(statements.some((s) => s.includes("custom_exercises"))).toBe(true);
+    for (const sql of new Set(statements)) {
+      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as { detail: string }[];
+      for (const { detail: planDetail } of plan) {
+        const scansDataTable = dataTables.some((table) =>
+          new RegExp(`^SCAN ${table}\\b`).test(planDetail),
+        );
+        expect(scansDataTable, `${planDetail}\n  in ${sql}`).toBe(false);
+        expect(
+          planDetail.includes("workouts_owner_started (owner_id=?)"),
+          `${planDetail}\n  in ${sql}`,
+        ).toBe(false);
+        if (planDetail.includes("workouts_owner_in_progress")) {
+          expect(planDetail, sql).toContain("updated_at_ms>?");
+        }
+        if (!sql.includes("LIMIT 1")) {
+          expect(
+            planDetail.includes("workouts_owner_finished (owner_id=?)"),
+            `${planDetail}\n  in ${sql}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+});

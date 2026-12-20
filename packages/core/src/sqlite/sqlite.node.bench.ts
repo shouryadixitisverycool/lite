@@ -446,7 +446,13 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     const { readFriendsOverview } = await import("./friends.ts");
     await readFriendsOverview(recording, { nowMs: NOW_MS });
 
-    const dataTables = ["workouts", "exercise_entries", "sets", "reactions"];
+    const dataTables = [
+      "workouts",
+      "exercise_entries",
+      "sets",
+      "reactions",
+      "custom_exercises",
+    ];
     for (const sql of new Set(statements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
       const plan = db
