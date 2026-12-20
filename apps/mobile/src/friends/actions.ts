@@ -103,7 +103,14 @@ export function useInviterName(token: string | null): string | null {
     if (!token) return;
     let live = true;
     void getFriendInvite({ session: app.session, token }).then((r) => {
-      if (live && r.ok && r.inviter.displayName) setName(r.inviter.displayName);
+      // Your own link keeps the plain title; accepting it explains why it fails.
+      if (
+        live &&
+        r.ok &&
+        r.inviter.displayName &&
+        r.inviter.userId !== app.session.user.id
+      )
+        setName(r.inviter.displayName);
     });
     return () => {
       live = false;
