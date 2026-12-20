@@ -1,5 +1,6 @@
 import {
   formatWeight,
+  RepsMissingError,
   type RestTimer,
   restSecondsAfter,
   type SyncStoreTx,
@@ -62,6 +63,10 @@ export default function WorkoutScreen() {
         (e: unknown) => {
           // A tap queued behind Finish. The finish already re-read the screen.
           if (e instanceof WorkoutFinishedError) return false;
+          if (e instanceof RepsMissingError) {
+            Alert.alert("Add reps first", "Enter the reps, then tick the set.");
+            return false;
+          }
           Alert.alert("Couldn't save", String(e));
           return false;
         },

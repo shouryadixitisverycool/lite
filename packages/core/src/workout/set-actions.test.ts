@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PrKind, Uuid } from "../protocol/types.ts";
+import type { ExerciseKind, PrKind, Uuid } from "../protocol/types.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
 import { createLocalWriter, type StoredWorkoutSet } from "../sync/store.ts";
 import { S, SAM, seedWorkout } from "../watch/test-helpers.ts";
@@ -9,7 +9,7 @@ import {
   type PreviousPerformance,
   type PreviousPerformanceQuery,
 } from "./previous-performance.ts";
-import { createSetActions } from "./set-actions.ts";
+import { createSetActions, RepsMissingError } from "./set-actions.ts";
 
 const AT = "2026-12-15T09:30:00.000Z";
 
@@ -32,6 +32,7 @@ function stubLookup(bySetNumber: Record<number, PreviousPerformance>) {
 async function setup(
   previous: Record<number, PreviousPerformance>,
   sets: Array<{ weightG: number | null; reps: number | null }>,
+  kind?: ExerciseKind,
 ) {
   const store = new MemorySyncStore();
   const writer = createLocalWriter({ ownerId: SAM, now: () => 0 });
@@ -46,7 +47,7 @@ async function setup(
     },
   });
   const fx = await seedWorkout(store, writer, {
-    entries: [{ name: "Bench", sets: sets.length }],
+    entries: [{ name: "Bench", sets: sets.length, kind }],
   });
   await store.transaction(async (tx) => {
     for (const [n, v] of sets.entries()) {
@@ -141,17 +142,22 @@ describe("completeSet fills empty weight and reps from the previous performance"
     expect(t.calls.at(-1)?.queries[0]?.setNumber).toBe(2);
   });
 
-  it("leaves the set empty when there is no previous performance", async () => {
-    const t = await setup({}, [{ weightG: null, reps: null }]);
+  it("refuses a set with no reps and no previous performance, and writes nothing", async () => {
+    const t = await setup({}, [{ weightG: 60_000, reps: null }]);
+    const opsBefore = t.store.getOutbox().length;
+    await expect(
+      t.store.transaction((tx) => t.actions.completeSet(tx, S(t.fx, 0, 0), AT)),
+    ).rejects.toBeInstanceOf(RepsMissingError);
+    expect(t.row(0)).toMatchObject({ reps: null, completedAt: null });
+    expect(t.store.getOutbox()).toHaveLength(opsBefore);
+  });
+
+  it("completes a duration exercise's set with no reps", async () => {
+    const t = await setup({}, [{ weightG: null, reps: null }], "duration");
     await t.store.transaction((tx) =>
       t.actions.completeSet(tx, S(t.fx, 0, 0), AT),
     );
-    expect(t.row(0)).toMatchObject({
-      weightG: null,
-      reps: null,
-      completedAt: AT,
-    });
-    expect(t.lastOp(0)?.fields).toEqual({ completedAt: AT, prKinds: [] });
+    expect(t.row(0)).toMatchObject({ reps: null, completedAt: AT });
   });
 
   it("uncompleteSet keeps filled values", async () => {

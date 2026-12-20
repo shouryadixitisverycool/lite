@@ -180,7 +180,7 @@ export interface WatchInboxEntry {
   /** The command's setId, or null for a command that failed to parse. */
   setId: Uuid | null;
   ok: boolean;
-  /** Set when `ok` is false: "set_removed", "workout_finished" or "invalid". */
+  /** Set when `ok` is false: "set_removed", "workout_finished", "reps_missing" or "invalid". */
   reason: string | null;
   handledAt: number;
 }

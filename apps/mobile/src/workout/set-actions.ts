@@ -1,4 +1,5 @@
 import {
+  assertRepsLogged,
   detectPrKindsWithPriorBest,
   type LoadPriorExercisePrBests,
   type LocalWriter,
@@ -13,7 +14,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor } from "./logic";
+import { fillFromHint, hintFor, type WeightReps } from "./logic";
 
 /**
  * Thrown by a set edit that reached a finished workout, e.g. a tap queued
@@ -47,7 +48,10 @@ export interface SetActions {
   ): Promise<void>;
   /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
   addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
-  /** Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row"). */
+  /**
+   * Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row").
+   * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
+   */
   completeSet(
     tx: SyncStoreTx,
     setId: Uuid,
@@ -193,7 +197,7 @@ export function createSetActions(options: {
 
     async completeSet(tx, setId, completedAt) {
       const set = await openSet(tx, setId);
-      let fill = {};
+      let fill: Partial<WeightReps> = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
         const siblings = await tx.listSetsByEntry(set.entryId);
@@ -208,6 +212,7 @@ export function createSetActions(options: {
         );
         fill = fillFromHint(set, hintFor(index, lastTime));
       }
+      await assertRepsLogged(tx, set.entryId, fill.reps ?? set.reps);
       await patchCompletedSetAndRecompute(
         tx,
         set,

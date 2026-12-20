@@ -1,6 +1,7 @@
 // Shared fakes for the watch relay tests and benchmark. Not exported from the package.
 import { createUuidv7Generator } from "../protocol/ids.ts";
 import type {
+  ExerciseKind,
   PrKind,
   Uuid,
   WatchCommandPayload,
@@ -286,6 +287,8 @@ export async function seedWorkout(
       weightG?: number | null;
       /** Null leaves the field empty. Defaults to 8. */
       reps?: number | null;
+      /** The custom exercise's kind. Defaults to weightReps. */
+      kind?: ExerciseKind | undefined;
     }>;
   },
 ): Promise<WorkoutFixture> {
@@ -306,7 +309,7 @@ export async function seedWorkout(
       if (!existing) {
         await writer.createCustomExercise(tx, exerciseId, {
           name: entry.name,
-          kind: "weightReps",
+          kind: entry.kind ?? "weightReps",
         });
       }
       const entryId = id(g, 0x1000 + ei);

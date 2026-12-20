@@ -531,7 +531,7 @@ export interface WatchLastPr {
 }
 
 export type WatchHandledFailureReason = OpenString<
-  "set_removed" | "workout_finished" | "invalid"
+  "set_removed" | "workout_finished" | "reps_missing" | "invalid"
 >;
 
 export interface WatchHandledOk {
