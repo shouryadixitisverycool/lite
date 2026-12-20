@@ -588,7 +588,7 @@ describe("exercise picker and custom exercises", () => {
     const add = await findButton("Add to workout");
     await doubleTap(add);
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText("0 min, 0 of 1 sets")).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
   });
 
