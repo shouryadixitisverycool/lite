@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { Alert, Pressable, SectionList, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import {
@@ -54,6 +55,7 @@ export default function ExercisePickerScreen() {
   const [filter, setFilter] = useState<PickerFilter>(NO_FILTER);
   const [panel, setPanel] = useState<Panel>(null);
   const adding = useRef(false);
+  const { bottom } = useSafeAreaInsets();
   // Typing stays responsive while 900 rows re-rank behind it.
   const query = useDeferredValue(filter.query);
 
@@ -222,7 +224,7 @@ export default function ExercisePickerScreen() {
           initialNumToRender={16}
           maxToRenderPerBatch={24}
           windowSize={11}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: 32 + bottom }]}
           ListFooterComponent={
             <View style={styles.footer}>
               {empty && (

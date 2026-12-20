@@ -9,8 +9,15 @@ import {
   type Uuid,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { Alert, KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { useRef, useState } from "react";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  ScrollView,
+  type ScrollViewInstance,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { ChipGroup } from "@/exercises/components";
@@ -84,11 +91,14 @@ function Form({
     null,
   );
   const [busy, setBusy] = useState<"save" | "add" | null>(null);
+  const { bottom } = useSafeAreaInsets();
+  const scroll = useRef<ScrollViewInstance>(null);
 
   const save = (andAdd: boolean) => {
     const check = checkDraft(draft, all, existing?.id);
     setError(check.ok ? null : check);
-    if (!check.ok) return;
+    // The message sits under the name field, which may be scrolled away.
+    if (!check.ok) return scroll.current?.scrollTo({ y: 0, animated: true });
     setBusy(andAdd ? "add" : "save");
     saveDraft(app, {
       existing,
@@ -131,6 +141,7 @@ function Form({
   return (
     <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <ScrollView
+        ref={scroll}
         contentContainerStyle={styles.screen}
         keyboardShouldPersistTaps="handled"
       >
@@ -214,26 +225,26 @@ function Form({
           draft={draft}
           onChange={setDraft}
         />
-
-        <View style={styles.actions}>
-          {canAdd && (
-            <Button
-              label="Save and add to workout"
-              kind="primary"
-              busy={busy === "add"}
-              disabled={busy !== null}
-              onPress={() => save(true)}
-            />
-          )}
-          <Button
-            label={existing ? "Save changes" : "Save"}
-            kind={canAdd ? "secondary" : "primary"}
-            busy={busy === "save"}
-            disabled={busy !== null}
-            onPress={() => save(false)}
-          />
-        </View>
       </ScrollView>
+      {/* Pinned above the keyboard, so saving never means scrolling past every muscle. */}
+      <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
+        {canAdd && (
+          <Button
+            label="Save and add to workout"
+            kind="primary"
+            busy={busy === "add"}
+            disabled={busy !== null}
+            onPress={() => save(true)}
+          />
+        )}
+        <Button
+          label={existing ? "Save changes" : "Save"}
+          kind={canAdd ? "secondary" : "primary"}
+          busy={busy === "save"}
+          disabled={busy !== null}
+          onPress={() => save(false)}
+        />
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -298,5 +309,12 @@ const useStyles = themedStyles((c) => ({
   group: { gap: 8 },
   label: { fontSize: 15, fontWeight: "600" },
   error: { fontSize: 14, color: c.error },
-  actions: { gap: 8 },
+  bar: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    backgroundColor: c.background,
+    borderTopWidth: 1,
+    borderTopColor: c.surface,
+  },
 }));

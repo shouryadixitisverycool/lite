@@ -7,6 +7,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { Tag } from "@/exercises/components";
@@ -30,6 +31,7 @@ export default function ExerciseDetailsScreen() {
   }>();
   const catalog = useExerciseCatalog();
   const [busy, setBusy] = useState(false);
+  const { bottom } = useSafeAreaInsets();
   const exercise = resolveExercise(id, catalog.customById);
 
   if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
@@ -87,86 +89,91 @@ export default function ExerciseDetailsScreen() {
     );
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Stack.Screen
-        options={{ title: custom ? "Your exercise" : "Exercise" }}
-      />
-      <Text style={styles.title} accessibilityRole="header">
-        {exercise.name}
-      </Text>
-      <View style={styles.tags}>
-        {custom && <Tag label="Custom" tone="accent" />}
-        {exercise.archived && <Tag label="Archived" />}
-        <Tag label={exerciseKindLabel(exercise.kind)} />
-        <Tag label={equipmentLabel(exercise.equipment)} />
-      </View>
-
-      <View style={styles.card}>
-        <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
-        <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
-      </View>
-
-      {exercise.instructions.length > 0 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle} accessibilityRole="header">
-            How to do it
-          </Text>
-          {exercise.instructions.map((step, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
-            <View key={i} style={styles.step}>
-              <Text style={styles.stepNumber}>{i + 1}</Text>
-              <Text style={styles.stepText}>{step}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {exercise.archived && (
-        <Text style={styles.muted}>
-          Archived exercises are hidden from the picker. Workouts that used it
-          still show it.
+    <View style={styles.flex}>
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Stack.Screen
+          options={{ title: custom ? "Your exercise" : "Exercise" }}
+        />
+        <Text style={styles.title} accessibilityRole="header">
+          {exercise.name}
         </Text>
-      )}
+        <View style={styles.tags}>
+          {custom && <Tag label="Custom" tone="accent" />}
+          {exercise.archived && <Tag label="Archived" />}
+          <Tag label={exerciseKindLabel(exercise.kind)} />
+          <Tag label={equipmentLabel(exercise.equipment)} />
+        </View>
 
-      <View style={styles.actions}>
-        {canAdd && (
+        <View style={styles.card}>
+          <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
+          <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
+        </View>
+
+        {exercise.instructions.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle} accessibilityRole="header">
+              How to do it
+            </Text>
+            {exercise.instructions.map((step, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
+              <View key={i} style={styles.step}>
+                <Text style={styles.stepNumber}>{i + 1}</Text>
+                <Text style={styles.stepText}>{step}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {exercise.archived && (
+          <Text style={styles.muted}>
+            Archived exercises are hidden from the picker. Workouts that use
+            them still show them.
+          </Text>
+        )}
+
+        <View style={styles.actions}>
+          {custom && (
+            <Button
+              label="Edit"
+              disabled={busy}
+              onPress={() =>
+                router.push({
+                  pathname: "/exercises/edit",
+                  params: { id: exercise.id },
+                })
+              }
+            />
+          )}
+          {custom &&
+            (exercise.archived ? (
+              <Button
+                label="Unarchive"
+                kind="plain"
+                disabled={busy}
+                onPress={() => setArchived(false)}
+              />
+            ) : (
+              <Button
+                label="Archive"
+                kind="danger"
+                disabled={busy}
+                onPress={() => setArchived(true)}
+              />
+            ))}
+        </View>
+      </ScrollView>
+      {/* Pinned, so adding never means scrolling past the instructions. */}
+      {canAdd && (
+        <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
           <Button
             label="Add to workout"
             kind="primary"
             busy={busy}
             onPress={add}
           />
-        )}
-        {custom && (
-          <Button
-            label="Edit"
-            disabled={busy}
-            onPress={() =>
-              router.push({
-                pathname: "/exercises/edit",
-                params: { id: exercise.id },
-              })
-            }
-          />
-        )}
-        {custom &&
-          (exercise.archived ? (
-            <Button
-              label="Unarchive"
-              kind="plain"
-              disabled={busy}
-              onPress={() => setArchived(false)}
-            />
-          ) : (
-            <Button
-              label="Archive"
-              kind="danger"
-              disabled={busy}
-              onPress={() => setArchived(true)}
-            />
-          ))}
-      </View>
-    </ScrollView>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -189,7 +196,15 @@ function MuscleLine({
 }
 
 const useStyles = themedStyles((c) => ({
+  flex: { flex: 1 },
   screen: { padding: 16, gap: 16, paddingBottom: 40 },
+  bar: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    backgroundColor: c.background,
+    borderTopWidth: 1,
+    borderTopColor: c.surface,
+  },
   title: { fontSize: 26, fontWeight: "700" },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: -6 },
   card: { borderRadius: 16, padding: 16, gap: 12, backgroundColor: c.surface },
