@@ -153,3 +153,25 @@ function safeDecode(value: string, queryComponent: boolean): string | null {
     return null;
   }
 }
+
+/**
+ * Parses the `/invite` route's search params, which Expo Router fills from a
+ * `lite://invite?server=...&token=...` link. The values arrive decoded, so they
+ * are encoded again and checked the same way as a pasted link.
+ */
+export function parseInviteParams(
+  params: { server?: string | string[]; token?: string | string[] },
+  currentServerUrl: string,
+): ParsedFriendInvite {
+  const first = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v[0] : v;
+  const server = first(params.server);
+  const token = first(params.token);
+  const query = [
+    server !== undefined && `server=${encodeURIComponent(server)}`,
+    token !== undefined && `token=${encodeURIComponent(token)}`,
+  ]
+    .filter(Boolean)
+    .join("&");
+  return parseFriendInviteInput(`lite://invite?${query}`, currentServerUrl);
+}

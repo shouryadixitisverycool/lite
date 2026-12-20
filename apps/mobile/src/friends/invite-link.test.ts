@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeServerOrigin, parseFriendInviteInput } from "./invite-link";
+import {
+  normalizeServerOrigin,
+  parseFriendInviteInput,
+  parseInviteParams,
+} from "./invite-link";
 
 const TOKEN = "k3Jd9aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-";
 const CURRENT_SERVER = "https://lite.example.com";
@@ -266,5 +270,43 @@ describe("parseFriendInviteInput", () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.reason).toBe("invalid");
     });
+  });
+});
+
+describe("parseInviteParams", () => {
+  const server = "https://lite.example.com";
+  const token = "abcdefghijklmnop_-12";
+  it("accepts decoded params for the current server", () => {
+    expect(parseInviteParams({ server, token }, `${server}/`)).toEqual({
+      ok: true,
+      token,
+      serverOrigin: server,
+    });
+  });
+  it("takes the first value of repeated params", () => {
+    expect(
+      parseInviteParams({ server: [server, "x"], token: [token] }, server),
+    ).toMatchObject({ ok: true, token });
+  });
+  it("accepts a token without a server", () => {
+    expect(parseInviteParams({ token }, server)).toEqual({
+      ok: true,
+      token,
+      serverOrigin: null,
+    });
+  });
+  it("flags another server", () => {
+    expect(
+      parseInviteParams({ server: "https://other.example", token }, server),
+    ).toMatchObject({ ok: false, reason: "different_server" });
+  });
+  it("rejects a missing or malformed token", () => {
+    expect(parseInviteParams({ server }, server)).toMatchObject({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(parseInviteParams({ server, token: "short" }, server)).toMatchObject(
+      { ok: false, reason: "invalid" },
+    );
   });
 });

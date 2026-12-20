@@ -1,3 +1,5 @@
+import { formatWeight, type WeightUnit } from "@lite/core";
+
 type NameOf = (exerciseId: string) => string | undefined;
 
 const DAY_MS = 24 * 3_600_000;
@@ -112,4 +114,62 @@ export function reactionSummary(
 export function distanceLabel(meters: number): string {
   if (meters < 1000) return `${meters} m`;
   return `${Math.round(meters / 10) / 100} km`;
+}
+
+const PR_KIND_LABELS: Record<string, string> = {
+  weight: "Weight PR",
+  reps: "Reps PR",
+  volume: "Volume PR",
+  oneRm: "1RM PR",
+  duration: "Time PR",
+  distance: "Distance PR",
+};
+
+/** The badge for one PR kind. Kinds from a newer app show as plain "PR". */
+export function prKindLabel(kind: string): string {
+  return PR_KIND_LABELS[kind] ?? "PR";
+}
+
+/** "Expires today", "Expires tomorrow" or "Expires in N days". Null when the time didn't parse. */
+export function expiresLabel(expiresAt: string, nowMs: number): string | null {
+  const ms = Date.parse(expiresAt);
+  if (Number.isNaN(ms)) return null;
+  if (ms <= nowMs) return "Expired";
+  const days = Math.round((midnight(ms) - midnight(nowMs)) / DAY_MS);
+  if (days <= 0) return "Expires today";
+  if (days === 1) return "Expires tomorrow";
+  return `Expires in ${days} days`;
+}
+
+/** Who reacted, for a chip's accessibility label: "You and Mira", "Mira, Jun and You". */
+export function namesLabel(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00". */
+export function setValueLabel(
+  set: {
+    weightG: number | null;
+    reps: number | null;
+    durationS: number | null;
+    distanceM: number | null;
+  },
+  unit: WeightUnit,
+): string {
+  const weight = set.weightG !== null ? formatWeight(set.weightG, unit) : null;
+  const load =
+    weight !== null && set.reps !== null
+      ? `${weight} × ${set.reps}`
+      : (weight ??
+        (set.reps !== null
+          ? `${set.reps} ${set.reps === 1 ? "rep" : "reps"}`
+          : null));
+  return [
+    load,
+    set.durationS !== null ? clockLabel(set.durationS) : null,
+    set.distanceM !== null ? distanceLabel(set.distanceM) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

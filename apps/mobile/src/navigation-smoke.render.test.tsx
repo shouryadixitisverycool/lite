@@ -307,7 +307,7 @@ describe("navigation render smoke test", () => {
     }
   });
 
-  it("walks first launch -> onboarding -> home -> workout -> friends without render or console errors", async () => {
+  it("walks first launch -> onboarding -> home -> workout -> friends -> friend workout without render or console errors", async () => {
     const router = await renderRouter("./src/app");
     // Pin the fake clock installed by renderRouter so relative labels stay deterministic.
     jest.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
@@ -369,16 +369,26 @@ describe("navigation render smoke test", () => {
     // 5. Opening Friends navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);
     await waitFor(() => {
-      expect(screen.getByText("No friends yet.")).toBeTruthy();
+      expect(screen.getByText("No friends yet")).toBeTruthy();
     });
     expect(router.getPathname()).toBe("/friends");
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Seed fake friends (dev)" }),
     );
-    expect(await screen.findByText(/Training now\./)).toBeTruthy();
+    expect(await screen.findByText("Training now")).toBeTruthy();
     expect(screen.getAllByText("Mira").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Jun").length).toBeGreaterThan(0);
+
+    // 6. The live friend's card opens the follow-along screen.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Mira is training now/ }),
+    );
+    await waitFor(() => {
+      expect(router.getPathname()).toMatch(/^\/friend-workout\//);
+    });
+    expect(await screen.findByText("Remove friend")).toBeTruthy();
+    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 });
