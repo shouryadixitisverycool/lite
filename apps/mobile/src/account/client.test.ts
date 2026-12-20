@@ -303,4 +303,21 @@ describe("signUp", () => {
   ])("maps %s", async (_name, reply, message) => {
     expect(await register(reply).result).toEqual({ ok: false, message });
   });
+
+  it("asks for the invite code when it's blank, without calling the server", async () => {
+    const server = fakeServer({});
+    const result = await signUp({
+      serverUrl: "https://lite.example.test",
+      inviteCode: "  ",
+      username: "test_lifter",
+      password: "correct horse",
+      device: DEVICE,
+      fetch: server.fetch,
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: "Enter the invite code from whoever runs the server.",
+    });
+    expect(server.calls).toEqual([]);
+  });
 });

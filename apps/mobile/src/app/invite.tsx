@@ -35,7 +35,7 @@ export default function InviteScreen() {
       if (!r.ok) return setError(r.message);
       router.replace({
         pathname: "/friends",
-        params: { added: r.friend.displayName },
+        params: { added: r.friend.userId, addedName: r.friend.displayName },
       });
     });
   };

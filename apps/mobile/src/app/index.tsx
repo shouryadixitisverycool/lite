@@ -82,9 +82,11 @@ export default function WorkoutScreen() {
             );
           }}
         />
-        <Link href="/dev/stepper">
-          <Text style={styles.link}>Try the NumberStepper</Text>
-        </Link>
+        {__DEV__ && (
+          <Link href="/dev/stepper">
+            <Text style={styles.link}>Try the NumberStepper</Text>
+          </Link>
+        )}
       </View>
     );
   }

@@ -753,6 +753,24 @@ describe("friends and live follow-along", () => {
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
   });
 
+  it("names the new friend in the banner by their current display name", async () => {
+    await open(
+      `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Accept invite" }),
+    );
+    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+
+    const sam = net.server.owners.find((o) => o.userId === SAM);
+    if (!sam) throw new Error("Sam isn't on the fake server");
+    sam.displayName = "Samira";
+    await net.changed(SAM);
+    expect(
+      await screen.findByText("You and Samira are now friends"),
+    ).toBeTruthy();
+  });
+
   it("refuses a deep link for another server", async () => {
     await open(
       `/invite?server=${encodeURIComponent("https://other.example")}&token=${INVITE_TOKEN}`,

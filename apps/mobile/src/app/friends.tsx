@@ -58,7 +58,10 @@ export default function FriendsScreen() {
   const app = useAppStore();
   const router = useRouter();
   // Set by the invite screen after accepting, so the confirmation shows here.
-  const { added } = useLocalSearchParams<{ added?: string }>();
+  const { added, addedName } = useLocalSearchParams<{
+    added?: string;
+    addedName?: string;
+  }>();
   const [view, setView] = useState<{
     overview: FriendsOverview;
     nowMs: number;
@@ -145,6 +148,10 @@ export default function FriendsScreen() {
   );
   // Friends' timestamps come from server time, so live elapsed time does too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
+  // The pulled name, once it arrives, is newer than the one the accept returned.
+  const addedFriendName =
+    overview.friends.find((f) => f.owner.userId === added)?.owner.displayName ??
+    addedName;
   const openWorkout = (id: string) =>
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
 
@@ -166,9 +173,13 @@ export default function FriendsScreen() {
           style={styles.banner}
           accessibilityRole="button"
           accessibilityHint="Dismisses this message"
-          onPress={() => router.setParams({ added: undefined })}
+          onPress={() =>
+            router.setParams({ added: undefined, addedName: undefined })
+          }
         >
-          <Text style={styles.bannerText}>You and {added} are now friends</Text>
+          <Text style={styles.bannerText}>
+            You and {addedFriendName} are now friends
+          </Text>
         </Pressable>
       ) : null}
       {overview.friends.length === 0 ? (
