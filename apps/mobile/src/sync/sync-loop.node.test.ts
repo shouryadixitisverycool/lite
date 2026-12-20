@@ -9,7 +9,7 @@ import {
 import { expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
-import { startSync, updateBanner } from "./sync-loop";
+import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -213,6 +213,28 @@ it("names the side to update when the protocol blocks sync", () => {
     "Your lite server is older than this app. Ask whoever runs it to update.",
   );
   expect(updateBanner({ kind: "unauthorized" })).toBeNull();
+});
+
+it("treats pr_recomputed as a local row change even on a 0-row recovery pull", () => {
+  expect(cycleChangedRows({ type: "pr_recomputed" })).toBe(true);
+  expect(
+    cycleChangedRows({
+      type: "cycle_succeeded",
+      pushedOps: 1,
+      rejectedOps: 0,
+      pulledPages: 1,
+      pulledRows: 0,
+    }),
+  ).toBe(false);
+  expect(
+    cycleChangedRows({
+      type: "cycle_succeeded",
+      pushedOps: 0,
+      rejectedOps: 0,
+      pulledPages: 1,
+      pulledRows: 2,
+    }),
+  ).toBe(true);
 });
 
 it("recomputes prKinds over the user's sets when first sync finishes", async () => {

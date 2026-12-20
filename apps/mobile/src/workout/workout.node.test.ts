@@ -370,6 +370,71 @@ describe("PR badge maintenance across edits and undo", () => {
     await t.run((tx) => t.actions.uncompleteSet(tx, set1));
     expect((await t.getSet(set2))?.prKinds).toEqual([]);
   });
+
+  it("updates later workouts' PR badges when an earlier unfinished workout is edited or unticked", async () => {
+    const t = await setup();
+    // Sunday baseline: 50 kg x 5 (finished).
+    const sunday = await t.workout("2026-12-13T09:00:00.000Z", [
+      [BENCH, [[50_000, 5, true]]],
+    ]);
+    await t.run((tx) =>
+      t.actions.finishWorkout(tx, sunday.workoutId, "2026-12-13T10:00:00.000Z"),
+    );
+
+    // Monday: 60 kg x 5, left unfinished.
+    const monday = await t.workout("2026-12-14T09:00:00.000Z", [
+      [BENCH, [[60_000, 5, false]]],
+    ]);
+    const monSet = monday.setIds[0]?.[0] as Uuid;
+    await t.run((tx) =>
+      t.actions.completeSet(tx, monSet, "2026-12-14T09:05:00.000Z"),
+    );
+
+    // Tuesday (e.g., logged on another device and pulled in): 70 kg x 5, finished.
+    const tuesday = await t.workout("2026-12-15T09:00:00.000Z", [
+      [BENCH, [[70_000, 5, false]]],
+    ]);
+    const tueSet = tuesday.setIds[0]?.[0] as Uuid;
+    await t.run((tx) =>
+      t.actions.completeSet(tx, tueSet, "2026-12-15T09:05:00.000Z"),
+    );
+    await t.run((tx) =>
+      t.actions.finishWorkout(
+        tx,
+        tuesday.workoutId,
+        "2026-12-15T10:00:00.000Z",
+      ),
+    );
+    expect((await t.getSet(tueSet))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Raise Monday to 80 kg -> Tuesday's stale PR badges are cleared!
+    await t.run((tx) => t.actions.setWeight(tx, monSet, 80_000));
+    expect((await t.getSet(monSet))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect((await t.getSet(tueSet))?.prKinds).toEqual([]);
+
+    // Untick Monday (its only completed set) -> Tuesday beats Sunday again!
+    await t.run((tx) => t.actions.uncompleteSet(tx, monSet));
+    expect((await t.getSet(monSet))?.prKinds).toEqual([]);
+    expect((await t.getSet(tueSet))?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Re-complete Monday (80 kg) -> Tuesday's PR badges clear again!
+    await t.run((tx) =>
+      t.actions.completeSet(tx, monSet, "2026-12-14T09:05:00.000Z"),
+    );
+    expect((await t.getSet(tueSet))?.prKinds).toEqual([]);
+  });
 });
 
 describe("addReps", () => {

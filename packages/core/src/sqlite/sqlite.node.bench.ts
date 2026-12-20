@@ -12,6 +12,7 @@ import {
   type PullResponse,
   type PullWorkout,
   readCustomExercises,
+  readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
   readRecentExerciseIds,
   type SqlDatabase,
@@ -551,6 +552,12 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       ownerId: SELF,
       exerciseId: liveExerciseId,
       beforeStartedAt: iso(NOW_MS),
+      excludeWorkoutId: liveWorkoutId,
+    });
+    await readExerciseWorkoutsFrom(recording, {
+      ownerId: SELF,
+      exerciseId: liveExerciseId,
+      fromStartedAt: iso(NOW_MS),
       excludeWorkoutId: liveWorkoutId,
     });
 

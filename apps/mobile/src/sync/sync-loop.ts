@@ -15,12 +15,14 @@ import {
 import type { Session } from "@/account/client";
 
 /**
- * Whether a cycle changed local rows: a pull brought some, or the server
- * rejected a push and its row reverted. Push-only cycles, one per logged
- * set, change nothing on screen, so readers skip them.
+ * Whether a cycle changed local rows: a pull brought some, the server
+ * rejected a push and its row reverted, or a first-sync PR recompute updated
+ * local `prKinds` (even on a 0-row recovery page). Push-only cycles, one per
+ * logged set, change nothing on screen, so readers skip them.
  */
 export const cycleChangedRows = (e: SyncEngineEvent) =>
-  e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0);
+  e.type === "pr_recomputed" ||
+  (e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0));
 
 /**
  * The banner for a block that needs an update on one side
