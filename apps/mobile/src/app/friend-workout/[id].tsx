@@ -2,6 +2,7 @@ import {
   type FriendWorkoutDetail,
   type FriendWorkoutDetailEntry,
   readFriendWorkoutDetail,
+  resolveExerciseName,
   type WeightUnit,
 } from "@lite/core";
 import {
@@ -41,7 +42,6 @@ import {
   whenLabel,
 } from "@/friends/logic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { exerciseById } from "@/workout/exercises";
 import { setLabels } from "@/workout/logic";
 
 // Keeps elapsed time current while the friend trains. Sets arrive through sync, not this clock.
@@ -275,7 +275,7 @@ function EntryCard({
 }) {
   const styles = useStyles();
   const name =
-    exerciseById(entry.entry.exerciseId)?.name ??
+    resolveExerciseName(entry.entry.exerciseId) ??
     entry.customExerciseName ??
     "Unknown exercise";
   const labels = setLabels(entry.sets.map((s) => s.set.type));

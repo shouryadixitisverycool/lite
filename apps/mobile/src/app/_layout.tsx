@@ -32,6 +32,11 @@ export default function RootLayout() {
               name="add-friend"
               options={{ presentation: "modal" }}
             />
+            {/* The picker slides up over the workout. Details and the editor push on top of it. */}
+            <Stack.Screen
+              name="exercises/index"
+              options={{ presentation: "modal" }}
+            />
           </Stack>
         </AppStoreProvider>
       </View>

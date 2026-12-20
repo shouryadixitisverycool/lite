@@ -9,6 +9,7 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  LIBRARY_EXERCISES,
   type LiveSocket,
   PROTOCOL_VERSION,
   type PullCustomExercise,
@@ -116,12 +117,9 @@ const JUN_PR_SET: Uuid = "0193c8a1-0000-7000-8000-0000000000c3";
 const ZERCHER: Uuid = "0193c8a1-0000-7000-8000-0000000000d1";
 const INVITE_TOKEN = "k3Jd9aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-";
 
-// Library ids, the same formula as the app's exercise list.
-const { EXERCISES } = require("@/workout/exercises") as {
-  EXERCISES: readonly { id: Uuid; name: string }[];
-};
+// Any of the 897 seeded exercises resolves by name, not just a hardcoded few.
 const exerciseId = (name: string) => {
-  const e = EXERCISES.find((x) => x.name === name);
+  const e = LIBRARY_EXERCISES.find((x) => x.name === name);
   if (!e) throw new Error(`no exercise ${name}`);
   return e.id;
 };
@@ -178,10 +176,15 @@ function initialServer() {
     routineId: null,
     source: "app",
     entries: [
-      entry("0193c8a1-0000-7000-8000-0000000000e1", exerciseId("Squat"), 0, [
-        set("0193c8a1-0000-7000-8000-0000000000f1", 0, 80, 5, 12),
-        set("0193c8a1-0000-7000-8000-0000000000f2", 1, 80, 5, 8),
-      ]),
+      entry(
+        "0193c8a1-0000-7000-8000-0000000000e1",
+        exerciseId("Barbell Squat"),
+        0,
+        [
+          set("0193c8a1-0000-7000-8000-0000000000f1", 0, 80, 5, 12),
+          set("0193c8a1-0000-7000-8000-0000000000f2", 1, 80, 5, 8),
+        ],
+      ),
     ],
   };
   const junDone: PullWorkout = {
@@ -197,7 +200,7 @@ function initialServer() {
     entries: [
       entry(
         "0193c8a1-0000-7000-8000-0000000000e2",
-        exerciseId("Bench press"),
+        exerciseId("Incline Dumbbell Press"),
         0,
         [
           set("0193c8a1-0000-7000-8000-0000000000c1", 0, 60, 8, 1540),
@@ -467,26 +470,26 @@ describe("friends and live follow-along", () => {
     await open("/friends");
 
     // Live friend.
-    expect(await screen.findByText("Squat, 2 sets done")).toBeTruthy();
+    expect(await screen.findByText("Barbell Squat, 2 sets done")).toBeTruthy();
     expect(screen.getByText("Training now")).toBeTruthy();
     expect(screen.getByText("20 min")).toBeTruthy();
     expect(screen.getByText("Follow along ›")).toBeTruthy();
 
     // Finished friend, with the custom exercise name from custom_exercises.
-    expect(screen.getByText("3 sets Bench press")).toBeTruthy();
+    expect(screen.getByText("3 sets Incline Dumbbell Press")).toBeTruthy();
     expect(screen.getByText("1 set Zercher carry")).toBeTruthy();
-    expect(screen.getByText("Bench press 65 kg × 5")).toBeTruthy();
+    expect(screen.getByText("Incline Dumbbell Press 65 kg × 5")).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
 
     // One tap reacts: written to SQLite, queued for push, shown at once.
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "React to Jun's Bench press 65 kg × 5 PR",
+        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
       }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "Remove your reaction to Jun's Bench press 65 kg × 5 PR",
+        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
       }),
     ).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
@@ -496,12 +499,12 @@ describe("friends and live follow-along", () => {
     // A second tap takes it back.
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Remove your reaction to Jun's Bench press 65 kg × 5 PR",
+        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
       }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "React to Jun's Bench press 65 kg × 5 PR",
+        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
       }),
     ).toBeTruthy();
     expect(screen.queryByText("1")).toBeNull();
@@ -513,7 +516,7 @@ describe("friends and live follow-along", () => {
     const router = await open("/friends");
     await fireEvent.press(
       await screen.findByRole("button", {
-        name: "Mira is training now. Squat, 2 sets done",
+        name: "Mira is training now. Barbell Squat, 2 sets done",
       }),
     );
     await waitFor(() =>
@@ -521,7 +524,7 @@ describe("friends and live follow-along", () => {
     );
     expect(await screen.findByText("20 min · 2 sets")).toBeTruthy();
     expect(screen.getByText("Training now")).toBeTruthy();
-    expect(screen.getByText("Squat")).toBeTruthy();
+    expect(screen.getByText("Barbell Squat")).toBeTruthy();
     expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
 
     // Mira logs a set. The server nudges over /v1/live and the app pulls.
@@ -558,7 +561,7 @@ describe("friends and live follow-along", () => {
       await open(`/friend-workout/${MIRA_WORKOUT}`);
       expect(await screen.findByText("20 min · 2 sets")).toBeTruthy();
       // Sets there on the first read never fade.
-      expect(opacityAround("Squat")).toBeUndefined();
+      expect(opacityAround("Barbell Squat")).toBeUndefined();
 
       const live = net.server.workouts[0];
       if (!live) throw new Error("fixture");
@@ -602,7 +605,7 @@ describe("friends and live follow-along", () => {
       expect(screen.queryByText("No workouts yet")).toBeNull(),
     );
     expect(screen.queryAllByText("Noa")).toHaveLength(0);
-    expect(screen.getByText("Squat, 2 sets done")).toBeTruthy();
+    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
   });
 
   it("shows a live friend who hasn't logged a set yet", async () => {
@@ -630,11 +633,13 @@ describe("friends and live follow-along", () => {
     expect(screen.getByText("Zercher carry")).toBeTruthy();
     expect(screen.getByText("Weight PR")).toBeTruthy();
     await fireEvent.press(
-      screen.getByRole("button", { name: "React to Bench press 65 kg × 5 PR" }),
+      screen.getByRole("button", {
+        name: "React to Incline Dumbbell Press 65 kg × 5 PR",
+      }),
     );
     expect(
       await screen.findByRole("button", {
-        name: "Remove your reaction to Bench press 65 kg × 5 PR",
+        name: "Remove your reaction to Incline Dumbbell Press 65 kg × 5 PR",
       }),
     ).toBeTruthy();
     expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
@@ -659,9 +664,9 @@ describe("friends and live follow-along", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     await waitFor(() =>
-      expect(screen.queryByText("3 sets Bench press")).toBeNull(),
+      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
     );
-    expect(screen.getByText("Squat, 2 sets done")).toBeTruthy();
+    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
   });
 
   it("shows a missing workout without crashing", async () => {

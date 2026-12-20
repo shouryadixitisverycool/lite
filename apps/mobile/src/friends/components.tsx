@@ -1,13 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Animated,
-  Pressable,
-  View,
-} from "react-native";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { Text, themedStyles } from "@/ui/theme";
 import { namesLabel, type ReactionSummary } from "./logic";
+
+export { Button } from "@/ui/button";
 
 // The last answer from the system, so rows that mount later know it at once.
 let lastReduceMotion: boolean | null = null;
@@ -214,58 +210,6 @@ export function PrBadge({ children }: { children: string }) {
   );
 }
 
-export function Button({
-  label,
-  onPress,
-  kind = "secondary",
-  busy = false,
-  disabled = false,
-  accessibilityLabel,
-}: {
-  label: string;
-  onPress: () => void;
-  kind?: "primary" | "secondary" | "plain" | "danger";
-  busy?: boolean;
-  disabled?: boolean;
-  accessibilityLabel?: string;
-}) {
-  const styles = useStyles();
-  const c = useColors();
-  const off = disabled || busy;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: off, busy }}
-      style={({ pressed }) => [
-        styles.button,
-        kind === "primary" && styles.buttonPrimary,
-        kind === "secondary" && styles.buttonSecondary,
-        (kind === "plain" || kind === "danger") && styles.buttonPlain,
-        off && styles.disabled,
-        pressed && styles.pressed,
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={kind === "primary" ? c.onPrimary : c.text} />
-      ) : (
-        <Text
-          style={[
-            styles.buttonText,
-            kind === "primary" && styles.buttonPrimaryText,
-            kind === "plain" && styles.buttonPlainText,
-            kind === "danger" && styles.buttonDangerText,
-          ]}
-        >
-          {label}
-        </Text>
-      )}
-    </Pressable>
-  );
-}
-
 const useStyles = themedStyles((c) => ({
   dotBox: { alignItems: "center", justifyContent: "center" },
   dot: { backgroundColor: c.success },
@@ -277,7 +221,6 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   pressed: { opacity: 0.7 },
-  disabled: { opacity: 0.5 },
   section: {
     fontSize: 13,
     fontWeight: "600",
@@ -311,18 +254,4 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.pr,
   },
   badgeText: { fontSize: 12, fontWeight: "700" },
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 20,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonPrimary: { backgroundColor: c.primary },
-  buttonSecondary: { backgroundColor: c.secondary },
-  buttonPlain: { minHeight: 44, paddingHorizontal: 12 },
-  buttonText: { fontSize: 16, fontWeight: "600" },
-  buttonPrimaryText: { color: c.onPrimary },
-  buttonPlainText: { color: c.primary },
-  buttonDangerText: { color: c.error },
 }));

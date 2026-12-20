@@ -2,6 +2,7 @@ import {
   type FriendOverview,
   type FriendsOverview,
   readFriendsOverview,
+  resolveExerciseName,
   type WeightUnit,
 } from "@lite/core";
 import {
@@ -40,7 +41,6 @@ import {
   whenLabel,
 } from "@/friends/logic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { exerciseById } from "@/workout/exercises";
 
 // "Training now" ends 3 hours after a friend's last activity, elapsed time
 // counts minutes, and day labels change at midnight, so the screen re-reads
@@ -135,8 +135,9 @@ export default function FriendsScreen() {
   );
   if (!view) return header;
   const { overview, nowMs } = view;
+  // The seeded library first, then the custom exercises the pull brought.
   const nameOf: NameOf = (id) =>
-    exerciseById(id)?.name ?? overview.customExerciseNames[id];
+    resolveExerciseName(id, overview.customExerciseNames) ?? undefined;
   const live = overview.friends.filter(
     (f) => f.activity.kind === "training_now",
   );

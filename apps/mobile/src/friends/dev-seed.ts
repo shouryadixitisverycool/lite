@@ -1,10 +1,11 @@
-import type {
-  StoredExerciseEntry,
-  StoredWorkoutSet,
-  SyncStoreTx,
-  Uuid,
+import {
+  getLibraryExercise,
+  libraryExerciseId,
+  type StoredExerciseEntry,
+  type StoredWorkoutSet,
+  type SyncStoreTx,
+  type Uuid,
 } from "@lite/core";
-import { EXERCISES } from "../workout/exercises";
 
 // Made-up friends, so the friends screen can be looked at without a server. Fixed ids, so seeding again replaces the rows.
 const MIRA: Uuid = "00000000-0000-7000-8000-00000000f001";
@@ -19,8 +20,13 @@ export async function seedFakeFriends(
   nowMs: number,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
-  const [squat, bench, , , row] = EXERCISES;
-  if (!squat || !bench || !row) throw new Error("exercise list changed");
+  // free-exercise-db ids. Library ids never change (docs/sync/data-model.md).
+  const [squat, bench, row] = [
+    "Barbell_Squat",
+    "Barbell_Bench_Press_-_Medium_Grip",
+    "Bent_Over_Barbell_Row",
+  ].map((source) => getLibraryExercise(libraryExerciseId(source)));
+  if (!squat || !bench || !row) throw new Error("exercise library changed");
 
   // Keeps the owners a pull brought. The next pull drops the fake ones again, since the server doesn't list them.
   const fake = [
