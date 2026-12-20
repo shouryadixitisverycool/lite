@@ -4,6 +4,8 @@ import {
   dayLetters,
   distanceLabel,
   durationLabel,
+  elapsedLabel,
+  reactionSummary,
   setsLabel,
   trainingNowLabel,
   whenLabel,
@@ -94,5 +96,93 @@ describe("distanceLabel", () => {
     expect(distanceLabel(800)).toBe("800 m");
     expect(distanceLabel(5250)).toBe("5.25 km");
     expect(distanceLabel(10_000)).toBe("10 km");
+  });
+});
+
+describe("elapsedLabel", () => {
+  const MIN = 60_000;
+  const now = at(16, 10);
+
+  it("says Just started under one minute and for small future clock skew", () => {
+    expect(elapsedLabel(now, now)).toBe("Just started");
+    expect(elapsedLabel(now - 59_999, now)).toBe("Just started");
+    expect(elapsedLabel(now + 30_000, now)).toBe("Just started");
+    expect(elapsedLabel(now + 5 * MIN, now)).toBe("Just started");
+  });
+
+  it("formats elapsed minutes, hours, and hours + minutes", () => {
+    expect(elapsedLabel(now - MIN, now)).toBe("1 min");
+    expect(elapsedLabel(now - 12 * MIN, now)).toBe("12 min");
+    expect(elapsedLabel(now - 60 * MIN, now)).toBe("1 h");
+    expect(elapsedLabel(now - 65 * MIN, now)).toBe("1 h 5 min");
+    expect(elapsedLabel(now - 120 * MIN, now)).toBe("2 h");
+  });
+
+  it("returns null for NaN, non-finite inputs, or timestamps > 5 min in the future", () => {
+    expect(elapsedLabel(Number.NaN, now)).toBeNull();
+    expect(elapsedLabel(now, Number.NaN)).toBeNull();
+    expect(elapsedLabel(Number.POSITIVE_INFINITY, now)).toBeNull();
+    expect(elapsedLabel(now + 5 * MIN + 1, now)).toBeNull();
+  });
+});
+
+describe("reactionSummary", () => {
+  const names = {
+    "u-self": "Sam",
+    "u-ria": "Ria",
+    "u-jun": "Jun",
+    "u-blank": "   ",
+  };
+
+  it("returns zeroed summary when empty or all removed", () => {
+    expect(reactionSummary([], "u-self", names)).toEqual({
+      count: 0,
+      reactedByMe: false,
+      names: [],
+    });
+    expect(
+      reactionSummary(
+        [
+          { ownerId: "u-self", removed: true },
+          { ownerId: "u-ria", removed: true },
+        ],
+        "u-self",
+        names,
+      ),
+    ).toEqual({
+      count: 0,
+      reactedByMe: false,
+      names: [],
+    });
+  });
+
+  it("counts active reactions, flags self, and resolves display names", () => {
+    expect(
+      reactionSummary(
+        [
+          { ownerId: "u-ria" },
+          { ownerId: "u-jun", removed: true },
+          { ownerId: "u-self", removed: false },
+          { ownerId: "u-unknown" },
+          { ownerId: "u-blank" },
+        ],
+        "u-self",
+        names,
+      ),
+    ).toEqual({
+      count: 4,
+      reactedByMe: true,
+      names: ["Ria", "You", "Friend", "Friend"],
+    });
+  });
+
+  it("does not leak Object.prototype properties as owner names", () => {
+    expect(reactionSummary([{ ownerId: "toString" }], "u-self", names)).toEqual(
+      {
+        count: 1,
+        reactedByMe: false,
+        names: ["Friend"],
+      },
+    );
   });
 });

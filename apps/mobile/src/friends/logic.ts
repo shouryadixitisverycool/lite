@@ -63,6 +63,51 @@ export function clockLabel(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
+const MINUTE_MS = 60_000;
+const MAX_CLOCK_SKEW_MS = 5 * MINUTE_MS;
+
+/** Elapsed time for a live workout ("Just started", "12 min", "1 h 5 min"). */
+export function elapsedLabel(startedMs: number, nowMs: number): string | null {
+  if (!Number.isFinite(startedMs) || !Number.isFinite(nowMs)) return null;
+  const diffMs = nowMs - startedMs;
+  if (diffMs < -MAX_CLOCK_SKEW_MS) return null;
+  if (diffMs < MINUTE_MS) return "Just started";
+  const minutes = Math.floor(diffMs / MINUTE_MS);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+export interface ReactionSummary {
+  count: number;
+  reactedByMe: boolean;
+  names: string[];
+}
+
+/** Active reactions for display: count, whether self reacted, and display names. */
+export function reactionSummary(
+  reactions: readonly { ownerId: string; removed?: boolean }[],
+  selfUserId: string,
+  ownerNames: Readonly<Record<string, string>>,
+): ReactionSummary {
+  let reactedByMe = false;
+  const names: string[] = [];
+  for (const reaction of reactions) {
+    if (reaction.removed === true) continue;
+    if (reaction.ownerId === selfUserId) {
+      reactedByMe = true;
+      names.push("You");
+    } else {
+      const name = Object.hasOwn(ownerNames, reaction.ownerId)
+        ? ownerNames[reaction.ownerId]
+        : undefined;
+      names.push(name && name.trim().length > 0 ? name : "Friend");
+    }
+  }
+  return { count: names.length, reactedByMe, names };
+}
+
 /** A distance set, like "800 m" or "5.25 km". */
 export function distanceLabel(meters: number): string {
   if (meters < 1000) return `${meters} m`;
