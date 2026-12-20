@@ -54,6 +54,8 @@ export default function WorkoutScreen() {
   // The exercise or set the user picked. Null follows the current set.
   const [focus, setFocus] = useState<Focus>(null);
   // Set by sync events: a backoff or block means the outbox can't drain.
+  // The deck's number pad covers the rest strip, which stays mounted under it.
+  const [padOpen, setPadOpen] = useState(false);
   const [offline, setOffline] = useState(() =>
     ["backoff", "blocked"].includes(app.sync.engine.getState().status),
   );
@@ -112,7 +114,12 @@ export default function WorkoutScreen() {
     return (
       <View style={styles.screen}>
         <Stack.Screen
-          options={{ title: "Lite", headerRight: renderFriendsLink }}
+          // Options merge, so undo the workout screen's hidden header after Finish.
+          options={{
+            title: "Lite",
+            headerShown: true,
+            headerRight: renderFriendsLink,
+          }}
         />
         <Button
           label="Start workout"
@@ -255,7 +262,7 @@ export default function WorkoutScreen() {
         </View>
       </ScrollView>
       <View style={[styles.deck, { paddingBottom: insets.bottom }]}>
-        {deckEntry && deckSet ? (
+        {deckEntry && deckSet && (
           <Deck
             key={deckSet.id}
             app={app}
@@ -265,11 +272,13 @@ export default function WorkoutScreen() {
             equipment={deckExercise?.equipment ?? null}
             write={write}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
-            rest={<RestBar timer={rest} onChange={setRest} />}
+            onPadOpen={setPadOpen}
           />
-        ) : (
-          <RestBar timer={rest} onChange={setRest} />
         )}
+        {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
+        <View style={padOpen && styles.hidden}>
+          <RestBar timer={rest} onChange={setRest} />
+        </View>
       </View>
     </View>
   );
@@ -507,13 +516,20 @@ function Deck(props: {
   equipment: string | null;
   write(fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean>;
   onToggle(): void;
-  rest: React.ReactNode;
+  /** Tells the screen to hide the rest strip while the pad is open. */
+  onPadOpen(open: boolean): void;
 }) {
   const styles = useStyles();
   const { app, set, hint, write } = props;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
   const [pad, setPad] = useState<PadState | null>(null);
+  const { onPadOpen } = props;
+  const padShown = pad !== null;
+  useEffect(() => {
+    onPadOpen(padShown);
+    return () => onPadOpen(false);
+  }, [padShown, onPadOpen]);
   // The stepper's weight while dragging, before it commits.
   const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
@@ -651,43 +667,40 @@ function Deck(props: {
           />
         </View>
       ) : (
-        <>
-          <View style={styles.editor}>
-            {field === "weight" ? (
-              <NumberStepper
-                valueGrams={storedG ?? 0}
-                equipment={props.equipment}
-                unit={unit}
-                lastTimeGrams={hint?.weightG ?? null}
-                onChange={setLive}
-                onOpenPad={() => press("weight")}
-                onCommit={(g) =>
-                  void write((tx) => app.actions.setWeight(tx, set.id, g))
-                }
-              />
-            ) : (
-              <View style={styles.repStrip}>
-                {repWindow(hint?.reps ?? reps ?? 8, reps).map((n) => (
-                  <Pressable
-                    key={n}
-                    style={[styles.rep, n === reps && styles.repOn]}
-                    onPress={() => setReps(n)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: n === reps }}
-                    accessibilityLabel={`${n} reps`}
+        <View style={styles.editor}>
+          {field === "weight" ? (
+            <NumberStepper
+              valueGrams={storedG ?? 0}
+              equipment={props.equipment}
+              unit={unit}
+              lastTimeGrams={hint?.weightG ?? null}
+              onChange={setLive}
+              onOpenPad={() => press("weight")}
+              onCommit={(g) =>
+                void write((tx) => app.actions.setWeight(tx, set.id, g))
+              }
+            />
+          ) : (
+            <View style={styles.repStrip}>
+              {repWindow(hint?.reps ?? reps ?? 8, reps).map((n) => (
+                <Pressable
+                  key={n}
+                  style={[styles.rep, n === reps && styles.repOn]}
+                  onPress={() => setReps(n)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: n === reps }}
+                  accessibilityLabel={`${n} reps`}
+                >
+                  <Text
+                    style={[styles.repText, n === reps && styles.repTextOn]}
                   >
-                    <Text
-                      style={[styles.repText, n === reps && styles.repTextOn]}
-                    >
-                      {n}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-          {props.rest}
-        </>
+                    {n}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
       )}
     </View>
   );
@@ -697,6 +710,7 @@ const useStyles = themedStyles((c, dark) => ({
   screen: { padding: 16, gap: 16 },
   link: { color: c.primary, fontSize: 16 },
   workout: { flex: 1, backgroundColor: c.background },
+  hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
   strong: { fontWeight: "600" },

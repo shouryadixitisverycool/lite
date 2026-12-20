@@ -379,6 +379,12 @@ describe("navigation render smoke test", () => {
     );
     expect(await screen.findByText("0 min, 2 of 2 sets")).toBeTruthy();
     expect(screen.getByText("1:30")).toBeTruthy();
+    // The deck moved on twice; the rest notification must still be up.
+    const lastCall = (f: jest.Mock) =>
+      Math.max(0, ...f.mock.invocationCallOrder);
+    expect(lastCall(mockRestNotification.show)).toBeGreaterThan(
+      lastCall(mockRestNotification.hide),
+    );
     expect(
       mockSqliteDb?.prepare("SELECT rest_seconds FROM exercise_entries").all(),
     ).toEqual([{ rest_seconds: null }]);
