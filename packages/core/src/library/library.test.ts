@@ -405,6 +405,47 @@ describe("searchExercises", () => {
     expect(res2.map((e) => e.id)).toContain(benchId);
   });
 
+  it("preserves non-Latin scripts and folds Latin accents during search", () => {
+    const chineseSquat = makeCustom({
+      id: CUSTOM_ID_1,
+      name: "深蹲",
+      equipment: "barbell",
+      primaryMuscles: ["quadriceps"],
+    });
+    const frenchBench = makeCustom({
+      id: CUSTOM_ID_2,
+      name: "Développé couché",
+      equipment: "barbell",
+      primaryMuscles: ["chest"],
+    });
+    const japanesePress = makeCustom({
+      id: CUSTOM_ID_3,
+      name: "ベンチプレス",
+      equipment: "barbell",
+      primaryMuscles: ["chest"],
+    });
+
+    const merged = mergeExerciseCatalog([
+      chineseSquat,
+      frenchBench,
+      japanesePress,
+    ]);
+
+    expect(searchExercises(merged, { query: "深蹲" }).map((e) => e.id)).toEqual(
+      [CUSTOM_ID_1],
+    );
+    expect(searchExercises(merged, { query: "不存在的动作" })).toEqual([]);
+    expect(
+      searchExercises(merged, { query: "ベンチ" }).map((e) => e.id),
+    ).toEqual([CUSTOM_ID_3]);
+    expect(
+      searchExercises(merged, { query: "developpe" }).map((e) => e.id),
+    ).toEqual([CUSTOM_ID_2]);
+    expect(
+      searchExercises(merged, { query: "Développé" }).map((e) => e.id),
+    ).toEqual([CUSTOM_ID_2]);
+  });
+
   it("filters by muscle (primary ahead of secondary), equipment, customOnly, archived, and hidden", () => {
     const latsResults = searchExercises(catalog, { muscle: "lats" });
     expect(latsResults.length).toBeGreaterThan(20);

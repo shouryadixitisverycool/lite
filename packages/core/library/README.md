@@ -26,6 +26,6 @@ node scripts/build-exercise-library.mjs --check
 From [`docs/sync/data-model.md`](../../../docs/sync/data-model.md#seeded-exercise-library):
 
 1. **Never change or reuse an `id`.** Every `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)` and is fixed forever so synced workout history stays valid across app versions.
-2. **Never remove an entry.** To remove an exercise from pickers without breaking old workouts, add `"hidden": true` to that entry instead.
-3. **Bump `libraryVersion`** (top-level integer) whenever `exercises.json` changes.
+2. **Never remove an entry.** To hide an exercise from pickers without breaking old workouts, add its upstream `free-exercise-db` source ID to `HIDDEN_SOURCE_IDS` in [`scripts/build-exercise-library.mjs`](../../../scripts/build-exercise-library.mjs), bump `LIBRARY_VERSION`, and regenerate (`node scripts/build-exercise-library.mjs && pnpm format`).
+3. **Bump `LIBRARY_VERSION`** in `scripts/build-exercise-library.mjs` (top-level `libraryVersion` integer) whenever `exercises.json` changes.
 4. Names, muscles, equipment, and instructions may be corrected in place without changing `id`.

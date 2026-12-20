@@ -38,6 +38,13 @@ const REQUIRED_SOURCE_IDS = [
   "Leg_Press",
 ];
 
+/**
+ * Upstream `free-exercise-db` source IDs to mark `"hidden": true` in
+ * `packages/core/library/exercises.json`. Never remove entries from the
+ * catalog — add their source ID here, bump `LIBRARY_VERSION`, and regenerate.
+ */
+export const HIDDEN_SOURCE_IDS = new Set([]);
+
 const MUSCLE_MAP = {
   abdominals: "abdominals",
   abductors: "abductors",
@@ -288,11 +295,15 @@ function normalizeInstructions(rawInstructions, sourceId) {
     .filter((step) => step.length > 0);
 }
 
-export function buildExerciseLibrary(rawEntries) {
+export function buildExerciseLibrary(
+  rawEntries,
+  { hiddenSourceIds = HIDDEN_SOURCE_IDS } = {},
+) {
   if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
     throw new Error("Expected non-empty array of free-exercise-db entries");
   }
 
+  const hiddenSet = new Set(hiddenSourceIds);
   const seenSourceIds = new Set();
   const seenUuids = new Set();
   const exercises = [];
@@ -332,7 +343,7 @@ export function buildExerciseLibrary(rawEntries) {
     ).filter((m) => !primaryMuscles.includes(m));
     const instructions = normalizeInstructions(raw.instructions, sourceId);
 
-    exercises.push({
+    const entry = {
       id,
       name,
       kind,
@@ -340,13 +351,30 @@ export function buildExerciseLibrary(rawEntries) {
       primaryMuscles,
       secondaryMuscles,
       instructions,
-    });
+    };
+    if (hiddenSet.has(sourceId)) {
+      entry.hidden = true;
+    }
+    exercises.push(entry);
   }
 
   for (const requiredId of REQUIRED_SOURCE_IDS) {
     if (!seenSourceIds.has(requiredId)) {
       throw new Error(
         `Missing required exercise source ID "${requiredId}" expected by apps/mobile`,
+      );
+    }
+    if (hiddenSet.has(requiredId)) {
+      throw new Error(
+        `Required exercise source ID "${requiredId}" cannot be hidden`,
+      );
+    }
+  }
+
+  for (const hiddenId of hiddenSet) {
+    if (!seenSourceIds.has(hiddenId)) {
+      throw new Error(
+        `HIDDEN_SOURCE_IDS contains unknown exercise source ID "${hiddenId}"`,
       );
     }
   }

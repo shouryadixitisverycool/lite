@@ -46,11 +46,23 @@ interface SearchIndexEntry {
 
 const INDEX_CACHE = new WeakMap<ExerciseItem, SearchIndexEntry>();
 
-const NON_ALNUM_RE = /[^a-z0-9]+/g;
+const LATIN_COMBINING_MARKS_RE = /[\u0300-\u036f]+/g;
+const NON_WORD_RE = /[^\p{L}\p{N}\p{M}]+/gu;
 
-/** Normalizes text into lowercase space-separated alphanumeric tokens. */
+/**
+ * Normalizes text into lowercase space-separated Unicode letter/number tokens.
+ * Folds Latin combining diacritics (e.g. `"Développé"` -> `"developpe"`) while
+ * preserving non-Latin scripts such as CJK, Hangul, Kana, Cyrillic, and
+ * Devanagari.
+ */
 export function normalizeSearchText(value: string): string {
-  return value.toLowerCase().replace(NON_ALNUM_RE, " ").trim();
+  return value
+    .normalize("NFD")
+    .replace(LATIN_COMBINING_MARKS_RE, "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(NON_WORD_RE, " ")
+    .trim();
 }
 
 function compactText(normalized: string): string {
