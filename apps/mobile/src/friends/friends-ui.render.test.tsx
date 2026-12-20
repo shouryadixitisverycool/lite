@@ -228,6 +228,7 @@ function initialServer() {
     owners,
     workouts: [miraLive, junDone],
     customExercises: [zercher],
+    invitePreviewStatus: 200,
   };
 }
 
@@ -329,6 +330,14 @@ function installFakeServer() {
           code: "LIFT-2026",
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
+      const preview = /^\/v1\/invites\/([^/]+)$/.exec(url.pathname);
+      if (preview && method === "GET") {
+        if (decodeURIComponent(preview[1] ?? "") !== INVITE_TOKEN)
+          return json(404, { error: "invite_not_found" });
+        if (server.invitePreviewStatus !== 200)
+          return json(server.invitePreviewStatus, { error: "invite_expired" });
+        return json(200, { inviter: { userId: SAM, displayName: "Sam" } });
+      }
       const accept = /^\/v1\/invites\/([^/]+)\/accept$/.exec(url.pathname);
       if (accept && method === "POST") {
         if (decodeURIComponent(accept[1] ?? "") !== INVITE_TOKEN)
@@ -750,12 +759,32 @@ describe("friends and live follow-along", () => {
     const router = await open(
       `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
     );
+    expect(
+      await screen.findByText("Sam invited you to be friends"),
+    ).toBeTruthy();
+    expect(net.calls).toContain(`GET /v1/invites/${INVITE_TOKEN}`);
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
+  });
+
+  it("still lets you accept when the inviter lookup fails", async () => {
+    net.server.invitePreviewStatus = 410;
+    const router = await open(
+      `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+    );
+    await waitFor(() =>
+      expect(net.calls).toContain(`GET /v1/invites/${INVITE_TOKEN}`),
+    );
+    expect(screen.getByText("Accept friend invite?")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Accept invite" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("refuses a deep link for another server", async () => {

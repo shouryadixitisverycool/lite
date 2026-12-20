@@ -1,9 +1,9 @@
 import { toggleReaction, type Uuid } from "@lite/core";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { Haptic } from "@/ui/haptic";
-import { acceptFriendInvite, unfriendUser } from "./client";
+import { acceptFriendInvite, getFriendInvite, unfriendUser } from "./client";
 
 export interface ReactionTarget {
   targetOwnerId: Uuid;
@@ -89,6 +89,27 @@ export async function acceptInvite(app: AppStore, token: string) {
     void app.sync.engine.requestCycle("manual_refresh");
   }
   return result;
+}
+
+/**
+ * The display name of whoever made the invite, or null while loading or if
+ * the lookup fails. Accepting never waits on it.
+ */
+export function useInviterName(token: string | null): string | null {
+  const app = useAppStore();
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    setName(null);
+    if (!token) return;
+    let live = true;
+    void getFriendInvite({ session: app.session, token }).then((r) => {
+      if (live && r.ok && r.inviter.displayName) setName(r.inviter.displayName);
+    });
+    return () => {
+      live = false;
+    };
+  }, [app.session, token]);
+  return name;
 }
 
 /** "lite.example.com" from "https://lite.example.com". */

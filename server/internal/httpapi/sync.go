@@ -29,6 +29,7 @@ func (a *API) syncRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/sync/push", a.withSyncDeadline(a.requireAuth(a.syncPush)))
 	mux.Handle("GET /v1/sync/pull", a.withSyncDeadline(a.requireAuth(a.syncPull)))
 	mux.Handle("POST /v1/invites", a.withSyncDeadline(a.requireAuth(a.createFriendInvite)))
+	mux.Handle("GET /v1/invites/{token}", a.withSyncDeadline(a.requireAuth(a.getFriendInvite)))
 	mux.Handle("POST /v1/invites/{token}/accept", a.withSyncDeadline(a.requireAuth(a.acceptFriendInvite)))
 	mux.Handle("DELETE /v1/friends/{userId}", a.withSyncDeadline(a.requireAuth(a.unfriend)))
 	mux.HandleFunc("GET /i/{token}", a.inviteRedirect)
@@ -203,6 +204,28 @@ func (a *API) createFriendInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, inv)
+}
+
+func (a *API) getFriendInvite(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p, _ := PrincipalFrom(ctx)
+	resp, err := a.sync.GetInvite(ctx, p.UserID, r.PathValue("token"))
+	switch {
+	case errors.Is(err, syncsvc.ErrInviteNotFound):
+		writeError(w, http.StatusNotFound, "invite_not_found", "Invite not found.")
+		return
+	case errors.Is(err, syncsvc.ErrInviteExpired):
+		writeError(w, http.StatusGone, "invite_expired", "Invite is expired or already used.")
+		return
+	case err != nil:
+		if clientDisconnected(r) {
+			return
+		}
+		a.log.Error("get friend invite failed", "request_id", RequestID(ctx), "user_id", p.UserID, "err", err)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Try again shortly.")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (a *API) acceptFriendInvite(w http.ResponseWriter, r *http.Request) {

@@ -920,7 +920,7 @@ func TestPullPaginationWholeRevFallbackAndReset(t *testing.T) {
 
 func TestFriendInvitesConcurrencyAndErrors(t *testing.T) {
 	e := newSyncEnv(t)
-	_, _, samTok := e.registerUser("sam")
+	samID, _, samTok := e.registerUser("sam")
 	_, _, riaTok := e.registerUser("ria")
 	_, _, kaiTok := e.registerUser("kai")
 
@@ -939,6 +939,17 @@ func TestFriendInvitesConcurrencyAndErrors(t *testing.T) {
 	if redirRec.Code != http.StatusFound || !strings.HasPrefix(redirRec.Header().Get("Location"), "lite://invite?") {
 		t.Fatalf("redirect = %d %q", redirRec.Code, redirRec.Header().Get("Location"))
 	}
+
+	// GET /v1/invites/{token} names the inviter before accepting.
+	preview := e.call("GET", "/v1/invites/"+tok, riaTok, nil)
+	wantStatus(t, preview, http.StatusOK, "")
+	inviter, _ := preview.body["inviter"].(map[string]any)
+	if inviter["userId"] != samID.String() || inviter["displayName"] != "sam" {
+		t.Fatalf("preview inviter = %v", inviter)
+	}
+	wantStatus(t, e.call("GET", "/v1/invites/"+tok, "", nil), http.StatusUnauthorized, "")
+	wantStatus(t, e.call("GET", "/v1/invites/"+strings.Repeat("A", 43), riaTok, nil), http.StatusNotFound, "invite_not_found")
+	wantStatus(t, e.call("GET", "/v1/invites/short", riaTok, nil), http.StatusNotFound, "invite_not_found")
 
 	// Self invite -> 400 self_invite; unknown -> 404 invite_not_found.
 	wantStatus(t, e.call("POST", "/v1/invites/"+tok+"/accept", samTok, nil), http.StatusBadRequest, "self_invite")
@@ -963,6 +974,10 @@ func TestFriendInvitesConcurrencyAndErrors(t *testing.T) {
 		}
 	}
 
+	// After use, Ria still sees the inviter; anyone else gets 410.
+	wantStatus(t, e.call("GET", "/v1/invites/"+tok, riaTok, nil), http.StatusOK, "")
+	wantStatus(t, e.call("GET", "/v1/invites/"+tok, kaiTok, nil), http.StatusGone, "invite_expired")
+
 	// Kai trying to accept Ria's used invite -> 410 invite_expired.
 	wantStatus(t, e.call("POST", "/v1/invites/"+tok+"/accept", kaiTok, nil), http.StatusGone, "invite_expired")
 
@@ -972,6 +987,14 @@ func TestFriendInvitesConcurrencyAndErrors(t *testing.T) {
 	tok2 := inv2.str("token")
 	wantStatus(t, e.call("POST", "/v1/invites/"+tok2+"/accept", riaTok, nil), http.StatusConflict, "already_friends")
 	wantStatus(t, e.call("POST", "/v1/invites/"+tok2+"/accept", kaiTok, nil), http.StatusOK, "")
+
+	// An expired invite answers 410 to GET as well.
+	inv3 := e.call("POST", "/v1/invites", samTok, nil)
+	wantStatus(t, inv3, http.StatusCreated, "")
+	if _, err := e.pool.Exec(context.Background(), `UPDATE invites SET expires_at = '2020-01-01'`); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, e.call("GET", "/v1/invites/"+inv3.str("token"), kaiTok, nil), http.StatusGone, "invite_expired")
 }
 
 func TestLiveWebSocketIntegration(t *testing.T) {

@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
 import { Button, Card } from "@/friends/components";
 import { parseInviteParams } from "@/friends/invite-link";
 import { Text, themedStyles } from "@/ui/theme";
@@ -21,6 +21,7 @@ export default function InviteScreen() {
     () => parseInviteParams(params, app.session.serverUrl),
     [params, app.session.serverUrl],
   );
+  const inviter = useInviterName(parsed.ok ? parsed.token : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const host = serverHost(app.session.serverUrl);
@@ -46,7 +47,11 @@ export default function InviteScreen() {
       <Card>
         {parsed.ok ? (
           <>
-            <Text style={styles.title}>Accept friend invite?</Text>
+            <Text style={styles.title}>
+              {inviter
+                ? `${inviter} invited you to be friends`
+                : "Accept friend invite?"}
+            </Text>
             <Text style={styles.body}>
               You'll see each other's workouts on {host}, follow along when
               either of you trains, and react to PRs.

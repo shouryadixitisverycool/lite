@@ -343,6 +343,16 @@ These are plain REST calls, not outbox ops. They need a connection, which is fin
 
 The token is 32 random bytes, base64url. The server stores only its SHA-256. The URL's page on the server redirects to `lite://invite?server=<origin>&token=<token>`, which opens the app.
 
+### See who made an invite
+
+`GET /v1/invites/{token}` returns `200` and changes nothing. The app calls it to name the inviter on the accept screen:
+
+```json
+{ "inviter": { "userId": "a1...", "displayName": "Sam" } }
+```
+
+It needs a session, like accept. Anyone signed in who has the link can see the inviter's name, which is fine because they already have the link. Errors match accept: `404 invite_not_found` for an unknown token, `410 invite_expired` past `expiresAt` or when someone else already used it. The user who accepted it still gets `200`. If the call fails, the app shows the invite without a name and still lets you accept.
+
 ### Accept an invite
 
 `POST /v1/invites/{token}/accept` returns `200`:
