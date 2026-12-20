@@ -5,11 +5,12 @@ import {
   resolveExercise,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { alertWorkoutFinished } from "@/exercises/alerts";
 import { Tag } from "@/exercises/components";
 import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
@@ -31,6 +32,8 @@ export default function ExerciseDetailsScreen() {
   }>();
   const catalog = useExerciseCatalog();
   const [busy, setBusy] = useState(false);
+  // Set synchronously, so a second tap before the re-render can't add twice.
+  const inFlight = useRef(false);
   const { bottom } = useSafeAreaInsets();
   const exercise = resolveExercise(id, catalog.customById);
 
@@ -49,14 +52,26 @@ export default function ExerciseDetailsScreen() {
   const custom = exercise.source === "custom";
   const canAdd = workoutId !== undefined && !exercise.archived;
 
-  const run = (fn: () => Promise<unknown>, after?: () => void) => {
+  /**
+   * One write at a time. `leaves` keeps the guard up after success, because
+   * the screen is closing and a queued tap must not run again.
+   */
+  const run = <T,>(
+    fn: () => Promise<T>,
+    after: (result: T) => void,
+    leaves: boolean,
+  ) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     fn().then(
-      () => {
+      (result) => {
+        if (!leaves) inFlight.current = false;
         setBusy(false);
-        after?.();
+        after(result);
       },
       (e: unknown) => {
+        inFlight.current = false;
         setBusy(false);
         Alert.alert("Couldn't save", String(e));
       },
@@ -72,20 +87,27 @@ export default function ExerciseDetailsScreen() {
             setId: app.newId(),
           }),
         ),
-      () => {
-        Haptic.confirm();
+      (added) => {
+        if (added) Haptic.confirm();
+        else alertWorkoutFinished();
         // Back past the picker, straight to the workout.
         router.dismissTo("/");
       },
+      true,
     );
   };
   const setArchived = (archived: boolean) =>
     run(
-      () =>
-        writeLocal(app, (tx) =>
+      async () => {
+        await writeLocal(app, (tx) =>
           setCustomExerciseArchived(app.writer, tx, exercise.id, archived),
-        ),
-      () => void catalog.refresh(),
+        );
+        // Re-read before the buttons come back, so "Add to workout" is gone
+        // by the time an archived exercise could be tapped.
+        await catalog.refresh();
+      },
+      () => {},
+      false,
     );
 
   return (

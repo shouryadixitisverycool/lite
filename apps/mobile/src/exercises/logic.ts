@@ -123,6 +123,19 @@ export function exerciseSubtitle(item: ExerciseItem): string {
   return parts.join(" · ");
 }
 
+/**
+ * What a screen reader says for a picker row. The row's own label replaces
+ * the text inside it, so the muscles, equipment and "custom" go in here too,
+ * like "Barbell Squat, Quadriceps, Barbell".
+ */
+export function exerciseA11yLabel(item: ExerciseItem): string {
+  const parts = [item.name];
+  if (item.source === "custom") parts.push("custom exercise");
+  parts.push(...item.primaryMuscles.map(muscleLabel));
+  if (item.equipment !== null) parts.push(equipmentLabel(item.equipment));
+  return parts.join(", ");
+}
+
 /** The custom exercise form's state. */
 export interface CustomExerciseDraft {
   name: string;
@@ -174,6 +187,20 @@ export function toggleMuscle(
   };
 }
 
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * What two names must share to count as the same: case, spacing and
+ * punctuation don't matter. A name with no letters or digits (only emoji or
+ * symbols) compares as typed instead. Normalizing would leave it empty or with
+ * just the invisible emoji variation selector (U+FE0F), and every such name
+ * would clash with every other.
+ */
+function nameKey(name: string): string {
+  const norm = normalizeSearchText(name);
+  return HAS_LETTER_OR_DIGIT.test(norm) ? norm : name.trim().toLowerCase();
+}
+
 export type DraftCheck =
   | { ok: true; name: string }
   | { ok: false; error: string; archivedMatch?: StoredCustomExercise };
@@ -194,15 +221,22 @@ export function checkDraft(
       ok: false,
       error: `Keep the name to ${MAX_TITLE_LENGTH} characters or fewer.`,
     };
-  const norm = normalizeSearchText(name);
+  const key = nameKey(name);
   const clash = existing.find(
-    (e) => e.id !== selfId && normalizeSearchText(e.name) === norm,
+    (e) => e.id !== selfId && nameKey(e.name) === key,
   );
-  if (clash?.archived)
+  // Offering to unarchive only makes sense when creating. While editing,
+  // taking it would leave the form and drop the user's edits.
+  if (clash?.archived && selfId === undefined)
     return {
       ok: false,
       error: `"${clash.name}" is in your archived exercises. Unarchive it instead?`,
       archivedMatch: clash,
+    };
+  if (clash?.archived)
+    return {
+      ok: false,
+      error: `You already have an archived exercise called "${clash.name}".`,
     };
   if (clash)
     return {

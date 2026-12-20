@@ -36,13 +36,17 @@ export interface SetActions {
     workoutId: Uuid,
     startedAt: Timestamp,
   ): Promise<void>;
-  /** Adds an entry with one empty set at the end of an open workout. Does nothing once it's finished. */
+  /**
+   * Adds an entry with one empty set at the end of an open workout. Does
+   * nothing once it's finished, for example on another phone, and resolves
+   * false then, so the screen can say so instead of reporting success.
+   */
   addExercise(
     tx: SyncStoreTx,
     workoutId: Uuid,
     exerciseId: Uuid,
     ids: { entryId: Uuid; setId: Uuid },
-  ): Promise<void>;
+  ): Promise<boolean>;
   /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
   addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
   /** Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row"). */
@@ -117,7 +121,7 @@ export function createSetActions(options: {
     },
 
     async addExercise(tx, workoutId, exerciseId, { entryId, setId }) {
-      if (!(await isOpen(tx, workoutId))) return;
+      if (!(await isOpen(tx, workoutId))) return false;
       const position = nextPosition(await tx.listEntriesByWorkout(workoutId));
       await writer.createEntry(tx, entryId, {
         workoutId,
@@ -125,6 +129,7 @@ export function createSetActions(options: {
         position,
       });
       await writer.createSet(tx, setId, { workoutId, entryId, position: 0 });
+      return true;
     },
 
     async addSet(tx, entryId, setId) {

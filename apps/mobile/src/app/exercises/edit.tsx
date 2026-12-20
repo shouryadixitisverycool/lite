@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { alertWorkoutFinished } from "@/exercises/alerts";
 import { ChipGroup } from "@/exercises/components";
 import {
   createCustomExercise,
@@ -97,12 +98,17 @@ function Form({
   const [busy, setBusy] = useState<"save" | "add" | null>(null);
   const { bottom } = useSafeAreaInsets();
   const scroll = useRef<ScrollViewInstance>(null);
+  // Set synchronously, so a second tap before the re-render can't save twice.
+  // Stays set after success, because the screen is closing.
+  const inFlight = useRef(false);
 
   const save = (andAdd: boolean) => {
     const check = checkDraft(draft, all, existing?.id);
     setError(check.ok ? null : check);
     // The message sits under the name field, which may be scrolled away.
     if (!check.ok) return scroll.current?.scrollTo({ y: 0, animated: true });
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(andAdd ? "add" : "save");
     saveDraft(app, {
       edit: existing ? { id: existing.id, baseline } : undefined,
@@ -110,20 +116,23 @@ function Form({
       name: check.name,
       addTo: andAdd ? workoutId : undefined,
     }).then(
-      () => {
+      (added) => {
         setBusy(null);
-        if (andAdd) {
-          Haptic.confirm();
-          router.dismissTo("/");
-        } else router.back();
+        if (!andAdd) return router.back();
+        if (added) Haptic.confirm();
+        else alertWorkoutFinished(check.name);
+        router.dismissTo("/");
       },
       (e: unknown) => {
+        inFlight.current = false;
         setBusy(null);
         Alert.alert("Couldn't save", String(e));
       },
     );
   };
   const unarchive = (match: StoredCustomExercise) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy("save");
     writeLocal(app, (tx) =>
       setCustomExerciseArchived(app.writer, tx, match.id, false),
@@ -133,6 +142,7 @@ function Form({
         router.back();
       },
       (e: unknown) => {
+        inFlight.current = false;
         setBusy(null);
         Alert.alert("Couldn't save", String(e));
       },
@@ -175,6 +185,7 @@ function Form({
             <Button
               label={`Unarchive "${archivedMatch.name}"`}
               kind="plain"
+              disabled={busy !== null}
               onPress={() => unarchive(archivedMatch)}
             />
           )}
@@ -281,7 +292,10 @@ function MusclePicker({
   );
 }
 
-/** One transaction: create or patch, then add to the workout when asked. */
+/**
+ * One transaction: create or patch, then add to the workout when asked.
+ * Resolves false when the add was skipped because the workout had finished.
+ */
 async function saveDraft(
   app: AppStore,
   args: {
@@ -291,9 +305,9 @@ async function saveDraft(
     name: string;
     addTo: Uuid | undefined;
   },
-): Promise<void> {
+): Promise<boolean> {
   const { edit, draft, name, addTo } = args;
-  await writeLocal(app, async (tx) => {
+  return writeLocal(app, async (tx) => {
     if (edit) {
       await updateCustomExercise(
         app.writer,
@@ -303,15 +317,16 @@ async function saveDraft(
         draft,
         name,
       );
-      return;
+      return true;
     }
     const id = app.newId();
     await createCustomExercise(app.writer, tx, id, draft, name);
-    if (addTo)
-      await app.actions.addExercise(tx, addTo, id, {
-        entryId: app.newId(),
-        setId: app.newId(),
-      });
+    if (!addTo) return true;
+    // A finished workout keeps the new exercise; it just isn't added.
+    return app.actions.addExercise(tx, addTo, id, {
+      entryId: app.newId(),
+      setId: app.newId(),
+    });
   });
 }
 
