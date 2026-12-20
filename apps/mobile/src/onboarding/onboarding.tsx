@@ -38,7 +38,7 @@ import {
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { askNotificationPermission } from "@/ui/rest-notification";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
 import { Splash } from "./splash";
 
@@ -418,6 +418,7 @@ const useStyles = themedStyles((c) => ({
     color: c.text,
     paddingHorizontal: 12,
     minHeight: 48,
+    fontFamily: fonts.regular,
     fontSize: 16,
   },
   toggle: { flexDirection: "row", gap: 8 },

@@ -3,7 +3,7 @@ import { Text, themedStyles, useColors } from "./theme";
 
 export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 
-/** A pill button. `plain` and `danger` are text-only. */
+/** A button. Primary is the one `ink` button on a screen; `plain` and `danger` are text-only. */
 export function Button({
   label,
   onPress,
@@ -56,17 +56,20 @@ export function Button({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   button: {
     minHeight: 48,
     paddingHorizontal: 20,
-    borderRadius: 24,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  primary: { backgroundColor: c.primary },
-  secondary: { backgroundColor: c.secondary },
-  plain: { minHeight: 44, paddingHorizontal: 12 },
+  primary: { minHeight: 56, backgroundColor: c.primary },
+  // 1.5 px outlines disappear on black, so dark mode fills instead.
+  secondary: dark
+    ? { backgroundColor: c.secondary }
+    : { borderWidth: 1.5, borderColor: c.text },
+  plain: { paddingHorizontal: 12 },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
   text: { fontSize: 16, fontWeight: "600" },

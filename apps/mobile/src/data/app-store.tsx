@@ -245,7 +245,11 @@ function SyncBanner({ text }: { text: string }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  banner: { backgroundColor: c.warn, paddingHorizontal: 16, paddingTop: 12 },
+  banner: {
+    backgroundColor: c.secondary,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
   bannerText: { fontSize: 15 },
 }));
 

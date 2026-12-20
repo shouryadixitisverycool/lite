@@ -212,8 +212,8 @@ export function PrBadge({ children }: { children: string }) {
 
 const useStyles = themedStyles((c) => ({
   dotBox: { alignItems: "center", justifyContent: "center" },
-  dot: { backgroundColor: c.success },
-  dotRing: { position: "absolute", backgroundColor: c.success },
+  dot: { backgroundColor: c.text },
+  dotRing: { position: "absolute", backgroundColor: c.text },
   card: {
     borderRadius: 16,
     padding: 16,
@@ -251,7 +251,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    backgroundColor: c.pr,
+    backgroundColor: c.secondary,
   },
   badgeText: { fontSize: 12, fontWeight: "700" },
 }));

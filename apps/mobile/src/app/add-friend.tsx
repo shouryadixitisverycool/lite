@@ -14,7 +14,7 @@ import { createFriendInvite, createServerInvite } from "@/friends/client";
 import { Button, Card } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 
 type Created<T> =
   | { kind: "idle" }
@@ -284,12 +284,13 @@ const useStyles = themedStyles((c) => ({
     minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: c.secondary,
+    borderColor: c.line,
     paddingHorizontal: 12,
+    fontFamily: fonts.regular,
     fontSize: 16,
     color: c.text,
     backgroundColor: c.background,
   },
   error: { color: c.error, fontSize: 14 },
-  success: { color: c.success, fontSize: 15, fontWeight: "600" },
+  success: { color: c.text, fontSize: 15, fontWeight: "600" },
 }));

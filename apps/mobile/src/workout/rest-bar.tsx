@@ -14,11 +14,11 @@ import {
 } from "@/ui/rest-notification";
 import { type Colors, Text, themedStyles, useColors } from "@/ui/theme";
 
-// Ready is green and over is orange (docs/UI.md, from LiftLog).
+// The bar turns solid ink when rest ends (UI v1 spec, call 1); haptics mark each phase.
 const PHASE_COLORS: Record<RestPhase, keyof Colors> = {
   resting: "surface",
-  ready: "done",
-  over: "warn",
+  ready: "primary",
+  over: "primary",
 };
 
 const PHASE_NAMES: Record<RestPhase, string> = {
@@ -59,7 +59,10 @@ export function RestBar(props: {
             onPress={() => onChange(shift(timer, -15))}
           />
           <Text
-            style={styles.time}
+            style={[
+              styles.time,
+              state.phase !== "resting" && { color: c.onPrimary },
+            ]}
             accessibilityLabel={`${PHASE_NAMES[state.phase]} ${state.label}`}
           >
             {state.label}

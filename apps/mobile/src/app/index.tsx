@@ -280,12 +280,7 @@ function SetRowView(props: {
   }
 
   return (
-    <View
-      style={[
-        styles.row,
-        done ? styles.done : props.current ? styles.current : null,
-      ]}
-    >
+    <View style={[styles.row, !done && props.current && styles.current]}>
       <View style={styles.rowLine}>
         <Text style={styles.label}>{props.label}</Text>
         <Pressable
@@ -312,7 +307,9 @@ function SetRowView(props: {
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Text style={styles.checkText}>✓</Text>
+          <Text style={[styles.checkText, done && styles.checkDoneText]}>
+            ✓
+          </Text>
         </Pressable>
       </View>
       {props.open && (
@@ -395,8 +392,6 @@ const useStyles = themedStyles((c) => ({
   row: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   rowLine: { flexDirection: "row", alignItems: "center", gap: 12 },
   current: { backgroundColor: c.surface },
-  // The done colour marks done rows and nothing else (docs/UI.md).
-  done: { backgroundColor: c.done },
   label: { width: 32, fontSize: 16, fontWeight: "600", textAlign: "center" },
   fields: {
     flex: 1,
@@ -416,7 +411,9 @@ const useStyles = themedStyles((c) => ({
     borderWidth: 2,
     borderColor: c.muted,
   },
-  checkDone: { borderColor: c.success },
+  // The done colour marks logged sets and nothing else (docs/UI.md).
+  checkDone: { borderColor: c.done, backgroundColor: c.done },
+  checkDoneText: { color: c.onDone },
   checkText: { fontSize: 22 },
   editor: { gap: 12, paddingTop: 12 },
   reps: {

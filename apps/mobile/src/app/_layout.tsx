@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useColorScheme, View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
-import { useColors } from "@/ui/theme";
+import { fonts, useColors } from "@/ui/theme";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
@@ -18,6 +18,14 @@ export default function RootLayout() {
       background: c.background,
       card: c.background,
       text: c.text,
+      border: c.line,
+    },
+    // Stack headers in Archivo. Only two faces exist, so medium and up use SemiBold.
+    fonts: {
+      regular: { fontFamily: fonts.regular, fontWeight: "400" as const },
+      medium: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
+      bold: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
+      heavy: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
     },
   };
   return (
