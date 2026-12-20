@@ -27,7 +27,7 @@ Every app in the research shows the same row: last time's values greyed out, and
 Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
-- Holding repeats the step. Repeat starts every 200 ms and speeds up to every 100 ms. On release the slider springs back to the middle.
+- Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
 - The workout deck shows weight and reps big. The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). The second tap opens lite's own number pad in place of the stepper, never the system keyboard.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw the bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar. No plate calculator screen and no "per side" caption.

@@ -36,28 +36,28 @@ afterEach(() => {
 });
 
 describe("holding a slot", () => {
-  it("steps once at once, then repeats at 200 ms speeding up to 100 ms", () => {
+  it("steps once at once, then repeats at 500 ms speeding up to 100 ms", () => {
     const { ctl, values } = setup(50_000);
     ctl.hold(2.5);
     expect(values).toEqual([52_500]);
-    vi.advanceTimersByTime(199);
+    vi.advanceTimersByTime(499);
     expect(values).toHaveLength(1);
     vi.advanceTimersByTime(1);
     expect(values).toEqual([52_500, 55_000]);
-    vi.advanceTimersByTime(180);
+    vi.advanceTimersByTime(400);
     expect(values).toEqual([52_500, 55_000, 57_500]);
-    // 160 + 140 + 120 + 100 + 100
-    vi.advanceTimersByTime(620);
-    expect(ctl.valueGrams).toBe(70_000);
+    // 320 + 256 + 205 + 164 + 131 + 105 + 100 + 100
+    vi.advanceTimersByTime(1_381);
+    expect(ctl.valueGrams).toBe(77_500);
   });
 
   it("restarts the schedule on a new slot and stops on the rest slot", () => {
     const { ctl, values } = setup(50_000);
     ctl.hold(2.5);
-    vi.advanceTimersByTime(200);
+    vi.advanceTimersByTime(500);
     ctl.hold(5);
     expect(values).toEqual([52_500, 55_000, 60_000]);
-    vi.advanceTimersByTime(199);
+    vi.advanceTimersByTime(499);
     expect(values).toHaveLength(3);
     vi.advanceTimersByTime(1);
     expect(ctl.valueGrams).toBe(65_000);
@@ -69,9 +69,9 @@ describe("holding a slot", () => {
   it("ignores moves within the same slot", () => {
     const { ctl, values } = setup(50_000);
     ctl.hold(2.5);
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(250);
     ctl.hold(2.5);
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(250);
     expect(values).toEqual([52_500, 55_000]);
   });
 
@@ -94,7 +94,7 @@ describe("release", () => {
   it("stops repeats and commits a changed weight exactly once", () => {
     const { ctl, commits } = setup(50_000);
     ctl.hold(2.5);
-    vi.advanceTimersByTime(380);
+    vi.advanceTimersByTime(900);
     ctl.release();
     expect(commits).toEqual([57_500]);
     vi.advanceTimersByTime(5_000);
@@ -196,7 +196,7 @@ describe("sync", () => {
     expect(ctl.valueGrams).toBe(65_000);
     ctl.sync(100_000); // or a pull changes the row
     expect(ctl.valueGrams).toBe(65_000);
-    vi.advanceTimersByTime(200); // the repeat keeps going from 65
+    vi.advanceTimersByTime(500); // the repeat keeps going from 65
     ctl.release();
     expect(commits).toEqual([62_500, 67_500]);
   });
@@ -233,8 +233,8 @@ describe("haptics while stepping", () => {
   it("clicks on a plate pair and confirms on last time", () => {
     const { ctl, haptics } = setup(55_000, { lastTimeGrams: 62_500 });
     ctl.hold(2.5); // 57.5
-    vi.advanceTimersByTime(200); // 60: a pair of 20s
-    vi.advanceTimersByTime(180); // 62.5: last time
+    vi.advanceTimersByTime(500); // 60: a pair of 20s
+    vi.advanceTimersByTime(400); // 62.5: last time
     expect(haptics).toEqual(["tick", "click", "confirm"]);
   });
 });
@@ -244,7 +244,7 @@ describe("in pounds", () => {
     // 135 lb
     const { ctl, commits, haptics } = setup(61_235, { unit: "lb" });
     ctl.hold(5);
-    vi.advanceTimersByTime(200);
+    vi.advanceTimersByTime(500);
     ctl.release();
     // 145 lb
     expect(commits).toEqual([65_771]);
@@ -258,7 +258,7 @@ describe("in pounds", () => {
       lastTimeGrams: 104_326,
     });
     ctl.hold(5); // 225: two 45s a side
-    vi.advanceTimersByTime(200); // 230: last time
+    vi.advanceTimersByTime(500); // 230: last time
     expect(haptics).toEqual(["click", "confirm"]);
   });
 
