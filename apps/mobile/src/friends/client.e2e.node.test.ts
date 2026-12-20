@@ -15,15 +15,22 @@ const url = process.env.LITE_E2E_URL;
 const invite1 = process.env.LITE_E2E_INVITE;
 const invite2 = process.env.LITE_E2E_INVITE2;
 
-/** Real fetch that prints each request and response, with credentials hidden. */
+const redactJson = (raw: string) =>
+  raw
+    .replace(/"(password|inviteCode|token|code)":"[^"]*"/g, '"$1":"***"')
+    .replace(/\/i\/[^"\s]+/g, "/i/***");
+
+/** Real fetch that prints each request and response, with credentials and invites hidden. */
 const recordingFetch: FetchLike = async (input, init) => {
   const res = await fetch(input, init as RequestInit);
   const text = await res.text();
-  const body = init?.body
-    ? ` ${init.body.replace(/"password":"[^"]*"/, '"password":"***"')}`
-    : "";
+  const pathname = new URL(input).pathname.replace(
+    /\/v1\/invites\/[^/]+\/accept$/,
+    "/v1/invites/***/accept",
+  );
+  const body = init?.body ? ` ${redactJson(init.body)}` : "";
   console.log(
-    `${init?.method ?? "GET"} ${new URL(input).pathname}${body}\n  -> ${res.status} ${text.replace(/"token":"[^"]*"/, '"token":"***"')}`,
+    `${init?.method ?? "GET"} ${pathname}${body}\n  -> ${res.status} ${redactJson(text)}`,
   );
   return { status: res.status, headers: res.headers, text: async () => text };
 };
