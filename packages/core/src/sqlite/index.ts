@@ -2,6 +2,7 @@ export * from "./checkpoint.ts";
 export * from "./driver.ts";
 export * from "./friends.ts";
 export * from "./node-driver.ts";
+export * from "./pr-history.ts";
 export * from "./schema.ts";
 export {
   readSyncMetadata,

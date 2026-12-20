@@ -214,3 +214,149 @@ it("names the side to update when the protocol blocks sync", () => {
   );
   expect(updateBanner({ kind: "unauthorized" })).toBeNull();
 });
+
+it("recomputes prKinds over the user's sets when first sync finishes", async () => {
+  const BENCH: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
+  const localWorkoutId = newId();
+  const localEntryId = newId();
+  const localSetId = newId();
+  const oldWorkoutId = newId();
+  const oldEntryId = newId();
+  const oldSetId = newId();
+
+  // Seed a set logged locally before first sync finished, with a provisional
+  // weight PR that becomes false once older heavier history arrives from pull.
+  const store = await SqliteSyncStore.open(
+    expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:"))),
+  );
+  const writer = createLocalWriter({ ownerId: ME, generateId: newId });
+  await store.transaction(async (tx) => {
+    await writer.createWorkout(tx, localWorkoutId, {
+      title: "Today",
+      startedAt: "2026-12-16T09:00:00.000Z",
+    });
+    await writer.createEntry(tx, localEntryId, {
+      workoutId: localWorkoutId,
+      exerciseId: BENCH,
+      position: 0,
+    });
+    await writer.createSet(tx, localSetId, {
+      workoutId: localWorkoutId,
+      entryId: localEntryId,
+      position: 0,
+      weightG: 80_000,
+      reps: 5,
+      completedAt: "2026-12-16T09:05:00.000Z",
+      prKinds: ["weight"],
+    });
+  });
+
+  const pushedOps: Array<{
+    entity: string;
+    id: string;
+    fields?: Record<string, unknown>;
+  }> = [];
+  let pulled = false;
+  const sync = startSync({
+    session: {
+      serverUrl: "http://lite.test",
+      user: { id: ME, username: "me", createdAt: "2026-12-16T00:00:00Z" },
+      deviceId: "0193c8a1-0000-7000-8000-0000000000d1",
+      token: "tok",
+    },
+    store,
+    generateId: newId,
+    fetch: async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/meta") return json(meta);
+      if (path === "/v1/sync/push") {
+        const { ops } = JSON.parse(init?.body ?? "{}") as {
+          ops: Array<{
+            opId: string;
+            entity: string;
+            id: string;
+            fields?: Record<string, unknown>;
+          }>;
+        };
+        pushedOps.push(...ops);
+        return json({
+          rev: 2,
+          results: ops.map((o) => ({ opId: o.opId, status: "applied" })),
+        });
+      }
+      if (!pulled) {
+        pulled = true;
+        return json({
+          ...emptyPull(),
+          workouts: [
+            {
+              id: oldWorkoutId,
+              ownerId: ME,
+              updatedAt: "2026-12-10T10:00:00.000Z",
+              title: "Earlier",
+              notes: null,
+              startedAt: "2026-12-10T09:00:00.000Z",
+              finishedAt: "2026-12-10T10:00:00.000Z",
+              routineId: null,
+              source: "app",
+              entries: [
+                {
+                  id: oldEntryId,
+                  exerciseId: BENCH,
+                  position: 0,
+                  supersetGroup: null,
+                  restSeconds: null,
+                  notes: null,
+                  sets: [
+                    {
+                      id: oldSetId,
+                      position: 0,
+                      type: "normal",
+                      weightG: 100_000,
+                      reps: 5,
+                      durationS: null,
+                      distanceM: null,
+                      rpe: null,
+                      completedAt: "2026-12-10T09:05:00.000Z",
+                      prKinds: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          cursor: "c1",
+          hasMore: false,
+        });
+      }
+      return json({ ...emptyPull(), cursor: "c1" });
+    },
+    createSocket: () => ({
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      close() {},
+    }),
+  });
+
+  // `startSync` runs the first-sync launch cycle (pulls the older 100 kg
+  // workout and runs `recomputeAllPrs`, clearing the provisional PR badge and
+  // queuing a `{ prKinds: [] }` patch op); `requestCycle` then pushes both the
+  // provisional local writes and the recomputed PR patch.
+  await sync.engine.requestCycle("manual_refresh");
+  const [localSet, outbox] = await store.transaction(async (tx) => [
+    await tx.getSet(localSetId),
+    await tx.listOutbox(),
+  ]);
+  expect(localSet?.prKinds).toEqual([]);
+  expect(outbox).toEqual([]);
+  expect(pushedOps).toContainEqual(
+    expect.objectContaining({
+      entity: "set",
+      id: localSetId,
+      fields: { prKinds: [] },
+    }),
+  );
+  sync.stop();
+});

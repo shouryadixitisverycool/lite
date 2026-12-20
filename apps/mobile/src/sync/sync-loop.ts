@@ -1,8 +1,10 @@
 import {
   createFetchSyncTransport,
+  createLocalWriter,
   type FetchLike,
   LiveClient,
   type LiveSocketFactory,
+  recomputeAllPrs,
   type SyncBlockState,
   SyncEngine,
   type SyncEngineEvent,
@@ -54,6 +56,10 @@ export function startSync(options: {
   fetch?: FetchLike;
 }): SyncLoop {
   const { session, store } = options;
+  const writer = createLocalWriter({
+    ownerId: session.user.id,
+    generateId: options.generateId,
+  });
   const getToken = () => session.token;
   const engine = new SyncEngine({
     store,
@@ -68,8 +74,9 @@ export function startSync(options: {
     }),
     selfUserId: session.user.id,
     generateId: options.generateId,
-    // shortcut: the app never sets prKinds (see set-actions.ts), so there is nothing to recompute. Recompute here once PR detection lands.
-    recomputePrs: async () => {},
+    recomputePrs: async (tx) => {
+      await recomputeAllPrs(tx, writer, session.user.id);
+    },
   });
   const live = new LiveClient({
     baseUrl: session.serverUrl,

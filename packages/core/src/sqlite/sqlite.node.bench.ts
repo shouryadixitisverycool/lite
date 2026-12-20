@@ -7,9 +7,11 @@ import {
   applyPullPageInTx,
   createLocalWriter,
   createNodeSqliteDriver,
+  createSqlitePrDetector,
   type PullOwner,
   type PullResponse,
   type PullWorkout,
+  readPriorExercisePrBests,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
@@ -67,6 +69,7 @@ const owners: PullOwner[] = [
 ];
 let liveWorkoutId: Uuid;
 let liveEntryId: Uuid;
+let liveExerciseId: Uuid;
 let friendWorkout: PullWorkout;
 const timings: Record<string, number> = {};
 
@@ -206,6 +209,7 @@ beforeAll(async () => {
     // Self has a workout open to log into.
     liveWorkoutId = id();
     liveEntryId = id();
+    liveExerciseId = exerciseIds[1] as Uuid;
     await tx.upsertWorkout({
       id: liveWorkoutId,
       ownerId: SELF,
@@ -222,7 +226,7 @@ beforeAll(async () => {
       id: liveEntryId,
       ownerId: SELF,
       workoutId: liveWorkoutId,
-      exerciseId: exerciseIds[1] as Uuid,
+      exerciseId: liveExerciseId,
       position: 0,
       supersetGroup: null,
       restSeconds: null,
@@ -319,6 +323,62 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       samples.push(performance.now() - started);
     }
     timings.saveSetMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_SAVE_SET_MS);
+  });
+
+  it(`detects PRs and saves a set in one transaction, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
+    const writer = createLocalWriter({ ownerId: SELF, generateId: id });
+    const driver = createNodeSqliteDriver(db);
+    const detectPr = createSqlitePrDetector(driver);
+    const prWorkoutId = id();
+    const prEntryId = id();
+    await store.transaction(async (tx) => {
+      await writer.createWorkout(tx, prWorkoutId, {
+        title: "PR Bench",
+        startedAt: iso(NOW_MS - 10 * 60_000),
+      });
+      await writer.createEntry(tx, prEntryId, {
+        workoutId: prWorkoutId,
+        exerciseId: liveExerciseId,
+        position: 0,
+      });
+    });
+
+    const samples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const setId = id();
+      const completedAt = iso(NOW_MS + i * 1_000);
+      const started = performance.now();
+      await store.transaction(async (tx) => {
+        const prKinds = await detectPr(tx, {
+          id: setId,
+          ownerId: SELF,
+          workoutId: prWorkoutId,
+          entryId: prEntryId,
+          position: i,
+          type: "normal",
+          weightG: 100_000 + i * 500,
+          reps: 5,
+          durationS: null,
+          distanceM: null,
+          rpe: null,
+          completedAt,
+          prKinds: [],
+          syncError: false,
+        });
+        await writer.createSet(tx, setId, {
+          workoutId: prWorkoutId,
+          entryId: prEntryId,
+          position: i,
+          weightG: 100_000 + i * 500,
+          reps: 5,
+          completedAt,
+          prKinds,
+        });
+      });
+      samples.push(performance.now() - started);
+    }
+    timings.saveSetWithPrMs = Number(p95(samples).toFixed(3));
     expect(p95(samples)).toBeLessThan(BUDGET_SAVE_SET_MS);
   });
 
@@ -445,6 +505,12 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     };
     const { readFriendsOverview } = await import("./friends.ts");
     await readFriendsOverview(recording, { nowMs: NOW_MS });
+    await readPriorExercisePrBests(recording, {
+      ownerId: SELF,
+      exerciseId: liveExerciseId,
+      beforeStartedAt: iso(NOW_MS),
+      excludeWorkoutId: liveWorkoutId,
+    });
 
     const dataTables = [
       "workouts",
