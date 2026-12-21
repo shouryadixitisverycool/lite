@@ -7,6 +7,7 @@ export * from "./friends.ts";
 export * from "./node-driver.ts";
 export * from "./pr-history.ts";
 export * from "./schema.ts";
+export * from "./self-history.ts";
 export {
   readSyncMetadata,
   SqliteSyncStore,

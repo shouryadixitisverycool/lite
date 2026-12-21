@@ -90,6 +90,17 @@ export interface RecomputeExercisePrsFromWorkoutOptions
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
 }
 
+export interface RecomputeExercisePrsAfterDeletionOptions {
+  ownerId: Uuid;
+  /** The `startedAt` timestamp of the deleted workout. */
+  deletedWorkoutStartedAt: Timestamp;
+  /** ID of the deleted workout. */
+  deletedWorkoutId: Uuid;
+  exerciseId: Uuid;
+  loadPriorBest?: LoadPriorExercisePrBests;
+  loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+}
+
 export interface PatchSetAndRecomputeExercisePrsOptions {
   /** Fields to patch onto `set` (excluding `prKinds`, which is computed). */
   patch: Omit<SetPatch, "prKinds">;
@@ -676,17 +687,69 @@ export async function recomputeExercisePrsFromWorkout(
 }
 
 /**
+ * Recomputes `prKinds` for `exerciseId` across all workouts strictly later than
+ * a deleted workout's `startedAt`, preserving same-`startedAt` sibling isolation.
+ *
+ * Returns the number of sets patched.
+ */
+export async function recomputeExercisePrsAfterDeletion(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  options: RecomputeExercisePrsAfterDeletionOptions,
+): Promise<number> {
+  const { ownerId, deletedWorkoutStartedAt, deletedWorkoutId, exerciseId } =
+    options;
+  const loadFrom =
+    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
+  const otherWorkouts = await loadFrom(tx, {
+    ownerId,
+    exerciseId,
+    fromStartedAt: deletedWorkoutStartedAt,
+    excludeWorkoutId: deletedWorkoutId,
+  });
+  const sameStartSiblings: StoredWorkout[] = [];
+  const laterWorkouts: StoredWorkout[] = [];
+  for (const other of otherWorkouts) {
+    const cmp = compareTimestamps(other.startedAt, deletedWorkoutStartedAt);
+    if (cmp === 0) sameStartSiblings.push(other);
+    else if (cmp > 0) laterWorkouts.push(other);
+  }
+
+  if (laterWorkouts.length === 0) return 0;
+
+  const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
+  const runningBest = await loadPriorBest(tx, {
+    ownerId,
+    exerciseId,
+    beforeStartedAt: deletedWorkoutStartedAt,
+    excludeWorkoutId: deletedWorkoutId,
+  });
+
+  return recomputeLaterExerciseWorkouts(
+    tx,
+    writer,
+    ownerId,
+    exerciseId,
+    runningBest,
+    sameStartSiblings,
+    laterWorkouts,
+  );
+}
+
+/**
  * Applies `patch` to `set` together with its newly computed `prKinds` in a
  * single outbox op, reading the current workout's sets for that exercise once,
  * and then patches any affected sibling sets in the same workout and any
  * strictly later workouts for that exercise.
+ *
+ * Returns the newly computed `prKinds` for the edited set.
  */
 export async function patchSetAndRecomputeExercisePrs(
   tx: SyncStoreTx,
   writer: LocalWriter,
   set: StoredWorkoutSet,
   options: PatchSetAndRecomputeExercisePrsOptions,
-): Promise<void> {
+): Promise<PrKind[]> {
   const { patch } = options;
   const alwaysIncludePrKinds = options.alwaysIncludePrKinds ?? false;
   const updatedSet: StoredWorkoutSet = {
@@ -714,7 +777,7 @@ export async function patchSetAndRecomputeExercisePrs(
       ...patch,
       ...(needsPrPatch ? { prKinds: [] } : {}),
     });
-    return;
+    return [];
   }
 
   const [entry, workout] = await Promise.all([
@@ -727,7 +790,7 @@ export async function patchSetAndRecomputeExercisePrs(
       ...patch,
       ...(needsPrPatch ? { prKinds: [] } : {}),
     });
-    return;
+    return [];
   }
 
   const loadFrom =
@@ -767,7 +830,7 @@ export async function patchSetAndRecomputeExercisePrs(
         await writer.patchSet(tx, other.id, { prKinds: [] });
       }
     }
-    return;
+    return [];
   }
 
   const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
@@ -822,6 +885,8 @@ export async function patchSetAndRecomputeExercisePrs(
     sameStartSiblings,
     laterWorkouts,
   );
+
+  return updatedSetPrKinds;
 }
 
 /**

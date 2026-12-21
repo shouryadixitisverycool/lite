@@ -14,6 +14,7 @@ import {
   type PullWorkout,
   patchSetAndRecomputeExercisePrs,
   readCustomExercises,
+  readExerciseProgress,
   readExerciseWorkoutsFrom,
   readFriendCompare,
   readFriendProfile,
@@ -24,6 +25,9 @@ import {
   readPriorExercisePrBests,
   readRecentExerciseIds,
   readRecentFriendActivity,
+  readSelfHome,
+  readSelfWorkoutDetail,
+  readSelfWorkouts,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
@@ -39,6 +43,9 @@ const BUDGET_HISTORICAL_PR_EDIT_MS = 50;
 const BUDGET_FRIENDS_SCREEN_MS = 100;
 const BUDGET_FRIEND_PROFILE_MS = 100;
 const BUDGET_FRIEND_HISTORY_PAGE_MS = 25;
+const BUDGET_SELF_HOME_MS = 100;
+const BUDGET_SELF_HISTORY_PAGE_MS = 25;
+const BUDGET_EXERCISE_PROGRESS_MS = 25;
 const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
 const BUDGET_INCOMING_REACTIONS_MS = 20;
 const BUDGET_COMPARE_30D_MS = 20;
@@ -582,6 +589,65 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(reactionsSamples)).toBeLessThan(BUDGET_INCOMING_REACTIONS_MS);
   });
 
+  it(`loads self home, paginated self history, and exercise progress on 50k sets within budgets`, async () => {
+    const driver = createNodeSqliteDriver(db);
+    const selfHomeSamples: number[] = [];
+    const selfHistoryPageSamples: number[] = [];
+    const exerciseProgressSamples: number[] = [];
+
+    const firstPage = await readSelfWorkouts(driver, {
+      ownerId: SELF,
+      limit: 20,
+    });
+    expect(firstPage.workouts).toHaveLength(20);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      const home = await readSelfHome(driver, {
+        ownerId: SELF,
+        nowMs: NOW_MS,
+        recentWorkoutsLimit: 5,
+      });
+      selfHomeSamples.push(performance.now() - t0);
+      expect(home.stats.totalWorkouts).toBeGreaterThan(500);
+      expect(home.activeWorkout).not.toBeNull();
+
+      const t1 = performance.now();
+      const page = await readSelfWorkouts(driver, {
+        ownerId: SELF,
+        limit: 20,
+        cursor: firstPage.nextCursor,
+      });
+      selfHistoryPageSamples.push(performance.now() - t1);
+      expect(page.workouts).toHaveLength(20);
+
+      const t2 = performance.now();
+      const progress = await readExerciseProgress(driver, {
+        ownerId: SELF,
+        exerciseId: liveExerciseId,
+        nowMs: NOW_MS,
+        range: "all",
+      });
+      exerciseProgressSamples.push(performance.now() - t2);
+      expect(progress.points.length).toBeGreaterThan(50);
+    }
+
+    timings.selfHomeMs = Number(p95(selfHomeSamples).toFixed(3));
+    timings.selfHistoryPageMs = Number(p95(selfHistoryPageSamples).toFixed(3));
+    timings.exerciseProgressMs = Number(
+      p95(exerciseProgressSamples).toFixed(3),
+    );
+
+    expect(p95(selfHomeSamples)).toBeLessThan(BUDGET_SELF_HOME_MS);
+    expect(p95(selfHistoryPageSamples)).toBeLessThan(
+      BUDGET_SELF_HISTORY_PAGE_MS,
+    );
+    expect(p95(exerciseProgressSamples)).toBeLessThan(
+      BUDGET_EXERCISE_PROGRESS_MS,
+    );
+  });
+
   it(`reads friend compare and group leaderboards on 49k sets within budget`, async () => {
     const driver = createNodeSqliteDriver(db);
     const friendId = FRIENDS[0] as Uuid;
@@ -837,6 +903,67 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       ownerId: SELF,
       limit: 30,
     });
+
+    const selfStatements: string[] = [];
+    const selfRecording: SqlDatabase = {
+      ...driver,
+      get: (sql, params) => {
+        selfStatements.push(sql);
+        return driver.get(sql, params);
+      },
+      all: (sql, params) => {
+        selfStatements.push(sql);
+        return driver.all(sql, params);
+      },
+    };
+    const selfHome = await readSelfHome(selfRecording, {
+      ownerId: SELF,
+      nowMs: NOW_MS,
+      recentWorkoutsLimit: 5,
+    });
+    const selfPage = await readSelfWorkouts(selfRecording, {
+      ownerId: SELF,
+      limit: 20,
+    });
+    await readSelfWorkouts(selfRecording, {
+      ownerId: SELF,
+      limit: 20,
+      cursor: selfPage.nextCursor,
+    });
+    if (selfHome.recentWorkouts[0]) {
+      await readSelfWorkoutDetail(selfRecording, {
+        ownerId: SELF,
+        workoutId: selfHome.recentWorkouts[0].id,
+      });
+    }
+    await readExerciseProgress(selfRecording, {
+      ownerId: SELF,
+      exerciseId: liveExerciseId,
+      nowMs: NOW_MS,
+      range: "all",
+    });
+
+    for (const sql of new Set(selfStatements)) {
+      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as { detail: string }[];
+      for (const { detail } of plan) {
+        const isForbiddenScan =
+          /^SCAN\s+/.test(detail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+        expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
+        if (sql.includes("exercise_entries_owner_exercise")) {
+          expect(detail, sql).not.toContain("TEMP B-TREE");
+        }
+        if (
+          sql.includes("workouts_owner_finished") &&
+          sql.includes("ORDER BY started_at_ms DESC")
+        ) {
+          expect(detail, sql).not.toContain("TEMP B-TREE FOR ORDER BY");
+        }
+      }
+    }
 
     const dataTables = [
       "workouts",
