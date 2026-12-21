@@ -986,6 +986,7 @@ describe("readRecentFriendActivity", () => {
     const wTooOld = u(0x304);
     const wSelf = u(0x305);
     const wLive = u(0x306);
+    const wFuture = u(0x307);
 
     await store.transaction(async (tx) => {
       await tx.setMetadata({ owners: OWNERS });
@@ -1041,6 +1042,7 @@ describe("readRecentFriendActivity", () => {
       await seed(wKaiMid, KAI, 3, CUSTOM_SEAL_ROW);
       await seed(wRiaOlder, RIA, 10, LIB_SQUAT);
       await seed(wTooOld, KAI, 20, LIB_BENCH); // outside 14-day window
+      await seed(wFuture, KAI, -10, LIB_BENCH); // future-dated clock skew -> excluded
       await seed(wSelf, SAM, 0.5, LIB_BENCH); // self -> excluded
       await seed(wLive, RIA, 0.05, LIB_BENCH, false); // unfinished -> excluded
     });

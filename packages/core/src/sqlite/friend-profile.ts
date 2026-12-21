@@ -681,7 +681,8 @@ export async function readRecentFriendActivity(
     };
   }
 
-  const cutoffMs = nowMs + serverClockOffsetMs - safeDays * DAY_MS;
+  const adjustedNowMs = nowMs + serverClockOffsetMs;
+  const cutoffMs = adjustedNowMs - safeDays * DAY_MS;
   const candidates: {
     owner: PullOwner;
     workout: StoredWorkout;
@@ -694,9 +695,10 @@ export async function readRecentFriendActivity(
        WHERE owner_id = ?
          AND finished_at IS NOT NULL
          AND started_at_ms >= ?
+         AND started_at_ms <= ?
        ORDER BY started_at_ms DESC, id DESC
        LIMIT ?`,
-      [owner.userId, cutoffMs, safeLimit],
+      [owner.userId, cutoffMs, adjustedNowMs, safeLimit],
     );
     for (const row of rows) {
       candidates.push({
