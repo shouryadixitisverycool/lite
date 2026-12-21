@@ -4,17 +4,17 @@ name: server-release
 #
 #   tag server-vX.Y.Z        -> X.Y.Z, X.Y, latest, plus a GitHub release
 #   tag server-vX.Y.Z-rc.N   -> X.Y.Z-rc.N, plus a GitHub prerelease
-#   push to main (server/)   -> edge, sha-<short sha>, plus the check job
+#   push to main (server/)   -> check, then publish edge and sha-<short sha>
 #   pull request             -> the check job: everything above with
 #                               push: false, a smoke test of both compose
 #                               files, and a backup restore against the
 #                               built image
 #
-# Pull requests run the check job only when they touch the image, its
-# dependencies, its startup code or the compose files. server.yml builds
-# lite-server for both release arches with CGO_ENABLED=0 on every server pull
-# request, and the check job runs again on every push to main that touches
-# server/, so a container problem from any other Go change shows up there.
+# Pull requests run the check job when they touch the image, its
+# dependencies, its startup/config/version/admin/db code, or the compose
+# files. server.yml builds lite-server for both release arches with
+# CGO_ENABLED=0 on every server pull request, and pushes to main run the
+# check job before publishing edge.
 #
 # Third-party actions are pinned by commit because the publish job can push
 # packages. Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
@@ -35,8 +35,11 @@ on:
       - "server/go.mod"
       - "server/go.sum"
       - "server/cmd/lite-server/**"
+      - "server/internal/admin/**"
       - "server/internal/app/**"
       - "server/internal/config/**"
+      - "server/internal/db/**"
+      - "server/internal/version/**"
       - "deploy/**"
       - "docker-compose.yml"
       - ".env.example"
@@ -127,14 +130,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only-password
         run: |
+          trap 'docker compose logs || true; docker compose down -v || true' EXIT
           docker compose up -d --no-build --wait --wait-timeout 120
           for p in /healthz /readyz /v1/meta; do
             echo "GET $p"
             curl -fsS "http://localhost:8080$p"
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/debug/pprof/)" = 404
-          docker compose logs
-          docker compose down -v
 
       - name: Run deploy/docker-compose.yml
         working-directory: deploy
@@ -189,7 +191,11 @@ jobs:
         run: docker compose logs; docker compose down -v
 
   publish:
-    if: github.event_name == 'push'
+    needs: check
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      (needs.check.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.check.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

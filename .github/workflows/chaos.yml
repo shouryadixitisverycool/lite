@@ -5,9 +5,9 @@ name: chaos
 # The scenarios wait on those real timers, so the suite takes about two
 # minutes; four parallel shards bring that to about 40 s.
 #
-#   pull request  only when it touches the sync client, the protocol, the
-#                 server's sync, live, HTTP, startup or database code, Go
-#                 dependencies, or tests/e2e
+#   pull request  when it touches the sync client, the protocol, core's
+#                 entry point, server runtime code (server/ outside perf,
+#                 lite-bench, tests and Dockerfiles), or tests/e2e
 #   push to main  every change to server/, packages/core/ or tests/e2e/
 #   schedule      nightly, so a flake or drift shows up without a push
 #   dispatch      by hand, with an optional seed
@@ -31,15 +31,17 @@ on:
     paths:
       - "packages/core/src/sync/**"
       - "packages/core/src/protocol/**"
-      - "server/cmd/lite-server/**"
-      - "server/internal/app/**"
-      - "server/internal/db/**"
-      - "server/internal/httpapi/**"
-      - "server/internal/live/**"
-      - "server/internal/sync/**"
-      - "server/go.mod"
-      - "server/go.sum"
+      - "packages/core/src/index.ts"
+      - "server/**"
+      - "!server/internal/perf/**"
+      - "!server/cmd/lite-bench/**"
+      - "!server/**/*_test.go"
+      - "!server/Dockerfile"
+      - "!server/.dockerignore"
+      - "!server/**/*.md"
       - "tests/e2e/**"
+      - "package.json"
+      - "tsconfig.base.json"
       - ".github/workflows/chaos.yml"
       - ".github/scripts/ci-postgres.sh"
       - ".github/actions/setup-go/**"
@@ -55,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chaos-${{ github.ref }}
+  group: chaos-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
@@ -96,8 +98,10 @@ jobs:
       - name: Build lite-server
         working-directory: server
         run: go build -o bin/lite-server ./cmd/lite-server
+      # e2e.yml saves flavor=build on pushes to main; skip saving here on
+      # pushes so both workflows don't race for the same cache key.
       - name: Save Go cache
-        if: steps.go.outputs.save == 'true' && matrix.shard == 1
+        if: steps.go.outputs.save == 'true' && matrix.shard == 1 && github.event_name != 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

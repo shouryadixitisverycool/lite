@@ -38,13 +38,17 @@ jobs:
       # tsc's incremental state (tsBuildInfoFile in each tsconfig). tsc
       # re-checks whatever changed by content hash and rebuilds from scratch
       # if the compiler or options changed, so a stale entry only costs time.
-      # After the install, so the install can't clear it.
-      - uses: actions/cache@v6
+      # After the install, so the install can't clear it. Pushes to main save
+      # a fresh entry; pull requests restore the newest and only save on a
+      # full miss.
+      - name: Restore tsc cache
+        id: tsc-cache
+        uses: actions/cache/restore@v6
         with:
           path: |
             apps/mobile/node_modules/.cache/tsc
             packages/core/node_modules/.cache/tsc
-          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}
+          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('tsconfig.base.json', 'apps/mobile/tsconfig*.json', 'packages/core/tsconfig*.json', 'apps/mobile/src/**/*.ts', 'apps/mobile/src/**/*.tsx', 'packages/core/src/**/*.ts') }}
           restore-keys: |
             tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             tsc-${{ runner.os }}-
@@ -53,6 +57,14 @@ jobs:
       # Same as pnpm typecheck, with core and mobile side by side.
       - name: Typecheck
         run: pnpm -r --parallel --if-present typecheck
+      - name: Save tsc cache
+        if: steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.tsc-cache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            apps/mobile/node_modules/.cache/tsc
+            packages/core/node_modules/.cache/tsc
+          key: ${{ steps.tsc-cache.outputs.cache-primary-key }}
 
   test:
     name: unit tests

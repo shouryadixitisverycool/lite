@@ -106,7 +106,7 @@ jobs:
           if [ "$PART" = perf ]; then
             list=./internal/perf/...
           else
-            list=$(go list ./... | grep -v '/internal/perf$' | tr '\n' ' ')
+            list=$(go list ./... | grep -vE '/internal/perf(/|$)' | tr '\n' ' ')
           fi
           echo "list=$list" >> "$GITHUB_OUTPUT"
       # Compiling the race-instrumented test binaries doesn't need the
@@ -116,7 +116,7 @@ jobs:
           PKGS: ${{ steps.pkgs.outputs.list }}
         run: |
           read -ra pkgs <<<"$PKGS"
-          go test -race -count=1 -run='^$' "${pkgs[@]}" >/dev/null
+          go test -race -count=1 -run='^$' "${pkgs[@]}"
       - name: Save Go cache
         if: steps.go.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

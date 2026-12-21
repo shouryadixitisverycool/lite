@@ -108,6 +108,11 @@ describe("live latency: push -> friend's store", {
         device: { name: `${username} phone`, platform: "android" },
       },
     });
+    if (res.status === 429) {
+      assert.fail(
+        `POST /v1/register rate-limited for ${username} (429): server allows 5 registrations per IP per 10m (eli + ${FRIENDS.length} friends): ${JSON.stringify(res.body)}`,
+      );
+    }
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return res.body;
   }
@@ -173,6 +178,7 @@ describe("live latency: push -> friend's store", {
     await waitFor("eli has every friend's workout", () =>
       friends.every((f) => eliPhone.store.getWorkout(f.workoutId)),
     );
+    await eliPhone.settle();
     // The warm-up pushes started each owner's throttle window.
     const warmedAt = performance.now();
     for (const f of friends) f.lastChangedAt = warmedAt;
@@ -204,9 +210,9 @@ describe("live latency: push -> friend's store", {
     let wireMark = wire.mark();
     const countPulls = () => {
       assert.notEqual(eliPhone.engine.getState().status, "syncing");
-      friendPullsPerSample.push(
-        wire.since(wireMark, "eli-phone", "/v1/sync/pull").length,
-      );
+      const pulls = wire.since(wireMark, "eli-phone", "/v1/sync/pull");
+      wireMark = wire.mark();
+      friendPullsPerSample.push(pulls.length);
     };
 
     let lastAppliedAt = performance.now();
@@ -219,6 +225,7 @@ describe("live latency: push -> friend's store", {
         ) - performance.now();
       if (idle > 0) await new Promise((r) => setTimeout(r, idle));
       if (i > 0) countPulls();
+      else wireMark = wire.mark();
 
       const setId = uuidv7();
       await f.phone.write((tx, w) =>
@@ -235,7 +242,6 @@ describe("live latency: push -> friend's store", {
       );
 
       const frameMark = eliPhone.frames.length;
-      wireMark = wire.mark();
       const applied = new Promise<number>((resolve) => {
         watch = { workoutId: f.workoutId, setId, resolve };
       });

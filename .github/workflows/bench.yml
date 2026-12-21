@@ -42,10 +42,24 @@ jobs:
       # regression fails all three. Every failed attempt leaves a warning.
       - name: Bench
         run: |
+          set -o pipefail
           for attempt in 1 2 3; do
-            if pnpm bench; then
+            log=$(mktemp)
+            if pnpm bench 2>&1 | tee "$log"; then
+              rm -f "$log"
               exit 0
             fi
             echo "::warning title=bench::attempt $attempt failed"
+            lines=$(grep -E 'FAIL|AssertionError|expected |× ' "$log" || true)
+            if [ -z "$lines" ]; then
+              lines=$(tail -n 30 "$log")
+            fi
+            {
+              echo "### Bench attempt $attempt failed"
+              echo '```text'
+              printf '%s\n' "$lines" | awk 'NR <= 40'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            rm -f "$log"
           done
           exit 1

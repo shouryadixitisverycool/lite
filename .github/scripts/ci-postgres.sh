@@ -18,6 +18,7 @@ set -euo pipefail
 
 name=lite-ci-postgres
 log=${RUNNER_TEMP:-/tmp}/lite-ci-postgres.log
+statusfile=${RUNNER_TEMP:-/tmp}/lite-ci-postgres.status
 
 case ${1:-} in
 start)
@@ -25,21 +26,40 @@ start)
     -e POSTGRES_USER=lite -e POSTGRES_PASSWORD=lite -e POSTGRES_DB=lite)
   pg_args=(-c max_connections=200)
   if [ "${2:-}" = fast ]; then
-    args+=(--tmpfs /var/lib/postgresql)
+    args+=(--tmpfs /var/lib/postgresql -e POSTGRES_INITDB_ARGS=--no-sync)
     pg_args+=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off)
   fi
-  nohup docker run "${args[@]}" postgres:18 "${pg_args[@]}" >"$log" 2>&1 &
+  rm -f "$statusfile"
+  (
+    trap '' HUP
+    rc=0
+    docker run "${args[@]}" postgres:18 "${pg_args[@]}" || rc=$?
+    printf '%s\n' "$rc" >"$statusfile"
+  ) </dev/null >"$log" 2>&1 &
   ;;
 wait)
   for _ in $(seq 240); do
     if docker exec "$name" pg_isready -q -h 127.0.0.1 -U lite -d lite 2>/dev/null; then
       exit 0
     fi
+    if [ -f "$statusfile" ] && [ "$(cat "$statusfile")" != 0 ]; then
+      echo "::error::docker run failed while starting Postgres (exit $(cat "$statusfile"))"
+      cat "$log" || true
+      docker logs "$name" 2>&1 || true
+      exit 1
+    fi
+    state=$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || true)
+    if [ "$state" = exited ] || [ "$state" = dead ]; then
+      echo "::error::Postgres container stopped unexpectedly (state: $state)"
+      cat "$log" || true
+      docker logs "$name" 2>&1 || true
+      exit 1
+    fi
     sleep 0.25
   done
   echo "::error::Postgres did not become ready within 60s"
   cat "$log" || true
-  docker logs "$name" || true
+  docker logs "$name" 2>&1 || true
   exit 1
   ;;
 *)

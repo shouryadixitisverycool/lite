@@ -73,6 +73,13 @@ const SHARD_OF: Record<string, number> = {
   "first sync of three years of history on a new device over a slow link": 4,
 };
 const CHAOS_SHARDS = 4;
+for (const [name, shard] of Object.entries(SHARD_OF)) {
+  if (!(Number.isInteger(shard) && shard >= 1 && shard <= CHAOS_SHARDS)) {
+    throw new Error(
+      `SHARD_OF["${name}"] must be 1..${CHAOS_SHARDS}, got ${shard}`,
+    );
+  }
+}
 const SHARD = process.env.LITE_CHAOS_SHARD
   ? Number(process.env.LITE_CHAOS_SHARD)
   : undefined;
