@@ -35,8 +35,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm-install
-      # vitest.bench.config.ts retries a failed budget twice under CI, so
-      # one noisy sample on a shared runner doesn't fail the run and a real
-      # regression still fails all three tries.
+      # The budgets are wall-clock p95s, and on a shared runner one noisy run
+      # can cross them (or the idle-vs-auto checkpoint comparison, which sets
+      # two separate noisy runs against each other). Up to three whole runs,
+      # each on fresh temp stores: one passing run is enough, and a real
+      # regression fails all three. Every failed attempt leaves a warning.
       - name: Bench
-        run: pnpm bench
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm bench; then
+              exit 0
+            fi
+            echo "::warning title=bench::attempt $attempt failed"
+          done
+          exit 1

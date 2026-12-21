@@ -35,6 +35,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm-install
+      # tsc's incremental state (tsBuildInfoFile in each tsconfig). tsc
+      # re-checks whatever changed by content hash and rebuilds from scratch
+      # if the compiler or options changed, so a stale entry only costs time.
+      # After the install, so the install can't clear it.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            apps/mobile/node_modules/.cache/tsc
+            packages/core/node_modules/.cache/tsc
+          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            tsc-${{ runner.os }}-
       - name: Lint
         run: pnpm lint
       # Same as pnpm typecheck, with core and mobile side by side.
