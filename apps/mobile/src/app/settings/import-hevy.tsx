@@ -391,6 +391,9 @@ function PreviewStep({
   const styles = useStyles();
   const [include, setInclude] = useState(false);
   const n = importCount(counts, include);
+  // The PR pass runs at the end of every import, even an empty one, so a run
+  // that died before it finishes here (docs/sync/import.md).
+  const recheck = n === 0 && counts.alreadyImported > 0;
   const since = counts.firstLiteWorkoutStartedAt
     ? new Date(counts.firstLiteWorkoutStartedAt).toLocaleDateString("en-US", {
         month: "short",
@@ -463,14 +466,19 @@ function PreviewStep({
           />
         </View>
       )}
+      {recheck && (
+        <Note text="Nothing new to import. If an earlier import of this file stopped partway, Recheck PRs finishes it." />
+      )}
       <Button
         label={
           n > 0
             ? `Will import ${plural(n, "workout")}`
-            : "Nothing new to import"
+            : recheck
+              ? "Recheck PRs"
+              : "Nothing new to import"
         }
         kind="primary"
-        disabled={n === 0}
+        disabled={n === 0 && !recheck}
         onPress={() => onImport(include)}
       />
       <Button

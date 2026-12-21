@@ -806,10 +806,14 @@ describe("settings and Hevy import", () => {
         await screen.findByRole("button", { name: "Choose CSV file" }),
       );
       expect(await screen.findByLabelText("Already imported: 2")).toBeTruthy();
-      expect(
-        screen.getByRole("button", { name: "Nothing new to import" }).props
-          .accessibilityState.disabled,
-      ).toBe(true);
+      // Nothing new, but the PR pass can still run, for an import that died before it.
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Recheck PRs" }),
+      );
+      expect(await screen.findByText("Nothing new to import")).toBeTruthy();
+      expect(sql("SELECT id FROM workouts WHERE source = 'hevy'")).toHaveLength(
+        2,
+      );
     });
   });
 });

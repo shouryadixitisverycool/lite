@@ -65,7 +65,7 @@ export default function SettingsScreen() {
         <>
           <ProfileSection
             savedName={diag.profile?.displayName ?? null}
-            onSaved={() => void refresh()}
+            onSaved={refresh}
           />
           <SyncSection diag={diag} refresh={refresh} />
           <Section title="Data">

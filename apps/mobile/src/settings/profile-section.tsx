@@ -16,7 +16,8 @@ export function ProfileSection({
 }: {
   /** The name in the local profile row, or null before there is one. */
   savedName: string | null;
-  onSaved: () => void;
+  /** Re-reads the profile, so `savedName` shows the write. */
+  onSaved: () => Promise<void>;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -41,13 +42,20 @@ export function ProfileSection({
     if (!changed || nameBusy) return;
     setNameBusy(true);
     setNameError(null);
-    const r = await saveProfile(app, { displayName: value });
+    const submitted = value;
+    const r = await saveProfile(app, { displayName: submitted });
+    if (!mounted.current) return;
+    if (!r.ok) {
+      setNameBusy(false);
+      return setNameError(r.message);
+    }
+    // Re-read first, so the field doesn't show the old name for a frame.
+    await onSaved();
     if (!mounted.current) return;
     setNameBusy(false);
-    if (!r.ok) return setNameError(r.message);
-    setDraft(null);
+    // Text typed while it saved stays as the new draft.
+    setDraft((d) => (d === submitted ? null : d));
     setJustSaved(true);
-    onSaved();
   };
 
   const pickUnit = async (next: WeightUnit) => {
@@ -60,7 +68,7 @@ export function ProfileSection({
     if (!mounted.current || ticket !== unitTicket.current) return;
     setPendingUnit(null);
     if (!r.ok) return setUnitError(r.message);
-    onSaved();
+    void onSaved();
   };
 
   return (
