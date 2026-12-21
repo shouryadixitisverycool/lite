@@ -336,7 +336,8 @@ function useDraft({
     void Promise.resolve(onCommit(text)).then((ok) => {
       if (ok !== false) return;
       committed.current = null;
-      if (mounted.current) setDraft(latest.current.value);
+      // Back to the saved text, unless the user is already typing again.
+      if (mounted.current && !focused.current) setDraft(latest.current.value);
     });
   }, []);
   useEffect(() => {

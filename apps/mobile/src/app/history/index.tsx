@@ -35,6 +35,12 @@ export default function HistoryScreen() {
   const [data, setData] = useState<Loaded | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
+  // The latest cursor, for a load-more retried outside a render.
+  const cursorRef = useRef<SelfWorkoutCursor | null>(null);
+  // A load-more that a refresh skipped or dropped. FlatList won't fire
+  // onEndReached again for the same content, so the refresh runs it after.
+  const wantMore = useRef(false);
+  const loadMoreRef = useRef<() => void>(() => {});
   // A refresh replaces the list, so it drops any load-more still in flight. A
   // load-more never drops a refresh: it waits for it, so a pulled deletion
   // can't be papered over by a page appended to the old list.
@@ -69,6 +75,7 @@ export default function HistoryScreen() {
         if (!mounted.current || mine !== refreshTicket.current) return;
         failing.current = false;
         loadedCount.current = page.workouts.length;
+        cursorRef.current = page.nextCursor;
         setData({
           workouts: page.workouts,
           nextCursor: page.nextCursor,
@@ -77,7 +84,12 @@ export default function HistoryScreen() {
       }, fail);
     refreshing.current = run;
     return run.finally(() => {
-      if (refreshing.current === run) refreshing.current = null;
+      if (refreshing.current !== run) return;
+      refreshing.current = null;
+      if (wantMore.current && mounted.current) {
+        wantMore.current = false;
+        loadMoreRef.current();
+      }
     });
   }, [app, fail]);
 
@@ -91,10 +103,14 @@ export default function HistoryScreen() {
   );
 
   const loadMore = () => {
-    const cursor = data?.nextCursor;
-    // While a refresh is reading, its result decides what the next page is.
+    const cursor = cursorRef.current;
     // A ref, because onEndReached can fire twice before loadingMore re-renders.
-    if (!cursor || loadingMoreRef.current || refreshing.current) return;
+    if (!cursor || loadingMoreRef.current) return;
+    // While a refresh is reading, its result decides what the next page is.
+    if (refreshing.current) {
+      wantMore.current = true;
+      return;
+    }
     loadingMoreRef.current = true;
     const mine = ++moreTicket.current;
     const base = refreshTicket.current;
@@ -108,12 +124,13 @@ export default function HistoryScreen() {
         }),
       )
       .then((page) => {
-        if (
-          !mounted.current ||
-          mine !== moreTicket.current ||
-          base !== refreshTicket.current
-        )
+        if (!mounted.current) return;
+        if (mine !== moreTicket.current || base !== refreshTicket.current) {
+          // A refresh replaced the list meanwhile; ask again once it lands.
+          wantMore.current = true;
           return;
+        }
+        cursorRef.current = page.nextCursor;
         setData((prev) => {
           if (!prev) return prev;
           const seen = new Set(prev.workouts.map((w) => w.id));
@@ -128,8 +145,14 @@ export default function HistoryScreen() {
       .finally(() => {
         loadingMoreRef.current = false;
         if (mounted.current) setLoadingMore(false);
+        // The refresh that dropped this page may have finished first.
+        if (wantMore.current && !refreshing.current && mounted.current) {
+          wantMore.current = false;
+          loadMoreRef.current();
+        }
       });
   };
+  loadMoreRef.current = loadMore;
 
   const header = <Stack.Screen options={{ title: "History" }} />;
   if (!data) return header;
