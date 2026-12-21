@@ -20,19 +20,20 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import {
-  type ReactionTarget,
-  useRemoveFriend,
-  useToggleReaction,
-} from "@/friends/actions";
+import { type ReactionTarget, useToggleReaction } from "@/friends/actions";
 import {
   Button,
   Card,
   FadeIn,
   LiveDot,
+  Note,
   PrBadge,
   ReactionChip,
+  StatRow,
+  Tag,
+  TagRow,
 } from "@/friends/components";
+import { useCopyFriendWorkout } from "@/friends/copy";
 import {
   durationLabel,
   elapsedLabel,
@@ -41,6 +42,14 @@ import {
   setValueLabel,
   whenLabel,
 } from "@/friends/logic";
+import {
+  countLabel,
+  groupSupersets,
+  muscleTags,
+  noteText,
+  rpeLabel,
+  volumeLabel,
+} from "@/friends/stats";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 
@@ -136,11 +145,7 @@ export default function FriendWorkoutScreen() {
 
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/friends");
-  // Leave as soon as the server agrees. The sync that follows would turn this
-  // screen into "no longer available" before going back.
-  const { remove, removing } = useRemoveFriend(goBack, {
-    waitForSync: false,
-  });
+  const { copy, saveRoutine, busy } = useCopyFriendWorkout(id);
 
   const title = view?.detail?.owner.displayName ?? "Workout";
   const header = <Stack.Screen options={{ title }} />;
@@ -179,36 +184,83 @@ export default function FriendWorkoutScreen() {
       }
     >
       {header}
-      <StatusCard detail={detail} nowMs={nowMs} />
+      <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+      {detail.completedSetCount > 0 && (
+        <View style={styles.actions}>
+          <View style={styles.action}>
+            <Button
+              label="Copy workout"
+              kind="primary"
+              busy={busy === "copy"}
+              disabled={busy !== null}
+              accessibilityLabel={`Copy ${title}'s workout and start it`}
+              onPress={copy}
+            />
+          </View>
+          <View style={styles.action}>
+            <Button
+              label="Save as routine"
+              busy={busy === "routine"}
+              disabled={busy !== null}
+              onPress={() =>
+                saveRoutine(detail.workout.title.trim() || "Workout")
+              }
+            />
+          </View>
+        </View>
+      )}
       {detail.isTrainingNow && detail.entries.length === 0 && (
         <Text style={styles.waiting}>
           Just started. Sets will appear here as they log them.
         </Text>
       )}
-      {detail.entries.map((entry) => (
-        <EntryCard
-          key={entry.entry.id}
-          entry={entry}
-          unit={app.weightUnit}
-          isNew={(setId) => fresh.has(setId)}
-          summarize={(list) =>
-            reactionSummary(list, app.ownerId, detail.ownerNames)
-          }
-          onReact={(setId) =>
-            react({
-              targetOwnerId: detail.owner.userId,
-              workoutId: detail.workout.id,
-              setId,
-            })
-          }
-        />
-      ))}
+      {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
+        (group) => {
+          const cards = group.items.map((entry) => (
+            <EntryCard
+              key={entry.entry.id}
+              entry={entry}
+              unit={app.weightUnit}
+              isNew={(setId) => fresh.has(setId)}
+              summarize={(list) =>
+                reactionSummary(list, app.ownerId, detail.ownerNames)
+              }
+              onReact={(setId) =>
+                react({
+                  targetOwnerId: detail.owner.userId,
+                  workoutId: detail.workout.id,
+                  setId,
+                })
+              }
+            />
+          ));
+          if (group.supersetGroup === null) return cards;
+          return (
+            <View
+              key={`superset-${group.items[0]?.entry.id}`}
+              style={styles.superset}
+            >
+              <View style={styles.supersetHead}>
+                <Tag label="Superset" tone="accent" />
+                <Text style={styles.muted}>
+                  {countLabel(group.items.length, "exercise")}, back to back
+                </Text>
+              </View>
+              {cards}
+            </View>
+          );
+        },
+      )}
       <View style={styles.footer}>
         <Button
-          label="Remove friend"
-          kind="danger"
-          busy={removing.has(detail.owner.userId)}
-          onPress={() => remove(detail.owner)}
+          label={`See ${title}'s profile`}
+          kind="plain"
+          onPress={() =>
+            router.push({
+              pathname: "/friend/[userId]",
+              params: { userId: detail.owner.userId },
+            })
+          }
         />
       </View>
     </ScrollView>
@@ -218,24 +270,42 @@ export default function FriendWorkoutScreen() {
 function StatusCard({
   detail,
   nowMs,
+  unit,
 }: {
   detail: FriendWorkoutDetail;
   nowMs: number;
+  unit: WeightUnit;
 }) {
   const styles = useStyles();
-  const sets = `${detail.completedSetCount} ${detail.completedSetCount === 1 ? "set" : "sets"}`;
+  const sets = countLabel(detail.completedSetCount, "set");
+  const muscles = muscleTags(detail.primaryMuscles, 4);
+  const notes = noteText(detail.workout.notes);
+  const exercises = detail.entries.filter((e) =>
+    e.sets.some((s) => s.set.completedAt !== null),
+  ).length;
+  const stats = (
+    <StatRow
+      stats={[
+        { label: "Volume", value: volumeLabel(detail.totalVolumeG, unit) },
+        { label: "Sets", value: String(detail.completedSetCount) },
+        { label: "Exercises", value: String(exercises) },
+      ]}
+    />
+  );
   if (detail.isTrainingNow) {
     // The workout's times are server time.
     const elapsed = elapsedLabel(
       Date.parse(detail.workout.startedAt),
       nowMs + detail.serverClockOffsetMs,
     );
+    const title = detail.workout.title.trim();
     return (
       <View style={[styles.status, styles.statusLive]}>
         <View style={styles.statusRow}>
           <LiveDot size={12} />
           <Text style={styles.liveTitle}>Training now</Text>
         </View>
+        {title ? <Text style={styles.liveWorkout}>{title}</Text> : null}
         <View style={styles.metaRow}>
           {elapsed && (
             <>
@@ -256,6 +326,9 @@ function StatusCard({
             {sets}
           </Text>
         </View>
+        {detail.completedSetCount > 0 && stats}
+        <TagRow labels={muscles} />
+        {notes && <Note text={notes} />}
       </View>
     );
   }
@@ -275,11 +348,14 @@ function StatusCard({
     .filter(Boolean)
     .join(" · ");
   return (
-    <View style={styles.status}>
+    <View style={[styles.status, styles.statusDone]}>
       <Text style={styles.workoutTitle}>
         {detail.workout.title.trim() || "Workout"}
       </Text>
       <Text style={styles.statusMeta}>{meta}</Text>
+      {detail.completedSetCount > 0 && stats}
+      <TagRow labels={muscles} />
+      {notes && <Note text={notes} />}
     </View>
   );
 }
@@ -305,12 +381,15 @@ function EntryCard({
     entry.customExerciseName ??
     "Unknown exercise";
   const labels = setLabels(entry.sets.map((s) => s.set.type));
+  const notes = noteText(entry.entry.notes);
   return (
     <Card>
       <Text style={styles.exercise}>{name}</Text>
+      {notes && <Note text={notes} />}
       {entry.sets.map(({ set, reactions }, i) => {
         const value = setValueLabel(set, unit);
         const label = labels[i] ?? "Set";
+        const rpe = rpeLabel(set.rpe);
         return (
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
@@ -321,6 +400,7 @@ function EntryCard({
               </View>
               <View style={styles.setBody}>
                 <Text style={styles.setValue}>{value || "Done"}</Text>
+                {rpe && <Text style={styles.rpe}>{rpe}</Text>}
                 {set.prKinds.length > 0 && (
                   <View style={styles.badges}>
                     {set.prKinds.map((k) => (
@@ -350,7 +430,9 @@ const useStyles = themedStyles((c) => ({
   goneTitle: { fontSize: 18, fontWeight: "600" },
   goneAction: { marginTop: 8, alignItems: "flex-start" },
   status: { gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
+  statusDone: { gap: 10 },
   statusLive: {
+    gap: 10,
     borderRadius: 16,
     // Both axes, because `status` sets paddingHorizontal, which beats padding.
     paddingHorizontal: 16,
@@ -360,6 +442,7 @@ const useStyles = themedStyles((c) => ({
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   liveTitle: { fontSize: 20, fontWeight: "700" },
+  liveWorkout: { fontSize: 17, fontWeight: "600" },
   workoutTitle: { fontSize: 24, fontWeight: "700" },
   statusMeta: { fontSize: 15, color: c.muted, fontVariant: ["tabular-nums"] },
   waiting: { color: c.muted, fontSize: 15, textAlign: "center", padding: 24 },
@@ -388,5 +471,20 @@ const useStyles = themedStyles((c) => ({
   },
   setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
   badges: { flexDirection: "row", gap: 4 },
-  footer: { alignItems: "center", marginTop: 12 },
+  footer: { alignItems: "center", marginTop: 4 },
+  actions: { flexDirection: "row", gap: 10 },
+  action: { flex: 1 },
+  rpe: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: c.muted,
+    fontVariant: ["tabular-nums"],
+  },
+  superset: {
+    gap: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: c.primary,
+    paddingLeft: 10,
+  },
+  supersetHead: { flexDirection: "row", alignItems: "center", gap: 8 },
 }));

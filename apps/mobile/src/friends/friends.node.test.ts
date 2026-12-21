@@ -1,5 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
-import { readFriendsOverview, SqliteSyncStore } from "@lite/core";
+import {
+  readFriendProfile,
+  readFriendsOverview,
+  readIncomingReactions,
+  SqliteSyncStore,
+} from "@lite/core";
 import { expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
@@ -7,7 +12,7 @@ import { seedFakeFriends } from "./dev-seed";
 
 const ME = "0193c8a1-0000-7000-8000-000000000001";
 
-it("seeds one friend training now and one with a finished PR workout, twice without duplicates", async () => {
+it("seeds a live friend, a friend with months of history and one with none, twice without duplicates", async () => {
   const db = expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:")));
   const store = await SqliteSyncStore.open(db);
   const nowMs = Date.now();
@@ -17,18 +22,40 @@ it("seeds one friend training now and one with a finished PR workout, twice with
   const { friends } = await store.read((d) =>
     readFriendsOverview(d, { nowMs }),
   );
-  const [mira, jun] = friends;
-  expect(friends).toHaveLength(2);
+  const [mira, jun, noa] = friends;
+  expect(friends.map((f) => f.owner.displayName)).toEqual([
+    "Mira",
+    "Jun",
+    "Noa",
+  ]);
   expect(mira?.activity).toMatchObject({
     kind: "training_now",
-    completedSetCount: 2,
+    completedSetCount: 4,
   });
+  expect(mira?.liveWorkoutTitle).toBe("Leg day");
+  expect(mira?.livePrSets).toHaveLength(1);
   expect(jun?.activity.kind).toBe("last_workout");
-  expect(jun?.lastWorkout?.exercises.map((e) => e.completedSetCount)).toEqual([
-    3, 2,
+  const last = jun?.lastWorkout;
+  expect(last?.workout.notes).toMatch(/Paused every bench rep/);
+  expect(last?.exercises.map((e) => e.completedSetCount)).toEqual([
+    4, 2, 2, 2, 1,
   ]);
-  expect(jun?.lastWorkout?.prSets).toHaveLength(1);
-  expect(jun?.trainedDays.filter(Boolean).length).toBeGreaterThanOrEqual(1);
+  expect(last?.prSets).toHaveLength(1);
+  expect(last?.totalVolumeG).toBeGreaterThan(0);
+  expect(noa?.lastWorkout).toBeNull();
+
+  // Enough history for the profile's calendar, streak and second page.
+  const profile = await store.read((d) =>
+    readFriendProfile(d, { friendId: jun?.owner.userId ?? "", nowMs }),
+  );
+  expect(profile?.stats.totalWorkouts).toBeGreaterThan(20);
+  expect(profile?.nextCursor).not.toBeNull();
+  expect(profile?.trainedDays.length).toBeGreaterThan(20);
+  // Friends clapped for your PRs.
+  const reactions = await store.read((d) =>
+    readIncomingReactions(d, { ownerId: ME }),
+  );
+  expect(reactions.length).toBeGreaterThan(0);
 });
 
 it("keeps friends that a pull already brought", async () => {
@@ -51,6 +78,7 @@ it("keeps friends that a pull already brought", async () => {
   expect(friends.map((f) => f.owner.displayName).sort()).toEqual([
     "Jun",
     "Mira",
+    "Noa",
     "Ria",
   ]);
 });
