@@ -1050,4 +1050,31 @@ describe("routines, folders and the tab bar", () => {
     // The workout screen stayed mounted under the tabs, so the timer is still running.
     expect(button("Skip rest")).toBeTruthy();
   });
+  it("saves only what changed, keeping a field another device edited meanwhile", async () => {
+    const router = await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    const name = await screen.findByLabelText("Routine name");
+
+    // Another device changes Push's notes, and the pull lands while the editor is open.
+    net.state.routines = net.state.routines.map((r) =>
+      r.id === PUSH
+        ? {
+            ...r,
+            notes: "Changed on the tablet",
+            updatedAt: new Date().toISOString(),
+          }
+        : r,
+    );
+    await net.changed(USER_ID);
+    await waitFor(() =>
+      expect(routineRow("Push").notes).toBe("Changed on the tablet"),
+    );
+
+    await fireEvent.changeText(name, "Push A");
+    await fireEvent.press(button("Save routine"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    const row = routineRow("Push A");
+    expect(row.notes).toBe("Changed on the tablet");
+    expect(row.exercises).toHaveLength(2);
+  });
 });

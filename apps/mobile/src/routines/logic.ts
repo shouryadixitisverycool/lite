@@ -545,6 +545,26 @@ export function validationMessage(reason: RoutineValidationReason): {
   }
 }
 
+/**
+ * Which top-level fields the user changed since the editor loaded. Saving
+ * sends only these, so a field another device changed meanwhile, and that
+ * sync brought in, isn't overwritten with what the editor loaded.
+ */
+export function changedFields(
+  initial: RoutineDraft,
+  draft: RoutineDraft,
+): { name: boolean; folderId: boolean; notes: boolean; exercises: boolean } {
+  return {
+    name: draft.name !== initial.name,
+    folderId: draft.folderId !== initial.folderId,
+    notes: draft.notes !== initial.notes,
+    exercises: !sameDraft(
+      { ...EMPTY_DRAFT, exercises: initial.exercises },
+      { ...EMPTY_DRAFT, exercises: draft.exercises },
+    ),
+  };
+}
+
 /** Whether two drafts would save the same routine, to skip the discard prompt. */
 export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
   const strip = (d: RoutineDraft) => ({

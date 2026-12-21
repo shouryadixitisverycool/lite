@@ -2,6 +2,7 @@ import type { RoutineFolderView, RoutineSummary } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { tabForPath } from "../ui/tab-paths";
 import {
+  changedFields,
   checkDraft,
   type DraftExercise,
   draftFromRoutine,
@@ -457,6 +458,34 @@ describe("drafts", () => {
     );
     expect(check.ok && check.notes).toBeNull();
     expect(check.ok && check.exercises[0]?.notes).toBe("grip");
+  });
+
+  it("reports only the fields the user changed", () => {
+    const initial = draft({
+      notes: "Old",
+      exercises: [exercise([["60", "8"]])],
+    });
+    expect(changedFields(initial, initial)).toEqual({
+      name: false,
+      folderId: false,
+      notes: false,
+      exercises: false,
+    });
+    const renamed = { ...initial, name: "Pull" };
+    expect(changedFields(initial, renamed)).toEqual({
+      name: true,
+      folderId: false,
+      notes: false,
+      exercises: false,
+    });
+    const reps = {
+      ...initial,
+      exercises: initial.exercises.map((e) => ({
+        ...e,
+        sets: e.sets.map((s) => ({ ...s, reps: "10" })),
+      })),
+    };
+    expect(changedFields(initial, reps).exercises).toBe(true);
   });
 
   it("ignores row keys when comparing drafts", () => {

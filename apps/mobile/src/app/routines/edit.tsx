@@ -45,6 +45,7 @@ import { useRoutineList } from "@/routines/data";
 import { ExerciseBlock } from "@/routines/editor";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
+  changedFields,
   checkDraft,
   type DraftExercise,
   type DraftProblem,
@@ -296,6 +297,13 @@ export default function RoutineEditorScreen() {
       if (first) AccessibilityInfo.announceForAccessibility(first.message);
       return;
     }
+    const changed = changedFields(loaded.initial, draft);
+    if (routineId && !Object.values(changed).some(Boolean)) {
+      // Nothing to write; just leave.
+      savingRef.current = true;
+      setLeaving(true);
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     newId.current ??= app.newId();
@@ -309,10 +317,12 @@ export default function RoutineEditorScreen() {
           ? updateRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
               routineId,
-              name: draft.name,
-              folderId: draft.folderId,
-              notes: check.notes,
-              exercises: check.exercises,
+              // Only what changed here, so edits synced from another device
+              // to the other fields survive.
+              ...(changed.name && { name: draft.name }),
+              ...(changed.folderId && { folderId: draft.folderId }),
+              ...(changed.notes && { notes: check.notes }),
+              ...(changed.exercises && { exercises: check.exercises }),
             })
           : createRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
