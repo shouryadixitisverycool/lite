@@ -1,7 +1,6 @@
 import {
   createLocalWriter,
   createUuidv7Generator,
-  type LiveSocket,
   type LocalWriter,
   type SqlDatabase,
   SqliteSyncStore,
@@ -10,7 +9,6 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { getRandomBytes } from "expo-crypto";
-import { openDatabaseAsync } from "expo-sqlite";
 import {
   createContext,
   type ReactNode,
@@ -38,7 +36,9 @@ import {
 } from "@/sync/sync-loop";
 import { Text, themedStyles } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
-import { expoSqliteDriver } from "./expo-sqlite-driver";
+import { createLiveSocket } from "./live-socket";
+import { openAppDatabase } from "./open-database";
+import { bootstrapWebPreview } from "./preview-bootstrap";
 import { readWeightUnit } from "./profile";
 import { reownLocalRows } from "./reown";
 
@@ -62,7 +62,7 @@ export interface AppStore extends LocalDb {
 async function openLocalDb(): Promise<LocalDb> {
   // RN 0.88 has no crypto.getRandomValues, so ids take their random bytes from expo-crypto.
   const newId = createUuidv7Generator({ getRandomBytes });
-  const db = expoSqliteDriver(await openDatabaseAsync("lite.db"));
+  const db = await openAppDatabase();
   const store = await SqliteSyncStore.open(db); // runs migrations
   return { store, db, newId };
 }
@@ -70,17 +70,20 @@ async function openLocalDb(): Promise<LocalDb> {
 async function openAppStore(
   local: LocalDb,
   session: Session,
+  createPreviewSync?: () => SyncLoop,
 ): Promise<AppStore> {
   const ownerId = session.user.id;
-  // Installs signed in before the owner was recorded get it now, so a later
-  // sign-in to another account knows to wipe.
-  if ((await localDataOwner().catch(() => null)) === null)
-    await setLocalDataOwner({
-      userId: ownerId,
-      serverUrl: session.serverUrl,
-    }).catch(() => {});
-  // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
-  await reownLocalRows(local.store, local.db, ownerId);
+  if (!createPreviewSync) {
+    // Installs signed in before the owner was recorded get it now, so a later
+    // sign-in to another account knows to wipe.
+    if ((await localDataOwner().catch(() => null)) === null)
+      await setLocalDataOwner({
+        userId: ownerId,
+        serverUrl: session.serverUrl,
+      }).catch(() => {});
+    // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
+    await reownLocalRows(local.store, local.db, ownerId);
+  }
   const writer = createLocalWriter({ ownerId, generateId: local.newId });
   const weightUnit = await local.store.read((db) =>
     readWeightUnit(db, ownerId),
@@ -92,22 +95,16 @@ async function openAppStore(
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
     weightUnit,
-    sync: startSync({
-      session,
-      store: local.store,
-      generateId: local.newId,
-      createSocket: ({ url, headers }) =>
-        new RNWebSocket(url, null, { headers }),
-    }),
+    sync: createPreviewSync
+      ? createPreviewSync()
+      : startSync({
+          session,
+          store: local.store,
+          generateId: local.newId,
+          createSocket: createLiveSocket,
+        }),
   };
 }
-
-// React Native's WebSocket takes headers in a third argument the DOM typings lack (docs/sync/live-and-watch.md).
-const RNWebSocket = WebSocket as unknown as new (
-  url: string,
-  protocols: null,
-  options: { headers: Record<string, string> },
-) => LiveSocket;
 
 const AppStoreContext = createContext<AppStore | null>(null);
 
@@ -118,6 +115,9 @@ const AppStoreContext = createContext<AppStore | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [previewSync, setPreviewSync] = useState<(() => SyncLoop) | undefined>(
+    undefined,
+  );
   // A new account that closed on "About you" goes back there before the app opens.
   const [resumeProfile, setResumeProfile] = useState(false);
   // The server rejected the token (401, or live closed with 4401).
@@ -134,25 +134,48 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     null,
   );
   useEffect(() => {
+    let active = true;
+    // Start session reads in parallel with opening SQLite so native cold start
+    // never pays for migrations and Keystore/Keychain IPC back to back.
     Promise.all([
       openLocalDb(),
       loadSession(),
       profilePendingFor().catch(() => null),
-    ]).then(
-      ([l, s, pendingFor]) => {
-        setLocal(l);
-        setSession(s);
-        setResumeProfile(s !== null && pendingFor === s.user.id);
-      },
-      (e: unknown) => setError(String(e)),
-    );
+    ])
+      .then(async ([l, s, pendingFor]) => {
+        const preview = await bootstrapWebPreview(l);
+        if (preview) {
+          return {
+            l,
+            s: preview.session as Session | null,
+            pendingFor: null as string | null,
+            createSync: preview.createSyncLoop,
+          };
+        }
+        return { l, s, pendingFor, createSync: undefined };
+      })
+      .then(
+        ({ l, s, pendingFor, createSync }) => {
+          if (!active) return;
+          setLocal(l);
+          setSession(s);
+          setPreviewSync(() => createSync);
+          setResumeProfile(s !== null && pendingFor === s.user.id);
+        },
+        (e: unknown) => {
+          if (active) setError(String(e));
+        },
+      );
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
     if (local && session && !resumeProfile)
-      openAppStore(local, session).then(setApp, (e: unknown) =>
+      openAppStore(local, session, previewSync).then(setApp, (e: unknown) =>
         setError(String(e)),
       );
-  }, [local, session, resumeProfile]);
+  }, [local, session, resumeProfile, previewSync]);
   useEffect(() => {
     if (!app) return;
     // The store can finish opening after the user has already left the app.
