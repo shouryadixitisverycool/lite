@@ -24,3 +24,5 @@ export function readLastTime(
     [ownerId, exerciseId, workoutId],
   );
 }
+
+// CI timing probe (mobile-only). Not for merge.
