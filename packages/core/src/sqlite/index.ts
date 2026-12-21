@@ -1,6 +1,7 @@
 export * from "./checkpoint.ts";
 export * from "./driver.ts";
 export * from "./exercises.ts";
+export * from "./friend-profile.ts";
 export * from "./friends.ts";
 export * from "./node-driver.ts";
 export * from "./pr-history.ts";
