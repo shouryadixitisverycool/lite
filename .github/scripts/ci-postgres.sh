@@ -29,12 +29,13 @@ start)
     args+=(--tmpfs /var/lib/postgresql -e POSTGRES_INITDB_ARGS=--no-sync)
     pg_args+=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off)
   fi
-  rm -f "$statusfile"
+  rm -f "$statusfile" "$statusfile.tmp"
   (
     trap '' HUP
     rc=0
     docker run "${args[@]}" postgres:18 "${pg_args[@]}" || rc=$?
-    printf '%s\n' "$rc" >"$statusfile"
+    printf '%s\n' "$rc" >"$statusfile.tmp"
+    mv -f "$statusfile.tmp" "$statusfile"
   ) </dev/null >"$log" 2>&1 &
   ;;
 wait)
@@ -42,7 +43,7 @@ wait)
     if docker exec "$name" pg_isready -q -h 127.0.0.1 -U lite -d lite 2>/dev/null; then
       exit 0
     fi
-    if [ -f "$statusfile" ] && [ "$(cat "$statusfile")" != 0 ]; then
+    if [ -s "$statusfile" ] && [ "$(cat "$statusfile")" != 0 ]; then
       echo "::error::docker run failed while starting Postgres (exit $(cat "$statusfile"))"
       cat "$log" || true
       docker logs "$name" 2>&1 || true

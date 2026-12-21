@@ -60,7 +60,7 @@ Each scenario ends by checking that the model of what the user did, Postgres, th
 
 The suite prints how long each fault took to recover (time from network back, or fault fired, until the friend's store is right) and writes the table to the GitHub job summary.
 
-The scenarios wait on production timers, so the whole suite takes about two minutes. CI splits it across four parallel jobs (`chaos.yml`), each running one shard from `SHARD_OF` in `chaos.e2e.test.ts`. A new scenario needs an entry there; the suite fails if one is missing or stale. `chaos.yml` runs on pull requests that touch the sync client, the server's sync, live or HTTP code, or this directory, and on every push to `main`, every night, and by hand.
+The scenarios wait on production timers, so the whole suite takes about two minutes. CI splits it across four parallel jobs (`chaos.yml`), each running one shard from `SHARD_OF` in `chaos.e2e.test.ts`. A new scenario needs an entry there; the suite fails if one is missing or stale. `chaos.yml` runs on pull requests that touch the sync client, the protocol, core's entry point, server runtime code, or this directory, and on every push to `main`, every night, and by hand.
 
 | Variable | Effect |
 |---|---|

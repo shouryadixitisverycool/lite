@@ -35,7 +35,7 @@ runs:
       shell: bash
       env:
         PREFIX: go-${{ inputs.flavor }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('server/go.sum') }}-
-        SRC_HASH: ${{ hashFiles('server/go.mod', 'server/go.sum', 'server/**/*.go') }}
+        SRC_HASH: ${{ hashFiles('server/go.mod', 'server/go.sum', 'server/**/*.go', 'server/internal/db/migrations/*.sql') }}
       run: |
         echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
         echo "key=$PREFIX$SRC_HASH" >> "$GITHUB_OUTPUT"
