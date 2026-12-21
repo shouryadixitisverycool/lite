@@ -4,7 +4,10 @@ name: server
 #
 #   lint       go mod tidy, go vet, golangci-lint, and a CGO_ENABLED=0 build
 #              for linux/amd64 and linux/arm64 like the release image's
-#   test       go test -race against Postgres 18
+#   test       go test -race against Postgres 18, in two parallel parts:
+#              internal/perf (the 50k-set dataset and seeded-server tests)
+#              and every other package. Both are CPU-bound under -race and
+#              each takes about as long as the other.
 #   perf-gate  lite-bench p95 budgets (pull requests; server-perf.yml runs
 #              the same gate on main along with the Go microbenchmarks)
 #
@@ -75,8 +78,13 @@ jobs:
           working-directory: server
 
   test:
+    name: go test (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [perf, rest]
     env:
       LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
     steps:
@@ -87,11 +95,28 @@ jobs:
       - uses: ./.github/actions/setup-go
         id: go
         with:
-          flavor: race
+          flavor: race-${{ matrix.part }}
+      # Every package lands in exactly one part: perf gets internal/perf,
+      # rest gets everything go list finds outside it.
+      - name: Packages
+        id: pkgs
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = perf ]; then
+            list=./internal/perf/...
+          else
+            list=$(go list ./... | grep -v '/internal/perf$' | tr '\n' ' ')
+          fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
       # Compiling the race-instrumented test binaries doesn't need the
       # database, so it overlaps the Postgres start.
       - name: Build tests
-        run: go test -race -count=1 -run='^$' ./... >/dev/null
+        env:
+          PKGS: ${{ steps.pkgs.outputs.list }}
+        run: |
+          read -ra pkgs <<<"$PKGS"
+          go test -race -count=1 -run='^$' "${pkgs[@]}" >/dev/null
       - name: Save Go cache
         if: steps.go.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -104,7 +129,11 @@ jobs:
         working-directory: .
         run: bash .github/scripts/ci-postgres.sh wait
       - name: go test
-        run: go test -race -count=1 ./...
+        env:
+          PKGS: ${{ steps.pkgs.outputs.list }}
+        run: |
+          read -ra pkgs <<<"$PKGS"
+          go test -race -count=1 "${pkgs[@]}"
 
   perf-gate:
     if: github.event_name == 'pull_request'
