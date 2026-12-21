@@ -71,6 +71,8 @@ type Loaded =
   | { status: "error"; message: string }
   | { status: "ready"; initial: RoutineDraft };
 
+const FOLDER_GONE =
+  "That folder was deleted on another device. Pick another, or save without one.";
 const NO_MESSAGES: readonly string[] = [];
 const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
@@ -250,6 +252,7 @@ export default function RoutineEditorScreen() {
         messages: string[];
         badSets: Map<string, Set<SetColumn>>;
         badNotes: boolean;
+        badRest: boolean;
       }
     >();
     for (const p of problems) {
@@ -262,7 +265,12 @@ export default function RoutineEditorScreen() {
       if (key === null) continue;
       let entry = map.get(key);
       if (!entry) {
-        entry = { messages: [], badSets: new Map(), badNotes: false };
+        entry = {
+          messages: [],
+          badSets: new Map(),
+          badNotes: false,
+          badRest: false,
+        };
         map.set(key, entry);
       }
       if (!entry.messages.includes(p.message)) entry.messages.push(p.message);
@@ -272,6 +280,8 @@ export default function RoutineEditorScreen() {
         entry.badSets.set(p.field.setKey, cols);
       } else if (p.field.kind === "exercise" && p.field.part === "notes")
         entry.badNotes = true;
+      else if (p.field.kind === "exercise" && p.field.part === "rest")
+        entry.badRest = true;
     }
     return map;
   }, [problems]);
@@ -319,18 +329,20 @@ export default function RoutineEditorScreen() {
       setLeaving(true);
     } catch (e) {
       if (!mounted.current) return;
-      if (e instanceof RoutineValidationError)
-        setProblems([validationMessage(e.reason)]);
-      else if (e instanceof RoutineFolderNotFoundError) {
+      if (e instanceof RoutineValidationError) {
+        const problem = validationMessage(e.reason);
+        setProblems([problem]);
+        AccessibilityInfo.announceForAccessibility(problem.message);
+      } else if (e instanceof RoutineFolderNotFoundError) {
         setDraft((d) => ({ ...d, folderId: null }));
         void refreshList();
         setProblems([
           {
             field: { kind: "folder" },
-            message:
-              "That folder was deleted on another device. Pick another, or save without one.",
+            message: FOLDER_GONE,
           },
         ]);
+        AccessibilityInfo.announceForAccessibility(FOLDER_GONE);
       } else if (e instanceof RoutineNotFoundError) {
         Alert.alert(
           "Routine not found",
@@ -508,6 +520,7 @@ export default function RoutineEditorScreen() {
               messages={mine?.messages ?? NO_MESSAGES}
               badSets={mine?.badSets ?? NO_BAD_SETS}
               badNotes={mine?.badNotes ?? false}
+              badRest={mine?.badRest ?? false}
               onChange={changeExercise}
               onMove={moveExercise}
               onRemove={removeExercise}

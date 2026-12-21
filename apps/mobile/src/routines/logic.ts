@@ -253,8 +253,9 @@ export function newSet(previous?: DraftSet): DraftSet {
         : "normal",
     weight: previous?.weight ?? "",
     reps: previous?.reps ?? "",
-    durationS: previous?.durationS ?? null,
-    distanceM: previous?.distanceM ?? null,
+    // A copied time or distance core would refuse would carry the problem along.
+    durationS: previous && timingInRange(previous) ? previous.durationS : null,
+    distanceM: previous && timingInRange(previous) ? previous.distanceM : null,
     loadedWeight: previous?.loadedWeight ?? null,
   };
 }
@@ -318,6 +319,16 @@ const DISTANCE_MAX_M = 1_000_000;
 function inRange(value: number | null, min: number, max: number): boolean {
   return (
     value === null || (Number.isInteger(value) && value >= min && value <= max)
+  );
+}
+
+function timingInRange(s: {
+  durationS: number | null;
+  distanceM: number | null;
+}) {
+  return (
+    inRange(s.durationS, 0, DURATION_MAX_S) &&
+    inRange(s.distanceM, 0, DISTANCE_MAX_M)
   );
 }
 
@@ -388,18 +399,18 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
         field: { kind: "exercise", key: e.key, part: "rest" },
         message: "Rest can be up to an hour. Pick another rest.",
       });
-    if (
-      !inRange(e.supersetGroup, INT32_MIN, INT32_MAX) ||
-      e.sets.some(
-        (s) =>
-          !inRange(s.durationS, 0, DURATION_MAX_S) ||
-          !inRange(s.distanceM, 0, DISTANCE_MAX_M),
-      )
-    )
+    // The editor has no superset control, so the way out is a fresh copy of the exercise.
+    if (!inRange(e.supersetGroup, INT32_MIN, INT32_MAX))
       problems.push({
         field: { kind: "exercise", key: e.key, part: "sets" },
         message:
-          "This exercise has a time or distance this app can't save. Remove the sets and add them again.",
+          "This exercise has a superset this app can't save. Remove it and add it again.",
+      });
+    if (e.sets.some((s) => !timingInRange(s)))
+      problems.push({
+        field: { kind: "exercise", key: e.key, part: "sets" },
+        message:
+          "This exercise has a time or distance this app can't save. Remove all its sets and add new ones.",
       });
     if (e.sets.length > MAX_ROUTINE_SETS_PER_EXERCISE)
       problems.push({
@@ -518,7 +529,7 @@ export function validationMessage(reason: RoutineValidationReason): {
       return {
         field: { kind: "exercises" },
         message:
-          "An exercise has a rest, time or distance this app can't save. Check its sets.",
+          "An exercise in this routine can't be saved. Remove it and add it again.",
       };
     case "invalid_set":
       return {

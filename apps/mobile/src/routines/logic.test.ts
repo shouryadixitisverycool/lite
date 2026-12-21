@@ -359,9 +359,14 @@ describe("drafts", () => {
         p.field.kind === "exercise" ? p.field.part : p.field.kind,
       ),
     ).toEqual(["rest", "sets"]);
-    expect(validationMessage("invalid_exercise").message).toMatch(
-      /rest, time or distance/,
+    expect(validationMessage("invalid_exercise").message).toMatch(/Remove it/);
+    // A new set doesn't copy the bad time from the set before it.
+    expect(newSet(withDuration.sets[0]).durationS).toBeNull();
+    const superset = checkDraft(
+      draft({ exercises: [exercise([], { supersetGroup: 2 ** 40 })] }),
+      "kg",
     );
+    expect(superset.ok || superset.problems[0]?.message).toMatch(/superset/);
   });
 
   it("new sets copy the last one, but a warm-up's copy is a working set", () => {

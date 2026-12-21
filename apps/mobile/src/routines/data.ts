@@ -16,7 +16,8 @@ export interface RoutineList {
 /**
  * The user's folders and routines. Re-reads on focus (the editor may have
  * saved) and after a sync cycle that changed rows (another device edited a
- * routine). A failing read alerts once until one succeeds.
+ * routine). A failed first read is the screen's to show, with a retry; a
+ * failed refresh after that alerts once until a read succeeds.
  */
 export function useRoutineList(): RoutineList {
   const app = useAppStore();

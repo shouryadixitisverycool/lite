@@ -33,6 +33,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   messages,
   badSets,
   badNotes,
+  badRest,
   onChange,
   onMove,
   onRemove,
@@ -51,6 +52,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badSets: ReadonlyMap<string, ReadonlySet<SetColumn>>;
   /** The exercise's notes are what's wrong. */
   badNotes: boolean;
+  /** Its rest is out of range (only a pulled routine can do that). */
+  badRest: boolean;
   onChange: (next: DraftExercise) => void;
   onMove: (key: string, by: -1 | 1) => void;
   onRemove: (key: string) => void;
@@ -122,7 +125,9 @@ export const ExerciseBlock = memo(function ExerciseBlock({
       />
 
       <View style={styles.restRow}>
-        <Text style={styles.restLabel}>Rest</Text>
+        <Text style={[styles.restLabel, badRest && styles.restLabelBad]}>
+          Rest
+        </Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -336,6 +341,7 @@ const useStyles = themedStyles((c) => ({
   name: { fontSize: 17, fontWeight: "700" },
   subtitle: { fontSize: 13, color: c.muted },
   restRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  restLabelBad: { color: c.error },
   restLabel: { fontSize: 14, fontWeight: "600", color: c.muted },
   restChips: { gap: 6, paddingRight: 8 },
   table: { gap: 6 },

@@ -997,6 +997,11 @@ describe("routines, folders and the tab bar", () => {
     expect(
       await screen.findByText("Remove the unusual characters."),
     ).toBeTruthy();
+    // Sending the same refused name again shows the error again.
+    await fireEvent.press(button("Create"));
+    expect(
+      await screen.findByText("Remove the unusual characters."),
+    ).toBeTruthy();
     await fireEvent.changeText(name, "Arms");
     expect(screen.queryByText("Remove the unusual characters.")).toBeNull();
     await fireEvent.press(button("Create"));

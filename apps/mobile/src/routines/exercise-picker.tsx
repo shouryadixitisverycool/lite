@@ -89,9 +89,10 @@ export function RoutineExercisePicker({
         if (prev.length >= remaining) return prev;
         return [...prev, item.id];
       });
-      Haptic.tick();
+      // A tick for a selection only, not for an unselect or a full routine.
+      if (!picked.includes(item.id) && picked.length < remaining) Haptic.tick();
     },
-    [remaining],
+    [picked, remaining],
   );
   // The picker closes on Add; a second tap before it does must not add the selection again.
   const added = useRef(false);
