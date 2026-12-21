@@ -522,6 +522,24 @@ describe("active workout", () => {
       ).toBeUndefined(),
     );
     expect(await screen.findByText("1/3 sets")).toBeTruthy();
+
+    // A logged set asks first. Bench's set 1 is the first "Set 1" (rows has one too).
+    const [benchSet1] = screen.getAllByRole("button", {
+      name: "Set 1, Normal",
+    });
+    if (!benchSet1) throw new Error("no bench set 1");
+    await fireEvent.press(benchSet1);
+    await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Delete this set?",
+      "It's logged, and you can't undo this.",
+      expect.anything(),
+    );
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
+    );
+    expect(await screen.findByText("0/2 sets")).toBeTruthy();
   });
 
   it("asks before removing an exercise with logged sets", async () => {
@@ -595,6 +613,14 @@ describe("active workout", () => {
 
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
+    // A note typed with the keyboard still up, never blurred, still saves.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Add workout notes" }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText("Workout notes"),
+      "Typed then finished",
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
@@ -617,6 +643,9 @@ describe("active workout", () => {
         ACTIVE,
       ),
     ).toEqual({ done: 1 });
+    expect(row("SELECT notes FROM workouts WHERE id = ?", ACTIVE)).toEqual({
+      notes: "Typed then finished",
+    });
   });
 
   it("discards the workout after confirming and goes back to Home", async () => {

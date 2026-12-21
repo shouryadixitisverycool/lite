@@ -18,7 +18,11 @@ export default function IndexScreen() {
 
   const refresh = useCallback(
     () =>
-      app.store.read((db) => readActiveWorkout(db, app.ownerId)).then(setView),
+      app.store
+        .read((db) => readActiveWorkout(db, app.ownerId))
+        .then(setView, (e: unknown) =>
+          Alert.alert("Couldn't load your workout", String(e)),
+        ),
     [app],
   );
   // Read on focus, since the picker adds exercises from its own screen.

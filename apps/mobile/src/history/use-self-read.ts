@@ -1,7 +1,7 @@
 import type { SqlDatabase } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { cycleChangedRows } from "@/sync/sync-loop";
 
@@ -14,9 +14,10 @@ export interface SelfRead<T> {
 }
 
 /**
- * Reads your own rows while the screen is focused: on focus, and after a sync
- * cycle that changed rows (`cycleChangedRows`), so a workout finished on
- * another phone or a friend's new 👏 shows. A failing read alerts once until
+ * Reads your own rows while the screen is focused: on focus, when the app
+ * comes back to the foreground, and after a sync cycle that changed rows
+ * (`cycleChangedRows`), so a workout finished on another phone or a friend's
+ * new 👏 shows. A failing read alerts once until
  * one succeeds. Keep `read` in a `useCallback`; a new one re-reads.
  */
 export function useSelfRead<T>(
@@ -59,9 +60,17 @@ export function useSelfRead<T>(
   useFocusEffect(
     useCallback(() => {
       void refresh();
-      return app.sync.engine.subscribe((e) => {
+      const unsubscribe = app.sync.engine.subscribe((e) => {
         if (cycleChangedRows(e)) void refresh();
       });
+      // Back from the background, possibly on a new day: "today" moves.
+      const sub = AppState.addEventListener("change", (s) => {
+        if (s === "active") void refresh();
+      });
+      return () => {
+        unsubscribe();
+        sub.remove();
+      };
     }, [app, refresh]),
   );
 

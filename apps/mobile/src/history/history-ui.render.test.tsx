@@ -498,18 +498,28 @@ describe("home, history and progress", () => {
   it("saves your own workout as a routine", async () => {
     const { push } = seedHistory();
     await open(`/history/${push.id}`);
+    // Renamed with the keyboard still up: the routine takes the new name, and the title saves.
+    await fireEvent.changeText(
+      await screen.findByLabelText("Workout title"),
+      "Push A",
+    );
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Save as routine" }),
+      screen.getByRole("button", { name: "Save as routine" }),
     );
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Saved as routine",
-        expect.stringContaining('"Push" is in your routines with 2 exercises'),
+        expect.stringContaining(
+          '"Push A" is in your routines with 2 exercises',
+        ),
       ),
     );
     expect(
       db().prepare("SELECT name FROM routines WHERE owner_id = ?").all(USER_ID),
-    ).toEqual([{ name: "Push" }]);
+    ).toEqual([{ name: "Push A" }]);
+    expect(
+      db().prepare("SELECT title FROM workouts WHERE id = ?").get(push.id),
+    ).toEqual({ title: "Push A" });
   });
 
   it("deletes a workout after confirming and goes back", async () => {

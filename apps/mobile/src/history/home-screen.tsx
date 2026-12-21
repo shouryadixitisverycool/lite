@@ -128,7 +128,7 @@ export function HomeScreen({ onStart }: { onStart: () => void }) {
               key={w.id}
               workout={w}
               unit={app.weightUnit}
-              nowMs={nowMs}
+              nowMs={serverNow}
               maxExercises={2}
               onPress={() => openWorkout(w.id)}
             />
