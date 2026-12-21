@@ -19,6 +19,8 @@ import {
 } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Pressable,
@@ -61,7 +63,7 @@ import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type Loaded =
   | { status: "loading" }
@@ -70,6 +72,7 @@ type Loaded =
   | { status: "ready"; initial: RoutineDraft };
 
 const NO_MESSAGES: readonly string[] = [];
+const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
 
 type EditorSheet =
@@ -83,6 +86,7 @@ type EditorSheet =
  */
 export default function RoutineEditorScreen() {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
@@ -202,7 +206,7 @@ export default function RoutineEditorScreen() {
 
   const change = useCallback((fn: (d: RoutineDraft) => RoutineDraft) => {
     setDraft(fn);
-    setProblems([]);
+    setProblems((p) => (p.length === 0 ? p : NO_PROBLEMS));
   }, []);
   const changeExercise = useCallback(
     (next: DraftExercise) =>
@@ -277,6 +281,9 @@ export default function RoutineEditorScreen() {
     const check = checkDraft(draft, unit);
     if (!check.ok) {
       setProblems(check.problems);
+      // The marked field may be far down the screen; screen readers hear the first problem.
+      const first = check.problems[0];
+      if (first) AccessibilityInfo.announceForAccessibility(first.message);
       return;
     }
     savingRef.current = true;
@@ -341,7 +348,17 @@ export default function RoutineEditorScreen() {
   };
 
   const title = routineId ? "Edit routine" : "New routine";
-  if (loaded.status === "loading") return <Stack.Screen options={{ title }} />;
+  if (loaded.status === "loading")
+    return (
+      <View style={styles.missing}>
+        <Stack.Screen options={{ title }} />
+        <ActivityIndicator
+          color={c.primary}
+          style={styles.loading}
+          accessibilityLabel="Loading the routine"
+        />
+      </View>
+    );
   if (loaded.status === "missing" || loaded.status === "error")
     return (
       <View style={styles.missing}>
@@ -572,6 +589,7 @@ export default function RoutineEditorScreen() {
             busy={actions.busy !== null}
             error={folderError}
             onSubmit={async (name) => {
+              setFolderError(null);
               const r = await actions.createFolder(name);
               if (!mounted.current) return;
               if (r.ok) {
@@ -645,6 +663,7 @@ const useStyles = themedStyles((c) => ({
   muted: { fontSize: 14, lineHeight: 20, color: c.muted },
   saveRow: { marginTop: 12, gap: 8 },
   missing: { flex: 1, padding: 24, gap: 12 },
+  loading: { marginTop: 48 },
   missingTitle: { fontSize: 20, fontWeight: "700" },
   headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
   busy: { opacity: 0.5 },

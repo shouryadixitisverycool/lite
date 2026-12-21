@@ -132,6 +132,7 @@ export default function RoutinesScreen() {
       routine={r}
       preview={exercisePreview(r.exerciseIds, nameOf)}
       starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
+      startDisabled={actions.busy !== null}
       onOpen={() => edit(r.id)}
       onStart={() => void actions.start(r)}
       onMore={() => open({ kind: "routine", routine: r })}
@@ -243,11 +244,13 @@ export default function RoutinesScreen() {
               if (await actions.remove(id)) close();
             }}
             onCreateFolder={async (name) => {
+              setNameError(null);
               const r = await actions.createFolder(name);
               if (r.ok) close();
               else if (r.message !== null) setNameError(r.message);
             }}
             onRenameFolder={async (id, name) => {
+              setNameError(null);
               const r = await actions.renameFolder(id, name);
               if (r.ok) close();
               else if (r.message !== null) setNameError(r.message);

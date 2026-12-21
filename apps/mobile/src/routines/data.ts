@@ -8,7 +8,7 @@ import { cycleChangedRows } from "@/sync/sync-loop";
 export interface RoutineList {
   /** Undefined until the first read lands. */
   data: ReadRoutinesResult | undefined;
-  /** Set while the latest read failed and nothing has loaded since. */
+  /** The latest read's failure, until the next read starts. */
   error: string | null;
   refresh: () => Promise<void>;
 }
@@ -25,6 +25,7 @@ export function useRoutineList(): RoutineList {
   const live = useRef(true);
   const latest = useRef(0);
   const failing = useRef(false);
+  const hasData = useRef(false);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -34,22 +35,25 @@ export function useRoutineList(): RoutineList {
   const refresh = useCallback(() => {
     // A slow read must not overwrite a newer one.
     const ticket = ++latest.current;
+    // A retry shows the spinner again, so the tap visibly does something.
+    setError(null);
     return app.store
       .read((db) => readRoutines(db, { ownerId: app.ownerId }))
       .then(
         (r) => {
           if (!live.current || ticket !== latest.current) return;
           failing.current = false;
-          setError(null);
+          hasData.current = true;
           setData(r);
         },
         (e: unknown) => {
           if (!live.current || ticket !== latest.current) return;
           setError(String(e));
-          // Once per failing streak; the screen also shows it with a retry.
-          if (failing.current) return;
+          // Before anything has loaded, the screen shows the error with a
+          // retry. After, a failed refresh alerts once per failing streak.
+          if (failing.current || !hasData.current) return;
           failing.current = true;
-          Alert.alert("Couldn't load routines", String(e));
+          Alert.alert("Couldn't refresh routines", String(e));
         },
       );
   }, [app]);

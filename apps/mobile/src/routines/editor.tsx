@@ -378,6 +378,9 @@ const useStyles = themedStyles((c) => ({
     color: c.text,
     backgroundColor: c.background,
     fontVariant: ["tabular-nums"],
+    // Android pads a TextInput vertically and would sit the number high.
+    paddingVertical: 0,
+    textAlignVertical: "center",
   },
   invalid: { borderWidth: 1.5, borderColor: c.error },
   typeName: { fontSize: 14, color: c.muted, textAlign: "center" },

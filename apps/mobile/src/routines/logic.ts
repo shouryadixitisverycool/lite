@@ -168,6 +168,12 @@ export interface DraftSet {
   /** Kept as they came, for routines saved by an importer or a newer app. */
   durationS: number | null;
   distanceM: number | null;
+  /**
+   * The stored grams and the text they loaded as. While the text is
+   * unchanged, save keeps the grams: pounds show rounded to 0.01 lb, so
+   * converting back could move an untouched weight by a gram or two.
+   */
+  loadedWeight: { text: string; grams: number } | null;
 }
 
 export interface DraftExercise {
@@ -219,14 +225,19 @@ export function draftFromRoutine(
       supersetGroup: e.supersetGroup,
       restSeconds: e.restSeconds,
       notes: e.notes ?? "",
-      sets: e.sets.map((s) => ({
-        key: draftKey(),
-        type: s.type,
-        weight: weightText(s.weightG, unit),
-        reps: s.reps === null ? "" : String(s.reps),
-        durationS: s.durationS,
-        distanceM: s.distanceM,
-      })),
+      sets: e.sets.map((s) => {
+        const weight = weightText(s.weightG, unit);
+        return {
+          key: draftKey(),
+          type: s.type,
+          weight,
+          reps: s.reps === null ? "" : String(s.reps),
+          durationS: s.durationS,
+          distanceM: s.distanceM,
+          loadedWeight:
+            s.weightG === null ? null : { text: weight, grams: s.weightG },
+        };
+      }),
     })),
   };
 }
@@ -244,6 +255,7 @@ export function newSet(previous?: DraftSet): DraftSet {
     reps: previous?.reps ?? "",
     durationS: previous?.durationS ?? null,
     distanceM: previous?.distanceM ?? null,
+    loadedWeight: previous?.loadedWeight ?? null,
   };
 }
 
@@ -276,7 +288,7 @@ export type DraftField =
   | { kind: "folder" }
   | { kind: "notes" }
   | { kind: "exercises" }
-  | { kind: "exercise"; key: string; part: "notes" | "sets" }
+  | { kind: "exercise"; key: string; part: "notes" | "sets" | "rest" }
   | {
       kind: "set";
       exerciseKey: string;
@@ -295,6 +307,19 @@ export interface DraftProblem {
 export type DraftCheck =
   | { ok: true; exercises: RoutineExerciseTemplate[]; notes: string | null }
   | { ok: false; problems: DraftProblem[] };
+
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+const REST_MAX_S = 3_600;
+const DURATION_MAX_S = 86_400;
+const DISTANCE_MAX_M = 1_000_000;
+
+/** Null, or a whole number in [min, max], the way core checks optional ints. */
+function inRange(value: number | null, min: number, max: number): boolean {
+  return (
+    value === null || (Number.isInteger(value) && value >= min && value <= max)
+  );
+}
 
 const WEIGHT_MIN_G = -500_000;
 const WEIGHT_MAX_G = 1_000_000;
@@ -357,6 +382,25 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
         field: { kind: "exercise", key: e.key, part: "notes" },
         message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
       });
+    // Only a pulled routine can carry these out of range; the editor can't type them.
+    if (!inRange(e.restSeconds, 0, REST_MAX_S))
+      problems.push({
+        field: { kind: "exercise", key: e.key, part: "rest" },
+        message: "Rest can be up to an hour. Pick another rest.",
+      });
+    if (
+      !inRange(e.supersetGroup, INT32_MIN, INT32_MAX) ||
+      e.sets.some(
+        (s) =>
+          !inRange(s.durationS, 0, DURATION_MAX_S) ||
+          !inRange(s.distanceM, 0, DISTANCE_MAX_M),
+      )
+    )
+      problems.push({
+        field: { kind: "exercise", key: e.key, part: "sets" },
+        message:
+          "This exercise has a time or distance this app can't save. Remove the sets and add them again.",
+      });
     if (e.sets.length > MAX_ROUTINE_SETS_PER_EXERCISE)
       problems.push({
         field: { kind: "exercise", key: e.key, part: "sets" },
@@ -383,7 +427,10 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
           message: "Weight must be a number.",
         });
       else if (w !== null) {
-        weightG = unitToGrams(w, unit);
+        weightG =
+          s.loadedWeight !== null && s.loadedWeight.text === s.weight
+            ? s.loadedWeight.grams
+            : unitToGrams(w, unit);
         if (weightG > WEIGHT_MAX_G || weightG < WEIGHT_MIN_G)
           problems.push({
             field: where("weight"),
@@ -466,6 +513,12 @@ export function validationMessage(reason: RoutineValidationReason): {
         field: { kind: "exercises" },
         message:
           "This routine is too big to sync. Remove some sets or shorten the notes.",
+      };
+    case "invalid_exercise":
+      return {
+        field: { kind: "exercises" },
+        message:
+          "An exercise has a rest, time or distance this app can't save. Check its sets.",
       };
     case "invalid_set":
       return {

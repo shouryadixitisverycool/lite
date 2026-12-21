@@ -40,12 +40,11 @@ export function RestBar(props: {
   const { timer, onChange } = props;
   const state = useRestTick(timer);
   const c = useColors();
-  // Home always shows the tab bar under this bar, and the tab bar keeps clear of the home indicator.
+  // No bottom inset: home always shows the tab bar under this bar, and the tab bar keeps clear of the home indicator.
   return (
     <View
       style={[
         styles.bar,
-        { paddingBottom: 12 },
         state && { backgroundColor: c[PHASE_COLORS[state.phase]] },
       ]}
     >

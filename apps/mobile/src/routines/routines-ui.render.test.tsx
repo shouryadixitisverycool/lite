@@ -36,6 +36,24 @@ import {
   AppState,
 } from "react-native";
 
+// When set, the routine reads fail, so a test can see the error states.
+let mockFailRoutineReads = false;
+
+jest.mock("@lite/core", () => {
+  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
+  const failing =
+    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      if (mockFailRoutineReads) throw new Error("disk I/O error");
+      return fn(...args);
+    };
+  return {
+    ...actual,
+    readRoutines: failing(actual.readRoutines),
+    readRoutine: failing(actual.readRoutine),
+  };
+});
+
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
@@ -420,6 +438,7 @@ describe("routines, folders and the tab bar", () => {
   };
 
   beforeEach(() => {
+    mockFailRoutineReads = false;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -897,5 +916,107 @@ describe("routines, folders and the tab bar", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRows().filter((r) => r.name === "Once")).toHaveLength(1);
     expect(tabBarShown()).toBe(true);
+  });
+  it("shows a failed list read with a retry, and a failed routine load with a way back", async () => {
+    Object.assign(net.state, seededRows());
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/" });
+    await findButton("Start workout");
+    mockFailRoutineReads = true;
+    await fireEvent.press(tab("Routines"));
+    expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
+    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    // The inline error says it; no alert on top.
+    expect(alertSpy).not.toHaveBeenCalled();
+    mockFailRoutineReads = false;
+    await fireEvent.press(button("Try again"));
+    expect(await findButton(/^Push, /)).toBeTruthy();
+
+    mockFailRoutineReads = true;
+    await act(() =>
+      expoRouter.push({ pathname: "/routines/edit", params: { id: PUSH } }),
+    );
+    expect(await screen.findByText("Couldn't load the routine")).toBeTruthy();
+    mockFailRoutineReads = false;
+    await fireEvent.press(button("Back to routines"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+  });
+
+  it("asks for a type on a pulled set this app doesn't know before saving", async () => {
+    const rows = seededRows();
+    rows.routines = rows.routines.map((r) =>
+      r.id === PULL
+        ? {
+            ...r,
+            exercises: [
+              {
+                ...planned(ROW, [[60, 8]]),
+                sets: [
+                  {
+                    type: "cluster",
+                    weightG: 60000,
+                    reps: 3,
+                    durationS: null,
+                    distanceM: null,
+                  },
+                ],
+              },
+            ],
+          }
+        : r,
+    );
+    Object.assign(net.state, rows);
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/routines" });
+    await fireEvent.press(await findButton(/^Pull, /));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Routine name"),
+      "Pull B",
+    );
+    await fireEvent.press(button("Save routine"));
+    expect(
+      await screen.findByText("Pick a set type for the sets marked in red."),
+    ).toBeTruthy();
+    expect(routineRow("Pull").name).toBe("Pull");
+
+    await fireEvent.press(button(`${ROW} set 1, Set`));
+    await fireEvent.press(await findButton("Normal"));
+    await fireEvent.press(button("Save routine"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(routineRow("Pull B").exercises[0]?.sets[0]?.type).toBe("normal");
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("hides a refused folder name's error once the name changes", async () => {
+    await openRoutines();
+    await fireEvent.press(button("New folder"));
+    const name = await screen.findByLabelText("Folder name");
+    // Core refuses a NUL byte in a name.
+    await fireEvent.changeText(name, "Arms\u0000");
+    await fireEvent.press(button("Create"));
+    expect(
+      await screen.findByText("Remove the unusual characters."),
+    ).toBeTruthy();
+    await fireEvent.changeText(name, "Arms");
+    expect(screen.queryByText("Remove the unusual characters.")).toBeNull();
+    await fireEvent.press(button("Create"));
+    expect(await findButton("Arms folder, 0 routines")).toBeTruthy();
+  });
+
+  it("adds picked exercises once even when Add is tapped twice", async () => {
+    await openRoutines({ seeded: false });
+    await fireEvent.press(button("New routine"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Routine name"),
+      "Quick",
+    );
+    await fireEvent.press(button("Add exercises"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell squat",
+    );
+    await fireEvent.press(await findButton(pickerRow(SQUAT)));
+    await doubleTap(button("Add 1 exercise"));
+    expect(await screen.findByText("Exercises · 1")).toBeTruthy();
   });
 });

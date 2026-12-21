@@ -294,6 +294,76 @@ describe("drafts", () => {
     ]);
   });
 
+  it("keeps an untouched weight's grams in pounds, and converts an edited one", () => {
+    const d = draftFromRoutine(
+      {
+        name: "Bench",
+        folderId: null,
+        notes: null,
+        exercises: [
+          {
+            exerciseId: EX_A,
+            supersetGroup: null,
+            restSeconds: null,
+            notes: null,
+            sets: [
+              {
+                type: "normal",
+                weightG: 100000,
+                reps: 5,
+                durationS: null,
+                distanceM: null,
+              },
+              {
+                type: "normal",
+                weightG: 100000,
+                reps: 5,
+                durationS: null,
+                distanceM: null,
+              },
+            ],
+          },
+        ],
+      },
+      "lb",
+    );
+    const [a, b] = d.exercises[0]?.sets ?? [];
+    expect(a?.weight).toBe("220.46");
+    const edited: RoutineDraft = {
+      ...d,
+      exercises: d.exercises.map((e) => ({
+        ...e,
+        sets: e.sets.map((s) =>
+          s.key === b?.key ? { ...s, weight: "225" } : s,
+        ),
+      })),
+    };
+    const check = checkDraft(edited, "lb");
+    expect(check.ok && check.exercises[0]?.sets.map((s) => s.weightG)).toEqual([
+      100000, 102058,
+    ]);
+  });
+
+  it("marks a pulled rest, time or distance core won't save", () => {
+    const bad = exercise([["", ""]], { restSeconds: 4000 });
+    const longSet = exercise([["", ""]]);
+    const withDuration: DraftExercise = {
+      ...longSet,
+      sets: longSet.sets.map((s) => ({ ...s, durationS: 90_000 })),
+    };
+    const check = checkDraft(draft({ exercises: [bad, withDuration] }), "kg");
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect(
+      check.problems.map((p) =>
+        p.field.kind === "exercise" ? p.field.part : p.field.kind,
+      ),
+    ).toEqual(["rest", "sets"]);
+    expect(validationMessage("invalid_exercise").message).toMatch(
+      /rest, time or distance/,
+    );
+  });
+
   it("new sets copy the last one, but a warm-up's copy is a working set", () => {
     const last = { ...newSet(), type: "warmup", weight: "40", reps: "10" };
     expect(newSet(last)).toMatchObject({

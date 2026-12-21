@@ -26,6 +26,7 @@ export function RoutineCard({
   routine,
   preview,
   starting,
+  startDisabled = false,
   onOpen,
   onStart,
   onMore,
@@ -34,6 +35,8 @@ export function RoutineCard({
   /** The exercise names line, like "Bench Press, Squat +2 more". */
   preview: string;
   starting: boolean;
+  /** Another write is saving; a tap now would be dropped. */
+  startDisabled?: boolean;
   onOpen: () => void;
   onStart: () => void;
   onMore: () => void;
@@ -78,6 +81,7 @@ export function RoutineCard({
             label="Start"
             kind="primary"
             busy={starting}
+            disabled={startDisabled && !starting}
             accessibilityLabel={`Start ${routine.name}`}
             onPress={onStart}
           />
@@ -244,7 +248,7 @@ export function Sheet({
       navigationBarTranslucent
     >
       {/* A modal doesn't resize for the keyboard, so the name form would sit under it. */}
-      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+      <KeyboardAvoidingView style={styles.dim} behavior="padding">
         {/* Screen readers close the sheet with Cancel or back, so the backdrop stays out of their way. */}
         <Pressable
           style={styles.backdrop}
@@ -575,8 +579,9 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     marginTop: 8,
   },
-  flex: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
+  // On the container, so the corners outside the sheet's rounding are dimmed too.
+  dim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
+  backdrop: { flex: 1 },
   sheet: {
     maxHeight: "85%",
     backgroundColor: c.background,

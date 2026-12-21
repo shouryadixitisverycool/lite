@@ -9,7 +9,13 @@ import {
   type Uuid,
 } from "@lite/core";
 import { useRouter } from "expo-router";
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Keyboard, Pressable, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -74,16 +80,21 @@ export function RoutineExercisePicker({
     setFilter((f) => ({ ...f, ...patch }));
   const full = picked.length >= remaining;
 
+  // From the latest state, so two taps before a re-render (the row and its
+  // circle, say) select and unselect rather than add the exercise twice.
   const toggle = useCallback(
     (item: ExerciseItem) => {
-      if (picked.includes(item.id))
-        return setPicked(picked.filter((id) => id !== item.id));
-      if (picked.length >= remaining) return;
+      setPicked((prev) => {
+        if (prev.includes(item.id)) return prev.filter((id) => id !== item.id);
+        if (prev.length >= remaining) return prev;
+        return [...prev, item.id];
+      });
       Haptic.tick();
-      setPicked([...picked, item.id]);
     },
-    [picked, remaining],
+    [remaining],
   );
+  // The picker closes on Add; a second tap before it does must not add the selection again.
+  const added = useRef(false);
   const openDetails = useCallback(
     (item: ExerciseItem) =>
       router.push({ pathname: "/exercises/[id]", params: { id: item.id } }),
@@ -231,7 +242,11 @@ export function RoutineExercisePicker({
             }
             kind="primary"
             disabled={picked.length === 0}
-            onPress={() => onAdd([...picked])}
+            onPress={() => {
+              if (added.current) return;
+              added.current = true;
+              onAdd([...picked]);
+            }}
           />
         </View>
       </View>
