@@ -225,6 +225,8 @@ export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
 }
 
 const CHART_HEIGHT = 168;
+/** Room on the right for the y-axis labels, so they never sit on the line. */
+const AXIS_WIDTH = 56;
 
 /**
  * One line for one metric across sessions (docs/UI.md, "Progress"). Plain
@@ -249,7 +251,12 @@ export function ProgressChart({
     timeMs: Date.parse(p.startedAt),
     value: metricValue(p, metric),
   }));
-  const layout = layoutChart(series, width, CHART_HEIGHT, 12);
+  const layout = layoutChart(
+    series,
+    Math.max(0, width - AXIS_WIDTH),
+    CHART_HEIGHT,
+    12,
+  );
   // Selection, the headline and the spoken summary come from the data, so
   // they're right before the plot has measured its width.
   const valid = series
@@ -528,12 +535,15 @@ const useStyles = themedStyles((c) => ({
   axis: {
     position: "absolute",
     right: 0,
+    width: AXIS_WIDTH,
+    textAlign: "right",
     fontSize: 11,
     color: c.muted,
     fontVariant: ["tabular-nums"],
   },
-  axisTop: { top: 14 },
-  axisBottom: { bottom: 14 },
+  // Centred on the top and bottom guide lines.
+  axisTop: { top: 4 },
+  axisBottom: { bottom: 4 },
   line: {
     position: "absolute",
     height: 2,

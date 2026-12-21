@@ -66,7 +66,7 @@ export function HomeScreen({ onStart }: { onStart: () => void }) {
             </Text>
             <Text style={styles.muted}>
               {trainedThisWeek === 0
-                ? "No workouts yet this week"
+                ? "Nothing logged yet"
                 : `${countLabel(trainedThisWeek, "day")} trained`}
             </Text>
           </View>
