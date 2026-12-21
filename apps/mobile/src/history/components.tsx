@@ -430,7 +430,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.background,
   },
-  weekDotOn: { backgroundColor: c.success },
+  weekDotOn: { backgroundColor: c.text },
   weekDotToday: { borderWidth: 2, borderColor: c.primary },
   weekDotFuture: { opacity: 0.45 },
   weekNumber: {
@@ -462,7 +462,7 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 3,
     backgroundColor: c.secondary,
   },
-  prTag: { backgroundColor: c.pr },
+  prTag: { backgroundColor: c.secondary },
   tagText: { fontSize: 12, fontWeight: "600" },
   preview: {
     gap: 3,
@@ -496,8 +496,8 @@ const useStyles = themedStyles((c) => ({
     fontVariant: ["tabular-nums"],
   },
   deltaLabel: { fontSize: 12, color: c.muted },
-  up: { color: c.success },
-  down: { color: c.error },
+  up: { color: c.text },
+  down: { color: c.muted },
   chartCard: {
     borderRadius: 16,
     padding: 16,
@@ -517,8 +517,8 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 4,
     backgroundColor: c.secondary,
   },
-  changeUp: { backgroundColor: c.done },
-  changeDown: { backgroundColor: c.warn },
+  changeUp: { backgroundColor: c.secondary },
+  changeDown: { backgroundColor: c.secondary },
   changeText: {
     fontSize: 13,
     fontWeight: "700",
@@ -556,7 +556,7 @@ const useStyles = themedStyles((c) => ({
     borderWidth: 2,
     borderColor: c.surface,
   },
-  dotBest: { backgroundColor: c.pr, borderColor: c.primary },
+  dotBest: { backgroundColor: c.secondary, borderColor: c.primary },
   dotOn: { borderColor: c.text, borderWidth: 3 },
   xAxis: { flexDirection: "row", justifyContent: "space-between" },
   axisText: { fontSize: 11, color: c.muted },

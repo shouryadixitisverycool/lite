@@ -3,13 +3,15 @@ import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
-import { useColors } from "@/ui/theme";
+import { useAppFonts } from "@/ui/load-fonts";
+import { fonts, useColors } from "@/ui/theme";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
 
 export default function RootLayout() {
   const c = useColors();
+  const fontsReady = useAppFonts();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   useDocumentColorScheme(scheme, c.background);
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
@@ -21,8 +23,17 @@ export default function RootLayout() {
       background: c.background,
       card: c.background,
       text: c.text,
+      border: c.line,
+    },
+    // Stack headers in Archivo. Only two faces exist, so medium and up use SemiBold.
+    fonts: {
+      regular: { fontFamily: fonts.regular, fontWeight: "400" as const },
+      medium: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
+      bold: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
+      heavy: { fontFamily: fonts.semiBold, fontWeight: "400" as const },
     },
   };
+  if (!fontsReady) return null;
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />

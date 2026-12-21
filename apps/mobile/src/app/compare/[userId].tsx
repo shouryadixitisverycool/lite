@@ -432,7 +432,7 @@ const useStyles = themedStyles((c) => ({
     letterSpacing: 0.5,
   },
   leadSelf: { color: c.primary },
-  leadFriend: { color: c.success },
+  leadFriend: { color: c.muted },
   split: {
     flexDirection: "row",
     height: 8,
@@ -443,7 +443,7 @@ const useStyles = themedStyles((c) => ({
   splitPart: { height: 8 },
   splitEmpty: { backgroundColor: c.secondary },
   selfFill: { backgroundColor: c.primary },
-  friendFill: { backgroundColor: c.success },
+  friendFill: { backgroundColor: c.muted },
   legend: { flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 5 },
   legendText: { fontSize: 13, color: c.muted, marginRight: 10 },
@@ -479,7 +479,7 @@ const useStyles = themedStyles((c) => ({
     borderColor: c.background,
   },
   leadBorderSelf: { borderColor: c.primary },
-  leadBorderFriend: { borderColor: c.success },
+  leadBorderFriend: { borderColor: c.muted },
   lifterName: { fontSize: 13, fontWeight: "700", color: c.muted },
   lifterBest: {
     fontSize: 16,

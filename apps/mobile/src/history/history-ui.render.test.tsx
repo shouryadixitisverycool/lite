@@ -490,9 +490,12 @@ describe("home, history and progress", () => {
     expect(
       screen.getByLabelText("Mira and Jun reacted to this set"),
     ).toBeTruthy();
-    // Bench beat the old 90 kg session, so its set holds PRs.
-    expect(screen.getAllByText(/ PR$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^\d+ PRs?$/)).toBeTruthy();
+    // Bench beat the old 90 kg session, so its set holds PRs, shown old to new.
+    expect(
+      screen.getAllByLabelText(/^Set \d+, new best$/).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText("New bests")).toBeTruthy();
+    expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {

@@ -13,11 +13,13 @@ The goal is an app that's minimal and still powerful. Two things decide most cas
 Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.
 
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
-- If the field is empty, the row shows last time's weight and reps for that set as greyed hints. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
+- If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
 - `completeSet` in `core` fills empty weight and reps from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The phone's check and the watch's `setDone` both call it, so both log the same numbers, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. To show a hint, call `SetActions.planCompletions`, so the row shows exactly what the check logs.
-- The current row (the first incomplete set) has a tint (Alpha Progression).
+- Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
+- The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
-- Android: a wavy "sets done" progress indicator from Material 3 Expressive, with the count ("5/20 sets") next to it (LibreFit).
+- A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.
+- The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
 ## Entering weight and reps: `NumberStepper`
@@ -25,10 +27,10 @@ Every app in the research shows the same row: last time's values greyed out, and
 Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
-- Holding repeats the step. Repeat starts every 200 ms and speeds up to every 100 ms. On release the slider springs back to the middle.
-- Tapping the number opens lite's own number pad, never the system keyboard.
+- Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
+- The workout deck shows weight and reps big. The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). The second tap opens lite's own number pad in place of the stepper, never the system keyboard.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
-- Under a barbell weight, show the plates per side ("37.5 / side", with a 20 kg bar). No plate calculator screen.
+- For a barbell, draw the bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar. No plate calculator screen and no "per side" caption.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
@@ -51,10 +53,11 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
 
-- Three phases, from LiftLog: resting, then ready (green), then over (orange, counting up as "+0:12"). One haptic at each change.
+- Three phases, from LiftLog: resting, then ready, then over (counting up as "+0:12"). One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
 - Store `endsAt`, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
-- Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. Ischys also shows -15 s, +15 s and Skip on the rest bar.
+- Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
+- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows the time left and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 
 ## The PR moment
@@ -63,7 +66,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
-- The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
+- The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 
 ## Progress
 
@@ -114,7 +117,7 @@ Copied files keep their upstream license header and get a line in the README's c
 - Settings: sync errors ("N changes couldn't sync"), the import screen and its upload count, "N workouts skipped because you deleted them", devices and sign-out.
 - Body weight entry (decision 10 in the sync spec).
 - Routines and the routine editor.
-- The finish dialog. It needs the count of sets it will drop ("Finish and drop 3 sets you didn't do?") and the disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone).
+- The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions
 

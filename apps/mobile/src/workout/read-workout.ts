@@ -17,6 +17,8 @@ export interface EntryView {
   notes: string | null;
   sets: SetRow[];
   lastTime: WeightReps[];
+  /** When last time's workout started, or null with no last time. */
+  lastTimeAtMs: number | null;
 }
 
 export interface WorkoutView {
@@ -25,6 +27,8 @@ export interface WorkoutView {
   notes: string | null;
   startedAt: string;
   entries: EntryView[];
+  /** Logged sets of this workout still waiting in the outbox. */
+  unsynced: number;
 }
 
 /** Parses the JSON `pr_kinds_json` column. A bad value reads as no PRs rather than breaking the screen. */
@@ -75,9 +79,15 @@ export async function readActiveWorkout(
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],
   );
+  const unsynced = await db.get<{ n: number }>(
+    `SELECT COUNT(DISTINCT o.row_id) AS n FROM outbox o JOIN sets s ON s.id = o.row_id
+     WHERE o.entity = 'set' AND s.workout_id = ? AND s.completed_at IS NOT NULL`,
+    [workout.id],
+  );
   // One statement at a time: expo-sqlite gives no ordering promise for overlapping calls on one connection.
   const views: EntryView[] = [];
   for (const e of entries) {
+    const lastTime = await readLastTime(db, ownerId, e.exerciseId, workout.id);
     views.push({
       ...e,
       sets: sets
@@ -86,8 +96,9 @@ export async function readActiveWorkout(
           ...s,
           prKinds: parsePrKinds(prKinds),
         })),
-      lastTime: await readLastTime(db, ownerId, e.exerciseId, workout.id),
+      lastTime,
+      lastTimeAtMs: lastTime[0]?.startedAtMs ?? null,
     });
   }
-  return { ...workout, entries: views };
+  return { ...workout, entries: views, unsynced: unsynced?.n ?? 0 };
 }

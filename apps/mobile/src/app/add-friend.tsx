@@ -297,5 +297,5 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.background,
   },
   error: { color: c.error, fontSize: 14 },
-  success: { color: c.success, fontSize: 15, fontWeight: "600" },
+  success: { color: c.text, fontSize: 15, fontWeight: "600" },
 }));

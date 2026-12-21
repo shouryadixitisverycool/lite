@@ -73,7 +73,7 @@ async function setup() {
 const NOW = "2026-12-16T09:30:00.000Z";
 
 describe("completeSet", () => {
-  it("logs last time's weight and reps at the same set index when the row is empty", async () => {
+  it("logs last time's first set on an empty first set", async () => {
     const t = await setup();
     await t.workout("2026-12-10T09:00:00.000Z", [
       [
@@ -85,23 +85,46 @@ describe("completeSet", () => {
       ],
     ]);
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[null, null, false]]],
+    ]);
+    const first = today.setIds[0]?.[0] as Uuid;
+
+    await t.run((tx) => t.actions.completeSet(tx, first, NOW));
+
+    expect(await t.getSet(first)).toMatchObject({
+      weightG: 60_000,
+      reps: 8,
+      completedAt: NOW,
+      prKinds: [],
+    });
+  });
+
+  it("logs the set above on a set from Add set, not last time's set at that index", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [
       [
         BENCH,
         [
-          [null, null, false],
-          [null, null, false],
+          [60_000, 8, true],
+          [62_500, 6, true],
         ],
       ],
     ]);
-    const second = today.setIds[0]![1]!;
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[80_000, 5, true]]],
+    ]);
+    const [entry] = await t.run((tx) =>
+      tx.listEntriesByWorkout(today.workoutId),
+    );
+    const added = nextId();
+    await t.run((tx) => t.actions.addSet(tx, entry?.id as Uuid, added));
 
-    await t.run((tx) => t.actions.completeSet(tx, second, NOW));
+    await t.run((tx) => t.actions.completeSet(tx, added, NOW));
 
-    expect(await t.getSet(second)).toMatchObject({
-      weightG: 62_500,
-      reps: 6,
+    expect(await t.getSet(added)).toMatchObject({
+      weightG: 80_000,
+      reps: 5,
       completedAt: NOW,
-      prKinds: [],
     });
   });
 
@@ -722,10 +745,15 @@ describe("readActiveWorkout", () => {
       startedAt: "2026-12-16T09:00:00.000Z",
     });
     expect(view?.entries[0]?.notes).toBeNull();
+    const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8 },
-      { weightG: 62_500, reps: 6 },
+      { weightG: 60_000, reps: 8, startedAtMs: lastAt },
+      { weightG: 62_500, reps: 6, startedAtMs: lastAt },
     ]);
+    expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
+    expect(view?.entries[1]?.lastTimeAtMs).toBeNull();
+    // The logged bench set is a local write still waiting in the outbox.
+    expect(view?.unsynced).toBe(1);
   });
 });

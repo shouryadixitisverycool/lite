@@ -1,6 +1,6 @@
 // NumberStepper's hold, repeat and commit rules, kept free of React Native so
 // vitest can drive them with fake timers. The component feeds it slot changes
-// and pad input and renders whatever value it reports.
+// and renders whatever value it reports. `typedWeight` holds the pad's rule.
 import { gramsToUnit, unitToGrams, type WeightUnit } from "@lite/core";
 import { repeatDelayMs, stepHaptic } from "./stepper-logic";
 
@@ -31,8 +31,6 @@ export interface StepperController {
   release(): void;
   /** One accessibility step, committed at once. */
   nudge(step: number): void;
-  /** A weight confirmed on the number pad. */
-  enter(valueGrams: number): void;
   /** Stops any repeat. Call on unmount. */
   dispose(): void;
 }
@@ -129,20 +127,29 @@ export function createStepperController(opts: {
       step(by);
       commit();
     },
-    enter(grams) {
-      const { unit, lastTimeGrams } = opts.inputs();
-      const shown = (g: number) => gramsToUnit(g, unit);
-      // Pounds round to 0.01 lb, so OK on the number already shown can map
-      // back to a gram or two off the stored weight. That's not a change.
-      if (shown(grams) === shown(value)) return;
-      // Typing last time's weight as shown stores last time's exact grams,
-      // not the pound round trip (49.6 lb is 22498 g, last time was 22500).
-      const lastTime =
-        lastTimeGrams != null && shown(grams) === shown(lastTimeGrams);
-      if (lastTime) opts.haptic("confirm");
-      set(lastTime ? lastTimeGrams : grams);
-      commit();
-    },
     dispose: stop,
   };
+}
+
+/**
+ * What a weight typed on the number pad stores, or null when it's no change.
+ * Pounds round to 0.01 lb, so OK on the number already shown can map back to
+ * a gram or two off the stored weight; that's not a change. Typing last
+ * time's weight as shown stores last time's exact grams, not the pound round
+ * trip (49.6 lb is 22498 g, last time was 22500), and confirms.
+ */
+export function typedWeight(
+  grams: number,
+  currentGrams: number | null,
+  lastTimeGrams: number | null,
+  unit: WeightUnit,
+): { grams: number; confirm: boolean } | null {
+  const shown = (g: number) => gramsToUnit(g, unit);
+  if (currentGrams !== null && shown(grams) === shown(currentGrams))
+    return null;
+  const lastTime =
+    lastTimeGrams !== null && shown(grams) === shown(lastTimeGrams);
+  return lastTime
+    ? { grams: lastTimeGrams, confirm: true }
+    : { grams, confirm: false };
 }

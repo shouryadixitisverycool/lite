@@ -51,7 +51,7 @@ export interface SetActions {
   /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
   addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
   /**
-   * Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row").
+   * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
    * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
    * live tap calls this, so a pull or recompute never celebrates.
    */
@@ -155,17 +155,17 @@ export function createSetActions(options: {
       let fill = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
-        const siblings = await tx.listSetsByEntry(set.entryId);
-        const index = siblings
-          .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
-          .findIndex((s) => s.id === setId);
+        const siblings = (await tx.listSetsByEntry(set.entryId)).sort(
+          (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
+        );
+        const index = siblings.findIndex((s) => s.id === setId);
         const lastTime = await readLastTime(
           db,
           set.ownerId,
           entry.exerciseId,
           set.workoutId,
         );
-        fill = fillFromHint(set, hintFor(index, lastTime));
+        fill = fillFromHint(set, hintFor(index, lastTime, siblings));
       }
       return patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { ...fill, completedAt },

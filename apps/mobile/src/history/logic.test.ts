@@ -22,7 +22,6 @@ import {
   signed,
   vsLastTimeItems,
   weekStrip,
-  workoutClock,
 } from "./logic";
 
 // Local-time dates, so the tests pass in any time zone.
@@ -192,12 +191,6 @@ describe("moveEntry", () => {
 });
 
 describe("numbers", () => {
-  it("formats the workout clock", () => {
-    expect(workoutClock(0, 65_000)).toBe("1:05");
-    expect(workoutClock(0, 3_725_000)).toBe("1:02:05");
-    expect(workoutClock(10_000, 0)).toBe("0:00");
-  });
-
   it("compacts big volumes", () => {
     expect(compactVolume(820_000, "kg")).toBe("820 kg");
     expect(compactVolume(12_400_000, "kg")).toBe("12.4k kg");

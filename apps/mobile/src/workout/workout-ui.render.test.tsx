@@ -26,6 +26,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import {
   AccessibilityInfo,
@@ -409,7 +410,7 @@ describe("active workout", () => {
   async function open() {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText("1/4 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 1 of 4 sets/)).toBeTruthy();
     return router;
   }
 
@@ -426,8 +427,9 @@ describe("active workout", () => {
     );
 
     await fireEvent.press(
-      screen.getByRole("button", { name: "Add workout notes" }),
+      screen.getByRole("button", { name: "Workout options" }),
     );
+    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
     const notes = await screen.findByLabelText("Workout notes");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
@@ -521,7 +523,31 @@ describe("active workout", () => {
         row("SELECT id FROM sets WHERE id = ?", SET_EMPTY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText("1/3 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 1 of 3 sets/)).toBeTruthy();
+  });
+
+  it("adds a set that copies the set above and moves the deck to it", async () => {
+    await open();
+    // Set 3 is empty, so it shows set 2's 90 × 5 as its hint.
+    expect(screen.getByRole("button", { name: "Set 3, 90 × 5" })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    expect(
+      await screen.findByRole("button", { name: "Set 4, 90 × 5" }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Set 4 of 4")).toBeTruthy();
+
+    // One tap on its check logs the copied numbers.
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 4 done" }));
+    await waitFor(() =>
+      expect(
+        db()
+          .prepare(
+            "SELECT weight_g AS weightG, reps FROM sets WHERE entry_id = ? AND position = 3",
+          )
+          .get(BENCH_ENTRY),
+      ).toEqual({ weightG: 90_000, reps: 5 }),
+    );
   });
 
   it("asks before removing an exercise with logged sets", async () => {
@@ -543,7 +569,7 @@ describe("active workout", () => {
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
 
     // Rows has nothing logged, so it goes without asking.
     const alerts = alertSpy.mock.calls.length;
@@ -570,7 +596,10 @@ describe("active workout", () => {
     expect(
       screen.getByText(`${BENCH_NAME} · 90 kg × 5 · e1RM 105 kg`),
     ).toBeTruthy();
-    expect(screen.getByLabelText("PR: Weight, e1RM, Volume")).toBeTruthy();
+    // The logged set carries the PR mark.
+    expect(
+      screen.getByRole("button", { name: "Set 2, 90 × 5, new best" }),
+    ).toBeTruthy();
     expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
 
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
@@ -581,7 +610,11 @@ describe("active workout", () => {
       { ...active(["reps"]), updatedAt: new Date(NOW + 1000).toISOString() },
     ];
     await net.changed();
-    await waitFor(() => expect(screen.getByLabelText("PR: Reps")).toBeTruthy());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^Set 1, .*, new best$/ }),
+      ).toBeTruthy(),
+    );
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
   });
 
@@ -595,18 +628,12 @@ describe("active workout", () => {
 
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Workout options" }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Finish workout" }),
-    );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Finish workout?",
-      "Finish and drop 3 sets you didn't do?",
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Finish");
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    expect(
+      sheet.getByText("3 planned sets weren't done and will be dropped."),
+    ).toBeTruthy();
+    await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
     );
@@ -621,6 +648,9 @@ describe("active workout", () => {
 
   it("discards the workout after confirming and goes back to Home", async () => {
     await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: "Discard workout" }),
     );

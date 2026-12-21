@@ -326,7 +326,7 @@ describe("exercise picker and custom exercises", () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await fireEvent.press(await findButton("Start empty workout"));
-    expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
     return router;
   }
 
@@ -380,14 +380,14 @@ describe("exercise picker and custom exercises", () => {
 
     await fireEvent.press(button("Add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText(BENCH.name)).toBeTruthy();
     expect(screen.getByText("Chest · Barbell")).toBeTruthy();
 
-    // The barbell's plates-per-side line shows, so equipment resolved.
-    await fireEvent.press(button("Edit weight and reps"));
+    // The deck's stepper has the barbell's 2.5 kg step, so equipment resolved.
+    expect(screen.getByText("+2.5")).toBeTruthy();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText("1/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 1 of 1 sets/)).toBeTruthy();
 
     // The next time the picker opens, the exercise is in Recent.
     await openPicker();
@@ -421,7 +421,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Save and add to workout"));
 
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText("Nordic curl")).toBeTruthy();
     expect(screen.getByText("Hamstrings · Bodyweight")).toBeTruthy();
     expect(customRows()).toEqual([
@@ -590,7 +590,7 @@ describe("exercise picker and custom exercises", () => {
     const add = await findButton("Add to workout");
     await doubleTap(add);
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
   });
 

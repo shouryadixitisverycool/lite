@@ -435,7 +435,7 @@ const useStyles = themedStyles((c) => ({
     flexShrink: 1,
   },
   tagAccent: { backgroundColor: c.primary },
-  tagPr: { backgroundColor: c.pr },
+  tagPr: { backgroundColor: c.secondary },
   tagText: { fontSize: 12, fontWeight: "600" },
   tagAccentText: { color: c.onPrimary },
   tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
@@ -495,8 +495,8 @@ const useStyles = themedStyles((c) => ({
   linkSubtitle: { fontSize: 14, color: c.muted },
   chevron: { fontSize: 24, color: c.muted, marginTop: -2 },
   dotBox: { alignItems: "center", justifyContent: "center" },
-  dot: { backgroundColor: c.success },
-  dotRing: { position: "absolute", backgroundColor: c.success },
+  dot: { backgroundColor: c.text },
+  dotRing: { position: "absolute", backgroundColor: c.text },
   card: {
     borderRadius: 16,
     padding: 16,
@@ -534,7 +534,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    backgroundColor: c.pr,
+    backgroundColor: c.secondary,
   },
   badgeText: { fontSize: 12, fontWeight: "700" },
 }));

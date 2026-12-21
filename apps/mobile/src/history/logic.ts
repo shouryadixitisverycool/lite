@@ -284,17 +284,6 @@ export function moveEntry<T>(
   return next;
 }
 
-/** "12:05" or "1:02:05" for the live workout clock. */
-export function workoutClock(startedMs: number, nowMs: number): string {
-  if (!Number.isFinite(startedMs)) return "0:00";
-  const total = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
-}
-
 /** Compact volume for stat tiles: "820 kg", "12.4k kg", "1.2M lb". */
 export function compactVolume(grams: number, unit: WeightUnit): string {
   const value = unit === "kg" ? grams / 1000 : grams / 453.59237;

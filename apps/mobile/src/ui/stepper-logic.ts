@@ -6,9 +6,14 @@ import {
   type WeightUnit,
 } from "@lite/core";
 
-/** Delay before the next auto-repeat, given how many repeats already fired. */
+/**
+ * Delay before the next auto-repeat, given how many repeats already fired.
+ * The first repeat waits 500 ms, then each gap is 80% of the one before, down
+ * to 100 ms. Gaps: 500, 400, 320, 256, 205, 164, 131, 105, then 100 from about
+ * 2.1 s into the hold.
+ */
 export function repeatDelayMs(repeatsFired: number): number {
-  return Math.max(100, 200 - 20 * repeatsFired);
+  return Math.max(100, Math.round(500 * 0.8 ** repeatsFired));
 }
 
 /**

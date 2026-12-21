@@ -10,8 +10,12 @@ export interface NumberStepperProps {
   unit: WeightUnit;
   /** Last time's weight for this set, in grams. Reaching it plays a confirm haptic. */
   lastTimeGrams?: number | null;
-  /** Called once per drag (on release) or pad confirm, never once per step. */
+  /** Called once per drag, on release, never once per step. */
   onCommit(valueGrams: number): void;
+  /** Called on every step while dragging, so the screen can show the weight live. */
+  onChange?(valueGrams: number): void;
+  /** The screen reader's activate action, which opens the screen's number pad. */
+  onOpenPad?(): void;
 }
 
 export function NumberStepper(props: NumberStepperProps): ReactNode;

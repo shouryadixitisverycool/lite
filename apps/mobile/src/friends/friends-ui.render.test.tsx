@@ -1312,7 +1312,7 @@ describe("friends and live follow-along", () => {
       expect(active).toHaveLength(1);
       expect(active[0]?.title).toBe("Push");
       // The copy's sets start planned, so the workout screen shows them to log.
-      expect(await screen.findByText("0/4 sets")).toBeTruthy();
+      expect(await screen.findByText(/ 0 of 4 sets/)).toBeTruthy();
       // Jun's custom exercise is cloned into yours, so the copy survives an unfriend.
       const custom = mockSqliteDb
         ?.prepare("SELECT name FROM custom_exercises WHERE owner_id = ?")

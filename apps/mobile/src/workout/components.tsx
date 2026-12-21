@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Modal, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "@/friends/components";
-import { workoutClock } from "@/history/logic";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { PrMark } from "./pr-mark";
 
 export interface SheetAction {
   label: string;
@@ -57,11 +57,17 @@ export function ActionSheet({
         />
         <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
           <View style={styles.grabber} />
-          <Text style={styles.sheetTitle} accessibilityRole="header">
+          <Text
+            role="heading"
+            style={styles.sheetTitle}
+            accessibilityRole="header"
+          >
             {title}
           </Text>
           {subtitle ? (
-            <Text style={styles.sheetSubtitle}>{subtitle}</Text>
+            <Text role="small" style={styles.sheetSubtitle}>
+              {subtitle}
+            </Text>
           ) : null}
           {children}
           <View style={styles.actions}>
@@ -182,12 +188,10 @@ export function PrBanner({
       accessibilityRole="alert"
       accessibilityLiveRegion="assertive"
     >
-      <View style={styles.trophy}>
-        <Text style={styles.trophyText}>PR</Text>
-      </View>
+      <PrMark />
       <View style={styles.flex}>
         <Text style={styles.bannerTitle}>{title}</Text>
-        <Text style={styles.bannerSubtitle} numberOfLines={2}>
+        <Text role="small" numberOfLines={2}>
           {subtitle}
         </Text>
       </View>
@@ -201,27 +205,6 @@ export function PrBanner({
         <Text style={styles.dismissText}>✕</Text>
       </Pressable>
     </Animated.View>
-  );
-}
-
-/** Elapsed time since the workout started, ticking each second. Its own component, so only it re-renders. */
-export function WorkoutClock({ startedAt }: { startedAt: string }) {
-  const styles = useStyles();
-  const [, tick] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, []);
-  const label = workoutClock(Date.parse(startedAt), Date.now());
-  return (
-    <Text
-      style={styles.clock}
-      accessibilityLabel={`Elapsed ${label}`}
-      // The clock changes every second; reading it out each time would drown the screen reader.
-      accessibilityLiveRegion="none"
-    >
-      {label}
-    </Text>
   );
 }
 
@@ -312,7 +295,7 @@ export function NotesInput({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   flex: { flex: 1 },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
@@ -326,106 +309,85 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: "rgba(0,0,0,0.45)",
   },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     paddingHorizontal: 16,
-    paddingTop: 10,
-    gap: 8,
-    backgroundColor: c.background,
+    paddingTop: 12,
+    gap: 4,
+    backgroundColor: c.surface,
   },
   grabber: {
     alignSelf: "center",
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: c.secondary,
-    marginBottom: 6,
+    backgroundColor: c.line,
+    marginBottom: 8,
   },
-  sheetTitle: { fontSize: 18, fontWeight: "700", paddingHorizontal: 4 },
-  sheetSubtitle: { fontSize: 14, color: c.muted, paddingHorizontal: 4 },
-  actions: {
-    borderRadius: 20,
-    overflow: "hidden",
-    backgroundColor: c.surface,
-    marginTop: 4,
-  },
+  sheetTitle: {},
+  sheetSubtitle: {},
+  actions: { marginTop: 8 },
   action: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     minHeight: 52,
-    paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: c.background,
+    borderBottomColor: c.line,
   },
-  actionSelected: { backgroundColor: c.secondary },
+  actionSelected: {},
   actionText: { fontSize: 16, fontWeight: "600" },
-  actionHint: { fontSize: 13, color: c.muted, marginTop: 1 },
-  selectedText: { color: c.text, fontWeight: "700" },
+  actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },
+  selectedText: { color: c.text, fontWeight: "600" },
   danger: { color: c.error },
   cancel: {
     minHeight: 48,
-    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.surface,
   },
-  cancelText: { fontSize: 16, fontWeight: "600", color: c.primary },
+  cancelText: { fontSize: 16, fontWeight: "600" },
   banner: {
     position: "absolute",
     top: 8,
-    left: 12,
-    right: 12,
+    left: 16,
+    right: 16,
     zIndex: 10,
     elevation: 6,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderRadius: 20,
+    borderRadius: 8,
     paddingVertical: 12,
-    paddingHorizontal: 14,
-    backgroundColor: c.pr,
-    shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
+    paddingHorizontal: 12,
+    backgroundColor: c.surface,
+    // Light mode outlines the banner, since its surface is white on a near-white list.
+    ...(dark ? {} : { borderWidth: 1, borderColor: c.line }),
   },
-  trophy: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.text,
-  },
-  trophyText: { fontSize: 14, fontWeight: "900", color: c.pr },
-  bannerTitle: { fontSize: 16, fontWeight: "800" },
-  bannerSubtitle: { fontSize: 14, marginTop: 1 },
+  bannerTitle: { fontSize: 16, fontWeight: "600" },
   dismiss: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
   },
-  dismissText: { fontSize: 16, fontWeight: "700" },
+  dismissText: { fontSize: 16, color: c.muted },
   titleInput: {
+    fontFamily: fonts.semiBold,
     fontSize: 24,
-    fontWeight: "800",
     color: c.text,
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
   notesInput: {
     minHeight: 40,
-    fontSize: 15,
+    fontFamily: fonts.regular,
+    fontSize: 16,
     color: c.text,
-    borderLeftWidth: 3,
-    borderLeftColor: c.secondary,
+    borderLeftWidth: 2,
+    borderLeftColor: c.line,
     paddingLeft: 10,
     paddingVertical: 4,
     textAlignVertical: "top",
   },
-  clock: { fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
 }));
