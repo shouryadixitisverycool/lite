@@ -1,0 +1,69 @@
+import type { SqlDatabase } from "@lite/core";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
+import { useAppStore } from "@/data/app-store";
+import { cycleChangedRows } from "@/sync/sync-loop";
+
+export interface SelfRead<T> {
+  /** Undefined until the first read lands. */
+  data: T | undefined;
+  /** The device clock when `data` was read. */
+  nowMs: number;
+  refresh: () => Promise<void>;
+}
+
+/**
+ * Reads your own rows while the screen is focused: on focus, and after a sync
+ * cycle that changed rows (`cycleChangedRows`), so a workout finished on
+ * another phone or a friend's new 👏 shows. A failing read alerts once until
+ * one succeeds. Keep `read` in a `useCallback`; a new one re-reads.
+ */
+export function useSelfRead<T>(
+  read: (db: SqlDatabase, nowMs: number) => Promise<T>,
+  errorTitle: string,
+): SelfRead<T> {
+  const app = useAppStore();
+  const [state, setState] = useState<{ data: T; nowMs: number }>();
+  const failing = useRef(false);
+  // A slow read from an older `read` must not overwrite a newer one.
+  const latest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(() => {
+    const nowMs = Date.now();
+    const ticket = ++latest.current;
+    return app.store
+      .read((db) => read(db, nowMs))
+      .then(
+        (data) => {
+          if (!mounted.current || ticket !== latest.current) return;
+          failing.current = false;
+          setState({ data, nowMs });
+        },
+        (e: unknown) => {
+          if (failing.current || !mounted.current || ticket !== latest.current)
+            return;
+          failing.current = true;
+          Alert.alert(errorTitle, String(e));
+        },
+      );
+  }, [app, read, errorTitle]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+      return app.sync.engine.subscribe((e) => {
+        if (cycleChangedRows(e)) void refresh();
+      });
+    }, [app, refresh]),
+  );
+
+  return { data: state?.data, nowMs: state?.nowMs ?? 0, refresh };
+}

@@ -1,0 +1,219 @@
+import {
+  readSelfWorkouts,
+  type SelfWorkoutCursor,
+  type SelfWorkoutSummary,
+} from "@lite/core";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, View } from "react-native";
+import { useAppStore } from "@/data/app-store";
+import { countLabel } from "@/friends/stats";
+import { WorkoutSummaryRow } from "@/history/components";
+import { groupByMonth } from "@/history/logic";
+import { cycleChangedRows } from "@/sync/sync-loop";
+import { Button } from "@/ui/button";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+
+const PAGE_SIZE = 20;
+
+interface Loaded {
+  workouts: SelfWorkoutSummary[];
+  nextCursor: SelfWorkoutCursor | null;
+  nowMs: number;
+}
+
+type Row =
+  | { kind: "month"; key: string; title: string }
+  | { kind: "workout"; key: string; workout: SelfWorkoutSummary };
+
+/** Every finished workout, newest first, a page at a time. */
+export default function HistoryScreen() {
+  const styles = useStyles();
+  const c = useColors();
+  const app = useAppStore();
+  const router = useRouter();
+  const [data, setData] = useState<Loaded | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Every read takes a ticket. A page that lands after a newer read is dropped,
+  // so a load-more can't append to a list a refresh just replaced.
+  const ticket = useRef(0);
+  const loadedCount = useRef(0);
+  const mounted = useRef(true);
+  const failing = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const fail = useCallback((e: unknown) => {
+    if (!mounted.current || failing.current) return;
+    failing.current = true;
+    Alert.alert("Couldn't load history", String(e));
+  }, []);
+
+  // Re-reads from the top, keeping as many rows as are already loaded.
+  const refresh = useCallback(() => {
+    const mine = ++ticket.current;
+    const nowMs = Date.now();
+    const limit = Math.max(PAGE_SIZE, loadedCount.current);
+    return app.store
+      .read((db) => readSelfWorkouts(db, { ownerId: app.ownerId, limit }))
+      .then((page) => {
+        if (!mounted.current || mine !== ticket.current) return;
+        failing.current = false;
+        loadedCount.current = page.workouts.length;
+        setData({
+          workouts: page.workouts,
+          nextCursor: page.nextCursor,
+          nowMs,
+        });
+      }, fail);
+  }, [app, fail]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+      return app.sync.engine.subscribe((e) => {
+        if (cycleChangedRows(e)) void refresh();
+      });
+    }, [app, refresh]),
+  );
+
+  const loadMore = () => {
+    const cursor = data?.nextCursor;
+    if (!cursor || loadingMore) return;
+    const mine = ++ticket.current;
+    setLoadingMore(true);
+    void app.store
+      .read((db) =>
+        readSelfWorkouts(db, {
+          ownerId: app.ownerId,
+          limit: PAGE_SIZE,
+          cursor,
+        }),
+      )
+      .then((page) => {
+        if (!mounted.current || mine !== ticket.current) return;
+        setData((prev) => {
+          if (!prev) return prev;
+          const seen = new Set(prev.workouts.map((w) => w.id));
+          const workouts = [
+            ...prev.workouts,
+            ...page.workouts.filter((w) => !seen.has(w.id)),
+          ];
+          loadedCount.current = workouts.length;
+          return { ...prev, workouts, nextCursor: page.nextCursor };
+        });
+      }, fail)
+      .finally(() => {
+        if (mounted.current) setLoadingMore(false);
+      });
+  };
+
+  const header = <Stack.Screen options={{ title: "History" }} />;
+  if (!data) return header;
+
+  const rows: Row[] = groupByMonth(data.workouts, (w) =>
+    Date.parse(w.startedAt),
+  ).flatMap((section) => [
+    {
+      kind: "month" as const,
+      key: `month-${section.title}`,
+      title: section.title,
+    },
+    ...section.items.map((w) => ({
+      kind: "workout" as const,
+      key: w.id,
+      workout: w,
+    })),
+  ]);
+
+  return (
+    <>
+      {header}
+      <FlatList
+        data={rows}
+        keyExtractor={(r) => r.key}
+        contentContainerStyle={styles.screen}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No workouts yet</Text>
+            <Text style={styles.muted}>
+              Finished workouts land here, newest first, with their PRs and your
+              friends' reactions.
+            </Text>
+            <View style={styles.emptyAction}>
+              <Button
+                label="Back to home"
+                kind="primary"
+                onPress={() => router.dismissTo("/")}
+              />
+            </View>
+          </View>
+        }
+        ListFooterComponent={
+          data.workouts.length === 0 ? undefined : data.nextCursor ? (
+            <View style={styles.footer}>
+              {loadingMore ? (
+                <ActivityIndicator color={c.primary} />
+              ) : (
+                <Button label="Load more" kind="plain" onPress={loadMore} />
+              )}
+            </View>
+          ) : (
+            <Text style={styles.end}>
+              {countLabel(data.workouts.length, "workout")}. That's all of them.
+            </Text>
+          )
+        }
+        renderItem={({ item }) =>
+          item.kind === "month" ? (
+            <Text style={styles.month} accessibilityRole="header">
+              {item.title}
+            </Text>
+          ) : (
+            <WorkoutSummaryRow
+              workout={item.workout}
+              unit={app.weightUnit}
+              nowMs={data.nowMs}
+              onPress={() =>
+                router.push({
+                  pathname: "/history/[id]",
+                  params: { id: item.workout.id },
+                })
+              }
+            />
+          )
+        }
+      />
+    </>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  screen: { padding: 16, gap: 10, paddingBottom: 40 },
+  muted: { fontSize: 14, color: c.muted, textAlign: "center" },
+  month: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    color: c.muted,
+    marginTop: 10,
+    marginHorizontal: 4,
+  },
+  empty: { alignItems: "center", gap: 8, paddingVertical: 48 },
+  emptyTitle: { fontSize: 20, fontWeight: "700" },
+  emptyAction: { marginTop: 8 },
+  footer: { paddingVertical: 12, alignItems: "center" },
+  end: {
+    fontSize: 13,
+    color: c.muted,
+    textAlign: "center",
+    paddingVertical: 16,
+  },
+}));

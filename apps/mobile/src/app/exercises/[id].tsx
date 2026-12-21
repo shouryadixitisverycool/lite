@@ -1,11 +1,14 @@
 import {
+  type ExerciseProgressRange,
   equipmentLabel,
   exerciseKindLabel,
   muscleLabel,
+  readExerciseProgress,
   resolveExercise,
+  type SqlDatabase,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -14,13 +17,16 @@ import { alertWorkoutFinished } from "@/exercises/alerts";
 import { Tag } from "@/exercises/components";
 import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { ExerciseProgress } from "@/history/progress-section";
+import { useSelfRead } from "@/history/use-self-read";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
 /**
- * One exercise: muscles, equipment and the library's step-by-step
- * instructions. Custom exercises can be edited and archived here.
+ * One exercise: your progress and all-time bests, muscles, equipment and the
+ * library's step-by-step instructions. Custom exercises can be edited and
+ * archived here.
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
@@ -36,6 +42,18 @@ export default function ExerciseDetailsScreen() {
   const inFlight = useRef(false);
   const { bottom } = useSafeAreaInsets();
   const exercise = resolveExercise(id, catalog.customById);
+  const [range, setRange] = useState<ExerciseProgressRange>("6m");
+  const readProgress = useCallback(
+    (db: SqlDatabase, nowMs: number) =>
+      readExerciseProgress(db, {
+        ownerId: app.ownerId,
+        exerciseId: id,
+        nowMs,
+        range,
+      }),
+    [app.ownerId, id, range],
+  );
+  const progress = useSelfRead(readProgress, "Couldn't load progress");
 
   if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
   if (!exercise)
@@ -125,6 +143,17 @@ export default function ExerciseDetailsScreen() {
           <Tag label={exerciseKindLabel(exercise.kind)} />
           <Tag label={equipmentLabel(exercise.equipment)} />
         </View>
+
+        {progress.data && (
+          <ExerciseProgress
+            progress={progress.data}
+            range={range}
+            onRange={setRange}
+            unit={app.weightUnit}
+            nowMs={progress.nowMs}
+            name={exercise.name}
+          />
+        )}
 
         <View style={styles.card}>
           <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
