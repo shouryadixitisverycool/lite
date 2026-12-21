@@ -1688,12 +1688,17 @@ describe("sync under bad networks", {
         .find((r) => r.status === 200);
       assert.ok(okPush, "alice pushed after the outage");
       const pushStart = okPush.endMs - okPush.ms;
+      // The hello from the SIGKILL round's reconnect can land just after
+      // nudgesBefore was read, since the socket reports connected before
+      // the hello arrives. Nothing answers during the 15 s outage, so only
+      // a hello from the last few seconds before ready, or later, is the
+      // one the outage produced.
       const hello = await until(
         "alice live hello after the outage",
         () =>
           alicePhone.nudges
             .slice(nudgesBefore)
-            .find((n) => n.reason === "live_hello"),
+            .find((n) => n.reason === "live_hello" && n.atMs > ready - 5_000),
         60_000,
       );
       assert.ok(
