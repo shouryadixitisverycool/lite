@@ -326,7 +326,9 @@ function useDraft({
     // Dropped edits stay unsaved on every path: blur, Done, flush and unmount.
     if (drafts?.dropped) return;
     const { draft, value, pending, onCommit } = latest.current;
-    const text = pending(draft, value);
+    // Compare with a save still in flight, not only the last read: saving B
+    // and then typing back to A must save A again.
+    const text = pending(draft, committed.current ?? value);
     if (text === null) {
       // A blank title goes back to the saved one.
       if (mounted.current && draft !== value && draft.trim() === "")

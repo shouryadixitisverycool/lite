@@ -64,5 +64,14 @@ export default function IndexScreen() {
   // "Unknown exercise" with barbell steps until its read lands.
   if (view === undefined || !catalog.ready) return null;
   if (view === null) return <HomeScreen onStart={start} />;
-  return <WorkoutScreen view={view} refresh={refresh} catalog={catalog} />;
+  // Keyed by workout, so a workout swapped in by sync gets fresh fields and a
+  // draft typed into the old one can't be saved onto the new one.
+  return (
+    <WorkoutScreen
+      key={view.id}
+      view={view}
+      refresh={refresh}
+      catalog={catalog}
+    />
+  );
 }
