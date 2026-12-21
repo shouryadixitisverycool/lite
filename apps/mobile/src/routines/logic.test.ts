@@ -1,0 +1,341 @@
+import type { RoutineFolderView, RoutineSummary } from "@lite/core";
+import { describe, expect, it } from "vitest";
+import { tabForPath } from "../ui/tab-paths";
+import {
+  checkDraft,
+  type DraftExercise,
+  draftFromRoutine,
+  EMPTY_DRAFT,
+  exercisePreview,
+  groupRoutines,
+  move,
+  newExercise,
+  newSet,
+  notePreview,
+  type RoutineDraft,
+  restLabel,
+  restOptions,
+  routineCounts,
+  sameDraft,
+  setFields,
+  setTypeName,
+  validationMessage,
+} from "./logic";
+
+const EX_A = "0193c8a1-0000-7000-8000-00000000aaa1";
+const EX_B = "0193c8a1-0000-7000-8000-00000000aaa2";
+
+const summary = (
+  id: string,
+  folderId: string | null,
+  over: Partial<RoutineSummary> = {},
+): RoutineSummary => ({
+  id,
+  name: id,
+  folderId,
+  position: 0,
+  notes: null,
+  updatedAt: null,
+  exerciseCount: 0,
+  setCount: 0,
+  exerciseIds: [],
+  syncError: false,
+  ...over,
+});
+const folder = (id: string, routineCount = 0): RoutineFolderView => ({
+  id,
+  name: id,
+  position: 0,
+  updatedAt: null,
+  routineCount,
+  syncError: false,
+});
+
+const exercise = (sets: [string, string][], over = {}): DraftExercise => ({
+  ...newExercise(EX_A),
+  sets: sets.map(([weight, reps]) => ({ ...newSet(), weight, reps })),
+  ...over,
+});
+const draft = (over: Partial<RoutineDraft> = {}): RoutineDraft => ({
+  ...EMPTY_DRAFT,
+  name: "Push",
+  ...over,
+});
+
+describe("tabForPath", () => {
+  it("maps the four top-level paths and hides on everything else", () => {
+    expect(tabForPath("/")).toBe("workout");
+    expect(tabForPath("/routines")).toBe("routines");
+    expect(tabForPath("/routines/")).toBe("routines");
+    expect(tabForPath("/friends")).toBe("friends");
+    expect(tabForPath("/settings")).toBe("settings");
+    for (const p of [
+      "/routines/edit",
+      "/exercises",
+      "/exercises/abc",
+      "/friend/abc",
+      "/friend-workout/abc",
+      "/compare/abc",
+      "/leaderboards",
+      "/add-friend",
+      "/invite",
+      "/history",
+      "/history/abc",
+      "/settings/import-hevy",
+    ])
+      expect(tabForPath(p)).toBeNull();
+  });
+});
+
+describe("labels", () => {
+  it("names set types, with unknown ones as Set", () => {
+    expect(setTypeName("warmup")).toBe("Warm-up");
+    expect(setTypeName("drop")).toBe("Drop set");
+    expect(setTypeName("cluster")).toBe("Set");
+  });
+
+  it("formats rest and keeps an odd saved value among the presets", () => {
+    expect(restLabel(null)).toBe("Default");
+    expect(restLabel(90)).toBe("1:30");
+    expect(restLabel(45)).toBe("0:45");
+    expect(restOptions(90)).toEqual([null, 30, 60, 90, 120, 180, 300]);
+    expect(restOptions(45)).toEqual([null, 30, 45, 60, 90, 120, 180, 300]);
+  });
+
+  it("counts exercises and sets", () => {
+    expect(routineCounts({ exerciseCount: 1, setCount: 1 })).toBe(
+      "1 exercise · 1 set",
+    );
+    expect(routineCounts({ exerciseCount: 4, setCount: 12 })).toBe(
+      "4 exercises · 12 sets",
+    );
+  });
+
+  it("previews exercise names and cuts after three", () => {
+    const names: Record<string, string> = { a: "Squat", b: "Bench", c: "Row" };
+    const nameOf = (id: string) => names[id];
+    expect(exercisePreview([], nameOf)).toBe("No exercises yet");
+    expect(exercisePreview(["a", "b"], nameOf)).toBe("Squat, Bench");
+    expect(exercisePreview(["a", "b", "c", "d", "e"], nameOf)).toBe(
+      "Squat, Bench, Row +2 more",
+    );
+    expect(exercisePreview(["zzz"], nameOf)).toBe("Exercise");
+  });
+
+  it("previews the first non-blank note line", () => {
+    expect(notePreview(null)).toBeNull();
+    expect(notePreview("  \n")).toBeNull();
+    expect(notePreview("\n  Go heavy \nthen light")).toBe("Go heavy");
+  });
+
+  it("asks timed kinds for no targets and reps-only kinds for reps", () => {
+    expect(setFields("weightReps")).toEqual({ weight: true, reps: true });
+    expect(setFields("repsOnly")).toEqual({ weight: false, reps: true });
+    expect(setFields("weightDuration")).toEqual({ weight: true, reps: false });
+    expect(setFields("duration")).toEqual({ weight: false, reps: false });
+    expect(setFields("somethingNew")).toEqual({ weight: true, reps: true });
+  });
+});
+
+describe("groupRoutines", () => {
+  it("puts routines under their folders in order and keeps unfiled apart", () => {
+    const g = groupRoutines({
+      folders: [folder("f1", 1), folder("f2")],
+      routines: [
+        summary("r1", null),
+        summary("r2", "f1"),
+        summary("r3", "gone"),
+      ],
+    });
+    expect(
+      g.folders.map((f) => [f.folder.id, f.routines.map((r) => r.id)]),
+    ).toEqual([
+      ["f1", ["r2"]],
+      ["f2", []],
+    ]);
+    expect(g.unfiled.map((r) => r.id)).toEqual(["r1", "r3"]);
+  });
+});
+
+describe("move", () => {
+  it("swaps neighbours and leaves the edges alone", () => {
+    expect(move(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+    expect(move(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
+    expect(move(["a", "b"], 0, -1)).toEqual(["a", "b"]);
+    expect(move(["a", "b"], 1, 1)).toEqual(["a", "b"]);
+  });
+});
+
+describe("drafts", () => {
+  it("round-trips a routine in pounds, keeping duration and unknown types", () => {
+    const d = draftFromRoutine(
+      {
+        name: "Legs",
+        folderId: null,
+        notes: null,
+        exercises: [
+          {
+            exerciseId: EX_A,
+            supersetGroup: 2,
+            restSeconds: 90,
+            notes: "Belt",
+            sets: [
+              {
+                type: "warmup",
+                weightG: 102058,
+                reps: 5,
+                durationS: null,
+                distanceM: null,
+              },
+              {
+                type: "cluster",
+                weightG: null,
+                reps: null,
+                durationS: 30,
+                distanceM: null,
+              },
+            ],
+          },
+        ],
+      },
+      "lb",
+    );
+    expect(d.exercises[0]?.sets.map((s) => [s.type, s.weight, s.reps])).toEqual(
+      [
+        ["warmup", "225", "5"],
+        ["cluster", "", ""],
+      ],
+    );
+    const check = checkDraft(d, "lb");
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+    expect(check.notes).toBeNull();
+    expect(check.exercises[0]).toEqual({
+      exerciseId: EX_A,
+      supersetGroup: 2,
+      restSeconds: 90,
+      notes: "Belt",
+      sets: [
+        {
+          type: "warmup",
+          weightG: 102058,
+          reps: 5,
+          durationS: null,
+          distanceM: null,
+        },
+        {
+          type: "cluster",
+          weightG: null,
+          reps: null,
+          durationS: 30,
+          distanceM: null,
+        },
+      ],
+    });
+  });
+
+  it("new sets copy the last one, but a warm-up's copy is a working set", () => {
+    const last = { ...newSet(), type: "warmup", weight: "40", reps: "10" };
+    expect(newSet(last)).toMatchObject({
+      type: "normal",
+      weight: "40",
+      reps: "10",
+    });
+    const drop = { ...newSet(), type: "drop", weight: "30", reps: "12" };
+    expect(newSet(drop)).toMatchObject({ type: "drop", weight: "30" });
+    expect(newExercise(EX_B).sets).toHaveLength(3);
+  });
+
+  it("converts typed kilograms and accepts a comma or a leading minus", () => {
+    const check = checkDraft(
+      draft({
+        exercises: [
+          exercise([
+            ["62,5", "8"],
+            ["-20", "6"],
+            ["", ""],
+          ]),
+        ],
+      }),
+      "kg",
+    );
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+    expect(check.exercises[0]?.sets.map((s) => [s.weightG, s.reps])).toEqual([
+      [62500, 8],
+      [-20000, 6],
+      [null, null],
+    ]);
+  });
+
+  it("points at every bad field instead of saving", () => {
+    const bad = exercise([
+      ["abc", "8"],
+      ["60", "8.5"],
+      ["2000", "-1"],
+    ]);
+    const check = checkDraft(draft({ name: "  ", exercises: [bad] }), "kg");
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect(check.problems.map((p) => [p.field.kind, p.message])).toEqual([
+      ["name", "Give it a name."],
+      ["set", "Weight must be a number."],
+      ["set", "Reps must be a whole number."],
+      ["set", "That weight is out of range."],
+      ["set", "Reps must be a whole number."],
+    ]);
+  });
+
+  it("enforces the exercise, set, name and notes limits", () => {
+    const many = Array.from({ length: 51 }, () => exercise([["", ""]]));
+    const tooManySets = exercise(Array.from({ length: 21 }, () => ["", ""]));
+    const check = checkDraft(
+      draft({
+        name: "x".repeat(101),
+        notes: "n".repeat(2001),
+        exercises: [...many, tooManySets],
+      }),
+      "kg",
+    );
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    const kinds = new Set(check.problems.map((p) => p.message));
+    expect(kinds).toEqual(
+      new Set([
+        "Keep the name under 101 characters.",
+        "Notes can be up to 2000 characters.",
+        "A routine can have up to 50 exercises.",
+        "Up to 20 sets per exercise.",
+      ]),
+    );
+  });
+
+  it("trims notes and saves blank ones as null", () => {
+    const check = checkDraft(
+      draft({ notes: "  ", exercises: [exercise([], { notes: " grip " })] }),
+      "kg",
+    );
+    expect(check.ok && check.notes).toBeNull();
+    expect(check.ok && check.exercises[0]?.notes).toBe("grip");
+  });
+
+  it("ignores row keys when comparing drafts", () => {
+    const a = draft({ exercises: [exercise([["60", "8"]])] });
+    const b: RoutineDraft = {
+      ...a,
+      exercises: a.exercises.map((e) => ({
+        ...e,
+        key: "other",
+        sets: e.sets.map((s) => ({ ...s, key: "other" })),
+      })),
+    };
+    expect(sameDraft(a, b)).toBe(true);
+    expect(sameDraft(a, { ...b, name: "Pull" })).toBe(false);
+  });
+
+  it("explains every core refusal", () => {
+    expect(validationMessage("empty_name").field.kind).toBe("name");
+    expect(validationMessage("payload_too_large").message).toMatch(/too big/);
+    expect(validationMessage("invalid_set").field.kind).toBe("exercises");
+  });
+});

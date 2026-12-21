@@ -1,0 +1,447 @@
+// Pure routine-screen rules. Free of React Native so vitest runs them in Node.
+import {
+  gramsToUnit,
+  MAX_NOTES_LENGTH,
+  MAX_ROUTINE_EXERCISES,
+  MAX_ROUTINE_SETS_PER_EXERCISE,
+  MAX_TITLE_LENGTH,
+  type RoutineDetail,
+  type RoutineExerciseTemplate,
+  type RoutineFolderView,
+  type RoutineSummary,
+  type RoutineValidationReason,
+  type SetType,
+  type Uuid,
+  unitToGrams,
+  type WeightUnit,
+} from "@lite/core";
+
+export const SET_TYPES: readonly SetType[] = [
+  "normal",
+  "warmup",
+  "drop",
+  "failure",
+];
+
+const SET_TYPE_NAMES: Record<SetType, string> = {
+  normal: "Normal",
+  warmup: "Warm-up",
+  drop: "Drop set",
+  failure: "Failure",
+};
+
+/** "Warm-up" for `warmup`. A type from a newer app reads as "Set" (docs/UI.md). */
+export function setTypeName(type: string): string {
+  return SET_TYPE_NAMES[type as SetType] ?? "Set";
+}
+
+/** Rest presets the editor offers, in seconds. Null keeps the app's default. */
+export const REST_PRESETS: readonly (number | null)[] = [
+  null,
+  30,
+  60,
+  90,
+  120,
+  180,
+  300,
+];
+
+/** "1:30" for 90, "Default" for null. */
+export function restLabel(seconds: number | null): string {
+  if (seconds === null) return "Default";
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** The rest chips for an exercise: the presets, plus its own value if it isn't one. */
+export function restOptions(current: number | null): (number | null)[] {
+  if (REST_PRESETS.includes(current)) return [...REST_PRESETS];
+  const timed = [...REST_PRESETS.filter((r) => r !== null), current as number];
+  return [null, ...timed.sort((a, b) => a - b)];
+}
+
+export function plural(n: number, noun: string, many = `${noun}s`): string {
+  return `${n} ${n === 1 ? noun : many}`;
+}
+
+/** "4 exercises · 12 sets". */
+export function routineCounts(r: {
+  exerciseCount: number;
+  setCount: number;
+}): string {
+  return `${plural(r.exerciseCount, "exercise")} · ${plural(r.setCount, "set")}`;
+}
+
+/**
+ * The exercise line on a routine card: names in order, cut after `max` with
+ * "+N more". An id the catalog doesn't know yet (a custom exercise still
+ * syncing) reads as "Exercise".
+ */
+export function exercisePreview(
+  ids: readonly Uuid[],
+  nameOf: (id: Uuid) => string | undefined,
+  max = 3,
+): string {
+  if (ids.length === 0) return "No exercises yet";
+  const names = ids.slice(0, max).map((id) => nameOf(id) ?? "Exercise");
+  const rest = ids.length - names.length;
+  return rest > 0 ? `${names.join(", ")} +${rest} more` : names.join(", ");
+}
+
+/** The first line of a note, for a one-line preview. Null when it's blank. */
+export function notePreview(notes: string | null): string | null {
+  const line = notes
+    ?.split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  return line ?? null;
+}
+
+export interface FolderGroup {
+  folder: RoutineFolderView;
+  routines: RoutineSummary[];
+}
+
+export interface RoutineGroups {
+  folders: FolderGroup[];
+  unfiled: RoutineSummary[];
+}
+
+/**
+ * Routines under their folders, in folder order, with unfiled ones apart.
+ * `readRoutines` already sorts both lists and maps a missing folder to null.
+ */
+export function groupRoutines(data: {
+  folders: readonly RoutineFolderView[];
+  routines: readonly RoutineSummary[];
+}): RoutineGroups {
+  const byFolder = new Map<Uuid, RoutineSummary[]>(
+    data.folders.map((f) => [f.id, []]),
+  );
+  const unfiled: RoutineSummary[] = [];
+  for (const r of data.routines) {
+    const list = r.folderId === null ? undefined : byFolder.get(r.folderId);
+    if (list) list.push(r);
+    else unfiled.push(r);
+  }
+  return {
+    folders: data.folders.map((folder) => ({
+      folder,
+      routines: byFolder.get(folder.id) ?? [],
+    })),
+    unfiled,
+  };
+}
+
+// ---- Editor draft -------------------------------------------------------
+
+/**
+ * Which targets a set row asks for, by exercise kind. Timed kinds plan sets
+ * by type only: their time is logged in the workout.
+ */
+export function setFields(kind: string): { weight: boolean; reps: boolean } {
+  switch (kind) {
+    case "repsOnly":
+      return { weight: false, reps: true };
+    case "weightDuration":
+      return { weight: true, reps: false };
+    case "duration":
+    case "distanceDuration":
+      return { weight: false, reps: false };
+    default:
+      return { weight: true, reps: true };
+  }
+}
+
+/** A planned set as the editor holds it: weight and reps as typed text. */
+export interface DraftSet {
+  key: string;
+  type: string;
+  /** In the user's unit. Empty means no target. */
+  weight: string;
+  reps: string;
+  /** Kept as they came, for routines saved by an importer or a newer app. */
+  durationS: number | null;
+  distanceM: number | null;
+}
+
+export interface DraftExercise {
+  key: string;
+  exerciseId: Uuid;
+  supersetGroup: number | null;
+  restSeconds: number | null;
+  notes: string;
+  sets: DraftSet[];
+}
+
+export interface RoutineDraft {
+  name: string;
+  folderId: Uuid | null;
+  notes: string;
+  exercises: DraftExercise[];
+}
+
+export const EMPTY_DRAFT: RoutineDraft = {
+  name: "",
+  folderId: null,
+  notes: "",
+  exercises: [],
+};
+
+let keySeq = 0;
+/** A key for a list row that stays put while rows move. */
+export function draftKey(): string {
+  keySeq += 1;
+  return `k${keySeq}`;
+}
+
+/** "62.5" for 62500 g in kg. Empty for no target. */
+export function weightText(grams: number | null, unit: WeightUnit): string {
+  return grams === null ? "" : String(gramsToUnit(grams, unit));
+}
+
+export function draftFromRoutine(
+  routine: Pick<RoutineDetail, "name" | "folderId" | "notes" | "exercises">,
+  unit: WeightUnit,
+): RoutineDraft {
+  return {
+    name: routine.name,
+    folderId: routine.folderId,
+    notes: routine.notes ?? "",
+    exercises: routine.exercises.map((e) => ({
+      key: draftKey(),
+      exerciseId: e.exerciseId,
+      supersetGroup: e.supersetGroup,
+      restSeconds: e.restSeconds,
+      notes: e.notes ?? "",
+      sets: e.sets.map((s) => ({
+        key: draftKey(),
+        type: s.type,
+        weight: weightText(s.weightG, unit),
+        reps: s.reps === null ? "" : String(s.reps),
+        durationS: s.durationS,
+        distanceM: s.distanceM,
+      })),
+    })),
+  };
+}
+
+export function newSet(previous?: DraftSet): DraftSet {
+  // A new set copies the last one, the way most people plan straight sets.
+  return {
+    key: draftKey(),
+    type: previous?.type === "warmup" ? "normal" : (previous?.type ?? "normal"),
+    weight: previous?.weight ?? "",
+    reps: previous?.reps ?? "",
+    durationS: previous?.durationS ?? null,
+    distanceM: previous?.distanceM ?? null,
+  };
+}
+
+/** A just-picked exercise starts with three empty working sets. */
+export function newExercise(exerciseId: Uuid): DraftExercise {
+  return {
+    key: draftKey(),
+    exerciseId,
+    supersetGroup: null,
+    restSeconds: null,
+    notes: "",
+    sets: [newSet(), newSet(), newSet()],
+  };
+}
+
+/** Moves the item at `from` by `by` places, or returns the list unchanged at an edge. */
+export function move<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
+  const to = from + by;
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length)
+    return [...list];
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+/** Where a problem is, so the editor can mark that field. */
+export type DraftField =
+  | { kind: "name" }
+  | { kind: "folder" }
+  | { kind: "notes" }
+  | { kind: "exercises" }
+  | { kind: "exercise"; key: string }
+  | { kind: "set"; exerciseKey: string; setKey: string };
+
+export interface DraftProblem {
+  field: DraftField;
+  message: string;
+}
+
+export type DraftCheck =
+  | { ok: true; exercises: RoutineExerciseTemplate[]; notes: string | null }
+  | { ok: false; problems: DraftProblem[] };
+
+const WEIGHT_MIN_G = -500_000;
+const WEIGHT_MAX_G = 1_000_000;
+const REPS_MAX = 1_000;
+
+function parseNumber(text: string): number | null | "bad" {
+  const t = text.trim().replace(",", ".");
+  if (t.length === 0) return null;
+  // A leading minus is for assisted exercises, where the machine takes weight off.
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return "bad";
+  return Number(t);
+}
+
+/**
+ * Checks the draft the way `createRoutine` will, so the editor can point at
+ * the field before saving. Returns the templates to save when it passes.
+ */
+export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
+  const problems: DraftProblem[] = [];
+  const name = draft.name.trim();
+  if (name.length === 0)
+    problems.push({ field: { kind: "name" }, message: "Give it a name." });
+  else if (name.length > MAX_TITLE_LENGTH)
+    problems.push({
+      field: { kind: "name" },
+      message: `Keep the name under ${MAX_TITLE_LENGTH + 1} characters.`,
+    });
+  const notes = draft.notes.trim();
+  if (notes.length > MAX_NOTES_LENGTH)
+    problems.push({
+      field: { kind: "notes" },
+      message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
+    });
+  if (draft.exercises.length > MAX_ROUTINE_EXERCISES)
+    problems.push({
+      field: { kind: "exercises" },
+      message: `A routine can have up to ${MAX_ROUTINE_EXERCISES} exercises.`,
+    });
+
+  const exercises: RoutineExerciseTemplate[] = [];
+  for (const e of draft.exercises) {
+    const exNotes = e.notes.trim();
+    if (exNotes.length > MAX_NOTES_LENGTH)
+      problems.push({
+        field: { kind: "exercise", key: e.key },
+        message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
+      });
+    if (e.sets.length > MAX_ROUTINE_SETS_PER_EXERCISE)
+      problems.push({
+        field: { kind: "exercise", key: e.key },
+        message: `Up to ${MAX_ROUTINE_SETS_PER_EXERCISE} sets per exercise.`,
+      });
+    const sets = e.sets.map((s) => {
+      const where: DraftField = {
+        kind: "set",
+        exerciseKey: e.key,
+        setKey: s.key,
+      };
+      const w = parseNumber(s.weight);
+      let weightG: number | null = null;
+      if (w === "bad")
+        problems.push({ field: where, message: "Weight must be a number." });
+      else if (w !== null) {
+        weightG = unitToGrams(w, unit);
+        if (weightG > WEIGHT_MAX_G || weightG < WEIGHT_MIN_G)
+          problems.push({
+            field: where,
+            message: "That weight is out of range.",
+          });
+      }
+      const r = parseNumber(s.reps);
+      let reps: number | null = null;
+      if (r === "bad" || (r !== null && (!Number.isInteger(r) || r < 0)))
+        problems.push({
+          field: where,
+          message: "Reps must be a whole number.",
+        });
+      else if (r !== null) {
+        reps = r;
+        if (r > REPS_MAX)
+          problems.push({
+            field: where,
+            message: `Up to ${REPS_MAX} reps.`,
+          });
+      }
+      return {
+        type: s.type,
+        weightG,
+        reps,
+        durationS: s.durationS,
+        distanceM: s.distanceM,
+      };
+    });
+    exercises.push({
+      exerciseId: e.exerciseId,
+      supersetGroup: e.supersetGroup,
+      restSeconds: e.restSeconds,
+      notes: exNotes.length > 0 ? exNotes : null,
+      sets,
+    });
+  }
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, exercises, notes: notes.length > 0 ? notes : null };
+}
+
+/**
+ * What to tell the user when core refuses a save the draft check let
+ * through, like a payload over the 16 KiB op limit.
+ */
+export function validationMessage(reason: RoutineValidationReason): {
+  field: DraftField;
+  message: string;
+} {
+  switch (reason) {
+    case "empty_name":
+      return { field: { kind: "name" }, message: "Give it a name." };
+    case "name_too_long":
+      return {
+        field: { kind: "name" },
+        message: `Keep the name under ${MAX_TITLE_LENGTH + 1} characters.`,
+      };
+    case "notes_too_long":
+      return {
+        field: { kind: "notes" },
+        message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
+      };
+    case "invalid_text":
+      return {
+        field: { kind: "name" },
+        message: "Remove the unusual characters from the name or notes.",
+      };
+    case "too_many_exercises":
+      return {
+        field: { kind: "exercises" },
+        message: `A routine can have up to ${MAX_ROUTINE_EXERCISES} exercises.`,
+      };
+    case "too_many_sets":
+      return {
+        field: { kind: "exercises" },
+        message: `Up to ${MAX_ROUTINE_SETS_PER_EXERCISE} sets per exercise.`,
+      };
+    case "payload_too_large":
+      return {
+        field: { kind: "exercises" },
+        message:
+          "This routine is too big to sync. Remove some sets or shorten the notes.",
+      };
+    default:
+      return {
+        field: { kind: "exercises" },
+        message: "Something in this routine isn't valid. Check the sets.",
+      };
+  }
+}
+
+/** Whether two drafts would save the same routine, to skip the discard prompt. */
+export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
+  const strip = (d: RoutineDraft) => ({
+    ...d,
+    exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
+      ...e,
+      sets: sets.map(({ key: _s, ...s }) => s),
+    })),
+  });
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+}

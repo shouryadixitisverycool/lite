@@ -1,0 +1,607 @@
+import {
+  MAX_TITLE_LENGTH,
+  type RoutineFolderView,
+  type RoutineSummary,
+} from "@lite/core";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { Modal, Pressable, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "@/ui/button";
+import { TextField } from "@/ui/text-field";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+import { notePreview, plural, routineCounts } from "./logic";
+
+/**
+ * One routine in the list. The body opens the editor, Start starts a workout
+ * from it, and ⋯ opens the rest of its actions.
+ */
+export function RoutineCard({
+  routine,
+  preview,
+  starting,
+  onOpen,
+  onStart,
+  onMore,
+}: {
+  routine: RoutineSummary;
+  /** The exercise names line, like "Bench Press, Squat +2 more". */
+  preview: string;
+  starting: boolean;
+  onOpen: () => void;
+  onStart: () => void;
+  onMore: () => void;
+}) {
+  const styles = useStyles();
+  const note = notePreview(routine.notes);
+  return (
+    <View style={styles.card}>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={`${routine.name}, ${routineCounts(routine)}`}
+        accessibilityHint="Edits the routine"
+        style={({ pressed }) => [styles.cardBody, pressed && styles.pressed]}
+      >
+        <View style={styles.titleRow}>
+          <Text style={styles.title} numberOfLines={2}>
+            {routine.name}
+          </Text>
+          {routine.syncError && (
+            <Text style={styles.syncError}>Not synced</Text>
+          )}
+        </View>
+        <Text style={styles.preview} numberOfLines={2}>
+          {preview}
+        </Text>
+        {note !== null && (
+          <Text style={styles.note} numberOfLines={1}>
+            {note}
+          </Text>
+        )}
+      </Pressable>
+      <View style={styles.cardFoot}>
+        <Text style={styles.counts}>{routineCounts(routine)}</Text>
+        <View style={styles.cardActions}>
+          <IconButton
+            glyph="⋯"
+            label={`More for ${routine.name}`}
+            onPress={onMore}
+          />
+          <Button
+            label="Start"
+            kind="primary"
+            busy={starting}
+            accessibilityLabel={`Start ${routine.name}`}
+            onPress={onStart}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** A folder's header: tap to fold it away, ⋯ to rename or delete. */
+export function FolderHeader({
+  folder,
+  collapsed,
+  onToggle,
+  onMore,
+}: {
+  folder: RoutineFolderView;
+  collapsed: boolean;
+  onToggle: () => void;
+  onMore: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.folderRow}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityLabel={`${folder.name} folder, ${plural(folder.routineCount, "routine")}`}
+        accessibilityState={{ expanded: !collapsed }}
+        accessibilityHint={
+          collapsed ? "Shows its routines" : "Hides its routines"
+        }
+        style={({ pressed }) => [styles.folderMain, pressed && styles.pressed]}
+      >
+        <Text style={styles.caret}>{collapsed ? "▸" : "▾"}</Text>
+        <Text style={styles.folderName} numberOfLines={1}>
+          {folder.name}
+        </Text>
+        <View style={styles.countPill}>
+          <Text style={styles.countText}>{folder.routineCount}</Text>
+        </View>
+      </Pressable>
+      <IconButton
+        glyph="⋯"
+        label={`More for ${folder.name} folder`}
+        onPress={onMore}
+      />
+    </View>
+  );
+}
+
+export function SectionLabel({ title }: { title: string }) {
+  const styles = useStyles();
+  return (
+    <Text style={styles.section} accessibilityRole="header">
+      {title}
+    </Text>
+  );
+}
+
+export function IconButton({
+  glyph,
+  label,
+  onPress,
+  disabled = false,
+  tone = "plain",
+  small = false,
+}: {
+  glyph: string;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: "plain" | "danger";
+  /** 36 pt, with hit slop that keeps the touch target at 44. */
+  small?: boolean;
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={small ? 4 : 0}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.iconButton,
+        small && styles.iconSmall,
+        disabled && styles.disabled,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text style={[styles.iconGlyph, tone === "danger" && styles.danger]}>
+        {glyph}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function EmptyRoutines({
+  onCreate,
+  onCreateFolder,
+}: {
+  onCreate: () => void;
+  onCreateFolder: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.empty}>
+      <View
+        style={styles.emptyArt}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {[0.9, 0.65, 0.4].map((w) => (
+          <View key={w} style={[styles.emptyLine, { width: `${w * 100}%` }]} />
+        ))}
+      </View>
+      <Text style={styles.emptyTitle}>Plan your first routine</Text>
+      <Text style={styles.emptyBody}>
+        Save the exercises and sets you do each session, then start a workout
+        from it in one tap. Last time's numbers still fill in as you go.
+      </Text>
+      <View style={styles.emptyActions}>
+        <Button label="New routine" kind="primary" onPress={onCreate} />
+        <Button label="New folder" kind="plain" onPress={onCreateFolder} />
+      </View>
+    </View>
+  );
+}
+
+export interface SheetAction {
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+  selected?: boolean;
+}
+
+/**
+ * A bottom sheet. One host per screen: its content swaps in place (actions,
+ * then a name form or a confirm), because opening a second modal or an alert
+ * while one is closing is unreliable on iOS. Tapping outside or back closes it.
+ */
+export function Sheet({
+  visible,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+      />
+      <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
+        <View style={styles.grabber} />
+        {children}
+      </View>
+    </Modal>
+  );
+}
+
+/** A list of actions in a sheet, with Cancel at the end. Android's alert keeps only three buttons. */
+export function SheetActions({
+  title,
+  subtitle,
+  actions,
+  onClose,
+}: {
+  title?: string;
+  subtitle?: string;
+  actions: readonly SheetAction[];
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <>
+      {title !== undefined && (
+        <Text
+          style={styles.sheetTitle}
+          numberOfLines={2}
+          accessibilityRole="header"
+        >
+          {title}
+        </Text>
+      )}
+      {subtitle !== undefined && (
+        <Text style={styles.sheetSubtitle}>{subtitle}</Text>
+      )}
+      {actions.map((a) => (
+        <Pressable
+          key={a.label}
+          onPress={a.onPress}
+          accessibilityRole="button"
+          accessibilityLabel={a.label}
+          accessibilityState={{ selected: a.selected === true }}
+          style={({ pressed }) => [
+            styles.sheetRow,
+            pressed && styles.sheetPressed,
+          ]}
+        >
+          <Text style={[styles.sheetText, a.destructive && styles.danger]}>
+            {a.label}
+          </Text>
+          {a.selected && <Text style={styles.check}>✓</Text>}
+        </Pressable>
+      ))}
+      <Pressable
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        style={({ pressed }) => [
+          styles.sheetRow,
+          styles.cancelRow,
+          pressed && styles.sheetPressed,
+        ]}
+      >
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+    </>
+  );
+}
+
+/** Asks for one name, for a new or renamed folder. Alert.prompt is iOS-only. */
+export function NameForm({
+  title,
+  initial,
+  confirmLabel,
+  busy,
+  error,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  initial: string;
+  confirmLabel: string;
+  busy: boolean;
+  error: string | null;
+  onSubmit: (name: string) => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const [name, setName] = useState(initial);
+  const ready = name.trim().length > 0 && !busy;
+  return (
+    <View style={styles.form}>
+      <Text style={styles.sheetTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      <TextField
+        value={name}
+        onChangeText={setName}
+        onClear={() => setName("")}
+        placeholder="Folder name"
+        accessibilityLabel="Folder name"
+        autoFocus
+        maxLength={MAX_TITLE_LENGTH}
+        returnKeyType="done"
+        onSubmitEditing={() => {
+          if (ready) onSubmit(name);
+        }}
+      />
+      {error !== null && <FieldError message={error} />}
+      <View style={styles.sheetButtons}>
+        <Button label="Cancel" kind="plain" onPress={onClose} />
+        <Button
+          label={confirmLabel}
+          kind="primary"
+          busy={busy}
+          disabled={!ready}
+          onPress={() => onSubmit(name)}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** A destructive confirm inside the sheet, in place of an alert. */
+export function ConfirmForm({
+  title,
+  message,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.form}>
+      <Text style={styles.sheetTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      <Text style={styles.sheetSubtitle}>{message}</Text>
+      <View style={styles.sheetButtons}>
+        <Button label="Cancel" kind="plain" onPress={onClose} />
+        <Button
+          label={confirmLabel}
+          kind="danger"
+          busy={busy}
+          onPress={onConfirm}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** A filled multi-line input for notes. */
+export function NotesField({
+  invalid = false,
+  compact = false,
+  ...props
+}: Omit<ComponentProps<typeof TextInput>, "style" | "placeholderTextColor"> & {
+  invalid?: boolean;
+  /** One line tall until it has more, for an exercise's notes inside its card. */
+  compact?: boolean;
+}) {
+  const styles = useStyles();
+  const c = useColors();
+  return (
+    <TextInput
+      multiline
+      textAlignVertical="top"
+      {...props}
+      style={[
+        styles.notes,
+        compact && styles.notesCompact,
+        invalid && styles.invalid,
+      ]}
+      placeholderTextColor={c.muted}
+      selectionColor={c.primary}
+      cursorColor={c.primary}
+    />
+  );
+}
+
+/** A red line under a field. Screen readers hear it when it appears. */
+export function FieldError({ message }: { message: string }) {
+  const styles = useStyles();
+  return (
+    <Text style={styles.errorText} accessibilityRole="alert">
+      {message}
+    </Text>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  card: {
+    borderRadius: 20,
+    backgroundColor: c.surface,
+    overflow: "hidden",
+  },
+  cardBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, gap: 4 },
+  titleRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  title: { flex: 1, fontSize: 18, fontWeight: "700" },
+  syncError: { fontSize: 12, fontWeight: "600", color: c.error },
+  preview: { fontSize: 14, color: c.muted, lineHeight: 20 },
+  note: { fontSize: 13, fontStyle: "italic", color: c.muted },
+  cardFoot: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 16,
+    paddingRight: 10,
+    paddingBottom: 10,
+    paddingTop: 4,
+    gap: 8,
+  },
+  counts: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "600",
+    color: c.muted,
+    fontVariant: ["tabular-nums"],
+  },
+  cardActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.35 },
+  folderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 12,
+  },
+  folderMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 4,
+  },
+  caret: { width: 16, fontSize: 14, color: c.muted, textAlign: "center" },
+  folderName: { flexShrink: 1, fontSize: 16, fontWeight: "700" },
+  countPill: {
+    minWidth: 24,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.secondary,
+  },
+  countText: { fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  section: {
+    fontSize: 13,
+    fontWeight: "600",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    color: c.muted,
+    marginTop: 16,
+    marginHorizontal: 4,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconSmall: { width: 36, height: 36, borderRadius: 18 },
+  iconGlyph: { fontSize: 20, fontWeight: "700", color: c.muted },
+  danger: { color: c.error },
+  empty: {
+    marginTop: 24,
+    padding: 24,
+    borderRadius: 24,
+    backgroundColor: c.surface,
+    gap: 10,
+  },
+  emptyArt: {
+    alignSelf: "flex-start",
+    width: 120,
+    padding: 14,
+    borderRadius: 16,
+    gap: 8,
+    backgroundColor: c.background,
+    marginBottom: 6,
+  },
+  emptyLine: { height: 8, borderRadius: 4, backgroundColor: c.secondary },
+  emptyTitle: { fontSize: 22, fontWeight: "700" },
+  emptyBody: { fontSize: 15, lineHeight: 22, color: c.muted },
+  emptyActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
+  sheet: {
+    backgroundColor: c.background,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+  },
+  form: { paddingHorizontal: 8, gap: 12 },
+  grabber: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: c.secondary,
+    marginBottom: 8,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  sheetSubtitle: {
+    fontSize: 15,
+    lineHeight: 21,
+    color: c.muted,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+  sheetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 52,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+  },
+  sheetPressed: { backgroundColor: c.surface },
+  sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
+  check: { fontSize: 16, fontWeight: "700", color: c.primary },
+  cancelRow: { justifyContent: "center", marginTop: 4 },
+  cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
+  sheetButtons: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  notes: {
+    minHeight: 72,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    fontSize: 15,
+    color: c.text,
+    backgroundColor: c.surface,
+  },
+  notesCompact: {
+    minHeight: 40,
+    paddingTop: 10,
+    paddingBottom: 10,
+    fontSize: 14,
+    backgroundColor: c.background,
+  },
+  invalid: { borderWidth: 1.5, borderColor: c.error },
+  errorText: { fontSize: 13, fontWeight: "600", color: c.error },
+}));
