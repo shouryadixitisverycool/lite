@@ -13,3 +13,4 @@ export {
   SqliteSyncStore,
   type SqliteSyncStoreOptions,
 } from "./sqlite-store.ts";
+export * from "./sync-diagnostics.ts";
