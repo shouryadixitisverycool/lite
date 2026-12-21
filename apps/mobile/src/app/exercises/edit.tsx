@@ -121,7 +121,7 @@ function Form({
         if (!andAdd) return router.back();
         if (added) Haptic.confirm();
         else alertWorkoutFinished(check.name);
-        router.dismissTo("/");
+        router.dismissTo(added ? "/workout" : "/");
       },
       (e: unknown) => {
         inFlight.current = false;

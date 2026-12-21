@@ -107,8 +107,8 @@ export default function ExerciseDetailsScreen() {
       (added) => {
         if (added) Haptic.confirm();
         else alertWorkoutFinished();
-        // Back past the picker, straight to the workout.
-        router.dismissTo("/");
+        // Back past the picker, straight to the workout, or home if it ended.
+        router.dismissTo(added ? "/workout" : "/");
       },
       true,
     );

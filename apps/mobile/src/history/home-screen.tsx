@@ -33,9 +33,10 @@ const ROUTINES_HREF = "/routines" as Href;
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
  * date, this week's days and streak, totals, friends' claps on your PRs, your
- * last three workouts, and Start pinned at the bottom.
+ * last three workouts, and Start pinned at the bottom. With no `onStart` a
+ * workout is running, and the in-progress bar under home replaces Start.
  */
-export function HomeScreen({ onStart }: { onStart: () => void }) {
+export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
@@ -194,9 +195,18 @@ export function HomeScreen({ onStart }: { onStart: () => void }) {
           ))
         )}
       </ScrollView>
-      <View style={[styles.pinned, { paddingBottom: 16 + insets.bottom }]}>
-        <Button label="Start empty workout" kind="primary" onPress={onStart} />
-      </View>
+      {onStart ? (
+        <View style={[styles.pinned, { paddingBottom: 16 + insets.bottom }]}>
+          <Button
+            label="Start empty workout"
+            kind="primary"
+            onPress={onStart}
+          />
+        </View>
+      ) : (
+        // The in-progress bar sits under home instead of Start.
+        <View style={{ height: insets.bottom }} />
+      )}
     </View>
   );
 }

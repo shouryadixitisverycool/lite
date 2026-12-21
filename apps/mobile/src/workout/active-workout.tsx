@@ -1,0 +1,140 @@
+import {
+  type RestPhase,
+  type RestTimer,
+  restState,
+  type Uuid,
+} from "@lite/core";
+import { usePathname } from "expo-router";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { useAppStore } from "@/data/app-store";
+import { cycleChangedRows } from "@/sync/sync-loop";
+import { Haptic } from "@/ui/haptic";
+import {
+  hideRestNotification,
+  showRestNotification,
+} from "@/ui/rest-notification";
+import { readActiveWorkout } from "./read-workout";
+
+/** What the app outside the workout screen needs to know about the open workout. */
+export interface RunningWorkout {
+  id: Uuid;
+  title: string;
+  startedAt: string;
+}
+
+interface ActiveWorkoutState {
+  /** Undefined until the first read lands. */
+  workout: RunningWorkout | null | undefined;
+  refresh(): Promise<void>;
+  /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
+  rest: RestTimer | null;
+  setRest(timer: RestTimer | null): void;
+  /** True while the workout screen is on the stack, so the bar pops back to it instead of pushing a second one. */
+  screenOnStack: { current: boolean };
+}
+
+const Context = createContext<ActiveWorkoutState | null>(null);
+
+export function useActiveWorkout(): ActiveWorkoutState {
+  const state = useContext(Context);
+  if (!state) throw new Error("useActiveWorkout outside ActiveWorkoutProvider");
+  return state;
+}
+
+/**
+ * Tracks the open workout and its rest timer for the whole app. It re-reads on
+ * every navigation and every sync cycle that changed rows, so the in-progress
+ * bar and home's Start follow a workout started, renamed or finished anywhere.
+ */
+export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
+  const app = useAppStore();
+  const pathname = usePathname();
+  const [workout, setWorkout] = useState<RunningWorkout | null | undefined>(
+    undefined,
+  );
+  // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
+  const [rest, setRest] = useState<RestTimer | null>(null);
+  const screenOnStack = useRef(false);
+
+  const refresh = useCallback(
+    () =>
+      app.store
+        .read((db) => readActiveWorkout(db, app.ownerId))
+        .then((v) =>
+          setWorkout(v && { id: v.id, title: v.title, startedAt: v.startedAt }),
+        ),
+    [app],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not an input.
+  useEffect(() => {
+    void refresh();
+  }, [refresh, pathname]);
+  useEffect(
+    () =>
+      app.sync.engine.subscribe((e) => {
+        if (cycleChangedRows(e)) void refresh();
+      }),
+    [app, refresh],
+  );
+  // A workout that ended, here or on another device, takes its rest with it.
+  useEffect(() => {
+    if (workout === null) setRest(null);
+  }, [workout]);
+
+  const value = useMemo(
+    () => ({ workout, refresh, rest, setRest, screenOnStack }),
+    [workout, refresh, rest],
+  );
+  return (
+    <Context.Provider value={value}>
+      {children}
+      <RestAlerts timer={rest} />
+    </Context.Provider>
+  );
+}
+
+/**
+ * Plays one haptic per phase change of the same timer and keeps the lock-screen
+ * notification on the current phase, on any screen. A new or adjusted timer
+ * only reposts the notification. Its own element, so the 250 ms tick re-renders
+ * nothing else.
+ */
+function RestAlerts({ timer }: { timer: RestTimer | null }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!timer) return;
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [timer]);
+  const phase = timer ? restState(timer, Date.now()).phase : undefined;
+
+  const shown = useRef<{ timer: RestTimer; phase: RestPhase } | null>(null);
+  useEffect(() => {
+    if (!timer || !phase) {
+      if (shown.current) hideRestNotification();
+      shown.current = null;
+      return;
+    }
+    const prev = shown.current;
+    if (prev?.timer === timer && prev.phase === phase) return;
+    if (prev?.timer === timer) Haptic.phase();
+    shown.current = { timer, phase };
+    showRestNotification(timer, phase);
+  }, [timer, phase]);
+  // The timer lives in memory, so a notification still up at mount was left by a killed app.
+  useEffect(() => {
+    hideRestNotification();
+    return hideRestNotification;
+  }, []);
+  return null;
+}

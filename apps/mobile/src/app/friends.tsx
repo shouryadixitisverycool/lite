@@ -377,17 +377,14 @@ function boardSubtitle(board: GroupActivityLeaderboard, selfId: Uuid) {
 const renderAddFriendButton = () => <AddFriendButton />;
 
 function AddFriendButton() {
-  const styles = useStyles();
   const router = useRouter();
+  // The kit's text button, whose own padding keeps "Add friend" clear of the screen edge.
   return (
-    <Pressable
+    <Button
+      label="Add friend"
+      kind="plain"
       onPress={() => router.push("/add-friend")}
-      accessibilityRole="button"
-      accessibilityLabel="Add friend"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Add friend</Text>
-    </Pressable>
+    />
   );
 }
 
@@ -876,7 +873,6 @@ function WeekStrip({
 
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 12, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 16, fontWeight: "600" },
   muted: { color: c.muted, fontSize: 14 },
   banner: {
     borderRadius: 8,

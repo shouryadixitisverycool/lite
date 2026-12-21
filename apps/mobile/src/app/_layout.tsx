@@ -5,6 +5,8 @@ import { AppStoreProvider } from "@/data/app-store";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
 import { fonts, useColors } from "@/ui/theme";
+import { ActiveWorkoutProvider } from "@/workout/active-workout";
+import { WorkoutBarFrame } from "@/workout/workout-bar";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
@@ -40,18 +42,27 @@ export default function RootLayout() {
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         <AppStoreProvider>
-          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal. */}
-          <Stack screenOptions={{ presentation: "card" }}>
-            <Stack.Screen
-              name="add-friend"
-              options={{ presentation: "modal" }}
-            />
-            {/* The picker slides up over the workout. Details and the editor push on top of it. */}
-            <Stack.Screen
-              name="exercises/index"
-              options={{ presentation: "modal" }}
-            />
-          </Stack>
+          <ActiveWorkoutProvider>
+            <WorkoutBarFrame>
+              {/* Card by default, so a screen opened over the add-friend sheet (a deep link) is a normal screen, not another modal. */}
+              <Stack screenOptions={{ presentation: "card" }}>
+                {/* The sheet draws its own scrim and slide, so the route itself shows the screen underneath and doesn't animate. */}
+                <Stack.Screen
+                  name="add-friend"
+                  options={{
+                    presentation: "transparentModal",
+                    animation: "none",
+                    headerShown: false,
+                  }}
+                />
+                {/* The picker slides up over the workout. Details and the editor push on top of it. */}
+                <Stack.Screen
+                  name="exercises/index"
+                  options={{ presentation: "modal" }}
+                />
+              </Stack>
+            </WorkoutBarFrame>
+          </ActiveWorkoutProvider>
         </AppStoreProvider>
       </View>
     </ThemeProvider>

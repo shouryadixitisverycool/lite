@@ -19,6 +19,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as appRouter } from "expo-router";
 import {
   act,
   cleanup,
@@ -626,6 +627,86 @@ describe("active workout", () => {
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
   });
 
+  it("leaves the workout running, shows the bar elsewhere and resumes from it", async () => {
+    const router = await open();
+    // Logging a set starts its rest, which must keep counting off screen.
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    expect(
+      await screen.findByRole("button", { name: "Skip rest" }),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Leave workout" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    const bar = await screen.findByTestId("workout-bar");
+    expect(bar.props.accessibilityLabel).toMatch(
+      /^Workout in progress, Upper, 20 min, resting 1:(30|29)$/,
+    );
+    // The bar takes Start's place, and nothing ended.
+    expect(
+      screen.queryByRole("button", { name: "Start empty workout" }),
+    ).toBeNull();
+    expect(
+      row("SELECT finished_at FROM workouts WHERE id = ?", ACTIVE),
+    ).toEqual({ finished_at: null });
+
+    await act(() => jest.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByTestId("workout-bar").props.accessibilityLabel).toMatch(
+      /resting 1:(20|19)$/,
+    );
+
+    // On Friends too.
+    await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await fireEvent.press(await screen.findByTestId("workout-bar"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+    // Same rest, still running.
+    expect(
+      screen.getByRole("button", { name: /^Resting 1:(20|19)$/ }),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
+
+    // Back goes to the screen underneath, and the workout keeps running.
+    await act(async () => appRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(await screen.findByTestId("workout-bar")).toBeTruthy();
+
+    // From the workout's own Friends button, the bar goes back to that same workout screen.
+    await fireEvent.press(await screen.findByTestId("workout-bar"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Friends" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await fireEvent.press(await screen.findByTestId("workout-bar"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    const stack = router.getRouterState()?.routes[0]?.state as
+      | { routes: { name: string }[] }
+      | undefined;
+    expect(stack?.routes.map((r) => r.name)).toEqual([
+      "index",
+      "friends",
+      "workout",
+    ]);
+  });
+
+  it("keeps a deep-linked screen on top of a running workout and shows the bar", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/friends" });
+    const bar = await screen.findByTestId("workout-bar");
+    expect(bar.props.accessibilityLabel).toMatch(
+      /^Workout in progress, Upper,/,
+    );
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(router.getPathname()).toBe("/friends");
+  });
+
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
@@ -638,6 +719,8 @@ describe("active workout", () => {
       expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
     );
     expect(await screen.findByText("vs last time")).toBeTruthy();
+    // The workout ended, so no bar.
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(
       row(
         "SELECT finished_at IS NOT NULL AS done FROM workouts WHERE id = ?",
@@ -663,6 +746,7 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();
   });
 });

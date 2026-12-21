@@ -1298,7 +1298,7 @@ describe("friends and live follow-along", () => {
           name: "Copy Jun's workout and start it",
         }),
       );
-      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
       const active = mockSqliteDb
         ?.prepare(
           "SELECT id, title FROM workouts WHERE owner_id = ? AND finished_at IS NULL",
@@ -1324,7 +1324,7 @@ describe("friends and live follow-along", () => {
         name: "Copy Jun's workout and start it",
       });
       await fireEvent.press(copy);
-      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
       await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
       await fireEvent.press(
         await screen.findByRole("button", {
@@ -1347,7 +1347,7 @@ describe("friends and live follow-along", () => {
           .find((b) => b.text === "Go to workout")
           ?.onPress?.(),
       );
-      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     });
 
     it("saves a friend's workout as a routine and says what it added", async () => {

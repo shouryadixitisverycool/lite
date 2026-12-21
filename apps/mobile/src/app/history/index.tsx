@@ -30,7 +30,7 @@ type Row =
       first: boolean;
     };
 
-/** Every finished workout, newest first, a page at a time. */
+/** Every finished workout with a logged set, newest first, a page at a time. */
 export default function HistoryScreen() {
   const styles = useStyles();
   const c = useColors();
@@ -117,7 +117,9 @@ export default function HistoryScreen() {
   const header = <Stack.Screen options={{ title: "Workouts" }} />;
   if (!data) return header;
 
-  const rows: Row[] = groupByMonth(data.workouts, (w) =>
+  // A workout finished with nothing logged says nothing here, as on home's Recent.
+  const shown = data.workouts.filter((w) => w.totalSets > 0);
+  const rows: Row[] = groupByMonth(shown, (w) =>
     Date.parse(w.startedAt),
   ).flatMap((section) => [
     {
@@ -155,7 +157,8 @@ export default function HistoryScreen() {
           </View>
         }
         ListFooterComponent={
-          data.workouts.length === 0 ? undefined : data.nextCursor ? (
+          shown.length === 0 &&
+          !data.nextCursor ? undefined : data.nextCursor ? (
             <View style={styles.footer}>
               {loadingMore ? (
                 <ActivityIndicator color={c.primary} />
@@ -165,7 +168,7 @@ export default function HistoryScreen() {
             </View>
           ) : (
             <Text role="small" style={styles.end}>
-              {countLabel(data.workouts.length, "workout")}. That's all of them.
+              {countLabel(shown.length, "workout")}. That's all of them.
             </Text>
           )
         }

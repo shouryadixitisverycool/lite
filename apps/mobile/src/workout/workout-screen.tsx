@@ -5,7 +5,6 @@ import {
   formatWeight,
   gramsToUnit,
   type PrKind,
-  type RestTimer,
   resolveExercise,
   restSecondsAfter,
   type SetType,
@@ -41,6 +40,7 @@ import { NumberStepper } from "@/ui/number-stepper";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { fonts, Text, themedStyles } from "@/ui/theme";
+import { useActiveWorkout } from "./active-workout";
 import { Barbell } from "./barbell";
 import {
   ActionSheet,
@@ -97,10 +97,16 @@ export function WorkoutScreen({
   view,
   refresh,
   catalog,
+  onEnd,
+  onLeave,
 }: {
   view: WorkoutView;
   refresh: () => Promise<void>;
   catalog: Pick<ExerciseCatalog, "customById">;
+  /** Called before Finish or Discard writes, so the route doesn't treat the ended workout as gone elsewhere. */
+  onEnd: () => void;
+  /** Back to the screen underneath. The workout keeps running. */
+  onLeave: () => void;
 }) {
   const styles = useStyles();
   const app = useAppStore();
@@ -117,8 +123,7 @@ export function WorkoutScreen({
   const [sheet, setSheet] = useState<SheetState>(null);
   const [noteFor, setNoteFor] = useState<Uuid | null>(null);
   const [workoutNotesOpen, setWorkoutNotesOpen] = useState(false);
-  // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
-  const [rest, setRest] = useState<RestTimer | null>(null);
+  const { rest, setRest } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
   const offline = useSyncTrouble(app, view.unsynced, refresh);
@@ -158,12 +163,15 @@ export function WorkoutScreen({
   const notSynced =
     offline && view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : "";
 
-  const discardNow = () =>
+  const discardNow = () => {
+    onEnd();
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
       if (!saved) return;
       setRest(null);
       setPr(null);
+      onLeave();
     });
+  };
   const discard = () => {
     Alert.alert(
       "Discard workout?",
@@ -184,13 +192,15 @@ export function WorkoutScreen({
     if (finishing.current) return;
     finishing.current = true;
     setConfirming(false);
+    onEnd();
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
         finishing.current = false;
         if (!saved) return;
         setRest(null);
         setPr(null);
-        router.push({
+        // Replace, so back from the summary goes home, not to an ended workout.
+        router.replace({
           pathname: "/history/[id]",
           params: { id: workoutId, done: "1" },
         });
@@ -288,6 +298,16 @@ export function WorkoutScreen({
     <View style={[styles.workout, { paddingTop: insets.top }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
+        <Pressable
+          onPress={onLeave}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Leave workout"
+          accessibilityHint="Goes back. The workout keeps running."
+          style={({ pressed }) => [styles.leave, pressed && styles.pressed]}
+        >
+          <View style={styles.chevron} />
+        </Pressable>
         <View style={styles.grow}>
           <TitleInput
             value={view.title}
@@ -299,11 +319,6 @@ export function WorkoutScreen({
             {elapsed}, {p.done} of {p.total} sets{notSynced}
           </Text>
         </View>
-        <Button
-          label="Friends"
-          kind="plain"
-          onPress={() => router.push("/friends")}
-        />
         <Button label="Finish" onPress={finish} />
         <Pressable
           onPress={() => setSheet({ kind: "workout" })}
@@ -459,6 +474,8 @@ export function WorkoutScreen({
         subtitle={`${p.done} of ${p.total} sets done`}
         onClose={() => setSheet(null)}
         actions={[
+          // The leave control took Friends' header spot. The bar on Friends comes back here.
+          { label: "Friends", onPress: () => router.push("/friends") },
           {
             label: view.notes === null ? "Add notes" : "Edit notes",
             onPress: () => setWorkoutNotesOpen(true),
@@ -1172,10 +1189,26 @@ const useStyles = themedStyles((c, dark) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingLeft: 16,
+    paddingLeft: 4,
     paddingRight: 4,
     paddingTop: 12,
     paddingBottom: 16,
+  },
+  leave: {
+    width: 44,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // A down chevron: the workout tucks into the bar at the bottom.
+  chevron: {
+    width: 12,
+    height: 12,
+    marginTop: -6,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: c.text,
+    transform: [{ rotate: "45deg" }],
   },
   menu: {
     width: 44,

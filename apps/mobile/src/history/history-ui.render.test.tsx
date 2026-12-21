@@ -428,6 +428,15 @@ describe("home, history and progress", () => {
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
   });
 
+  it("leaves a workout finished with no sets out of History", async () => {
+    seedHistory();
+    net.server.workouts.push(finished("Empty", 0, []));
+    await open("/history");
+    expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
+    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+  });
+
   it("opens all history from Home", async () => {
     seedHistory();
     const router = await open("/");

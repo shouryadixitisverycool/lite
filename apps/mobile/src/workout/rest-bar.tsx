@@ -1,17 +1,7 @@
-import {
-  type RestPhase,
-  type RestTimer,
-  restState,
-  startRest,
-} from "@lite/core";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { type RestTimer, restState, startRest } from "@lite/core";
+import { useEffect, useReducer, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { Button } from "@/ui/button";
-import { Haptic } from "@/ui/haptic";
-import {
-  hideRestNotification,
-  showRestNotification,
-} from "@/ui/rest-notification";
 import { Text, themedStyles } from "@/ui/theme";
 
 const PRESETS = [60, 120, 180];
@@ -151,11 +141,7 @@ export const shiftRest = (timer: RestTimer, s: number): RestTimer => ({
   endsAt: timer.endsAt + s * 1000,
 });
 
-/**
- * Re-renders every 250 ms while a timer runs, plays one haptic per phase change of the same
- * timer, and keeps the lock-screen notification on the current phase. A new or adjusted timer
- * only reposts the notification.
- */
+/** Re-renders every 250 ms while a timer runs. Haptics and the lock-screen notification live in ActiveWorkoutProvider, so they keep going off this screen. */
 function useRestTick(timer: RestTimer | null) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -163,28 +149,7 @@ function useRestTick(timer: RestTimer | null) {
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
   }, [timer]);
-  const state = timer ? restState(timer, Date.now()) : null;
-  const phase = state?.phase;
-
-  const shown = useRef<{ timer: RestTimer; phase: RestPhase } | null>(null);
-  useEffect(() => {
-    if (!timer || !phase) {
-      if (shown.current) hideRestNotification();
-      shown.current = null;
-      return;
-    }
-    const prev = shown.current;
-    if (prev?.timer === timer && prev.phase === phase) return;
-    if (prev?.timer === timer) Haptic.phase();
-    shown.current = { timer, phase };
-    showRestNotification(timer, phase);
-  }, [timer, phase]);
-  // The timer lives in memory, so a notification still up at mount was left by a killed app.
-  useEffect(() => {
-    hideRestNotification();
-    return hideRestNotification;
-  }, []);
-  return state;
+  return timer ? restState(timer, Date.now()) : null;
 }
 
 const useStyles = themedStyles((c, dark) => ({

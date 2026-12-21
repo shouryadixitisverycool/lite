@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Modal, Pressable, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "@/friends/components";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { PrMark } from "./pr-mark";
+import { useWindowBottomInset } from "./workout-bar";
 
 export interface SheetAction {
   label: string;
@@ -39,7 +39,7 @@ export function ActionSheet({
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
+  const bottom = useWindowBottomInset();
   return (
     <Modal
       visible={visible}

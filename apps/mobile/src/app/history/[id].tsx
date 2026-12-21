@@ -123,7 +123,7 @@ export default function SelfWorkoutScreen() {
           <Button
             label="Go to workout"
             kind="primary"
-            onPress={() => router.dismissTo("/")}
+            onPress={() => router.dismissTo("/workout")}
           />
         </View>
       </View>

@@ -391,7 +391,7 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.queryByText("Edit")).toBeNull();
 
     await fireEvent.press(button("Add to workout"));
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText(BENCH.name)).toBeTruthy();
     expect(screen.getByText("Barbell, Chest")).toBeTruthy();
@@ -432,7 +432,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Secondary muscles: Glutes"));
     await fireEvent.press(button("Save and add to workout"));
 
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText("Nordic curl")).toBeTruthy();
     expect(screen.getByText("Bodyweight, Hamstrings")).toBeTruthy();
@@ -475,7 +475,7 @@ describe("exercise picker and custom exercises", () => {
     expect(await findButton("Unarchive")).toBeTruthy();
     expect(customRows()[0]?.archived).toBe(1);
     await act(() => expoRouter.back());
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     const again = await openPicker();
     await fireEvent.changeText(again, "nordic");
     expect(await screen.findByText("0 exercises")).toBeTruthy();
@@ -601,7 +601,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(await findButton(`Details for ${BENCH.name}`));
     const add = await findButton("Add to workout");
     await doubleTap(add);
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
   });
@@ -616,7 +616,7 @@ describe("exercise picker and custom exercises", () => {
     );
     const save = button("Save and add to workout");
     await doubleTap(save);
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(customRows()).toHaveLength(1);
     expect(entryRows()).toHaveLength(1);
   });

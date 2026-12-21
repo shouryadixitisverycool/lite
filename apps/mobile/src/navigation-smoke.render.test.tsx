@@ -347,7 +347,7 @@ describe("navigation render smoke test", () => {
     expect(screen.getByText("This week")).toBeTruthy();
     expect(screen.getByText("Your workouts show up here")).toBeTruthy();
 
-    // 4. Starting a workout renders the workout screen with the header Friends link.
+    // 4. Starting a workout opens the workout screen.
     await fireEvent.press(startWorkout);
     expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
     expect(screen.getByText("Empty workout")).toBeTruthy();
@@ -377,8 +377,11 @@ describe("navigation render smoke test", () => {
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
-    const friendsLink = screen.getByRole("button", { name: "Friends" });
-    expect(friendsLink).toBeTruthy();
+    // Friends sits in the workout's ••• sheet.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    const friendsLink = await screen.findByRole("button", { name: "Friends" });
 
     // 5. Opening Friends navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);
