@@ -56,8 +56,11 @@ const SELECT_OUTBOX_COUNT_SQL = "SELECT COUNT(*) AS count FROM outbox";
 const SELECT_SYNC_META_SQL =
   "SELECT first_sync_done, hevy_deleted_skipped_ids_json FROM sync_meta WHERE id = 1";
 const SELECT_SYNC_ERROR_COUNT_SQL = "SELECT COUNT(*) AS count FROM sync_errors";
+// Reverse rowid B-tree walk (`Last` -> `Prev`) matches the inverse of
+// `SqliteSyncStore.listSyncErrors()` (`ORDER BY rowid`), reads at most `LIMIT`
+// rows, and avoids any temp B-tree sort without needing an extra index.
 const SELECT_SYNC_ERRORS_SQL =
-  "SELECT id, op_id, entity, row_id, code, message, created_at FROM sync_errors ORDER BY created_at DESC, rowid DESC LIMIT ?";
+  "SELECT id, op_id, entity, row_id, code, message, created_at FROM sync_errors ORDER BY rowid DESC LIMIT ?";
 const SELECT_PROFILE_SQL =
   "SELECT display_name, weight_unit, updated_at, sync_error FROM profiles WHERE id = ?";
 

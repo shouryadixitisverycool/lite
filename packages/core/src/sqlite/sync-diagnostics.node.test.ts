@@ -73,8 +73,8 @@ describe("SQLite sync diagnostics", () => {
       });
       await writer.patchProfile(tx, { displayName: "Sam Lifts" });
 
-      // Insert 55 errors with non-monotonic timestamps on the last two to verify
-      // newest-first ordering by `created_at DESC, rowid DESC` and default cap of 50.
+      // Insert 55 errors to verify newest-first ordering (`ORDER BY rowid DESC`,
+      // matching the reverse of `SqliteSyncStore.listSyncErrors()`) and default cap of 50.
       for (let i = 1; i <= 53; i += 1) {
         await tx.addSyncError({
           id: `0193c8a1-0000-7000-8000-${String(1000 + i).padStart(12, "0")}`,
@@ -86,17 +86,15 @@ describe("SQLite sync diagnostics", () => {
           createdAt: 10_000 + i * 100,
         });
       }
-      // Same createdAt as #53 -> higher rowid wins.
       await tx.addSyncError({
         id: "0193c8a1-0000-7000-8000-000000009998",
         opId: nextId(),
         entity: "workout",
         rowId: nextId(),
         code: "conflict",
-        message: "tie newer rowid",
+        message: "second newest",
         createdAt: 10_000 + 53 * 100,
       });
-      // Higher createdAt -> strictly first.
       await tx.addSyncError({
         id: "0193c8a1-0000-7000-8000-000000009999",
         opId: nextId(),
@@ -281,6 +279,15 @@ describe("SQLite sync diagnostics", () => {
     expect(
       errCountPlan?.details.some((d) => d.includes("COVERING INDEX")),
     ).toBe(true);
+
+    // sync_errors list must walk rowid DESC without a temp B-tree sort.
+    const errListPlan = plansBySql.find((p) =>
+      p.sql.includes("ORDER BY rowid DESC LIMIT"),
+    );
+    expect(errListPlan).toBeDefined();
+    expect(errListPlan?.details.some((d) => d.includes("TEMP B-TREE"))).toBe(
+      false,
+    );
 
     store.stopCheckpoints();
     raw.close();

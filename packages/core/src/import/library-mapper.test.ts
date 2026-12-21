@@ -134,6 +134,9 @@ describe("createHevyLibraryMapper", () => {
     expect(mapExercise("Kettlebell Swing")).toBeNull();
     expect(mapExercise("Shrug (Smith Machine)")).toBeNull();
     expect(mapExercise("Back Extension")).toBeNull();
+    expect(mapExercise("Lateral Raise (Cable)")).toBeNull();
+    expect(mapExercise("Chest Fly (Cable)")).toBeNull();
+    expect(mapExercise("Split Squat (Dumbbell)")).toBeNull();
   });
 
   it("refuses to fall through when a direct equipment key is ambiguous", () => {
