@@ -237,6 +237,15 @@ CREATE INDEX watch_inbox_set_ok ON watch_inbox (set_id, msg_id) WHERE ok = 1;
 CREATE INDEX exercise_entries_owner_exercise ON exercise_entries (owner_id, exercise_id);
 `,
   },
+  {
+    version: 4,
+    // Serves incoming reactions feed for the signed-in owner, newest first,
+    // without scanning the reactions table or sorting in a temp B-tree.
+    sql: `
+CREATE INDEX reactions_target_active ON reactions (target_owner_id, updated_at_ms DESC, id DESC)
+  WHERE removed = 0;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

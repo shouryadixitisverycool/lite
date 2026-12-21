@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsc/src.tsbuildinfo",
     "target": "ES2024",
     "lib": ["ES2024"],
     "module": "NodeNext",

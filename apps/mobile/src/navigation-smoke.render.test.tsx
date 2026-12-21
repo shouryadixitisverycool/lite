@@ -353,8 +353,17 @@ describe("navigation render smoke test", () => {
 
     // Exercise adding an exercise, opening the stepper editor, and logging a set.
     await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
-    await fireEvent.press(await screen.findByText("Squat"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell squat",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: "Barbell Squat, Quadriceps, Barbell",
+      }),
+    );
     expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(screen.getByText("Barbell Squat")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Edit weight and reps" }),
     );
@@ -397,8 +406,9 @@ describe("navigation render smoke test", () => {
     await waitFor(() => {
       expect(router.getPathname()).toMatch(/^\/friend-workout\//);
     });
-    expect(await screen.findByText("Remove friend")).toBeTruthy();
-    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
+    expect(await screen.findByText("Copy workout")).toBeTruthy();
+    expect(screen.getByText("Leg day")).toBeTruthy();
+    expect(screen.getByText("90 kg × 5")).toBeTruthy();
     // Only the "Add reps first" alert from step 4.
     expect(alertSpy).toHaveBeenCalledTimes(1);
   });

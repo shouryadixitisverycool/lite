@@ -42,6 +42,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// seededMu serializes the tests that share the seeded server. They write to
+// it or read its query plans, so they mustn't overlap each other, but they
+// can overlap the package's CPU-only tests.
+var seededMu sync.Mutex
+
+// seededTest is seeded for tests: it marks t parallel and holds seededMu
+// until t ends.
+func seededTest(t *testing.T) (*EmbeddedServer, *SyncFixture) {
+	t.Helper()
+	t.Parallel()
+	seededMu.Lock()
+	t.Cleanup(seededMu.Unlock)
+	return seeded(t)
+}
+
 func seeded(tb testing.TB) (*EmbeddedServer, *SyncFixture) {
 	tb.Helper()
 	adminURL := os.Getenv(dbtest.EnvVar)
@@ -50,7 +65,7 @@ func seeded(tb testing.TB) (*EmbeddedServer, *SyncFixture) {
 	}
 	seededEnv.once.Do(func() {
 		ctx := context.Background()
-		seededEnv.ds = GenerateDataset(DefaultDatasetConfig())
+		seededEnv.ds = defaultDataset()
 		seededEnv.es, seededEnv.err = StartEmbeddedServer(ctx, adminURL, EmbeddedOptions{
 			Dataset:            seededEnv.ds,
 			DevicesPerUser:     2,
@@ -271,7 +286,7 @@ func BenchmarkLiveFanout(b *testing.B) {
 // checks for zero errors. Latency budgets are enforced by lite-bench, not
 // here, because -race slows everything down.
 func TestSyncScenarios(t *testing.T) {
-	_, fx := seeded(t)
+	_, fx := seededTest(t)
 	budgets := DefaultBudgets(ProfileCI)
 	scenarios := []struct {
 		sc   Scenario

@@ -1,11 +1,14 @@
+import type { StoredWorkout } from "../sync/store.ts";
 import {
   createPrDetector,
   type ExercisePrBests,
+  type ExerciseWorkoutsFromQuery,
   emptyExercisePrBests,
   type PriorExercisePrQuery,
 } from "../workout/pr-detection.ts";
 import type { DetectPrKinds } from "../workout/set-actions.ts";
 import type { SqlDatabase } from "./driver.ts";
+import { workoutCodec } from "./rows.ts";
 
 type PriorPrBestsRow = {
   max_weight_g: number | null;
@@ -56,6 +59,24 @@ const PRIOR_BY_FALLBACK_SQL = `${SELECT_MAX_PROJECTION}
   AND s.completed_at IS NOT NULL
   AND s.type != 'warmup'`;
 
+const WORKOUT_COLUMNS = workoutCodec.columns.map((c) => `w.${c}`).join(", ");
+
+const WORKOUTS_FROM_BASE_SQL = `
+SELECT DISTINCT ${WORKOUT_COLUMNS}
+FROM exercise_entries e
+JOIN workouts w ON w.id = e.workout_id
+WHERE e.owner_id = ?
+  AND e.exercise_id = ?
+  AND +w.owner_id = ?
+  AND w.id != ?`;
+
+const WORKOUTS_FROM_BY_MS_SQL = `${WORKOUTS_FROM_BASE_SQL}
+  AND (w.started_at_ms IS NULL OR w.started_at_ms >= ?)`;
+
+const WORKOUTS_FROM_BY_FALLBACK_SQL = `${WORKOUTS_FROM_BASE_SQL}
+  AND w.started_at_ms IS NULL
+  AND w.started_at >= ?`;
+
 function numOrNull(v: number | null | undefined): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
@@ -98,6 +119,35 @@ export async function readPriorExercisePrBests(
     duration: numOrNull(row.max_duration_s),
     distance: numOrNull(row.max_distance_m),
   };
+}
+
+/**
+ * Lists the owner's workouts containing `exerciseId` with
+ * `startedAt >= fromStartedAt` (excluding `excludeWorkoutId`) in a single
+ * indexed SQL query using `exercise_entries_owner_exercise` and `workouts`' PK.
+ */
+export async function readExerciseWorkoutsFrom(
+  db: SqlDatabase,
+  query: ExerciseWorkoutsFromQuery,
+): Promise<StoredWorkout[]> {
+  const fromMs = Date.parse(query.fromStartedAt);
+  const rows = Number.isFinite(fromMs)
+    ? await db.all(WORKOUTS_FROM_BY_MS_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        fromMs,
+      ])
+    : await db.all(WORKOUTS_FROM_BY_FALLBACK_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        query.fromStartedAt,
+      ]);
+
+  return rows.map((row) => workoutCodec.decode(row));
 }
 
 /**

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { signIn, signUp } from "./client";
+import {
+  createServerInvite,
+  listDevices,
+  revokeDevice,
+  signIn,
+  signOut,
+  signUp,
+} from "./client";
 
 interface Call {
   url: string;
@@ -319,5 +326,313 @@ describe("signUp", () => {
       message: "Enter the invite code from whoever runs the server.",
     });
     expect(server.calls).toEqual([]);
+  });
+});
+
+const AUTH_BASE = {
+  serverUrl: "https://lite.example.test/",
+  token: "secret-bearer-token",
+};
+
+describe("signOut", () => {
+  it("posts to /v1/logout with Bearer auth and protocol header and handles 204", async () => {
+    const server = fakeServer({
+      "/v1/logout": { status: 204 },
+    });
+
+    const result = await signOut({ ...AUTH_BASE, fetch: server.fetch });
+    expect(result).toEqual({ ok: true });
+    expect(server.calls).toEqual([
+      {
+        url: "https://lite.example.test/v1/logout",
+        method: "POST",
+        headers: {
+          Authorization: "Bearer secret-bearer-token",
+          "X-Lite-Protocol": "1",
+        },
+      },
+    ]);
+  });
+
+  it("maps unauthorized, unreachable, and server errors", async () => {
+    const unauth = fakeServer({
+      "/v1/logout": { status: 401, body: { error: "unauthorized" } },
+    });
+    expect(await signOut({ ...AUTH_BASE, fetch: unauth.fetch })).toEqual({
+      ok: false,
+      kind: "unauthorized",
+      message: "Your session expired. Sign in again.",
+    });
+
+    const offline = fakeServer({
+      "/v1/logout": new TypeError("Network request failed"),
+    });
+    expect(await signOut({ ...AUTH_BASE, fetch: offline.fetch })).toEqual({
+      ok: false,
+      kind: "unreachable",
+      message:
+        "Couldn't reach the server. Check your connection and try again.",
+    });
+
+    const emptyToken = fakeServer({});
+    expect(
+      await signOut({
+        serverUrl: AUTH_BASE.serverUrl,
+        token: "   ",
+        fetch: emptyToken.fetch,
+      }),
+    ).toEqual({
+      ok: false,
+      kind: "unauthorized",
+      message: "Your session expired. Sign in again.",
+    });
+    expect(emptyToken.calls).toHaveLength(0);
+  });
+});
+
+describe("listDevices", () => {
+  const DEVICES = [
+    {
+      id: "0190a000-0000-7000-8000-00000000000b",
+      name: "Pixel 9",
+      platform: "android",
+      createdAt: "2026-12-16T00:00:00Z",
+      lastSeenAt: "2026-12-20T12:00:00Z",
+      current: true,
+    },
+    {
+      id: "0190a000-0000-7000-8000-00000000000c",
+      name: "iPhone 16",
+      platform: "ios",
+      createdAt: "2026-12-17T00:00:00Z",
+      lastSeenAt: "2026-12-19T08:00:00Z",
+      current: false,
+    },
+  ];
+
+  it("fetches GET /v1/devices and returns typed device rows", async () => {
+    const server = fakeServer({
+      "/v1/devices": { status: 200, body: { devices: DEVICES } },
+    });
+
+    const result = await listDevices({ ...AUTH_BASE, fetch: server.fetch });
+    expect(result).toEqual({ ok: true, devices: DEVICES });
+    expect(server.calls[0]).toEqual({
+      url: "https://lite.example.test/v1/devices",
+      method: "GET",
+      headers: {
+        Authorization: "Bearer secret-bearer-token",
+        "X-Lite-Protocol": "1",
+      },
+    });
+  });
+
+  it("rejects malformed 200 payloads and maps protocol/rate-limit errors", async () => {
+    const malformed = fakeServer({
+      "/v1/devices": {
+        status: 200,
+        body: { devices: [{ id: "abc", current: "yes" }] },
+      },
+    });
+    expect(await listDevices({ ...AUTH_BASE, fetch: malformed.fetch })).toEqual(
+      {
+        ok: false,
+        kind: "server_error",
+        message: "Something went wrong on the server. Try again.",
+      },
+    );
+
+    const malformedProxy200 = fakeServer({
+      "/v1/devices": {
+        status: 200,
+        body: { error: "unauthorized" },
+      },
+    });
+    expect(
+      await listDevices({ ...AUTH_BASE, fetch: malformedProxy200.fetch }),
+    ).toEqual({
+      ok: false,
+      kind: "server_error",
+      message: "Something went wrong on the server. Try again.",
+    });
+
+    const route404 = fakeServer({
+      "/v1/devices": { status: 404, body: { error: "not_found" } },
+    });
+    expect(await listDevices({ ...AUTH_BASE, fetch: route404.fetch })).toEqual({
+      ok: false,
+      kind: "server_error",
+      message: "Something went wrong on the server. Try again.",
+    });
+
+    const unavailable = fakeServer({
+      "/v1/devices": { status: 503, body: { error: "unavailable" } },
+    });
+    expect(
+      await listDevices({ ...AUTH_BASE, fetch: unavailable.fetch }),
+    ).toEqual({
+      ok: false,
+      kind: "unavailable",
+      message: "The server is temporarily unavailable. Try again shortly.",
+    });
+
+    const oldApp = fakeServer({
+      "/v1/devices": { status: 426, body: { error: "protocol_too_old" } },
+    });
+    expect(await listDevices({ ...AUTH_BASE, fetch: oldApp.fetch })).toEqual({
+      ok: false,
+      kind: "protocol_too_old",
+      message: "This server needs a newer version of lite. Update the app.",
+    });
+
+    const oldServer = fakeServer({
+      "/v1/devices": { status: 400, body: { error: "protocol_too_new" } },
+    });
+    expect(await listDevices({ ...AUTH_BASE, fetch: oldServer.fetch })).toEqual(
+      {
+        ok: false,
+        kind: "protocol_too_new",
+        message:
+          "This server runs an older lite than the app. Ask whoever runs it to update.",
+      },
+    );
+  });
+});
+
+describe("revokeDevice", () => {
+  const DEVICE_ID = "0190a000-0000-7000-8000-00000000000c";
+
+  it("sends DELETE /v1/devices/{id} and succeeds on 204", async () => {
+    const server = fakeServer({
+      [`/v1/devices/${DEVICE_ID}`]: { status: 204 },
+    });
+
+    const result = await revokeDevice({
+      ...AUTH_BASE,
+      deviceId: ` ${DEVICE_ID} `,
+      fetch: server.fetch,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(server.calls[0]).toEqual({
+      url: `https://lite.example.test/v1/devices/${DEVICE_ID}`,
+      method: "DELETE",
+      headers: {
+        Authorization: "Bearer secret-bearer-token",
+        "X-Lite-Protocol": "1",
+      },
+    });
+  });
+
+  it("rejects empty deviceId without making a network request and maps 404 not_found", async () => {
+    const empty = fakeServer({});
+    expect(
+      await revokeDevice({
+        ...AUTH_BASE,
+        deviceId: "   ",
+        fetch: empty.fetch,
+      }),
+    ).toEqual({
+      ok: false,
+      kind: "not_found",
+      message: "That device wasn't found.",
+    });
+    expect(empty.calls).toHaveLength(0);
+
+    const missing = fakeServer({
+      [`/v1/devices/${DEVICE_ID}`]: {
+        status: 404,
+        body: { error: "not_found", message: "Not found." },
+      },
+    });
+    expect(
+      await revokeDevice({
+        ...AUTH_BASE,
+        deviceId: DEVICE_ID,
+        fetch: missing.fetch,
+      }),
+    ).toEqual({
+      ok: false,
+      kind: "not_found",
+      message: "That device wasn't found.",
+    });
+  });
+});
+
+describe("createServerInvite", () => {
+  it("posts to /v1/server-invites and returns code and expiresAt on 201", async () => {
+    const server = fakeServer({
+      "/v1/server-invites": {
+        status: 201,
+        body: {
+          code: "WXYZ-1234",
+          expiresAt: "2026-12-28T00:00:00Z",
+        },
+      },
+    });
+
+    const result = await createServerInvite({
+      ...AUTH_BASE,
+      fetch: server.fetch,
+    });
+    expect(result).toEqual({
+      ok: true,
+      code: "WXYZ-1234",
+      expiresAt: "2026-12-28T00:00:00Z",
+    });
+    expect(server.calls[0]).toEqual({
+      url: "https://lite.example.test/v1/server-invites",
+      method: "POST",
+      headers: {
+        Authorization: "Bearer secret-bearer-token",
+        "X-Lite-Protocol": "1",
+      },
+    });
+  });
+
+  it("maps too_many_invites, rate_limited, and invalid URLs", async () => {
+    const tooMany = fakeServer({
+      "/v1/server-invites": {
+        status: 409,
+        body: { error: "too_many_invites" },
+      },
+    });
+    expect(
+      await createServerInvite({ ...AUTH_BASE, fetch: tooMany.fetch }),
+    ).toEqual({
+      ok: false,
+      kind: "too_many_invites",
+      message:
+        "You've created too many invite codes this week. Try again later.",
+    });
+
+    const limited = fakeServer({
+      "/v1/server-invites": {
+        status: 429,
+        body: { error: "rate_limited" },
+        headers: { "retry-after": "90" },
+      },
+    });
+    expect(
+      await createServerInvite({ ...AUTH_BASE, fetch: limited.fetch }),
+    ).toEqual({
+      ok: false,
+      kind: "rate_limited",
+      message: "Too many attempts. Try again in 2 minutes.",
+    });
+
+    const badUrl = fakeServer({});
+    expect(
+      await createServerInvite({
+        serverUrl: "not-a-url",
+        token: AUTH_BASE.token,
+        fetch: badUrl.fetch,
+      }),
+    ).toEqual({
+      ok: false,
+      kind: "unreachable",
+      message:
+        "Couldn't reach the server. Check your connection and try again.",
+    });
+    expect(badUrl.calls).toHaveLength(0);
   });
 });

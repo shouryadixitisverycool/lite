@@ -73,15 +73,15 @@ function buildMetaFields(values: readonly string[]): {
   norm: string;
   compact: string;
 } {
-  const parts: string[] = [];
+  const unique = new Set<string>();
   for (const v of values) {
     const norm = normalizeSearchText(v);
-    if (norm.length > 0) parts.push(norm);
+    if (norm.length > 0) unique.add(norm);
   }
-  const norm = parts.join(" ");
+  const parts = Array.from(unique);
   return {
-    norm,
-    compact: compactText(norm),
+    norm: parts.join(" "),
+    compact: parts.map(compactText).join(" "),
   };
 }
 
@@ -276,7 +276,11 @@ export function searchExercises<T extends ExerciseItem>(
   items: readonly T[],
   filter: ExerciseSearchFilter = {},
 ): T[] {
-  const queryNorm = filter.query ? normalizeSearchText(filter.query) : "";
+  const rawQuery = filter.query?.trim() ?? "";
+  const queryNorm = rawQuery.length > 0 ? normalizeSearchText(rawQuery) : "";
+  if (rawQuery.length > 0 && queryNorm.length === 0) {
+    return [];
+  }
   const hasQuery = queryNorm.length > 0;
   const spacedQueryNorm = hasQuery ? ` ${queryNorm}` : "";
   const queryCompact = hasQuery ? compactText(queryNorm) : "";

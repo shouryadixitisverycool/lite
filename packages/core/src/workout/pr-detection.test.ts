@@ -10,8 +10,11 @@ import {
 import {
   detectPrKinds,
   PR_KIND_ORDER,
+  patchSetAndRecomputeExercisePrs,
   recomputeAllPrs,
+  recomputeExercisePrsFromWorkout,
   recomputeWorkoutExercisePrs,
+  samePrKinds,
 } from "./pr-detection.ts";
 import { createSetActions } from "./set-actions.ts";
 
@@ -881,5 +884,128 @@ describe("recomputeWorkoutExercisePrs", () => {
       }),
     );
     expect(second).toBe(0);
+  });
+});
+
+describe("samePrKinds", () => {
+  it("is symmetric, ignores order, and rejects duplicates in either argument", () => {
+    expect(samePrKinds([], [])).toBe(true);
+    expect(samePrKinds(["weight", "reps"], ["reps", "weight"])).toBe(true);
+    expect(samePrKinds(["weight", "weight"], ["weight", "reps"])).toBe(false);
+    expect(samePrKinds(["weight", "reps"], ["weight", "weight"])).toBe(false);
+    expect(samePrKinds(["weight"], ["weight", "weight"])).toBe(false);
+    expect(samePrKinds(["weight", "weight"], ["weight"])).toBe(false);
+  });
+});
+
+describe("recomputeExercisePrsFromWorkout & patchSetAndRecomputeExercisePrs", () => {
+  it("propagates edits in an earlier workout to strictly later workouts while preserving same-startedAt isolation", async () => {
+    const h = makeHarness();
+    // Baseline at T1: 50 kg x 5
+    await h.addWorkout({
+      startedAt: "2026-12-01T09:00:00.000Z",
+      entries: [{ exerciseId: BENCH, sets: [{ weightG: 50_000, reps: 5 }] }],
+    });
+    // Two same-startedAt workouts at T2: W2a (60 kg), W2b (70 kg)
+    const w2a = await h.addWorkout({
+      startedAt: "2026-12-05T09:00:00.000Z",
+      entries: [
+        {
+          exerciseId: BENCH,
+          sets: [
+            {
+              weightG: 60_000,
+              reps: 5,
+              prKinds: ["weight", "oneRm", "volume"],
+            },
+          ],
+        },
+      ],
+    });
+    const w2b = await h.addWorkout({
+      startedAt: "2026-12-05T09:00:00Z",
+      entries: [
+        {
+          exerciseId: BENCH,
+          sets: [
+            {
+              weightG: 70_000,
+              reps: 5,
+              prKinds: ["weight", "oneRm", "volume"],
+            },
+          ],
+        },
+      ],
+    });
+    // Later workout at T3: 75 kg x 5 (currently beats both 60 and 70)
+    const w3 = await h.addWorkout({
+      startedAt: "2026-12-10T09:00:00.000Z",
+      entries: [
+        {
+          exerciseId: BENCH,
+          sets: [
+            {
+              weightG: 75_000,
+              reps: 5,
+              prKinds: ["weight", "oneRm", "volume"],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Raise W2a from 60 kg -> 80 kg via patchSetAndRecomputeExercisePrs:
+    // - W2a keeps PRs
+    // - W2b (same startedAt) is isolated and keeps PRs
+    // - W3 (strictly later, 75 kg) loses its PRs!
+    await h.store.transaction(async (tx) => {
+      const set = await tx.getSet(w2a.setAt(0, 0));
+      if (!set) throw new Error("missing set");
+      await patchSetAndRecomputeExercisePrs(tx, h.writer, set, {
+        patch: { weightG: 80_000 },
+      });
+    });
+    expect(h.store.listSets(w2a.workoutId)[0]?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect(h.store.listSets(w2b.workoutId)[0]?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect(h.store.listSets(w3.workoutId)[0]?.prKinds).toEqual([]);
+
+    // Untick W2a's only set: W2b (70 kg) still exists at T2, so W3 (75 kg) regains PRs!
+    await h.store.transaction(async (tx) => {
+      const set = await tx.getSet(w2a.setAt(0, 0));
+      if (!set) throw new Error("missing set");
+      await patchSetAndRecomputeExercisePrs(tx, h.writer, set, {
+        patch: { completedAt: null },
+        alwaysIncludePrKinds: true,
+      });
+    });
+    expect(h.store.listSets(w2a.workoutId)[0]?.prKinds).toEqual([]);
+    expect(h.store.listSets(w2b.workoutId)[0]?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+    expect(h.store.listSets(w3.workoutId)[0]?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+
+    // Verify recomputeExercisePrsFromWorkout is idempotent now.
+    const extra = await h.store.transaction((tx) =>
+      recomputeExercisePrsFromWorkout(tx, h.writer, {
+        ownerId: SAM,
+        workoutId: w2a.workoutId,
+        exerciseId: BENCH,
+      }),
+    );
+    expect(extra).toBe(0);
   });
 });

@@ -4,6 +4,7 @@ import {
   createUuidv7Generator,
   type FetchLike,
   type LiveSocketFactory,
+  libraryExerciseId,
   readFriendsOverview,
   SqliteSyncStore,
 } from "@lite/core";
@@ -11,7 +12,6 @@ import { expect, it } from "vitest";
 import { type Session, signUp } from "../account/client";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
-import { EXERCISES } from "../workout/exercises";
 import { startSync } from "./sync-loop";
 
 // Opt-in: runs against a real server. With the verify-lite-server skill, `verify.sh up`, then set
@@ -20,7 +20,7 @@ import { startSync } from "./sync-loop";
 const url = process.env.LITE_E2E_URL;
 const invites = [process.env.LITE_E2E_INVITE, process.env.LITE_E2E_INVITE2];
 const newId = createUuidv7Generator();
-const exerciseId = EXERCISES[0]?.id as string;
+const exerciseId = libraryExerciseId("Barbell_Squat");
 
 // Node's WebSocket takes headers in its second argument (an undici extension).
 const createSocket: LiveSocketFactory = ({ url, headers }) =>

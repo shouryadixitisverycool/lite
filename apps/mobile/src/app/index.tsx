@@ -1,21 +1,24 @@
 import {
+  type ExerciseItem,
   formatWeight,
   RepsMissingError,
   type RestTimer,
+  resolveExercise,
   restSecondsAfter,
   type SyncStoreTx,
   startRest,
   type Uuid,
 } from "@lite/core";
-import { Link, Stack } from "expo-router";
+import { Link, Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import { exerciseSubtitle } from "@/exercises/logic";
+import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Text, themedStyles } from "@/ui/theme";
-import { EXERCISES, exerciseById } from "@/workout/exercises";
 import { hintFor, progress, setLabels, type WeightReps } from "@/workout/logic";
 import {
   type EntryView,
@@ -34,7 +37,8 @@ export default function WorkoutScreen() {
   const app = useAppStore();
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   const [editing, setEditing] = useState<Uuid | null>(null);
-  const [picking, setPicking] = useState(false);
+  const router = useRouter();
+  const catalog = useExerciseCatalog();
   // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
   const [rest, setRest] = useState<RestTimer | null>(null);
 
@@ -43,14 +47,21 @@ export default function WorkoutScreen() {
       app.store.read((db) => readActiveWorkout(db, app.ownerId)).then(setView),
     [app],
   );
-  // Read now, and again after every sync cycle, so a workout pulled from another device shows.
-  useEffect(() => {
-    void refresh();
-    return app.sync.engine.subscribe((e) => {
-      // The write path already re-read its own change.
-      if (cycleChangedRows(e)) void refresh();
-    });
-  }, [app, refresh]);
+  // Read on focus, since the picker adds exercises from its own screen.
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
+  // And after every sync cycle, so a workout pulled from another device shows.
+  useEffect(
+    () =>
+      app.sync.engine.subscribe((e) => {
+        // The write path already re-read its own change.
+        if (cycleChangedRows(e)) void refresh();
+      }),
+    [app, refresh],
+  );
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
@@ -72,7 +83,9 @@ export default function WorkoutScreen() {
         },
       );
 
-  if (view === undefined) return null;
+  // Wait for the catalog too, or a custom exercise would show as
+  // "Unknown exercise" with barbell steps until its read lands.
+  if (view === undefined || !catalog.ready) return null;
   if (view === null) {
     return (
       <View style={styles.screen}>
@@ -87,6 +100,7 @@ export default function WorkoutScreen() {
             );
           }}
         />
+        <Button label="Exercises" onPress={() => router.push("/exercises")} />
         {__DEV__ && (
           <Link href="/dev/stepper">
             <Text style={styles.link}>Try the NumberStepper</Text>
@@ -130,6 +144,13 @@ export default function WorkoutScreen() {
             key={entry.id}
             app={app}
             entry={entry}
+            exercise={resolveExercise(entry.exerciseId, catalog.customById)}
+            onOpenExercise={() =>
+              router.push({
+                pathname: "/exercises/[id]",
+                params: { id: entry.exerciseId },
+              })
+            }
             currentSetId={p.currentSetId}
             editing={editing}
             setEditing={setEditing}
@@ -139,28 +160,15 @@ export default function WorkoutScreen() {
             }
           />
         ))}
-        {picking ? (
-          <View style={styles.picker}>
-            {EXERCISES.map((ex) => (
-              <Pressable
-                key={ex.id}
-                style={styles.pickerRow}
-                onPress={() => {
-                  setPicking(false);
-                  const ids = { entryId: app.newId(), setId: app.newId() };
-                  void write((tx) =>
-                    app.actions.addExercise(tx, view.id, ex.id, ids),
-                  );
-                }}
-              >
-                <Text style={styles.pickerText}>{ex.name}</Text>
-              </Pressable>
-            ))}
-            <Button label="Cancel" onPress={() => setPicking(false)} />
-          </View>
-        ) : (
-          <Button label="Add exercise" onPress={() => setPicking(true)} />
-        )}
+        <Button
+          label="Add exercise"
+          onPress={() =>
+            router.push({
+              pathname: "/exercises",
+              params: { workoutId },
+            })
+          }
+        />
         <Button label="Finish" onPress={finish} />
       </ScrollView>
       <RestBar timer={rest} onChange={setRest} />
@@ -189,6 +197,9 @@ function FriendsLink() {
 function Entry(props: {
   app: AppStore;
   entry: EntryView;
+  /** Null for an id this app doesn't know, like a library exercise from a newer app. */
+  exercise: ExerciseItem | null;
+  onOpenExercise(): void;
   currentSetId: Uuid | null;
   editing: Uuid | null;
   setEditing(id: Uuid | null): void;
@@ -199,13 +210,27 @@ function Entry(props: {
   const styles = useStyles();
   const { app, entry, write } = props;
   const types = entry.sets.map((s) => s.type);
-  const exercise = exerciseById(entry.exerciseId);
+  const { exercise } = props;
   const labels = setLabels(types);
+  const name = exercise?.name ?? "Unknown exercise";
+  const subtitle = exercise ? exerciseSubtitle(exercise) : "";
   return (
     <View style={styles.entry}>
-      <Text style={styles.exercise}>
-        {exercise?.name ?? "Unknown exercise"}
-      </Text>
+      <Pressable
+        onPress={props.onOpenExercise}
+        accessibilityRole="button"
+        accessibilityLabel={name}
+        accessibilityHint="Shows the exercise's muscles and instructions"
+        style={({ pressed }) => [
+          styles.exerciseHead,
+          pressed && styles.pressed,
+        ]}
+      >
+        <Text style={styles.exercise}>{name}</Text>
+        {subtitle.length > 0 && (
+          <Text style={styles.exerciseMeta}>{subtitle}</Text>
+        )}
+      </Pressable>
       {entry.sets.map((set, i) => (
         <SetRowView
           key={set.id}
@@ -372,7 +397,10 @@ const useStyles = themedStyles((c) => ({
   link: { color: c.primary, fontSize: 16 },
   count: { fontSize: 18, fontWeight: "600" },
   entry: { gap: 4 },
+  exerciseHead: { paddingVertical: 4, gap: 2 },
+  pressed: { opacity: 0.6 },
   exercise: { fontSize: 18, fontWeight: "600" },
+  exerciseMeta: { fontSize: 13, color: c.muted },
   row: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   rowLine: { flexDirection: "row", alignItems: "center", gap: 12 },
   current: { backgroundColor: c.surface },
@@ -407,9 +435,6 @@ const useStyles = themedStyles((c) => ({
     gap: 16,
   },
   repsValue: { fontSize: 24, minWidth: 96, textAlign: "center" },
-  picker: { gap: 4 },
-  pickerRow: { paddingVertical: 12 },
-  pickerText: { fontSize: 16 },
   button: {
     minHeight: 48,
     paddingHorizontal: 16,

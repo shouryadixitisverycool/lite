@@ -1,9 +1,13 @@
 name: app
 
+# Lint, typecheck and tests for the pnpm workspace (apps/mobile and
+# packages/core). The three jobs run in parallel. The core speed budgets run
+# in bench.yml, only when packages/core changes.
+
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "apps/mobile/**"
       - "packages/**"
       - "package.json"
@@ -12,16 +16,9 @@ on:
       - "tsconfig.base.json"
       - "biome.json"
       - ".github/workflows/app.yml"
+      - ".github/actions/pnpm-install/**"
   pull_request:
-    paths:
-      - "apps/mobile/**"
-      - "packages/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.base.json"
-      - "biome.json"
-      - ".github/workflows/app.yml"
+    paths: *paths
 
 permissions:
   contents: read
@@ -31,38 +28,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  typecheck:
+    name: lint + typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/pnpm-install
+      # tsc's incremental state (tsBuildInfoFile in each tsconfig). tsc
+      # re-checks whatever changed by content hash and rebuilds from scratch
+      # if the compiler or options changed, so a stale entry only costs time.
+      # After the install, so the install can't clear it. Pushes to main save
+      # a fresh entry; pull requests restore the newest and only save on a
+      # full miss.
+      - name: Restore tsc cache
+        id: tsc-cache
+        uses: actions/cache/restore@v6
         with:
-          node-version: 24
-      # Corepack installs the pnpm version pinned in package.json's packageManager field.
-      - name: Enable pnpm
-        run: corepack enable
-      - name: Find pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+          path: |
+            apps/mobile/node_modules/.cache/tsc
+            packages/core/node_modules/.cache/tsc
+          key: tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('tsconfig.base.json', 'apps/mobile/tsconfig*.json', 'packages/core/tsconfig*.json', 'apps/mobile/src/**/*.ts', 'apps/mobile/src/**/*.tsx', 'packages/core/src/**/*.ts') }}
+          restore-keys: |
+            tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            tsc-${{ runner.os }}-
+      - name: Lint
+        run: pnpm lint
+      # Same as pnpm typecheck, with core and mobile side by side.
+      - name: Typecheck
+        run: pnpm -r --parallel --if-present typecheck
+      - name: Save tsc cache
+        if: steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.tsc-cache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@v6
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
+          path: |
+            apps/mobile/node_modules/.cache/tsc
+            packages/core/node_modules/.cache/tsc
+          key: ${{ steps.tsc-cache.outputs.cache-primary-key }}
+
+  test:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm-install
+      # Same as pnpm test, with core and mobile side by side.
+      - name: Test
+        run: pnpm -r --parallel --if-present test
+
+  render:
+    name: render tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/cache@v6
         with:
           path: apps/mobile/.jest-cache
           key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}
           restore-keys: jest-${{ runner.os }}-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Lint
-        run: pnpm lint
-      - name: Test
-        run: pnpm test
+      - uses: ./.github/actions/pnpm-install
       - name: Render tests
         run: pnpm test:render
-      - name: Bench
-        run: pnpm bench
