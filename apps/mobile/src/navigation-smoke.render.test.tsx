@@ -345,7 +345,7 @@ describe("navigation render smoke test", () => {
     expect(router.getPathname()).toBe("/");
     expect(screen.getByText("Friends")).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
-    expect(screen.getByText("Your first workout goes here")).toBeTruthy();
+    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
 
     // 4. Starting a workout renders the workout screen with the header Friends link.
     await fireEvent.press(startWorkout);

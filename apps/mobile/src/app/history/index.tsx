@@ -19,12 +19,16 @@ const PAGE_SIZE = 20;
 interface Loaded {
   workouts: SelfWorkoutSummary[];
   nextCursor: SelfWorkoutCursor | null;
-  nowMs: number;
 }
 
 type Row =
   | { kind: "month"; key: string; title: string }
-  | { kind: "workout"; key: string; workout: SelfWorkoutSummary };
+  | {
+      kind: "workout";
+      key: string;
+      workout: SelfWorkoutSummary;
+      first: boolean;
+    };
 
 /** Every finished workout, newest first, a page at a time. */
 export default function HistoryScreen() {
@@ -56,7 +60,6 @@ export default function HistoryScreen() {
   // Re-reads from the top, keeping as many rows as are already loaded.
   const refresh = useCallback(() => {
     const mine = ++ticket.current;
-    const nowMs = Date.now();
     const limit = Math.max(PAGE_SIZE, loadedCount.current);
     return app.store
       .read((db) => readSelfWorkouts(db, { ownerId: app.ownerId, limit }))
@@ -67,7 +70,6 @@ export default function HistoryScreen() {
         setData({
           workouts: page.workouts,
           nextCursor: page.nextCursor,
-          nowMs,
         });
       }, fail);
   }, [app, fail]);
@@ -112,7 +114,7 @@ export default function HistoryScreen() {
       });
   };
 
-  const header = <Stack.Screen options={{ title: "History" }} />;
+  const header = <Stack.Screen options={{ title: "Workouts" }} />;
   if (!data) return header;
 
   const rows: Row[] = groupByMonth(data.workouts, (w) =>
@@ -123,10 +125,11 @@ export default function HistoryScreen() {
       key: `month-${section.title}`,
       title: section.title,
     },
-    ...section.items.map((w) => ({
+    ...section.items.map((w, i) => ({
       kind: "workout" as const,
       key: w.id,
       workout: w,
+      first: i === 0,
     })),
   ]);
 
@@ -141,11 +144,7 @@ export default function HistoryScreen() {
         onEndReachedThreshold={0.5}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No workouts yet</Text>
-            <Text style={styles.muted}>
-              Finished workouts land here, newest first, with their PRs and your
-              friends' reactions.
-            </Text>
+            <Text role="small">No workouts yet</Text>
             <View style={styles.emptyAction}>
               <Button
                 label="Back to home"
@@ -165,21 +164,25 @@ export default function HistoryScreen() {
               )}
             </View>
           ) : (
-            <Text style={styles.end}>
+            <Text role="small" style={styles.end}>
               {countLabel(data.workouts.length, "workout")}. That's all of them.
             </Text>
           )
         }
         renderItem={({ item }) =>
           item.kind === "month" ? (
-            <Text style={styles.month} accessibilityRole="header">
+            <Text
+              role="heading"
+              style={styles.month}
+              accessibilityRole="header"
+            >
               {item.title}
             </Text>
           ) : (
             <WorkoutSummaryRow
               workout={item.workout}
               unit={app.weightUnit}
-              nowMs={data.nowMs}
+              divider={!item.first}
               onPress={() =>
                 router.push({
                   pathname: "/history/[id]",
@@ -194,26 +197,11 @@ export default function HistoryScreen() {
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 10, paddingBottom: 40 },
-  muted: { fontSize: 14, color: c.muted, textAlign: "center" },
-  month: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    marginTop: 10,
-    marginHorizontal: 4,
-  },
-  empty: { alignItems: "center", gap: 8, paddingVertical: 48 },
-  emptyTitle: { fontSize: 20, fontWeight: "700" },
-  emptyAction: { marginTop: 8 },
+const useStyles = themedStyles(() => ({
+  screen: { paddingHorizontal: 16, paddingBottom: 40 },
+  month: { marginTop: 20, marginBottom: 2 },
+  empty: { alignItems: "flex-start", gap: 16, paddingVertical: 24 },
+  emptyAction: { alignSelf: "stretch" },
   footer: { paddingVertical: 12, alignItems: "center" },
-  end: {
-    fontSize: 13,
-    color: c.muted,
-    textAlign: "center",
-    paddingVertical: 16,
-  },
+  end: { textAlign: "center", paddingVertical: 16 },
 }));

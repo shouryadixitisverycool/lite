@@ -50,12 +50,12 @@ export function ExerciseProgress({
 
   if (summary.totalSessions === 0) {
     return (
-      <View style={styles.card}>
-        <Text style={styles.title} accessibilityRole="header">
+      <View style={styles.section}>
+        <Text role="heading" accessibilityRole="header">
           Progress
         </Text>
         <Text style={styles.emptyTitle}>No sessions yet</Text>
-        <Text style={styles.muted}>
+        <Text role="small">
           Log {name} in a workout and your bests and a progress chart show up
           here.
         </Text>
@@ -92,7 +92,7 @@ export function ExerciseProgress({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.heading} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         Progress
       </Text>
       <View style={styles.cards}>
@@ -103,14 +103,10 @@ export function ExerciseProgress({
             accessible
             accessibilityLabel={`${c.label}: ${c.value}`}
           >
-            <Text
-              style={styles.statValue}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
+            <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
               {c.value}
             </Text>
-            <Text style={styles.statLabel}>{c.label}</Text>
+            <Text role="small">{c.label}</Text>
           </View>
         ))}
       </View>
@@ -140,8 +136,8 @@ export function ExerciseProgress({
           nowMs={nowMs}
         />
       ) : (
-        <View style={styles.card}>
-          <Text style={styles.muted}>
+        <View>
+          <Text role="small">
             No sessions in {RANGE_NAMES[range]}. Pick a longer range to see all{" "}
             {countLabel(summary.totalSessions, "session")}.
           </Text>
@@ -151,28 +147,10 @@ export function ExerciseProgress({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles(() => ({
   section: { gap: 12 },
-  heading: { fontSize: 20, fontWeight: "800", marginTop: 4 },
-  card: { borderRadius: 16, padding: 16, gap: 6, backgroundColor: c.surface },
-  title: { fontSize: 17, fontWeight: "600" },
-  emptyTitle: { fontSize: 16, fontWeight: "700", marginTop: 4 },
-  muted: { fontSize: 14, color: c.muted, lineHeight: 20 },
-  cards: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  stat: {
-    flexGrow: 1,
-    flexBasis: "45%",
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    gap: 2,
-    backgroundColor: c.surface,
-  },
-  statValue: {
-    fontSize: 20,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  statLabel: { fontSize: 12, color: c.muted },
+  emptyTitle: { fontWeight: "600" },
+  cards: { flexDirection: "row", flexWrap: "wrap", rowGap: 12, columnGap: 16 },
+  stat: { flexGrow: 1, flexBasis: "40%" },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 }));

@@ -6,8 +6,9 @@ import type {
 import { useState } from "react";
 import { type LayoutChangeEvent, Pressable, View } from "react-native";
 import { durationLabel } from "@/friends/logic";
-import { countLabel, muscleTags, volumeLabel } from "@/friends/stats";
+import { countLabel, volumeLabel } from "@/friends/stats";
 import { Text, themedStyles } from "@/ui/theme";
+import { PrMark } from "@/workout/pr-mark";
 import {
   formatMetric,
   layoutChart,
@@ -19,49 +20,46 @@ import {
 import {
   axisDateLabel,
   type DeltaItem,
+  longDateLabel,
   shortDateLabel,
   signed,
   type WeekDay,
 } from "./logic";
 
-/** "3 weeks" streak, with the best one beside it (Ischys). */
-export function StreakPill({
+/**
+ * "3 weeks in a row, best 5" in Small, from 2 weeks up (spec call 27: "1 week
+ * in a row" says nothing). Weeks count, not days.
+ */
+export function StreakLine({
   current,
   longest,
 }: {
   current: number;
   longest: number;
 }) {
-  const styles = useStyles();
-  const on = current > 0;
+  const label = `Weekly streak: ${countLabel(current, "week")}. Best: ${countLabel(longest, "week")}.`;
+  if (current < 2 && longest < 2) return null;
+  const text =
+    current >= 2
+      ? `${current} weeks in a row${longest > current ? `, best ${longest}` : ""}`
+      : `Best streak ${longest} weeks`;
   return (
-    <View
-      style={[styles.streak, on && styles.streakOn]}
-      accessible
-      accessibilityLabel={`Weekly streak: ${countLabel(current, "week")}. Best: ${countLabel(longest, "week")}.`}
-    >
-      <Text style={[styles.streakValue, on && styles.streakOnText]}>
-        {current}
-      </Text>
-      <Text style={[styles.streakText, on && styles.streakOnText]}>
-        week streak
-      </Text>
-      {longest > 0 && (
-        <Text style={[styles.streakBest, on && styles.streakOnText]}>
-          · best {longest}
-        </Text>
-      )}
-    </View>
+    <Text role="small" accessibilityLabel={label}>
+      {text}
+    </Text>
   );
 }
 
-/** Monday to Sunday. Trained days fill in; today gets a ring (GymMane). */
+/**
+ * Monday to Sunday: the day letters, then a 40 px cell per day with its date.
+ * A trained day is an `ink` cell; today, before you train, is outlined.
+ * Today's letter is `ink` SemiBold (spec call 26).
+ */
 export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
   const styles = useStyles();
   const trained = days.filter((d) => d.trained).length;
   return (
     <View
-      style={styles.week}
       accessible
       accessibilityLabel={`Trained ${countLabel(trained, "day")} this week: ${
         days
@@ -69,18 +67,27 @@ export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
           .map((d) => d.name)
           .join(", ") || "none yet"
       }`}
+      style={styles.week}
     >
-      {days.map((d) => (
-        <View key={d.date} style={styles.weekDay}>
-          <Text style={[styles.weekLetter, d.isToday && styles.weekToday]}>
+      <View style={styles.weekRow}>
+        {days.map((d) => (
+          <Text
+            key={d.date}
+            role="minimum"
+            style={[styles.weekLetter, d.isToday && styles.weekToday]}
+          >
             {d.letter}
           </Text>
+        ))}
+      </View>
+      <View style={styles.weekRow}>
+        {days.map((d) => (
           <View
+            key={d.date}
             style={[
-              styles.weekDot,
-              d.trained && styles.weekDotOn,
-              d.isToday && !d.trained && styles.weekDotToday,
-              d.isFuture && styles.weekDotFuture,
+              styles.weekDay,
+              d.trained && styles.weekDayOn,
+              d.isToday && !d.trained && styles.weekDayToday,
             ]}
           >
             <Text
@@ -90,109 +97,93 @@ export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
                 d.isFuture && styles.weekNumberFuture,
               ]}
             >
-              {d.trained ? "✓" : d.dayOfMonth}
+              {d.dayOfMonth}
             </Text>
           </View>
-        </View>
-      ))}
+        ))}
+      </View>
     </View>
   );
 }
 
-/** One finished workout in a list: title, date, totals, muscles, PRs and what was done. */
+/**
+ * One finished workout in a list (spec, "History", with dixit's exercise
+ * lines): the day's date numeral and weekday, the name, "10 sets, 41 min,
+ * 4,720 kg", the exercises, and the PR mark when it set a record.
+ */
 export function WorkoutSummaryRow({
   workout,
   unit,
-  nowMs,
   onPress,
   maxExercises = 3,
+  divider = true,
 }: {
   workout: SelfWorkoutSummary;
   unit: WeightUnit;
-  nowMs: number;
   onPress: () => void;
   maxExercises?: number;
+  /** A line above the row, off for the first row under a heading. */
+  divider?: boolean;
 }) {
   const styles = useStyles();
   const title = workout.title.trim() || "Workout";
-  const date = shortDateLabel(Date.parse(workout.startedAt), nowMs);
+  const startedMs = Date.parse(workout.startedAt);
+  const day = new Date(startedMs);
   const totals = [
+    countLabel(workout.totalSets, "set"),
     durationLabel(workout.durationMs),
     volumeLabel(workout.totalVolumeG, unit),
-    countLabel(workout.totalSets, "set"),
+    workout.reactionCount > 0
+      ? countLabel(workout.reactionCount, "clap")
+      : null,
   ].filter(Boolean);
   const shown = workout.exercisesPreview.slice(0, maxExercises);
   const more = workout.exercisesPreview.length - shown.length;
-  const muscles = muscleTags(workout.primaryMuscles, 3);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={[
         title,
-        date,
+        longDateLabel(startedMs),
         ...totals,
         workout.prCount > 0 ? countLabel(workout.prCount, "PR") : null,
-        workout.reactionCount > 0
-          ? countLabel(workout.reactionCount, "reaction")
-          : null,
       ]
         .filter(Boolean)
         .join(", ")}
       accessibilityHint="Shows every set"
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.row,
+        divider && styles.divider,
+        pressed && styles.pressed,
+      ]}
     >
-      <View style={styles.rowHead}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
-          {title}
+      <View style={styles.rowDate}>
+        <Text role="date">
+          {Number.isFinite(startedMs) ? day.getDate() : ""}
         </Text>
-        {date ? <Text style={styles.rowDate}>{date}</Text> : null}
+        <Text role="minimum">
+          {Number.isFinite(startedMs) ? DAYS_SHORT[day.getDay()] : ""}
+        </Text>
       </View>
-      <Text style={styles.rowTotals}>{totals.join(" · ")}</Text>
-      {(muscles.length > 0 ||
-        workout.prCount > 0 ||
-        workout.reactionCount > 0) && (
-        <View style={styles.rowTags}>
-          {muscles.map((m) => (
-            <View key={m} style={styles.tag}>
-              <Text style={styles.tagText}>{m}</Text>
-            </View>
-          ))}
-          <View style={styles.flex} />
-          {workout.prCount > 0 && (
-            <View style={[styles.tag, styles.prTag]}>
-              <Text style={styles.tagText}>
-                {countLabel(workout.prCount, "PR")}
-              </Text>
-            </View>
-          )}
-          {workout.reactionCount > 0 && (
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>👏 {workout.reactionCount}</Text>
-            </View>
-          )}
-        </View>
-      )}
-      {shown.length > 0 && (
-        <View style={styles.preview}>
-          {shown.map((e) => (
-            <View key={e.entryId} style={styles.previewLine}>
-              <Text style={styles.previewCount}>{e.completedSetCount} ×</Text>
-              <Text style={styles.previewName} numberOfLines={1}>
-                {e.exerciseName ?? "Unknown exercise"}
-              </Text>
-            </View>
-          ))}
-          {more > 0 && (
-            <Text style={styles.previewMore}>
-              + {countLabel(more, "more exercise")}
-            </Text>
-          )}
-        </View>
-      )}
+      <View style={styles.flex}>
+        <Text style={styles.rowTitle}>{title}</Text>
+        <Text role="small">{totals.join(", ")}</Text>
+        {shown.map((e) => (
+          <Text key={e.entryId} role="small" numberOfLines={1}>
+            {e.completedSetCount} × {e.exerciseName ?? "Unknown exercise"}
+          </Text>
+        ))}
+        {more > 0 && (
+          <Text role="small">and {countLabel(more, "more exercise")}</Text>
+        )}
+      </View>
+      {workout.prCount > 0 && <PrMark />}
     </Pressable>
   );
 }
+
+const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Sets, reps, volume and percent against the last comparable workout (Setgraph). */
 export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
@@ -276,10 +267,10 @@ export function ProgressChart({
     <View style={styles.chartCard}>
       <View style={styles.chartHead}>
         <View style={styles.flex}>
-          <Text style={styles.chartValue} accessibilityLiveRegion="polite">
+          <Text role="date" accessibilityLiveRegion="polite">
             {pick ? formatMetric(pick.value, metric, unit) : "–"}
           </Text>
-          <Text style={styles.chartSub}>
+          <Text role="small">
             {[
               label,
               pickPoint
@@ -287,20 +278,16 @@ export function ProgressChart({
                 : null,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           </Text>
         </View>
         {change !== null && (
           <View
-            style={[
-              styles.changePill,
-              change > 0 && styles.changeUp,
-              change < 0 && styles.changeDown,
-            ]}
+            style={styles.changePill}
             accessible
             accessibilityLabel={`${signed(Math.round(change), (n) => `${n}%`)} over this range`}
           >
-            <Text style={styles.changeText}>
+            <Text style={[styles.changeText, change < 0 && styles.down]}>
               {signed(Math.round(change), (n) => `${n}%`)}
             </Text>
           </View>
@@ -399,147 +386,62 @@ export function ProgressChart({
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
   pressed: { opacity: 0.7 },
-  streak: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 4,
-    alignSelf: "flex-start",
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: c.secondary,
-  },
-  streakOn: { backgroundColor: c.primary },
-  streakValue: {
-    fontSize: 17,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  streakText: { fontSize: 14, fontWeight: "600" },
-  streakBest: { fontSize: 13, opacity: 0.8 },
-  streakOnText: { color: c.onPrimary },
-  week: { flexDirection: "row", justifyContent: "space-between" },
-  weekDay: { alignItems: "center", gap: 6, flex: 1 },
-  weekLetter: { fontSize: 12, fontWeight: "600", color: c.muted },
-  weekToday: { color: c.text },
-  weekDot: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  week: { gap: 6 },
+  weekRow: { flexDirection: "row", gap: 6 },
+  weekLetter: { flex: 1, textAlign: "center" },
+  weekToday: { color: c.text, fontWeight: "600" },
+  weekDay: {
+    flex: 1,
+    height: 40,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.background,
   },
-  weekDotOn: { backgroundColor: c.text },
-  weekDotToday: { borderWidth: 2, borderColor: c.primary },
-  weekDotFuture: { opacity: 0.45 },
-  weekNumber: {
-    fontSize: 14,
-    fontWeight: "600",
-    fontVariant: ["tabular-nums"],
-  },
-  weekNumberOn: { color: c.background, fontWeight: "800" },
-  weekNumberFuture: { color: c.muted },
+  weekDayOn: { backgroundColor: c.text },
+  weekDayToday: { borderWidth: 2, borderColor: c.text },
+  weekNumber: { fontSize: 14, color: c.muted },
+  weekNumberOn: { color: c.background, fontWeight: "600" },
+  weekNumberFuture: { color: c.faint },
   row: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-    backgroundColor: c.surface,
-  },
-  rowHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  rowTitle: { flex: 1, fontSize: 17, fontWeight: "700" },
-  rowDate: { fontSize: 13, color: c.muted },
-  rowTotals: { fontSize: 14, color: c.muted, fontVariant: ["tabular-nums"] },
-  rowTags: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
+    alignItems: "flex-start",
+    gap: 14,
+    paddingVertical: 12,
+    minHeight: 48,
   },
-  tag: {
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    backgroundColor: c.secondary,
-  },
-  prTag: { backgroundColor: c.secondary },
-  tagText: { fontSize: 12, fontWeight: "600" },
-  preview: {
-    gap: 3,
-    borderTopWidth: 1,
-    borderTopColor: c.background,
-    paddingTop: 8,
-  },
-  previewLine: { flexDirection: "row", gap: 8 },
-  previewCount: {
-    width: 28,
-    fontSize: 14,
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-    textAlign: "right",
-  },
-  previewName: { flex: 1, fontSize: 14 },
-  previewMore: { fontSize: 13, color: c.muted, marginLeft: 36 },
-  deltas: { flexDirection: "row", gap: 8 },
-  delta: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    gap: 2,
-    backgroundColor: c.background,
-  },
-  deltaValue: {
-    fontSize: 16,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  deltaLabel: { fontSize: 12, color: c.muted },
+  divider: { borderTopWidth: 1, borderColor: c.line },
+  rowDate: { width: 40, alignItems: "center" },
+  rowTitle: { fontWeight: "600" },
+  deltas: { flexDirection: "row", gap: 16 },
+  delta: { flex: 1, gap: 0 },
+  deltaValue: { fontSize: 20, fontWeight: "600" },
+  deltaLabel: { fontSize: 13, color: c.muted },
   up: { color: c.text },
   down: { color: c.muted },
-  chartCard: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 12,
-    backgroundColor: c.surface,
-  },
+  chartCard: { gap: 12 },
   chartHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  chartValue: {
-    fontSize: 26,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  chartSub: { fontSize: 13, color: c.muted },
   changePill: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     backgroundColor: c.secondary,
   },
-  changeUp: { backgroundColor: c.secondary },
-  changeDown: { backgroundColor: c.secondary },
-  changeText: {
-    fontSize: 13,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
+  changeText: { fontSize: 14, fontWeight: "600" },
   plot: { height: CHART_HEIGHT, position: "relative" },
   grid: {
     position: "absolute",
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: c.background,
+    backgroundColor: c.line,
   },
   axis: {
     position: "absolute",
     right: 0,
     width: AXIS_WIDTH,
     textAlign: "right",
-    fontSize: 11,
+    fontSize: 13,
     color: c.muted,
-    fontVariant: ["tabular-nums"],
   },
   // Centred on the top and bottom guide lines.
   axisTop: { top: 4 },
@@ -554,10 +456,10 @@ const useStyles = themedStyles((c) => ({
     position: "absolute",
     backgroundColor: c.primary,
     borderWidth: 2,
-    borderColor: c.surface,
+    borderColor: c.background,
   },
   dotBest: { backgroundColor: c.secondary, borderColor: c.primary },
   dotOn: { borderColor: c.text, borderWidth: 3 },
   xAxis: { flexDirection: "row", justifyContent: "space-between" },
-  axisText: { fontSize: 11, color: c.muted },
+  axisText: { fontSize: 13, color: c.muted },
 }));

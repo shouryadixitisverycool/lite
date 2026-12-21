@@ -15,13 +15,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, Pressable, SectionList, View } from "react-native";
+import { Alert, Keyboard, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import {
-  ChipGroup,
+  ChipRow,
+  Divider,
   ExerciseRow,
   ListHeader,
   OptionChips,
@@ -132,7 +133,14 @@ export default function ExercisePickerScreen() {
       <Stack.Screen
         options={{
           title: workoutId ? "Add exercise" : "Exercises",
-          headerRight: () => <NewButton onPress={createNew} />,
+          headerRight: () => (
+            <Button
+              label="Custom"
+              kind="plain"
+              accessibilityLabel="New custom exercise"
+              onPress={createNew}
+            />
+          ),
         }}
       />
       <View style={styles.top}>
@@ -146,7 +154,7 @@ export default function ExercisePickerScreen() {
           autoCapitalize="none"
           returnKeyType="search"
         />
-        <View style={styles.filterRow}>
+        <ChipRow>
           <Chip
             label={`${filter.muscle ? muscleLabel(filter.muscle) : "Muscle"} ${panel === "muscle" ? "▴" : "▾"}`}
             accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
@@ -162,28 +170,25 @@ export default function ExercisePickerScreen() {
             onPress={() => togglePanel("equipment")}
           />
           <Chip
-            label="Custom"
+            label="Mine"
             accessibilityLabel="Only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />
           {filtering && (
-            <Pressable
+            <Button
+              label="Clear"
+              kind="plain"
+              accessibilityLabel="Clear search and filters"
               onPress={() => {
                 setFilter(NO_FILTER);
                 setPanel(null);
               }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search and filters"
-              style={styles.clearAll}
-            >
-              <Text style={styles.clearAllText}>Clear</Text>
-            </Pressable>
+            />
           )}
-        </View>
+        </ChipRow>
         {panel === "muscle" && (
-          <ChipGroup>
+          <ChipRow>
             <OptionChips<Muscle>
               options={MUSCLES}
               value={filter.muscle as Muscle | null}
@@ -194,10 +199,10 @@ export default function ExercisePickerScreen() {
                 setPanel(null);
               }}
             />
-          </ChipGroup>
+          </ChipRow>
         )}
         {panel === "equipment" && (
-          <ChipGroup>
+          <ChipRow>
             <OptionChips<Equipment>
               options={EQUIPMENT}
               value={filter.equipment as Equipment | null}
@@ -208,7 +213,7 @@ export default function ExercisePickerScreen() {
                 setPanel(null);
               }}
             />
-          </ChipGroup>
+          </ChipRow>
         )}
       </View>
       {catalog.ready && (
@@ -224,6 +229,7 @@ export default function ExercisePickerScreen() {
               pickHint={item.archived ? "Shows details" : pickHint}
             />
           )}
+          ItemSeparatorComponent={Divider}
           renderSectionHeader={({ section }) =>
             section.data.length > 0 || section.key === "results" ? (
               <ListHeader title={section.title} />
@@ -239,7 +245,7 @@ export default function ExercisePickerScreen() {
           ListFooterComponent={
             <View style={styles.footer}>
               {empty && (
-                <Text style={styles.emptyText}>
+                <Text role="small">
                   {filter.mine && !isFiltering(filter)
                     ? "You haven't made any exercises yet."
                     : typed
@@ -260,33 +266,9 @@ export default function ExercisePickerScreen() {
   );
 }
 
-function NewButton({ onPress }: { onPress: () => void }) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="New custom exercise"
-    >
-      <Text style={styles.headerAction}>New</Text>
-    </Pressable>
-  );
-}
-
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
-  top: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 12 },
-  filterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  clearAll: { minHeight: 36, justifyContent: "center", paddingHorizontal: 6 },
-  clearAllText: { fontSize: 14, fontWeight: "600", color: c.primary },
-  list: { paddingHorizontal: 16, paddingBottom: 32 },
-  footer: { paddingTop: 16, gap: 12, alignItems: "center" },
-  emptyText: { fontSize: 15, color: c.muted, textAlign: "center" },
-  headerAction: { color: c.primary, fontSize: 16, fontWeight: "600" },
+  top: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  list: { paddingHorizontal: 16 },
+  footer: { paddingTop: 24, gap: 12 },
 }));

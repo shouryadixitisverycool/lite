@@ -31,7 +31,6 @@ import {
   FadeIn,
   LiveDot,
   Note,
-  PrBadge,
   ReactionChip,
   StatRow,
   Tag,
@@ -41,7 +40,6 @@ import { useCopyFriendWorkout } from "@/friends/copy";
 import {
   durationLabel,
   elapsedLabel,
-  prKindLabel,
   reactionSummary,
   setValueLabel,
   whenLabel,
@@ -56,6 +54,7 @@ import {
 } from "@/friends/stats";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
+import { PrMark } from "@/workout/pr-mark";
 
 // Keeps elapsed time current while the friend trains. Sets arrive through sync, not this clock.
 const LIVE_CLOCK_MS = 30_000;
@@ -177,17 +176,9 @@ export default function FriendWorkoutScreen() {
     return (
       <View style={styles.screen}>
         {header}
-        <Card>
-          <Text style={styles.goneTitle}>
-            This workout is no longer available.
-          </Text>
-          <Text style={styles.muted}>
-            It was deleted, or you're no longer friends.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button label="Back" kind="primary" onPress={goBack} />
-          </View>
-        </Card>
+        <Text role="heading">This workout is no longer available.</Text>
+        <Text role="small">It was deleted, or you're no longer friends.</Text>
+        <Button label="Back" kind="primary" onPress={goBack} />
       </View>
     );
   }
@@ -231,7 +222,7 @@ export default function FriendWorkoutScreen() {
         </View>
       )}
       {detail.isTrainingNow && detail.entries.length === 0 && (
-        <Text style={styles.waiting}>
+        <Text role="small" style={styles.waiting}>
           Just started. Sets will appear here as they log them.
         </Text>
       )}
@@ -263,7 +254,7 @@ export default function FriendWorkoutScreen() {
             >
               <View style={styles.supersetHead}>
                 <Tag label="Superset" tone="accent" />
-                <Text style={styles.muted}>
+                <Text role="small">
                   {countLabel(group.items.length, "exercise")}, back to back
                 </Text>
               </View>
@@ -321,29 +312,35 @@ function StatusCard({
     );
     const title = detail.workout.title.trim();
     return (
-      <View style={[styles.status, styles.statusLive]}>
-        <View style={styles.statusRow}>
-          <LiveDot size={12} />
-          <Text style={styles.liveTitle}>Training now</Text>
+      <View style={styles.status}>
+        {/* The live dot stands for "Training now" (spec call 36). */}
+        <View
+          style={styles.statusRow}
+          accessible
+          accessibilityLabel={`${title || "Workout"}, training now`}
+        >
+          <Text role="title" style={styles.grow}>
+            {title || "Workout"}
+          </Text>
+          <LiveDot size={10} />
         </View>
-        {title ? <Text style={styles.liveWorkout}>{title}</Text> : null}
         <View style={styles.metaRow}>
           {elapsed && (
             <>
-              <Text style={styles.statusMeta}>{elapsed}</Text>
-              {/* Visual only: screen readers would say "dot". */}
+              <Text role="small">{elapsed}</Text>
+              {/* Visual only, so the two lines read as one sentence. */}
               <Text
-                style={styles.statusMeta}
+                role="small"
                 accessibilityElementsHidden
                 importantForAccessibility="no"
               >
-                {" · "}
+                {", "}
               </Text>
             </>
           )}
           {/* Only the set count is live: elapsed time changes every minute
               and would be read out each time. */}
-          <Text style={styles.statusMeta} accessibilityLiveRegion="polite">
+          <Text role="small" accessibilityLiveRegion="polite">
             {sets}
           </Text>
         </View>
@@ -367,13 +364,11 @@ function StatusCard({
     sets,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   return (
-    <View style={[styles.status, styles.statusDone]}>
-      <Text style={styles.workoutTitle}>
-        {detail.workout.title.trim() || "Workout"}
-      </Text>
-      <Text style={styles.statusMeta}>{meta}</Text>
+    <View style={styles.status}>
+      <Text role="title">{detail.workout.title.trim() || "Workout"}</Text>
+      <Text role="small">{meta}</Text>
       {detail.completedSetCount > 0 && stats}
       <TagRow labels={muscles} />
       {notes && <Note text={notes} />}
@@ -405,7 +400,9 @@ function EntryCard({
   const notes = noteText(entry.entry.notes);
   return (
     <Card>
-      <Text style={styles.exercise}>{name}</Text>
+      <Text role="heading" style={styles.exercise}>
+        {name}
+      </Text>
       {notes && <Note text={notes} />}
       {entry.sets.map(({ set, reactions }, i) => {
         const value = setValueLabel(set, unit);
@@ -415,20 +412,14 @@ function EntryCard({
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
               <View style={styles.setLabel}>
-                <Text style={styles.setLabelText} numberOfLines={1}>
+                <Text role="small" numberOfLines={1}>
                   {label}
                 </Text>
               </View>
               <View style={styles.setBody}>
-                <Text style={styles.setValue}>{value || "Done"}</Text>
-                {rpe && <Text style={styles.rpe}>{rpe}</Text>}
-                {set.prKinds.length > 0 && (
-                  <View style={styles.badges}>
-                    {set.prKinds.map((k) => (
-                      <PrBadge key={k}>{prKindLabel(k)}</PrBadge>
-                    ))}
-                  </View>
-                )}
+                <Text role="value">{value || "Done"}</Text>
+                {set.prKinds.length > 0 && <PrMark />}
+                {rpe && <Text role="small">{rpe}</Text>}
               </View>
               {set.prKinds.length > 0 && (
                 <ReactionChip
@@ -437,6 +428,14 @@ function EntryCard({
                   onPress={() => onReact(set.id)}
                 />
               )}
+              {/* Every set a friend shares is logged, so the check only shows it. */}
+              <View
+                style={styles.check}
+                importantForAccessibility="no"
+                accessibilityElementsHidden
+              >
+                <Text style={styles.checkText}>✓</Text>
+              </View>
             </View>
           </FadeIn>
         );
@@ -446,65 +445,43 @@ function EntryCard({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  status: { gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
-  statusDone: { gap: 10 },
-  statusLive: {
-    gap: 10,
-    borderRadius: 16,
-    // Both axes, because `status` sets paddingHorizontal, which beats padding.
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    backgroundColor: c.surface,
-  },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  grow: { flex: 1, minWidth: 0 },
+  status: { gap: 8 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  liveTitle: { fontSize: 20, fontWeight: "700" },
-  liveWorkout: { fontSize: 17, fontWeight: "600" },
-  workoutTitle: { fontSize: 24, fontWeight: "700" },
-  statusMeta: { fontSize: 15, color: c.muted, fontVariant: ["tabular-nums"] },
-  waiting: { color: c.muted, fontSize: 15, textAlign: "center", padding: 24 },
-  exercise: { fontSize: 17, fontWeight: "600", marginBottom: 2 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  waiting: { textAlign: "center", padding: 24 },
+  exercise: { marginBottom: 2 },
   setRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 40,
+    minHeight: 52,
   },
-  setLabel: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  setLabelText: { fontSize: 13, fontWeight: "700" },
+  setLabel: { width: 28, alignItems: "center" },
   setBody: {
     flex: 1,
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
   },
-  setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
-  badges: { flexDirection: "row", gap: 4 },
+  check: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.done,
+  },
+  checkText: { fontSize: 22, color: c.onDone },
   footer: { alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
   action: { flex: 1 },
-  rpe: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-  },
   superset: {
     gap: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: c.primary,
+    borderLeftWidth: 2,
+    borderLeftColor: c.text,
     paddingLeft: 10,
   },
   supersetHead: { flexDirection: "row", alignItems: "center", gap: 8 },

@@ -99,6 +99,12 @@ export function shortDateLabel(ms: number, nowMs: number): string | null {
     : `${base} ${d.getFullYear()}`;
 }
 
+/** "Wednesday 16 December", home's title. */
+export function todayTitle(ms: number): string {
+  const d = new Date(ms);
+  return `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
+}
+
 /** "Monday, 14 December 2026 at 09:30". */
 export function longDateLabel(ms: number): string | null {
   if (!Number.isFinite(ms)) return null;

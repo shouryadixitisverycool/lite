@@ -467,7 +467,7 @@ function ExerciseBlock({
                 style={styles.reactions}
                 accessibilityLabel={`${who} reacted to this set`}
               >
-                👏 {who}
+                Clapped by {who}
               </Text>
             )}
           </View>

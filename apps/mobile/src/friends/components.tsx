@@ -33,7 +33,7 @@ export function useReduceMotion(): boolean | null {
   return reduce;
 }
 
-/** The green "training now" dot. A soft ring pulses around it unless reduce motion is on. */
+/** The `ink` "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
   const styles = useStyles();
   const reduce = useReduceMotion() !== false;
@@ -115,7 +115,7 @@ export function FadeIn({
     if (reduce) return opacity.setValue(1);
     const anim = Animated.timing(opacity, {
       toValue: 1,
-      duration: 250,
+      duration: 120,
       useNativeDriver: true,
     });
     anim.start();
@@ -124,7 +124,7 @@ export function FadeIn({
   return <Animated.View style={{ opacity }}>{children}</Animated.View>;
 }
 
-/** A rounded card that lifts off the screen background. Tappable when given `onPress`. */
+/** A block of related lines with a divider under it (UI v1 has no cards). Tappable when given `onPress`. */
 export function Card({
   children,
   onPress,
@@ -154,15 +154,16 @@ export function Card({
 export function SectionTitle({ title }: { title: string }) {
   const styles = useStyles();
   return (
-    <Text style={styles.section} accessibilityRole="header">
+    <Text role="heading" style={styles.section} accessibilityRole="header">
       {title}
     </Text>
   );
 }
 
 /**
- * One-tap reaction on a friend's PR set. Shows the count, and fills in when
- * you've reacted. The label says who reacted, for screen readers.
+ * One-tap clap on a friend's PR set: "Clap", or "Clapped" filled in `ink`
+ * once you have. A second tap takes it back. The count follows in Small, and
+ * the hint says who clapped, for screen readers.
  */
 export function ReactionChip({
   summary,
@@ -176,29 +177,28 @@ export function ReactionChip({
 }) {
   const styles = useStyles();
   const who = namesLabel(summary.names);
+  const on = summary.reactedByMe;
   return (
     <Pressable
       onPress={onPress}
       hitSlop={6}
       accessibilityRole="button"
-      accessibilityState={{ selected: summary.reactedByMe }}
+      accessibilityState={{ selected: on }}
       accessibilityLabel={
-        summary.reactedByMe
-          ? `Remove your reaction to ${label}`
-          : `React to ${label}`
+        on ? `Take back your clap on ${label}` : `Clap for ${label}`
       }
-      accessibilityHint={who ? `Reacted: ${who}` : undefined}
+      accessibilityHint={who ? `Clapped: ${who}` : undefined}
       style={({ pressed }) => [
         styles.chip,
-        summary.reactedByMe && styles.chipOn,
+        on && styles.chipOn,
         pressed && styles.pressed,
       ]}
     >
-      <Text style={styles.chipIcon}>👏</Text>
+      <Text style={[styles.chipText, on && styles.chipOnText]}>
+        {on ? "Clapped" : "Clap"}
+      </Text>
       {summary.count > 0 && (
-        <Text
-          style={[styles.chipCount, summary.reactedByMe && styles.chipOnText]}
-        >
+        <Text role="small" style={on && styles.chipOnText}>
           {summary.count}
         </Text>
       )}
@@ -215,7 +215,7 @@ export function PrBadge({ children }: { children: string }) {
   );
 }
 
-/** A round initial for a friend, or for you in the primary colour. */
+/** A friend's initial in a radius 8 square, or yours in `ink`. */
 export function Avatar({
   name,
   size = 40,
@@ -233,7 +233,7 @@ export function Avatar({
       style={[
         styles.avatar,
         highlight && styles.avatarSelf,
-        { width: size, height: size, borderRadius: size / 2 },
+        { width: size, height: size },
       ]}
       importantForAccessibility="no"
       accessibilityElementsHidden
@@ -251,7 +251,7 @@ export function Avatar({
   );
 }
 
-/** A small tonal pill, like a muscle name or "Superset". */
+/** A small `raised` label, like "Superset". `accent` fills it with `ink`. */
 export function Tag({
   label,
   tone = "plain",
@@ -278,16 +278,10 @@ export function Tag({
   );
 }
 
+/** Muscle names as one Small line, "Chest, Triceps" (UI v1 has no tags for these). */
 export function TagRow({ labels }: { labels: readonly string[] }) {
-  const styles = useStyles();
   if (labels.length === 0) return null;
-  return (
-    <View style={styles.tagRow}>
-      {labels.map((l) => (
-        <Tag key={l} label={l} />
-      ))}
-    </View>
-  );
+  return <Text role="small">{labels.join(", ")}</Text>;
 }
 
 /** A row of big numbers with small labels under them, like "5,230 kg / Volume". */
@@ -310,10 +304,10 @@ export function StatRow({
           accessible
           accessibilityLabel={`${s.label}: ${s.value}`}
         >
-          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+          <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
             {s.value}
           </Text>
-          <Text style={styles.statLabel} numberOfLines={1}>
+          <Text role="small" numberOfLines={1}>
             {s.label}
           </Text>
         </View>
@@ -333,14 +327,14 @@ export function Note({
   const styles = useStyles();
   return (
     <View style={styles.note}>
-      <Text style={styles.noteText} numberOfLines={numberOfLines}>
+      <Text role="small" numberOfLines={numberOfLines}>
         {text}
       </Text>
     </View>
   );
 }
 
-/** One choice out of a few, as a row of chips that fill the width. */
+/** One choice out of a few, as a row of chips that fill the width. Selected is filled in `ink`. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -384,7 +378,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** A full-width tappable row inside a card, with a chevron: "Leaderboards ›". */
+/** A full-width tappable row between dividers, with a chevron: "Leaderboards ›". */
 export function LinkRow({
   title,
   subtitle,
@@ -408,7 +402,7 @@ export function LinkRow({
       <View style={styles.linkBody}>
         <Text style={styles.linkTitle}>{title}</Text>
         {subtitle ? (
-          <Text style={styles.linkSubtitle} numberOfLines={1}>
+          <Text role="small" numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
@@ -418,123 +412,98 @@ export function LinkRow({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   avatar: {
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
   avatarSelf: { backgroundColor: c.primary },
-  avatarText: { fontWeight: "700" },
+  avatarText: { fontWeight: "600" },
   avatarSelfText: { color: c.onPrimary },
   tag: {
     borderRadius: 8,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     backgroundColor: c.secondary,
     flexShrink: 1,
   },
   tagAccent: { backgroundColor: c.primary },
   tagPr: { backgroundColor: c.secondary },
-  tagText: { fontSize: 12, fontWeight: "600" },
+  tagText: { fontSize: 13, fontWeight: "600" },
   tagAccentText: { color: c.onPrimary },
-  tagRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  statRow: { flexDirection: "row", gap: 8 },
-  stat: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    backgroundColor: c.background,
-    alignItems: "center",
-    gap: 2,
-  },
-  statValue: {
-    fontSize: 17,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  statLabel: { fontSize: 12, color: c.muted },
+  statRow: { flexDirection: "row", gap: 16 },
+  stat: { flex: 1, gap: 0 },
   note: {
-    borderLeftWidth: 3,
-    borderLeftColor: c.secondary,
+    borderLeftWidth: 2,
+    borderLeftColor: c.line,
     paddingLeft: 10,
     paddingVertical: 2,
   },
-  noteText: { fontSize: 14, fontStyle: "italic", color: c.muted },
-  segmented: {
-    flexDirection: "row",
-    borderRadius: 20,
-    padding: 3,
-    gap: 3,
-    backgroundColor: c.surface,
-  },
+  segmented: { flexDirection: "row", gap: 8 },
   segment: {
     flex: 1,
     minHeight: 40,
-    borderRadius: 17,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
+    // Unselected follows the secondary button: outlined in light, filled in dark.
+    borderWidth: 1.5,
+    borderColor: dark ? c.secondary : c.text,
+    backgroundColor: dark ? c.secondary : undefined,
   },
-  segmentOn: { backgroundColor: c.primary },
-  segmentText: { fontSize: 14, fontWeight: "600", color: c.muted },
+  segmentOn: { backgroundColor: c.primary, borderColor: c.primary },
+  segmentText: { fontSize: 14, fontWeight: "600" },
   segmentOnText: { color: c.onPrimary },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 48,
-    borderRadius: 16,
-    paddingHorizontal: 16,
+    minHeight: 56,
     paddingVertical: 12,
-    backgroundColor: c.surface,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: c.line,
   },
   linkBody: { flex: 1, gap: 2 },
-  linkTitle: { fontSize: 16, fontWeight: "600" },
-  linkSubtitle: { fontSize: 14, color: c.muted },
+  linkTitle: { fontWeight: "600" },
   chevron: { fontSize: 24, color: c.muted, marginTop: -2 },
   dotBox: { alignItems: "center", justifyContent: "center" },
   dot: { backgroundColor: c.text },
   dotRing: { position: "absolute", backgroundColor: c.text },
   card: {
-    borderRadius: 16,
-    padding: 16,
+    paddingTop: 4,
+    paddingBottom: 16,
     gap: 8,
-    backgroundColor: c.surface,
+    borderBottomWidth: 1,
+    borderColor: c.line,
   },
   pressed: { opacity: 0.7 },
-  section: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    marginTop: 8,
-    marginHorizontal: 4,
-  },
+  section: { marginTop: 12 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    minHeight: 32,
-    // Wide enough for the icon and a count, so reacting doesn't shift the row.
-    minWidth: 64,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: c.secondary,
+    gap: 6,
+    minHeight: 40,
+    // Wide enough for "Clapped" and a count, so clapping doesn't shift the row.
+    minWidth: 76,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: dark ? c.secondary : c.text,
+    backgroundColor: dark ? c.secondary : undefined,
     justifyContent: "center",
   },
   chipOn: { backgroundColor: c.primary, borderColor: c.primary },
-  chipIcon: { fontSize: 15 },
-  chipCount: { fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  chipText: { fontSize: 14, fontWeight: "600" },
   chipOnText: { color: c.onPrimary },
   badge: {
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 1,
     backgroundColor: c.secondary,
   },
-  badgeText: { fontSize: 12, fontWeight: "700" },
+  badgeText: { fontSize: 13, fontWeight: "600" },
 }));

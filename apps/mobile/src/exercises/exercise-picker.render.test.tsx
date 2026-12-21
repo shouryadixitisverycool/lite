@@ -335,6 +335,18 @@ describe("exercise picker and custom exercises", () => {
     return screen.findByLabelText("Search exercises");
   }
 
+  it("opens the library from home, where a row shows details instead of adding", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/" });
+    await fireEvent.press(await findButton("Exercises"));
+    const search = await screen.findByLabelText("Search exercises");
+    expect(router.getPathname()).toBe("/exercises");
+    await fireEvent.changeText(search, "barbell squat");
+    await fireEvent.press(await findButton(row("Barbell Squat")));
+    expect(await screen.findByText("How to do it")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add to workout" })).toBeNull();
+  });
+
   it("searches, filters, shows instructions, adds a library exercise and remembers it as recent", async () => {
     const router = await startWorkout();
     const search = await openPicker();
@@ -382,7 +394,7 @@ describe("exercise picker and custom exercises", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText(BENCH.name)).toBeTruthy();
-    expect(screen.getByText("Chest · Barbell")).toBeTruthy();
+    expect(screen.getByText("Barbell, Chest")).toBeTruthy();
 
     // The deck's stepper has the barbell's 2.5 kg step, so equipment resolved.
     expect(screen.getByText("+2.5")).toBeTruthy();
@@ -423,7 +435,7 @@ describe("exercise picker and custom exercises", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText("Nordic curl")).toBeTruthy();
-    expect(screen.getByText("Hamstrings · Bodyweight")).toBeTruthy();
+    expect(screen.getByText("Bodyweight, Hamstrings")).toBeTruthy();
     expect(customRows()).toEqual([
       expect.objectContaining({
         name: "Nordic curl",

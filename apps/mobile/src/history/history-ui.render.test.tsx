@@ -405,7 +405,7 @@ describe("home, history and progress", () => {
 
     // Both claps on one set make one row, and it opens that workout.
     const reaction = screen.getByRole("button", {
-      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
+      name: `Jun and Mira clapped your ${BENCH_NAME} 100 kg × 5`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
@@ -418,11 +418,21 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
+  it("leaves a workout finished with no sets out of Recent", async () => {
+    seedHistory();
+    net.server.workouts.push(finished("Empty", 0, []));
+    await open("/");
+    expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
+    // Push, Pull and Legs still fill the three rows.
+    expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
+  });
+
   it("opens all history from Home", async () => {
     seedHistory();
     const router = await open("/");
     await fireEvent.press(
-      await screen.findByRole("button", { name: "See all history" }),
+      await screen.findByRole("button", { name: "All workouts" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
@@ -433,14 +443,10 @@ describe("home, history and progress", () => {
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
-    expect(
-      await screen.findByText("Your first workout goes here"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
     expect(screen.getByText("Nothing logged yet")).toBeTruthy();
     expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "See all history" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
   });
 
   it("pages through history 20 at a time", async () => {

@@ -474,7 +474,7 @@ describe("active workout", () => {
         ),
       ).toEqual({ rest_seconds: 120 }),
     );
-    expect(await screen.findByText(/Rest 2:00$/)).toBeTruthy();
+    expect(await screen.findByText(/rest 2:00$/)).toBeTruthy();
 
     // An exercise note.
     await fireEvent.press(

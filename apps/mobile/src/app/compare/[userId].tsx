@@ -74,16 +74,12 @@ export default function CompareScreen() {
     return (
       <View style={styles.screen}>
         {header}
-        <Card>
-          <Text style={styles.goneTitle}>You're no longer friends.</Text>
-          <View style={styles.goneAction}>
-            <Button
-              label="Back to friends"
-              kind="primary"
-              onPress={() => router.dismissTo("/friends")}
-            />
-          </View>
-        </Card>
+        <Text role="heading">You're no longer friends.</Text>
+        <Button
+          label="Back to friends"
+          kind="primary"
+          onPress={() => router.dismissTo("/friends")}
+        />
       </View>
     );
 
@@ -140,11 +136,9 @@ export default function CompareScreen() {
       />
 
       {current === null ? null : empty ? (
-        <Card>
-          <Text style={styles.muted}>
-            Neither of you finished a workout in this range. Try a longer one.
-          </Text>
-        </Card>
+        <Text role="small">
+          Neither of you finished a workout in this range. Try a longer one.
+        </Text>
       ) : (
         <>
           <Card>
@@ -199,7 +193,7 @@ export default function CompareScreen() {
                     </View>
                   </View>
                 ))}
-                <Text style={styles.footnote}>
+                <Text role="minimum" style={styles.footnote}>
                   Share of each lifter's own sets, so more volume doesn't win
                   every row.
                 </Text>
@@ -209,11 +203,7 @@ export default function CompareScreen() {
 
           <SectionTitle title="Exercises you both do" />
           {current.sharedExercises.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                No exercise in common in this range yet.
-              </Text>
-            </Card>
+            <Text role="small">No exercise in common in this range yet.</Text>
           ) : (
             <>
               {shared.map((ex) => {
@@ -270,9 +260,11 @@ function Legend({ friendName }: { friendName: string }) {
       accessibilityElementsHidden
     >
       <View style={[styles.swatch, styles.selfFill]} />
-      <Text style={styles.legendText}>You</Text>
+      <Text role="minimum" style={styles.legendText}>
+        You
+      </Text>
       <View style={[styles.swatch, styles.friendFill]} />
-      <Text style={styles.legendText} numberOfLines={1}>
+      <Text role="minimum" style={styles.legendText} numberOfLines={1}>
         {friendName}
       </Text>
     </View>
@@ -309,7 +301,7 @@ function TotalRow({
         >
           {format(self)}
         </Text>
-        <Text style={styles.totalLabel}>{label}</Text>
+        <Text role="small">{label}</Text>
         <Text
           style={[
             styles.totalValue,
@@ -354,7 +346,9 @@ function ShareBar({ share, who }: { share: number; who: "self" | "friend" }) {
           ]}
         />
       </View>
-      <Text style={styles.sharePct}>{percentLabel(share)}</Text>
+      <Text role="minimum" style={styles.sharePct}>
+        {percentLabel(share)}
+      </Text>
     </View>
   );
 }
@@ -385,26 +379,21 @@ function LifterBest({
       accessible
       accessibilityLabel={`${who}: best ${best || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${leads ? ", ahead" : ""}`}
     >
-      <Text style={styles.lifterName} numberOfLines={1}>
+      <Text role="small" numberOfLines={1}>
         {who}
-        {leads ? " 🏆" : ""}
+        {leads ? ", ahead" : ""}
       </Text>
       <Text style={styles.lifterBest} numberOfLines={1}>
         {best || "No working sets"}
       </Text>
-      {oneRm ? <Text style={styles.muted}>{oneRm}</Text> : null}
-      <Text style={styles.muted}>
-        {countLabel(stats.completedSetCount, "set")}
-      </Text>
+      {oneRm ? <Text role="small">{oneRm}</Text> : null}
+      <Text role="small">{countLabel(stats.completedSetCount, "set")}</Text>
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   faceoff: {
     flexDirection: "row",
     alignItems: "center",
@@ -413,40 +402,29 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 4,
   },
   side: { flex: 1, alignItems: "center", gap: 6 },
-  sideName: { fontSize: 17, fontWeight: "700" },
-  vs: { fontSize: 15, fontWeight: "800", color: c.muted },
+  sideName: { fontWeight: "600" },
+  vs: { fontSize: 14, color: c.muted },
   total: { gap: 6, paddingVertical: 4 },
   totalHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  totalValue: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
+  totalValue: { flex: 1, fontSize: 20, fontWeight: "600" },
   right: { textAlign: "right" },
-  totalLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
   leadSelf: { color: c.primary },
+  // The friend's side is `muted` so it differs from yours in `ink` (spec call 50).
   leadFriend: { color: c.muted },
   split: {
     flexDirection: "row",
-    height: 8,
-    borderRadius: 4,
+    height: 6,
+    borderRadius: 3,
     overflow: "hidden",
     gap: 2,
   },
-  splitPart: { height: 8 },
-  splitEmpty: { backgroundColor: c.secondary },
+  splitPart: { height: 6 },
+  splitEmpty: { backgroundColor: c.line },
   selfFill: { backgroundColor: c.primary },
   friendFill: { backgroundColor: c.muted },
   legend: { flexDirection: "row", alignItems: "center", gap: 6 },
-  swatch: { width: 10, height: 10, borderRadius: 5 },
-  legendText: { fontSize: 13, color: c.muted, marginRight: 10 },
+  swatch: { width: 10, height: 10, borderRadius: 3 },
+  legendText: { marginRight: 10 },
   muscleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   muscleName: { width: 92, fontSize: 14, fontWeight: "600" },
   muscleBars: { flex: 1, gap: 3 },
@@ -455,35 +433,22 @@ const useStyles = themedStyles((c) => ({
     flex: 1,
     height: 6,
     borderRadius: 3,
-    backgroundColor: c.secondary,
+    backgroundColor: c.line,
     overflow: "hidden",
   },
   shareFill: { height: 6, borderRadius: 3 },
-  sharePct: {
-    width: 36,
-    fontSize: 12,
-    color: c.muted,
-    textAlign: "right",
-    fontVariant: ["tabular-nums"],
-  },
-  footnote: { fontSize: 12, color: c.muted, marginTop: 4 },
-  exercise: { fontSize: 16, fontWeight: "700" },
-  sharedRow: { flexDirection: "row", gap: 8 },
+  sharePct: { width: 40, textAlign: "right" },
+  footnote: { marginTop: 4 },
+  exercise: { fontWeight: "600" },
+  sharedRow: { flexDirection: "row", gap: 16 },
   lifter: {
     flex: 1,
-    borderRadius: 12,
-    padding: 10,
     gap: 2,
-    backgroundColor: c.background,
-    borderWidth: 1,
-    borderColor: c.background,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderColor: c.line,
   },
   leadBorderSelf: { borderColor: c.primary },
   leadBorderFriend: { borderColor: c.muted },
-  lifterName: { fontSize: 13, fontWeight: "700", color: c.muted },
-  lifterBest: {
-    fontSize: 16,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
+  lifterBest: { fontSize: 20, fontWeight: "600" },
 }));

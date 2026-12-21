@@ -805,11 +805,11 @@ function OpenEntry(props: {
   const subtitle = [
     props.exercise ? exerciseSubtitle(props.exercise) : "",
     entry.restSeconds !== null
-      ? `Rest ${restLabel(entry.restSeconds).toLowerCase()}`
+      ? `rest ${restLabel(entry.restSeconds).toLowerCase()}`
       : "",
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const when =
     entry.lastTimeAtMs !== null
       ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
