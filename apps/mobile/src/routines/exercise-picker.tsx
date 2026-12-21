@@ -10,7 +10,7 @@ import {
 } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { Keyboard, SectionList, View } from "react-native";
+import { Keyboard, Pressable, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ChipGroup,
@@ -59,9 +59,15 @@ export function RoutineExercisePicker({
   const [panel, setPanel] = useState<Panel>(null);
   const [picked, setPicked] = useState<readonly Uuid[]>([]);
   const query = useDeferredValue(filter.query);
+  // Archived exercises can't go in a routine until they're unarchived, so
+  // their section goes; the empty message then counts what's really listed.
   const sections = useMemo(
     () =>
-      pickerSections(catalog.items, { ...filter, query }, catalog.recentIds),
+      pickerSections(
+        catalog.items,
+        { ...filter, query },
+        catalog.recentIds,
+      ).filter((s) => s.key !== "archived"),
     [catalog.items, catalog.recentIds, filter, query],
   );
   const update = (patch: Partial<PickerFilter>) =>
@@ -154,23 +160,26 @@ export function RoutineExercisePicker({
       </View>
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
-          // Archived exercises can't go in a routine until they're unarchived.
-          sections={sections.filter((s) => s.key !== "archived")}
+          sections={sections}
           keyExtractor={(item) => item.id}
           extraData={picked}
           renderItem={({ item }) => {
             const order = picked.indexOf(item.id);
             return (
               <View style={styles.row}>
-                <View
-                  style={[styles.check, order >= 0 && styles.checkOn]}
+                {/* Taps on the circle select too. Screen readers use the row, whose hint says the state. */}
+                <Pressable
+                  onPress={() => toggle(item)}
+                  hitSlop={8}
+                  accessible={false}
                   importantForAccessibility="no-hide-descendants"
                   accessibilityElementsHidden
+                  style={[styles.check, order >= 0 && styles.checkOn]}
                 >
                   {order >= 0 && (
                     <Text style={styles.checkText}>{order + 1}</Text>
                   )}
-                </View>
+                </Pressable>
                 <View style={styles.rowMain}>
                   <ExerciseRow
                     item={item}

@@ -6,7 +6,6 @@ import {
 } from "@lite/core";
 import { useEffect, useReducer, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Haptic } from "@/ui/haptic";
 import {
   hideRestNotification,
@@ -41,13 +40,12 @@ export function RestBar(props: {
   const { timer, onChange } = props;
   const state = useRestTick(timer);
   const c = useColors();
-  // The bar sits at the screen's bottom edge, so keep the chips above the home indicator or gesture bar.
-  const { bottom } = useSafeAreaInsets();
+  // Home always shows the tab bar under this bar, and the tab bar keeps clear of the home indicator.
   return (
     <View
       style={[
         styles.bar,
-        { paddingBottom: 12 + bottom },
+        { paddingBottom: 12 },
         state && { backgroundColor: c[PHASE_COLORS[state.phase]] },
       ]}
     >

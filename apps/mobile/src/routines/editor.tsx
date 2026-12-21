@@ -11,9 +11,12 @@ import {
   newSet,
   restLabel,
   restOptions,
+  type SetColumn,
   setFields,
   setTypeName,
 } from "./logic";
+
+const NONE: ReadonlySet<SetColumn> = new Set();
 
 /**
  * One exercise in the routine editor: its name with move and remove buttons,
@@ -29,6 +32,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   unit,
   messages,
   badSets,
+  badNotes,
   onChange,
   onMove,
   onRemove,
@@ -43,7 +47,10 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   unit: WeightUnit;
   /** Problems the last save attempt found in this exercise. */
   messages: readonly string[];
-  badSets: ReadonlySet<string>;
+  /** The inputs to mark, by set key. */
+  badSets: ReadonlyMap<string, ReadonlySet<SetColumn>>;
+  /** The exercise's notes are what's wrong. */
+  badNotes: boolean;
   onChange: (next: DraftExercise) => void;
   onMove: (key: string, by: -1 | 1) => void;
   onRemove: (key: string) => void;
@@ -111,6 +118,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
         onChangeText={(notes) => onChange({ ...exercise, notes })}
         placeholder="Notes, like seat height or grip"
         accessibilityLabel={`Notes for ${name}`}
+        invalid={badNotes}
       />
 
       <View style={styles.restRow}>
@@ -140,6 +148,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           <View
             style={styles.tableHead}
             importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
           >
             <Text style={[styles.colLabel, styles.colSet]}>SET</Text>
             {fields.weight && (
@@ -168,7 +177,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             unit={unit}
             showWeight={fields.weight}
             showReps={fields.reps}
-            invalid={badSets.has(s.key)}
+            invalid={badSets.get(s.key) ?? NONE}
             onType={() => onSetType(exercise.key, s.key)}
             onPatch={(patch) => patchSet(s.key, patch)}
             onRemove={() => removeSet(s.key)}
@@ -220,7 +229,7 @@ function SetRow({
   unit: WeightUnit;
   showWeight: boolean;
   showReps: boolean;
-  invalid: boolean;
+  invalid: ReadonlySet<SetColumn>;
   onType: () => void;
   onPatch: (patch: Partial<DraftSet>) => void;
   onRemove: () => void;
@@ -242,6 +251,7 @@ function SetRow({
           set.type === "warmup" && styles.badgeWarmup,
           set.type === "drop" && styles.badgeDrop,
           set.type === "failure" && styles.badgeFailure,
+          invalid.has("type") && styles.invalid,
           pressed && styles.pressed,
         ]}
       >
@@ -266,7 +276,11 @@ function SetRow({
           selectTextOnFocus
           maxLength={8}
           accessibilityLabel={`${what} weight in ${unit}`}
-          style={[styles.colField, styles.input, invalid && styles.invalid]}
+          style={[
+            styles.colField,
+            styles.input,
+            invalid.has("weight") && styles.invalid,
+          ]}
         />
       )}
       {showReps && (
@@ -281,7 +295,11 @@ function SetRow({
           selectTextOnFocus
           maxLength={4}
           accessibilityLabel={`${what} reps`}
-          style={[styles.colField, styles.input, invalid && styles.invalid]}
+          style={[
+            styles.colField,
+            styles.input,
+            invalid.has("reps") && styles.invalid,
+          ]}
         />
       )}
       {!showWeight && !showReps && (

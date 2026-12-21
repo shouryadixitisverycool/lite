@@ -23,6 +23,10 @@ export const SET_TYPES: readonly SetType[] = [
   "failure",
 ];
 
+export function isKnownSetType(type: string): type is SetType {
+  return (SET_TYPES as readonly string[]).includes(type);
+}
+
 const SET_TYPE_NAMES: Record<SetType, string> = {
   normal: "Normal",
   warmup: "Warm-up",
@@ -231,7 +235,11 @@ export function newSet(previous?: DraftSet): DraftSet {
   // A new set copies the last one, the way most people plan straight sets.
   return {
     key: draftKey(),
-    type: previous?.type === "warmup" ? "normal" : (previous?.type ?? "normal"),
+    // A warm-up's copy is a working set, and a type this app doesn't know isn't copied.
+    type:
+      previous && previous.type !== "warmup" && isKnownSetType(previous.type)
+        ? previous.type
+        : "normal",
     weight: previous?.weight ?? "",
     reps: previous?.reps ?? "",
     durationS: previous?.durationS ?? null,
@@ -268,8 +276,16 @@ export type DraftField =
   | { kind: "folder" }
   | { kind: "notes" }
   | { kind: "exercises" }
-  | { kind: "exercise"; key: string }
-  | { kind: "set"; exerciseKey: string; setKey: string };
+  | { kind: "exercise"; key: string; part: "notes" | "sets" }
+  | {
+      kind: "set";
+      exerciseKey: string;
+      setKey: string;
+      /** The input to mark. */
+      column: SetColumn;
+    };
+
+export type SetColumn = "type" | "weight" | "reps";
 
 export interface DraftProblem {
   field: DraftField;
@@ -283,6 +299,12 @@ export type DraftCheck =
 const WEIGHT_MIN_G = -500_000;
 const WEIGHT_MAX_G = 1_000_000;
 const REPS_MAX = 1_000;
+
+/** Core refuses NUL bytes and unpaired surrogates in names and notes. */
+function badText(text: string): boolean {
+  return text.includes("\0") || !text.isWellFormed();
+}
+const BAD_TEXT = "Remove the unusual characters.";
 
 function parseNumber(text: string): number | null | "bad" {
   const t = text.trim().replace(",", ".");
@@ -301,13 +323,17 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
   const name = draft.name.trim();
   if (name.length === 0)
     problems.push({ field: { kind: "name" }, message: "Give it a name." });
+  else if (badText(name))
+    problems.push({ field: { kind: "name" }, message: BAD_TEXT });
   else if (name.length > MAX_TITLE_LENGTH)
     problems.push({
       field: { kind: "name" },
       message: `Keep the name under ${MAX_TITLE_LENGTH + 1} characters.`,
     });
   const notes = draft.notes.trim();
-  if (notes.length > MAX_NOTES_LENGTH)
+  if (badText(notes))
+    problems.push({ field: { kind: "notes" }, message: BAD_TEXT });
+  else if (notes.length > MAX_NOTES_LENGTH)
     problems.push({
       field: { kind: "notes" },
       message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
@@ -321,31 +347,46 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
   const exercises: RoutineExerciseTemplate[] = [];
   for (const e of draft.exercises) {
     const exNotes = e.notes.trim();
-    if (exNotes.length > MAX_NOTES_LENGTH)
+    if (badText(exNotes))
       problems.push({
-        field: { kind: "exercise", key: e.key },
+        field: { kind: "exercise", key: e.key, part: "notes" },
+        message: BAD_TEXT,
+      });
+    else if (exNotes.length > MAX_NOTES_LENGTH)
+      problems.push({
+        field: { kind: "exercise", key: e.key, part: "notes" },
         message: `Notes can be up to ${MAX_NOTES_LENGTH} characters.`,
       });
     if (e.sets.length > MAX_ROUTINE_SETS_PER_EXERCISE)
       problems.push({
-        field: { kind: "exercise", key: e.key },
+        field: { kind: "exercise", key: e.key, part: "sets" },
         message: `Up to ${MAX_ROUTINE_SETS_PER_EXERCISE} sets per exercise.`,
       });
     const sets = e.sets.map((s) => {
-      const where: DraftField = {
+      const where = (column: SetColumn): DraftField => ({
         kind: "set",
         exerciseKey: e.key,
         setKey: s.key,
-      };
+        column,
+      });
+      // From a newer app or an importer. Core won't save it, so ask for one it knows.
+      if (!isKnownSetType(s.type))
+        problems.push({
+          field: where("type"),
+          message: "Pick a set type for the sets marked in red.",
+        });
       const w = parseNumber(s.weight);
       let weightG: number | null = null;
       if (w === "bad")
-        problems.push({ field: where, message: "Weight must be a number." });
+        problems.push({
+          field: where("weight"),
+          message: "Weight must be a number.",
+        });
       else if (w !== null) {
         weightG = unitToGrams(w, unit);
         if (weightG > WEIGHT_MAX_G || weightG < WEIGHT_MIN_G)
           problems.push({
-            field: where,
+            field: where("weight"),
             message: "That weight is out of range.",
           });
       }
@@ -353,14 +394,14 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
       let reps: number | null = null;
       if (r === "bad" || (r !== null && (!Number.isInteger(r) || r < 0)))
         problems.push({
-          field: where,
+          field: where("reps"),
           message: "Reps must be a whole number.",
         });
       else if (r !== null) {
         reps = r;
         if (r > REPS_MAX)
           problems.push({
-            field: where,
+            field: where("reps"),
             message: `Up to ${REPS_MAX} reps.`,
           });
       }
@@ -408,7 +449,7 @@ export function validationMessage(reason: RoutineValidationReason): {
     case "invalid_text":
       return {
         field: { kind: "name" },
-        message: "Remove the unusual characters from the name or notes.",
+        message: "Remove the unusual characters from the name and notes.",
       };
     case "too_many_exercises":
       return {
@@ -425,6 +466,12 @@ export function validationMessage(reason: RoutineValidationReason): {
         field: { kind: "exercises" },
         message:
           "This routine is too big to sync. Remove some sets or shorten the notes.",
+      };
+    case "invalid_set":
+      return {
+        field: { kind: "exercises" },
+        message:
+          "A set has a type or value this app can't save. Check the sets.",
       };
     default:
       return {

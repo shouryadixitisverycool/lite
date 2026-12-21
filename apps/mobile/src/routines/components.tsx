@@ -4,7 +4,14 @@ import {
   type RoutineSummary,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { Modal, Pressable, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
@@ -38,7 +45,7 @@ export function RoutineCard({
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${routine.name}, ${routineCounts(routine)}`}
+        accessibilityLabel={`${routine.name}, ${routineCounts(routine)}${routine.syncError ? ", not synced" : ""}`}
         accessibilityHint="Edits the routine"
         style={({ pressed }) => [styles.cardBody, pressed && styles.pressed]}
       >
@@ -183,6 +190,7 @@ export function EmptyRoutines({
       <View
         style={styles.emptyArt}
         importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
       >
         {[0.9, 0.65, 0.4].map((w) => (
           <View key={w} style={[styles.emptyLine, { width: `${w * 100}%` }]} />
@@ -202,6 +210,8 @@ export function EmptyRoutines({
 }
 
 export interface SheetAction {
+  /** Defaults to the label. Folders can share a name, so they pass their id. */
+  key?: string;
   label: string;
   onPress: () => void;
   destructive?: boolean;
@@ -233,16 +243,29 @@ export function Sheet({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-      />
-      <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
-        <View style={styles.grabber} />
-        {children}
-      </View>
+      {/* A modal doesn't resize for the keyboard, so the name form would sit under it. */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        {/* Screen readers close the sheet with Cancel or back, so the backdrop stays out of their way. */}
+        <Pressable
+          style={styles.backdrop}
+          onPress={onClose}
+          accessible={false}
+          importantForAccessibility="no"
+        />
+        <View
+          style={[styles.sheet, { paddingBottom: 16 + bottom }]}
+          accessibilityViewIsModal
+        >
+          <View style={styles.grabber} />
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.sheetContent}
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -252,11 +275,14 @@ export function SheetActions({
   title,
   subtitle,
   actions,
+  disabled = false,
   onClose,
 }: {
   title?: string;
   subtitle?: string;
   actions: readonly SheetAction[];
+  /** While another write is saving, so a tap isn't silently dropped. */
+  disabled?: boolean;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -276,13 +302,19 @@ export function SheetActions({
       )}
       {actions.map((a) => (
         <Pressable
-          key={a.label}
+          key={a.key ?? a.label}
           onPress={a.onPress}
+          disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={a.label}
-          accessibilityState={{ selected: a.selected === true }}
+          accessibilityState={
+            a.selected === undefined
+              ? { disabled }
+              : { disabled, selected: a.selected }
+          }
           style={({ pressed }) => [
             styles.sheetRow,
+            disabled && styles.disabled,
             pressed && styles.sheetPressed,
           ]}
         >
@@ -328,7 +360,14 @@ export function NameForm({
 }) {
   const styles = useStyles();
   const [name, setName] = useState(initial);
+  // The error is about the name that was sent; editing it clears the message.
+  const [sent, setSent] = useState<string | null>(null);
   const ready = name.trim().length > 0 && !busy;
+  const submit = () => {
+    if (!ready) return;
+    setSent(name);
+    onSubmit(name);
+  };
   return (
     <View style={styles.form}>
       <Text style={styles.sheetTitle} accessibilityRole="header">
@@ -343,11 +382,9 @@ export function NameForm({
         autoFocus
         maxLength={MAX_TITLE_LENGTH}
         returnKeyType="done"
-        onSubmitEditing={() => {
-          if (ready) onSubmit(name);
-        }}
+        onSubmitEditing={submit}
       />
-      {error !== null && <FieldError message={error} />}
+      {error !== null && sent === name && <FieldError message={error} />}
       <View style={styles.sheetButtons}>
         <Button label="Cancel" kind="plain" onPress={onClose} />
         <Button
@@ -355,7 +392,7 @@ export function NameForm({
           kind="primary"
           busy={busy}
           disabled={!ready}
-          onPress={() => onSubmit(name)}
+          onPress={submit}
         />
       </View>
     </View>
@@ -538,9 +575,16 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     marginTop: 8,
   },
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
+  flex: { flex: 1 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
   sheet: {
+    maxHeight: "85%",
     backgroundColor: c.background,
+    // The edge separates the sheet from a dimmed screen of the same colour in dark mode.
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: c.secondary,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 12,
@@ -575,6 +619,7 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 12,
     borderRadius: 14,
   },
+  sheetContent: { flexGrow: 0 },
   sheetPressed: { backgroundColor: c.surface },
   sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
   check: { fontSize: 16, fontWeight: "700", color: c.primary },

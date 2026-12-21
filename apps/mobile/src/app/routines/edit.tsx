@@ -52,6 +52,7 @@ import {
   newExercise,
   type RoutineDraft,
   SET_TYPES,
+  type SetColumn,
   sameDraft,
   setTypeName,
   validationMessage,
@@ -65,7 +66,11 @@ import { Text, themedStyles } from "@/ui/theme";
 type Loaded =
   | { status: "loading" }
   | { status: "missing" }
+  | { status: "error"; message: string }
   | { status: "ready"; initial: RoutineDraft };
+
+const NO_MESSAGES: readonly string[] = [];
+const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
 
 type EditorSheet =
   | { kind: "setType"; exerciseKey: string; setKey: string }
@@ -87,7 +92,9 @@ export default function RoutineEditorScreen() {
   const catalog = useExerciseCatalog();
   const { data: list, refresh: refreshList } = useRoutineList();
   const actions = useRoutineActions(refreshList);
-  const unit = app.weightUnit;
+  // The unit the draft's numbers were typed in. A sync can change the
+  // profile's unit mid-edit; converting with the new one would rewrite them.
+  const [unit] = useState(app.weightUnit);
 
   const [loaded, setLoaded] = useState<Loaded>(
     routineId
@@ -102,8 +109,16 @@ export default function RoutineEditorScreen() {
   );
   const [problems, setProblems] = useState<readonly DraftProblem[]>([]);
   const [picking, setPicking] = useState(false);
-  const [sheet, setSheet] = useState<EditorSheet | null>(null);
-  const lastSheet = useRef<EditorSheet | null>(null);
+  // `seq` remounts the sheet's form each time it opens, so a cancelled name doesn't come back.
+  const [sheet, setSheet] = useState<(EditorSheet & { seq: number }) | null>(
+    null,
+  );
+  const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
+  const sheetSeq = useRef(0);
+  const openSheet = useCallback((s: EditorSheet) => {
+    sheetSeq.current += 1;
+    setSheet({ ...s, seq: sheetSeq.current });
+  }, []);
   if (sheet) lastSheet.current = sheet;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -119,8 +134,6 @@ export default function RoutineEditorScreen() {
     };
   }, []);
 
-  // Loads once per routine: a unit change mid-edit keeps the typed numbers.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: app.weightUnit is read once on purpose
   useEffect(() => {
     if (!routineId) return;
     let live = true;
@@ -130,18 +143,18 @@ export default function RoutineEditorScreen() {
         (r) => {
           if (!live) return;
           if (!r) return setLoaded({ status: "missing" });
-          const initial = draftFromRoutine(r, app.weightUnit);
+          const initial = draftFromRoutine(r, unit);
           setLoaded({ status: "ready", initial });
           setDraft(initial);
         },
         (e: unknown) => {
-          if (live) Alert.alert("Couldn't load the routine", String(e));
+          if (live) setLoaded({ status: "error", message: String(e) });
         },
       );
     return () => {
       live = false;
     };
-  }, [app.store, app.ownerId, routineId]);
+  }, [app.store, app.ownerId, routineId, unit]);
 
   const items = useMemo(
     () => new Map(catalog.items.map((e) => [e.id, e])),
@@ -182,7 +195,9 @@ export default function RoutineEditorScreen() {
     const action = heldAction.current;
     heldAction.current = null;
     if (action) navigation.dispatch(action);
-    else router.back();
+    // Opened straight from a link or a web reload, there's nothing to go back to.
+    else if (router.canGoBack()) router.back();
+    else router.replace("/routines");
   }, [leaving, navigation, router]);
 
   const change = useCallback((fn: (d: RoutineDraft) => RoutineDraft) => {
@@ -219,9 +234,43 @@ export default function RoutineEditorScreen() {
   );
   const openSetType = useCallback(
     (exerciseKey: string, setKey: string) =>
-      setSheet({ kind: "setType", exerciseKey, setKey }),
-    [],
+      openSheet({ kind: "setType", exerciseKey, setKey }),
+    [openSheet],
   );
+
+  // Per exercise, so a block only re-renders when its own problems change.
+  const problemsByExercise = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        messages: string[];
+        badSets: Map<string, Set<SetColumn>>;
+        badNotes: boolean;
+      }
+    >();
+    for (const p of problems) {
+      const key =
+        p.field.kind === "exercise"
+          ? p.field.key
+          : p.field.kind === "set"
+            ? p.field.exerciseKey
+            : null;
+      if (key === null) continue;
+      let entry = map.get(key);
+      if (!entry) {
+        entry = { messages: [], badSets: new Map(), badNotes: false };
+        map.set(key, entry);
+      }
+      if (!entry.messages.includes(p.message)) entry.messages.push(p.message);
+      if (p.field.kind === "set") {
+        const cols = entry.badSets.get(p.field.setKey) ?? new Set();
+        cols.add(p.field.column);
+        entry.badSets.set(p.field.setKey, cols);
+      } else if (p.field.kind === "exercise" && p.field.part === "notes")
+        entry.badNotes = true;
+    }
+    return map;
+  }, [problems]);
 
   const save = async () => {
     if (savingRef.current || loaded.status !== "ready") return;
@@ -234,6 +283,9 @@ export default function RoutineEditorScreen() {
     setSaving(true);
     newId.current ??= app.newId();
     const createId = newId.current;
+    // Once the screen is on its way out, keep the guard up: a second tap in
+    // that moment would create the routine again under the same id.
+    let leavingNow = false;
     try {
       await writeLocal(app, (tx) =>
         routineId
@@ -254,6 +306,7 @@ export default function RoutineEditorScreen() {
               exercises: check.exercises,
             }),
       );
+      leavingNow = true;
       if (!mounted.current) return;
       Haptic.confirm();
       setLeaving(true);
@@ -276,25 +329,39 @@ export default function RoutineEditorScreen() {
           "Routine not found",
           "It was deleted on another device, so these changes can't be saved.",
         );
+        leavingNow = true;
         setLeaving(true);
       } else Alert.alert("Couldn't save the routine", String(e));
     } finally {
-      savingRef.current = false;
-      if (mounted.current) setSaving(false);
+      if (!leavingNow) {
+        savingRef.current = false;
+        if (mounted.current) setSaving(false);
+      }
     }
   };
 
   const title = routineId ? "Edit routine" : "New routine";
   if (loaded.status === "loading") return <Stack.Screen options={{ title }} />;
-  if (loaded.status === "missing")
+  if (loaded.status === "missing" || loaded.status === "error")
     return (
       <View style={styles.missing}>
         <Stack.Screen options={{ title }} />
-        <Text style={styles.missingTitle}>Routine not found</Text>
-        <Text style={styles.muted}>
-          It was deleted, maybe on another device.
+        <Text style={styles.missingTitle}>
+          {loaded.status === "missing"
+            ? "Routine not found"
+            : "Couldn't load the routine"}
         </Text>
-        <Button label="Back to routines" onPress={() => router.back()} />
+        <Text style={styles.muted}>
+          {loaded.status === "missing"
+            ? "It was deleted, maybe on another device."
+            : loaded.message}
+        </Text>
+        <Button
+          label="Back to routines"
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/routines")
+          }
+        />
       </View>
     );
 
@@ -381,7 +448,7 @@ export default function RoutineEditorScreen() {
             accessibilityLabel="Create folder"
             onPress={() => {
               setFolderError(null);
-              setSheet({ kind: "newFolder" });
+              openSheet({ kind: "newFolder" });
             }}
           />
         </ScrollView>
@@ -410,11 +477,7 @@ export default function RoutineEditorScreen() {
         />
         {draft.exercises.map((e, i) => {
           const item = items.get(e.exerciseId);
-          const mine = problems.filter(
-            (p) =>
-              (p.field.kind === "exercise" && p.field.key === e.key) ||
-              (p.field.kind === "set" && p.field.exerciseKey === e.key),
-          );
+          const mine = problemsByExercise.get(e.key);
           return (
             <ExerciseBlock
               key={e.key}
@@ -425,14 +488,9 @@ export default function RoutineEditorScreen() {
               index={i}
               count={draft.exercises.length}
               unit={unit}
-              messages={[...new Set(mine.map((p) => p.message))]}
-              badSets={
-                new Set(
-                  mine.flatMap((p) =>
-                    p.field.kind === "set" ? [p.field.setKey] : [],
-                  ),
-                )
-              }
+              messages={mine?.messages ?? NO_MESSAGES}
+              badSets={mine?.badSets ?? NO_BAD_SETS}
+              badNotes={mine?.badNotes ?? false}
               onChange={changeExercise}
               onMove={moveExercise}
               onRemove={removeExercise}
@@ -507,6 +565,7 @@ export default function RoutineEditorScreen() {
         )}
         {shownSheet?.kind === "newFolder" && (
           <NameForm
+            key={shownSheet.seq}
             title="New folder"
             initial=""
             confirmLabel="Create"

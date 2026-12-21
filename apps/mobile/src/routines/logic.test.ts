@@ -167,7 +167,7 @@ describe("move", () => {
 });
 
 describe("drafts", () => {
-  it("round-trips a routine in pounds, keeping duration and unknown types", () => {
+  it("round-trips a routine in pounds, keeping duration and superset fields", () => {
     const d = draftFromRoutine(
       {
         name: "Legs",
@@ -188,7 +188,7 @@ describe("drafts", () => {
                 distanceM: null,
               },
               {
-                type: "cluster",
+                type: "drop",
                 weightG: null,
                 reps: null,
                 durationS: 30,
@@ -203,7 +203,7 @@ describe("drafts", () => {
     expect(d.exercises[0]?.sets.map((s) => [s.type, s.weight, s.reps])).toEqual(
       [
         ["warmup", "225", "5"],
-        ["cluster", "", ""],
+        ["drop", "", ""],
       ],
     );
     const check = checkDraft(d, "lb");
@@ -224,7 +224,7 @@ describe("drafts", () => {
           distanceM: null,
         },
         {
-          type: "cluster",
+          type: "drop",
           weightG: null,
           reps: null,
           durationS: 30,
@@ -232,6 +232,66 @@ describe("drafts", () => {
         },
       ],
     });
+  });
+
+  it("asks for a known type on a set from a newer app instead of letting core refuse it", () => {
+    const d = draftFromRoutine(
+      {
+        name: "Legs",
+        folderId: null,
+        notes: null,
+        exercises: [
+          {
+            exerciseId: EX_A,
+            supersetGroup: null,
+            restSeconds: null,
+            notes: null,
+            sets: [
+              {
+                type: "cluster",
+                weightG: null,
+                reps: 3,
+                durationS: null,
+                distanceM: null,
+              },
+            ],
+          },
+        ],
+      },
+      "kg",
+    );
+    const check = checkDraft(d, "kg");
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect(check.problems).toEqual([
+      {
+        field: {
+          kind: "set",
+          exerciseKey: d.exercises[0]?.key,
+          setKey: d.exercises[0]?.sets[0]?.key,
+          column: "type",
+        },
+        message: "Pick a set type for the sets marked in red.",
+      },
+    ]);
+    // A set added after it doesn't copy the unknown type.
+    expect(newSet(d.exercises[0]?.sets[0]).type).toBe("normal");
+  });
+
+  it("marks text core would refuse in the field it came from", () => {
+    const check = checkDraft(
+      draft({
+        notes: "bad \0 byte",
+        exercises: [exercise([], { notes: "lone \ud800" })],
+      }),
+      "kg",
+    );
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect(check.problems.map((p) => p.field.kind)).toEqual([
+      "notes",
+      "exercise",
+    ]);
   });
 
   it("new sets copy the last one, but a warm-up's copy is a working set", () => {
@@ -277,12 +337,17 @@ describe("drafts", () => {
     const check = checkDraft(draft({ name: "  ", exercises: [bad] }), "kg");
     expect(check.ok).toBe(false);
     if (check.ok) return;
-    expect(check.problems.map((p) => [p.field.kind, p.message])).toEqual([
+    expect(
+      check.problems.map((p) => [
+        p.field.kind === "set" ? p.field.column : p.field.kind,
+        p.message,
+      ]),
+    ).toEqual([
       ["name", "Give it a name."],
-      ["set", "Weight must be a number."],
-      ["set", "Reps must be a whole number."],
-      ["set", "That weight is out of range."],
-      ["set", "Reps must be a whole number."],
+      ["weight", "Weight must be a number."],
+      ["reps", "Reps must be a whole number."],
+      ["weight", "That weight is out of range."],
+      ["reps", "Reps must be a whole number."],
     ]);
   });
 

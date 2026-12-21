@@ -8,6 +8,8 @@ import { cycleChangedRows } from "@/sync/sync-loop";
 export interface RoutineList {
   /** Undefined until the first read lands. */
   data: ReadRoutinesResult | undefined;
+  /** Set while the latest read failed and nothing has loaded since. */
+  error: string | null;
   refresh: () => Promise<void>;
 }
 
@@ -19,6 +21,7 @@ export interface RoutineList {
 export function useRoutineList(): RoutineList {
   const app = useAppStore();
   const [data, setData] = useState<ReadRoutinesResult>();
+  const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
   const latest = useRef(0);
   const failing = useRef(false);
@@ -37,10 +40,14 @@ export function useRoutineList(): RoutineList {
         (r) => {
           if (!live.current || ticket !== latest.current) return;
           failing.current = false;
+          setError(null);
           setData(r);
         },
         (e: unknown) => {
-          if (!live.current || failing.current) return;
+          if (!live.current || ticket !== latest.current) return;
+          setError(String(e));
+          // Once per failing streak; the screen also shows it with a retry.
+          if (failing.current) return;
           failing.current = true;
           Alert.alert("Couldn't load routines", String(e));
         },
@@ -54,5 +61,5 @@ export function useRoutineList(): RoutineList {
       });
     }, [app, refresh]),
   );
-  return { data, refresh };
+  return { data, error, refresh };
 }

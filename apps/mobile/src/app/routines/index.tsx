@@ -6,7 +6,13 @@ import {
 } from "@lite/core";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
@@ -44,7 +50,7 @@ export default function RoutinesScreen() {
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
-  const { data, refresh } = useRoutineList();
+  const { data, error, refresh } = useRoutineList();
   const catalog = useExerciseCatalog();
   const actions = useRoutineActions(refresh);
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
@@ -100,7 +106,25 @@ export default function RoutinesScreen() {
     });
 
   const header = <Stack.Screen options={{ title: "Routines" }} />;
-  if (!data || !groups) return header;
+  if (!data || !groups)
+    return (
+      <View style={styles.screen}>
+        {header}
+        {error === null ? (
+          <ActivityIndicator
+            color={c.primary}
+            style={styles.loading}
+            accessibilityLabel="Loading routines"
+          />
+        ) : (
+          <View style={styles.errorBox} accessibilityRole="alert">
+            <Text style={styles.errorTitle}>Couldn't load routines</Text>
+            <Text style={styles.muted}>{error}</Text>
+            <Button label="Try again" onPress={() => void refresh()} />
+          </View>
+        )}
+      </View>
+    );
 
   const card = (r: RoutineSummary) => (
     <RoutineCard
@@ -273,6 +297,7 @@ function SheetContent({
       return (
         <SheetActions
           title={r.name}
+          disabled={busy}
           onClose={onClose}
           actions={[
             { label: "Edit routine", onPress: () => onEdit(r.id) },
@@ -297,6 +322,7 @@ function SheetContent({
       return (
         <SheetActions
           title={`Move ${r.name}`}
+          disabled={busy}
           onClose={onClose}
           actions={[
             {
@@ -305,6 +331,7 @@ function SheetContent({
               onPress: to(null),
             },
             ...folders.map((f) => ({
+              key: f.id,
               label: f.name,
               selected: r.folderId === f.id,
               onPress: to(f.id),
@@ -330,6 +357,7 @@ function SheetContent({
         <SheetActions
           title={f.name}
           subtitle={plural(f.routineCount, "routine")}
+          disabled={busy}
           onClose={onClose}
           actions={[
             {
@@ -406,4 +434,14 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
   },
   emptyFolderText: { fontSize: 14, fontWeight: "600", color: c.muted },
+  loading: { marginTop: 48 },
+  errorBox: {
+    borderRadius: 20,
+    padding: 20,
+    gap: 8,
+    backgroundColor: c.surface,
+    alignItems: "flex-start",
+  },
+  errorTitle: { fontSize: 18, fontWeight: "700" },
+  muted: { fontSize: 14, color: c.muted },
 }));
