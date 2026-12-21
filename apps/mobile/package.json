@@ -11,7 +11,8 @@
     "ios": "expo run:ios",
     "typecheck": "tsc -p . && tsc -p tsconfig.node-tests.json",
     "test": "vitest run",
-    "test:render": "jest --runInBand"
+    "test:render": "jest --runInBand",
+    "icons": "node scripts/render-icons.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@jest/globals": "^30.5.2",
     "@react-native/jest-preset": "0.88.2",
+    "@resvg/resvg-js": "^2.6.2",
     "@testing-library/react-native": "^14.1.1",
     "@types/node": "24.19.5",
     "@types/react": "~19.3.0",

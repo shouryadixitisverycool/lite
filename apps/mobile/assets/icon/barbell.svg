@@ -1,0 +1,12 @@
+<!-- Barbell, side on: one 25 and one 10 per side at the plate heights of SPEC call 11. 108 x 108 adaptive grid, art inside the 66 safe circle. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <g fill="#111111">
+    <rect x="21" y="52.5" width="66" height="3" rx="1.5"/>
+    <rect x="24" y="43" width="7" height="22" rx="1.5"/>
+    <rect x="31" y="37" width="9" height="34" rx="1.5"/>
+    <rect x="40" y="49" width="3" height="10" rx="1"/>
+    <rect x="65" y="49" width="3" height="10" rx="1"/>
+    <rect x="68" y="37" width="9" height="34" rx="1.5"/>
+    <rect x="77" y="43" width="7" height="22" rx="1.5"/>
+  </g>
+</svg>
