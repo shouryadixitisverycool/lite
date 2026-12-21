@@ -15,8 +15,12 @@ import {
   patchSetAndRecomputeExercisePrs,
   readCustomExercises,
   readExerciseWorkoutsFrom,
+  readFriendProfile,
+  readFriendWorkouts,
+  readIncomingReactions,
   readPriorExercisePrBests,
   readRecentExerciseIds,
+  readRecentFriendActivity,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
@@ -30,6 +34,10 @@ import {
 const BUDGET_SAVE_SET_MS = 20;
 const BUDGET_HISTORICAL_PR_EDIT_MS = 50;
 const BUDGET_FRIENDS_SCREEN_MS = 100;
+const BUDGET_FRIEND_PROFILE_MS = 100;
+const BUDGET_FRIEND_HISTORY_PAGE_MS = 25;
+const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
+const BUDGET_INCOMING_REACTIONS_MS = 20;
 const BUDGET_PULL_WORKOUT_MS = 20;
 const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
 
@@ -152,6 +160,18 @@ beforeAll(async () => {
                 id: id(),
                 ownerId: SELF,
                 targetOwnerId: owner.userId,
+                updatedAt: iso(startedMs + DAY_MS),
+                workoutId,
+                setId,
+                removed: false,
+                syncError: false,
+              });
+            }
+            if (isPr && owner.userId === SELF) {
+              await tx.upsertReaction({
+                id: id(),
+                ownerId: FRIENDS[day % FRIENDS.length] as Uuid,
+                targetOwnerId: SELF,
                 updatedAt: iso(startedMs + DAY_MS),
                 workoutId,
                 setId,
@@ -491,6 +511,71 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(samples)).toBeLessThan(BUDGET_FRIENDS_SCREEN_MS);
   });
 
+  it(`loads a friend profile, paginated history, recent activity, and incoming reactions within budgets`, async () => {
+    const friendId = FRIENDS[0] as Uuid;
+    const profileSamples: number[] = [];
+    const pageSamples: number[] = [];
+    const recentSamples: number[] = [];
+    const reactionsSamples: number[] = [];
+
+    const firstProfile = await store.getFriendProfile({
+      friendId,
+      nowMs: NOW_MS,
+      limit: 20,
+    });
+    expect(firstProfile).not.toBeNull();
+    expect(firstProfile?.stats.totalWorkouts).toBeGreaterThan(500);
+    expect(firstProfile?.topExercisePrs.length).toBe(10);
+    expect(firstProfile?.nextCursor).not.toBeNull();
+
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      const profile = await store.getFriendProfile({
+        friendId,
+        nowMs: NOW_MS,
+        limit: 20,
+      });
+      profileSamples.push(performance.now() - t0);
+      expect(profile?.workouts).toHaveLength(20);
+
+      const t1 = performance.now();
+      const page = await store.getFriendWorkouts({
+        friendId,
+        limit: 20,
+        cursor: firstProfile?.nextCursor,
+      });
+      pageSamples.push(performance.now() - t1);
+      expect(page.workouts).toHaveLength(20);
+
+      const t2 = performance.now();
+      const recent = await store.getRecentFriendActivity({
+        nowMs: NOW_MS,
+        days: 14,
+        limit: 20,
+      });
+      recentSamples.push(performance.now() - t2);
+      expect(recent.items).toHaveLength(20);
+
+      const t3 = performance.now();
+      const incoming = await store.getIncomingReactions({
+        ownerId: SELF,
+        limit: 30,
+      });
+      reactionsSamples.push(performance.now() - t3);
+      expect(incoming).toHaveLength(30);
+    }
+
+    timings.friendProfileMs = Number(p95(profileSamples).toFixed(3));
+    timings.friendHistoryPageMs = Number(p95(pageSamples).toFixed(3));
+    timings.recentFriendActivityMs = Number(p95(recentSamples).toFixed(3));
+    timings.incomingReactionsMs = Number(p95(reactionsSamples).toFixed(3));
+
+    expect(p95(profileSamples)).toBeLessThan(BUDGET_FRIEND_PROFILE_MS);
+    expect(p95(pageSamples)).toBeLessThan(BUDGET_FRIEND_HISTORY_PAGE_MS);
+    expect(p95(recentSamples)).toBeLessThan(BUDGET_RECENT_FRIEND_ACTIVITY_MS);
+    expect(p95(reactionsSamples)).toBeLessThan(BUDGET_INCOMING_REACTIONS_MS);
+  });
+
   it(`reads custom and recent exercises for the picker, p95 < ${BUDGET_EXERCISE_PICKER_SQL_MS} ms`, async () => {
     const driver = createNodeSqliteDriver(db);
     const customSamples: number[] = [];
@@ -623,6 +708,37 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       fromStartedAt: iso(NOW_MS),
       excludeWorkoutId: liveWorkoutId,
     });
+    const profileStatements: string[] = [];
+    const profileRecording: SqlDatabase = {
+      ...driver,
+      get: (sql, params) => {
+        profileStatements.push(sql);
+        return driver.get(sql, params);
+      },
+      all: (sql, params) => {
+        profileStatements.push(sql);
+        return driver.all(sql, params);
+      },
+    };
+    const profile = await readFriendProfile(profileRecording, {
+      friendId: FRIENDS[0] as Uuid,
+      nowMs: NOW_MS,
+      limit: 20,
+    });
+    await readFriendWorkouts(profileRecording, {
+      friendId: FRIENDS[0] as Uuid,
+      limit: 20,
+      cursor: profile?.nextCursor,
+    });
+    await readRecentFriendActivity(profileRecording, {
+      nowMs: NOW_MS,
+      days: 14,
+      limit: 20,
+    });
+    await readIncomingReactions(profileRecording, {
+      ownerId: SELF,
+      limit: 30,
+    });
 
     const dataTables = [
       "workouts",
@@ -631,6 +747,31 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       "reactions",
       "custom_exercises",
     ];
+    for (const sql of new Set(profileStatements)) {
+      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as { detail: string }[];
+      for (const { detail } of plan) {
+        // Alias-aware check: catches `SCAN w`, `SCAN s`, `SCAN workouts`, etc.
+        const isForbiddenScan =
+          /^SCAN\s+/.test(detail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+        expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
+        if (detail.includes("workouts_owner_in_progress")) {
+          expect(detail, sql).toContain("updated_at_ms>?");
+        }
+        if (sql.includes("reactions_target_active")) {
+          expect(detail, sql).not.toContain("TEMP B-TREE FOR ORDER BY");
+        }
+        if (
+          sql.includes("workouts_owner_finished") &&
+          sql.includes("ORDER BY started_at_ms DESC")
+        ) {
+          expect(detail, sql).not.toContain("TEMP B-TREE FOR ORDER BY");
+        }
+      }
+    }
     for (const sql of new Set(statements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
       const plan = db

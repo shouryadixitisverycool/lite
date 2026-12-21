@@ -738,6 +738,291 @@ describe("readFriendsOverview enhancements", () => {
       "Zed",
     ]);
   });
+
+  it("computes totalVolumeG, primaryMuscles (frequency desc + first-appearance tie-break), and live metadata", async () => {
+    const { store } = await openMemory();
+    const LIB_BENCH_REAL = "fd716110-6a09-5a37-9f80-4fe1cfcb8e15"; // chest
+    const LIB_SQUAT_REAL = "d2bf3b97-9c80-50e3-be1f-85fc78b65e3c"; // quadriceps
+    const LIB_CURL_REAL = "03082274-26d7-551f-9c5a-c02f7ec532eb"; // biceps
+
+    const liveWorkoutId = u(0x800);
+    const liveEntryPr = u(0x801);
+    const liveEntryCurrent = u(0x802);
+    const livePrSetId = u(0x803);
+    const liveCurrentSetId = u(0x804);
+
+    const finishedWorkoutId = u(0x810);
+    const finEntry1 = u(0x811); // biceps (1)
+    const finEntry2 = u(0x812); // chest (1)
+    const finEntry3 = u(0x813); // custom: chest + shoulders (chest -> 2, shoulders -> 1)
+    const finEntry4Incomplete = u(0x814); // squat (0 completed sets -> must NOT affect primaryMuscles)
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+          primaryMuscles: ["quadriceps"],
+        }),
+      );
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_SEAL_ROW,
+          ownerId: RIA,
+          name: "Incline Chest Press",
+          primaryMuscles: ["Chest", "chest", "Shoulders"],
+        }),
+      );
+
+      // Live workout with an earlier PR set on a custom exercise + reaction.
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: liveWorkoutId,
+          ownerId: RIA,
+          title: "Live Push Day",
+          startedAt: hoursAgo(0.5),
+          finishedAt: null,
+          updatedAt: hoursAgo(0.05),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: liveEntryPr,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          exerciseId: CUSTOM_ZERCHER,
+          position: 0,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: liveEntryCurrent,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          exerciseId: LIB_BENCH_REAL,
+          position: 1,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: livePrSetId,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          entryId: liveEntryPr,
+          position: 0,
+          weightG: 120_000,
+          reps: 3,
+          completedAt: hoursAgo(0.3),
+          prKinds: ["weight"],
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: liveCurrentSetId,
+          ownerId: RIA,
+          workoutId: liveWorkoutId,
+          entryId: liveEntryCurrent,
+          position: 0,
+          weightG: 80_000,
+          reps: 8,
+          completedAt: hoursAgo(0.05),
+          prKinds: [],
+        }),
+      );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x805),
+          ownerId: SAM,
+          targetOwnerId: RIA,
+          workoutId: liveWorkoutId,
+          setId: livePrSetId,
+        }),
+      );
+
+      // Finished workout testing volume edge cases & primaryMuscles ordering.
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: finishedWorkoutId,
+          ownerId: RIA,
+          title: "Upper Volume",
+          startedAt: hoursAgo(24),
+          finishedAt: hoursAgo(23),
+          updatedAt: hoursAgo(23),
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finEntry1,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          exerciseId: LIB_CURL_REAL,
+          position: 0,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finEntry2,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          exerciseId: LIB_BENCH_REAL,
+          position: 1,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finEntry3,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          exerciseId: CUSTOM_SEAL_ROW,
+          position: 2,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: finEntry4Incomplete,
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          exerciseId: LIB_SQUAT_REAL,
+          position: 3,
+        }),
+      );
+
+      // Volume sets:
+      // 1) 20_000 * 10 = 200_000 (included)
+      // 2) -10_000 * 10 (assisted negative weight -> excluded)
+      // 3) 0 * 10 (zero weight -> excluded)
+      // 4) 100_000 * 0 (zero reps -> excluded)
+      // 5) null weight (bodyweight -> excluded)
+      // 6) 100_000 * 5 = 500_000 (included)
+      // 7) 80_000 * 8 = 640_000 (included)
+      // 8) incomplete 200_000 * 5 (excluded)
+      // Total volume = 1_340_000 gram-reps.
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x820),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry1,
+          position: 0,
+          weightG: 20_000,
+          reps: 10,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x821),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry1,
+          position: 1,
+          weightG: -10_000,
+          reps: 10,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x822),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry1,
+          position: 2,
+          weightG: 0,
+          reps: 10,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x823),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry2,
+          position: 0,
+          weightG: 100_000,
+          reps: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x824),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry2,
+          position: 1,
+          weightG: null,
+          reps: 12,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x825),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry2,
+          position: 2,
+          weightG: 100_000,
+          reps: 5,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x826),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry3,
+          position: 0,
+          weightG: 80_000,
+          reps: 8,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x827),
+          ownerId: RIA,
+          workoutId: finishedWorkoutId,
+          entryId: finEntry4Incomplete,
+          position: 0,
+          weightG: 200_000,
+          reps: 5,
+          completedAt: null,
+        }),
+      );
+    });
+
+    const overview = await store.getFriendsOverview({ nowMs: NOW_MS });
+    const ria = overview.friends.find((f) => f.owner.userId === RIA);
+    const kai = overview.friends.find((f) => f.owner.userId === KAI);
+
+    expect(ria?.activity.kind).toBe("training_now");
+    expect(ria?.liveWorkoutTitle).toBe("Live Push Day");
+    expect(ria?.livePrSets).toHaveLength(1);
+    expect(ria?.livePrSets[0]?.set.id).toBe(livePrSetId);
+    expect(ria?.livePrSets[0]?.exerciseId).toBe(CUSTOM_ZERCHER);
+    expect(ria?.livePrSets[0]?.reactions).toHaveLength(1);
+    // Custom exercise name for live PR set is included in customExerciseNames.
+    expect(overview.customExerciseNames[CUSTOM_ZERCHER]).toBe("Zercher Squat");
+
+    // Non-live friend has null liveWorkoutTitle and empty livePrSets.
+    expect(kai?.liveWorkoutTitle).toBeNull();
+    expect(kai?.livePrSets).toEqual([]);
+
+    // Finished summary volume & primaryMuscles: chest (2), biceps (1, first), shoulders (1, second).
+    expect(ria?.lastWorkout?.totalVolumeG).toBe(1_340_000);
+    expect(ria?.lastWorkout?.primaryMuscles).toEqual([
+      "chest",
+      "biceps",
+      "shoulders",
+    ]);
+
+    // FriendWorkoutDetail matches totalVolumeG & primaryMuscles.
+    const detail = await store.getFriendWorkoutDetail({
+      workoutId: finishedWorkoutId,
+      nowMs: NOW_MS,
+    });
+    expect(detail?.totalVolumeG).toBe(1_340_000);
+    expect(detail?.primaryMuscles).toEqual(["chest", "biceps", "shoulders"]);
+  });
 });
 
 describe("toggleReaction", () => {
