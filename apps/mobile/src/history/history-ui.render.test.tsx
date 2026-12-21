@@ -436,7 +436,7 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByText("Your first workout goes here"),
     ).toBeTruthy();
-    expect(screen.getByText("No workouts yet this week")).toBeTruthy();
+    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
     expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "See all history" }),
@@ -492,7 +492,7 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
     // Bench beat the old 90 kg session, so its set holds PRs.
     expect(screen.getAllByText(/ PR$/).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(/^PRs: \d+$/)).toBeTruthy();
+    expect(screen.getByText(/^\d+ PRs?$/)).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {

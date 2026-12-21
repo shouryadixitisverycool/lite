@@ -9,7 +9,7 @@ import { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { Note, PrBadge, StatRow, Tag, TagRow } from "@/friends/components";
+import { Note, PrBadge, StatRow, Tag } from "@/friends/components";
 import { durationLabel, setValueLabel } from "@/friends/logic";
 import {
   countLabel,
@@ -171,13 +171,16 @@ export default function SelfWorkoutScreen() {
             },
             { label: "Sets", value: groupDigits(data.completedSetCount) },
             { label: "Reps", value: groupDigits(data.totalCompletedReps) },
-            {
-              label: "PRs",
-              value: data.prCount > 0 ? groupDigits(data.prCount) : null,
-            },
           ]}
         />
-        <TagRow labels={muscleTags(data.primaryMuscles, 4)} />
+        <View style={styles.tags}>
+          {data.prCount > 0 && (
+            <Tag label={countLabel(data.prCount, "PR")} tone="pr" />
+          )}
+          {muscleTags(data.primaryMuscles, 4).map((m) => (
+            <Tag key={m} label={m} />
+          ))}
+        </View>
       </View>
 
       {vs && (
@@ -329,6 +332,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   cardTitle: { fontSize: 17, fontWeight: "700" },
+  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   goneTitle: { fontSize: 18, fontWeight: "700" },
   goneAction: { marginTop: 8, alignItems: "flex-start" },
   exercise: { fontSize: 17, fontWeight: "700", color: c.primary },
