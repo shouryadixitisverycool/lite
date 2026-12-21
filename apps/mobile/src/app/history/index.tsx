@@ -41,6 +41,8 @@ export default function HistoryScreen() {
   // onEndReached again for the same content, so the refresh runs it after.
   const wantMore = useRef(false);
   const loadMoreRef = useRef<() => void>(() => {});
+  // The `moreTicket` of the page being read, to tell a stale one from a live one.
+  const inFlight = useRef(0);
   // A refresh replaces the list, so it drops any load-more still in flight. A
   // load-more never drops a refresh: it waits for it, so a pulled deletion
   // can't be papered over by a page appended to the old list.
@@ -104,8 +106,14 @@ export default function HistoryScreen() {
 
   const loadMore = () => {
     const cursor = cursorRef.current;
+    if (!cursor) return;
     // A ref, because onEndReached can fire twice before loadingMore re-renders.
-    if (!cursor || loadingMoreRef.current) return;
+    if (loadingMoreRef.current) {
+      // The page in flight is already stale (a refresh replaced the list), so
+      // ask again when it settles; otherwise this is just a duplicate fire.
+      if (inFlight.current !== moreTicket.current) wantMore.current = true;
+      return;
+    }
     // While a refresh is reading, its result decides what the next page is.
     if (refreshing.current) {
       wantMore.current = true;
@@ -113,6 +121,7 @@ export default function HistoryScreen() {
     }
     loadingMoreRef.current = true;
     const mine = ++moreTicket.current;
+    inFlight.current = mine;
     const base = refreshTicket.current;
     setLoadingMore(true);
     void app.store
