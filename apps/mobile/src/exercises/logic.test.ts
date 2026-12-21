@@ -12,6 +12,7 @@ import {
   createFields,
   draftFrom,
   emptyDraft,
+  exerciseA11yLabel,
   exerciseSubtitle,
   NO_FILTER,
   type PickerFilter,
@@ -179,6 +180,19 @@ describe("pickerSections", () => {
   });
 });
 
+describe("exerciseA11yLabel", () => {
+  it("reads the name, custom, muscles and equipment", () => {
+    const squat = CATALOG.find((e) => e.id === SQUAT);
+    expect(squat && exerciseA11yLabel(squat)).toBe(
+      "Barbell Squat, Quadriceps, Barbell",
+    );
+    const zercher = CATALOG.find((e) => e.id === ZERCHER.id);
+    expect(zercher && exerciseA11yLabel(zercher)).toBe(
+      "Zercher carry, custom exercise, Abdominals, Barbell",
+    );
+  });
+});
+
 describe("exerciseSubtitle", () => {
   it("joins primary muscles and equipment", () => {
     const squat = CATALOG.find((e) => e.id === SQUAT);
@@ -229,6 +243,30 @@ describe("custom exercise drafts", () => {
     expect(!archived.ok && archived.archivedMatch?.id).toBe(OLD.id);
     // Editing an exercise may keep its own name.
     expect(checkDraft(draftFrom(ZERCHER), [ZERCHER], ZERCHER.id).ok).toBe(true);
+  });
+
+  it("only offers to unarchive when creating, not while editing another one", () => {
+    const editing = custom("0193c8a1-0000-7000-8000-0000000000d4", "Sled pull");
+    const check = checkDraft(
+      { ...draftFrom(editing), name: "Old sled push" },
+      [ZERCHER, OLD, editing],
+      editing.id,
+    );
+    expect(check).toEqual({
+      ok: false,
+      error: 'You already have an archived exercise called "Old sled push".',
+    });
+  });
+
+  it("tells emoji-only names apart, but still matches them exactly", () => {
+    const lift = custom("0193c8a1-0000-7000-8000-0000000000d5", "🏋️");
+    expect(checkDraft(emptyDraft("💪"), [lift]).ok).toBe(true);
+    // Both end in the invisible emoji variation selector (U+FE0F), which
+    // normalizing keeps, so they must not compare by that alone.
+    expect(checkDraft(emptyDraft("❤️"), [lift]).ok).toBe(true);
+    expect(checkDraft(emptyDraft("🏋️ 💪"), [lift]).ok).toBe(true);
+    expect(checkDraft(emptyDraft("---"), [lift]).ok).toBe(true);
+    expect(checkDraft(emptyDraft(" 🏋️ "), [lift]).ok).toBe(false);
   });
 
   it("builds create fields from the form", () => {

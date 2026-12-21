@@ -6,6 +6,7 @@ import {
   createSqlitePrDetector,
   detectPrKinds,
   migrateSqliteSchema,
+  readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
   recomputeWorkoutExercisePrs,
   SQLITE_MIGRATIONS,
@@ -69,25 +70,34 @@ describe("SQLite PR history query & migration v3", () => {
       beforeStartedAt: "2026-12-15T09:00:00.000Z",
       excludeWorkoutId: nextId(),
     });
-    expect(statements).toHaveLength(1);
+    await readExerciseWorkoutsFrom(recording, {
+      ownerId: SAM,
+      exerciseId: BENCH,
+      fromStartedAt: "2026-12-15T09:00:00.000Z",
+      excludeWorkoutId: nextId(),
+    });
+    expect(statements).toHaveLength(2);
 
-    const sql = statements[0] as string;
-    const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
-    const plan = raw
-      .prepare(`EXPLAIN QUERY PLAN ${sql}`)
-      .all(...placeholders) as Array<{ detail: string }>;
-    const details = plan.map((p) => p.detail);
+    for (const [i, sql] of statements.entries()) {
+      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+      const plan = raw
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as Array<{ detail: string }>;
+      const details = plan.map((p) => p.detail);
 
-    for (const detail of details) {
-      expect(/^SCAN (workouts|exercise_entries|sets)\b/.test(detail)).toBe(
-        false,
-      );
+      for (const detail of details) {
+        expect(/^SCAN (workouts|exercise_entries|sets)\b/.test(detail)).toBe(
+          false,
+        );
+      }
+      expect(
+        details.some((d) => d.includes("exercise_entries_owner_exercise")),
+      ).toBe(true);
+      if (i === 0) {
+        expect(details.some((d) => d.includes("sets_entry"))).toBe(true);
+        expect(details.some((d) => d.includes("sets_owner"))).toBe(false);
+      }
     }
-    expect(
-      details.some((d) => d.includes("exercise_entries_owner_exercise")),
-    ).toBe(true);
-    expect(details.some((d) => d.includes("sets_entry"))).toBe(true);
-    expect(details.some((d) => d.includes("sets_owner"))).toBe(false);
     raw.close();
   });
 

@@ -1,25 +1,34 @@
 name: server
 
+# Go checks for server/. The three jobs run in parallel:
+#
+#   lint       go mod tidy, go vet, golangci-lint, and a CGO_ENABLED=0 build
+#              for linux/amd64 and linux/arm64 like the release image's
+#   test       go test -race against Postgres 18, in two parallel parts:
+#              internal/perf (the 50k-set dataset and seeded-server tests)
+#              and every other package. Both are CPU-bound under -race and
+#              each takes about as long as the other.
+#   perf-gate  lite-bench p95 budgets (pull requests; server-perf.yml runs
+#              the same gate on main along with the Go microbenchmarks)
+#
+# The container build and compose smoke test run in server-release.yml, on
+# pull requests that touch the image or compose files and on every push to
+# main that touches server/.
+
 on:
   push:
     branches: [main]
     paths:
       - "server/**"
-      - "docker-compose.yml"
-      - ".env.example"
-      - "deploy/docker-compose.yml"
-      - "deploy/.env.example"
       - ".github/workflows/server.yml"
-      - ".github/scripts/compose-env.test.sh"
+      - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
   pull_request:
     paths:
       - "server/**"
-      - "docker-compose.yml"
-      - ".env.example"
-      - "deploy/docker-compose.yml"
-      - "deploy/.env.example"
       - ".github/workflows/server.yml"
-      - ".github/scripts/compose-env.test.sh"
+      - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
 
 permissions:
   contents: read
@@ -33,90 +42,146 @@ defaults:
     working-directory: server
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: lite
-          POSTGRES_PASSWORD: lite
-          POSTGRES_DB: lite
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U lite -d lite"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-    env:
-      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-go
+        id: go
         with:
-          go-version: "1.27.x"
-          cache-dependency-path: server/go.sum
+          flavor: lint
       - name: go mod tidy is clean
         run: go mod tidy -diff
       - name: go vet
         run: go vet ./...
+      # The release image is CGO_ENABLED=0 for both arches. Building that here
+      # catches a cgo dependency or an arm64-only compile error on every PR,
+      # without the Docker build.
+      - name: Release builds (linux/amd64, linux/arm64)
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o /dev/null ./cmd/lite-server
+          done
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           working-directory: server
-      - name: go test
-        run: go test -race -count=1 ./...
 
-  docker:
+  test:
+    name: go test (${{ matrix.part }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [perf, rest]
+    env:
+      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
     steps:
       - uses: actions/checkout@v7
-      - name: Compose env passthrough tests
+      - name: Start Postgres
         working-directory: .
-        run: bash .github/scripts/compose-env.test.sh
-      # No QEMU needed: the Dockerfile cross-compiles in the builder stage
-      # and the final stage has no RUN steps.
-      - uses: docker/setup-buildx-action@v4
-      - name: Build linux/amd64 and linux/arm64
-        uses: docker/build-push-action@v7
+        run: bash .github/scripts/ci-postgres.sh start fast
+      - uses: ./.github/actions/setup-go
+        id: go
         with:
-          context: server
-          platforms: linux/amd64,linux/arm64
-          push: false
-          build-args: |
-            VERSION=ci
-            COMMIT=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      # The multi-arch result can't be loaded into the local engine, so load
-      # the amd64 image separately. It comes from the cache filled above.
-      - name: Load linux/amd64 image for compose
-        uses: docker/build-push-action@v7
-        with:
-          context: server
-          platforms: linux/amd64
-          load: true
-          tags: lite-server:dev
-          build-args: |
-            VERSION=ci
-            COMMIT=${{ github.sha }}
-          cache-from: type=gha
-      - name: docker compose smoke test
-        working-directory: .
+          flavor: race-${{ matrix.part }}
+      # Every package lands in exactly one part: perf gets internal/perf,
+      # rest gets everything go list finds outside it.
+      - name: Packages
+        id: pkgs
         env:
-          POSTGRES_PASSWORD: ci-only-password
+          PART: ${{ matrix.part }}
         run: |
-          docker compose up -d --no-build --wait --wait-timeout 120
-          for p in /healthz /readyz /v1/meta; do
-            echo "GET $p"
-            curl -fsS "http://localhost:8080$p"
-          done
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/debug/pprof/)" = 404
-      - name: compose logs
-        if: always()
-        working-directory: .
+          if [ "$PART" = perf ]; then
+            list=./internal/perf/...
+          else
+            list=$(go list ./... | grep -vE '/internal/perf(/|$)' | tr '\n' ' ')
+          fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      # Compiling the race-instrumented test binaries doesn't need the
+      # database, so it overlaps the Postgres start.
+      - name: Build tests
         env:
-          POSTGRES_PASSWORD: ci-only-password
-        run: docker compose logs; docker compose down -v
+          PKGS: ${{ steps.pkgs.outputs.list }}
+        run: |
+          read -ra pkgs <<<"$PKGS"
+          go test -race -count=1 -run='^$' "${pkgs[@]}"
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
+      - name: Wait for Postgres
+        working-directory: .
+        run: bash .github/scripts/ci-postgres.sh wait
+      - name: go test
+        env:
+          PKGS: ${{ steps.pkgs.outputs.list }}
+        run: |
+          read -ra pkgs <<<"$PKGS"
+          go test -race -count=1 "${pkgs[@]}"
+
+  perf-gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Default durability settings: the ci budgets were measured with them.
+      - name: Start Postgres
+        working-directory: .
+        run: bash .github/scripts/ci-postgres.sh start
+      - uses: ./.github/actions/setup-go
+        id: go
+        with:
+          flavor: build
+      - name: Build lite-bench
+        run: go build -o "$RUNNER_TEMP/lite-bench" ./cmd/lite-bench
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
+      - name: Wait for Postgres
+        working-directory: .
+        run: bash .github/scripts/ci-postgres.sh wait
+      - name: Run lite-bench p95 gate (baseline + 50k-set sync and live)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc=0
+          "$RUNNER_TEMP/lite-bench" \
+            --profile=ci \
+            --enforce-budget \
+            --sync-concurrency=4 \
+            --json-out=perf-report.json \
+            --markdown-out=perf-summary.md || rc=$?
+          if [ -f perf-summary.md ]; then
+            {
+              cat perf-summary.md
+              echo ""
+              echo "Budget (p95) is the enforced \`ci\` threshold. Pi target (p95) is the Raspberry Pi 5 budget from docs/sync/server.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"

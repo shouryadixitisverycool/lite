@@ -32,6 +32,7 @@ import {
   waitFor,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, AppState } from "react-native";
+import { WORKOUT_FINISHED_TITLE } from "@/exercises/alerts";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -239,9 +240,26 @@ const customRows = () =>
     archived: number;
   }[];
 
+const entryRows = () =>
+  mockSqliteDb?.prepare("SELECT id FROM exercise_entries").all() ?? [];
+
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const findButton = (name: string | RegExp) =>
   screen.findByRole("button", { name });
+/** A picker row: its label starts with the name, then muscles and equipment. */
+const row = (name: string) =>
+  new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, `);
+/**
+ * Two taps that land before React re-renders, so both run the handler the
+ * first render made. fireEvent wraps each press in its own act(), which lets
+ * the re-render in between and can't reproduce this.
+ */
+const doubleTap = (element: ReturnType<typeof button>) =>
+  act(async () => {
+    const click = element.props.onClick as (e: unknown) => void;
+    click({ nativeEvent: {} });
+    click({ nativeEvent: {} });
+  });
 const selected = (name: string) =>
   button(name).props.accessibilityState?.selected === true;
 
@@ -330,7 +348,7 @@ describe("exercise picker and custom exercises", () => {
     const benchCount = searchExercises(all, { query: "bench" }).length;
     expect(await screen.findByText(`${benchCount} exercises`)).toBeTruthy();
     await fireEvent.changeText(search, "pull up");
-    expect(await findButton("Pullups")).toBeTruthy();
+    expect(await findButton("Pullups, Lats, Bodyweight")).toBeTruthy();
 
     // Muscle and equipment filters stack with the query.
     await fireEvent.changeText(search, "bench");
@@ -348,7 +366,7 @@ describe("exercise picker and custom exercises", () => {
       await screen.findByText(`${filtered.length} exercises`),
     ).toBeTruthy();
     expect(filtered.length).toBeLessThan(benchCount);
-    expect(await findButton(BENCH.name)).toBeTruthy();
+    expect(await findButton(row(BENCH.name))).toBeTruthy();
 
     // ⓘ opens details without adding anything.
     await fireEvent.press(button(`Details for ${BENCH.name}`));
@@ -374,7 +392,9 @@ describe("exercise picker and custom exercises", () => {
     // The next time the picker opens, the exercise is in Recent.
     await openPicker();
     expect(await screen.findByText("Recent")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: BENCH.name }).length).toBe(1);
+    expect(
+      screen.getAllByRole("button", { name: row(BENCH.name) }),
+    ).toHaveLength(1);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -453,7 +473,7 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.getByText("0 custom exercises")).toBeTruthy();
 
     // Tapping an archived one opens details instead of adding it.
-    await fireEvent.press(button("Nordic drop"));
+    await fireEvent.press(button(row("Nordic drop")));
     await fireEvent.press(await findButton("Unarchive"));
     expect(await findButton("Archive")).toBeTruthy();
     expect(customRows()[0]?.archived).toBe(0);
@@ -561,5 +581,131 @@ describe("exercise picker and custom exercises", () => {
         .map((op) => ("fields" in op ? op.fields : null)),
     ).toEqual([{ name: "Zercher walk" }]);
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+  it("adds once when Add to workout is tapped twice before the screen updates", async () => {
+    const router = await startWorkout();
+    const search = await openPicker();
+    await fireEvent.changeText(search, "bench press medium");
+    await fireEvent.press(await findButton(`Details for ${BENCH.name}`));
+    const add = await findButton("Add to workout");
+    await doubleTap(add);
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(entryRows()).toHaveLength(1);
+  });
+
+  it("creates once when Save is tapped twice before the screen updates", async () => {
+    const router = await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Nordic curl",
+    );
+    const save = button("Save and add to workout");
+    await doubleTap(save);
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(customRows()).toHaveLength(1);
+    expect(entryRows()).toHaveLength(1);
+  });
+
+  it("says so instead of adding when the workout was finished on another device", async () => {
+    const router = await startWorkout();
+    const search = await openPicker();
+    // Another phone finished the workout; a pull wrote it here.
+    mockSqliteDb
+      ?.prepare("UPDATE workouts SET finished_at = ?")
+      .run(new Date().toISOString());
+    await fireEvent.changeText(search, "barbell squat");
+    await fireEvent.press(await findButton(row("Barbell Squat")));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(alertSpy).toHaveBeenCalledWith(
+      WORKOUT_FINISHED_TITLE,
+      "It was finished on another device, so nothing was added.",
+    );
+    expect(entryRows()).toHaveLength(0);
+    expect(await findButton("Start workout")).toBeTruthy();
+  });
+
+  it("keeps the exercise but skips the add when Save and add meets a finished workout", async () => {
+    const router = await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Nordic curl",
+    );
+    mockSqliteDb
+      ?.prepare("UPDATE workouts SET finished_at = ?")
+      .run(new Date().toISOString());
+    await fireEvent.press(button("Save and add to workout"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(alertSpy).toHaveBeenCalledWith(
+      WORKOUT_FINISHED_TITLE,
+      'Saved "Nordic curl". The workout was finished on another device, so it wasn\'t added.',
+    );
+    expect(customRows()).toEqual([
+      expect.objectContaining({ name: "Nordic curl" }),
+    ]);
+    expect(entryRows()).toHaveLength(0);
+  });
+
+  it("doesn't offer to unarchive another exercise while editing one", async () => {
+    const router = await startWorkout();
+    await openPicker();
+    for (const name of ["Farmer hold", "Suitcase carry"]) {
+      await fireEvent.press(await findButton("New custom exercise"));
+      await fireEvent.changeText(
+        await screen.findByLabelText("Exercise name"),
+        name,
+      );
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    }
+    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Details for Farmer hold"));
+    await fireEvent.press(await findButton("Archive"));
+    await waitFor(() =>
+      expect(customRows().find((r) => r.name === "Farmer hold")?.archived).toBe(
+        1,
+      ),
+    );
+    await act(() => expoRouter.back());
+
+    // Rename the other one to the archived name.
+    await fireEvent.press(await findButton("Details for Suitcase carry"));
+    await fireEvent.press(await findButton("Edit"));
+    await fireEvent.press(await findButton("Primary muscles: Forearms"));
+    await fireEvent.changeText(
+      screen.getByLabelText("Exercise name"),
+      "Farmer hold",
+    );
+    await fireEvent.press(button("Save changes"));
+    expect(
+      await screen.findByText(
+        'You already have an archived exercise called "Farmer hold".',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Unarchive/ })).toBeNull();
+    // Still on the form, with the edit intact.
+    expect(router.getPathname()).toBe("/exercises/edit");
+    expect(selected("Primary muscles: Forearms")).toBe(true);
+  });
+
+  it("reads muscles, equipment and custom out on picker rows", async () => {
+    await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Nordic curl",
+    );
+    await fireEvent.press(button("Bodyweight"));
+    await fireEvent.press(button("Primary muscles: Hamstrings"));
+    await fireEvent.press(button("Save"));
+    await fireEvent.press(await findButton("Only my custom exercises"));
+    expect(
+      await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
+    ).toBeTruthy();
   });
 });

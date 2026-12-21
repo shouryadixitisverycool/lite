@@ -1,0 +1,695 @@
+import type {
+  ExerciseEntryPatch,
+  PrKind,
+  SetPatch,
+  SetType,
+  Timestamp,
+  Uuid,
+  WorkoutPatch,
+} from "../protocol/types.ts";
+import type { SqlDatabase } from "../sqlite/driver.ts";
+import {
+  readExerciseWorkoutsFrom,
+  readPriorExercisePrBests,
+} from "../sqlite/pr-history.ts";
+import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
+import { compareByPosition } from "./order.ts";
+import {
+  type LoadExerciseWorkoutsFrom,
+  type LoadPriorExercisePrBests,
+  PR_KIND_ORDER,
+  patchSetAndRecomputeExercisePrs,
+  recomputeExercisePrsAfterDeletion,
+  recomputeExercisePrsFromWorkout,
+  recomputeWorkoutExercisePrs,
+} from "./pr-detection.ts";
+import {
+  type LookupPreviousPerformance,
+  needsPrevious,
+  planCompletions,
+} from "./previous-performance.ts";
+
+const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
+  "normal",
+  "warmup",
+  "drop",
+  "failure",
+]);
+
+const VALID_PR_KINDS: ReadonlySet<string> = new Set<string>(PR_KIND_ORDER);
+
+function filterValidPrKinds(kinds: readonly string[]): PrKind[] {
+  return kinds.filter((kind): kind is PrKind => VALID_PR_KINDS.has(kind));
+}
+
+function assertOwned(entity: string, rowOwnerId: Uuid, ownerId: Uuid): void {
+  if (rowOwnerId !== ownerId) {
+    throw new Error(`Cannot modify ${entity} owned by another user`);
+  }
+}
+
+/**
+ * Builds SQLite-backed PR loaders when `db` is provided.
+ *
+ * IMPORTANT: `db` must be the same SQLite connection backing `tx` so reads
+ * observe uncommitted writes and deletes made earlier in the transaction. Pass
+ * `null` or `undefined` when running against an in-memory `SyncStoreTx`.
+ */
+function createPrLoaders(db: SqlDatabase | null | undefined): {
+  loadPriorBest?: LoadPriorExercisePrBests;
+  loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+} {
+  if (!db) return {};
+  return {
+    loadPriorBest: (_tx, query) => readPriorExercisePrBests(db, query),
+    loadExerciseWorkoutsFrom: (_tx, query) =>
+      readExerciseWorkoutsFrom(db, query),
+  };
+}
+
+export interface UpdateWorkoutMetaOptions {
+  ownerId: Uuid;
+  workoutId: Uuid;
+  title?: string | undefined;
+  notes?: string | null | undefined;
+}
+
+export interface UpdateWorkoutMetaResult {
+  updated: boolean;
+}
+
+/**
+ * Updates editable metadata (`title`, `notes`) on an active or finished workout
+ * owned by `ownerId`. Only changed fields are sent in the outbox patch; a no-op
+ * call writes nothing.
+ */
+export async function updateWorkoutMeta(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  options: UpdateWorkoutMetaOptions,
+): Promise<UpdateWorkoutMetaResult> {
+  const { ownerId, workoutId, title, notes } = options;
+  const workout = await tx.getWorkout(workoutId);
+  if (!workout) {
+    throw new Error(`Workout ${workoutId} not found locally`);
+  }
+  assertOwned("workout", workout.ownerId, ownerId);
+
+  const patch: WorkoutPatch = {};
+  if (title !== undefined && title !== workout.title) {
+    patch.title = title;
+  }
+  if (notes !== undefined && notes !== workout.notes) {
+    patch.notes = notes;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { updated: false };
+  }
+
+  await writer.patchWorkout(tx, workoutId, patch);
+  return { updated: true };
+}
+
+export interface DiscardWorkoutOptions {
+  ownerId: Uuid;
+  workoutId: Uuid;
+}
+
+export interface DiscardWorkoutResult {
+  deleted: boolean;
+  recomputedExerciseIds: Uuid[];
+  patchedPrSetCount: number;
+}
+
+/**
+ * Deletes an active or finished workout owned by `ownerId` (cascading its
+ * entries and sets via `writer.deleteRow`) and recomputes PRs in strictly later
+ * workouts for every exercise that had a completed non-warmup set in the
+ * deleted workout. Idempotent when the workout is already gone.
+ */
+export async function discardWorkout(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: DiscardWorkoutOptions,
+): Promise<DiscardWorkoutResult> {
+  const { ownerId, workoutId } = options;
+  const workout = await tx.getWorkout(workoutId);
+  if (!workout) {
+    return {
+      deleted: false,
+      recomputedExerciseIds: [],
+      patchedPrSetCount: 0,
+    };
+  }
+  assertOwned("workout", workout.ownerId, ownerId);
+
+  const [entries, sets] = await Promise.all([
+    tx.listEntriesByWorkout(workoutId),
+    tx.listSetsByWorkout(workoutId),
+  ]);
+  const exerciseByEntry = new Map<Uuid, Uuid>();
+  for (const entry of entries) {
+    if (entry.ownerId === ownerId) {
+      exerciseByEntry.set(entry.id, entry.exerciseId);
+    }
+  }
+
+  const affectedExerciseIds = new Set<Uuid>();
+  for (const set of sets) {
+    if (set.ownerId !== ownerId) continue;
+    if (set.completedAt === null || set.type === "warmup") continue;
+    const exerciseId = exerciseByEntry.get(set.entryId);
+    if (exerciseId !== undefined) {
+      affectedExerciseIds.add(exerciseId);
+    }
+  }
+
+  await writer.deleteRow(tx, "workout", workoutId);
+
+  const loaders = createPrLoaders(db);
+  const recomputedExerciseIds = Array.from(affectedExerciseIds);
+  let patchedPrSetCount = 0;
+  for (const exerciseId of recomputedExerciseIds) {
+    patchedPrSetCount += await recomputeExercisePrsAfterDeletion(tx, writer, {
+      ownerId,
+      deletedWorkoutStartedAt: workout.startedAt,
+      deletedWorkoutId: workout.id,
+      exerciseId,
+      ...loaders,
+    });
+  }
+
+  return {
+    deleted: true,
+    recomputedExerciseIds,
+    patchedPrSetCount,
+  };
+}
+
+export interface RemoveExerciseEntryOptions {
+  ownerId: Uuid;
+  entryId: Uuid;
+}
+
+export interface RemoveExerciseEntryResult {
+  deleted: boolean;
+  recompactedEntryIds: Uuid[];
+  recomputedPrs: boolean;
+  patchedPrSetCount: number;
+}
+
+/**
+ * Deletes an exercise entry and its sets via `writer.deleteRow`, recompacts
+ * remaining sibling entries' `position` values to `0..n-1`, and recomputes PRs
+ * for that `exerciseId` (in the same workout and strictly later workouts) if
+ * the removed entry had any completed non-warmup sets. Idempotent when the
+ * entry is already gone.
+ */
+export async function removeExerciseEntry(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: RemoveExerciseEntryOptions,
+): Promise<RemoveExerciseEntryResult> {
+  const { ownerId, entryId } = options;
+  const entry = await tx.getEntry(entryId);
+  if (!entry) {
+    return {
+      deleted: false,
+      recompactedEntryIds: [],
+      recomputedPrs: false,
+      patchedPrSetCount: 0,
+    };
+  }
+  assertOwned("exerciseEntry", entry.ownerId, ownerId);
+
+  const workout = await tx.getWorkout(entry.workoutId);
+  if (workout) {
+    assertOwned("workout", workout.ownerId, ownerId);
+  }
+
+  const entrySets = await tx.listSetsByEntry(entryId);
+  const hadPrEligibleSet = entrySets.some(
+    (set) =>
+      set.ownerId === ownerId &&
+      set.completedAt !== null &&
+      set.type !== "warmup",
+  );
+
+  await writer.deleteRow(tx, "exerciseEntry", entryId);
+
+  const remainingSiblings = (await tx.listEntriesByWorkout(entry.workoutId))
+    .filter((sibling) => sibling.ownerId === ownerId)
+    .sort(compareByPosition);
+
+  const recompactedEntryIds: Uuid[] = [];
+  for (let i = 0; i < remainingSiblings.length; i++) {
+    const sibling = remainingSiblings[i];
+    if (sibling && sibling.position !== i) {
+      await writer.patchEntry(tx, sibling.id, { position: i });
+      recompactedEntryIds.push(sibling.id);
+    }
+  }
+
+  let patchedPrSetCount = 0;
+  if (hadPrEligibleSet) {
+    patchedPrSetCount = await recomputeExercisePrsFromWorkout(tx, writer, {
+      ownerId,
+      workoutId: entry.workoutId,
+      exerciseId: entry.exerciseId,
+      ...createPrLoaders(db),
+    });
+  }
+
+  return {
+    deleted: true,
+    recompactedEntryIds,
+    recomputedPrs: hadPrEligibleSet,
+    patchedPrSetCount,
+  };
+}
+
+export interface ReorderExerciseEntriesOptions {
+  ownerId: Uuid;
+  workoutId: Uuid;
+  orderedEntryIds: readonly Uuid[];
+  /**
+   * Optional SQLite connection backing `tx`. Used only when the workout
+   * contains multiple entries of the same `exerciseId` and one moved, so
+   * same-workout PR recomputation (for tied `completedAt` timestamps) can load
+   * prior bests via index.
+   */
+  db?: SqlDatabase | null | undefined;
+}
+
+export interface ReorderExerciseEntriesResult {
+  updatedEntryIds: Uuid[];
+}
+
+/**
+ * Atomically updates `position` values for the entries of `workoutId` to match
+ * `orderedEntryIds` (`0..n-1`), sending one `patchEntry` per entry whose
+ * position actually changed. Rejects duplicate, missing, or foreign entry IDs.
+ *
+ * When a moved entry shares an `exerciseId` with another entry in the same
+ * workout, recomputes same-workout PRs for that exercise because tied
+ * `completedAt` timestamps tie-break by entry position.
+ */
+export async function reorderExerciseEntries(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  options: ReorderExerciseEntriesOptions,
+): Promise<ReorderExerciseEntriesResult> {
+  const { ownerId, workoutId, orderedEntryIds, db } = options;
+  const workout = await tx.getWorkout(workoutId);
+  if (!workout) {
+    throw new Error(`Workout ${workoutId} not found locally`);
+  }
+  assertOwned("workout", workout.ownerId, ownerId);
+
+  const entries = (await tx.listEntriesByWorkout(workoutId)).filter(
+    (entry) => entry.ownerId === ownerId,
+  );
+  const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+
+  const seen = new Set<Uuid>();
+  for (const id of orderedEntryIds) {
+    if (seen.has(id)) {
+      throw new Error(`Duplicate entry ID in orderedEntryIds: ${id}`);
+    }
+    if (!entryById.has(id)) {
+      throw new Error(
+        `Entry ${id} does not belong to workout ${workoutId} for owner ${ownerId}`,
+      );
+    }
+    seen.add(id);
+  }
+  if (seen.size !== entryById.size) {
+    throw new Error(
+      `orderedEntryIds must include all ${entryById.size} entries of workout ${workoutId} (got ${seen.size})`,
+    );
+  }
+
+  const exerciseCounts = new Map<Uuid, number>();
+  for (const entry of entries) {
+    exerciseCounts.set(
+      entry.exerciseId,
+      (exerciseCounts.get(entry.exerciseId) ?? 0) + 1,
+    );
+  }
+
+  const updatedEntryIds: Uuid[] = [];
+  const movedDuplicateExerciseIds = new Set<Uuid>();
+  for (let i = 0; i < orderedEntryIds.length; i++) {
+    const id = orderedEntryIds[i] as Uuid;
+    const entry = entryById.get(id);
+    if (entry && entry.position !== i) {
+      await writer.patchEntry(tx, id, { position: i });
+      updatedEntryIds.push(id);
+      if ((exerciseCounts.get(entry.exerciseId) ?? 0) > 1) {
+        movedDuplicateExerciseIds.add(entry.exerciseId);
+      }
+    }
+  }
+
+  if (movedDuplicateExerciseIds.size > 0) {
+    const { loadPriorBest } = createPrLoaders(db);
+    for (const exerciseId of movedDuplicateExerciseIds) {
+      await recomputeWorkoutExercisePrs(tx, writer, {
+        ownerId,
+        workoutId,
+        exerciseId,
+        ...(loadPriorBest ? { loadPriorBest } : {}),
+      });
+    }
+  }
+
+  return { updatedEntryIds };
+}
+
+export interface UpdateExerciseEntryMetaOptions {
+  ownerId: Uuid;
+  entryId: Uuid;
+  notes?: string | null | undefined;
+  restSeconds?: number | null | undefined;
+  supersetGroup?: number | null | undefined;
+}
+
+export interface UpdateExerciseEntryMetaResult {
+  updated: boolean;
+}
+
+/**
+ * Updates editable metadata (`notes`, `restSeconds`, `supersetGroup`) on an
+ * exercise entry owned by `ownerId`. Only changed fields are sent in the outbox
+ * patch; a no-op call writes nothing.
+ */
+export async function updateExerciseEntryMeta(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  options: UpdateExerciseEntryMetaOptions,
+): Promise<UpdateExerciseEntryMetaResult> {
+  const { ownerId, entryId, notes, restSeconds, supersetGroup } = options;
+  const entry = await tx.getEntry(entryId);
+  if (!entry) {
+    throw new Error(`ExerciseEntry ${entryId} not found locally`);
+  }
+  assertOwned("exerciseEntry", entry.ownerId, ownerId);
+
+  const patch: ExerciseEntryPatch = {};
+  if (notes !== undefined && notes !== entry.notes) {
+    patch.notes = notes;
+  }
+  if (restSeconds !== undefined && restSeconds !== entry.restSeconds) {
+    patch.restSeconds = restSeconds;
+  }
+  if (supersetGroup !== undefined && supersetGroup !== entry.supersetGroup) {
+    patch.supersetGroup = supersetGroup;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { updated: false };
+  }
+
+  await writer.patchEntry(tx, entryId, patch);
+  return { updated: true };
+}
+
+export interface DeleteSetOptions {
+  ownerId: Uuid;
+  setId: Uuid;
+}
+
+export interface DeleteSetResult {
+  deleted: boolean;
+  recomputedPrs: boolean;
+  patchedPrSetCount: number;
+}
+
+/**
+ * Deletes a set owned by `ownerId` via `writer.deleteRow` and recomputes PRs
+ * for that `exerciseId` (same workout and strictly later workouts) if the
+ * deleted set was a completed non-warmup set. Idempotent when the set is
+ * already gone.
+ *
+ * Sibling set `position` values are intentionally not recompacted (gaps are
+ * preserved cleanly by `compareByPosition`, keeping outbox writes minimal).
+ * Pass the same `SqlDatabase` connection backing `tx` (or `null`/`undefined`
+ * for an in-memory store).
+ */
+export async function deleteSet(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: DeleteSetOptions,
+): Promise<DeleteSetResult> {
+  const { ownerId, setId } = options;
+  const set = await tx.getSet(setId);
+  if (!set) {
+    return {
+      deleted: false,
+      recomputedPrs: false,
+      patchedPrSetCount: 0,
+    };
+  }
+  assertOwned("set", set.ownerId, ownerId);
+
+  const entry = await tx.getEntry(set.entryId);
+  const wasPrEligible =
+    set.completedAt !== null && set.type !== "warmup" && entry !== null;
+
+  await writer.deleteRow(tx, "set", setId);
+
+  let patchedPrSetCount = 0;
+  if (wasPrEligible && entry) {
+    patchedPrSetCount = await recomputeExercisePrsFromWorkout(tx, writer, {
+      ownerId,
+      workoutId: set.workoutId,
+      exerciseId: entry.exerciseId,
+      ...createPrLoaders(db),
+    });
+  }
+
+  return {
+    deleted: true,
+    recomputedPrs: wasPrEligible,
+    patchedPrSetCount,
+  };
+}
+
+export interface SetSetTypeOptions {
+  ownerId: Uuid;
+  setId: Uuid;
+  type: SetType;
+}
+
+export interface SetSetTypeResult {
+  updated: boolean;
+  prKinds: PrKind[];
+}
+
+/**
+ * Switches a set's `type` (`"normal" | "warmup" | "drop" | "failure"`) and
+ * maintains PR correctness:
+ * - Transitions to or from `"warmup"` recompute PRs via
+ *   `patchSetAndRecomputeExercisePrs`.
+ * - Transitions between working types (`"normal"`, `"drop"`, `"failure"`)
+ *   cannot change PR eligibility and short-circuit to a single `patchSet`.
+ * - A warmup set that already has `type === "warmup"` with stale non-empty
+ *   `prKinds` clears only `prKinds` without resending `type`.
+ */
+export async function setSetType(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: SetSetTypeOptions,
+): Promise<SetSetTypeResult> {
+  const { ownerId, setId, type } = options;
+  if (!VALID_SET_TYPES.has(type)) {
+    throw new RangeError(`Invalid set type: ${String(type)}`);
+  }
+
+  const set = await tx.getSet(setId);
+  if (!set) {
+    throw new Error(`Set ${setId} not found locally`);
+  }
+  assertOwned("set", set.ownerId, ownerId);
+
+  if (set.type === type) {
+    if (type === "warmup" && set.prKinds.length > 0) {
+      await writer.patchSet(tx, setId, { prKinds: [] });
+      return { updated: true, prKinds: [] };
+    }
+    return {
+      updated: false,
+      prKinds: filterValidPrKinds(set.prKinds),
+    };
+  }
+
+  // Switching between non-warmup working types ("normal", "drop", "failure")
+  // cannot alter PR eligibility or any PR metric; avoid walking history.
+  if (set.type !== "warmup" && type !== "warmup") {
+    await writer.patchSet(tx, setId, { type });
+    return {
+      updated: true,
+      prKinds: filterValidPrKinds(set.prKinds),
+    };
+  }
+
+  const prKinds = await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+    patch: { type },
+    alwaysIncludePrKinds: false,
+    ...createPrLoaders(db),
+  });
+
+  return {
+    updated: true,
+    prKinds,
+  };
+}
+
+export interface CompleteSetReturningPrsOptions {
+  ownerId: Uuid;
+  setId: Uuid;
+  completedAt: Timestamp;
+  /** Optional field overrides written atomically with `completedAt` (e.g., filled previous-performance hints). */
+  weightG?: number | null | undefined;
+  reps?: number | null | undefined;
+  durationS?: number | null | undefined;
+  distanceM?: number | null | undefined;
+  rpe?: number | null | undefined;
+  /**
+   * Optional previous-performance lookup matching `SetActions.completeSet`.
+   * When provided and the set is not yet completed, any still-null `weightG`
+   * or `reps` (after applying explicit overrides above) is filled from the
+   * previous workout's matching set before PR detection.
+   */
+  lookupPreviousPerformance?: LookupPreviousPerformance | undefined;
+}
+
+export interface CompleteSetReturningPrsResult {
+  completed: true;
+  earnedPrKinds: PrKind[];
+}
+
+/**
+ * Completes a set (optionally filling empty weight/reps from
+ * `lookupPreviousPerformance` or explicit field overrides in the same outbox
+ * op) via `patchSetAndRecomputeExercisePrs` and immediately returns the newly
+ * earned `PrKind[]` so the mobile UI can trigger the PR moment banner and
+ * `Haptic.success()` without an extra read.
+ *
+ * Idempotent on already-completed sets: preserves the existing `completedAt`
+ * (so retries/double-taps never shift same-workout PR order) and writes no
+ * outbox op when no override fields changed.
+ */
+export async function completeSetReturningPrs(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: CompleteSetReturningPrsOptions,
+): Promise<CompleteSetReturningPrsResult> {
+  const { ownerId, setId, completedAt, lookupPreviousPerformance } = options;
+  const set = await tx.getSet(setId);
+  if (!set) {
+    throw new Error(`Set ${setId} not found locally`);
+  }
+  assertOwned("set", set.ownerId, ownerId);
+
+  let effectiveWeightG =
+    options.weightG !== undefined ? options.weightG : set.weightG;
+  let effectiveReps = options.reps !== undefined ? options.reps : set.reps;
+
+  if (
+    set.completedAt === null &&
+    lookupPreviousPerformance !== undefined &&
+    needsPrevious({ weightG: effectiveWeightG, reps: effectiveReps })
+  ) {
+    const [entry, siblings] = await Promise.all([
+      tx.getEntry(set.entryId),
+      tx.listSetsByEntry(set.entryId),
+    ]);
+    if (entry) {
+      let setNumber = 1;
+      for (const sibling of siblings) {
+        if (sibling.id !== set.id && compareByPosition(sibling, set) < 0) {
+          setNumber++;
+        }
+      }
+      const plan = await planCompletions(
+        lookupPreviousPerformance,
+        tx,
+        set.workoutId,
+        [
+          {
+            set: {
+              id: set.id,
+              weightG: effectiveWeightG,
+              reps: effectiveReps,
+            },
+            exerciseId: entry.exerciseId,
+            setNumber,
+          },
+        ],
+      );
+      const planned = plan.get(set.id);
+      if (planned) {
+        effectiveWeightG = planned.weightG;
+        effectiveReps = planned.reps;
+      }
+    }
+  }
+
+  const fieldPatch: Omit<SetPatch, "prKinds" | "completedAt"> = {
+    ...(effectiveWeightG !== set.weightG ? { weightG: effectiveWeightG } : {}),
+    ...(effectiveReps !== set.reps ? { reps: effectiveReps } : {}),
+    ...(options.durationS !== undefined && options.durationS !== set.durationS
+      ? { durationS: options.durationS }
+      : {}),
+    ...(options.distanceM !== undefined && options.distanceM !== set.distanceM
+      ? { distanceM: options.distanceM }
+      : {}),
+    ...(options.rpe !== undefined && options.rpe !== set.rpe
+      ? { rpe: options.rpe }
+      : {}),
+  };
+
+  if (set.completedAt !== null) {
+    if (Object.keys(fieldPatch).length === 0) {
+      return {
+        completed: true,
+        earnedPrKinds: filterValidPrKinds(set.prKinds),
+      };
+    }
+    const earnedPrKinds = await patchSetAndRecomputeExercisePrs(
+      tx,
+      writer,
+      set,
+      {
+        patch: fieldPatch,
+        alwaysIncludePrKinds: false,
+        ...createPrLoaders(db),
+      },
+    );
+    return {
+      completed: true,
+      earnedPrKinds,
+    };
+  }
+
+  const patch: Omit<SetPatch, "prKinds"> = {
+    completedAt,
+    ...fieldPatch,
+  };
+
+  const earnedPrKinds = await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+    patch,
+    alwaysIncludePrKinds: true,
+    ...createPrLoaders(db),
+  });
+
+  return {
+    completed: true,
+    earnedPrKinds,
+  };
+}

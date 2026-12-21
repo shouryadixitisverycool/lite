@@ -358,7 +358,9 @@ describe("navigation render smoke test", () => {
       "barbell squat",
     );
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Barbell Squat" }),
+      await screen.findByRole("button", {
+        name: "Barbell Squat, Quadriceps, Barbell",
+      }),
     );
     expect(await screen.findByText("0/1 sets")).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
@@ -394,8 +396,9 @@ describe("navigation render smoke test", () => {
     await waitFor(() => {
       expect(router.getPathname()).toMatch(/^\/friend-workout\//);
     });
-    expect(await screen.findByText("Remove friend")).toBeTruthy();
-    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
+    expect(await screen.findByText("Copy workout")).toBeTruthy();
+    expect(screen.getByText("Leg day")).toBeTruthy();
+    expect(screen.getByText("90 kg × 5")).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 });

@@ -52,6 +52,28 @@ cmake.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk\\cmake\\3.31.6
 
 Windows also needs long paths turned on (`LongPathsEnabled` set to 1 under `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`).
 
+## Web preview (PR screenshots)
+
+For fast phone-viewport (`390x844`) light and dark PR screenshots without booting an emulator, run the Expo Web dev server:
+
+```sh
+pnpm --filter @lite/mobile web
+```
+
+On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways:
+
+- **Per URL:** append `?preview=1` (seeded active workout + friends/history) or `?preview=idle` (signed-in home screen with no active workout), e.g.:
+  - `http://localhost:8081/?preview=1` (Workout)
+  - `http://localhost:8081/exercises?preview=1` (Exercises)
+  - `http://localhost:8081/friends?preview=1` (Friends)
+  - `http://localhost:8081/friend/00000000-0000-7000-8000-00000000f002?preview=1` (Friend profile)
+  - `http://localhost:8081/leaderboards?preview=1` (Leaderboards)
+- **Whole session:** start with `EXPO_PUBLIC_WEB_PREVIEW=1 pnpm --filter @lite/mobile web`.
+
+Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so a headless browser or Playwright script can capture both themes at `390x844` by toggling `colorScheme`. In development (`__DEV__`), you can also force a theme on any web URL (including onboarding without `?preview`) with `theme=light` or `theme=dark` in the query string (e.g. `?preview=1&theme=dark`); the override is read once on page load, so do a full reload to change it.
+
+Web preview is strictly for UI inspection and screenshots. Real server sync, native modules (haptics, lock-screen rest notifications, keystore, native SQLite), and interactive device testing still require the Android emulator or a physical device.
+
 ## Credits
 
 - The rest timer's phases (`packages/core/src/rest-timer.ts`) and the lock-screen notification settings in `modules/rest-notification` follow [LiftLog](https://github.com/LiamMorrow/LiftLog) (AGPL-3.0): `rest-timer.tsx`, `Rest.medium` and the `workout-worker` module's `WorkoutNotificationManager.kt`. No code is copied.

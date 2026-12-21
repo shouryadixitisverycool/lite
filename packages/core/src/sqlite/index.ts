@@ -1,12 +1,17 @@
 export * from "./checkpoint.ts";
+export * from "./compare.ts";
 export * from "./driver.ts";
 export * from "./exercises.ts";
+export * from "./friend-profile.ts";
 export * from "./friends.ts";
 export * from "./node-driver.ts";
 export * from "./pr-history.ts";
+export * from "./routines.ts";
 export * from "./schema.ts";
+export * from "./self-history.ts";
 export {
   readSyncMetadata,
   SqliteSyncStore,
   type SqliteSyncStoreOptions,
 } from "./sqlite-store.ts";
+export * from "./sync-diagnostics.ts";

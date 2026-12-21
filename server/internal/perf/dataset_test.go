@@ -4,15 +4,25 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+// defaultDataset is the default 50k-set dataset, generated once and shared by
+// every test that only reads it. One generation takes seconds under -race.
+// TestGenerateDatasetDeterminism compares it with a fresh copy, so a test that
+// writes to the shared copy fails there (or under -race).
+var defaultDataset = sync.OnceValue(func() *Dataset {
+	return GenerateDataset(DefaultDatasetConfig())
+})
+
 func TestGenerateDatasetDeterminism(t *testing.T) {
+	t.Parallel()
 	cfg := DefaultDatasetConfig()
-	a := GenerateDataset(cfg)
+	a := defaultDataset()
 	b := GenerateDataset(cfg)
 
 	ab, err := json.Marshal(a)
@@ -36,7 +46,8 @@ func TestGenerateDatasetDeterminism(t *testing.T) {
 }
 
 func TestGenerateDatasetInvariants(t *testing.T) {
-	ds := GenerateDataset(DefaultDatasetConfig())
+	t.Parallel()
+	ds := defaultDataset()
 
 	if len(ds.Users) != 5 {
 		t.Fatalf("users = %d, want 5", len(ds.Users))
@@ -204,7 +215,8 @@ func TestGenerateDatasetInvariants(t *testing.T) {
 }
 
 func TestPushBatchesValidAndOrdered(t *testing.T) {
-	ds := GenerateDataset(DefaultDatasetConfig())
+	t.Parallel()
+	ds := defaultDataset()
 	userID := ds.Users[0].ID
 
 	batches, err := ds.PushBatchesForUser(userID)
@@ -323,6 +335,7 @@ func TestPushBatchesValidAndOrdered(t *testing.T) {
 }
 
 func TestReplayPushBatchesCrossUserOrder(t *testing.T) {
+	t.Parallel()
 	// Use a small 2-user, 1-year config to keep the full replay validation fast under -race.
 	cfg := DefaultDatasetConfig()
 	cfg.Users = 2
@@ -377,6 +390,7 @@ func TestReplayPushBatchesCrossUserOrder(t *testing.T) {
 }
 
 func TestBuildPushBatchesLimitsAndSplits(t *testing.T) {
+	t.Parallel()
 	uid := uuid.New()
 	makeOp := func(noteLen int) PushOp {
 		note := make([]byte, noteLen)

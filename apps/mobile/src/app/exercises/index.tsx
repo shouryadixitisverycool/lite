@@ -15,10 +15,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Pressable, SectionList, View } from "react-native";
+import { Alert, Keyboard, Pressable, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { alertWorkoutFinished } from "@/exercises/alerts";
 import {
   ChipGroup,
   ExerciseRow,
@@ -91,7 +92,12 @@ export default function ExercisePickerScreen() {
           setId: app.newId(),
         }),
       ).then(
-        () => {
+        (added) => {
+          if (!added) {
+            alertWorkoutFinished();
+            router.dismissTo("/");
+            return;
+          }
           Haptic.confirm();
           router.back();
         },
@@ -103,6 +109,11 @@ export default function ExercisePickerScreen() {
     },
     [app, router, workoutId, openDetails],
   );
+  const togglePanel = (next: Exclude<Panel, null>) => {
+    // The keyboard would cover the lower chips.
+    Keyboard.dismiss();
+    setPanel(panel === next ? null : next);
+  };
   const createNew = useCallback(() => {
     const name = filter.query.trim();
     const params: Record<string, string> = {};
@@ -141,14 +152,14 @@ export default function ExercisePickerScreen() {
             accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
             accessibilityHint="Shows the muscle options"
             selected={filter.muscle !== null}
-            onPress={() => setPanel(panel === "muscle" ? null : "muscle")}
+            onPress={() => togglePanel("muscle")}
           />
           <Chip
             label={`${filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"} ${panel === "equipment" ? "▴" : "▾"}`}
             accessibilityLabel={`Equipment: ${filter.equipment ? equipmentLabel(filter.equipment) : "Any"}`}
             accessibilityHint="Shows the equipment options"
             selected={filter.equipment !== null}
-            onPress={() => setPanel(panel === "equipment" ? null : "equipment")}
+            onPress={() => togglePanel("equipment")}
           />
           <Chip
             label="Custom"

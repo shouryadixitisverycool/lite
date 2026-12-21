@@ -1,0 +1,25 @@
+name: pnpm install
+description: Node 24, the pnpm from package.json, a cached store, and a frozen install of the workspace.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+    # Corepack installs the pnpm version pinned in package.json's packageManager field.
+    - name: Enable pnpm
+      shell: bash
+      run: corepack enable
+    - name: Find pnpm store
+      id: pnpm-store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-${{ runner.os }}-
+    - name: Install
+      shell: bash
+      run: pnpm install --frozen-lockfile

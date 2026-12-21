@@ -18,6 +18,20 @@ import {
 } from "./checkpoint.ts";
 import type { SqlDatabase, SqlRow, SqlRunResult, SqlValue } from "./driver.ts";
 import {
+  type FriendProfile,
+  type FriendWorkoutsPage,
+  type IncomingReaction,
+  type ReadFriendProfileOptions,
+  type ReadFriendWorkoutsOptions,
+  type ReadIncomingReactionsOptions,
+  type ReadRecentFriendActivityOptions,
+  type RecentFriendActivity,
+  readFriendProfile,
+  readFriendWorkouts,
+  readIncomingReactions,
+  readRecentFriendActivity,
+} from "./friend-profile.ts";
+import {
   type FriendsOverview,
   type FriendsOverviewOptions,
   type FriendWorkoutDetail,
@@ -319,6 +333,34 @@ export class SqliteSyncStore implements SyncStore {
     options: FriendWorkoutDetailOptions,
   ): Promise<FriendWorkoutDetail | null> {
     return this.read((db) => readFriendWorkoutDetail(db, options));
+  }
+
+  /** One friend's full profile, streaks, stats, top PRs, and paginated history. */
+  getFriendProfile(
+    options: ReadFriendProfileOptions,
+  ): Promise<FriendProfile | null> {
+    return this.read((db) => readFriendProfile(db, options));
+  }
+
+  /** Cursor-paginated finished workouts for one friend. */
+  getFriendWorkouts(
+    options: ReadFriendWorkoutsOptions,
+  ): Promise<FriendWorkoutsPage> {
+    return this.read((db) => readFriendWorkouts(db, options));
+  }
+
+  /** Bounded chronological recent finished workouts across all friends. */
+  getRecentFriendActivity(
+    options: ReadRecentFriendActivityOptions,
+  ): Promise<RecentFriendActivity> {
+    return this.read((db) => readRecentFriendActivity(db, options));
+  }
+
+  /** Active incoming reactions from friends on the signed-in user's sets. */
+  getIncomingReactions(
+    options: ReadIncomingReactionsOptions,
+  ): Promise<IncomingReaction[]> {
+    return this.read((db) => readIncomingReactions(db, options));
   }
 }
 

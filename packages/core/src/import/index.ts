@@ -1,4 +1,12 @@
 export {
+  type HevyCsvErrorCode,
+  HevyCsvFormatError,
+  type HevyCsvFormatErrorInit,
+  type ParseHevyCsvResult,
+  parseHevyCsv,
+  REQUIRED_HEVY_BASE_COLUMNS,
+} from "./csv.ts";
+export {
   cleanText,
   kindFromRow,
   mapSetType,
@@ -27,5 +35,19 @@ export {
   prepareHevyImport,
   readHevyDeletedSkippedCount,
 } from "./ingest.ts";
+export {
+  createHevyLibraryMapper,
+  HEVY_CURATED_EXERCISE_MAP,
+} from "./library-mapper.ts";
+export {
+  createSqliteHevyPrCompute,
+  createSqliteHevyPrHooks,
+  createSqliteHevyPrRecompute,
+  type HevyCsvImportOptions,
+  type PreviewHevyCsvImportResult,
+  previewHevyCsvImport,
+  type RunHevyCsvImportResult,
+  runHevyCsvImport,
+} from "./pr-recompute.ts";
 export { parseHevyTimestamp, zonedWallTimeToUtcMs } from "./time.ts";
 export * from "./types.ts";

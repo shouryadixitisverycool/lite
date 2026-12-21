@@ -44,7 +44,10 @@ import { Splash } from "./splash";
 
 const device: DeviceInfo = {
   name:
-    (Platform.constants as { Model?: string }).Model?.slice(0, 64) || "Phone",
+    (Platform.constants as { Model?: string } | undefined)?.Model?.slice(
+      0,
+      64,
+    ) || "Phone",
   platform:
     Platform.OS === "android" || Platform.OS === "ios" ? Platform.OS : "other",
 };

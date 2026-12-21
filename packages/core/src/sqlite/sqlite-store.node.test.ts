@@ -439,6 +439,8 @@ describe("SqliteSyncStore on disk", () => {
         friendsSince: null,
       },
       activity: { kind: "none" },
+      liveWorkoutTitle: null,
+      livePrSets: [],
       lastWorkout: null,
       trainedDays: [false, false, false, false, false, false, false],
     });

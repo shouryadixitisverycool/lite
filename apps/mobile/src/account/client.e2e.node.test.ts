@@ -1,6 +1,13 @@
 import type { FetchLike } from "@lite/core";
 import { expect, it } from "vitest";
-import { signIn, signUp } from "./client";
+import {
+  createServerInvite,
+  listDevices,
+  revokeDevice,
+  signIn,
+  signOut,
+  signUp,
+} from "./client";
 
 // Opt-in: runs against a real server. With the verify-lite-server skill, `verify.sh up`, then set
 // LITE_E2E_URL=http://127.0.0.1:18080 and two fresh codes from `verify.sh invite`
@@ -13,10 +20,15 @@ const recordingFetch: FetchLike = async (input, init) => {
   const res = await fetch(input, init as RequestInit);
   const text = await res.text();
   const body = init?.body
-    ? ` ${init.body.replace(/"password":"[^"]*"/, '"password":"***"')}`
+    ? ` ${init.body
+        .replace(/"password":"[^"]*"/g, '"password":"***"')
+        .replace(/"inviteCode":"[^"]*"/g, '"inviteCode":"***"')}`
     : "";
+  const redactedText = text
+    .replace(/"token":"[^"]*"/g, '"token":"***"')
+    .replace(/"code":"[^"]*"/g, '"code":"***"');
   console.log(
-    `${init?.method ?? "GET"} ${new URL(input).pathname}${body}\n  -> ${res.status} ${text.replace(/"token":"[^"]*"/, '"token":"***"')}`,
+    `${init?.method ?? "GET"} ${new URL(input).pathname}${body}\n  -> ${res.status} ${redactedText}`,
   );
   return { status: res.status, headers: res.headers, text: async () => text };
 };
@@ -62,5 +74,55 @@ it.skipIf(!url)(
       message:
         "Couldn't reach 127.0.0.1:1. Check the server URL and your connection.",
     });
+
+    expect(created.ok && signedIn.ok).toBe(true);
+    if (created.ok && signedIn.ok) {
+      const devicesRes = await listDevices({
+        serverUrl,
+        token: created.session.token,
+        fetch: recordingFetch,
+      });
+      expect(devicesRes.ok).toBe(true);
+      if (devicesRes.ok) {
+        expect(devicesRes.devices.length).toBeGreaterThanOrEqual(2);
+        expect(
+          devicesRes.devices.some(
+            (d) => d.id === created.session.deviceId && d.current,
+          ),
+        ).toBe(true);
+      }
+
+      const inviteRes = await createServerInvite({
+        serverUrl,
+        token: created.session.token,
+        fetch: recordingFetch,
+      });
+      expect(inviteRes.ok).toBe(true);
+
+      const revokeRes = await revokeDevice({
+        serverUrl,
+        token: created.session.token,
+        deviceId: signedIn.session.deviceId,
+        fetch: recordingFetch,
+      });
+      expect(revokeRes).toEqual({ ok: true });
+
+      const revokedCheck = await listDevices({
+        serverUrl,
+        token: signedIn.session.token,
+        fetch: recordingFetch,
+      });
+      expect(revokedCheck.ok).toBe(false);
+      if (!revokedCheck.ok) {
+        expect(revokedCheck.kind).toBe("unauthorized");
+      }
+
+      const outRes = await signOut({
+        serverUrl,
+        token: created.session.token,
+        fetch: recordingFetch,
+      });
+      expect(outRes).toEqual({ ok: true });
+    }
   },
 );
