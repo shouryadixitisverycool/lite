@@ -199,30 +199,25 @@ export function leader(a: number | null, b: number | null): -1 | 0 | 1 {
  */
 function lifterScore(stats: SharedExerciseLifterStats): readonly number[] {
   if (stats.bestOneRmG !== null) {
-    return [
-      5,
-      stats.bestOneRmG,
-      stats.bestWeightG ?? 0,
-      stats.bestSet?.reps ?? 0,
-    ];
+    return [5, stats.bestOneRmG, stats.bestWeightG ?? 0];
   }
-  if (stats.bestWeightG !== null) return [4, stats.bestWeightG, 0, 0];
+  if (stats.bestWeightG !== null) return [4, stats.bestWeightG, 0];
   const s = stats.bestSet;
-  if (!s) return [0, 0, 0, 0];
+  if (!s) return [0, 0, 0];
   if (
     (s.weightG === null || s.weightG === 0) &&
     s.reps !== null &&
     s.reps > 0
   ) {
-    return [3, s.reps, 0, 0];
+    return [3, s.reps, 0];
   }
   if (s.weightG !== null && s.weightG < 0 && s.reps !== null && s.reps > 0) {
-    return [2, s.weightG, s.reps, 0];
+    return [2, s.weightG, s.reps];
   }
   const dur = s.durationS !== null && s.durationS > 0 ? s.durationS : 0;
   const dist = s.distanceM !== null && s.distanceM > 0 ? s.distanceM : 0;
-  if (dur > 0 || dist > 0) return [1, dur, dist, 0];
-  return [0, 0, 0, 0];
+  if (dur > 0 || dist > 0) return [1, dur, dist];
+  return [0, 0, 0];
 }
 
 /** Which lifter leads on a shared exercise (weighted or non-weighted): -1 self, 1 friend, 0 tie. */

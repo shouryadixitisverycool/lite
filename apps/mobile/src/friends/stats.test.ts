@@ -189,6 +189,21 @@ describe("compare helpers", () => {
         make({ bestOneRmG: 110_000, bestWeightG: 100_000 }),
       ),
     ).toBe(-1);
+    // Weighted tie on (bestOneRmG, bestWeightG) stays tied regardless of reps, matching core leaderboard
+    expect(
+      sharedExerciseLeader(
+        make({
+          bestOneRmG: 120_000,
+          bestWeightG: 110_000,
+          bestSet: set({ weightG: 100_000, reps: 6 }),
+        }),
+        make({
+          bestOneRmG: 120_000,
+          bestWeightG: 110_000,
+          bestSet: set({ weightG: 90_000, reps: 10 }),
+        }),
+      ),
+    ).toBe(0);
     // Bodyweight reps
     expect(
       sharedExerciseLeader(

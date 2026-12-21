@@ -87,11 +87,16 @@ export function useFocusedRead<T>(
     }, [app, refresh, clockMs]),
   );
 
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
   const onRefresh = () => {
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
-      .then(refresh)
+      .then(() => {
+        if (mounted.current) return refreshRef.current();
+      })
       .finally(() => {
         if (mounted.current) setRefreshing(false);
       });
