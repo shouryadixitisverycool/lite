@@ -476,7 +476,8 @@ WHERE owner_id = ?
   AND finished_at IS NOT NULL`;
 
 const COMPARE_WORKOUTS_BOUNDED_SQL = `${COMPARE_WORKOUTS_ALL_SQL}
-  AND started_at_ms >= ?`;
+  AND started_at_ms >= ?
+  AND started_at_ms <= ?`;
 
 // Single-pass per-owner exercise aggregation driving chronologically from
 // `workouts_owner_finished` for high B-tree page locality across entries/sets.
@@ -512,6 +513,7 @@ GROUP BY e.exercise_id`;
 
 const COMPARE_EXERCISE_AGG_BOUNDED_SQL = `${COMPARE_EXERCISE_AGG_SELECT}
   AND w.started_at_ms >= ?
+  AND w.started_at_ms <= ?
   AND +e.owner_id = ?
   AND +s.owner_id = ?
   AND s.completed_at IS NOT NULL
@@ -521,6 +523,7 @@ async function readOwnerCompareData(
   db: SqlDatabase,
   ownerId: Uuid,
   sinceMs: number | null,
+  untilMs: number,
 ): Promise<OwnerCompareData> {
   const workoutRows =
     sinceMs === null
@@ -528,6 +531,7 @@ async function readOwnerCompareData(
       : await db.all<WorkoutSpanRow>(COMPARE_WORKOUTS_BOUNDED_SQL, [
           ownerId,
           sinceMs,
+          untilMs,
         ]);
 
   if (workoutRows.length === 0) {
@@ -550,6 +554,7 @@ async function readOwnerCompareData(
       : await db.all<OwnerExerciseAggRow>(COMPARE_EXERCISE_AGG_BOUNDED_SQL, [
           ownerId,
           sinceMs,
+          untilMs,
           ownerId,
           ownerId,
         ]);
@@ -622,14 +627,20 @@ export async function readFriendCompare(
   const { selfId, friendId, nowMs, range } = options;
   assertFiniteNowMs(nowMs);
   const serverClockOffsetMs = await readServerClockOffsetMs(db);
+  const adjustedNowMs = nowMs + serverClockOffsetMs;
   const sinceMs = computeSinceMs(range, nowMs, serverClockOffsetMs);
 
   const ownersById = await readOwnersByIds(db, [selfId, friendId]);
-  const selfData = await readOwnerCompareData(db, selfId, sinceMs);
+  const selfData = await readOwnerCompareData(
+    db,
+    selfId,
+    sinceMs,
+    adjustedNowMs,
+  );
   const friendData =
     friendId === selfId
       ? selfData
-      : await readOwnerCompareData(db, friendId, sinceMs);
+      : await readOwnerCompareData(db, friendId, sinceMs, adjustedNowMs);
 
   const allExerciseIds: Uuid[] = [];
   for (const id of selfData.byExercise.keys()) allExerciseIds.push(id);
@@ -773,7 +784,8 @@ WHERE e.owner_id = ?
   AND s.completed_at IS NOT NULL`;
 
 const EXERCISE_LEADERBOARD_BOUNDED_SQL = `${EXERCISE_LEADERBOARD_BASE_SQL}
-  AND w.started_at_ms >= ?`;
+  AND w.started_at_ms >= ?
+  AND w.started_at_ms <= ?`;
 
 /**
  * Ranks every owner in `owners` (self + friends) who has completed sets for
@@ -792,6 +804,7 @@ export async function readGroupExerciseLeaderboard(
   assertFiniteNowMs(nowMs);
   const range: CompareRange = options.range ?? "all";
   const serverClockOffsetMs = await readServerClockOffsetMs(db);
+  const adjustedNowMs = nowMs + serverClockOffsetMs;
   const sinceMs = computeSinceMs(range, nowMs, serverClockOffsetMs);
   const owners = await readAllOwners(db);
 
@@ -820,7 +833,14 @@ export async function readGroupExerciseLeaderboard(
           ])
         : await db.get<LeaderboardOwnerAggRow>(
             EXERCISE_LEADERBOARD_BOUNDED_SQL,
-            [owner.userId, exerciseId, owner.userId, owner.userId, sinceMs],
+            [
+              owner.userId,
+              exerciseId,
+              owner.userId,
+              owner.userId,
+              sinceMs,
+              adjustedNowMs,
+            ],
           );
 
     const completedSetCount = Number(row?.completed_set_count ?? 0);
@@ -936,6 +956,7 @@ JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
 WHERE w.owner_id = ?
   AND w.finished_at IS NOT NULL
   AND w.started_at_ms >= ?
+  AND w.started_at_ms <= ?
   AND +e.owner_id = ?
   AND +s.owner_id = ?
   AND s.completed_at IS NOT NULL`;
@@ -960,7 +981,8 @@ export async function readGroupActivityLeaderboard(
   }
 
   const serverClockOffsetMs = await readServerClockOffsetMs(db);
-  const sinceMs = nowMs + serverClockOffsetMs - days * DAY_MS;
+  const adjustedNowMs = nowMs + serverClockOffsetMs;
+  const sinceMs = adjustedNowMs - days * DAY_MS;
   const owners = await readAllOwners(db);
 
   const rawEntries: Array<Omit<GroupActivityLeaderboardEntry, "rank">> = [];
@@ -968,7 +990,7 @@ export async function readGroupActivityLeaderboard(
   for (const owner of owners) {
     const workoutRows = await db.all<WorkoutSpanRow>(
       COMPARE_WORKOUTS_BOUNDED_SQL,
-      [owner.userId, sinceMs],
+      [owner.userId, sinceMs, adjustedNowMs],
     );
     if (workoutRows.length === 0) {
       rawEntries.push({
@@ -984,7 +1006,13 @@ export async function readGroupActivityLeaderboard(
     const setAgg = await db.get<{
       total_sets: number;
       total_volume_g: number;
-    }>(ACTIVITY_SETS_SQL, [owner.userId, sinceMs, owner.userId, owner.userId]);
+    }>(ACTIVITY_SETS_SQL, [
+      owner.userId,
+      sinceMs,
+      adjustedNowMs,
+      owner.userId,
+      owner.userId,
+    ]);
 
     rawEntries.push({
       owner,

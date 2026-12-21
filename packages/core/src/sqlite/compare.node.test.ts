@@ -375,6 +375,9 @@ describe("readFriendCompare", () => {
     await addWorkout(samWriter, effectiveNowMs - 120 * DAY_MS, 100_000);
     // 4. Outside 1y (400 days ago)
     await addWorkout(samWriter, effectiveNowMs - 400 * DAY_MS, 120_000);
+    // 5. Future-dated workout (+1 hour past effectiveNowMs): excluded from
+    // bounded ranges (30d/3m/1y) and activity leaderboard, included in "all".
+    await addWorkout(samWriter, effectiveNowMs + HOUR_MS, 150_000);
 
     await addWorkout(riaWriter, effectiveNowMs - 10 * DAY_MS, 70_000);
 
@@ -382,7 +385,7 @@ describe("readFriendCompare", () => {
       ["30d", 1, 80_000],
       ["3m", 2, 90_000],
       ["1y", 3, 100_000],
-      ["all", 4, 120_000],
+      ["all", 5, 150_000],
     ];
     for (const [range, count, bestWeightG] of expectCounts) {
       const res = await readFriendCompare(h.driver, {
@@ -396,7 +399,7 @@ describe("readFriendCompare", () => {
       expect(res.sharedExercises[0]?.self.bestWeightG, range).toBe(bestWeightG);
     }
 
-    // Exercise leaderboard also respects serverClockOffsetMs on bounded ranges.
+    // Exercise leaderboard also respects serverClockOffsetMs and excludes future workouts on bounded ranges.
     const lb30d = await readGroupExerciseLeaderboard(h.driver, {
       exerciseId: EX_BENCH,
       nowMs: NOW_MS,
@@ -406,8 +409,16 @@ describe("readFriendCompare", () => {
     expect(lb30d.entries.find((e) => e.owner.userId === SAM)?.bestWeightG).toBe(
       80_000,
     );
+    const lbAll = await readGroupExerciseLeaderboard(h.driver, {
+      exerciseId: EX_BENCH,
+      nowMs: NOW_MS,
+      range: "all",
+    });
+    expect(lbAll.entries.find((e) => e.owner.userId === SAM)?.bestWeightG).toBe(
+      150_000,
+    );
 
-    // Activity leaderboard respects serverClockOffsetMs too.
+    // Activity leaderboard respects serverClockOffsetMs and excludes future workouts too.
     const act30d = await readGroupActivityLeaderboard(h.driver, {
       nowMs: NOW_MS,
       days: 30,
@@ -1053,12 +1064,6 @@ describe("compare & leaderboard EXPLAIN QUERY PLAN", () => {
       days: 30,
     });
 
-    const dataTables = [
-      "workouts",
-      "exercise_entries",
-      "sets",
-      "custom_exercises",
-    ];
     let sawOwnerExerciseIdx = false;
 
     for (const sql of new Set(statements)) {
@@ -1069,10 +1074,13 @@ describe("compare & leaderboard EXPLAIN QUERY PLAN", () => {
       const details = plan.map((p) => p.detail);
 
       for (const detail of details) {
-        const scansDataTable = dataTables.some((table) =>
-          new RegExp(`^SCAN ${table}\\b`).test(detail),
-        );
-        expect(scansDataTable, `${detail}\n  in ${sql}`).toBe(false);
+        // Reject SCAN on any table or alias (e.g. `SCAN w`, `SCAN s`,
+        // `SCAN workouts`). Only tiny metadata tables (`owners`, `sync_meta`)
+        // are allowed.
+        const isForbiddenScan =
+          /^SCAN\s+/.test(detail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+        expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
         if (detail.includes("exercise_entries_owner_exercise")) {
           sawOwnerExerciseIdx = true;
         }

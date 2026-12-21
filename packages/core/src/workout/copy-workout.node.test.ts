@@ -1153,23 +1153,16 @@ describe("saveFriendWorkoutAsRoutine", () => {
     });
 
     expect(statements.length).toBeGreaterThanOrEqual(4);
-    const dataTables = [
-      "workouts",
-      "exercise_entries",
-      "sets",
-      "custom_exercises",
-      "routines",
-    ];
     for (const sql of new Set(statements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
       const plan = h.raw
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...placeholders) as Array<{ detail: string }>;
       for (const { detail } of plan) {
-        const scansTable = dataTables.some((t) =>
-          new RegExp(`^SCAN ${t}\\b`).test(detail),
-        );
-        expect(scansTable, `${detail}\n  in ${sql}`).toBe(false);
+        const isForbiddenScan =
+          /^SCAN\s+/.test(detail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+        expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
       }
     }
 
