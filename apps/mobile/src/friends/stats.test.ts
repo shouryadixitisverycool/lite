@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarWeeks,
+  filterRankedEntries,
   groupDigits,
   groupSupersets,
   leader,
@@ -11,6 +12,7 @@ import {
   ordinal,
   routineSavedMessage,
   rpeLabel,
+  sharedExerciseLeader,
   shares,
   streakLabel,
   volumeLabel,
@@ -117,6 +119,11 @@ describe("calendarWeeks", () => {
     expect(weeks.length).toBeGreaterThanOrEqual(13);
     expect(weeks.length).toBeLessThanOrEqual(14);
   });
+
+  it("returns empty for non-positive day counts", () => {
+    expect(calendarWeeks(["2026-12-16"], 0, now)).toEqual([]);
+    expect(calendarWeeks(["2026-12-16"], -5, now)).toEqual([]);
+  });
 });
 
 describe("compare helpers", () => {
@@ -146,6 +153,104 @@ describe("compare helpers", () => {
   it("rounds an estimated max to a plate step", () => {
     expect(oneRmLabel(116_667, "kg")).toBe("e1RM 116.5 kg");
     expect(oneRmLabel(null, "kg")).toBe("");
+  });
+
+  it("ranks shared exercises for both weighted and non-weighted sets", () => {
+    const make = (
+      overrides: Partial<Parameters<typeof sharedExerciseLeader>[0]>,
+    ) => ({
+      bestWeightG: null,
+      bestOneRmG: null,
+      bestSet: null,
+      completedSetCount: 3,
+      lastPerformedAt: "2026-06-15T10:00:00.000Z",
+      ...overrides,
+    });
+    const set = (
+      fields: Partial<
+        NonNullable<Parameters<typeof sharedExerciseLeader>[0]["bestSet"]>
+      >,
+    ) => ({
+      setId: "s",
+      workoutId: "w",
+      type: "normal" as const,
+      weightG: null,
+      reps: null,
+      durationS: null,
+      distanceM: null,
+      rpe: null,
+      completedAt: "2026-06-15T10:00:00.000Z",
+      ...fields,
+    });
+    // Weighted e1RM
+    expect(
+      sharedExerciseLeader(
+        make({ bestOneRmG: 120_000, bestWeightG: 100_000 }),
+        make({ bestOneRmG: 110_000, bestWeightG: 100_000 }),
+      ),
+    ).toBe(-1);
+    // Bodyweight reps
+    expect(
+      sharedExerciseLeader(
+        make({ bestSet: set({ reps: 12 }) }),
+        make({ bestSet: set({ reps: 18 }) }),
+      ),
+    ).toBe(1);
+    // Assisted bodyweight (less assistance wins)
+    expect(
+      sharedExerciseLeader(
+        make({ bestSet: set({ weightG: -10_000, reps: 8 }) }),
+        make({ bestSet: set({ weightG: -20_000, reps: 10 }) }),
+      ),
+    ).toBe(-1);
+    // Timed hold
+    expect(
+      sharedExerciseLeader(
+        make({ bestSet: set({ durationS: 90 }) }),
+        make({ bestSet: set({ durationS: 60 }) }),
+      ),
+    ).toBe(-1);
+    // Distance
+    expect(
+      sharedExerciseLeader(
+        make({ bestSet: set({ distanceM: 3000 }) }),
+        make({ bestSet: set({ distanceM: 5000 }) }),
+      ),
+    ).toBe(1);
+    // Working set beats warmup-only; two warmup-only tie
+    expect(
+      sharedExerciseLeader(make({ bestSet: set({ reps: 5 }) }), make({})),
+    ).toBe(-1);
+    expect(sharedExerciseLeader(make({}), make({}))).toBe(0);
+  });
+
+  it("filters hidden friends out of leaderboards while preserving competition ties", () => {
+    const entries = [
+      { rank: 1, owner: { userId: "jun" } },
+      { rank: 2, owner: { userId: "mira" } },
+      { rank: 2, owner: { userId: "you" } },
+      { rank: 4, owner: { userId: "noa" } },
+    ];
+    expect(
+      filterRankedEntries(entries, new Set(["jun"])).map((e) => [
+        e.owner.userId,
+        e.rank,
+      ]),
+    ).toEqual([
+      ["mira", 1],
+      ["you", 1],
+      ["noa", 3],
+    ]);
+    expect(
+      filterRankedEntries(entries, new Set(["mira"])).map((e) => [
+        e.owner.userId,
+        e.rank,
+      ]),
+    ).toEqual([
+      ["jun", 1],
+      ["you", 2],
+      ["noa", 3],
+    ]);
   });
 
   it("writes ordinals", () => {

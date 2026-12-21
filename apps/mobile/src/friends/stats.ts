@@ -6,6 +6,7 @@ import {
   MAX_ROUTINE_SETS_PER_EXERCISE,
   muscleLabel,
   type SaveFriendWorkoutAsRoutineResult,
+  type SharedExerciseLifterStats,
   type WeightUnit,
 } from "@lite/core";
 import { durationLabel } from "./logic";
@@ -115,6 +116,7 @@ export function calendarWeeks(
   days: number,
   nowMs: number,
 ): CalendarCell[][] {
+  if (!Number.isFinite(days) || days <= 0) return [];
   const trained = new Set(trainedDays);
   const today = new Date(nowMs);
   const y = today.getFullYear();
@@ -188,6 +190,76 @@ export function leader(a: number | null, b: number | null): -1 | 0 | 1 {
   const y = b ?? Number.NEGATIVE_INFINITY;
   if (x === y) return 0;
   return x > y ? -1 : 1;
+}
+
+/**
+ * Comparable score tuple matching `@lite/core`'s exercise ranking order:
+ * weighted e1RM -> weighted max -> unassisted reps -> assisted weight/reps ->
+ * duration -> distance -> no working set.
+ */
+function lifterScore(stats: SharedExerciseLifterStats): readonly number[] {
+  if (stats.bestOneRmG !== null) {
+    return [
+      5,
+      stats.bestOneRmG,
+      stats.bestWeightG ?? 0,
+      stats.bestSet?.reps ?? 0,
+    ];
+  }
+  if (stats.bestWeightG !== null) return [4, stats.bestWeightG, 0, 0];
+  const s = stats.bestSet;
+  if (!s) return [0, 0, 0, 0];
+  if (
+    (s.weightG === null || s.weightG === 0) &&
+    s.reps !== null &&
+    s.reps > 0
+  ) {
+    return [3, s.reps, 0, 0];
+  }
+  if (s.weightG !== null && s.weightG < 0 && s.reps !== null && s.reps > 0) {
+    return [2, s.weightG, s.reps, 0];
+  }
+  const dur = s.durationS !== null && s.durationS > 0 ? s.durationS : 0;
+  const dist = s.distanceM !== null && s.distanceM > 0 ? s.distanceM : 0;
+  if (dur > 0 || dist > 0) return [1, dur, dist, 0];
+  return [0, 0, 0, 0];
+}
+
+/** Which lifter leads on a shared exercise (weighted or non-weighted): -1 self, 1 friend, 0 tie. */
+export function sharedExerciseLeader(
+  self: SharedExerciseLifterStats,
+  friend: SharedExerciseLifterStats,
+): -1 | 0 | 1 {
+  const a = lifterScore(self);
+  const b = lifterScore(friend);
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Drops removed friends from a competition-ranked leaderboard while preserving
+ * ties and recomputing contiguous 1-based competition ranks.
+ */
+export function filterRankedEntries<
+  T extends { rank: number; owner: { userId: string } },
+>(entries: readonly T[], hiddenIds: ReadonlySet<string>): T[] {
+  if (hiddenIds.size === 0) return [...entries];
+  const kept = entries.filter((e) => !hiddenIds.has(e.owner.userId));
+  const out: T[] = [];
+  for (let i = 0; i < kept.length; i++) {
+    const item = kept[i];
+    if (!item) continue;
+    const prevOrig = i > 0 ? kept[i - 1] : undefined;
+    const prevOut = i > 0 ? out[i - 1] : undefined;
+    const rank =
+      prevOrig && prevOut && prevOrig.rank === item.rank ? prevOut.rank : i + 1;
+    out.push({ ...item, rank });
+  }
+  return out;
 }
 
 export interface MuscleShareRow {

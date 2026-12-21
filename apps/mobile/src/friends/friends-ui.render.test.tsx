@@ -19,6 +19,7 @@ import {
   type PullWorkout,
   type PushRequest,
   type PushResponse,
+  SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
 import { router as appRouter } from "expo-router";
@@ -1428,7 +1429,7 @@ describe("friends and live follow-along", () => {
       );
       await waitFor(() => expect(router.getPathname()).toBe(`/compare/${JUN}`));
       expect(
-        await screen.findByLabelText("Workouts: you 1, them 1"),
+        await screen.findByLabelText("Workouts: you 1, Jun 1"),
       ).toBeTruthy();
       expect(screen.getByText("Exercises you both do")).toBeTruthy();
       expect(screen.getByText("Muscles trained")).toBeTruthy();
@@ -1440,7 +1441,7 @@ describe("friends and live follow-along", () => {
 
       await fireEvent.press(screen.getByRole("tab", { name: "All time" }));
       expect(
-        await screen.findByLabelText("Workouts: you 2, them 1"),
+        await screen.findByLabelText("Workouts: you 2, Jun 1"),
       ).toBeTruthy();
       // Your older 70 kg set now counts and leads.
       expect(
@@ -1488,6 +1489,172 @@ describe("friends and live follow-along", () => {
         ),
       ).toBeTruthy();
       expect(screen.queryByLabelText(/^Rank 2,/)).toBeNull();
+    });
+
+    it("opens the live workout when tapping Follow along on the live card", async () => {
+      const router = await open("/friends");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Follow Mira live" }),
+      );
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
+      );
+    });
+
+    it("uses server time for the profile calendar when server clock crosses midnight", async () => {
+      // Server clock runs 24h ahead of device clock (Jun 16 instead of Jun 15).
+      net.server.clockOffsetMs = 24 * 60 * 60 * 1000;
+      // Jun trained on server's "today" (Jun 16), which is tomorrow on the device clock.
+      net.server.workouts.push({
+        id: nextUuid(),
+        ownerId: JUN,
+        updatedAt: "2026-06-16T10:00:00.000Z",
+        title: "Server today",
+        notes: null,
+        startedAt: "2026-06-16T09:00:00.000Z",
+        finishedAt: "2026-06-16T10:00:00.000Z",
+        routineId: null,
+        source: "app",
+        entries: [
+          entry(nextUuid(), exerciseId("Barbell Squat"), 0, [
+            set(nextUuid(), 0, 80, 5, 0),
+          ]),
+        ],
+      });
+      await open(`/friend/${JUN}`);
+      // Both yesterday (Jun 14) and server's today (Jun 16) appear in the 90-day grid.
+      expect(
+        await screen.findByLabelText("Trained on 2 days of the last 90"),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Server today, Today/ }),
+      ).toBeTruthy();
+    });
+
+    it("hides a just-removed friend across leaderboard subtitle, leaderboards, profile and compare before pull lands", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(finished(USER_ID, "Upper", 3, [[bench, 50, 5]]));
+      const router = await open(`/friend/${JUN}`);
+      expect(
+        await screen.findByRole("button", { name: "Remove friend" }),
+      ).toBeTruthy();
+      // Removing succeeds on the server, then pulls fail so Jun stays in local owners.
+      net.server.failPulls = true;
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Remove friend" }),
+      );
+      const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
+      await act(async () =>
+        buttons.find((b) => b.text === "Remove")?.onPress?.(),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+
+      // Leaderboards subtitle on Friends drops Jun from the denominator (You + Mira = 2).
+      expect(
+        await screen.findByRole("button", {
+          name: "Leaderboards. You're 1st of 2 in the last 30 days",
+        }),
+      ).toBeTruthy();
+
+      // Leaderboards screen hides Jun and recomputes ranks cleanly.
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: "Leaderboards. You're 1st of 2 in the last 30 days",
+        }),
+      );
+      expect(
+        await screen.findByLabelText(/^Rank 1, You, 1 workout,/),
+      ).toBeTruthy();
+      expect(screen.getByLabelText(/^Rank 2, Mira, 0 workouts,/)).toBeTruthy();
+      expect(screen.queryByLabelText(/Jun/)).toBeNull();
+
+      // Navigating directly to Jun's compare or profile treats them as no longer friends.
+      await act(async () => appRouter.push(`/compare/${JUN}`));
+      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      await act(async () => appRouter.push(`/friend/${JUN}`));
+      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+    });
+
+    it("shows the compare empty state when neither lifter trained in the selected range", async () => {
+      // Remove Jun's recent workout so neither lifter has a workout in the last 30 days.
+      net.server.workouts = net.server.workouts.filter(
+        (w) => w.id !== JUN_WORKOUT,
+      );
+      await open(`/compare/${JUN}`);
+      expect(
+        await screen.findByText(
+          "Neither of you finished a workout in this range. Try a longer one.",
+        ),
+      ).toBeTruthy();
+    });
+
+    it("discards a stale loadMore page when a sync changes the first-page boundary mid-flight", async () => {
+      const bench = exerciseId("Barbell Bench Press - Medium Grip");
+      for (let i = 0; i < 25; i++)
+        net.server.workouts.push(
+          finished(JUN, `Session ${i + 1}`, 2 + i * 2, [[bench, 60 + i, 5]]),
+        );
+      await open(`/friend/${JUN}`);
+      expect(
+        await screen.findByRole("button", { name: "Show older workouts" }),
+      ).toBeTruthy();
+
+      // Hold the resolved loadMore promise outside SqliteSyncStore's queue so
+      // a sync cycle can update page 1's cursor while loadMore is still pending.
+      let releaseOlder = () => {};
+      const olderGate = new Promise<void>((r) => {
+        releaseOlder = r;
+      });
+      const origRead = SqliteSyncStore.prototype.read;
+      let intercepted = false;
+      const readSpy = jest
+        .spyOn(SqliteSyncStore.prototype, "read")
+        .mockImplementation(function (
+          this: SqliteSyncStore,
+          fn: Parameters<SqliteSyncStore["read"]>[0],
+        ) {
+          const promise = origRead.call(this, fn);
+          if (!intercepted) {
+            intercepted = true;
+            return promise.then(async (res) => {
+              await olderGate;
+              return res;
+            });
+          }
+          return promise;
+        });
+
+      try {
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Show older workouts" }),
+        );
+        expect(intercepted).toBe(true);
+
+        // While loadMore is in flight, Jun finishes a brand-new workout, shifting page 1's cursor.
+        net.server.workouts.push(
+          finished(JUN, "Brand New", 0, [[bench, 95, 5]]),
+        );
+        await net.changed(JUN);
+        expect(
+          await screen.findByRole("button", { name: /^Brand New,/ }),
+        ).toBeTruthy();
+
+        // Let the stale loadMore finish: it must be discarded rather than appending duplicates.
+        await act(async () => {
+          releaseOlder();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect(
+          screen.queryByRole("button", { name: /^Session 25,/ }),
+        ).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "Show older workouts" }),
+        ).toBeTruthy();
+      } finally {
+        readSpy.mockRestore();
+        releaseOlder();
+      }
     });
   });
 });

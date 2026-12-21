@@ -20,7 +20,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -63,6 +63,7 @@ import {
 } from "@/friends/logic";
 import {
   countLabel,
+  filterRankedEntries,
   muscleTags,
   noteText,
   ordinal,
@@ -109,8 +110,17 @@ export default function FriendsScreen() {
 
   // Reads repeat on a timer, so a read that keeps failing alerts once, not every tick.
   const failing = useRef(false);
+  const latest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const ticket = ++latest.current;
     const readLanded = beginFriendsRead(app.sync);
     // Each read adds the stored server clock offset for its time windows.
     return app.store
@@ -129,6 +139,7 @@ export default function FriendsScreen() {
       }))
       .then(
         (read) => {
+          if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
           setView({ ...read, nowMs });
           // Same tick as the new view, so a caught-up friend is never shown
@@ -136,7 +147,8 @@ export default function FriendsScreen() {
           readLanded();
         },
         (e: unknown) => {
-          if (failing.current) return;
+          if (failing.current || !mounted.current || ticket !== latest.current)
+            return;
           failing.current = true;
           Alert.alert("Couldn't load friends", String(e));
         },
@@ -182,7 +194,9 @@ export default function FriendsScreen() {
     void app.sync.engine
       .requestCycle("manual_refresh")
       .then(refresh)
-      .finally(() => setRefreshing(false));
+      .finally(() => {
+        if (mounted.current) setRefreshing(false);
+      });
   };
 
   const header = (
@@ -291,7 +305,16 @@ export default function FriendsScreen() {
               />
               <LinkRow
                 title="Leaderboards"
-                subtitle={boardSubtitle(view.board, app.ownerId)}
+                subtitle={boardSubtitle(
+                  {
+                    ...view.board,
+                    entries: filterRankedEntries(
+                      view.board.entries,
+                      removedIds,
+                    ),
+                  },
+                  app.ownerId,
+                )}
                 accessibilityHint="Ranks you and your friends"
                 onPress={() => router.push("/leaderboards")}
               />
@@ -507,9 +530,15 @@ function LiveRow({
         reactions={reactions}
         onReact={onReact}
       />
-      <Text style={styles.follow} importantForAccessibility="no">
-        Follow along ›
-      </Text>
+      <Pressable
+        onPress={() => onPress(activity.workout.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Follow ${name} live`}
+        hitSlop={6}
+        style={({ pressed }) => pressed && styles.pressed}
+      >
+        <Text style={styles.follow}>Follow along ›</Text>
+      </Pressable>
     </View>
   );
 }

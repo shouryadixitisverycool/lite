@@ -11,7 +11,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -81,12 +81,22 @@ export default function FriendWorkoutScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const failing = useRef(false);
+  const latest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const ticket = ++latest.current;
     return app.store
       .read((db) => readFriendWorkoutDetail(db, { workoutId: id, nowMs }))
       .then(
         (detail) => {
+          if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
           setView((prev) => {
             const before = prev ? new Set(setIds(prev.detail)) : null;
@@ -97,7 +107,8 @@ export default function FriendWorkoutScreen() {
           });
         },
         (e: unknown) => {
-          if (failing.current) return;
+          if (failing.current || !mounted.current || ticket !== latest.current)
+            return;
           failing.current = true;
           Alert.alert("Couldn't load workout", String(e));
         },
@@ -140,7 +151,9 @@ export default function FriendWorkoutScreen() {
     void app.sync.engine
       .requestCycle("manual_refresh")
       .then(refresh)
-      .finally(() => setRefreshing(false));
+      .finally(() => {
+        if (mounted.current) setRefreshing(false);
+      });
   };
 
   const goBack = () =>
@@ -411,7 +424,7 @@ function EntryCard({
               </View>
               {set.prKinds.length > 0 && (
                 <ReactionChip
-                  label={`${name} ${value} PR`}
+                  label={[name, value, "PR"].filter(Boolean).join(" ")}
                   summary={summarize(reactions)}
                   onPress={() => onReact(set.id)}
                 />

@@ -18,7 +18,11 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { useRemoveFriend, useToggleReaction } from "@/friends/actions";
+import {
+  useHiddenFriends,
+  useRemoveFriend,
+  useToggleReaction,
+} from "@/friends/actions";
 import {
   Avatar,
   Button,
@@ -96,6 +100,7 @@ export default function FriendProfileScreen() {
     clockMs: CLOCK_MS,
   });
   const react = useToggleReaction(refresh);
+  const removedIds = useHiddenFriends();
 
   const goToFriends = () => router.dismissTo("/friends");
   // Leave as soon as the server agrees. The sync that follows would turn this
@@ -104,23 +109,37 @@ export default function FriendProfileScreen() {
     waitForSync: false,
   });
 
-  // Drop loaded pages that no longer follow the first page, like after a
-  // friend deletes a workout on the boundary.
-  const firstCursor = data?.nextCursor ?? null;
+  const mounted = useRef(true);
   useEffect(() => {
-    setOlder((o) =>
-      o &&
-      firstCursor &&
-      o.after.id === firstCursor.id &&
-      o.after.startedAtMs === firstCursor.startedAtMs
-        ? o
-        : null,
-    );
-  }, [firstCursor]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
+  // Drop loaded pages (and discard any in-flight loadMore) whenever the first
+  // page's tail cursor or target friend changes, like after a boundary delete.
+  const firstCursor = data?.nextCursor ?? null;
+  const cursorKey = firstCursor
+    ? `${userId}:${firstCursor.startedAtMs}:${firstCursor.id}`
+    : `${userId}:none`;
+  const cursorKeyRef = useRef(cursorKey);
+  cursorKeyRef.current = cursorKey;
   const loading = useRef(false);
+  const loadTicket = useRef(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset pagination whenever cursorKey changes
+  useEffect(() => {
+    loadTicket.current += 1;
+    loading.current = false;
+    setLoadingMore(false);
+    setOlder(null);
+  }, [cursorKey]);
+
   const loadMore = (cursor: FriendWorkoutCursor) => {
     if (loading.current) return;
+    const startKey = cursorKeyRef.current;
+    const ticket = ++loadTicket.current;
     loading.current = true;
     setLoadingMore(true);
     void app.store
@@ -128,25 +147,32 @@ export default function FriendProfileScreen() {
         readFriendWorkouts(db, { friendId: userId, cursor, limit: PAGE }),
       )
       .then(
-        (page) =>
+        (page) => {
+          if (!mounted.current || cursorKeyRef.current !== startKey) return;
           setOlder((o) => ({
             after: o?.after ?? cursor,
             workouts: [...(o?.workouts ?? []), ...page.workouts],
             next: page.nextCursor,
             names: { ...o?.names, ...page.customExerciseNames },
-          })),
-        (e: unknown) => Alert.alert("Couldn't load workouts", String(e)),
+          }));
+        },
+        (e: unknown) => {
+          if (!mounted.current || cursorKeyRef.current !== startKey) return;
+          Alert.alert("Couldn't load workouts", String(e));
+        },
       )
       .finally(() => {
+        if (ticket !== loadTicket.current) return;
         loading.current = false;
-        setLoadingMore(false);
+        if (mounted.current) setLoadingMore(false);
       });
   };
 
-  const name = data?.owner.displayName ?? "Friend";
+  const hidden = removedIds.has(userId);
+  const name = hidden ? "Friend" : (data?.owner.displayName ?? "Friend");
   const header = <Stack.Screen options={{ title: name }} />;
-  if (data === undefined) return header;
-  if (data === null)
+  if (!hidden && data === undefined) return header;
+  if (hidden || data === null || data === undefined)
     return (
       <View style={styles.screen}>
         {header}
@@ -173,6 +199,9 @@ export default function FriendProfileScreen() {
   const next = older ? older.next : data.nextCursor;
   const openWorkout = (id: string) =>
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
+  const since = data.owner.friendsSince
+    ? monthYear(data.owner.friendsSince)
+    : "";
   const prs = allPrs
     ? data.topExercisePrs
     : data.topExercisePrs.slice(0, PRS_SHOWN);
@@ -198,9 +227,7 @@ export default function FriendProfileScreen() {
           </Text>
           <Text style={styles.muted}>
             {countLabel(data.stats.totalWorkouts, "workout")}
-            {data.owner.friendsSince
-              ? ` · friends since ${monthYear(data.owner.friendsSince)}`
-              : ""}
+            {since ? ` · friends since ${since}` : ""}
           </Text>
         </View>
       </View>
@@ -255,7 +282,11 @@ export default function FriendProfileScreen() {
       <SectionTitle title={`Last ${data.calendarDays} days`} />
       <Card>
         <ConsistencyCalendar
-          weeks={calendarWeeks(data.trainedDays, data.calendarDays, nowMs)}
+          weeks={calendarWeeks(
+            data.trainedDays,
+            data.calendarDays,
+            serverNowMs,
+          )}
           trainedCount={data.trainedDays.length}
           days={data.calendarDays}
         />

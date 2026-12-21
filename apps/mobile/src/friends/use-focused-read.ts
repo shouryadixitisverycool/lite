@@ -52,7 +52,8 @@ export function useFocusedRead<T>(
             setState({ data, nowMs });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current) return;
+          if (failing.current || !mounted.current || ticket !== latest.current)
+            return;
           failing.current = true;
           Alert.alert(errorTitle, String(e));
         },

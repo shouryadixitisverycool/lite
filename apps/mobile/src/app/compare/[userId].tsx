@@ -9,6 +9,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { useHiddenFriends } from "@/friends/actions";
 import {
   Avatar,
   Button,
@@ -25,6 +26,7 @@ import {
   muscleShareRows,
   oneRmLabel,
   percentLabel,
+  sharedExerciseLeader,
   shares,
   totalTimeLabel,
   volumeOrZero,
@@ -58,10 +60,17 @@ export default function CompareScreen() {
   const { data, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't compare",
   });
+  const removedIds = useHiddenFriends();
+  const hidden = removedIds.has(userId);
 
   const header = <Stack.Screen options={{ title: "Compare" }} />;
-  if (data === undefined) return header;
-  if (data.friend.owner === null || data.friend.owner.self)
+  if (!hidden && data === undefined) return header;
+  if (
+    hidden ||
+    data === undefined ||
+    data.friend.owner === null ||
+    data.friend.owner.self
+  )
     return (
       <View style={styles.screen}>
         {header}
@@ -80,14 +89,22 @@ export default function CompareScreen() {
 
   const friendName = data.friend.owner.displayName;
   const unit = app.weightUnit;
-  const shared = allShared
-    ? data.sharedExercises
-    : data.sharedExercises.slice(0, SHARED_SHOWN);
-  const muscles = muscleShareRows(
-    data.self.muscleDistribution,
-    data.friend.muscleDistribution,
-  );
-  const empty = data.self.workoutCount === 0 && data.friend.workoutCount === 0;
+  const current = data.range === range ? data : null;
+  const shared = current
+    ? allShared
+      ? current.sharedExercises
+      : current.sharedExercises.slice(0, SHARED_SHOWN)
+    : [];
+  const muscles = current
+    ? muscleShareRows(
+        current.self.muscleDistribution,
+        current.friend.muscleDistribution,
+      )
+    : [];
+  const empty =
+    current !== null &&
+    current.self.workoutCount === 0 &&
+    current.friend.workoutCount === 0;
 
   return (
     <ScrollView
@@ -122,7 +139,7 @@ export default function CompareScreen() {
         options={COMPARE_RANGES}
       />
 
-      {empty ? (
+      {current === null ? null : empty ? (
         <Card>
           <Text style={styles.muted}>
             Neither of you finished a workout in this range. Try a longer one.
@@ -133,26 +150,30 @@ export default function CompareScreen() {
           <Card>
             <TotalRow
               label="Workouts"
-              self={data.self.workoutCount}
-              friend={data.friend.workoutCount}
+              friendName={friendName}
+              self={current.self.workoutCount}
+              friend={current.friend.workoutCount}
               format={(n) => groupDigits(n)}
             />
             <TotalRow
               label="Time"
-              self={data.self.durationMs}
-              friend={data.friend.durationMs}
+              friendName={friendName}
+              self={current.self.durationMs}
+              friend={current.friend.durationMs}
               format={totalTimeLabel}
             />
             <TotalRow
               label="Volume"
-              self={data.self.totalVolumeG}
-              friend={data.friend.totalVolumeG}
+              friendName={friendName}
+              self={current.self.totalVolumeG}
+              friend={current.friend.totalVolumeG}
               format={(g) => volumeOrZero(g, unit)}
             />
             <TotalRow
               label="Sets"
-              self={data.self.totalCompletedSets}
-              friend={data.friend.totalCompletedSets}
+              friendName={friendName}
+              self={current.self.totalCompletedSets}
+              friend={current.friend.totalCompletedSets}
               format={(n) => groupDigits(n)}
             />
           </Card>
@@ -187,7 +208,7 @@ export default function CompareScreen() {
           )}
 
           <SectionTitle title="Exercises you both do" />
-          {data.sharedExercises.length === 0 ? (
+          {current.sharedExercises.length === 0 ? (
             <Card>
               <Text style={styles.muted}>
                 No exercise in common in this range yet.
@@ -195,46 +216,39 @@ export default function CompareScreen() {
             </Card>
           ) : (
             <>
-              {shared.map((ex) => (
-                <Card key={ex.exerciseId}>
-                  <Text style={styles.exercise} numberOfLines={2}>
-                    {ex.exerciseName ?? "Unknown exercise"}
-                  </Text>
-                  <View style={styles.sharedRow}>
-                    <LifterBest
-                      who="You"
-                      side="self"
-                      stats={ex.self}
-                      unit={unit}
-                      leads={
-                        leader(
-                          ex.self.bestOneRmG ?? ex.self.bestWeightG,
-                          ex.friend.bestOneRmG ?? ex.friend.bestWeightG,
-                        ) === -1
-                      }
-                    />
-                    <LifterBest
-                      who={friendName}
-                      side="friend"
-                      stats={ex.friend}
-                      unit={unit}
-                      leads={
-                        leader(
-                          ex.self.bestOneRmG ?? ex.self.bestWeightG,
-                          ex.friend.bestOneRmG ?? ex.friend.bestWeightG,
-                        ) === 1
-                      }
-                    />
-                  </View>
-                </Card>
-              ))}
-              {data.sharedExercises.length > SHARED_SHOWN && (
+              {shared.map((ex) => {
+                const lead = sharedExerciseLeader(ex.self, ex.friend);
+                return (
+                  <Card key={ex.exerciseId}>
+                    <Text style={styles.exercise} numberOfLines={2}>
+                      {ex.exerciseName ?? "Unknown exercise"}
+                    </Text>
+                    <View style={styles.sharedRow}>
+                      <LifterBest
+                        who="You"
+                        side="self"
+                        stats={ex.self}
+                        unit={unit}
+                        leads={lead === -1}
+                      />
+                      <LifterBest
+                        who={friendName}
+                        side="friend"
+                        stats={ex.friend}
+                        unit={unit}
+                        leads={lead === 1}
+                      />
+                    </View>
+                  </Card>
+                );
+              })}
+              {current.sharedExercises.length > SHARED_SHOWN && (
                 <Button
                   kind="plain"
                   label={
                     allShared
                       ? "Show fewer"
-                      : `Show all ${data.sharedExercises.length}`
+                      : `Show all ${current.sharedExercises.length}`
                   }
                   onPress={() => setAllShared((a) => !a)}
                 />
@@ -268,11 +282,13 @@ function Legend({ friendName }: { friendName: string }) {
 /** One total, yours on the left and theirs on the right, with a split bar under it. */
 function TotalRow({
   label,
+  friendName,
   self,
   friend,
   format,
 }: {
   label: string;
+  friendName: string;
   self: number;
   friend: number;
   format: (n: number) => string;
@@ -284,7 +300,7 @@ function TotalRow({
     <View
       style={styles.total}
       accessible
-      accessibilityLabel={`${label}: you ${format(self)}, them ${format(friend)}`}
+      accessibilityLabel={`${label}: you ${format(self)}, ${friendName} ${format(friend)}`}
     >
       <View style={styles.totalHead}>
         <Text

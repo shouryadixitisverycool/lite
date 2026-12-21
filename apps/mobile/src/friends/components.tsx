@@ -471,7 +471,7 @@ const useStyles = themedStyles((c) => ({
   },
   segment: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 40,
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",

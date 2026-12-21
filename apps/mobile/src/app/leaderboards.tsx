@@ -12,10 +12,19 @@ import {
   type Uuid,
 } from "@lite/core";
 import { Stack } from "expo-router";
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import {
+  type MutableRefObject,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { useHiddenFriends } from "@/friends/actions";
 import {
   Avatar,
   Button,
@@ -27,6 +36,7 @@ import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
   countLabel,
+  filterRankedEntries,
   oneRmLabel,
   totalTimeLabel,
   volumeOrZero,
@@ -34,7 +44,7 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Chip } from "@/ui/chip";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type Board = "activity" | "exercise";
 
@@ -45,8 +55,7 @@ const ACTIVITY_WINDOWS = [
 ] as const;
 type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number]["value"];
 
-// Big lifts most groups share, for the exercise board before you've picked
-// one. Looked up by name so a library rename fails a test, not a screen.
+// Big lifts most groups share, for the exercise board before you've picked one.
 const STARTER_NAMES = [
   "Barbell Bench Press - Medium Grip",
   "Barbell Squat",
@@ -65,11 +74,41 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 /** Friendly rankings across you and your friends (readGroup*Leaderboard). */
 export default function LeaderboardsScreen() {
   const styles = useStyles();
+  const c = useColors();
+  const app = useAppStore();
   const [board, setBoard] = useState<Board>("activity");
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshActive = useRef<(() => Promise<void>) | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    void app.sync.engine
+      .requestCycle("manual_refresh")
+      .then(() => refreshActive.current?.())
+      .finally(() => {
+        if (mounted.current) setRefreshing(false);
+      });
+  };
+
   return (
     <ScrollView
       contentContainerStyle={styles.screen}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={c.primary}
+          colors={[c.primary]}
+        />
+      }
     >
       <Stack.Screen options={{ title: "Leaderboards" }} />
       <Segmented
@@ -81,23 +120,43 @@ export default function LeaderboardsScreen() {
           { value: "exercise", label: "Exercise" },
         ]}
       />
-      {board === "activity" ? <ActivityBoard /> : <ExerciseBoard />}
+      {board === "activity" ? (
+        <ActivityBoard refreshRef={refreshActive} />
+      ) : (
+        <ExerciseBoard refreshRef={refreshActive} />
+      )}
     </ScrollView>
   );
 }
 
-function ActivityBoard() {
+function ActivityBoard({
+  refreshRef,
+}: {
+  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
+}) {
   const styles = useStyles();
   const app = useAppStore();
+  const removedIds = useHiddenFriends();
   const [days, setDays] = useState<ActivityWindow>("30");
+  const windowDays = Number(days);
   const read = useCallback(
     (db: SqlDatabase, nowMs: number) =>
-      readGroupActivityLeaderboard(db, { nowMs, days: Number(days) }),
-    [days],
+      readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
+    [windowDays],
   );
-  const { data } = useFocusedRead<GroupActivityLeaderboard>(read, {
+  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
     errorTitle: "Couldn't load leaderboard",
   });
+  useEffect(() => {
+    refreshRef.current = refresh;
+    return () => {
+      if (refreshRef.current === refresh) refreshRef.current = null;
+    };
+  }, [refresh, refreshRef]);
+  const entries =
+    data && data.days === windowDays
+      ? filterRankedEntries(data.entries, removedIds)
+      : null;
   return (
     <>
       <Segmented
@@ -109,9 +168,9 @@ function ActivityBoard() {
       <Text style={styles.caption}>
         Ranked by workouts finished, then volume.
       </Text>
-      {data && (
+      {entries && (
         <Card>
-          {data.entries.map((e, i) => {
+          {entries.map((e, i) => {
             const self = e.owner.userId === app.ownerId;
             const name = self ? "You" : e.owner.displayName;
             const detail = [
@@ -138,15 +197,25 @@ function ActivityBoard() {
   );
 }
 
-function ExerciseBoard() {
+function ExerciseBoard({
+  refreshRef,
+}: {
+  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const catalog = useExerciseCatalog();
+  const removedIds = useHiddenFriends();
   const [range, setRange] = useState<CompareRange>("all");
   const [picked, setPicked] = useState<Uuid | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
+
+  const searchableItems = useMemo(
+    () => catalog.items.filter((item) => !item.archived),
+    [catalog.items],
+  );
 
   // Your recent exercises first, then the big lifts, without repeats.
   const quick = useMemo(
@@ -158,12 +227,12 @@ function ExerciseBoard() {
   const results = useMemo(
     () =>
       deferred.trim()
-        ? searchExercises(catalog.items, { query: deferred }).slice(
+        ? searchExercises(searchableItems, { query: deferred }).slice(
             0,
             SEARCH_RESULTS,
           )
         : [],
-    [catalog.items, deferred],
+    [searchableItems, deferred],
   );
   const nameOf = (id: Uuid) =>
     resolveExerciseName(id, catalog.customById) ?? "Unknown exercise";
@@ -175,14 +244,30 @@ function ExerciseBoard() {
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data } = useFocusedRead<GroupExerciseLeaderboard | null>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
+  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
+    read,
+    {
+      errorTitle: "Couldn't load leaderboard",
+    },
+  );
+  useEffect(() => {
+    refreshRef.current = refresh;
+    return () => {
+      if (refreshRef.current === refresh) refreshRef.current = null;
+    };
+  }, [refresh, refreshRef]);
   const choose = (item: ExerciseItem) => {
     setPicked(item.id);
     setSearching(false);
     setQuery("");
   };
+  const matching =
+    data && data.exerciseId === exerciseId && data.range === range
+      ? data
+      : null;
+  const entries = matching
+    ? filterRankedEntries(matching.entries, removedIds)
+    : null;
 
   return (
     <>
@@ -256,10 +341,10 @@ function ExerciseBoard() {
       <Text style={styles.caption}>
         Ranked by estimated one-rep max, warm-ups left out.
       </Text>
-      {data && data.exerciseId === exerciseId && (
+      {matching && entries && (
         <>
-          <SectionTitle title={nameOf(data.exerciseId)} />
-          {data.entries.length === 0 ? (
+          <SectionTitle title={nameOf(matching.exerciseId)} />
+          {entries.length === 0 ? (
             <Card>
               <Text style={styles.muted}>
                 Nobody has logged this exercise in this range. Be the first.
@@ -267,7 +352,7 @@ function ExerciseBoard() {
             </Card>
           ) : (
             <Card>
-              {data.entries.map((e, i) => {
+              {entries.map((e, i) => {
                 const self = e.owner.userId === app.ownerId;
                 const best = e.bestSet
                   ? setValueLabel(e.bestSet, app.weightUnit)
