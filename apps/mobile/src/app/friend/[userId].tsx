@@ -148,7 +148,12 @@ export default function FriendProfileScreen() {
       )
       .then(
         (page) => {
-          if (!mounted.current || cursorKeyRef.current !== startKey) return;
+          if (
+            !mounted.current ||
+            ticket !== loadTicket.current ||
+            cursorKeyRef.current !== startKey
+          )
+            return;
           setOlder((o) => ({
             after: o?.after ?? cursor,
             workouts: [...(o?.workouts ?? []), ...page.workouts],
@@ -157,7 +162,12 @@ export default function FriendProfileScreen() {
           }));
         },
         (e: unknown) => {
-          if (!mounted.current || cursorKeyRef.current !== startKey) return;
+          if (
+            !mounted.current ||
+            ticket !== loadTicket.current ||
+            cursorKeyRef.current !== startKey
+          )
+            return;
           Alert.alert("Couldn't load workouts", String(e));
         },
       )

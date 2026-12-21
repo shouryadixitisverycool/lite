@@ -1501,18 +1501,18 @@ describe("friends and live follow-along", () => {
       );
     });
 
-    it("uses server time for the profile calendar when server clock crosses midnight", async () => {
-      // Server clock runs 24h ahead of device clock (Jun 16 instead of Jun 15).
-      net.server.clockOffsetMs = 24 * 60 * 60 * 1000;
-      // Jun trained on server's "today" (Jun 16), which is tomorrow on the device clock.
+    it("uses server time for the profile calendar when server clock crosses into a new month", async () => {
+      // Device clock is Mon Jun 15; server clock is 21 days ahead (Mon Jul 6).
+      net.server.clockOffsetMs = 21 * 24 * 60 * 60 * 1000;
+      // Jun trained on server's "today" (Jul 6), which is in the future on the device clock.
       net.server.workouts.push({
         id: nextUuid(),
         ownerId: JUN,
-        updatedAt: "2026-06-16T10:00:00.000Z",
+        updatedAt: "2026-07-06T10:00:00.000Z",
         title: "Server today",
         notes: null,
-        startedAt: "2026-06-16T09:00:00.000Z",
-        finishedAt: "2026-06-16T10:00:00.000Z",
+        startedAt: "2026-07-06T09:00:00.000Z",
+        finishedAt: "2026-07-06T10:00:00.000Z",
         routineId: null,
         source: "app",
         entries: [
@@ -1522,10 +1522,11 @@ describe("friends and live follow-along", () => {
         ],
       });
       await open(`/friend/${JUN}`);
-      // Both yesterday (Jun 14) and server's today (Jun 16) appear in the 90-day grid.
       expect(
         await screen.findByLabelText("Trained on 2 days of the last 90"),
       ).toBeTruthy();
+      // "Jul" month header only renders when calendarWeeks uses serverNowMs, not device nowMs.
+      expect(screen.getByText("Jul")).toBeTruthy();
       expect(
         screen.getByRole("button", { name: /^Server today, Today/ }),
       ).toBeTruthy();
@@ -1568,11 +1569,15 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText(/^Rank 2, Mira, 0 workouts,/)).toBeTruthy();
       expect(screen.queryByLabelText(/Jun/)).toBeNull();
 
-      // Navigating directly to Jun's compare or profile treats them as no longer friends.
+      // Navigating directly to Jun's compare, profile or workout treats them as no longer friends.
       await act(async () => appRouter.push(`/compare/${JUN}`));
       expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
       await act(async () => appRouter.push(`/friend/${JUN}`));
       expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
+      expect(
+        await screen.findByText("This workout is no longer available."),
+      ).toBeTruthy();
     });
 
     it("shows the compare empty state when neither lifter trained in the selected range", async () => {

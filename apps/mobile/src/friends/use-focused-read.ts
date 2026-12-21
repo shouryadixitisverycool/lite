@@ -47,9 +47,9 @@ export function useFocusedRead<T>(
       .read((db) => read(db, nowMs))
       .then(
         (data) => {
+          if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
-          if (mounted.current && ticket === latest.current)
-            setState({ data, nowMs });
+          setState({ data, nowMs });
         },
         (e: unknown) => {
           if (failing.current || !mounted.current || ticket !== latest.current)

@@ -217,11 +217,18 @@ function ExerciseBoard({
     [catalog.items],
   );
 
-  // Your recent exercises first, then the big lifts, without repeats.
+  // Your recent non-archived exercises first, then the big lifts, without repeats.
   const quick = useMemo(
     () =>
-      [...new Set([...catalog.recentIds, ...STARTERS])].slice(0, QUICK_PICKS),
-    [catalog.recentIds],
+      [
+        ...new Set([
+          ...catalog.recentIds.filter(
+            (id) => !catalog.customById.get(id)?.archived,
+          ),
+          ...STARTERS,
+        ]),
+      ].slice(0, QUICK_PICKS),
+    [catalog.recentIds, catalog.customById],
   );
   const exerciseId = picked ?? quick[0] ?? STARTERS[0] ?? null;
   const results = useMemo(
@@ -339,7 +346,7 @@ function ExerciseBoard({
         options={COMPARE_RANGES}
       />
       <Text style={styles.caption}>
-        Ranked by estimated one-rep max, warm-ups left out.
+        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
       </Text>
       {matching && entries && (
         <>

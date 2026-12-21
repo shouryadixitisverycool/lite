@@ -20,7 +20,11 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { type ReactionTarget, useToggleReaction } from "@/friends/actions";
+import {
+  type ReactionTarget,
+  useHiddenFriends,
+  useToggleReaction,
+} from "@/friends/actions";
 import {
   Button,
   Card,
@@ -145,6 +149,7 @@ export default function FriendWorkoutScreen() {
   );
 
   const react = useToggleReaction(refresh);
+  const removedIds = useHiddenFriends();
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -160,12 +165,15 @@ export default function FriendWorkoutScreen() {
     router.canGoBack() ? router.back() : router.replace("/friends");
   const { copy, saveRoutine, busy } = useCopyFriendWorkout(id);
 
-  const title = view?.detail?.owner.displayName ?? "Workout";
+  const hidden =
+    view?.detail != null && removedIds.has(view.detail.owner.userId);
+  const title =
+    !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
   const { detail, nowMs, fresh } = view;
 
-  if (detail === null) {
+  if (detail === null || hidden) {
     return (
       <View style={styles.screen}>
         {header}
