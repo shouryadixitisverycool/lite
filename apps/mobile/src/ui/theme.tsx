@@ -1,4 +1,5 @@
-import { Text as RNText, StyleSheet, useColorScheme } from "react-native";
+import { Text as RNText, StyleSheet } from "react-native";
+import { useColorScheme } from "./color-scheme";
 
 // shortcut: Material 3 baseline colours so text reads in both modes. The redesign (item 12) replaces them.
 const light = {
