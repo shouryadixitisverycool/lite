@@ -115,6 +115,11 @@ export function WorkoutScreen({
     const t = setTimeout(() => setPr(null), PR_BANNER_MS);
     return () => clearTimeout(t);
   }, [pr]);
+  // The moment ends for good once its set is unticked, deleted or loses the
+  // PR, so a pull that re-completes it never brings the banner back.
+  useEffect(() => {
+    if (pr && !prStillDone(pr, view)) setPr(null);
+  }, [pr, view]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write: Write = (fn) =>

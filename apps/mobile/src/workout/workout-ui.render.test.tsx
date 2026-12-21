@@ -665,6 +665,11 @@ describe("active workout", () => {
 
   it("discards the workout after confirming and goes back to Home", async () => {
     await open();
+    // A title typed but never blurred goes with the workout, without an error.
+    await fireEvent.changeText(
+      screen.getByLabelText("Workout title"),
+      "Typed, then discarded",
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: "Discard workout" }),
     );
@@ -678,5 +683,9 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't save",
+      expect.anything(),
+    );
   });
 });

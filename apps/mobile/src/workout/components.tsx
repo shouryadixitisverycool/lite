@@ -323,6 +323,8 @@ function useDraft({
     if (!focused.current) setDraft(value);
   }, [value]);
   const save = useCallback(() => {
+    // Dropped edits stay unsaved on every path: blur, Done, flush and unmount.
+    if (drafts?.dropped) return;
     const { draft, value, pending, onCommit } = latest.current;
     const text = pending(draft, value);
     if (text === null) {
@@ -339,14 +341,14 @@ function useDraft({
       // Back to the saved text, unless the user is already typing again.
       if (mounted.current && !focused.current) setDraft(latest.current.value);
     });
-  }, []);
+  }, [drafts]);
   useEffect(() => {
     mounted.current = true;
     const unregister = drafts?.register(save);
     return () => {
       mounted.current = false;
       unregister?.();
-      if (!drafts?.dropped) save();
+      save();
     };
   }, [drafts, save]);
   return {
