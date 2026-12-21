@@ -922,6 +922,145 @@ describe("routine CRUD, duplicate, and reorder", () => {
       reason: "invalid_position",
     });
 
+    // Rejects embedded NUL bytes in folder name, routine name, routine notes, and exercise notes.
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutineFolder(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          folderId: h.selfNextId(),
+          name: "Bad\u0000Folder",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_text",
+    });
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId: h.selfNextId(),
+          name: "Push\u0000Day",
+          exercises: [],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_text",
+    });
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId: h.selfNextId(),
+          name: "Valid Name",
+          notes: "Line 1\u0000Line 2",
+          exercises: [],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_text",
+    });
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId: h.selfNextId(),
+          name: "Valid Name",
+          exercises: [
+            {
+              exerciseId: EX_BENCH,
+              supersetGroup: null,
+              restSeconds: null,
+              notes: "Cue\u0000bad",
+              sets: [],
+            },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_text",
+    });
+
+    // Rejects derived position overflow past INT32_MAX for both routines and folders.
+    const maxFolderId = h.selfNextId();
+    await h.store.transaction(async (tx) => {
+      await tx.upsertRoutineFolder({
+        id: maxFolderId,
+        ownerId: SELF,
+        updatedAt: null,
+        name: "At Int32 Max",
+        position: 2_147_483_647,
+        syncError: false,
+      });
+      await tx.upsertRoutine({
+        id: h.selfNextId(),
+        ownerId: SELF,
+        updatedAt: null,
+        name: "Folder Routine At Int32 Max",
+        folderId: maxFolderId,
+        position: 2_147_483_647,
+        notes: null,
+        exercises: [],
+        syncError: false,
+      });
+    });
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutineFolder(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          folderId: h.selfNextId(),
+          name: "Overflow Folder",
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_position",
+    });
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId: h.selfNextId(),
+          name: "Overflow Folder Routine",
+          folderId: maxFolderId,
+          exercises: [],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_position",
+    });
+
+    await h.store.transaction((tx) =>
+      updateRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId: selfRoutineId,
+        position: 2_147_483_647,
+      }),
+    );
+
+    await expect(
+      h.store.transaction((tx) =>
+        createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId: h.selfNextId(),
+          name: "Overflow Unfiled Routine",
+          exercises: [],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "ROUTINE_VALIDATION_ERROR",
+      reason: "invalid_position",
+    });
+
     // Server parity: non-UUID exerciseId and out-of-int32 supersetGroup
     await expect(
       h.store.transaction((tx) =>
@@ -1340,80 +1479,115 @@ describe("startWorkoutFromRoutine", () => {
     h.raw.close();
   });
 
-  it("runs all routine mutation helper queries via indexes with zero SCANs", async () => {
-    const h = await openHarness();
+  it("runs all routine mutation queries (including tx reads and folder deletion) via indexes with zero SCANs", async () => {
+    const raw = new DatabaseSync(":memory:");
+    const baseDriver = createNodeSqliteDriver(raw);
     const statements: string[] = [];
+    let capture = false;
     const recording: SqlDatabase = {
-      ...h.driver,
+      ...baseDriver,
       get: (sql, params) => {
-        statements.push(sql);
-        return h.driver.get(sql, params);
+        if (capture) statements.push(sql);
+        return baseDriver.get(sql, params);
       },
       all: (sql, params) => {
-        statements.push(sql);
-        return h.driver.all(sql, params);
+        if (capture) statements.push(sql);
+        return baseDriver.all(sql, params);
       },
     };
+    // Pass recording driver into SqliteSyncStore.open so tx reads (getRoutine,
+    // getRoutineFolder, listRoutinesByFolder, etc.) are also captured.
+    const store = await SqliteSyncStore.open(recording);
+    const selfNextId = makeIdGen("0193c8a1-3000-7000-8000-");
+    const selfWriter = createLocalWriter({
+      ownerId: SELF,
+      generateId: selfNextId,
+    });
 
-    const folderId = h.selfNextId();
-    const r1 = h.selfNextId();
-    const r2 = h.selfNextId();
-    const rUnfiled = h.selfNextId();
-    const workoutId = h.selfNextId();
+    const folderId = selfNextId();
+    const deleteFolderId = selfNextId();
+    const r1 = selfNextId();
+    const r2 = selfNextId();
+    const rUnfiled = selfNextId();
+    const rInDeletedFolder = selfNextId();
+    const workoutId = selfNextId();
 
-    await h.store.transaction(async (tx) => {
-      await createRoutineFolder(tx, h.selfWriter, recording, {
+    capture = true;
+    await store.transaction(async (tx) => {
+      await createRoutineFolder(tx, selfWriter, recording, {
         ownerId: SELF,
         folderId,
         name: "F1",
       });
-      await createRoutine(tx, h.selfWriter, recording, {
+      await createRoutineFolder(tx, selfWriter, recording, {
+        ownerId: SELF,
+        folderId: deleteFolderId,
+        name: "F2 To Delete",
+      });
+      await createRoutine(tx, selfWriter, recording, {
         ownerId: SELF,
         routineId: r1,
         name: "R1",
         folderId,
         exercises: sampleExercises(),
       });
-      await createRoutine(tx, h.selfWriter, recording, {
+      await createRoutine(tx, selfWriter, recording, {
+        ownerId: SELF,
+        routineId: rInDeletedFolder,
+        name: "R In Deleted Folder",
+        folderId: deleteFolderId,
+        exercises: [],
+      });
+      await createRoutine(tx, selfWriter, recording, {
         ownerId: SELF,
         routineId: rUnfiled,
         name: "R Unfiled",
         exercises: [],
       });
-      await duplicateRoutine(tx, h.selfWriter, recording, {
+      await duplicateRoutine(tx, selfWriter, recording, {
         ownerId: SELF,
         sourceRoutineId: r1,
         routineId: r2,
       });
-      await updateRoutine(tx, h.selfWriter, recording, {
+      await updateRoutine(tx, selfWriter, recording, {
         ownerId: SELF,
         routineId: r2,
         folderId: null,
       });
-      await reorderRoutines(tx, h.selfWriter, recording, {
+      await reorderRoutines(tx, selfWriter, recording, {
         ownerId: SELF,
         orderedRoutineIds: [r2, rUnfiled],
       });
-      await startWorkoutFromRoutine(tx, h.selfWriter, recording, {
+      await deleteRoutineFolder(tx, selfWriter, {
+        ownerId: SELF,
+        folderId: deleteFolderId,
+      });
+      await startWorkoutFromRoutine(tx, selfWriter, recording, {
         ownerId: SELF,
         routineId: r1,
         workoutId,
         startedAt: "2026-12-20T09:00:00.000Z",
-        nextId: h.selfNextId,
+        nextId: selfNextId,
       });
     });
+    capture = false;
 
     expect(statements.length).toBeGreaterThan(0);
+    let sawRoutinesFolderIndex = false;
     for (const sql of new Set(statements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
-      const plan = h.raw
+      const plan = raw
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...placeholders) as Array<{ detail: string }>;
       for (const { detail } of plan) {
         expect(/^SCAN\s+/.test(detail), `${detail}\n  in ${sql}`).toBe(false);
+        if (detail.includes("routines_folder")) {
+          sawRoutinesFolderIndex = true;
+        }
       }
     }
+    expect(sawRoutinesFolderIndex).toBe(true);
 
-    h.raw.close();
+    raw.close();
   });
 });

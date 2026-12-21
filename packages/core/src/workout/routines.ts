@@ -74,6 +74,7 @@ export type RoutineValidationReason =
   | "empty_name"
   | "name_too_long"
   | "notes_too_long"
+  | "invalid_text"
   | "too_many_exercises"
   | "too_many_sets"
   | "payload_too_large"
@@ -238,6 +239,12 @@ function validateTrimmedName(name: string, entityLabel: string): string {
       `${entityLabel} name must not be empty`,
     );
   }
+  if (trimmed.includes("\0") || !trimmed.isWellFormed()) {
+    throw new RoutineValidationError(
+      "invalid_text",
+      `${entityLabel} name must not contain NUL bytes or unpaired surrogates`,
+    );
+  }
   if (trimmed.length > MAX_TITLE_LENGTH) {
     throw new RoutineValidationError(
       "name_too_long",
@@ -248,11 +255,19 @@ function validateTrimmedName(name: string, entityLabel: string): string {
 }
 
 function validateNotes(notes: string | null): string | null {
-  if (notes !== null && notes.length > MAX_NOTES_LENGTH) {
-    throw new RoutineValidationError(
-      "notes_too_long",
-      `notes must be at most ${MAX_NOTES_LENGTH} characters (got ${notes.length})`,
-    );
+  if (notes !== null) {
+    if (notes.includes("\0") || !notes.isWellFormed()) {
+      throw new RoutineValidationError(
+        "invalid_text",
+        "notes must not contain NUL bytes or unpaired surrogates",
+      );
+    }
+    if (notes.length > MAX_NOTES_LENGTH) {
+      throw new RoutineValidationError(
+        "notes_too_long",
+        `notes must be at most ${MAX_NOTES_LENGTH} characters (got ${notes.length})`,
+      );
+    }
   }
   return notes;
 }
@@ -453,9 +468,11 @@ async function computeNextRoutinePosition(
       "SELECT MAX(position) AS max_position FROM routines INDEXED BY routines_owner WHERE owner_id = ? AND folder_id = ?",
       [ownerId, folderId],
     );
-    return row?.max_position === null || row?.max_position === undefined
-      ? 0
-      : Number(row.max_position) + 1;
+    const nextPosition =
+      row?.max_position === null || row?.max_position === undefined
+        ? 0
+        : Number(row.max_position) + 1;
+    return validatePosition(nextPosition);
   }
 
   // Unfiled routines include both `folder_id IS NULL` and routines pointing at
@@ -481,7 +498,7 @@ async function computeNextRoutinePosition(
       maxPosition = pos;
     }
   }
-  return maxPosition === null ? 0 : maxPosition + 1;
+  return validatePosition(maxPosition === null ? 0 : maxPosition + 1);
 }
 
 async function computeNextFolderPosition(
@@ -492,9 +509,11 @@ async function computeNextFolderPosition(
     "SELECT MAX(position) AS max_position FROM routine_folders INDEXED BY routine_folders_owner WHERE owner_id = ?",
     [ownerId],
   );
-  return row?.max_position === null || row?.max_position === undefined
-    ? 0
-    : Number(row.max_position) + 1;
+  const nextPosition =
+    row?.max_position === null || row?.max_position === undefined
+      ? 0
+      : Number(row.max_position) + 1;
+  return validatePosition(nextPosition);
 }
 
 /**
