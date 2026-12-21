@@ -1,0 +1,211 @@
+import {
+  clearSyncErrors,
+  dismissSyncError,
+  type SyncDiagnostics,
+  type SyncErrorItem,
+} from "@lite/core";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
+import { useAppStore } from "@/data/app-store";
+import { Button } from "@/ui/button";
+import { Text, themedStyles } from "@/ui/theme";
+import { Block, Divider, Section, StatusDot } from "./components";
+import { confirmAction, notify } from "./confirm";
+import { useEngineState, useMounted } from "./hooks";
+import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
+
+/** Where sync is, a "Sync now" button, and the changes the server refused. */
+export function SyncSection({
+  diag,
+  refresh,
+}: {
+  diag: SyncDiagnostics;
+  refresh: () => Promise<void>;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
+  const mounted = useMounted();
+  const { state, nowMs } = useEngineState();
+  const [manual, setManual] = useState(false);
+  const summary = syncSummary(diag, state, nowMs, state.nextRetryAtMs);
+  const syncing = manual || state.status === "syncing";
+
+  const syncNow = () => {
+    if (syncing) return;
+    setManual(true);
+    void app.sync.engine
+      .requestCycle("manual_refresh")
+      .catch(() => {})
+      .then(() => (mounted.current ? refresh() : undefined))
+      .finally(() => {
+        if (mounted.current) setManual(false);
+      });
+  };
+
+  return (
+    <Section title="Sync">
+      <Block>
+        <View style={styles.statusRow}>
+          <StatusDot tone={syncing ? "busy" : summary.tone} />
+          <View style={styles.statusText} accessibilityLiveRegion="polite">
+            <Text style={styles.statusTitle}>{summary.title}</Text>
+            {summary.detail ? (
+              <Text style={styles.muted}>{summary.detail}</Text>
+            ) : null}
+          </View>
+          <Button
+            label="Sync now"
+            kind="secondary"
+            busy={syncing}
+            onPress={syncNow}
+          />
+        </View>
+      </Block>
+      {diag.totalErrorCount > 0 && (
+        <>
+          <Divider />
+          <SyncErrors diag={diag} refresh={refresh} />
+        </>
+      )}
+    </Section>
+  );
+}
+
+function SyncErrors({
+  diag,
+  refresh,
+}: {
+  diag: SyncDiagnostics;
+  refresh: () => Promise<void>;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const mounted = useMounted();
+  const title = `${plural(diag.totalErrorCount, "change")} couldn't sync`;
+
+  const run = async (key: string, write: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(key);
+    try {
+      await app.store.transaction(write);
+    } catch (e) {
+      notify("Couldn't update the list", String(e));
+    }
+    await refresh();
+    if (mounted.current) setBusy(null);
+  };
+
+  const dismiss = (error: SyncErrorItem) =>
+    void run(error.id, () => dismissSyncError(app.db, { errorId: error.id }));
+
+  const clearAll = async () => {
+    const ok = await confirmAction({
+      title: "Clear all sync errors?",
+      message:
+        "This hides the messages. The changes stay on this phone as they are, and won't be sent again.",
+      confirm: "Clear all",
+      destructive: true,
+    });
+    if (ok) await run("all", () => clearSyncErrors(app.db));
+  };
+
+  return (
+    <Block>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={title}
+        accessibilityHint={open ? "Hides the details" : "Shows the details"}
+        style={({ pressed }) => [styles.errorHeader, pressed && styles.pressed]}
+      >
+        <Text style={styles.errorBadge}>!</Text>
+        <View style={styles.statusText}>
+          <Text style={styles.errorTitle}>{title}</Text>
+          <Text style={styles.muted}>
+            The server refused them. Your data is still on this phone.
+          </Text>
+        </View>
+        <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
+      </Pressable>
+      {open && (
+        <View style={styles.errorList}>
+          {diag.errors.map((e) => (
+            <View key={e.id} style={styles.errorItem}>
+              <View style={styles.statusText}>
+                <Text style={styles.errorEntity}>
+                  {entityLabel(e.entity)}
+                  <Text style={styles.muted}>
+                    {"  ·  "}
+                    {agoLabel(e.createdAt, Date.now())}
+                  </Text>
+                </Text>
+                <Text style={styles.errorMessage}>{e.message}</Text>
+                <Text style={styles.code}>{e.code}</Text>
+              </View>
+              <Button
+                label="Dismiss"
+                kind="plain"
+                busy={busy === e.id}
+                disabled={busy !== null && busy !== e.id}
+                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
+                onPress={() => dismiss(e)}
+              />
+            </View>
+          ))}
+          {diag.totalErrorCount > diag.errors.length && (
+            <Text style={styles.muted}>
+              Showing the newest {diag.errors.length} of {diag.totalErrorCount}.
+            </Text>
+          )}
+          <View style={styles.clearRow}>
+            <Button
+              label="Clear all"
+              kind="danger"
+              busy={busy === "all"}
+              disabled={busy !== null && busy !== "all"}
+              onPress={() => void clearAll()}
+            />
+          </View>
+        </View>
+      )}
+    </Block>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  statusText: { flex: 1, gap: 2 },
+  statusTitle: { fontSize: 17, fontWeight: "600" },
+  muted: { fontSize: 13, color: c.muted },
+  pressed: { opacity: 0.6 },
+  errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  errorBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    overflow: "hidden",
+    textAlign: "center",
+    lineHeight: 24,
+    fontWeight: "800",
+    color: c.onPrimary,
+    backgroundColor: c.error,
+  },
+  errorTitle: { fontSize: 16, fontWeight: "600", color: c.error },
+  chevron: { fontSize: 18, color: c.muted },
+  errorList: { gap: 10 },
+  errorItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: c.background,
+  },
+  errorEntity: { fontSize: 15, fontWeight: "600" },
+  errorMessage: { fontSize: 14 },
+  code: { fontSize: 12, color: c.muted },
+  clearRow: { flexDirection: "row", justifyContent: "flex-end" },
+}));

@@ -15,6 +15,7 @@ import {
   use,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { AppState, View } from "react-native";
@@ -57,6 +58,15 @@ export interface AppStore extends LocalDb {
   /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
   weightUnit: WeightUnit;
   sync: SyncLoop;
+  /** Stops sync, forgets the session and shows onboarding. lite.db and the outbox stay. */
+  signOut(): Promise<void>;
+  /** Re-reads the profile after a local profile write, so `weightUnit` follows it. */
+  refreshProfile(): void;
+}
+
+interface AppStoreHooks {
+  signOut(): Promise<void>;
+  refreshProfile(): void;
 }
 
 async function openLocalDb(): Promise<LocalDb> {
@@ -70,6 +80,7 @@ async function openLocalDb(): Promise<LocalDb> {
 async function openAppStore(
   local: LocalDb,
   session: Session,
+  hooks: AppStoreHooks,
   createPreviewSync?: () => SyncLoop,
 ): Promise<AppStore> {
   const ownerId = session.user.id;
@@ -88,6 +99,14 @@ async function openAppStore(
   const weightUnit = await local.store.read((db) =>
     readWeightUnit(db, ownerId),
   );
+  const sync = createPreviewSync
+    ? createPreviewSync()
+    : startSync({
+        session,
+        store: local.store,
+        generateId: local.newId,
+        createSocket: createLiveSocket,
+      });
   return {
     ...local,
     session,
@@ -95,14 +114,13 @@ async function openAppStore(
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
     weightUnit,
-    sync: createPreviewSync
-      ? createPreviewSync()
-      : startSync({
-          session,
-          store: local.store,
-          generateId: local.newId,
-          createSocket: createLiveSocket,
-        }),
+    sync,
+    signOut: async () => {
+      // Stopped first, so no cycle runs on a token that's about to be gone.
+      sync.stop();
+      await hooks.signOut();
+    },
+    refreshProfile: hooks.refreshProfile,
   };
 }
 
@@ -170,11 +188,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+  // Set by the effect below once the store is open.
+  const refreshUnit = useRef(() => {});
   useEffect(() => {
-    if (local && session && !resumeProfile)
-      openAppStore(local, session, previewSync).then(setApp, (e: unknown) =>
-        setError(String(e)),
-      );
+    if (!local || !session || resumeProfile) return;
+    const hooks: AppStoreHooks = {
+      signOut: async () => {
+        await clearSession().catch(() => {});
+        // A cycle refused mid sign-out may have asked to sign in again. This was on purpose.
+        setSignedOut(false);
+        setApp(null);
+        setSession(null);
+      },
+      refreshProfile: () => refreshUnit.current(),
+    };
+    openAppStore(local, session, hooks, previewSync).then(
+      setApp,
+      (e: unknown) => setError(String(e)),
+    );
   }, [local, session, resumeProfile, previewSync]);
   useEffect(() => {
     if (!app) return;
@@ -193,6 +224,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }),
         )
         .catch(() => {});
+    refreshUnit.current = readUnit;
     // Sync has stopped for good on this token. Drop it and ask for a new
     // sign-in. Local rows and the outbox stay, and the same account keeps
     // them; they push once it signs in again.
