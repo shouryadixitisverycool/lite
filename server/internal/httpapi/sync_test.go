@@ -34,8 +34,11 @@ type syncEnv struct {
 	srv  *httptest.Server
 }
 
+// newSyncEnv is newEnv plus the sync service, live hub and an HTTP server.
+// Like newEnv it calls t.Parallel.
 func newSyncEnv(t *testing.T) *syncEnv {
 	t.Helper()
+	t.Parallel()
 	url := dbtest.NewDatabase(t)
 	ctx := context.Background()
 	log := slog.New(slog.DiscardHandler)

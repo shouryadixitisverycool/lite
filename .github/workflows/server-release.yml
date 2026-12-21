@@ -4,10 +4,17 @@ name: server-release
 #
 #   tag server-vX.Y.Z        -> X.Y.Z, X.Y, latest, plus a GitHub release
 #   tag server-vX.Y.Z-rc.N   -> X.Y.Z-rc.N, plus a GitHub prerelease
-#   push to main (server/)   -> edge, sha-<short sha>
-#   pull request             -> everything above with push: false, plus a run
-#                               of deploy/docker-compose.yml and a backup
-#                               restore against the built image
+#   push to main (server/)   -> edge, sha-<short sha>, plus the check job
+#   pull request             -> the check job: everything above with
+#                               push: false, a smoke test of both compose
+#                               files, and a backup restore against the
+#                               built image
+#
+# Pull requests run the check job only when they touch the image, its
+# dependencies, its startup code or the compose files. server.yml builds
+# lite-server for both release arches with CGO_ENABLED=0 on every server pull
+# request, and the check job runs again on every push to main that touches
+# server/, so a container problem from any other Go change shows up there.
 #
 # Third-party actions are pinned by commit because the publish job can push
 # packages. Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
@@ -24,7 +31,12 @@ on:
   pull_request:
     paths:
       - "server/Dockerfile"
-      - "server/internal/config/config.go"
+      - "server/.dockerignore"
+      - "server/go.mod"
+      - "server/go.sum"
+      - "server/cmd/lite-server/**"
+      - "server/internal/app/**"
+      - "server/internal/config/**"
       - "deploy/**"
       - "docker-compose.yml"
       - ".env.example"
@@ -47,25 +59,14 @@ env:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: actionlint
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
-
-      - name: shellcheck
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint shellcheck \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
-            .github/scripts/server-image-tags.sh .github/scripts/server-image-tags.test.sh \
-            .github/scripts/compose-env.test.sh
-
+      # actionlint and shellcheck run in ci-lint.yml, for any .github change.
       - name: Tag script tests
         run: bash .github/scripts/server-image-tags.test.sh
 
@@ -104,17 +105,36 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Tagged for both compose files: deploy/ pulls ${IMAGE}:${LITE_VERSION},
+      # the root file uses lite-server:${LITE_VERSION:-dev}.
       - name: Load linux/amd64 image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: server
           platforms: linux/amd64
           load: true
-          tags: ${{ env.IMAGE }}:0.0.0-ci
+          tags: |
+            ${{ env.IMAGE }}:0.0.0-ci
+            lite-server:dev
           build-args: |
             VERSION=0.0.0-ci
             COMMIT=${{ github.sha }}
           cache-from: type=gha
+
+      # The root compose file builds from source for local use. Run it on the
+      # image built above, and check pprof isn't on the public listener.
+      - name: Run docker-compose.yml
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 120
+          for p in /healthz /readyz /v1/meta; do
+            echo "GET $p"
+            curl -fsS "http://localhost:8080$p"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/debug/pprof/)" = 404
+          docker compose logs
+          docker compose down -v
 
       - name: Run deploy/docker-compose.yml
         working-directory: deploy
