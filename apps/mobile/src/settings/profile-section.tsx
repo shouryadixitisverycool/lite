@@ -1,5 +1,5 @@
 import { MAX_DISPLAY_NAME_LENGTH, type WeightUnit } from "@lite/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
@@ -31,6 +31,7 @@ export function ProfileSection({
   // The unit tapped while its write is in flight, so the chip moves at once.
   const [pendingUnit, setPendingUnit] = useState<WeightUnit | null>(null);
   const [unitError, setUnitError] = useState<string | null>(null);
+  const unitTicket = useRef(0);
 
   const value = draft ?? saved;
   const changed = draft !== null && draft.trim() !== saved;
@@ -51,10 +52,12 @@ export function ProfileSection({
 
   const pickUnit = async (next: WeightUnit) => {
     if (next === unit) return;
+    const ticket = ++unitTicket.current;
     setPendingUnit(next);
     setUnitError(null);
     const r = await saveProfile(app, { weightUnit: next });
-    if (!mounted.current) return;
+    // Only the latest tap decides what the chips show.
+    if (!mounted.current || ticket !== unitTicket.current) return;
     setPendingUnit(null);
     if (!r.ok) return setUnitError(r.message);
     onSaved();

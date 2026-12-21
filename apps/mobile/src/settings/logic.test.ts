@@ -61,8 +61,21 @@ describe("syncSummary", () => {
       },
       NOW,
     );
+    expect(blocked.title).toBe("Sync paused");
     expect(blocked.detail).toBe("Update lite to keep syncing.");
     expect(blocked.tone).toBe("error");
+    // Before the first sync too, with the waiting changes counted.
+    const early = syncSummary(
+      { firstSyncDone: false, pendingOutboxCount: 3 },
+      { status: "blocked", block: { kind: "protocol_too_new" } },
+      NOW,
+    );
+    expect(early).toEqual({
+      title: "Sync paused",
+      detail:
+        "Your lite server is older than this app. Ask whoever runs it to update. 3 changes waiting.",
+      tone: "error",
+    });
   });
 });
 

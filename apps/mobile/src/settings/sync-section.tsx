@@ -4,7 +4,7 @@ import {
   type SyncDiagnostics,
   type SyncErrorItem,
 } from "@lite/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
@@ -83,6 +83,8 @@ function SyncErrors({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const mounted = useMounted();
+  // A ref, so a second tap while the confirm is open doesn't stack another.
+  const confirming = useRef(false);
   const title = `${plural(diag.totalErrorCount, "change")} couldn't sync`;
 
   const run = async (key: string, write: () => Promise<unknown>) => {
@@ -91,8 +93,9 @@ function SyncErrors({
     try {
       await app.store.transaction(write);
     } catch (e) {
-      notify("Couldn't update the list", String(e));
+      if (mounted.current) notify("Couldn't update the list", String(e));
     }
+    if (!mounted.current) return;
     await refresh();
     if (mounted.current) setBusy(null);
   };
@@ -101,6 +104,8 @@ function SyncErrors({
     void run(error.id, () => dismissSyncError(app.db, { errorId: error.id }));
 
   const clearAll = async () => {
+    if (busy || confirming.current) return;
+    confirming.current = true;
     const ok = await confirmAction({
       title: "Clear all sync errors?",
       message:
@@ -108,7 +113,8 @@ function SyncErrors({
       confirm: "Clear all",
       destructive: true,
     });
-    if (ok) await run("all", () => clearSyncErrors(app.db));
+    confirming.current = false;
+    if (ok && mounted.current) await run("all", () => clearSyncErrors(app.db));
   };
 
   return (

@@ -196,7 +196,31 @@ function liteWorkout(): PullWorkout {
   };
 }
 
+// One class for the whole file: app-store.tsx reads globalThis.WebSocket once,
+// when the first test imports it.
+const sockets: FakeWebSocket[] = [];
+class FakeWebSocket {
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: ((event: { code: number; reason?: string }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  constructor() {
+    sockets.push(this);
+    // Opens like a reachable server, so the connect timeout doesn't close it.
+    queueMicrotask(() => {
+      if (!this.closed) this.onopen?.();
+    });
+  }
+  close(code = 1000, reason = "") {
+    if (this.closed) return;
+    this.closed = true;
+    this.onclose?.({ code, reason });
+  }
+}
+
 function installFakeServer() {
+  sockets.length = 0;
   let rev = 0;
   const server = {
     workouts: [liteWorkout()],
@@ -204,6 +228,8 @@ function installFakeServer() {
     failPulls: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
+    /** What logout answers with: 204, or 401 when the token is already gone. */
+    logoutStatus: 204 as 204 | 401,
     devices: [
       {
         id: DEVICE_ID,
@@ -304,6 +330,11 @@ function installFakeServer() {
         });
       if (url.pathname === "/v1/logout" && method === "POST") {
         if (server.offline) throw new Error("network down");
+        if (server.logoutStatus === 401)
+          return json(401, { error: "unauthorized" });
+        // Like the real server: this device's live socket closes with 4401
+        // before the reply goes out.
+        for (const socket of sockets) socket.close(4401, "revoked");
         return json(204, null);
       }
       unhandled.push(`${method} ${input}`);
@@ -312,14 +343,8 @@ function installFakeServer() {
   );
 
   globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
-  // A socket that never opens: live isn't under test here.
-  globalThis.WebSocket = class {
-    onopen = null;
-    onmessage = null;
-    onclose = null;
-    onerror = null;
-    close() {}
-  } as unknown as typeof globalThis.WebSocket;
+  globalThis.WebSocket =
+    FakeWebSocket as unknown as typeof globalThis.WebSocket;
 
   return {
     server,
@@ -578,6 +603,7 @@ describe("settings and Hevy import", () => {
 
       expect(await screen.findByText("Create your account")).toBeTruthy();
       expect(net.calls).toContain("POST /v1/logout");
+      expect(sockets.some((x) => x.closed)).toBe(true);
       expect(mockSecureStore.has("session")).toBe(false);
       // Workouts stay.
       expect(
@@ -605,6 +631,17 @@ describe("settings and Hevy import", () => {
       expect(mockSecureStore.has("session")).toBe(false);
     });
 
+    it("signs out without asking when the server already forgot the token", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      net.server.logoutStatus = 401;
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answerAlert("Sign out?", "Sign out");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/sign-in expired/)).toBeNull();
+    });
+
     it("stays signed in when you cancel an offline sign-out", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
@@ -628,6 +665,18 @@ describe("settings and Hevy import", () => {
 
       net.server.failPulls = false;
       await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      expect(
+        await screen.findByRole("button", { name: "Choose CSV file" }),
+      ).toBeTruthy();
+    });
+
+    it("moves on by itself when the first sync lands", async () => {
+      net.server.failPulls = true;
+      await open("/settings/import-hevy");
+      expect(await screen.findByText("Finish your first sync")).toBeTruthy();
+      net.server.failPulls = false;
+      // The engine's own retry after the failed pull, no tap.
+      await act(() => jest.advanceTimersByTimeAsync(120_000));
       expect(
         await screen.findByRole("button", { name: "Choose CSV file" }),
       ).toBeTruthy();

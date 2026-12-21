@@ -497,7 +497,7 @@ function Running({ progress }: { progress: HevyImportProgress }) {
           {plural(progress.workoutsTotal, "workout")} ·{" "}
           {plural(progress.setsImported, "set")}
         </Text>
-        <Note text="Keep lite open until this finishes. You can log a set in the meantime; it saves right after the current batch." />
+        <Note text="Stay on this screen until it finishes. Workouts written so far are saved, so if lite closes, run the import again to pick up the rest." />
       </Block>
     </Section>
   );
@@ -519,7 +519,11 @@ function Done({ result }: { result: HevyImportResult }) {
   return (
     <>
       <View style={styles.doneHero}>
-        <Text style={styles.doneCheck} importantForAccessibility="no">
+        <Text
+          style={styles.doneCheck}
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+        >
           ✓
         </Text>
         <Text style={styles.h1} accessibilityRole="header">
@@ -530,7 +534,12 @@ function Done({ result }: { result: HevyImportResult }) {
         <Text style={[styles.body, styles.centerText]}>
           {result.workoutsImported > 0
             ? "They're in your history now and upload to the server in the background."
-            : "Everything in this file is already on this phone."}
+            : result.skippedAlreadyImported > 0 &&
+                result.skippedDeletedBefore === 0 &&
+                result.skippedAfterFirstLiteWorkout === 0 &&
+                result.skippedUnreadable === 0
+              ? "Everything in this file is already on this phone."
+              : "Every workout in this file was skipped. The counts below say why."}
         </Text>
       </View>
       <Section title="Imported">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
@@ -17,6 +17,8 @@ type Invite =
   | { kind: "busy" }
   | { kind: "error"; message: string }
   | { kind: "ready"; code: string; expiresAt: string };
+
+const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
 /** Which server you're on, and a sign-up code so a friend can join it. */
 export function ServerSection() {
@@ -77,8 +79,9 @@ export function ServerSection() {
               {invite.code}
             </Text>
             <Text style={styles.muted}>
-              {expiresLabel(invite.expiresAt, Date.now()) ?? ""}
-              {" · Works once"}
+              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             <View style={styles.actions}>
               <Button
@@ -122,23 +125,28 @@ export function DevicesSection() {
   const mounted = useMounted();
   const { state, reload, remove } = useDevices();
   const [revoking, setRevoking] = useState<string | null>(null);
+  // A ref, so a second tap while the confirm is open doesn't stack another.
+  const confirming = useRef(false);
 
   const revoke = async (device: AccountDevice) => {
-    if (revoking) return;
+    if (revoking || confirming.current) return;
+    const name = deviceName(device);
+    confirming.current = true;
     const ok = await confirmAction({
-      title: `Revoke ${device.name}?`,
+      title: `Revoke ${name}?`,
       message:
         "It's signed out and stops syncing. Workouts already on it stay there until someone signs in again.",
       confirm: "Revoke",
       destructive: true,
     });
+    confirming.current = false;
     if (!ok || !mounted.current) return;
     setRevoking(device.id);
     const r = await accountApi(app.session).revokeDevice(device.id);
     if (!mounted.current) return;
     setRevoking(null);
     if (r.ok || r.kind === "not_found") return remove(device.id);
-    notify(`Couldn't revoke ${device.name}`, r.message);
+    notify(`Couldn't revoke ${name}`, r.message);
   };
 
   const footer =
@@ -169,7 +177,7 @@ export function DevicesSection() {
             <View key={d.id}>
               {i > 0 && <Divider />}
               <Row
-                title={d.name || "Unnamed device"}
+                title={deviceName(d)}
                 subtitle={deviceSubtitle(d, Date.now())}
                 right={
                   current ? (
@@ -182,7 +190,7 @@ export function DevicesSection() {
                       kind="danger"
                       busy={revoking === d.id}
                       disabled={revoking !== null && revoking !== d.id}
-                      accessibilityLabel={`Revoke ${d.name}`}
+                      accessibilityLabel={`Revoke ${deviceName(d)}`}
                       onPress={() => void revoke(d)}
                     />
                   )
@@ -201,11 +209,13 @@ export function SignOutSection({ pending }: { pending: number }) {
   const app = useAppStore();
   const mounted = useMounted();
   const [busy, setBusy] = useState(false);
+  const confirming = useRef(false);
   const host = serverHost(app.session.serverUrl);
   const username = app.session.user.username;
 
   const signOut = async () => {
-    if (busy) return;
+    if (busy || confirming.current) return;
+    confirming.current = true;
     const ok = await confirmAction({
       title: "Sign out?",
       message: `Your workouts stay on this phone. ${
@@ -218,24 +228,27 @@ export function SignOutSection({ pending }: { pending: number }) {
       confirm: "Sign out",
       destructive: true,
     });
+    confirming.current = false;
     if (!ok || !mounted.current) return;
     setBusy(true);
-    const r = await accountApi(app.session).signOut();
-    // unauthorized: the server already forgot this token, which is the goal.
-    if (!r.ok && r.kind !== "unauthorized") {
-      const anyway = await confirmAction({
-        title: `Couldn't reach ${host}`,
-        message:
-          "Sign out on this phone anyway? This device stays in your device list until you revoke it from another device.",
+    // The server step runs inside app.signOut, so the server closing this
+    // token isn't mistaken for an expired sign-in.
+    const done = await app.signOut(async () => {
+      const r = await accountApi(app.session).signOut();
+      // unauthorized: the server already forgot this token, which is the goal.
+      if (r.ok || r.kind === "unauthorized") return true;
+      if (!mounted.current) return false;
+      const offline = r.kind === "unreachable" || r.kind === "unavailable";
+      return confirmAction({
+        title: offline
+          ? `Couldn't reach ${host}`
+          : "Couldn't sign out on the server",
+        message: `${offline ? "" : `${r.message} `}Sign out on this phone anyway? This device stays in your device list until you revoke it from another device.`,
         confirm: "Sign out anyway",
         destructive: true,
       });
-      if (!anyway) {
-        if (mounted.current) setBusy(false);
-        return;
-      }
-    }
-    await app.signOut();
+    });
+    if (!done && mounted.current) setBusy(false);
   };
 
   return (

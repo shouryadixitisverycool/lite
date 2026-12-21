@@ -32,6 +32,7 @@ export async function saveProfile(
   } catch {
     return { ok: false, message: "Couldn't save. Try again." };
   }
-  app.refreshProfile();
+  // Waited on, so the screen doesn't show the old unit between the write and the re-read.
+  await app.refreshProfile();
   return { ok: true };
 }

@@ -34,6 +34,15 @@ export function pickCsv(): Promise<PickedCsv> {
     });
     // Fired when the chooser closes without a file, in browsers that support it.
     input.addEventListener("cancel", () => finish({ kind: "canceled" }));
+    // Elsewhere the page gets focus back when the chooser closes. `change`
+    // can land a moment after that, so wait before calling it a cancel.
+    const onFocus = () => {
+      window.removeEventListener("focus", onFocus);
+      setTimeout(() => {
+        if (!input.files?.length) finish({ kind: "canceled" });
+      }, 1000);
+    };
+    window.addEventListener("focus", onFocus);
     document.body.appendChild(input);
     input.click();
   });

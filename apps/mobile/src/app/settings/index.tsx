@@ -40,7 +40,11 @@ export default function SettingsScreen() {
     >
       <Stack.Screen options={{ title: "Settings" }} />
       <View style={styles.hero}>
-        <View style={styles.avatar} importantForAccessibility="no">
+        <View
+          style={styles.avatar}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
           <Text style={styles.avatarText}>
             {[...name.trim()][0]?.toUpperCase() ?? "?"}
           </Text>
@@ -70,7 +74,7 @@ export default function SettingsScreen() {
               subtitle={
                 diag.firstSyncDone
                   ? "Bring over your workout history"
-                  : "Opens after the first sync"
+                  : "Needs the first sync to finish"
               }
               chevron
               onPress={() => router.push("/settings/import-hevy")}

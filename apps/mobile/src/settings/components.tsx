@@ -193,6 +193,7 @@ export function CountRow({
       style={styles.countRow}
       accessible
       accessibilityLabel={`${label}: ${value}`}
+      accessibilityHint={hint}
     >
       <View style={styles.rowBody}>
         <Text style={[styles.countLabel, strong && styles.countStrong]}>

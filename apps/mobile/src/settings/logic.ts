@@ -32,6 +32,18 @@ export function syncSummary(
   nextRetryAtMs: number | null = null,
 ): SyncSummary {
   const detail = engineDetail(engine, nowMs, nextRetryAtMs);
+  // Stopped until someone updates the app or the server; the counts below can't change.
+  if (engine.status === "blocked") {
+    const pending =
+      diag.pendingOutboxCount > 0
+        ? `${plural(diag.pendingOutboxCount, "change")} waiting.`
+        : null;
+    return {
+      title: "Sync paused",
+      detail: [detail, pending].filter(Boolean).join(" ") || null,
+      tone: "error",
+    };
+  }
   if (!diag.firstSyncDone)
     return {
       title: "Waiting for first sync",
@@ -44,18 +56,9 @@ export function syncSummary(
     return {
       title: `${plural(diag.pendingOutboxCount, "pending change")}`,
       detail: detail ?? "They upload on the next sync.",
-      tone:
-        engine.status === "syncing"
-          ? "busy"
-          : engine.status === "blocked"
-            ? "error"
-            : "waiting",
+      tone: engine.status === "syncing" ? "busy" : "waiting",
     };
-  return {
-    title: "Synced",
-    detail,
-    tone: engine.status === "blocked" ? "error" : "ok",
-  };
+  return { title: "Synced", detail, tone: "ok" };
 }
 
 function engineDetail(
