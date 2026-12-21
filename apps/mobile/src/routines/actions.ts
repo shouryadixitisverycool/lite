@@ -67,12 +67,20 @@ export function useGuardedWrite() {
     async <T>(
       what: Busy,
       fn: (tx: SyncStoreTx) => Promise<T>,
+      /**
+       * Runs after a successful write while the guard is still up, like the
+       * list re-read. Otherwise a form still open during the re-read could
+       * submit again.
+       */
+      after?: () => unknown,
     ): Promise<Outcome<T> | null> => {
       if (inFlight.current) return null;
       inFlight.current = true;
       setBusy(what);
       try {
-        return { ok: true, value: await writeLocal(app, fn) };
+        const value = await writeLocal(app, fn);
+        await after?.();
+        return { ok: true, value };
       } catch (error) {
         return { ok: false, error };
       } finally {
@@ -158,35 +166,39 @@ export function useRoutineActions(onChanged: () => unknown) {
 
   const duplicate = useCallback(
     async (routineId: Uuid) => {
-      const r = await write({ kind: "duplicate", id: routineId }, (tx) =>
-        duplicateRoutine(tx, app.writer, app.db, {
-          ownerId: app.ownerId,
-          sourceRoutineId: routineId,
-          routineId: app.newId(),
-        }),
+      const r = await write(
+        { kind: "duplicate", id: routineId },
+        (tx) =>
+          duplicateRoutine(tx, app.writer, app.db, {
+            ownerId: app.ownerId,
+            sourceRoutineId: routineId,
+            routineId: app.newId(),
+          }),
+        onChanged,
       );
       if (r === null) return;
       if (!r.ok) return failed("Couldn't duplicate the routine", r.error);
       Haptic.confirm();
-      await onChanged();
     },
     [app, write, failed, onChanged],
   );
 
   const remove = useCallback(
     async (routineId: Uuid) => {
-      const r = await write({ kind: "delete", id: routineId }, (tx) =>
-        deleteRoutine(tx, app.writer, {
-          ownerId: app.ownerId,
-          routineId,
-        }),
+      const r = await write(
+        { kind: "delete", id: routineId },
+        (tx) =>
+          deleteRoutine(tx, app.writer, {
+            ownerId: app.ownerId,
+            routineId,
+          }),
+        onChanged,
       );
       if (r === null) return false;
       if (!r.ok) {
         failed("Couldn't delete the routine", r.error);
         return false;
       }
-      await onChanged();
       return true;
     },
     [app, write, failed, onChanged],
@@ -194,16 +206,18 @@ export function useRoutineActions(onChanged: () => unknown) {
 
   const move = useCallback(
     async (routineId: Uuid, folderId: Uuid | null) => {
-      const r = await write({ kind: "move", id: routineId }, (tx) =>
-        updateRoutine(tx, app.writer, app.db, {
-          ownerId: app.ownerId,
-          routineId,
-          folderId,
-        }),
+      const r = await write(
+        { kind: "move", id: routineId },
+        (tx) =>
+          updateRoutine(tx, app.writer, app.db, {
+            ownerId: app.ownerId,
+            routineId,
+            folderId,
+          }),
+        onChanged,
       );
       if (r === null) return;
       if (!r.ok) return failed("Couldn't move the routine", r.error);
-      await onChanged();
     },
     [app, write, failed, onChanged],
   );
@@ -212,16 +226,18 @@ export function useRoutineActions(onChanged: () => unknown) {
   const createFolder = useCallback(
     async (name: string): Promise<FolderResult> => {
       const folderId = app.newId();
-      const r = await write({ kind: "newFolder", id: null }, (tx) =>
-        createRoutineFolder(tx, app.writer, app.db, {
-          ownerId: app.ownerId,
-          folderId,
-          name,
-        }),
+      const r = await write(
+        { kind: "newFolder", id: null },
+        (tx) =>
+          createRoutineFolder(tx, app.writer, app.db, {
+            ownerId: app.ownerId,
+            folderId,
+            name,
+          }),
+        onChanged,
       );
       if (r === null) return { ok: false, message: null };
       if (!r.ok) return { ok: false, message: nameFailure(r.error) };
-      await onChanged();
       return { ok: true, folderId };
     },
     [app, write, onChanged, nameFailure],
@@ -229,16 +245,18 @@ export function useRoutineActions(onChanged: () => unknown) {
 
   const renameFolder = useCallback(
     async (folderId: Uuid, name: string): Promise<FolderResult> => {
-      const r = await write({ kind: "renameFolder", id: folderId }, (tx) =>
-        renameRoutineFolder(tx, app.writer, {
-          ownerId: app.ownerId,
-          folderId,
-          name,
-        }),
+      const r = await write(
+        { kind: "renameFolder", id: folderId },
+        (tx) =>
+          renameRoutineFolder(tx, app.writer, {
+            ownerId: app.ownerId,
+            folderId,
+            name,
+          }),
+        onChanged,
       );
       if (r === null) return { ok: false, message: null };
       if (!r.ok) return { ok: false, message: nameFailure(r.error) };
-      await onChanged();
       return { ok: true, folderId };
     },
     [app, write, onChanged, nameFailure],
@@ -246,18 +264,20 @@ export function useRoutineActions(onChanged: () => unknown) {
 
   const deleteFolder = useCallback(
     async (folderId: Uuid) => {
-      const r = await write({ kind: "deleteFolder", id: folderId }, (tx) =>
-        deleteRoutineFolder(tx, app.writer, {
-          ownerId: app.ownerId,
-          folderId,
-        }),
+      const r = await write(
+        { kind: "deleteFolder", id: folderId },
+        (tx) =>
+          deleteRoutineFolder(tx, app.writer, {
+            ownerId: app.ownerId,
+            folderId,
+          }),
+        onChanged,
       );
       if (r === null) return false;
       if (!r.ok) {
         failed("Couldn't delete the folder", r.error);
         return false;
       }
-      await onChanged();
       return true;
     },
     [app, write, failed, onChanged],

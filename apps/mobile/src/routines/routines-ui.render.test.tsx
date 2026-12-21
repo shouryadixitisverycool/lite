@@ -516,14 +516,19 @@ describe("routines, folders and the tab bar", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(tabSelected("Routines")).toBe(true);
     expect(await screen.findByText("Plan your first routine")).toBeTruthy();
-    // Tabs replace each other, so there's nothing to go back to.
-    expect(expoRouter.canGoBack()).toBe(false);
+    // Home stays underneath, so back goes there.
+    expect(expoRouter.canGoBack()).toBe(true);
 
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(tabSelected("Friends")).toBe(true);
     expect(await screen.findByText("No friends yet")).toBeTruthy();
+    // Friends replaced Routines rather than stacking on it: back is home.
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(expoRouter.canGoBack()).toBe(false);
+    await fireEvent.press(tab("Friends"));
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
 
     // Tapping the selected tab does nothing.
     await fireEvent.press(tab("Friends"));
@@ -549,11 +554,13 @@ describe("routines, folders and the tab bar", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(tabBarShown()).toBe(true);
 
-    // The Settings screen comes from another branch, so check the tab asks
-    // for its path rather than where it lands.
-    const dismissTo = jest.spyOn(expoRouter, "dismissTo");
+    // Settings loads devices from the server, which this fake doesn't serve,
+    // so check the tab asks for its path rather than opening it.
+    const replace = jest
+      .spyOn(expoRouter, "replace")
+      .mockImplementation(() => {});
     await fireEvent.press(tab("Settings"));
-    expect(dismissTo).toHaveBeenCalledWith("/settings");
+    expect(replace).toHaveBeenCalledWith("/settings");
   });
 
   it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {
@@ -1023,5 +1030,24 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton(pickerRow(SQUAT)));
     await doubleTap(button("Add 1 exercise"));
     expect(await screen.findByText("Exercises · 1")).toBeTruthy();
+  });
+  it("keeps a running rest timer when switching tabs and back", async () => {
+    const router = await openRoutines();
+    await fireEvent.press(button("Start Push"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    const [firstSet] = await screen.findAllByRole("checkbox", {
+      name: "Set 1 done",
+    });
+    await fireEvent.press(firstSet as ReturnType<typeof button>);
+    expect(await findButton("Skip rest")).toBeTruthy();
+
+    await fireEvent.press(tab("Routines"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    await fireEvent.press(tab("Friends"));
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await fireEvent.press(tab("Workout"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    // The workout screen stayed mounted under the tabs, so the timer is still running.
+    expect(button("Skip rest")).toBeTruthy();
   });
 });

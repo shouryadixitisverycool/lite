@@ -1,9 +1,7 @@
 import { type Href, router, usePathname } from "expo-router";
-import { useCallback } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Haptic } from "./haptic";
-import { useBackToHome } from "./tab-back";
 import { TABS, type TabKey, tabForPath } from "./tab-paths";
 import { Text, themedStyles, useColors } from "./theme";
 
@@ -11,10 +9,10 @@ import { Text, themedStyles, useColors } from "./theme";
  * The bottom bar for the four top-level screens. Rendered once under the root
  * Stack, it reads the path and hides itself on every other screen.
  *
- * Switching tabs goes back to the tab if it's already in the stack, and
- * otherwise replaces the current screen, so the stack never grows past home
- * plus one tab. Back on a tab that replaced home goes to home rather than
- * closing the app.
+ * Home stays mounted at the bottom of the stack, because the workout screen
+ * holds the running rest timer. From home a tab is pushed on top, between
+ * tabs the current one is replaced, and Workout pops back to home. So the
+ * stack is at most home plus one tab, and back on a tab goes home.
  */
 export function AppTabBar() {
   const pathname = usePathname();
@@ -22,13 +20,6 @@ export function AppTabBar() {
   const styles = useStyles();
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
-
-  const backToHome = useCallback(() => {
-    if (router.canGoBack()) return false;
-    router.replace("/");
-    return true;
-  }, []);
-  useBackToHome(active !== null && active !== "workout", backToHome);
 
   if (active === null) return null;
   return (
@@ -48,8 +39,10 @@ export function AppTabBar() {
             onPress={() => {
               if (selected) return;
               Haptic.tick();
-              // `/settings` is typed once its screen lands.
-              router.dismissTo(tab.path as Href);
+              const href = tab.path as Href;
+              if (tab.key === "workout") router.dismissTo(href);
+              else if (active === "workout") router.push(href);
+              else router.replace(href);
             }}
             style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
           >

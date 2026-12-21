@@ -33,11 +33,15 @@ export default function RootLayout() {
         {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
         <AppStoreProvider footer={<AppTabBar />}>
           {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
-              Tab screens fade in, since the tab bar swaps them rather than pushing. */}
+              Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
           <Stack
             screenOptions={({ route }) => ({
               presentation: "card",
-              ...(isTabRoute(route.name) && { animation: "fade" }),
+              ...(isTabRoute(route.name) && {
+                animation: "fade",
+                headerBackVisible: false,
+                gestureEnabled: false,
+              }),
             })}
           >
             <Stack.Screen
