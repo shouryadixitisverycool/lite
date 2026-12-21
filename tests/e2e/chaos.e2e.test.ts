@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, test as nodeTest } from "node:test";
 import {
   CLIENT_IDLE_TIMEOUT_MS,
   CLIENT_RESPONSE_START_TIMEOUT_MS,
@@ -57,6 +57,54 @@ import { type Stack, startStack } from "./harness.ts";
 
 const databaseUrl = process.env.LITE_TEST_DATABASE_URL;
 const SEED = Number(process.env.LITE_CHAOS_SEED ?? "20261215");
+
+// CI splits the scenarios across parallel jobs, balanced by runtime. Every
+// scenario has a shard here; LITE_CHAOS_SHARD=1..4 runs one shard and skips
+// the rest, and unset runs them all. Each shard repeats the setup in before()
+// and runs its scenarios in file order.
+const SHARD_OF: Record<string, number> = {
+  "a whole workout logged while the connection flaps": 1,
+  "a delete on the tablet beats the phone's offline edits, with the response lost": 2,
+  "Wi-Fi with no route: a blackholed link recovers after the response-start timeout": 2,
+  "edits made while a pull of the same workout is in flight survive it": 3,
+  "the server restarts mid-session, gracefully and by crash": 3,
+  "a week offline, then a large outbox drains in size-capped batches": 4,
+  "a live socket that dies silently is replaced and the missed nudges recovered": 4,
+  "first sync of three years of history on a new device over a slow link": 4,
+};
+const CHAOS_SHARDS = 4;
+for (const [name, shard] of Object.entries(SHARD_OF)) {
+  if (!(Number.isInteger(shard) && shard >= 1 && shard <= CHAOS_SHARDS)) {
+    throw new Error(
+      `SHARD_OF["${name}"] must be 1..${CHAOS_SHARDS}, got ${shard}`,
+    );
+  }
+}
+const SHARD = process.env.LITE_CHAOS_SHARD
+  ? Number(process.env.LITE_CHAOS_SHARD)
+  : undefined;
+if (
+  SHARD !== undefined &&
+  !(Number.isInteger(SHARD) && SHARD >= 1 && SHARD <= CHAOS_SHARDS)
+) {
+  throw new Error(
+    `LITE_CHAOS_SHARD must be 1..${CHAOS_SHARDS}, got ${process.env.LITE_CHAOS_SHARD}`,
+  );
+}
+
+const registered = new Set<string>();
+
+/** node:test's test(), skipped unless the scenario is in this shard. */
+function test(name: string, fn: () => Promise<void>): void {
+  registered.add(name);
+  const shard = SHARD_OF[name];
+  if (shard === undefined) {
+    throw new Error(`chaos scenario "${name}" has no shard in SHARD_OF`);
+  }
+  const skip =
+    SHARD !== undefined && SHARD !== shard ? `runs in shard ${shard}` : false;
+  nodeTest(name, { skip }, fn);
+}
 const PASSWORD = "correct horse battery staple";
 
 const BENCH = libraryExerciseId("Barbell_Bench_Press_-_Medium_Grip");
@@ -557,6 +605,10 @@ describe("sync under bad networks", {
   }
 
   before(async () => {
+    // A renamed scenario would leave a stale entry, and its shard would run
+    // one scenario fewer without saying so.
+    const stale = Object.keys(SHARD_OF).filter((n) => !registered.has(n));
+    assert.deepEqual(stale, [], "SHARD_OF names scenarios that don't exist");
     stack = await startStack(databaseUrl as string, {
       env: { LITE_LIVE_PING_INTERVAL: SERVER_PING_INTERVAL },
     });
@@ -1643,12 +1695,17 @@ describe("sync under bad networks", {
         .find((r) => r.status === 200);
       assert.ok(okPush, "alice pushed after the outage");
       const pushStart = okPush.endMs - okPush.ms;
+      // The hello from the SIGKILL round's reconnect can land just after
+      // nudgesBefore was read, since the socket reports connected before
+      // the hello arrives. Nothing answers during the 15 s outage, so only
+      // a hello from the last few seconds before ready, or later, is the
+      // one the outage produced.
       const hello = await until(
         "alice live hello after the outage",
         () =>
           alicePhone.nudges
             .slice(nudgesBefore)
-            .find((n) => n.reason === "live_hello"),
+            .find((n) => n.reason === "live_hello" && n.atMs > ready - 5_000),
         60_000,
       );
       assert.ok(

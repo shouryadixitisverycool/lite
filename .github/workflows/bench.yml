@@ -1,0 +1,65 @@
+name: bench
+
+# The packages/core speed budgets (src/**/*.bench.ts): SQLite save and read
+# p95s on a 50,000-set store, the 10,000-set Hevy import with live sets
+# during it, watch taps, exercise search, and the index-only and WAL-size
+# checks that sit alongside them. Mobile-only changes can't move these, so
+# this runs only when core or the lockfile changes.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "packages/core/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - ".github/workflows/bench.yml"
+      - ".github/actions/pnpm-install/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm-install
+      # The budgets are wall-clock p95s, and on a shared runner one noisy run
+      # can cross them (or the idle-vs-auto checkpoint comparison, which sets
+      # two separate noisy runs against each other). Up to three whole runs,
+      # each on fresh temp stores: one passing run is enough, and a real
+      # regression fails all three. Every failed attempt leaves a warning.
+      - name: Bench
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            log=$(mktemp)
+            if pnpm bench 2>&1 | tee "$log"; then
+              rm -f "$log"
+              exit 0
+            fi
+            echo "::warning title=bench::attempt $attempt failed"
+            lines=$(grep -E 'FAIL|AssertionError|expected |× ' "$log" || true)
+            if [ -z "$lines" ]; then
+              lines=$(tail -n 30 "$log")
+            fi
+            {
+              echo "### Bench attempt $attempt failed"
+              echo '```text'
+              printf '%s\n' "$lines" | awk 'NR <= 40'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            rm -f "$log"
+          done
+          exit 1

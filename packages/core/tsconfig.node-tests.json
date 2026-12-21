@@ -1,6 +1,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsc/node-tests.tsbuildinfo",
     "types": ["node"]
   },
   "include": ["src/**/*.node.test.ts", "src/**/*.node.bench.ts"],

@@ -1,8 +1,9 @@
 name: e2e
 
 # Runs the real @lite/core sync client against the real lite-server binary
-# and Postgres 18 (tests/e2e). The chaos job runs the same stack behind a
-# fault-injecting proxy. Third-party actions are pinned by commit SHA.
+# and Postgres 18 (tests/e2e): the sync contract, the Hevy import, and the
+# live latency gate. The chaos suite runs in chaos.yml. Third-party actions
+# are pinned by commit SHA.
 # Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
 
 on:
@@ -15,6 +16,8 @@ on:
       - "package.json"
       - "tsconfig.base.json"
       - ".github/workflows/e2e.yml"
+      - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -27,36 +30,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
+  # Typecheck and lint need neither Go nor Postgres, so they run beside the
+  # suite instead of before it.
+  lint:
+    name: lint + typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: lite
-          POSTGRES_PASSWORD: lite
-          POSTGRES_DB: lite
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U lite -d lite"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-    env:
-      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
-      LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
-      LITE_E2E_SERVER_LOG: ${{ github.workspace }}/tests/e2e/server.log
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: server/go.sum
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -66,12 +49,6 @@ jobs:
       - name: Enable pnpm
         run: corepack enable
 
-      - name: Build lite-server
-        working-directory: server
-        run: go build -o bin/lite-server ./cmd/lite-server
-
-      # tests/e2e is its own package outside the pnpm workspace, so it has
-      # its own lockfile and never changes the app's dependency graph.
       - name: Install e2e dependencies
         working-directory: tests/e2e
         run: pnpm install --frozen-lockfile --ignore-workspace
@@ -86,35 +63,9 @@ jobs:
           pnpm install --frozen-lockfile --filter .
           pnpm exec biome check tests/e2e
 
-      - name: Run e2e suite
-        working-directory: tests/e2e
-        run: pnpm test
-
-      - name: Upload server log
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lite-server-log
-          path: tests/e2e/server.log
-          if-no-files-found: ignore
-
-  chaos:
+  e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: lite
-          POSTGRES_PASSWORD: lite
-          POSTGRES_DB: lite
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U lite -d lite"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
+    timeout-minutes: 15
     env:
       LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
       LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
@@ -124,10 +75,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # Default durability settings, since the live latency budgets were
+      # measured with them.
+      - name: Start Postgres
+        run: bash .github/scripts/ci-postgres.sh start
+
+      - uses: ./.github/actions/setup-go
+        id: go
         with:
-          go-version: "1.27.x"
-          cache-dependency-path: server/go.sum
+          flavor: build
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -140,6 +96,14 @@ jobs:
       - name: Build lite-server
         working-directory: server
         run: go build -o bin/lite-server ./cmd/lite-server
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
 
       # tests/e2e is its own package outside the pnpm workspace, so it has
       # its own lockfile and never changes the app's dependency graph.
@@ -147,18 +111,17 @@ jobs:
         working-directory: tests/e2e
         run: pnpm install --frozen-lockfile --ignore-workspace
 
-      # Fixed seed so a failure replays locally with the same fault plan.
-      # Recovery timings go to the job summary.
-      - name: Run chaos suite
+      - name: Wait for Postgres
+        run: bash .github/scripts/ci-postgres.sh wait
+
+      - name: Run e2e suite
         working-directory: tests/e2e
-        env:
-          LITE_CHAOS_SEED: "20261215"
-        run: pnpm test:chaos
+        run: pnpm test
 
       - name: Upload server log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lite-server-log-chaos
+          name: lite-server-log
           path: tests/e2e/server.log
           if-no-files-found: ignore

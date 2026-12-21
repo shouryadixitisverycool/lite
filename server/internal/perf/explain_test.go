@@ -123,7 +123,7 @@ func (r *queryRecorder) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatch
 // pass. pgx caches prepared statements, and after five executions Postgres
 // may switch a statement to its generic plan, which sees no parameter values.
 func TestSyncQueryPlansUseIndexes(t *testing.T) {
-	es, fx := seeded(t)
+	es, fx := seededTest(t)
 	ctx := context.Background()
 
 	rec := &queryRecorder{}

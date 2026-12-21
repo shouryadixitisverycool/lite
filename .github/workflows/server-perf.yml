@@ -1,13 +1,18 @@
 name: server-perf
 
-# Runs Go benchmarks, query-plan assertions, and the lite-bench p95 latency
-# gate against Postgres 18. Sync and live scenarios run against the seeded
-# 3-year, 5-user, ~51,000-set dataset.
+# Runs the Go microbenchmarks and the lite-bench p95 latency gate against
+# Postgres 18, on pushes to main and by hand. Sync and live scenarios run
+# against the seeded 3-year, 5-user, ~51,000-set dataset.
+#
+# Pull requests run the same lite-bench gate in server.yml (perf-gate) and the
+# query-plan assertions in go test. The microbenchmarks only report numbers,
+# nothing compares them against a baseline, so they stay off pull requests.
 # Third-party actions are pinned by commit SHA.
 # Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
 
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - "server/**"
       - ".github/workflows/server-perf.yml"
@@ -75,9 +80,6 @@ jobs:
             echo '```'
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Query plans use indexes on the 50k-set dataset
-        run: go test -count=1 -run='^TestSyncQueryPlansUseIndexes$' -v ./internal/perf/
 
       - name: Run lite-bench p95 gate (baseline + 50k-set sync and live)
         shell: bash

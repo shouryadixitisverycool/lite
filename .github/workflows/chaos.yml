@@ -1,0 +1,136 @@
+name: chaos
+
+# The chaos suite (tests/e2e/chaos.e2e.test.ts): the real sync client and
+# server behind a fault-injecting proxy, on production backoff and timeouts.
+# The scenarios wait on those real timers, so the suite takes about two
+# minutes; four parallel shards bring that to about 40 s.
+#
+#   pull request  when it touches the sync client, the protocol, core's
+#                 entry point, server runtime code (server/ outside perf,
+#                 lite-bench, tests and Dockerfiles), or tests/e2e
+#   push to main  every change to server/, packages/core/ or tests/e2e/
+#   schedule      nightly, so a flake or drift shows up without a push
+#   dispatch      by hand, with an optional seed
+#
+# Third-party actions are pinned by commit SHA.
+# Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "packages/core/**"
+      - "tests/e2e/**"
+      - "package.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/chaos.yml"
+      - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
+  pull_request:
+    paths:
+      - "packages/core/src/sync/**"
+      - "packages/core/src/protocol/**"
+      - "packages/core/src/index.ts"
+      - "server/**"
+      - "!server/internal/perf/**"
+      - "!server/cmd/lite-bench/**"
+      - "!server/**/*_test.go"
+      - "!server/Dockerfile"
+      - "!server/.dockerignore"
+      - "!server/**/*.md"
+      - "tests/e2e/**"
+      - "package.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/chaos.yml"
+      - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "LITE_CHAOS_SEED (fault plan and jitter)"
+        default: "20261215"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaos-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  chaos:
+    name: chaos (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with SHARD_OF in tests/e2e/chaos.e2e.test.ts.
+        shard: [1, 2, 3, 4]
+    env:
+      LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
+      LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
+      LITE_E2E_SERVER_LOG: ${{ github.workspace }}/tests/e2e/server.log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Postgres
+        run: bash .github/scripts/ci-postgres.sh start
+
+      - uses: ./.github/actions/setup-go
+        id: go
+        with:
+          flavor: build
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Corepack installs the pnpm version pinned in the root package.json.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Build lite-server
+        working-directory: server
+        run: go build -o bin/lite-server ./cmd/lite-server
+      # e2e.yml saves flavor=build on pushes to main; skip saving here on
+      # pushes so both workflows don't race for the same cache key.
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true' && matrix.shard == 1 && github.event_name != 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
+
+      # tests/e2e is its own package outside the pnpm workspace, so it has
+      # its own lockfile and never changes the app's dependency graph.
+      - name: Install e2e dependencies
+        working-directory: tests/e2e
+        run: pnpm install --frozen-lockfile --ignore-workspace
+
+      - name: Wait for Postgres
+        run: bash .github/scripts/ci-postgres.sh wait
+
+      # Fixed seed so a failure replays locally with the same fault plan.
+      # Recovery timings go to the job summary.
+      - name: Run chaos shard
+        working-directory: tests/e2e
+        env:
+          LITE_CHAOS_SEED: ${{ inputs.seed || '20261215' }}
+          LITE_CHAOS_SHARD: ${{ matrix.shard }}
+        run: pnpm test:chaos
+
+      - name: Upload server log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lite-server-log-chaos-${{ matrix.shard }}
+          path: tests/e2e/server.log
+          if-no-files-found: ignore
