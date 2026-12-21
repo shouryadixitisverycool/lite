@@ -260,6 +260,8 @@ export interface Drafts {
   flush(): void;
   /** The edits no longer matter (the workout is being deleted): skip saving on unmount. */
   drop(): void;
+  /** Undoes `drop()`, e.g. when the delete failed and the screen stays. */
+  keep(): void;
   readonly dropped: boolean;
   register(save: () => void): () => void;
 }
@@ -274,6 +276,9 @@ export function useDrafts(): Drafts {
       },
       drop() {
         dropped.current = true;
+      },
+      keep() {
+        dropped.current = false;
       },
       get dropped() {
         return dropped.current;
@@ -309,8 +314,12 @@ function useDraft({
   const mounted = useRef(true);
   const latest = useRef({ draft, value, pending, onCommit });
   latest.current = { draft, value, pending, onCommit };
+  // The text last sent to `onCommit`. Until `value` catches up, a second save
+  // of the same text (flush then unmount, Done then blur) is skipped.
+  const committed = useRef<string | null>(null);
   // Follow the saved text (another device changed it) unless mid-edit.
   useEffect(() => {
+    committed.current = null;
     if (!focused.current) setDraft(value);
   }, [value]);
   const save = useCallback(() => {
@@ -322,8 +331,12 @@ function useDraft({
         setDraft(value);
       return;
     }
+    if (text === committed.current) return;
+    committed.current = text;
     void Promise.resolve(onCommit(text)).then((ok) => {
-      if (ok === false && mounted.current) setDraft(latest.current.value);
+      if (ok !== false) return;
+      committed.current = null;
+      if (mounted.current) setDraft(latest.current.value);
     });
   }, []);
   useEffect(() => {
@@ -375,13 +388,17 @@ export function TitleInput({
   const styles = useStyles();
   const c = useColors();
   const field = useDraft({ value, pending: titlePending, onCommit, drafts });
+  // Every change, including a reset after a failed save or a rename from
+  // another device, so the screen never holds a stale title.
+  const report = useRef(onDraftChange);
+  report.current = onDraftChange;
+  useEffect(() => {
+    report.current?.(field.draft);
+  }, [field.draft]);
   return (
     <TextInput
       value={field.draft}
-      onChangeText={(t) => {
-        field.setDraft(t);
-        onDraftChange?.(t);
-      }}
+      onChangeText={field.setDraft}
       onFocus={field.onFocus}
       onBlur={field.onBlur}
       onSubmitEditing={field.onBlur}

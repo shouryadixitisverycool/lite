@@ -153,6 +153,8 @@ export default function SelfWorkoutScreen() {
               },
               (e: unknown) => {
                 if (!mounted.current) return;
+                // Still here, so later edits save as usual.
+                drafts.keep();
                 setDeleting(false);
                 Alert.alert("Couldn't delete workout", String(e));
               },

@@ -152,7 +152,8 @@ export function WorkoutScreen({
     // The title and note edits go with the workout.
     drafts.drop();
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
-      if (!saved) return;
+      // Still here, so later edits save as usual.
+      if (!saved) return drafts.keep();
       setRest(null);
       setPr(null);
     });
@@ -433,9 +434,13 @@ export function WorkoutScreen({
             noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
             drafts={drafts}
             onNoteCommit={(text) =>
-              write((tx) =>
-                edits.entryMeta(tx, entry.id, { notes: cleanNotes(text) }),
-              )
+              write(async (tx) => {
+                // Removed while its note was still being typed: nothing to save.
+                if (!(await tx.getEntry(entry.id))) return;
+                await edits.entryMeta(tx, entry.id, {
+                  notes: cleanNotes(text),
+                });
+              })
             }
             onNoteBlur={(draft) => {
               // Stays open while a new note saves; only a blank one closes.
@@ -575,10 +580,16 @@ function setSheetContent({
   };
 }
 
-/** The banner celebrates a set that's still done; unticking or deleting it ends the moment. */
+/**
+ * The banner celebrates a set that's still done and still holds a PR.
+ * Unticking, deleting or turning it into a warm-up ends the moment.
+ */
 function prStillDone(pr: PrMoment, view: WorkoutView): boolean {
   return view.entries.some((e) =>
-    e.sets.some((s) => s.id === pr.setId && s.completedAt !== null),
+    e.sets.some(
+      (s) =>
+        s.id === pr.setId && s.completedAt !== null && s.prKinds.length > 0,
+    ),
   );
 }
 

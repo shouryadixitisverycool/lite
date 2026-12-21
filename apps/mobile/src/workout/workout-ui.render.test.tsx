@@ -544,6 +544,17 @@ describe("active workout", () => {
 
   it("asks before removing an exercise with logged sets", async () => {
     await open();
+    // A note typed but never blurred goes with the exercise, without an error.
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Add exercise note" }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText(`${BENCH_NAME} note`),
+      "Typed, then removed",
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
@@ -562,6 +573,10 @@ describe("active workout", () => {
       ).toBeUndefined(),
     );
     expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't save",
+      expect.anything(),
+    );
 
     // Rows has nothing logged, so it goes without asking.
     const alerts = alertSpy.mock.calls.length;
