@@ -15,6 +15,7 @@ import {
   use,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { AppState, View } from "react-native";
@@ -57,6 +58,21 @@ export interface AppStore extends LocalDb {
   /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
   weightUnit: WeightUnit;
   sync: SyncLoop;
+  /**
+   * Signs out on purpose. Runs `revoke` (the server sign-out, which may ask the
+   * user), then stops sync, forgets the session and shows onboarding. While
+   * `revoke` runs, the server closing this token isn't taken for an expired
+   * sign-in. Resolves false, still signed in, when `revoke` says to stay.
+   * lite.db and the outbox stay.
+   */
+  signOut(revoke?: () => Promise<boolean>): Promise<boolean>;
+  /** Re-reads the profile after a local profile write, so `weightUnit` follows it. */
+  refreshProfile(): Promise<void>;
+}
+
+interface AppStoreHooks {
+  signOut(sync: SyncLoop, revoke?: () => Promise<boolean>): Promise<boolean>;
+  refreshProfile(): Promise<void>;
 }
 
 async function openLocalDb(): Promise<LocalDb> {
@@ -70,6 +86,7 @@ async function openLocalDb(): Promise<LocalDb> {
 async function openAppStore(
   local: LocalDb,
   session: Session,
+  hooks: AppStoreHooks,
   createPreviewSync?: () => SyncLoop,
 ): Promise<AppStore> {
   const ownerId = session.user.id;
@@ -88,6 +105,14 @@ async function openAppStore(
   const weightUnit = await local.store.read((db) =>
     readWeightUnit(db, ownerId),
   );
+  const sync = createPreviewSync
+    ? createPreviewSync()
+    : startSync({
+        session,
+        store: local.store,
+        generateId: local.newId,
+        createSocket: createLiveSocket,
+      });
   return {
     ...local,
     session,
@@ -95,14 +120,9 @@ async function openAppStore(
     actions: createSetActions({ writer, db: local.db }),
     ownerId,
     weightUnit,
-    sync: createPreviewSync
-      ? createPreviewSync()
-      : startSync({
-          session,
-          store: local.store,
-          generateId: local.newId,
-          createSocket: createLiveSocket,
-        }),
+    sync,
+    signOut: (revoke) => hooks.signOut(sync, revoke),
+    refreshProfile: hooks.refreshProfile,
   };
 }
 
@@ -170,11 +190,37 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
+  // Set by the effect below once the store is open.
+  const refreshUnit = useRef(async () => {});
+  const signInAgainRef = useRef(() => {});
+  // True while AppStore.signOut waits on the server, which revokes the token.
+  const signingOut = useRef(false);
   useEffect(() => {
-    if (local && session && !resumeProfile)
-      openAppStore(local, session, previewSync).then(setApp, (e: unknown) =>
-        setError(String(e)),
-      );
+    if (!local || !session || resumeProfile) return;
+    const hooks: AppStoreHooks = {
+      signOut: async (sync, revoke) => {
+        signingOut.current = true;
+        const go = !revoke || (await revoke().catch(() => false));
+        if (!go) {
+          signingOut.current = false;
+          // A refusal that arrived meanwhile still counts.
+          if (sync.engine.getState().block?.kind === "unauthorized")
+            signInAgainRef.current();
+          return false;
+        }
+        sync.stop();
+        signingOut.current = false;
+        await clearSession().catch(() => {});
+        setApp(null);
+        setSession(null);
+        return true;
+      },
+      refreshProfile: () => refreshUnit.current(),
+    };
+    openAppStore(local, session, hooks, previewSync).then(
+      setApp,
+      (e: unknown) => setError(String(e)),
+    );
   }, [local, session, resumeProfile, previewSync]);
   useEffect(() => {
     if (!app) return;
@@ -183,8 +229,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener("change", (s) =>
       app.sync.setForeground(s === "active"),
     );
+    signingOut.current = false;
     const readUnit = () =>
-      void app.store
+      app.store
         .read((db) => readWeightUnit(db, app.ownerId))
         .then((unit) =>
           setPulledUnit((p) => {
@@ -193,6 +240,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }),
         )
         .catch(() => {});
+    refreshUnit.current = readUnit;
     // Sync has stopped for good on this token. Drop it and ask for a new
     // sign-in. Local rows and the outbox stay, and the same account keeps
     // them; they push once it signs in again.
@@ -202,18 +250,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setApp(null);
       setSession(null);
     };
+    signInAgainRef.current = signInAgain;
     const onBlock = (block: SyncBlockState) => {
-      if (block.kind === "unauthorized") return signInAgain();
+      if (block.kind === "unauthorized")
+        return signingOut.current ? undefined : signInAgain();
       const text = updateBanner(block);
       if (text) setBanner({ app, text });
     };
     const unsubscribe = app.sync.engine.subscribe((e) => {
-      if (cycleChangedRows(e)) readUnit();
+      if (cycleChangedRows(e)) void readUnit();
       if (e.type === "blocked") onBlock(e.block);
     });
     // The first cycle starts with the store and can finish, or be refused,
     // before this effect subscribes, so check both once now as well.
-    readUnit();
+    void readUnit();
     const block = app.sync.engine.getState().block;
     if (block) onBlock(block);
     return () => {
