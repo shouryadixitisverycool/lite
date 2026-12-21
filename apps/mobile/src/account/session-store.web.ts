@@ -7,9 +7,12 @@ const SPLASH_SEEN_KEY = "splashSeen";
 const PROFILE_PENDING_KEY = "profilePending";
 const LOCAL_DATA_OWNER_KEY = "localDataOwner";
 
-const memory = new Map<string, string>();
+// Tracks writes and removals (as null) in this page session so reads stay
+// consistent even if localStorage allows reads but throws on writes/removals.
+const memory = new Map<string, string | null>();
 
 function readItem(key: string): string | null {
+  if (memory.has(key)) return memory.get(key) ?? null;
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       return window.localStorage.getItem(PREFIX + key);
@@ -17,7 +20,7 @@ function readItem(key: string): string | null {
   } catch {
     // Private browsing or blocked storage falls back to memory.
   }
-  return memory.get(key) ?? null;
+  return null;
 }
 
 function writeItem(key: string, value: string): void {
@@ -27,12 +30,12 @@ function writeItem(key: string, value: string): void {
       window.localStorage.setItem(PREFIX + key, value);
     }
   } catch {
-    // Keep the in-memory copy when localStorage is unavailable.
+    // Keep the in-memory copy when localStorage is unavailable or full.
   }
 }
 
 function removeItem(key: string): void {
-  memory.delete(key);
+  memory.set(key, null);
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       window.localStorage.removeItem(PREFIX + key);
