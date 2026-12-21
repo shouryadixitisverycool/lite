@@ -26,6 +26,7 @@ on:
       - "tsconfig.base.json"
       - ".github/workflows/chaos.yml"
       - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
   pull_request:
     paths:
       - "packages/core/src/sync/**"
@@ -41,6 +42,7 @@ on:
       - "tests/e2e/**"
       - ".github/workflows/chaos.yml"
       - ".github/scripts/ci-postgres.sh"
+      - ".github/actions/setup-go/**"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -78,10 +80,10 @@ jobs:
       - name: Start Postgres
         run: bash .github/scripts/ci-postgres.sh start
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
+        id: go
         with:
-          go-version: "1.27.x"
-          cache-dependency-path: server/go.sum
+          flavor: build
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -94,6 +96,14 @@ jobs:
       - name: Build lite-server
         working-directory: server
         run: go build -o bin/lite-server ./cmd/lite-server
+      - name: Save Go cache
+        if: steps.go.outputs.save == 'true' && matrix.shard == 1
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go.outputs.key }}
 
       # tests/e2e is its own package outside the pnpm workspace, so it has
       # its own lockfile and never changes the app's dependency graph.

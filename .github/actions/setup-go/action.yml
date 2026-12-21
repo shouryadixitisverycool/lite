@@ -1,0 +1,62 @@
+name: setup Go
+description: >-
+  Go 1.27 and a restored module and build cache for one build flavor. Save it at the end of the job with
+  actions/cache/save when the save output is "true".
+
+# setup-go's own cache keys on go.sum alone and saves only on a miss, so every
+# job that builds Go shares one entry and whichever job saved first decides
+# what's in it: a plain build cache doesn't help a -race build. Each flavor
+# gets its own entry here. Pushes to main save a fresh one; pull requests
+# restore the newest and only save when nothing matched at all.
+
+inputs:
+  flavor:
+    description: Build flavor sharing a cache, e.g. race, release or build.
+    required: true
+
+outputs:
+  key:
+    description: Key to save the cache under.
+    value: ${{ steps.key.outputs.key }}
+  save:
+    description: '"true" when the job should save the cache at the end.'
+    value: ${{ steps.save.outputs.save }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      id: go
+      with:
+        go-version: "1.27.x"
+        cache: false
+    - name: Cache key
+      id: key
+      shell: bash
+      env:
+        PREFIX: go-${{ inputs.flavor }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('server/go.sum') }}-
+      run: |
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$PREFIX$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: restore
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          ${{ steps.key.outputs.prefix }}
+          go-${{ inputs.flavor }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    - name: Decide whether to save
+      id: save
+      shell: bash
+      env:
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+      run: |
+        if [ "$IS_MAIN" = true ] || [ -z "$MATCHED" ]; then
+          echo "save=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "save=false" >> "$GITHUB_OUTPUT"
+        fi
