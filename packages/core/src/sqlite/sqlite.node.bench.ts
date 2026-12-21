@@ -15,8 +15,11 @@ import {
   patchSetAndRecomputeExercisePrs,
   readCustomExercises,
   readExerciseWorkoutsFrom,
+  readFriendCompare,
   readFriendProfile,
   readFriendWorkouts,
+  readGroupActivityLeaderboard,
+  readGroupExerciseLeaderboard,
   readIncomingReactions,
   readPriorExercisePrBests,
   readRecentExerciseIds,
@@ -38,6 +41,9 @@ const BUDGET_FRIEND_PROFILE_MS = 100;
 const BUDGET_FRIEND_HISTORY_PAGE_MS = 25;
 const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
 const BUDGET_INCOMING_REACTIONS_MS = 20;
+const BUDGET_COMPARE_30D_MS = 20;
+const BUDGET_COMPARE_ALL_MS = 200;
+const BUDGET_LEADERBOARD_MS = 25;
 const BUDGET_PULL_WORKOUT_MS = 20;
 const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
 
@@ -575,6 +581,98 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(recentSamples)).toBeLessThan(BUDGET_RECENT_FRIEND_ACTIVITY_MS);
     expect(p95(reactionsSamples)).toBeLessThan(BUDGET_INCOMING_REACTIONS_MS);
   });
+
+  it(`reads friend compare and group leaderboards on 49k sets within budget`, async () => {
+    const driver = createNodeSqliteDriver(db);
+    const friendId = FRIENDS[0] as Uuid;
+
+    // Warm up SQLite page cache and JS JIT before recording samples.
+    for (let i = 0; i < 3; i++) {
+      await readFriendCompare(driver, {
+        selfId: SELF,
+        friendId,
+        nowMs: NOW_MS,
+        range: "30d",
+      });
+      await readFriendCompare(driver, {
+        selfId: SELF,
+        friendId,
+        nowMs: NOW_MS,
+        range: "all",
+      });
+      await readGroupExerciseLeaderboard(driver, {
+        exerciseId: liveExerciseId,
+        nowMs: NOW_MS,
+        range: "all",
+      });
+      await readGroupActivityLeaderboard(driver, {
+        nowMs: NOW_MS,
+        days: 30,
+      });
+    }
+
+    const compare30dSamples: number[] = [];
+    const compareAllSamples: number[] = [];
+    const exerciseBoardSamples: number[] = [];
+    const activityBoardSamples: number[] = [];
+
+    for (let i = 0; i < 100; i++) {
+      const t0 = performance.now();
+      const cmp30 = await readFriendCompare(driver, {
+        selfId: SELF,
+        friendId,
+        nowMs: NOW_MS,
+        range: "30d",
+      });
+      compare30dSamples.push(performance.now() - t0);
+      expect(cmp30.self.workoutCount).toBeGreaterThan(0);
+      expect(cmp30.sharedExercises.length).toBeGreaterThan(0);
+
+      const t2 = performance.now();
+      const exBoard = await readGroupExerciseLeaderboard(driver, {
+        exerciseId: liveExerciseId,
+        nowMs: NOW_MS,
+        range: "all",
+      });
+      exerciseBoardSamples.push(performance.now() - t2);
+      expect(exBoard.entries).toHaveLength(owners.length);
+
+      const t3 = performance.now();
+      const actBoard = await readGroupActivityLeaderboard(driver, {
+        nowMs: NOW_MS,
+        days: 30,
+      });
+      activityBoardSamples.push(performance.now() - t3);
+      expect(actBoard.entries).toHaveLength(owners.length);
+    }
+
+    for (let i = 0; i < 40; i++) {
+      const t1 = performance.now();
+      const cmpAll = await readFriendCompare(driver, {
+        selfId: SELF,
+        friendId,
+        nowMs: NOW_MS,
+        range: "all",
+      });
+      compareAllSamples.push(performance.now() - t1);
+      expect(cmpAll.self.workoutCount).toBeGreaterThan(500);
+      expect(cmpAll.sharedExercises.length).toBeGreaterThan(0);
+    }
+
+    timings.compare30dMs = Number(p95(compare30dSamples).toFixed(3));
+    timings.compareAllMs = Number(p95(compareAllSamples).toFixed(3));
+    timings.exerciseLeaderboardMs = Number(
+      p95(exerciseBoardSamples).toFixed(3),
+    );
+    timings.activityLeaderboardMs = Number(
+      p95(activityBoardSamples).toFixed(3),
+    );
+
+    expect(p95(compare30dSamples)).toBeLessThan(BUDGET_COMPARE_30D_MS);
+    expect(p95(compareAllSamples)).toBeLessThan(BUDGET_COMPARE_ALL_MS);
+    expect(p95(exerciseBoardSamples)).toBeLessThan(BUDGET_LEADERBOARD_MS);
+    expect(p95(activityBoardSamples)).toBeLessThan(BUDGET_LEADERBOARD_MS);
+  }, 30_000);
 
   it(`reads custom and recent exercises for the picker, p95 < ${BUDGET_EXERCISE_PICKER_SQL_MS} ms`, async () => {
     const driver = createNodeSqliteDriver(db);

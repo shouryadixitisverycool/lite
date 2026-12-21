@@ -1,4 +1,5 @@
 export * from "./checkpoint.ts";
+export * from "./compare.ts";
 export * from "./driver.ts";
 export * from "./exercises.ts";
 export * from "./friend-profile.ts";
