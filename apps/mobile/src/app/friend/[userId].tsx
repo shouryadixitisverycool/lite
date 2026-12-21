@@ -528,7 +528,7 @@ function ConsistencyCalendar({
     >
       <View style={styles.calendar}>
         <View style={styles.calColumn}>
-          <Text style={styles.calMonth}> </Text>
+          <View style={styles.calMonthSlot} />
           {WEEKDAYS.map((d, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: weekdays are positional
             <Text key={i} style={styles.calWeekday}>
@@ -546,9 +546,11 @@ function ConsistencyCalendar({
               key={week[0]?.date}
               style={[styles.calColumn, styles.calWeek]}
             >
-              <Text style={styles.calMonth} numberOfLines={1}>
-                {showMonth && first ? monthLabel(first.date) : " "}
-              </Text>
+              <View style={styles.calMonthSlot}>
+                {showMonth && first ? (
+                  <Text style={styles.calMonth}>{monthLabel(first.date)}</Text>
+                ) : null}
+              </View>
               {week.map((d) => (
                 <View
                   key={d.date}
@@ -665,13 +667,15 @@ const useStyles = themedStyles((c) => ({
     color: c.muted,
     width: 14,
   },
-  // Wider than its week column, so "Oct" isn't cut to "O…"; the next labels are a month away.
+  calMonthSlot: { height: 16, alignSelf: "stretch" },
+  // Out of the flow and wider than its week column, so "Oct" isn't cut to "O…"; the next label is a month away.
   calMonth: {
-    height: 16,
+    position: "absolute",
+    left: 0,
     width: 44,
     fontSize: 13,
-    color: c.muted,
     lineHeight: 16,
+    color: c.muted,
   },
   calDay: {
     width: "100%",

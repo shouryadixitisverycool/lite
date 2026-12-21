@@ -80,7 +80,7 @@ export function HomeScreen({ onStart }: { onStart: () => void }) {
       {header}
       <View style={styles.header}>
         <Text role="title" style={styles.flex} accessibilityRole="header">
-          {todayTitle(nowMs)}
+          {todayTitle(serverNow)}
         </Text>
         <Button
           label="Friends"

@@ -476,7 +476,8 @@ const useStyles = themedStyles((c) => ({
   },
   checkText: { fontSize: 22, color: c.onDone },
   footer: { alignItems: "center", marginTop: 4 },
-  actions: { flexDirection: "row", gap: 10 },
+  // Primary is 56 high and secondary 48, so center them on one line.
+  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
   action: { flex: 1 },
   superset: {
     gap: 8,
