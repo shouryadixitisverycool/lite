@@ -25,6 +25,8 @@ import {
   readPriorExercisePrBests,
   readRecentExerciseIds,
   readRecentFriendActivity,
+  readRoutine,
+  readRoutines,
   readSelfHome,
   readSelfWorkoutDetail,
   readSelfWorkouts,
@@ -53,6 +55,7 @@ const BUDGET_COMPARE_ALL_MS = 200;
 const BUDGET_LEADERBOARD_MS = 25;
 const BUDGET_PULL_WORKOUT_MS = 20;
 const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
+const BUDGET_ROUTINES_SCREEN_MS = 20;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = Date.parse("2026-12-15T09:00:00.000Z");
@@ -98,6 +101,7 @@ const owners: PullOwner[] = [
 let liveWorkoutId: Uuid;
 let liveEntryId: Uuid;
 let liveExerciseId: Uuid;
+let sampleRoutineId: Uuid;
 let friendWorkout: PullWorkout;
 const timings: Record<string, number> = {};
 
@@ -287,6 +291,58 @@ beforeAll(async () => {
           primaryMuscles: ["chest"],
           secondaryMuscles: ["triceps"],
           archived: c >= 25,
+          syncError: false,
+        });
+      }
+    }
+
+    // Seed routine folders and routines across owners for routines benchmarks.
+    for (const owner of owners) {
+      const folderCount = owner.userId === SELF ? 5 : 2;
+      const routineCount = owner.userId === SELF ? 25 : 5;
+      const folderIds: Uuid[] = [];
+      for (let f = 0; f < folderCount; f++) {
+        const folderId = id();
+        folderIds.push(folderId);
+        await tx.upsertRoutineFolder({
+          id: folderId,
+          ownerId: owner.userId,
+          updatedAt: iso(NOW_MS - f * DAY_MS),
+          name: `Folder ${f + 1}`,
+          position: f,
+          syncError: false,
+        });
+      }
+      for (let r = 0; r < routineCount; r++) {
+        const routineId = id();
+        if (owner.userId === SELF && r === 0) {
+          sampleRoutineId = routineId;
+        }
+        const folderId =
+          r < routineCount - 5
+            ? (folderIds[r % folderIds.length] ?? null)
+            : null;
+        await tx.upsertRoutine({
+          id: routineId,
+          ownerId: owner.userId,
+          updatedAt: iso(NOW_MS - r * DAY_MS),
+          name: `Routine ${String(r + 1).padStart(2, "0")}`,
+          folderId,
+          position: r,
+          notes: r % 3 === 0 ? "Control eccentric" : null,
+          exercises: Array.from({ length: 6 }, (_, exIdx) => ({
+            exerciseId: exerciseIds[(r + exIdx) % exerciseIds.length] as Uuid,
+            supersetGroup: exIdx < 2 ? 1 : null,
+            restSeconds: 120,
+            notes: null,
+            sets: Array.from({ length: 3 }, (_, sIdx) => ({
+              type: sIdx === 0 ? "warmup" : "normal",
+              weightG: 60_000 + sIdx * 10_000,
+              reps: 8,
+              durationS: null,
+              distanceM: null,
+            })),
+          })),
           syncError: false,
         });
       }
@@ -761,6 +817,20 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(recentSamples)).toBeLessThan(BUDGET_EXERCISE_PICKER_SQL_MS);
   });
 
+  it(`opens the routines screen from cache, p95 < ${BUDGET_ROUTINES_SCREEN_MS} ms`, async () => {
+    const driver = createNodeSqliteDriver(db);
+    const samples: number[] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const started = performance.now();
+      const view = await readRoutines(driver, { ownerId: SELF });
+      samples.push(performance.now() - started);
+      expect(view.folders).toHaveLength(5);
+      expect(view.routines).toHaveLength(25);
+    }
+    timings.routinesScreenMs = Number(p95(samples).toFixed(3));
+    expect(p95(samples)).toBeLessThan(BUDGET_ROUTINES_SCREEN_MS);
+  });
+
   it(`pulls and applies one changed friend workout, p95 < ${BUDGET_PULL_WORKOUT_MS} ms`, async () => {
     const samples: number[] = [];
     for (let i = 0; i < SAMPLES; i++) {
@@ -902,6 +972,11 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     await readIncomingReactions(profileRecording, {
       ownerId: SELF,
       limit: 30,
+    });
+    await readRoutines(profileRecording, { ownerId: SELF });
+    await readRoutine(profileRecording, {
+      ownerId: SELF,
+      routineId: sampleRoutineId,
     });
 
     const selfStatements: string[] = [];

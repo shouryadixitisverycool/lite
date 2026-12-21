@@ -46,16 +46,17 @@ function normalizeCustomExerciseKey(name: string, kind: string): string {
 }
 
 /**
- * Thrown by {@link copyFriendWorkoutToActiveWorkout} when `ownerId` already has
- * an active (unfinished) workout.
+ * Thrown when starting or copying into a new active workout while `ownerId`
+ * already has an active (unfinished) workout.
  */
 export class ActiveWorkoutExistsError extends Error {
   readonly code = "ACTIVE_WORKOUT_EXISTS" as const;
   readonly existingWorkoutId: Uuid;
 
-  constructor(existingWorkoutId: Uuid) {
+  constructor(existingWorkoutId: Uuid, message?: string) {
     super(
-      `Cannot copy workout: an active workout (${existingWorkoutId}) is already in progress`,
+      message ??
+        `Cannot copy workout: an active workout (${existingWorkoutId}) is already in progress`,
     );
     this.name = "ActiveWorkoutExistsError";
     this.existingWorkoutId = existingWorkoutId;
