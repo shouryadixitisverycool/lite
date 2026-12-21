@@ -18,9 +18,12 @@ export function pickCsv(): Promise<PickedCsv> {
     input.accept = ".csv,text/csv";
     input.style.display = "none";
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const finish = (result: PickedCsv) => {
       if (settled) return;
       settled = true;
+      window.removeEventListener("focus", onFocus);
+      if (timer !== null) clearTimeout(timer);
       input.remove();
       resolve(result);
     };
@@ -36,12 +39,12 @@ export function pickCsv(): Promise<PickedCsv> {
     input.addEventListener("cancel", () => finish({ kind: "canceled" }));
     // Elsewhere the page gets focus back when the chooser closes. `change`
     // can land a moment after that, so wait before calling it a cancel.
-    const onFocus = () => {
+    function onFocus() {
       window.removeEventListener("focus", onFocus);
-      setTimeout(() => {
+      timer = setTimeout(() => {
         if (!input.files?.length) finish({ kind: "canceled" });
       }, 1000);
-    };
+    }
     window.addEventListener("focus", onFocus);
     document.body.appendChild(input);
     input.click();

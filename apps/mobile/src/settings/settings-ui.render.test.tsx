@@ -230,6 +230,8 @@ function installFakeServer() {
     offline: false,
     /** What logout answers with: 204, or 401 when the token is already gone. */
     logoutStatus: 204 as 204 | 401,
+    /** Logout revokes the token, then the connection drops before the reply. */
+    revokeThenFail: false,
     devices: [
       {
         id: DEVICE_ID,
@@ -329,6 +331,11 @@ function installFakeServer() {
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
       if (url.pathname === "/v1/logout" && method === "POST") {
+        if (server.revokeThenFail) {
+          // The token is gone, but the reply never arrives.
+          for (const socket of sockets) socket.close(4401, "revoked");
+          throw new Error("connection reset");
+        }
         if (server.offline) throw new Error("network down");
         if (server.logoutStatus === 401)
           return json(401, { error: "unauthorized" });
@@ -640,6 +647,17 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Create your account")).toBeTruthy();
       expect(alertSpy).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/sign-in expired/)).toBeNull();
+    });
+
+    it("asks to sign in again when you cancel after the server already revoked the token", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      net.server.revokeThenFail = true;
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answerAlert("Sign out?", "Sign out");
+      await answerAlert("Couldn't reach lite.example.test", "Cancel");
+      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(mockSecureStore.has("session")).toBe(false);
     });
 
     it("stays signed in when you cancel an offline sign-out", async () => {

@@ -209,6 +209,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           return false;
         }
         sync.stop();
+        signingOut.current = false;
         await clearSession().catch(() => {});
         setApp(null);
         setSession(null);

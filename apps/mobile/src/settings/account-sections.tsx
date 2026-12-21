@@ -234,7 +234,13 @@ export function SignOutSection({ pending }: { pending: number }) {
     // The server step runs inside app.signOut, so the server closing this
     // token isn't mistaken for an expired sign-in.
     const done = await app.signOut(async () => {
-      const r = await accountApi(app.session).signOut();
+      let r: Awaited<ReturnType<ReturnType<typeof accountApi>["signOut"]>>;
+      try {
+        r = await accountApi(app.session).signOut();
+      } catch (e) {
+        if (mounted.current) notify("Couldn't sign out", String(e));
+        return false;
+      }
       // unauthorized: the server already forgot this token, which is the goal.
       if (r.ok || r.kind === "unauthorized") return true;
       if (!mounted.current) return false;
