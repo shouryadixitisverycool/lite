@@ -121,8 +121,12 @@ type env struct {
 	ip   atomic.Int32 // gives each request its own client IP unless set
 }
 
+// newEnv gives the test its own database and API, so env tests run in
+// parallel. It calls t.Parallel, so call it once per test, before anything
+// that has to run serially.
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	t.Parallel()
 	url := dbtest.NewDatabase(t)
 	ctx := context.Background()
 	log := slog.New(slog.DiscardHandler)

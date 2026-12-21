@@ -37,6 +37,7 @@ func startBenchServer(tb testing.TB, opts EmbeddedOptions) *EmbeddedServer {
 // budgets are enforced by lite-bench without -race, since the race detector
 // slows argon2id by ~8-10x. Skips when LITE_TEST_DATABASE_URL is unset.
 func TestRunEmbeddedSuite(t *testing.T) {
+	t.Parallel()
 	es := startBenchServer(t, EmbeddedOptions{Users: 5})
 	client := NewHTTPClient(8, 10*time.Second)
 	defer client.CloseIdleConnections()

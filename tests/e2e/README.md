@@ -26,7 +26,7 @@ The harness builds `server/cmd/lite-server` into a temp directory, creates a dat
 
 The suite prints push, pull and live round-trip latencies at the end.
 
-`live-latency.e2e.test.ts` runs on its own server and accounts. A friend completes a set and pushes, 40 times, and it times push start to the set landing in the other friend's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p50 is over 50 ms or p95 is over 120 ms, or if any sample cost the friend more than one pull. Each sample waits out the server's 1 s per-owner throttle so it measures the first `changed`, which is what a set every few minutes gets. `LITE_E2E_LIVE_ITERATIONS`, `LITE_E2E_LIVE_P50_BUDGET_MS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budgets.
+`live-latency.e2e.test.ts` runs on its own server and accounts. One of Eli's four friends completes a set and pushes, 40 times, and it times push start to the set landing in Eli's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p50 is over 50 ms or p95 is over 120 ms, or if any sample cost Eli more than one pull. Each sample waits out the server's 1 s throttle for its owner so it measures the first `changed`, which is what a set every few minutes gets. The friends take turns, so a round of four samples waits out one window and the 40 samples take about 10 s. `LITE_E2E_LIVE_ITERATIONS`, `LITE_E2E_LIVE_P50_BUDGET_MS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budgets.
 
 `pnpm test:chaos` runs the chaos suite (below). It needs the same variables.
 
@@ -39,6 +39,7 @@ The suite prints push, pull and live round-trip latencies at the end.
 - `chaos-model.ts` records what the user did and builds comparable views of a store or of Postgres.
 - `chaos.e2e.test.ts` is the chaos suite.
 - `sync.e2e.test.ts` is the scenarios. They run in order on one server, and later steps use the accounts and workouts that earlier steps made.
+- `import.e2e.test.ts` pushes a Hevy import through the real server and checks that re-importing sends nothing.
 
 ## Chaos suite
 
@@ -59,6 +60,9 @@ Each scenario ends by checking that the model of what the user did, Postgres, th
 
 The suite prints how long each fault took to recover (time from network back, or fault fired, until the friend's store is right) and writes the table to the GitHub job summary.
 
+The scenarios wait on production timers, so the whole suite takes about two minutes. CI splits it across four parallel jobs (`chaos.yml`), each running one shard from `SHARD_OF` in `chaos.e2e.test.ts`. A new scenario needs an entry there; the suite fails if one is missing or stale. `chaos.yml` runs on pull requests that touch the sync client, the server's sync, live or HTTP code, or this directory, and on every push to `main`, every night, and by hand.
+
 | Variable | Effect |
 |---|---|
 | `LITE_CHAOS_SEED` | Seed for link jitter, which connections reset, and backoff jitter. Default `20261215`. The seed fixes the fault plan; timing still varies by machine. |
+| `LITE_CHAOS_SHARD` | Run only shard `1` to `4` of the scenarios. Unset runs all of them. |

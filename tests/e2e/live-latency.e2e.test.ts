@@ -1,7 +1,7 @@
-// Latency gate for the live path: Dana completes a set on her phone and
-// pushes, and we time how long until Eli's synced store has that set. This
-// runs on its own server and accounts so the extra sets don't disturb the
-// counts that sync.e2e.test.ts asserts on.
+// Latency gate for the live path: one of Eli's friends completes a set on
+// their phone and pushes, and we time how long until Eli's synced store has
+// that set. This runs on its own server and accounts so the extra sets don't
+// disturb the counts that sync.e2e.test.ts asserts on.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -29,8 +29,17 @@ const P50_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P50_BUDGET_MS ?? 50);
 const P95_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P95_BUDGET_MS ?? 120);
 // The hub sends the first `changed` per owner at once and throttles
 // follow-ups to one per second. A set every few minutes is the real pattern,
-// so each sample waits out the window to measure the leading edge.
+// so each sample waits out its owner's window to measure the leading edge.
 const SERVER_COALESCE_MS = 1_000;
+// Friends take turns pushing. The throttle is per owner, so with four of them
+// a round of samples waits out one window instead of four, and 40 samples take
+// about 10 s instead of 40 s. The server lets one IP register 5 accounts per
+// 10 minutes: Eli plus four friends.
+const FRIENDS = ["dana", "fay", "gus", "hal"] as const;
+// LiveClient folds a `changed` that lands within 75 ms of the end of its last
+// cycle into a trailing follow-up. Each sample starts at least this long after
+// the previous one landed, so it measures the leading edge there too.
+const CLIENT_GAP_MS = 200;
 
 function percentile(values: number[], p: number): number {
   if (values.length === 0) return Number.NaN;
@@ -104,20 +113,38 @@ describe("live latency: push -> friend's store", {
   }
 
   test("a friend's completed set reaches the store within budget", async () => {
-    const dana = await register("dana", await stack.adminInvite());
-    const serverInvite = await api<{ code: string }>(
-      stack.baseUrl,
-      "POST",
-      "/v1/server-invites",
-      { token: dana.token },
-    );
-    const eli = await register("eli", serverInvite.body.code);
-
-    // Eli registered with Dana's server invite, which made them friends.
-    const danaPhone = new Device(stack.baseUrl, wire, "dana-phone", dana);
+    const eli = await register("eli", await stack.adminInvite());
     const eliPhone = new Device(stack.baseUrl, wire, "eli-phone", eli);
-    devices.push(danaPhone, eliPhone);
-    await danaPhone.sync();
+    devices.push(eliPhone);
+
+    // Each friend registers with a server invite from Eli, which makes them
+    // friends, and starts a workout.
+    const friends: Array<{
+      phone: Device;
+      ownerId: Uuid;
+      workoutId: Uuid;
+      entryId: Uuid;
+      lastChangedAt: number;
+    }> = [];
+    for (const name of FRIENDS) {
+      const invite = await api<{ code: string }>(
+        stack.baseUrl,
+        "POST",
+        "/v1/server-invites",
+        { token: eli.token },
+      );
+      const session = await register(name, invite.body.code);
+      const phone = new Device(stack.baseUrl, wire, `${name}-phone`, session);
+      devices.push(phone);
+      await phone.sync();
+      friends.push({
+        phone,
+        ownerId: session.user.id,
+        workoutId: uuidv7(),
+        entryId: uuidv7(),
+        lastChangedAt: 0,
+      });
+    }
     await eliPhone.sync();
 
     eliPhone.connectLive();
@@ -126,33 +153,41 @@ describe("live latency: push -> friend's store", {
     );
     await eliPhone.settle();
 
-    // Dana starts a workout. Eli's copy of it is the warm-up sample.
-    const workoutId = uuidv7();
-    const entryId = uuidv7();
-    await danaPhone.write(async (tx, w) => {
-      await w.createWorkout(tx, workoutId, {
-        title: "Push",
-        startedAt: iso(-60_000),
-        source: "app",
+    // Each friend starts a workout. Eli's copies of them are the warm-up.
+    for (const f of friends) {
+      await f.phone.write(async (tx, w) => {
+        await w.createWorkout(tx, f.workoutId, {
+          title: "Push",
+          startedAt: iso(-60_000),
+          source: "app",
+        });
+        await w.createEntry(tx, f.entryId, {
+          workoutId: f.workoutId,
+          exerciseId: BENCH,
+          position: 0,
+          restSeconds: 90,
+        });
       });
-      await w.createEntry(tx, entryId, {
-        workoutId,
-        exerciseId: BENCH,
-        position: 0,
-        restSeconds: 90,
-      });
-    });
-    await danaPhone.sync();
-    await waitFor("eli has dana's workout", () =>
-      eliPhone.store.getWorkout(workoutId),
+      await f.phone.sync();
+    }
+    await waitFor("eli has every friend's workout", () =>
+      friends.every((f) => eliPhone.store.getWorkout(f.workoutId)),
     );
+    // The warm-up pushes started each owner's throttle window.
+    const warmedAt = performance.now();
+    for (const f of friends) f.lastChangedAt = warmedAt;
 
     // Resolves the moment a pull page that contains `setId` is applied.
-    let watch: { setId: Uuid; resolve: (atMs: number) => void } | null = null;
+    let watch: {
+      workoutId: Uuid;
+      setId: Uuid;
+      resolve: (atMs: number) => void;
+    } | null = null;
     eliPhone.engine.subscribe((event: SyncEngineEvent) => {
       if (event.type !== "pull_progress" || watch === null) return;
+      const w0 = watch;
       if (
-        eliPhone.store.listSets(workoutId).some((s) => s.id === watch?.setId)
+        eliPhone.store.listSets(w0.workoutId).some((s) => s.id === w0.setId)
       ) {
         const w = watch;
         watch = null;
@@ -160,9 +195,12 @@ describe("live latency: push -> friend's store", {
       }
     });
 
-    // Counts Eli's pulls for the previous sample. By the time this runs the
-    // hub's 1 s throttle and LiveClient's 75 ms window have both closed, so a
-    // stray follow-up pull would already be on the wire.
+    // Counts Eli's pulls for the previous sample. By the time this runs
+    // LiveClient's 75 ms window has closed, so a stray client follow-up would
+    // already be on the wire. A stray server follow-up for the previous owner
+    // would come within that owner's 1 s window, which ends before the owner's
+    // next sample, so it lands in some sample's count. Sample windows are
+    // contiguous, and the last one waits out a full server window.
     let wireMark = wire.mark();
     const countPulls = () => {
       assert.notEqual(eliPhone.engine.getState().status, "syncing");
@@ -171,19 +209,23 @@ describe("live latency: push -> friend's store", {
       );
     };
 
-    let lastChangedAt = performance.now();
+    let lastAppliedAt = performance.now();
     for (let i = 0; i < ITERATIONS; i += 1) {
+      const f = friends[i % friends.length] as (typeof friends)[number];
       const idle =
-        SERVER_COALESCE_MS + 50 - (performance.now() - lastChangedAt);
+        Math.max(
+          f.lastChangedAt + SERVER_COALESCE_MS + 50,
+          lastAppliedAt + CLIENT_GAP_MS,
+        ) - performance.now();
       if (idle > 0) await new Promise((r) => setTimeout(r, idle));
       if (i > 0) countPulls();
 
       const setId = uuidv7();
-      await danaPhone.write((tx, w) =>
+      await f.phone.write((tx, w) =>
         w.createSet(tx, setId, {
-          workoutId,
-          entryId,
-          position: i,
+          workoutId: f.workoutId,
+          entryId: f.entryId,
+          position: Math.floor(i / friends.length),
           type: "normal",
           weightG: 80_000,
           reps: 8,
@@ -195,10 +237,10 @@ describe("live latency: push -> friend's store", {
       const frameMark = eliPhone.frames.length;
       wireMark = wire.mark();
       const applied = new Promise<number>((resolve) => {
-        watch = { setId, resolve };
+        watch = { workoutId: f.workoutId, setId, resolve };
       });
       const started = performance.now();
-      await danaPhone.sync();
+      await f.phone.sync();
       let timeout: ReturnType<typeof setTimeout> | undefined;
       const appliedAt = await Promise.race([
         applied,
@@ -212,9 +254,12 @@ describe("live latency: push -> friend's store", {
 
       const changed = eliPhone.frames
         .slice(frameMark)
-        .find((f) => f.data.includes('"changed"'));
-      assert.ok(changed, `sample ${i}: eli got a changed frame`);
-      lastChangedAt = changed.atMs;
+        .find(
+          (fr) => fr.data.includes('"changed"') && fr.data.includes(f.ownerId),
+        );
+      assert.ok(changed, `sample ${i}: eli got a changed frame for the owner`);
+      f.lastChangedAt = changed.atMs;
+      lastAppliedAt = appliedAt;
       pushToChanged.push(changed.atMs - started);
       pushToStore.push(appliedAt - started);
 
