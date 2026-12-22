@@ -1472,6 +1472,21 @@ describe("readExerciseProgress", () => {
           distanceM: 350,
         }),
       );
+      // Longer and further than the working sets, but a warm-up.
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x454),
+          ownerId: SAM,
+          workoutId: wRun,
+          entryId: u(0x451),
+          position: 2,
+          type: "warmup",
+          weightG: null,
+          reps: null,
+          durationS: 300,
+          distanceM: 900,
+        }),
+      );
     });
 
     const progress = await readExerciseProgress(driver, {
