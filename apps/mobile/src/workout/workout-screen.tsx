@@ -1099,11 +1099,11 @@ function Deck(props: {
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
-  const press = async (f: Field) => {
+  const press = (f: Field) => {
     if (pad) {
       // Tapping the number itself is the way out of one that can't be saved.
-      const drop = f === field && !draftValid;
-      if (!drop && !(await savePad())) return;
+      if (checkOff && f !== field) return cantSave();
+      if (typed && draftValid) void confirmPad();
       setPad(null);
       setField(f);
     } else if (f === field) {
@@ -1122,6 +1122,8 @@ function Deck(props: {
       ? draft <= gramsToUnit(MAX_GRAMS, unit)
       : Number.isInteger(draft) && draft <= MAX_REPS);
 
+  const checkOff = typed && !draftValid;
+
   async function setWeight(grams: number) {
     const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
     if (!saved) {
@@ -1133,7 +1135,18 @@ function Deck(props: {
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n));
 
-  async function confirmPad() {
+  // The pad's save in flight. It closes the pad at once, so a tap that comes
+  // meanwhile waits for it, and taps take effect in the order they came.
+  const saving = useRef<Promise<boolean> | null>(null);
+  const confirmPad = () => {
+    const save = saveDraft();
+    saving.current = save;
+    void save.then(() => {
+      if (saving.current === save) saving.current = null;
+    });
+    return save;
+  };
+  async function saveDraft() {
     setPad(null);
     if (field === "reps") return setReps(draft);
     const next = typedWeight(
@@ -1147,13 +1160,15 @@ function Deck(props: {
     return setWeight(next.grams);
   }
 
-  async function savePad() {
-    if (!typed) return true;
-    if (draftValid) return confirmPad();
+  const cantSave = () =>
     notify(
       "Can't save that number",
       "Fix it on the number pad, or tap the number to go back to the saved one.",
     );
+  async function savePad() {
+    if (!typed) return saving.current ?? true;
+    if (draftValid) return confirmPad();
+    cantSave();
     return false;
   }
   useImperativeHandle(props.ref, () => ({ setId: set.id, save: savePad }));
@@ -1165,7 +1180,6 @@ function Deck(props: {
         ? "–"
         : String(value);
   const index = props.entry.sets.indexOf(set);
-  const checkOff = typed && !draftValid;
 
   return (
     <View>
@@ -1188,7 +1202,7 @@ function Deck(props: {
       </View>
       <View style={styles.readout}>
         <Pressable
-          onPress={() => void press("weight")}
+          onPress={() => press("weight")}
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
@@ -1208,7 +1222,7 @@ function Deck(props: {
         <Text style={styles.unit}>{unit}</Text>
         <Text style={styles.times}>×</Text>
         <Pressable
-          onPress={() => void press("reps")}
+          onPress={() => press("reps")}
           accessibilityRole="button"
           accessibilityLabel={`${shown("reps", reps)} reps`}
           accessibilityHint={
@@ -1263,7 +1277,7 @@ function Deck(props: {
               unit={unit}
               lastTimeGrams={hint?.weightG ?? null}
               onChange={setLive}
-              onOpenPad={() => void press("weight")}
+              onOpenPad={() => press("weight")}
               onCommit={(g) => void setWeight(g)}
             />
           ) : (
