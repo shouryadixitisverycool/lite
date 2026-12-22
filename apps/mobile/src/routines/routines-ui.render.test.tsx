@@ -323,7 +323,7 @@ function installFakeServer() {
           routines: state.routines,
           routineFolders: state.routineFolders,
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
