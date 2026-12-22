@@ -20,13 +20,37 @@ const (
 	DefaultPullLimit    = 1000
 	MaxPullLimit        = 2000
 	MaxFriends          = 200
-	MaxCursorBytes      = 32 << 10 // >2x worst-case cursor size at MaxFriends + self
+	MaxCursorBytes      = 32 << 10 // a cursor at MaxFriends is about 26 KiB
 	WorkoutChunkSize    = 20
 	EntityChunkSize     = 200
 	StatementTimeoutMS  = 5000
 	FriendInviteTTL     = 7 * 24 * time.Hour
 	AppliedOpsRetention = 90 * 24 * time.Hour
+
+	// ProtocolSocial is the first protocol version with nested reactions,
+	// comments and private workouts.
+	ProtocolSocial = 3
+	// MaxCommentsPerWorkout caps one person's comments on one workout,
+	// deleted ones included.
+	MaxCommentsPerWorkout = 50
+	MaxCommentRunes       = 500
+	// DefaultReactionEmoji is what a reaction without an emoji means.
+	DefaultReactionEmoji = "👏"
 )
+
+// nsReaction is NS_REACTION in packages/core/src/protocol/ids.ts.
+var nsReaction = uuid.MustParse("4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c01")
+
+// SetReactionID is the only ID a reaction by reactor on a set may have.
+func SetReactionID(reactor, setID uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(nsReaction, []byte(reactor.String()+":"+setID.String()))
+}
+
+// WorkoutReactionID is the only ID a reaction by reactor on a whole workout
+// may have.
+func WorkoutReactionID(reactor, workoutID uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(nsReaction, []byte(reactor.String()+":workout:"+workoutID.String()))
+}
 
 // Domain errors mapped by HTTP handlers.
 var (
@@ -42,8 +66,11 @@ var (
 // SetFriend takes u1Rev (the committed sync_state.rev of the lexicographically
 // smaller user ID in the pair) so out-of-order post-commit callbacks cannot
 // make the hub's friend cache drift from PostgreSQL.
+//
+// NotifyPush says that ownerID's data changed. Friends hear about it only when
+// toFriends is set, because even an empty nudge says that ownerID did something.
 type Notifier interface {
-	NotifyPush(ownerID, sourceDeviceID uuid.UUID)
+	NotifyPush(ownerID, sourceDeviceID uuid.UUID, toFriends bool)
 	SetFriend(a, b uuid.UUID, isFriend bool, u1Rev int64)
 	NotifyFriendship(a, b uuid.UUID)
 	NotifyUnfriend(a, b uuid.UUID)

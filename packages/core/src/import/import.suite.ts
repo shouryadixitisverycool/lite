@@ -634,6 +634,7 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
             finishedAt: null,
             routineId: null,
             source: "app",
+            private: false,
             syncError: false,
           });
           await writer.createWorkout(
@@ -753,6 +754,7 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
               finishedAt: null,
               routineId: null,
               source: "hevy",
+              private: false,
               syncError: false,
             }),
           );
@@ -968,6 +970,9 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
           finishedAt: "2023-01-02T08:00:00.000Z",
           routineId: null,
           source: "hevy",
+          private: false,
+          reactions: [],
+          comments: [],
           entries: [],
         },
       });

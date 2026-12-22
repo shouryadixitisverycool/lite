@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 )
 
 // Push batch limits from docs/sync/push-pull.md.
@@ -19,13 +21,12 @@ const (
 	MaxOpFieldsBytes  = 16 * 1024
 )
 
-// Fixed UUID namespaces for deterministic library exercise, Hevy import, and
-// reaction IDs. Replace with protocol constants once packages/protocol defines
+// Fixed UUID namespaces for deterministic library exercise and Hevy import
+// IDs. Replace with protocol constants once packages/protocol defines
 // them.
 var (
-	NSLibrary  = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
-	NSReaction = uuid.MustParse("b6c8e4d0-7a31-4f8b-9c2a-1d5e7f903a42")
-	NSHevy     = uuid.MustParse("2d5e9c7a-4b18-4f63-a910-8e3c6b5d4a11")
+	NSLibrary = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+	NSHevy    = uuid.MustParse("2d5e9c7a-4b18-4f63-a910-8e3c6b5d4a11")
 )
 
 const wireTimeLayout = "2006-01-02T15:04:05.000Z"
@@ -258,7 +259,7 @@ type EncodedPushBatch struct {
 // ReactionID computes the deterministic UUIDv5 reaction ID specified in
 // docs/sync/data-model.md: uuidv5(NS_REACTION, reactorUserId + ":" + setId).
 func ReactionID(reactorUserID, setID uuid.UUID) uuid.UUID {
-	return uuid.NewSHA1(NSReaction, []byte(reactorUserID.String()+":"+setID.String()))
+	return syncsvc.SetReactionID(reactorUserID, setID)
 }
 
 type exerciseTemplate struct {

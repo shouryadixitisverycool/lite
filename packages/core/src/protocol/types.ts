@@ -1,3 +1,5 @@
+import type { ReactionEmoji } from "./reactions.ts";
+
 export type Uuid = string;
 export type Timestamp = string;
 
@@ -31,7 +33,8 @@ export type SyncEntity =
   | "routineFolder"
   | "customExercise"
   | "bodyWeight"
-  | "reaction";
+  | "reaction"
+  | "comment";
 
 export type DeletableEntity =
   | "workout"
@@ -39,7 +42,8 @@ export type DeletableEntity =
   | "set"
   | "routine"
   | "routineFolder"
-  | "bodyWeight";
+  | "bodyWeight"
+  | "comment";
 
 export type PullDeletedEntity =
   "workout" | "routine" | "routineFolder" | "bodyWeight";
@@ -112,7 +116,13 @@ export interface PullWorkout {
   finishedAt: Timestamp | null;
   routineId: Uuid | null;
   source: OpenString<WorkoutSource>;
+  /** Always false on a friend's workout. */
+  private: boolean;
   entries: PullExerciseEntry[];
+  /** Active reactions on the workout and its done sets, by everyone who can see it. */
+  reactions: PullReaction[];
+  /** Oldest first. */
+  comments: PullComment[];
 }
 
 export interface PullCustomExercise {
@@ -172,14 +182,30 @@ export interface PullBodyWeight {
   weightG: number;
 }
 
+/** Nested in its workout. */
 export interface PullReaction {
   id: Uuid;
+  /** Who reacted. May be a friend of the workout's owner you don't know. */
   ownerId: Uuid;
-  targetOwnerId: Uuid;
+  /** Null for a reaction to the whole workout. */
+  setId: Uuid | null;
+  emoji: OpenString<ReactionEmoji>;
   updatedAt: Timestamp;
-  workoutId: Uuid;
-  setId: Uuid;
-  removed: boolean;
+}
+
+/** Nested in its workout. */
+export interface PullComment {
+  id: Uuid;
+  ownerId: Uuid;
+  text: string;
+  /** Server time. */
+  createdAt: Timestamp;
+}
+
+/** The name of someone who reacted or commented, and nothing else about them. */
+export interface PullPerson {
+  userId: Uuid;
+  displayName: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,6 +224,7 @@ export interface WorkoutCreateFields {
   finishedAt?: Timestamp | null;
   routineId?: Uuid | null;
   source?: WorkoutSource;
+  private?: boolean;
 }
 
 export interface WorkoutPatch {
@@ -207,6 +234,7 @@ export interface WorkoutPatch {
   finishedAt?: Timestamp | null;
   routineId?: Uuid | null;
   source?: WorkoutSource;
+  private?: boolean;
 }
 
 export interface ExerciseEntryCreateFields {
@@ -315,14 +343,27 @@ export interface BodyWeightPatch {
 
 export interface ReactionCreateFields {
   workoutId: Uuid;
-  setId: Uuid;
+  /** Leave out for a reaction to the whole workout. */
+  setId?: Uuid;
+  emoji?: ReactionEmoji;
   removed?: boolean;
 }
 
 export interface ReactionPatch {
   workoutId?: Uuid;
   setId?: Uuid;
+  emoji?: ReactionEmoji;
   removed?: boolean;
+}
+
+export interface CommentCreateFields {
+  workoutId: Uuid;
+  text: string;
+}
+
+export interface CommentPatch {
+  workoutId?: Uuid;
+  text?: string;
 }
 
 export interface EntityPatchMap {
@@ -335,6 +376,7 @@ export interface EntityPatchMap {
   routine: RoutinePatch;
   bodyWeight: BodyWeightPatch;
   reaction: ReactionPatch;
+  comment: CommentPatch;
 }
 
 export interface EntityCreateFieldsMap {
@@ -346,6 +388,7 @@ export interface EntityCreateFieldsMap {
   routine: RoutineCreateFields;
   bodyWeight: BodyWeightCreateFields;
   reaction: ReactionCreateFields;
+  comment: CommentCreateFields;
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +420,7 @@ export type SyncOp =
   | UpsertOp<"routine">
   | UpsertOp<"bodyWeight">
   | UpsertOp<"reaction">
+  | UpsertOp<"comment">
   | DeleteOp;
 
 export interface PushRequest {
@@ -389,8 +433,7 @@ export type PushCurrentSnapshot =
   | PullCustomExercise
   | PullRoutine
   | PullRoutineFolder
-  | PullBodyWeight
-  | PullReaction;
+  | PullBodyWeight;
 
 export interface PushOpAppliedResult {
   opId: Uuid;
@@ -442,7 +485,8 @@ export interface PullResponse {
   routines: PullRoutine[];
   routineFolders: PullRoutineFolder[];
   bodyWeights: PullBodyWeight[];
-  reactions: PullReaction[];
+  /** Names for the authors of reactions and comments on this page. */
+  people: PullPerson[];
   deleted: PullDeletedTombstone[];
   cursor: string;
   hasMore: boolean;

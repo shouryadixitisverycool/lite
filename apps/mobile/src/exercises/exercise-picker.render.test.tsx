@@ -192,7 +192,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,

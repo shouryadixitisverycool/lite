@@ -475,11 +475,14 @@ interface OwnerCompareData {
   >;
 }
 
+// Comparisons and leaderboards skip your own private workouts. Friends work the
+// same boards out from what they can see, so everyone gets the same ranking.
 const COMPARE_WORKOUTS_ALL_SQL = `
 SELECT started_at, finished_at
 FROM workouts INDEXED BY workouts_owner_finished
 WHERE owner_id = ?
-  AND finished_at IS NOT NULL`;
+  AND finished_at IS NOT NULL
+  AND private = 0`;
 
 const COMPARE_WORKOUTS_BOUNDED_SQL = `${COMPARE_WORKOUTS_ALL_SQL}
   AND started_at_ms >= ?
@@ -506,7 +509,8 @@ FROM workouts w INDEXED BY workouts_owner_finished
 JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
 JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
 WHERE w.owner_id = ?
-  AND w.finished_at IS NOT NULL`;
+  AND w.finished_at IS NOT NULL
+  AND w.private = 0`;
 
 const COMPARE_EXERCISE_AGG_ALL_SQL = `${COMPARE_EXERCISE_AGG_SELECT}
   AND +e.owner_id = ?
@@ -787,6 +791,7 @@ WHERE e.owner_id = ?
   AND e.exercise_id = ?
   AND +w.owner_id = ?
   AND w.finished_at IS NOT NULL
+  AND w.private = 0
   AND +s.owner_id = ?
   AND s.completed_at IS NOT NULL`;
 
@@ -991,6 +996,7 @@ export async function readGroupActivityLeaderboard(
     }
 
     const totals = await readFinishedSetTotals(db, owner.userId, {
+      sharedOnly: true,
       sinceMs,
       untilMs: adjustedNowMs,
     });

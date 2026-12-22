@@ -34,6 +34,31 @@ type syncEnv struct {
 	sync *syncsvc.Service
 	hub  *live.Hub
 	srv  *httptest.Server
+	rec  *notifyRecorder
+}
+
+// notifyRecorder passes everything to the hub and remembers NotifyPush calls,
+// so tests can check who hears about a push without waiting for silence.
+type notifyRecorder struct {
+	*live.Hub
+	mu     sync.Mutex
+	nudges map[uuid.UUID]bool // owner -> whether friends are told
+}
+
+func (n *notifyRecorder) NotifyPush(owner, sourceDevice uuid.UUID, toFriends bool) {
+	n.mu.Lock()
+	n.nudges[owner] = n.nudges[owner] || toFriends
+	n.mu.Unlock()
+	n.Hub.NotifyPush(owner, sourceDevice, toFriends)
+}
+
+// take returns the calls since the last take.
+func (n *notifyRecorder) take() map[uuid.UUID]bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := n.nudges
+	n.nudges = map[uuid.UUID]bool{}
+	return out
 }
 
 // newSyncEnv is newEnv plus the sync service, live hub and an HTTP server.
@@ -64,7 +89,8 @@ func newSyncEnv(t *testing.T) *syncEnv {
 	if err := hub.LoadFriends(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	ssvc := syncsvc.New(pool, syncsvc.Options{Notifier: hub})
+	rec := &notifyRecorder{Hub: hub, nudges: map[uuid.UUID]bool{}}
+	ssvc := syncsvc.New(pool, syncsvc.Options{Notifier: rec})
 	e := &env{t: t, pool: pool, acc: acc}
 	e.now.Store(time.Unix(1_800_000_000, 0).UnixNano())
 	api := New(log, pool, Options{
@@ -77,7 +103,7 @@ func newSyncEnv(t *testing.T) *syncEnv {
 	e.h = api.Handler()
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
-	return &syncEnv{env: e, sync: ssvc, hub: hub, srv: srv}
+	return &syncEnv{env: e, sync: ssvc, hub: hub, srv: srv, rec: rec}
 }
 
 func (e *syncEnv) registerUser(username string) (userID uuid.UUID, deviceID uuid.UUID, tok string) {
@@ -704,7 +730,8 @@ func TestPushValidationOrderRejectionsAndCurrent(t *testing.T) {
 		t.Fatalf("idempotent deletes failed: %v %v", dResults[2], dResults[3])
 	}
 
-	// Befriend Ria and test reaction to deleted workout -> Order 6 `invalid` (NOT `deleted`!).
+	// A deleted workout looks like any other one Ria can't see: `forbidden`, not
+	// `deleted`.
 	e.befriend(samTok, riaTok)
 	reactDel := e.push(riaTok, []map[string]any{
 		{"opId": newUUID(), "entity": "reaction", "id": newUUID(), "kind": "upsert",
@@ -712,8 +739,8 @@ func TestPushValidationOrderRejectionsAndCurrent(t *testing.T) {
 	})
 	wantStatus(t, reactDel, http.StatusOK, "")
 	rd := reactDel.body["results"].([]any)[0].(map[string]any)
-	if rd["status"] != "rejected" || rd["code"] != "invalid" {
-		t.Fatalf("reaction to deleted workout = %v, want invalid", rd)
+	if rd["status"] != "rejected" || rd["code"] != "forbidden" {
+		t.Fatalf("reaction to deleted workout = %v, want forbidden", rd)
 	}
 }
 
@@ -774,7 +801,7 @@ func TestSides(t *testing.T) {
 
 	// Creates: left out, null and set.
 	ceDefault, ceTwo := newUUID(), newUUID()
-	wID, eDefault, eNull, eOne, eTwo := newUUID(), newUUID(), newUUID(), newUUID(), newUUID()
+	wID, eShare, eDefault, eNull, eOne, eTwo := newUUID(), newUUID(), newUUID(), newUUID(), newUUID(), newUUID()
 	apply(
 		upsert("customExercise", ceDefault, map[string]any{"name": "Belt Squat", "kind": "weightReps"}),
 		upsert("customExercise", ceTwo, map[string]any{"name": "Cable Curl", "kind": "weightReps", "sides": 2}),
@@ -799,6 +826,13 @@ func TestSides(t *testing.T) {
 	entry(eNull, 1, map[string]any{"sides": nil})
 	entry(eOne, 2, map[string]any{"sides": 1})
 	entry(eTwo, 3, map[string]any{"sides": 2})
+	// Friends only get custom exercises that a visible workout uses.
+	apply(
+		upsert("exerciseEntry", eShare, map[string]any{"workoutId": wID, "exerciseId": ceDefault, "position": 9}),
+		upsert("set", newUUID(), map[string]any{
+			"workoutId": wID, "entryId": eShare, "position": 0, "reps": 5, "completedAt": "2026-12-15T09:06:00.000Z",
+		}),
+	)
 	want(ceDefault, float64(1))
 	want(ceTwo, float64(2))
 	want(eDefault, nil)
@@ -817,7 +851,7 @@ func TestSides(t *testing.T) {
 	)
 	patched := map[string]any{
 		ceDefault: float64(2), ceTwo: float64(2),
-		eDefault: float64(2), eNull: nil, eOne: float64(1), eTwo: nil,
+		eDefault: float64(2), eNull: nil, eOne: float64(1), eTwo: nil, eShare: nil,
 	}
 	if got := sidesIn(e.pull(riaTok, cursor, 0)); !maps.Equal(got, patched) {
 		t.Fatalf("incremental pull after patches = %v, want %v", got, patched)
@@ -855,7 +889,9 @@ func TestSides(t *testing.T) {
 		upsert("exerciseEntry", eOne, map[string]any{"restSeconds": 90, "notes": "slow"}),
 	)
 	entry(eV1, 4, map[string]any{"restSeconds": nil, "notes": nil})
-	want(ceV1, float64(1))
+	if got := sidesIn(e.pull(samTok, "", 0))[ceV1]; got != float64(1) {
+		t.Fatalf("custom exercise from a v1 client has sides %v, want 1", got)
+	}
 	want(ceTwo, float64(2))
 	want(eOne, float64(1))
 	want(eV1, nil)
@@ -934,12 +970,12 @@ func TestFriendVisibilityReactionsAndUnfriend(t *testing.T) {
 	}
 
 	// Ria reacts to Sam's completed set; Sam sees it, Kai (Ria's other friend) does NOT.
-	reactID := newUUID()
+	reactID := syncsvc.SetReactionID(riaID, uuid.MustParse(s1Done)).String()
 	reactPush := e.push(riaTok, []map[string]any{
 		{"opId": newUUID(), "entity": "reaction", "id": reactID, "kind": "upsert",
 			"fields": map[string]any{"workoutId": w1, "setId": s1Done}},
 		// Reacting to planned set is invalid.
-		{"opId": newUUID(), "entity": "reaction", "id": newUUID(), "kind": "upsert",
+		{"opId": newUUID(), "entity": "reaction", "id": syncsvc.SetReactionID(riaID, uuid.MustParse(s1Plan)).String(), "kind": "upsert",
 			"fields": map[string]any{"workoutId": w1, "setId": s1Plan}},
 	})
 	wantStatus(t, reactPush, http.StatusOK, "")
@@ -1407,7 +1443,7 @@ func TestMigration0003BackfillsExistingUsers(t *testing.T) {
 	}
 }
 
-func TestFriendWholeRevFallbackAndPrivateRevAdvancement(t *testing.T) {
+func TestFriendWholeRevFallbackAndPrivateRev(t *testing.T) {
 	e := newSyncEnv(t)
 	_, _, samTok := e.registerUser("sam")
 	_, _, riaTok := e.registerUser("ria")
@@ -1438,7 +1474,8 @@ func TestFriendWholeRevFallbackAndPrivateRevAdvancement(t *testing.T) {
 	}
 	cur := rp.str("cursor")
 
-	// Sam makes a private-only change (bodyWeight): Ria's cursor still advances to Sam's new tip.
+	// Sam makes a private-only change (bodyWeight): nothing Ria can see moves,
+	// not even the counter in the cursor.
 	wantStatus(t, e.push(samTok, []map[string]any{
 		{"opId": newUUID(), "entity": "bodyWeight", "id": newUUID(), "kind": "upsert",
 			"fields": map[string]any{"measuredAt": "2026-12-15T07:00:00.000Z", "weightG": 75000}},
@@ -1448,7 +1485,7 @@ func TestFriendWholeRevFallbackAndPrivateRevAdvancement(t *testing.T) {
 	if len(rp2.body["bodyWeights"].([]any)) != 0 || rp2.body["hasMore"] != false {
 		t.Fatalf("private change response = %s", rp2.raw)
 	}
-	if rp2.str("cursor") == cur {
-		t.Fatal("cursor did not advance past friend's private-only rev")
+	if rp2.str("cursor") != cur {
+		t.Fatal("a private change moved the friend's cursor")
 	}
 }

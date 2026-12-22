@@ -46,7 +46,7 @@ const emptyPull = () => ({
   routines: [],
   routineFolders: [],
   bodyWeights: [],
-  reactions: [],
+  people: [],
   deleted: [],
   cursor: "c",
   hasMore: false,
@@ -322,6 +322,9 @@ it("recomputes prKinds over the user's sets when first sync finishes", async () 
               finishedAt: "2026-12-10T10:00:00.000Z",
               routineId: null,
               source: "app",
+              private: false,
+              reactions: [],
+              comments: [],
               entries: [
                 {
                   id: oldEntryId,

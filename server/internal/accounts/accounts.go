@@ -297,8 +297,10 @@ func befriendInviter(ctx context.Context, tx pgx.Tx, u User, inviterID uuid.UUID
 		`WITH room AS (
 		   SELECT count(*) < $4 AS ok FROM friendships WHERE user_id = $2
 		 ), pair AS (
-		   INSERT INTO friendships (user_id, friend_id, created_at)
-		   SELECT v.a, v.b, $3 FROM room, (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS v (a, b)
+		   INSERT INTO friendships (user_id, friend_id, created_at, since_rev)
+		   SELECT v.a, v.b, $3, COALESCE(s.friend_rev, 1)
+		   FROM room, (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS v (a, b)
+		   LEFT JOIN sync_state s ON s.user_id = v.b
 		   WHERE room.ok
 		 )
 		 INSERT INTO sync_state (user_id, rev)

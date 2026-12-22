@@ -83,6 +83,7 @@ function makeWorkout(
     finishedAt: hoursAgo(1),
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
     ...overrides,
   };
@@ -148,6 +149,7 @@ function makeReaction(
     Pick<StoredReaction, "id" | "ownerId" | "workoutId" | "setId">,
 ): StoredReaction {
   return {
+    emoji: "👏",
     targetOwnerId: RIA,
     updatedAt: hoursAgo(0.5),
     removed: false,
@@ -1062,7 +1064,7 @@ describe("toggleReaction", () => {
         setId,
       }),
     );
-    expect(first).toEqual({ id: expectedId, reacted: true });
+    expect(first).toEqual({ id: expectedId, reacted: true, emoji: "👏" });
 
     const afterCreate = await store.transaction(async (tx) => ({
       row: await tx.getReaction(expectedId),
@@ -1075,6 +1077,7 @@ describe("toggleReaction", () => {
       updatedAt: null,
       workoutId,
       setId,
+      emoji: "👏",
       removed: false,
       syncError: false,
     });
@@ -1104,7 +1107,11 @@ describe("toggleReaction", () => {
         setId,
       }),
     );
-    expect(second).toEqual({ id: expectedId, reacted: false });
+    expect(second).toEqual({
+      id: expectedId,
+      reacted: false,
+      emoji: "👏",
+    });
 
     const afterUnreact = await store.transaction(async (tx) => ({
       row: await tx.getReaction(expectedId),
@@ -1134,7 +1141,7 @@ describe("toggleReaction", () => {
         setId,
       }),
     );
-    expect(third).toEqual({ id: expectedId, reacted: true });
+    expect(third).toEqual({ id: expectedId, reacted: true, emoji: "👏" });
 
     const afterRereact = await store.transaction(async (tx) => ({
       row: await tx.getReaction(expectedId),
@@ -1163,7 +1170,7 @@ describe("toggleReaction", () => {
           setId: u(0x651),
         }),
       ),
-    ).rejects.toThrow("Cannot react to your own set");
+    ).rejects.toThrow("Cannot react to your own workout");
 
     const outbox = await store.transaction((tx) => tx.listOutbox());
     expect(outbox).toEqual([]);

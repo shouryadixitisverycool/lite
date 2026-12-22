@@ -22,6 +22,7 @@ function makeWorkout(
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
   };
 }
@@ -119,6 +120,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         updatedAt: null,
         workoutId: w1,
         setId: s1,
+        emoji: "👏",
         removed: false,
         syncError: false,
       });

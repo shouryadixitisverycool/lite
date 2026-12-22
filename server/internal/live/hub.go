@@ -211,9 +211,10 @@ func (h *Hub) CloseDevice(userID, deviceID uuid.UUID) {
 	}
 }
 
-// NotifyPush notifies all of ownerID's friends and ownerID's other devices
-// (excluding sourceDeviceID) that ownerID changed something.
-func (h *Hub) NotifyPush(ownerID, sourceDeviceID uuid.UUID) {
+// NotifyPush tells ownerID's devices, and ownerID's friends if toFriends is
+// set, that ownerID's data changed. It skips sourceDeviceID, which can belong
+// to a friend who reacted to or commented on ownerID's workout.
+func (h *Hub) NotifyPush(ownerID, sourceDeviceID uuid.UUID, toFriends bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
@@ -223,9 +224,14 @@ func (h *Hub) NotifyPush(ownerID, sourceDeviceID uuid.UUID) {
 		}
 		enqueue(c, ownerID)
 	}
+	if !toFriends {
+		return
+	}
 	for friendID := range h.friends[ownerID] {
 		for c := range h.clients[friendID] {
-			enqueue(c, ownerID)
+			if c.deviceID != sourceDeviceID {
+				enqueue(c, ownerID)
+			}
 		}
 	}
 }

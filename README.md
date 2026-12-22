@@ -43,7 +43,8 @@ Node 25 and later don't ship corepack. On those, run `npm i -g corepack` first.
 - iOS and Android apps from one Expo codebase, with Liquid Glass on iOS and Material 3 on Android
 - Wear OS companion app
 - Logging that works offline, with sync in the background
-- A friends screen: who's training now, everyone's last workout, PR reactions
+- A friends screen: who's training now, everyone's last workout, reactions and comments
+- Private workouts that your friends never receive
 - PRs, streaks and achievements
 - Import from Hevy
 - Go + PostgreSQL server in Docker Compose

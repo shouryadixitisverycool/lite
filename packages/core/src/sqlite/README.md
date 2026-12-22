@@ -90,10 +90,10 @@ SQL never sees the library's defaults. Queries that total volume use `VOLUME_COL
 `store.getFriendsOverview({ nowMs })` returns, for each friend in the last pull's `owners` order:
 
 - `activity`: the same result `selectFriendActivity` gives. Training now (current exercise and completed set count) when an in-progress workout was updated within 3 hours by server time, otherwise the last finished workout.
-- `lastWorkout`: duration, exercise ids in order, completed set count, and PR sets with their reactions that aren't removed.
+- `lastWorkout`: duration, exercise ids in order, completed set count, PR sets with their reactions, the reactions on the workout itself, and the comment count.
 - `trainedDays`: one flag per day of the week strip, set when any workout started that day. The default strip is the 7 local calendar days ending today, because whether a week starts on Monday or Sunday depends on the locale. Pass `dayBoundariesMs` for a calendar week.
 
-Each friend costs about ten index lookups: by `owner_id` and last update time for in-progress workouts, by `owner_id` and start time for finished ones (both partial indexes pinned with `INDEXED BY`), then by `workout_id` for entries, sets and reactions. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table or reads a friend's whole workout history. The seed includes 156 abandoned unfinished workouts per friend, which the in-progress lookup must skip.
+Each friend costs about ten index lookups: by `owner_id` and last update time for in-progress workouts, by `owner_id` and start time for finished ones (both partial indexes pinned with `INDEXED BY`), then by `workout_id` for entries, sets, reactions and comments. Names of people who reacted and aren't friends are looked up by primary key. The benchmark checks `EXPLAIN QUERY PLAN` for every statement and fails if any of them scans a data table or reads a friend's whole workout history. The seed includes 156 abandoned unfinished workouts per friend, which the in-progress lookup must skip.
 
 ## Measured speed
 

@@ -146,7 +146,7 @@ The Hevy import is its own screen: pick the CSV, check the counts (with a switch
 
 ## Not building
 
-- A feed, comments, public profiles, share graphics, "suggested athletes" (Hevy).
+- A feed, comment threads, public profiles, share graphics, "suggested athletes" (Hevy).
 - Video, units on every number, long onboarding (JEFIT has 20 onboarding screens).
 - Plate and warm-up calculator screens. Plates show inline under the weight.
 - RPE input for now. It can come back later, asked during rest when your hands are free (Ischys).

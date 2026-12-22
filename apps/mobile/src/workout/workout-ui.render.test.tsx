@@ -184,6 +184,9 @@ function lastWeek(): PullWorkout {
     finishedAt: ago(start - 50),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       {
         id: "0193c8a1-0000-7000-8000-0000000000b1",
@@ -213,6 +216,9 @@ function active(benchDonePrKinds: string[] = []): PullWorkout {
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       {
         id: BENCH_ENTRY,
@@ -327,7 +333,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,

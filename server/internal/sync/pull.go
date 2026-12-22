@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,12 +18,37 @@ type cursorWire struct {
 	V int              `json:"v"`
 	E string           `json:"e"`
 	O map[string]int64 `json:"o"`
+	S map[string]int64 `json:"s,omitempty"`
 }
 
 type parsedCursor struct {
 	epoch  uuid.UUID
 	owners map[uuid.UUID]int64
+	// began says which friendship each friend's entry belongs to. See
+	// friendship.began.
+	began map[uuid.UUID]int64
 }
+
+// friendship is what a pull needs to know about one friend.
+type friendship struct {
+	// since is the friend's friend_rev when the friendship began. Tombstones
+	// at or below it are for things the caller was never allowed to see.
+	since int64
+	// began is the start of the friendship in Unix milliseconds. Unfriending
+	// and becoming friends again changes it. 0 for friendships from before
+	// cursors recorded it.
+	began int64
+}
+
+// sharedExerciseSQL is true for a custom_exercises row ce that friends may
+// see: a visible workout of the same owner has a completed set of it.
+const sharedExerciseSQL = `EXISTS (
+	SELECT 1 FROM exercise_entries e
+	JOIN workouts w ON w.id = e.workout_id
+	JOIN sets st ON st.workout_id = e.workout_id AND st.entry_id = e.id
+	WHERE e.owner_id = ce.owner_id AND e.exercise_id = ce.id AND NOT e.deleted
+	  AND NOT w.deleted AND NOT w.private
+	  AND NOT st.deleted AND st.completed_at IS NOT NULL)`
 
 func decodeCursor(raw string) (*parsedCursor, bool) {
 	if len(raw) == 0 || len(raw) > MaxCursorBytes {
@@ -56,23 +82,37 @@ func decodeCursor(raw string) (*parsedCursor, bool) {
 	if !ok {
 		return nil, false
 	}
-	oMap, ok := parseJSONObject(rawO)
+	owners, ok := parseRevMap(rawO)
 	if !ok {
 		return nil, false
 	}
-	owners := make(map[uuid.UUID]int64, len(oMap))
-	for k, rawRev := range oMap {
+	var began map[uuid.UUID]int64
+	if rawS, ok := top["s"]; ok {
+		if began, ok = parseRevMap(rawS); !ok {
+			return nil, false
+		}
+	}
+	return &parsedCursor{epoch: epoch, owners: owners, began: began}, true
+}
+
+func parseRevMap(raw json.RawMessage) (map[uuid.UUID]int64, bool) {
+	obj, ok := parseJSONObject(raw)
+	if !ok {
+		return nil, false
+	}
+	out := make(map[uuid.UUID]int64, len(obj))
+	for k, v := range obj {
 		u, ok := ParseUUIDString(k)
 		if !ok {
 			return nil, false
 		}
-		rev, ok := parseNonNegInt64(rawRev)
+		n, ok := parseNonNegInt64(v)
 		if !ok {
 			return nil, false
 		}
-		owners[u] = rev
+		out[u] = n
 	}
-	return &parsedCursor{epoch: epoch, owners: owners}, true
+	return out, true
 }
 
 func parseNonNegInt64(raw json.RawMessage) (int64, bool) {
@@ -90,17 +130,22 @@ func parseNonNegInt64(raw json.RawMessage) (int64, bool) {
 	return n, true
 }
 
-func encodeCursor(epoch uuid.UUID, owners []Owner, cur map[uuid.UUID]int64) (string, error) {
+func encodeCursor(epoch uuid.UUID, owners []Owner, cur map[uuid.UUID]int64, friends map[uuid.UUID]friendship) (string, error) {
 	o := make(map[string]int64, len(owners))
+	began := make(map[string]int64)
 	for _, ow := range owners {
 		if rev := cur[ow.UserID]; rev > 0 {
 			o[ow.UserID.String()] = rev
+			if b := friends[ow.UserID].began; b > 0 {
+				began[ow.UserID.String()] = b
+			}
 		}
 	}
 	b, err := json.Marshal(cursorWire{
 		V: 1,
 		E: epoch.String(),
 		O: o,
+		S: began,
 	})
 	if err != nil {
 		return "", err
@@ -158,8 +203,10 @@ type ownerChunk struct {
 }
 
 // Pull fetches visible changes since rawCursor in one REPEATABLE READ read-only
-// transaction.
-func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, limit int) (PullResponse, error) {
+// transaction. protocol is the client's version: it changes the shape of
+// reactions and comments, never who may see what.
+func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawCursor string, limit int) (PullResponse, error) {
+	social := protocol >= ProtocolSocial
 	if limit <= 0 {
 		limit = DefaultPullLimit
 	}
@@ -187,6 +234,10 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 		Reactions:       []Reaction{},
 		Deleted:         []Tombstone{},
 	}
+	if social {
+		// Set before the fast path returns: clients reject a page without it.
+		resp.People = []Person{}
+	}
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{
 		IsoLevel:   pgx.RepeatableRead,
@@ -198,14 +249,14 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 		b.Queue(`SELECT epoch, now() FROM server_meta WHERE id = 1`)
 		b.Queue(`SELECT COALESCE(p.display_name, u.username) FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = $1`, userID)
 		b.Queue(
-			`SELECT f.friend_id, f.created_at, COALESCE(p.display_name, u.username)
+			`SELECT f.friend_id, f.created_at, f.since_rev, COALESCE(p.display_name, u.username)
 			 FROM friendships f
 			 JOIN users u ON u.id = f.friend_id
 			 LEFT JOIN profiles p ON p.user_id = f.friend_id
 			 WHERE f.user_id = $1
 			 ORDER BY f.friend_id`, userID)
 		b.Queue(
-			`SELECT user_id, rev FROM sync_state
+			`SELECT user_id, CASE WHEN user_id = $1 THEN rev ELSE friend_rev END FROM sync_state
 			 WHERE user_id = $1 OR user_id IN (SELECT friend_id FROM friendships WHERE user_id = $1)`,
 			userID)
 
@@ -229,6 +280,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 		}
 
 		owners := make([]Owner, 0, 8)
+		friends := make(map[uuid.UUID]friendship)
 		owners = append(owners, Owner{
 			UserID:       userID,
 			Self:         true,
@@ -244,11 +296,15 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 		for friendRows.Next() {
 			var fid uuid.UUID
 			var since time.Time
+			var sinceRev *int64
 			var dname string
-			if err := friendRows.Scan(&fid, &since, &dname); err != nil {
+			if err := friendRows.Scan(&fid, &since, &sinceRev, &dname); err != nil {
 				friendRows.Close()
 				_ = br.Close()
 				return err
+			}
+			if sinceRev != nil {
+				friends[fid] = friendship{since: *sinceRev, began: since.UnixMilli()}
 			}
 			ts := Timestamp(since)
 			owners = append(owners, Owner{
@@ -302,6 +358,17 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 							reset = true
 							break
 						}
+						if r > 0 && curParsed.began[ow.UserID] != friends[ow.UserID].began {
+							// The entry is from an earlier friendship, so the
+							// phone may hold rows whose tombstones it can't get.
+							// Newer clients drop this friend's rows themselves
+							// when friendsSince changes.
+							if social {
+								continue
+							}
+							reset = true
+							break
+						}
 						cur[ow.UserID] = r
 					}
 				}
@@ -322,7 +389,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 			}
 		}
 		if allAtTip {
-			enc, err := encodeCursor(epoch, owners, cur)
+			enc, err := encodeCursor(epoch, owners, cur, friends)
 			if err != nil {
 				return err
 			}
@@ -334,11 +401,21 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 
 		// Walk owners in order: self first, then friends sorted by user ID.
 		rowCount := 0
+		authors := make(map[uuid.UUID]struct{})
+		sentExercises := make(map[uuid.UUID]struct{})
+		addExercise := func(ce CustomExercise) {
+			if _, sent := sentExercises[ce.ID]; sent {
+				return
+			}
+			sentExercises[ce.ID] = struct{}{}
+			resp.CustomExercises = append(resp.CustomExercises, ce)
+			rowCount++
+		}
 		for _, ow := range owners {
 			isSelf := ow.Self
 			for cur[ow.UserID] < tip[ow.UserID] && rowCount < limit {
 				c := cur[ow.UserID]
-				chunk, err := queryOwnerChunk(ctx, tx, userID, ow.UserID, isSelf, c, 0)
+				chunk, err := queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, friends[ow.UserID].since, c, 0)
 				if err != nil {
 					return err
 				}
@@ -354,7 +431,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 						nextCur = hi - 1
 					} else {
 						// One single rev holds more than N rows; fetch the whole rev with no limit.
-						chunk, err = queryOwnerChunk(ctx, tx, userID, ow.UserID, isSelf, 0, hi)
+						chunk, err = queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, friends[ow.UserID].since, 0, hi)
 						if err != nil {
 							return err
 						}
@@ -383,11 +460,24 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 					}
 				}
 				if len(liveWorkouts) > 0 {
-					if err := attachWorkoutChildren(ctx, tx, liveWorkouts, isSelf); err != nil {
+					extra, err := attachWorkoutChildren(ctx, tx, ow.UserID, liveWorkouts, isSelf, social)
+					if err != nil {
 						return err
 					}
+					for _, ce := range extra.exercises {
+						addExercise(ce)
+					}
+					resp.Reactions = append(resp.Reactions, extra.legacyReactions...)
+					rowCount += len(extra.legacyReactions)
 					for _, lw := range liveWorkouts {
 						rowCount++ // workout row
+						rowCount += len(lw.Reactions) + len(lw.Comments)
+						for _, r := range lw.Reactions {
+							authors[r.OwnerID] = struct{}{}
+						}
+						for _, cm := range lw.Comments {
+							authors[cm.OwnerID] = struct{}{}
+						}
 						for _, e := range lw.Entries {
 							rowCount++ // entry row
 							rowCount += len(e.Sets)
@@ -396,9 +486,14 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 					resp.Workouts = append(resp.Workouts, liveWorkouts...)
 				}
 
-				for _, ce := range chunk.customExercises {
-					resp.CustomExercises = append(resp.CustomExercises, ce.row)
-					rowCount++
+				edited := chunk.customExercises
+				if !isSelf {
+					if edited, err = keepShared(ctx, tx, edited); err != nil {
+						return err
+					}
+				}
+				for _, ce := range edited {
+					addExercise(ce.row)
 				}
 				for _, rt := range chunk.routines {
 					if rt.deleted {
@@ -448,6 +543,13 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 			}
 		}
 
+		if social {
+			resp.People, err = loadPeople(ctx, tx, authors)
+			if err != nil {
+				return err
+			}
+		}
+
 		hasMore := false
 		for _, ow := range owners {
 			if cur[ow.UserID] < tip[ow.UserID] {
@@ -456,7 +558,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 			}
 		}
 
-		enc, err := encodeCursor(epoch, owners, cur)
+		enc, err := encodeCursor(epoch, owners, cur, friends)
 		if err != nil {
 			return err
 		}
@@ -471,85 +573,119 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, rawCursor string, 
 	return resp, nil
 }
 
+// loadPeople returns the display names of reaction and comment authors.
+func loadPeople(ctx context.Context, tx pgx.Tx, authors map[uuid.UUID]struct{}) ([]Person, error) {
+	people := []Person{}
+	if len(authors) == 0 {
+		return people, nil
+	}
+	rows, err := tx.Query(ctx,
+		`SELECT u.id, COALESCE(p.display_name, u.username)
+		 FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+		 WHERE u.id = ANY($1) ORDER BY u.id`, setToSlice(authors))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p Person
+		if err := rows.Scan(&p.UserID, &p.DisplayName); err != nil {
+			return nil, err
+		}
+		people = append(people, p)
+	}
+	return people, rows.Err()
+}
+
+// keepShared drops custom exercises that friends may no longer see. It's a
+// query of its own because edits are rare and planning it takes longer than
+// the rest of a small pull.
+func keepShared(ctx context.Context, tx pgx.Tx, edited []revCustomExercise) ([]revCustomExercise, error) {
+	if len(edited) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(edited))
+	for i, ce := range edited {
+		ids[i] = ce.row.ID
+	}
+	rows, err := tx.Query(ctx, `SELECT ce.id FROM custom_exercises ce WHERE ce.id = ANY($1) AND `+sharedExerciseSQL, ids)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(edited, func(ce revCustomExercise) bool { return !slices.Contains(shared, ce.row.ID) }), nil
+}
+
 // queryOwnerChunk queries one owner's tables in a single pgx batch.
-// When exactRev == 0 it reads rev > afterRev with N+1 limits.
-// When exactRev > 0 it reads rev = exactRev with no limit (whole-rev fallback).
-func queryOwnerChunk(ctx context.Context, tx pgx.Tx, me, owner uuid.UUID, isSelf bool, afterRev, exactRev int64) (ownerChunk, error) {
+// When exactRev == 0 it reads rows above afterRev with N+1 limits.
+// When exactRev > 0 it reads rows at exactRev with no limit (whole-rev fallback).
+//
+// The owner reads by rev. Friends read by friend_rev, which counts only what
+// they can see. A workout they can't see comes back as deleted, and only if it
+// went away after the friendship began (since).
+func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, social bool, since, afterRev, exactRev int64) (ownerChunk, error) {
 	b := &pgx.Batch{}
 	var chunk ownerChunk
 
-	if exactRev == 0 {
+	cmp, bound := ">", afterRev
+	workoutLimit, entityLimit := new(int), new(int)
+	*workoutLimit, *entityLimit = WorkoutChunkSize+1, EntityChunkSize+1
+	if exactRev > 0 {
+		cmp, bound = "=", exactRev
+		workoutLimit, entityLimit = nil, nil // LIMIT NULL is no limit
+	}
+
+	if isSelf {
 		b.Queue(
-			`SELECT id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source
-			 FROM workouts WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
-			owner, afterRev, WorkoutChunkSize+1)
+			`SELECT id, owner_id, rev, deleted, private, updated_at, title, notes, started_at, finished_at, routine_id, source
+			 FROM workouts WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+			owner, bound, workoutLimit)
 		b.Queue(
 			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
-			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev > $2 ORDER BY rev, id LIMIT $3`,
-			owner, afterRev, EntityChunkSize+1)
-		if isSelf {
+			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+			owner, bound, entityLimit)
+		b.Queue(
+			`SELECT user_id, display_name, weight_unit, rev, updated_at
+			 FROM profiles WHERE user_id = $1 AND rev `+cmp+` $2`,
+			owner, bound)
+		b.Queue(
+			`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises
+			 FROM routines WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+			owner, bound, entityLimit)
+		b.Queue(
+			`SELECT id, owner_id, rev, deleted, updated_at, name, position
+			 FROM routine_folders WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+			owner, bound, entityLimit)
+		b.Queue(
+			`SELECT id, owner_id, rev, deleted, updated_at, measured_at, weight_g
+			 FROM body_weights WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+			owner, bound, entityLimit)
+		if !social {
+			// What the caller put on friends' sets. Newer clients get these
+			// with the friend's workout.
 			b.Queue(
-				`SELECT user_id, display_name, weight_unit, rev, updated_at
-				 FROM profiles WHERE user_id = $1 AND rev > $2`,
-				owner, afterRev)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises
-				 FROM routines WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
-				owner, afterRev, EntityChunkSize+1)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, name, position
-				 FROM routine_folders WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
-				owner, afterRev, EntityChunkSize+1)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, measured_at, weight_g
-				 FROM body_weights WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
-				owner, afterRev, EntityChunkSize+1)
-			b.Queue(
-				`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at
-				 FROM reactions WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
-				owner, afterRev, EntityChunkSize+1)
-		} else {
-			b.Queue(
-				`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at
-				 FROM reactions WHERE owner_id = $1 AND target_owner_id = $2 AND rev > $3 ORDER BY rev, id LIMIT $4`,
-				owner, me, afterRev, EntityChunkSize+1)
+				`SELECT r.id, r.owner_id, r.target_owner_id, r.workout_id, r.set_id, r.removed, r.rev, r.updated_at
+				 FROM reactions r
+				 WHERE r.owner_id = $1 AND r.rev `+cmp+` $2 AND (SELECT NOT w.private FROM workouts w WHERE w.id = r.workout_id)
+				 ORDER BY r.rev, r.id LIMIT $3`,
+				owner, bound, entityLimit)
 		}
 	} else {
 		b.Queue(
-			`SELECT id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source
-			 FROM workouts WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
-			owner, exactRev)
+			`SELECT id, owner_id, friend_rev, private OR deleted, false, updated_at, title, notes, started_at, finished_at, routine_id, source
+			 FROM workouts WHERE owner_id = $1 AND friend_rev `+cmp+` $2
+			   AND (NOT (private OR deleted) OR friend_rev > $4)
+			 ORDER BY friend_rev, id LIMIT $3`,
+			owner, bound, workoutLimit, since)
 		b.Queue(
-			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
-			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev = $2 ORDER BY id`,
-			owner, exactRev)
-		if isSelf {
-			b.Queue(
-				`SELECT user_id, display_name, weight_unit, rev, updated_at
-				 FROM profiles WHERE user_id = $1 AND rev = $2`,
-				owner, exactRev)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises
-				 FROM routines WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
-				owner, exactRev)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, name, position
-				 FROM routine_folders WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
-				owner, exactRev)
-			b.Queue(
-				`SELECT id, owner_id, rev, deleted, updated_at, measured_at, weight_g
-				 FROM body_weights WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
-				owner, exactRev)
-			b.Queue(
-				`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at
-				 FROM reactions WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
-				owner, exactRev)
-		} else {
-			b.Queue(
-				`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at
-				 FROM reactions WHERE owner_id = $1 AND target_owner_id = $2 AND rev = $3 ORDER BY id`,
-				owner, me, exactRev)
-		}
+			`SELECT ce.id, ce.owner_id, ce.friend_rev, ce.updated_at, ce.name, ce.kind, ce.equipment, ce.primary_muscles, ce.secondary_muscles, ce.archived, ce.sides
+			 FROM custom_exercises ce
+			 WHERE ce.owner_id = $1 AND NOT ce.deleted AND ce.friend_rev `+cmp+` $2
+			 ORDER BY ce.friend_rev, ce.id LIMIT $3`,
+			owner, bound, entityLimit)
 	}
 
 	br := tx.SendBatch(ctx, b)
@@ -592,16 +728,12 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, me, owner uuid.UUID, isSelf
 			_ = br.Close()
 			return ownerChunk{}, err
 		}
-		// 7. Reactions
-		if err := scanChunkReactions(br, &chunk.reactions); err != nil {
-			_ = br.Close()
-			return ownerChunk{}, err
-		}
-	} else {
-		// 3. Friend reactions targeting me
-		if err := scanChunkReactions(br, &chunk.reactions); err != nil {
-			_ = br.Close()
-			return ownerChunk{}, err
+		// 7. Reactions, for clients that read them apart from workouts
+		if !social {
+			if err := scanChunkReactions(br, &chunk.reactions); err != nil {
+				_ = br.Close()
+				return ownerChunk{}, err
+			}
 		}
 	}
 
@@ -621,7 +753,7 @@ func scanChunkWorkouts(br pgx.BatchResults, dst *[]revWorkout) error {
 		var updatedAt, startedAt time.Time
 		var finishedAt *time.Time
 		if err := rows.Scan(
-			&rw.row.ID, &rw.row.OwnerID, &rw.rev, &rw.deleted, &updatedAt,
+			&rw.row.ID, &rw.row.OwnerID, &rw.rev, &rw.deleted, &rw.row.Private, &updatedAt,
 			&rw.row.Title, &rw.row.Notes, &startedAt, &finishedAt, &rw.row.RoutineID, &rw.row.Source,
 		); err != nil {
 			rows.Close()
@@ -836,12 +968,21 @@ func chunkTotalRows(c ownerChunk) int {
 	return n
 }
 
-// attachWorkoutChildren loads live entries and sets for workouts in one pgx batch.
+// workoutExtras are rows that go into the page next to the workouts.
+type workoutExtras struct {
+	exercises       []CustomExercise // owner's, used by the workouts; friends only
+	legacyReactions []Reaction       // for owners on clients before ProtocolSocial
+}
+
+// attachWorkoutChildren loads what travels inside owner's workouts, in one pgx
+// batch: live entries and sets, and for social clients reactions and comments.
 // For friends (isSelf == false), only completed sets are loaded and entries with
-// no completed sets are dropped.
-func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, isSelf bool) error {
+// no completed sets are dropped. Callers must have checked that the reader may
+// see every workout passed in.
+func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, workouts []Workout, isSelf, social bool) (workoutExtras, error) {
+	var extra workoutExtras
 	if len(workouts) == 0 {
-		return nil
+		return extra, nil
 	}
 	ids := make([]uuid.UUID, len(workouts))
 	byID := make(map[uuid.UUID]int, len(workouts))
@@ -849,6 +990,12 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 		ids[i] = workouts[i].ID
 		byID[workouts[i].ID] = i
 		workouts[i].Entries = []ExerciseEntry{}
+		if social {
+			workouts[i].Reactions = []WorkoutReaction{}
+			workouts[i].Comments = []Comment{}
+		} else {
+			workouts[i].Private = nil
+		}
 	}
 
 	b := &pgx.Batch{}
@@ -871,6 +1018,28 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 			 ORDER BY position, id`, ids)
 	}
 
+	if social {
+		b.Queue(
+			`SELECT workout_id, id, owner_id, set_id, emoji, updated_at FROM reactions
+			 WHERE workout_id = ANY($1) AND NOT removed
+			 UNION ALL
+			 SELECT workout_id, id, owner_id, NULL, emoji, updated_at FROM workout_reactions
+			 WHERE workout_id = ANY($1) AND NOT removed
+			 ORDER BY updated_at, id`, ids)
+		b.Queue(
+			`SELECT workout_id, id, owner_id, text, created_at FROM comments
+			 WHERE workout_id = ANY($1) AND NOT deleted
+			 ORDER BY created_at, id`, ids)
+	} else if isSelf {
+		b.Queue(
+			// Not from ex-friends: these clients drop rows of people who aren't
+			// in owners, and would store them again right after.
+			`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at
+			 FROM reactions WHERE workout_id = ANY($1)
+			   AND owner_id IN (SELECT friend_id FROM friendships WHERE user_id = $2)
+			 ORDER BY updated_at, id`, ids, owner)
+	}
+
 	br := tx.SendBatch(ctx, b)
 
 	type entryRow struct {
@@ -880,7 +1049,7 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 	entryRows, err := br.Query()
 	if err != nil {
 		_ = br.Close()
-		return err
+		return extra, err
 	}
 	var entries []entryRow
 	for entryRows.Next() {
@@ -891,21 +1060,22 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 		); err != nil {
 			entryRows.Close()
 			_ = br.Close()
-			return err
+			return extra, err
 		}
 		er.entry.Sets = []Set{}
 		entries = append(entries, er)
 	}
 	if err := entryRows.Err(); err != nil {
 		_ = br.Close()
-		return err
+		return extra, err
 	}
 
 	setsByEntry := make(map[uuid.UUID][]Set, len(entries))
+	doneSets := make(map[uuid.UUID]struct{})
 	setRows, err := br.Query()
 	if err != nil {
 		_ = br.Close()
-		return err
+		return extra, err
 	}
 	for setRows.Next() {
 		var s Set
@@ -918,9 +1088,12 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 		); err != nil {
 			setRows.Close()
 			_ = br.Close()
-			return err
+			return extra, err
 		}
 		s.CompletedAt = tsPtr(completedAt)
+		if completedAt != nil {
+			doneSets[s.ID] = struct{}{}
+		}
 		if s.PRKinds == nil {
 			s.PRKinds = []string{}
 		}
@@ -928,12 +1101,32 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 	}
 	if err := setRows.Err(); err != nil {
 		_ = br.Close()
-		return err
+		return extra, err
+	}
+	if social {
+		if err := scanNestedReactions(br, workouts, byID, doneSets); err != nil {
+			_ = br.Close()
+			return extra, err
+		}
+		if err := scanNestedComments(br, workouts, byID); err != nil {
+			_ = br.Close()
+			return extra, err
+		}
+	} else if isSelf {
+		var rows []revReaction
+		if err := scanChunkReactions(br, &rows); err != nil {
+			_ = br.Close()
+			return extra, err
+		}
+		for _, rx := range rows {
+			extra.legacyReactions = append(extra.legacyReactions, rx.row)
+		}
 	}
 	if err := br.Close(); err != nil {
-		return err
+		return extra, err
 	}
 
+	used := make(map[uuid.UUID]struct{}) // exercises of the entries kept
 	for i := range entries {
 		er := &entries[i]
 		if ss := setsByEntry[er.entry.ID]; len(ss) > 0 {
@@ -944,7 +1137,83 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 		}
 		if idx, ok := byID[er.workoutID]; ok {
 			workouts[idx].Entries = append(workouts[idx].Entries, er.entry)
+			used[er.entry.ExerciseID] = struct{}{}
 		}
 	}
-	return nil
+	if !isSelf && len(used) > 0 {
+		// Only the owner's: an entry can name anyone's exercise.
+		rows, err := loadCustomExercises(ctx, tx, owner, setToSlice(used))
+		if err != nil {
+			return extra, err
+		}
+		extra.exercises = rows
+	}
+	return extra, nil
+}
+
+func loadCustomExercises(ctx context.Context, tx pgx.Tx, owner uuid.UUID, ids []uuid.UUID) ([]CustomExercise, error) {
+	b := &pgx.Batch{}
+	b.Queue(
+		`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
+		 FROM custom_exercises WHERE id = ANY($1) AND owner_id = $2 AND NOT deleted ORDER BY id`, ids, owner)
+	br := tx.SendBatch(ctx, b)
+	defer func() { _ = br.Close() }()
+	var rows []revCustomExercise
+	if err := scanChunkCustomExercises(br, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]CustomExercise, len(rows))
+	for i, ce := range rows {
+		out[i] = ce.row
+	}
+	return out, nil
+}
+
+// scanNestedReactions adds reactions to their workouts, except ones on a set
+// that isn't done or isn't in this copy.
+func scanNestedReactions(br pgx.BatchResults, workouts []Workout, byID map[uuid.UUID]int, doneSets map[uuid.UUID]struct{}) error {
+	rows, err := br.Query()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var wid uuid.UUID
+		var rx WorkoutReaction
+		var updatedAt time.Time
+		if err := rows.Scan(&wid, &rx.ID, &rx.OwnerID, &rx.SetID, &rx.Emoji, &updatedAt); err != nil {
+			return err
+		}
+		if rx.SetID != nil {
+			if _, done := doneSets[*rx.SetID]; !done {
+				continue
+			}
+		}
+		rx.UpdatedAt = Timestamp(updatedAt)
+		if i, ok := byID[wid]; ok {
+			workouts[i].Reactions = append(workouts[i].Reactions, rx)
+		}
+	}
+	return rows.Err()
+}
+
+func scanNestedComments(br pgx.BatchResults, workouts []Workout, byID map[uuid.UUID]int) error {
+	rows, err := br.Query()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var wid uuid.UUID
+		var cm Comment
+		var createdAt time.Time
+		if err := rows.Scan(&wid, &cm.ID, &cm.OwnerID, &cm.Text, &createdAt); err != nil {
+			return err
+		}
+		cm.CreatedAt = Timestamp(createdAt)
+		if i, ok := byID[wid]; ok {
+			workouts[i].Comments = append(workouts[i].Comments, cm)
+		}
+	}
+	return rows.Err()
 }

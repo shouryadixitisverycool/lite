@@ -125,6 +125,37 @@ type Workout struct {
 	RoutineID  *uuid.UUID      `json:"routineId"`
 	Source     string          `json:"source"`
 	Entries    []ExerciseEntry `json:"entries"`
+
+	// Left out for clients before ProtocolSocial. Private is only ever true
+	// for the owner.
+	Private   *bool             `json:"private,omitempty"`
+	Reactions []WorkoutReaction `json:"reactions,omitzero"`
+	Comments  []Comment         `json:"comments,omitzero"`
+}
+
+// WorkoutReaction is an active reaction nested in its workout. SetID is nil
+// when it's on the whole workout.
+type WorkoutReaction struct {
+	ID        uuid.UUID  `json:"id"`
+	OwnerID   uuid.UUID  `json:"ownerId"`
+	SetID     *uuid.UUID `json:"setId"`
+	Emoji     string     `json:"emoji"`
+	UpdatedAt Timestamp  `json:"updatedAt"`
+}
+
+// Comment is a live comment nested in its workout.
+type Comment struct {
+	ID        uuid.UUID `json:"id"`
+	OwnerID   uuid.UUID `json:"ownerId"`
+	Text      string    `json:"text"`
+	CreatedAt Timestamp `json:"createdAt"`
+}
+
+// Person names the author of a reaction or comment. They may not be the
+// caller's friend, so it never carries anything else.
+type Person struct {
+	UserID      uuid.UUID `json:"userId"`
+	DisplayName string    `json:"displayName"`
 }
 
 // ExerciseEntry is a nested exercise entry inside Workout on the wire.
@@ -215,7 +246,8 @@ type BodyWeight struct {
 	WeightG    int32     `json:"weightG"`
 }
 
-// Reaction is a PR reaction on a friend's completed set on the wire.
+// Reaction is a set reaction in the top-level list that clients before
+// ProtocolSocial read.
 type Reaction struct {
 	ID            uuid.UUID `json:"id"`
 	OwnerID       uuid.UUID `json:"ownerId"`
@@ -245,6 +277,7 @@ type PullResponse struct {
 	BodyWeights     []BodyWeight     `json:"bodyWeights"`
 	Reactions       []Reaction       `json:"reactions"`
 	Deleted         []Tombstone      `json:"deleted"`
+	People          []Person         `json:"people,omitzero"`
 	Cursor          string           `json:"cursor"`
 	HasMore         bool             `json:"hasMore"`
 	Reset           bool             `json:"reset"`

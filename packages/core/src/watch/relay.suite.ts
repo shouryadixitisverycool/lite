@@ -238,6 +238,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -627,6 +628,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertSet({
@@ -1202,6 +1204,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: T(1),
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         }),
       );

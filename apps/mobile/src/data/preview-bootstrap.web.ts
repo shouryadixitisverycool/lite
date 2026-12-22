@@ -64,6 +64,7 @@ async function seedPreviewActiveWorkout(
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
   });
 

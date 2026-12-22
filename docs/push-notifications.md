@@ -13,12 +13,13 @@ iOS has no alerts. Apple only allows push with a paid developer account ($99 a y
 | `friendFinished` | All friends | At once, if the workout has a completed set | 1 hour from the finish |
 | `reaction` | The workout's owner | After 30 seconds, if the reaction is still there | 24 hours |
 
-- **Once per workout.** Each category alerts at most once per workout, and a reaction at most once per friend and workout. A workout can buzz a friend three times at most.
+- **Once per workout.** Each category alerts at most once per workout, and a reaction at most once per friend and workout. A reaction can be to a set or to the whole workout. A workout can buzz a friend three times at most.
 - **PR, then finish.** Finishing while a PR alert is held sends one alert, "Sam finished a workout and hit a PR". A friend who turned off one of the two gets the other.
 - **The hold catches mistakes.** A workout discarded within the minute, or a mistyped PR undone within five, alerts nobody.
 - **Old news is dropped.** Someone who trained offline and syncs hours later hasn't "just started". After an outage, the server sends only what is still fresh.
 - **Not from history.** A Hevy import never alerts. A recompute changes only `prKinds`, so the server can tell it from a set just logged or corrected. A PR added to an old workout doesn't count, because the set was completed after the workout finished.
-- **Checked when sent.** Right before every attempt the server checks that the event is still true and that the friend may still see the workout. A deleted workout, an ended friendship, a signed-out device or a category turned off meanwhile means no alert.
+- **Private workouts stay quiet.** Friends hear nothing about a [private workout](sync/social.md#private-workouts), even if it was still shared when the alert was queued. Sharing it again doesn't bring back an alert that was dropped. The owner still hears of a reaction made before the workout went private.
+- **Checked when sent.** Right before every attempt the server checks that the event is still true and that the friend may still see the workout. A deleted or private workout, an ended friendship, a signed-out device or a category turned off meanwhile means no alert.
 - **Never to yourself.** None of your own devices hear about what you did.
 
 A phone that's off gets an alert when it's back, if that's within 30 minutes for `friendStarted`, 24 hours for `reaction` and 12 hours for the others.
@@ -72,7 +73,7 @@ Names, usernames, workout titles, exercises, weights and your server's address a
 Commenting on a workout is the next one. It needs:
 
 1. In `server/internal/sync/activity.go`, a new kind and a case in `add`.
-2. In `server/internal/push/push.go`, an entry in `rules`, `Categories` and `stillTrue`. If it goes only to the workout's owner, add it next to `reaction` in `recipients`. If one workout can cause several, give it its own `subject_id`.
+2. In `server/internal/push/push.go`, an entry in `rules`, `Categories` and `stillTrue`. If it goes only to the workout's owner, add it next to `reaction` in `recipients`. Otherwise friends hear nothing when the workout is private. If one workout can cause several, give it its own `subject_id`.
 3. In the app's `modules/push-notifications`, an entry in `Kind` and its strings.
 4. In the app, the category in `PUSH_CATEGORIES` and a label in `notifications-section.tsx`.
 

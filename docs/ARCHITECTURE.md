@@ -100,7 +100,8 @@ One screen, at most one row per friend:
 
 - **Training now.** Live dot, current exercise, set count. Tap to follow along.
 - **Last workout.** When, how long, muscles worked, PRs. Tap for the full sets.
-- **PR reaction.** One tap. No comment threads.
+- **Reactions and comments.** One tap to react to a workout or a completed set, plus short plain-text comments. Everyone who can see the workout sees them. No replies or threads. [sync/social.md](sync/social.md) has the rules.
+- **Private workouts.** The server never sends one to anyone but its owner.
 - **Week strip.** Who trained on which day this week.
 
 No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link, or from signing up with a server invite code a friend made.

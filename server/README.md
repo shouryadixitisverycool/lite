@@ -79,7 +79,7 @@ Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-proto
 | `POST /v1/invites` | token | Create a single-use friend invite valid for 7 days (`201 {"token", "url", "expiresAt"}`). |
 | `GET /v1/invites/{token}` | token | See who made a friend invite before accepting it (`200 {"inviter": {"userId", "displayName"}}`). `404` unknown, `410` expired or used by someone else. |
 | `POST /v1/invites/{token}/accept` | token | Accept a friend invite (`200 {"friend": {"userId", "displayName"}}`). Concurrent retries from the same user return `200`. |
-| `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and mark reactions between the pair as `removed: true` (`204`). |
+| `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and every reaction and comment either person left on the other's workouts (`204`). |
 | `GET /i/{token}` | none | Redirects `302` to `lite://invite?server=<origin>&token=<token>`. |
 
 ### Push notifications

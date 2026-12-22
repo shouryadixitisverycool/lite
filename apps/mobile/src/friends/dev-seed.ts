@@ -284,6 +284,7 @@ export async function seedFakeFriends(
       finishedAt: finished === null ? null : ago(finished),
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     let minute = w.started - 4;
@@ -343,6 +344,7 @@ export async function seedFakeFriends(
       updatedAt: ago(30 + k * 90),
       workoutId: target.workoutId,
       setId: target.setId,
+      emoji: "👏",
       removed: false,
       syncError: false,
     });

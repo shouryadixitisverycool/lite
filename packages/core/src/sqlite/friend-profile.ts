@@ -23,12 +23,14 @@ import {
   localDayBoundaries,
 } from "./friends.ts";
 import {
+  addAuthorNames,
   loadLiveWorkoutDetails,
   readAllOwners,
   readCustomExerciseInfo,
   readLatestFinishedWorkout,
   readPrSetsForDetails,
   readServerClockOffsetMs,
+  shownReactions,
   summarizeWorkoutsBatch,
 } from "./friends-internal.ts";
 import { selectSql, workoutCodec } from "./rows.ts";
@@ -610,6 +612,11 @@ export async function readFriendProfile(
       achievedAt: String(row.completed_at),
     };
   });
+  await addAuthorNames(
+    db,
+    ownerNames,
+    shownReactions(workoutsPage.workouts, livePrSets),
+  );
 
   return {
     owner,
@@ -710,6 +717,7 @@ export async function readRecentFriendActivity(
       items.push({ owner: candidate.owner, summary });
     }
   }
+  await addAuthorNames(db, ownerNames, shownReactions(summaries));
 
   return {
     serverClockOffsetMs,

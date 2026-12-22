@@ -103,6 +103,8 @@ export interface CopyFriendWorkoutOptions {
   title?: string;
   /** ID generator for created entries, sets, and any cloned custom exercises. */
   nextId: () => Uuid;
+  /** Hide the workout from friends from the start. Defaults to false. */
+  private?: boolean | undefined;
 }
 
 export interface CopyFriendWorkoutResult {
@@ -436,6 +438,7 @@ export async function copyFriendWorkoutToActiveWorkout(
     finishedAt: null,
     routineId: null,
     source: "app",
+    ...(options.private ? { private: true } : {}),
   });
   const createdWorkout = await tx.getWorkout(workoutId);
   if (createdWorkout && createdWorkout.ownerId !== ownerId) {

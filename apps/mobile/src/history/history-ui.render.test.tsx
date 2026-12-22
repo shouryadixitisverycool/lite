@@ -13,7 +13,6 @@ import {
   type LiveSocket,
   PROTOCOL_VERSION,
   type PullOwner,
-  type PullReaction,
   type PullResponse,
   type PullWorkout,
   type PushRequest,
@@ -144,6 +143,9 @@ function finished(
     finishedAt: ago(start - 55),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: lifts.map(([exercise, kg, reps], i) => ({
       id: nextUuid(),
       exerciseId: exercise,
@@ -203,7 +205,6 @@ function installFakeServer() {
   ];
   const server = {
     workouts: [] as PullWorkout[],
-    reactions: [] as PullReaction[],
   };
   const unhandled: string[] = [];
   const originalFetch = globalThis.fetch;
@@ -245,7 +246,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: first ? server.reactions : [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
@@ -364,14 +365,12 @@ describe("home, history and progress", () => {
     net.server.workouts.push(push, pull, legs, old);
     const benchSet = push.entries[0]?.sets[0];
     if (!benchSet) throw new Error("fixture");
-    net.server.reactions = [MIRA, JUN].map((ownerId, i) => ({
+    push.reactions = [MIRA, JUN].map((ownerId, i) => ({
       id: nextUuid(),
       ownerId,
-      targetOwnerId: USER_ID,
       updatedAt: ago(60 - i),
-      workoutId: push.id,
       setId: benchSet.id,
-      removed: false,
+      emoji: "👏",
     }));
     return { push, pull, legs, old, benchSet };
   }

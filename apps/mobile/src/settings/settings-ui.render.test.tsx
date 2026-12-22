@@ -215,6 +215,9 @@ function liteWorkout(): PullWorkout {
     finishedAt: "2024-06-01T11:00:00.000Z",
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [],
   };
 }
@@ -343,7 +346,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,

@@ -191,7 +191,7 @@ function installFakeNetwork() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(rev),
           hasMore: false,
