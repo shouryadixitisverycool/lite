@@ -16,8 +16,10 @@ import {
 } from "../index.ts";
 import {
   defineEngineSuite,
+  type EngineSuiteHarness,
   type EngineSuiteStore,
 } from "../sync/engine.suite.ts";
+import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
 import { inspectSqliteStore } from "./testing.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "lite-core-sqlite-"));
@@ -49,7 +51,7 @@ const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";
 const BENCH: Uuid = "0193c8a1-0000-7000-8000-000000000099";
 
 describe("SqliteSyncStore runs every SyncEngine scenario", () => {
-  defineEngineSuite({
+  const harness: EngineSuiteHarness = {
     create: async () => (await openAt(nextPath())).inspected,
     restart: async (store) => {
       const entry = connections.get(store);
@@ -60,7 +62,9 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
       entry.db.exec(`VACUUM INTO '${copy}'`);
       return (await openAt(copy)).inspected;
     },
-  });
+  };
+  defineEngineSuite(harness);
+  defineWeekdaysSuite(harness);
 });
 
 describe("SqliteSyncStore on disk", () => {

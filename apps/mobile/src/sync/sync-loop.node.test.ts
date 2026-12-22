@@ -7,7 +7,7 @@ import {
   SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
@@ -129,6 +129,30 @@ it("a 4401 close from /v1/live blocks sync until sign-in", async () => {
   const { sync, sockets } = await setup();
   sockets[0]?.onclose?.({ code: 4401 });
   expect(sync.engine.getState().block).toEqual({ kind: "unauthorized" });
+  sync.stop();
+});
+
+it("closes the socket while the server is too old, and both come back once it's updated", async () => {
+  let protocolVersion = 0;
+  const { sync, sockets } = await setup(async (url) =>
+    json(
+      new URL(url).pathname === "/v1/meta"
+        ? { ...meta, protocolVersion, minProtocolVersion: 0 }
+        : emptyPull(),
+    ),
+  );
+  expect(sync.engine.getState().block?.kind).toBe("protocol_too_new");
+  const open = () => sockets.filter((s) => !s.closed).length;
+  expect(open()).toBe(0);
+  sync.setForeground(false);
+  sync.setForeground(true);
+  await flush();
+  expect(open()).toBe(0);
+
+  protocolVersion = PROTOCOL_VERSION;
+  sync.setForeground(true);
+  await vi.waitFor(() => expect(open()).toBe(1));
+  expect(sync.engine.getState().block).toBeNull();
   sync.stop();
 });
 
