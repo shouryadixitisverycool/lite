@@ -1,5 +1,6 @@
 import {
   EXERCISE_KINDS,
+  type ExerciseKind,
   exerciseKindLabel,
   MUSCLES,
   muscleLabel,
@@ -35,11 +36,14 @@ import {
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { displayGrams, displayNodes } from "@/iron/display";
-import { Dead, Fault, Field, Pad, Screen, Waiting } from "@/iron/kit";
+import { Glyph } from "@/iron/glyph";
+import { Fault, Field, Pad, Screen, Waiting } from "@/iron/kit";
+import { rigFor, toGrams } from "@/iron/load";
+import { Missing } from "@/iron/missing";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /**
  * Creates a custom exercise, or edits one with `id`. From the picker it gets
@@ -63,7 +67,7 @@ export default function EditExerciseScreen() {
   if (id && !existing)
     return (
       <Screen onBack="auto">
-        <Dead glyph="other" title="Exercise not found" />
+        <Missing bare="crate" title="Exercise not found" />
       </Screen>
     );
   return (
@@ -164,10 +168,13 @@ function Form({
     () =>
       displayNodes({
         equipment: draft.equipment,
-        grams: displayGrams(draft.equipment, app.weightUnit),
+        grams:
+          rigFor(draft.equipment, app.weightUnit).kind === "bar"
+            ? toGrams(app.weightUnit === "kg" ? 70 : 155, app.weightUnit)
+            : displayGrams(draft.equipment, app.weightUnit),
         unit: app.weightUnit,
-        pos: [width / 2, top + 52 + HERO / 2, 0],
-        size: 62,
+        pos: [width / 2 + 10, top + 52 + HERO / 2, 0],
+        size: 72,
       }),
     [draft.equipment, app.weightUnit, width, top],
   );
@@ -221,6 +228,7 @@ function Form({
               <Word
                 key={kind}
                 label={exerciseKindLabel(kind)}
+                mark={kindMark(kind, app.weightUnit)}
                 level={draft.kind === kind ? 2 : 0}
                 disabled={existing !== undefined}
                 onPress={() => setDraft((d) => ({ ...d, kind }))}
@@ -283,21 +291,49 @@ function Form({
 
 const HERO = 190;
 
+/** What you log, as it will read on a set. */
+function kindMark(
+  kind: ExerciseKind,
+  unit: "kg" | "lb",
+): { text?: string; clock?: boolean } {
+  switch (kind) {
+    case "weightReps":
+      return { text: `${unit} × n` };
+    case "repsOnly":
+      return { text: "× n" };
+    case "weightedBodyweight":
+      return { text: `+${unit} × n` };
+    case "assistedBodyweight":
+      return { text: `−${unit} × n` };
+    case "duration":
+      return { clock: true };
+    case "weightDuration":
+      return { text: unit, clock: true };
+    case "distanceDuration":
+      return { text: "km", clock: true };
+  }
+}
+
 /** A word that presses in: 2 all the way, 1 halfway. */
 function Word({
   label,
+  mark,
   level,
   state,
   disabled = false,
   onPress,
 }: {
   label: string;
+  /** Shown in place of the label, which screen readers still get. */
+  mark?: { text?: string; clock?: boolean };
   level: number;
   state?: string;
   disabled?: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
+  const text = mark ? mark.text : label;
   return (
     <Pressable
       onPress={() => {
@@ -315,9 +351,18 @@ function Word({
         disabled && level === 0 && styles.off,
       ]}
     >
-      <Text style={[styles.wordText, level === 2 && styles.wordTextOn]}>
-        {label}
-      </Text>
+      {text && (
+        <Text style={[styles.wordText, level === 2 && styles.wordTextOn]}>
+          {text}
+        </Text>
+      )}
+      {mark?.clock && (
+        <Glyph
+          name="clock"
+          size={22}
+          color={level === 2 ? c.onPrimary : c.text}
+        />
+      )}
     </Pressable>
   );
 }
@@ -369,6 +414,9 @@ const useStyles = themedStyles((c) => ({
     minHeight: 48,
     borderRadius: 8,
     paddingHorizontal: 14,
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.well,
     borderWidth: 3,

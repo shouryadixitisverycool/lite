@@ -16,6 +16,10 @@ const HIDDEN = {
   pointerEvents: "none",
 } as const;
 
+const GAP = 5;
+/** The narrowest a peg gets when there's room. */
+const LEAST = 16;
+
 /** How wide a set's disc is, 0 to 1. The same curve in 2D and 3D, so a workout keeps its shape. */
 export const discRadius = (grams: number | null): number =>
   grams === null || grams <= 0
@@ -37,12 +41,15 @@ export function Pegs({
   unit,
   align = "flex-start",
   max = 8,
+  fit,
 }: {
   pegs: readonly (readonly PegSet[])[];
   height: number;
   unit: WeightUnit;
   align?: "flex-start" | "center" | "flex-end";
   max?: number;
+  /** The width there is. Discs slim down to stay inside it. */
+  fit?: number;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -52,12 +59,25 @@ export function Pegs({
     ...shown.map((p) => p.reduce((n, s) => n + discHeight(s.reps), 0)),
   );
   const slice = (height - 10) / tallest;
-  const wide = Math.min(height * 0.8, 58);
+  const full = Math.min(height * 0.8, 58);
+  const span = (w: number, least: number) =>
+    shown.reduce(
+      (n, p) => n + Math.max(least, ...p.map((s) => w * discRadius(s.weightG))),
+      GAP * (shown.length - 1),
+    );
+  const over = fit === undefined ? 0 : span(full, LEAST) - fit;
+  const gaps = GAP * (shown.length - 1);
+  const squeeze =
+    over > 0
+      ? Math.max(0.3, ((fit ?? 0) - gaps) / (span(full, LEAST) - gaps))
+      : 1;
+  const wide = full * squeeze;
+  const least = LEAST * squeeze;
   return (
     <View {...HIDDEN} style={[styles.pegs, { height, justifyContent: align }]}>
       {shown.map((sets, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: pegs are positional
-        <View key={i} style={styles.peg}>
+        <View key={i} style={[styles.peg, { minWidth: least }]}>
           <View style={[styles.post, { height }]} />
           {[...sets].reverse().map((s, j) => (
             <View
@@ -76,7 +96,7 @@ export function Pegs({
               }}
             />
           ))}
-          <View style={styles.foot} />
+          <View style={[styles.foot, { minWidth: least }]} />
         </View>
       ))}
     </View>
@@ -133,8 +153,8 @@ export function BarSide({
 }
 
 const useStyles = themedStyles((c) => ({
-  pegs: { flexDirection: "row", alignItems: "flex-end", gap: 5 },
-  peg: { alignItems: "center", justifyContent: "flex-end", minWidth: 16 },
+  pegs: { flexDirection: "row", alignItems: "flex-end", gap: GAP },
+  peg: { alignItems: "center", justifyContent: "flex-end" },
   post: {
     position: "absolute",
     bottom: 0,
@@ -144,7 +164,6 @@ const useStyles = themedStyles((c) => ({
   },
   foot: {
     alignSelf: "stretch",
-    minWidth: 16,
     height: 3,
     borderRadius: 1,
     backgroundColor: c.muted,

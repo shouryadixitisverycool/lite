@@ -403,6 +403,54 @@ const STROKES = {
       [19, 16.5],
     ],
   ],
+  ez: [
+    [
+      [1.5, 12],
+      [8, 12],
+      [10, 9],
+      [12, 14],
+      [14, 9],
+      [16, 12],
+      [22.5, 12],
+    ],
+    [
+      [5, 6],
+      [5, 18],
+    ],
+    [
+      [19, 6],
+      [19, 18],
+    ],
+  ],
+  med: [
+    ring(12, 12, 8.5),
+    [
+      [12, 8.5],
+      [12, 15.5],
+    ],
+    [
+      [8.5, 12],
+      [15.5, 12],
+    ],
+  ],
+  swiss: [
+    ring(12, 11, 9.5),
+    ring(12, 11, 5.8, 190, 260, 5),
+    [
+      [6, 22.5],
+      [18, 22.5],
+    ],
+  ],
+  roller: [
+    ring(6.5, 12, 4.5),
+    ring(6.5, 12, 1.4),
+    [
+      [6.5, 7.5],
+      [21, 7.5],
+      [21, 16.5],
+      [6.5, 16.5],
+    ],
+  ],
   other: [
     [
       [4.5, 8],
@@ -655,12 +703,12 @@ export const EQUIPMENT_GLYPH: Record<string, GlyphName> = {
   machine: "stack",
   cable: "cable",
   kettlebell: "kettlebell",
-  ez_bar: "bar",
+  ez_bar: "ez",
   bodyweight: "body",
   bands: "band",
-  medicine_ball: "ball",
-  exercise_ball: "ball",
-  foam_roll: "ball",
+  medicine_ball: "med",
+  exercise_ball: "swiss",
+  foam_roll: "roller",
   other: "other",
 };
 

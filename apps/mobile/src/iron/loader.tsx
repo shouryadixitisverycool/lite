@@ -36,6 +36,8 @@ export const BAR_ROT: V3 = [0.06, -0.95, 0.05];
 const AXIS = axisOf(BAR_ROT);
 const REP_ROLL = 0.42;
 const REPS_COLUMN = 104;
+/** How much of a machine's stack shows at once. */
+const ROWS = 9;
 const PX_PER_REP = 22;
 const PX_PER_PICK = 30;
 /** Ten plates on and off is one change to save, not ten. */
@@ -294,6 +296,19 @@ function place(
   _total: number,
 ): Layout {
   const room = box.tray - 58 - box.top;
+  if (rig.kind === "stack") {
+    // Under the number and left of the reps, whatever the screen's shape.
+    const head = box.top + 104;
+    const deep = box.tray - 52 - head;
+    const wide = box.width - REPS_COLUMN - 14;
+    return {
+      cx: 10 + wide / 2,
+      cy: head + deep / 2,
+      size: Math.min(deep / (ROWS + 0.4) / 0.31, wide / 2.62),
+      seats: [],
+      end: 0,
+    };
+  }
   const size = Math.min(box.width * 0.38, room * 0.44, 170);
   const cy = box.top + room * 0.52;
   let x = 0.012;
@@ -527,16 +542,14 @@ export function pickModel(
   return { kind: "ball", weight: w, heavy };
 }
 
-const ROWS = 9;
-
 function stackView(l: Layout, unit: WeightUnit, total: number) {
   const { slab } = STACK[unit];
   const count = Math.floor(total / slab + 1e-6);
   const extra = Math.round((total - count * slab) * 1000) / 1000;
   const first = Math.max(1, count - 4);
-  const s = l.size * 0.74;
+  const s = l.size;
   const gap = s * 0.31;
-  const top = l.cy - (ROWS / 2) * gap + 8;
+  const top = l.cy - ((ROWS - 1.7) / 2) * gap;
   const lift = -gap * 0.7;
   const y = (n: number) => top + (n - first) * gap + (n <= count ? lift : 0);
   return { slab, count, extra, first, s, gap, top, y };
@@ -553,7 +566,7 @@ function stackNodes(
   const rot: V3 = [-0.16, -0.42, 0];
   const nodes: NodeSpec[] = [-0.62, 0.62].map((dx, i) => ({
     id: `rod-${i}`,
-    model: { kind: "rod" as const, length: 5 },
+    model: { kind: "rod" as const, length: ROWS * 0.17 },
     pos: shift([l.cx + dx * v.s * 0.9, l.cy, -30]),
     size: v.s,
     from: { pos: away },
@@ -727,7 +740,7 @@ function Controls({
       const at =
         rig.kind === "pick"
           ? Math.trunc(-dx / PX_PER_PICK)
-          : Math.trunc(dy / (l.size * 0.23));
+          : Math.trunc(dy / (l.size * 0.31));
       if (at === d.stepped) return;
       const by = at - d.stepped;
       d.stepped = at;
@@ -957,11 +970,11 @@ const useStyles = themedStyles((c) => ({
     position: "absolute",
     left: 20,
     flexDirection: "row",
-    alignItems: "baseline",
     gap: 6,
   },
   big: { fontSize: 116, lineHeight: 118, fontWeight: "800" },
-  unit: { fontSize: 26, color: c.muted },
+  // Up beside the top of the number, clear of the iron below.
+  unit: { fontSize: 26, color: c.muted, paddingTop: 16 },
   barTag: {
     position: "absolute",
     left: 14,

@@ -68,7 +68,7 @@ export const ExerciseRow = memo(function ExerciseRow({
               item.source === "custom" ? "Custom" : null,
             ]
               .filter(Boolean)
-              .join("  ")}
+              .join("\u2003")}
           </Text>
         </View>
       </Pressable>

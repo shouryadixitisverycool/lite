@@ -30,7 +30,8 @@ import { PILE_HEIGHT, usePile } from "@/history/pile";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { Glyph } from "@/iron/glyph";
-import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Missing } from "@/iron/missing";
 import { Brass, Num, SetToken } from "@/iron/parts";
 import { useStage } from "@/iron/use-stage";
 import { confirmAction, notify } from "@/settings/confirm";
@@ -107,8 +108,8 @@ export default function SelfWorkoutScreen() {
   if (data === null)
     return (
       <Screen onBack={goBack}>
-        <Dead
-          glyph="trash"
+        <Missing
+          bare="fallen"
           title="This workout is gone"
           action="Back"
           onAction={goBack}
@@ -120,8 +121,8 @@ export default function SelfWorkoutScreen() {
   if (workout.finishedAt === null)
     return (
       <Screen onBack={goBack}>
-        <Dead
-          glyph="bar"
+        <Missing
+          bare="bar"
           title="You're still training"
           action="Go to workout"
           onAction={() => {
@@ -221,7 +222,7 @@ export default function SelfWorkoutScreen() {
               durationLabel(data.durationMs),
             ]
               .filter(Boolean)
-              .join("  ")}
+              .join("\u2003")}
             size={60}
           />
         </View>
@@ -274,7 +275,7 @@ export default function SelfWorkoutScreen() {
           </View>
         )}
         {muscles.length > 0 && (
-          <Text style={styles.muscles}>{muscles.join("  ")}</Text>
+          <Text style={styles.muscles}>{muscles.join("\u2003")}</Text>
         )}
         {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
           const cards = group.items.map((entry) => (

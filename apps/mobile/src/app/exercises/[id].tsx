@@ -20,8 +20,9 @@ import { compactVolume, roundOneRm, weightOrDash } from "@/history/logic";
 import { Progress } from "@/history/progress";
 import { useSelfRead } from "@/history/use-self-read";
 import { displayGrams, displayNodes } from "@/iron/display";
-import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
 import { bare } from "@/iron/load";
+import { Missing } from "@/iron/missing";
 import { Num } from "@/iron/parts";
 import { Sheet } from "@/iron/sheet";
 import { useStage } from "@/iron/use-stage";
@@ -81,7 +82,8 @@ export default function ExerciseDetailsScreen() {
             equipment,
             grams,
             unit: app.weightUnit,
-            pos: [width / 2, top + 52 + HERO * 0.5, 0],
+            // Right of the middle, clear of the number.
+            pos: [width * 0.58, top + 52 + HERO * 0.5, 0],
             size: 92,
           })
         : [],
@@ -98,7 +100,7 @@ export default function ExerciseDetailsScreen() {
   if (!exercise)
     return (
       <Screen onBack="auto">
-        <Dead glyph="other" title="Not in your library" />
+        <Missing bare="crate" title="Not in your library" />
       </Screen>
     );
 
@@ -163,8 +165,8 @@ export default function ExerciseDetailsScreen() {
       false,
     );
 
-  const muscles = exercise.primaryMuscles.map(muscleLabel).join("  ");
-  const also = exercise.secondaryMuscles.map(muscleLabel).join("  ");
+  const muscles = exercise.primaryMuscles.map(muscleLabel).join("\u2003");
+  const also = exercise.secondaryMuscles.map(muscleLabel).join("\u2003");
   return (
     <Screen
       onBack="auto"
@@ -244,7 +246,7 @@ export default function ExerciseDetailsScreen() {
               exercise.archived ? "Archived" : null,
             ]
               .filter(Boolean)
-              .join("  ")}
+              .join("\u2003")}
           </Text>
         </View>
         {progress.data && summary && summary.totalSessions > 0 && (

@@ -172,6 +172,8 @@ export function Bell({
   );
 }
 
+const PILE = 118;
+
 /** One workout in a list. You know it by its pile. */
 export function WorkoutRow({
   pegs,
@@ -206,14 +208,16 @@ export function WorkoutRow({
       style={({ pressed }) => [styles.row, pressed && styles.sunk]}
     >
       <View style={styles.pile}>
-        <Pegs pegs={pegs} height={68} unit={unit} max={5} />
+        <Pegs pegs={pegs} height={68} unit={unit} max={6} fit={PILE} />
       </View>
       <View style={styles.flex}>
         <Text style={styles.rowTitle} numberOfLines={1}>
           {who ?? title}
         </Text>
         <Text style={styles.rowMeta} numberOfLines={1}>
-          {[who ? title : null, when].filter(Boolean).join("  ")}
+          {who && <Text style={styles.rowWhat}>{title}</Text>}
+          {who && when ? "\u2003" : ""}
+          {when}
         </Text>
         <View style={styles.marks}>
           {prCount > 0 && <Brass count={prCount} />}
@@ -380,8 +384,9 @@ const useStyles = themedStyles((c) => ({
   tilt: { transform: [{ rotate: "-14deg" }] },
   row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 92 },
   sunk: { transform: [{ translateY: 2 }], opacity: 0.8 },
-  pile: { width: 118, alignItems: "flex-start", overflow: "hidden" },
+  pile: { width: PILE, alignItems: "flex-start" },
   rowTitle: { fontSize: 24, lineHeight: 27, fontWeight: "800" },
+  rowWhat: { fontSize: 18, fontWeight: "800" },
   rowMeta: { fontSize: 18, color: c.muted },
   rowValue: { fontSize: 26, fontWeight: "800" },
   marks: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 18 },

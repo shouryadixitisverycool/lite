@@ -204,7 +204,7 @@ export function WorkoutScreen({
       rest
         ? restPlate({
             spec: restSpec,
-            pos: [width / 2, mid + 118, 0],
+            pos: [width / 2, mid + 146, 0],
             size: 118 / restSpec.r,
             endsAt: rest.endsAt,
             totalMs: rest.readyMs,
@@ -934,7 +934,6 @@ function RestControls({
         <Pad
           kind="steel"
           glyph="bar"
-          label={load}
           accessibilityLabel={`Load the next set, ${load}`}
           onPress={onLoad}
           style={styles.flex}
@@ -967,6 +966,14 @@ const restText = (s: number | null) =>
       ? "Off"
       : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+/** In minutes, since the clock beside it says what it is. */
+const restStop = (s: number | null) => {
+  if (s === null || s === 0) return restText(s);
+  const half = s % 60 === 30;
+  if (s % 60 !== 0 && !half) return restText(s);
+  return `${Math.floor(s / 60) || ""}${half ? "½" : ""}`;
+};
+
 /** How long to rest after each set, as stops on a rail. */
 export function RestPicker({
   value,
@@ -985,7 +992,11 @@ export function RestPicker({
         <Detents
           label={`Rest. Auto is ${restText(DEFAULT_REST_SECONDS)}`}
           value={String(value)}
-          options={stops.map((s) => ({ value: String(s), label: restText(s) }))}
+          options={stops.map((s) => ({
+            value: String(s),
+            label: restText(s),
+            text: restStop(s),
+          }))}
           onChange={(v) => onChange(v === "null" ? null : Number(v))}
         />
       </View>

@@ -110,6 +110,21 @@ export function displayNodes(o: {
       exit: { fade: 0 },
     };
   });
+  // The pin holds the last slab that moves.
+  if (count > 0)
+    rows.push({
+      id: "pin",
+      model: { kind: "pin" },
+      pos: [
+        x - s * 0.17,
+        y + (count - first - 3) * s * 0.31 - s * 0.2 + 2,
+        z + s * 0.42,
+      ],
+      rot: [-0.16, -0.42, 0],
+      size: s * 0.62,
+      from: { fade: 0 },
+      exit: { fade: 0 },
+    });
   return rows;
 }
 

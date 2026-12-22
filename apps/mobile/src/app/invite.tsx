@@ -61,18 +61,21 @@ export default function InviteScreen() {
     });
   };
 
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const tag = Math.min(width - 56, 340);
+  const hero = height * 0.5;
   const nodes = useMemo(
-    () => [tagNode({ x: width / 2, y: top + 52 + 190, width: tag, turn: 0 })],
-    [width, top, tag],
+    () => [
+      tagNode({ x: width / 2, y: top + 52 + hero * 0.5, width: tag, turn: 0 }),
+    ],
+    [width, top, tag, hero],
   );
   useStage(nodes);
 
   return (
     <Screen onBack={toFriends}>
-      <View style={styles.hero}>
+      <View style={[styles.hero, { height: hero }]}>
         <Text
           style={[styles.stamped, { width: tag * 0.86 }]}
           numberOfLines={2}
@@ -90,13 +93,19 @@ export default function InviteScreen() {
         {parsed.ok ? (
           <Text style={styles.title}>Be friends?</Text>
         ) : (
-          <Fault>{parsed.message}</Fault>
+          // The tag already says it. This is the whole sentence, for screen readers.
+          <View
+            accessible
+            accessibilityRole="alert"
+            accessibilityLabel={parsed.message}
+          />
         )}
         {error && <Fault>{error}</Fault>}
       </View>
       <View style={styles.flex} />
       <View style={[styles.bar, { paddingBottom: 14 + bottom }]}>
         <Pad
+          style={parsed.ok ? undefined : styles.flex}
           tall
           glyph="close"
           accessibilityLabel="Not now"
@@ -122,10 +131,10 @@ export default function InviteScreen() {
 const useStyles = themedStyles(() => ({
   flex: { flex: 1 },
   // The tag hangs here, on the stage behind.
-  hero: { height: 380, alignItems: "center", justifyContent: "center" },
-  // Black in both themes: it's punched into steel.
+  hero: { alignItems: "center", justifyContent: "center" },
+  // White in both themes: it's stamped into blue enamel.
   stamped: {
-    color: "#101214",
+    color: "#F1EFEA",
     fontSize: 36,
     lineHeight: 40,
     fontWeight: "800",

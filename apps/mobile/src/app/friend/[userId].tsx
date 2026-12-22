@@ -36,8 +36,9 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
-import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
 import { bare } from "@/iron/load";
+import { Missing } from "@/iron/missing";
 import { Num, WorkoutRow } from "@/iron/parts";
 import { BarSide, type PegSet } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -204,8 +205,8 @@ export default function FriendProfileScreen() {
   if (hidden || data === null || data === undefined)
     return (
       <Screen onBack="auto">
-        <Dead
-          glyph="people"
+        <Missing
+          bare="tag"
           title="You're no longer friends"
           action="Back"
           onAction={goToFriends}

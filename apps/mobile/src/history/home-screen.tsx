@@ -6,9 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { namesLabel, whenLabel } from "@/friends/logic";
 import { countLabel } from "@/friends/stats";
+import { displayNodes } from "@/iron/display";
 import { Glyph } from "@/iron/glyph";
 import { IconButton, Pad } from "@/iron/kit";
-import { bare, loadBar, plateSpec, toUnit } from "@/iron/load";
+import { bare, heft, loadBar, plateSpec, toUnit } from "@/iron/load";
 import { BAR_ROT } from "@/iron/loader";
 import { axisOf } from "@/iron/math";
 import { Pucks } from "@/iron/parts";
@@ -21,6 +22,7 @@ import { usePan } from "@/iron/use-pan";
 import { useStage } from "@/iron/use-stage";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { type Running, useRest, useSession } from "@/workout/session";
 import { groupReactionsBySet, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
@@ -34,11 +36,13 @@ const LIFT_PX = 70;
  */
 export function HomeScreen({
   onStart,
-  running = false,
+  onReturn,
+  parked,
 }: {
   onStart: () => void;
-  /** A workout is parked on the rail, so the bar here is taken. */
-  running?: boolean;
+  onReturn: () => void;
+  /** The workout you stepped away from. It waits here in place of the empty bar. */
+  parked: Running | null;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -67,6 +71,8 @@ export function HomeScreen({
     [app.ownerId],
   );
   const { data, nowMs } = useSelfRead(read, "Couldn't load home");
+  const { rest } = useSession();
+  const restNow = useRest(rest);
 
   const unit = app.weightUnit;
   const heaviest = useMemo(() => {
@@ -81,7 +87,18 @@ export function HomeScreen({
   const nodes = useMemo((): NodeSpec[] => {
     if (!data) return [];
     const out: NodeSpec[] = [];
-    if (!running) {
+    if (parked) {
+      out.push(
+        ...displayNodes({
+          equipment: parked.equipment,
+          grams: parked.grams,
+          unit,
+          pos: [width * 0.4 + size * 0.4, cy, 0],
+          size,
+          id: "parked",
+        }),
+      );
+    } else {
       const { plates } = loadBar(
         toUnit(heaviest, unit),
         unit === "kg" ? [20] : [45],
@@ -111,6 +128,9 @@ export function HomeScreen({
         });
         x += spec.t + 0.012;
       });
+    }
+    // Yours is off the hooks until you finish.
+    if (!parked)
       out.push({
         id: "hook",
         model: { kind: "hook" },
@@ -124,7 +144,6 @@ export function HomeScreen({
         from: { fade: 0 },
         exit: { fade: 0 },
       });
-    }
     if (rungFor.length > 0)
       out.push(
         prBell({
@@ -137,7 +156,7 @@ export function HomeScreen({
     return out;
   }, [
     data,
-    running,
+    parked,
     heaviest,
     unit,
     width,
@@ -149,20 +168,30 @@ export function HomeScreen({
   ]);
   useStage(nodes);
 
+  const go = () => {
+    Haptic.lift(parked ? heft(parked.grams) : 0.7);
+    if (parked) onReturn();
+    else onStart();
+  };
+  // Whatever is standing here comes up with your thumb, plates and all.
+  const loose = nodes.filter(
+    (n) => !n.parent && n.id !== "hook" && n.id !== "home-bell",
+  );
   const lift = usePan({
     axis: "y",
     onStart: () => Haptic.click(),
     onMove: ({ dy }) => {
       const by = Math.min(20, Math.max(-150, dy));
-      stage.hold("bar", { pos: [width * 0.4, cy + by, -by] });
+      for (const n of loose)
+        stage.hold(n.id, { pos: [n.pos[0], n.pos[1] + by, n.pos[2] - by] });
     },
     onEnd: ({ dy, vy }, cancelled) => {
-      stage.release("bar");
+      for (const n of loose) stage.release(n.id);
       if (cancelled || (dy > -LIFT_PX && vy > -0.8)) return;
-      Haptic.lift(0.7);
-      onStart();
+      go();
     },
   });
+  const left = parked ? `${parked.done}/${parked.total}` : "";
 
   if (!data) return null;
   const { home, pegs } = data;
@@ -214,31 +243,56 @@ export function HomeScreen({
         />
       </View>
 
-      {running ? (
-        <View style={styles.flex} />
-      ) : (
-        <View {...lift} style={styles.flex}>
-          <Pressable
-            style={styles.lift}
-            onPress={() => {
-              Haptic.lift(0.7);
-              stage.push("bar", { pos: [0, -900, 200] });
-              onStart();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Start empty workout"
-          >
-            <View style={styles.flex} />
-            <View style={styles.cue}>
-              <Glyph name="up" size={34} color={c.text} weight={3.2} />
-              <Text style={styles.cueText}>Lift</Text>
+      <View {...lift} style={styles.flex}>
+        <Pressable
+          style={styles.lift}
+          onPress={() => {
+            for (const n of loose) stage.push(n.id, { pos: [0, -900, 200] });
+            go();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={
+            parked
+              ? `Back to your workout. ${parked.exercise}, ${left} sets${restNow ? `, rest ${restNow.label}` : ""}`
+              : "Start empty workout"
+          }
+        >
+          <View style={styles.flex} />
+          {parked ? (
+            <View style={styles.parked}>
+              <View style={styles.flex}>
+                <Text style={styles.muted} numberOfLines={1}>
+                  {parked.exercise}
+                </Text>
+                <Text style={styles.parkedLoad} numberOfLines={1}>
+                  {bare(parked.grams, unit)}×{parked.reps}
+                </Text>
+              </View>
+              <View style={styles.cue}>
+                <Glyph name="up" size={34} color={c.text} weight={3.2} />
+                <Text
+                  style={[
+                    styles.parkedTime,
+                    restNow?.phase === "over" && { color: c.error },
+                  ]}
+                >
+                  {restNow?.label ?? left}
+                </Text>
+              </View>
             </View>
-            {heaviest > 0 && (
-              <Text style={styles.last}>{bare(heaviest, unit)}</Text>
-            )}
-          </Pressable>
-        </View>
-      )}
+          ) : (
+            <>
+              <View style={styles.cue}>
+                <Glyph name="up" size={34} color={c.text} weight={3.2} />
+                <Text style={styles.cueText}>Lift</Text>
+              </View>
+              {heaviest > 0 && (
+                <Text style={styles.last}>{bare(heaviest, unit)}</Text>
+              )}
+            </>
+          )}
+        </Pressable>
+      </View>
 
       <View style={styles.doors}>
         <Pad
@@ -345,6 +399,9 @@ const useStyles = themedStyles((c) => ({
   week: { paddingHorizontal: 20, paddingTop: 14 },
   lift: { flex: 1, padding: 20 },
   cue: { alignSelf: "flex-end", alignItems: "center", marginRight: 4 },
+  parked: { flexDirection: "row", alignItems: "flex-end", gap: 12 },
+  parkedLoad: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
+  parkedTime: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
   cueText: { fontSize: 30, fontWeight: "800" },
   last: {
     position: "absolute",

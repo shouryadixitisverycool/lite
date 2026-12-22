@@ -41,7 +41,6 @@ const WORN: Surface = { color: hex("#9DA2A7"), metal: 1, rough: 0.42 };
 const KNURL: Surface = { color: hex("#8B9095"), metal: 1, rough: 0.6 };
 const RUBBER: Surface = { color: hex("#26282B"), metal: 0, rough: 0.72 };
 /** Sandblasted, so it's bright from any side and words on it stay readable. */
-const SATIN: Surface = { color: hex("#D5D9DC"), metal: 0, rough: 0.5 };
 const IRON: Surface = { color: hex("#3B3E42"), metal: 0.35, rough: 0.55 };
 const BRASS: Surface = { color: hex("#D3A243"), metal: 1, rough: 0.2 };
 const paint = (c: string, k = 1): Surface => ({
@@ -562,7 +561,7 @@ const BUILD: {
   /** A steel key tag, for invites. */
   tag: () => {
     const b = new MeshBuilder();
-    b.box([0, 0, 0], [3.1, 1.7, 0.09], SATIN, 0.04);
+    b.box([0, 0, 0], [3.1, 1.7, 0.09], paint("#1D58B7"), 0.04);
     b.within(moveBy([-1.3, -0.6, 0]), () =>
       b.within(faceViewer, () =>
         b.lathe(

@@ -36,8 +36,9 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { Glyph } from "@/iron/glyph";
-import { Dead, Detents, IconButton, Screen, Waiting } from "@/iron/kit";
+import { Detents, IconButton, Screen, Waiting } from "@/iron/kit";
 import { bare } from "@/iron/load";
+import { Missing } from "@/iron/missing";
 import { Pucks, WorkoutRow } from "@/iron/parts";
 import { BarSide, type PegSet, Pegs } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -233,8 +234,8 @@ export default function FriendsScreen() {
   if (friends.length === 0)
     return (
       <Screen title="Friends" right={add}>
-        <Dead
-          glyph="people"
+        <Missing
+          bare="tag"
           title="Nobody here yet"
           action="Add friend"
           onAction={() => router.push("/add-friend")}
@@ -433,7 +434,7 @@ function Lifter({
               width={176}
             />
           ) : (
-            <Pegs pegs={mine} height={92} unit={unit} max={5} />
+            <Pegs pegs={mine} height={92} unit={unit} max={6} fit={176} />
           )}
           <View style={styles.flex}>
             {latest ? (

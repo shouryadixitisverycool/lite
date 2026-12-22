@@ -172,7 +172,7 @@ export default function LeaderboardsScreen() {
             countLabel(e.totalSets, "set"),
             compactVolume(e.totalVolumeG, unit),
             totalTimeLabel(e.durationMs),
-          ].join("  "),
+          ].join("\u2003"),
           grams: null,
         }),
       );
@@ -193,7 +193,7 @@ export default function LeaderboardsScreen() {
         countLabel(e.completedSetCount, "set"),
       ]
         .filter(Boolean)
-        .join("  "),
+        .join("\u2003"),
       grams: e.bestSet?.weightG ?? null,
     }));
   }, [
@@ -217,6 +217,21 @@ export default function LeaderboardsScreen() {
     const best = Math.max(1, ...(ranks ?? []).map((r) => r.score));
     const floor = top + 52 + HERO - 54;
     const step = (width - 40) / 3;
+    if (ranks?.length === 0)
+      // Three pegs with nobody on them.
+      return [0, 1, 2].map((i): NodeSpec => {
+        const x = 20 + step * (i + 0.5);
+        return {
+          id: `podium-empty-${i}`,
+          model: { kind: "peg", height: [1.5, 2.3, 1.1][i] as number },
+          pos: [x, floor, 0],
+          rot: [-0.34, 0, 0],
+          size: step * 0.44,
+          from: { pos: [x, floor + 400, 0] },
+          exit: { pos: [x, floor + 400, 0], fade: 0 },
+          shadow: { y: floor + 6, w: step * 0.56 },
+        };
+      });
     return podium.flatMap(({ r, i }) => {
       if (!r) return [];
       const discs = Math.max(1, Math.round((r.score / best) * 9));

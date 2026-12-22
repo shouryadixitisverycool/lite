@@ -76,7 +76,7 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
         lite
       </Text>
       <View style={styles.flex} />
-      <View {...drag} style={[styles.plate, { height: 250 + insets.bottom }]}>
+      <View {...drag} style={[styles.plate, { height: 306 + insets.bottom }]}>
         <Pressable
           onPress={load}
           accessibilityRole="button"

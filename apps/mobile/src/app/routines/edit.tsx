@@ -29,15 +29,8 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { equipmentGlyph, Glyph } from "@/iron/glyph";
-import {
-  Dead,
-  Fault,
-  Field,
-  IconButton,
-  Pad,
-  Screen,
-  Waiting,
-} from "@/iron/kit";
+import { Fault, Field, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Missing } from "@/iron/missing";
 import { Reorder } from "@/iron/reorder";
 import { Choice, Sheet } from "@/iron/sheet";
 import { BareFloor } from "@/iron/use-stage";
@@ -366,8 +359,8 @@ export default function RoutineEditorScreen() {
   if (loaded.status === "missing" || loaded.status === "error")
     return (
       <Screen onBack="auto">
-        <Dead
-          glyph="rack"
+        <Missing
+          bare="rack"
           title={
             loaded.status === "missing"
               ? "Routine not found"

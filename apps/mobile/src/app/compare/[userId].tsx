@@ -32,8 +32,9 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
-import { Dead, Detents, Pad, Screen, Waiting } from "@/iron/kit";
+import { Detents, Pad, Screen, Waiting } from "@/iron/kit";
 import { bare } from "@/iron/load";
+import { Missing } from "@/iron/missing";
 import { BarSide } from "@/iron/pegs";
 import type { NodeSpec } from "@/iron/stage";
 import { useStage } from "@/iron/use-stage";
@@ -154,8 +155,8 @@ export default function CompareScreen() {
   if (gone)
     return (
       <Screen onBack="auto">
-        <Dead
-          glyph="people"
+        <Missing
+          bare="tag"
           title="You're no longer friends"
           action="Back"
           onAction={() => router.dismissTo("/friends")}

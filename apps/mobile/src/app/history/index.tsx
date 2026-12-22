@@ -11,7 +11,8 @@ import { useAppStore } from "@/data/app-store";
 import { whenLabel } from "@/friends/logic";
 import { countLabel } from "@/friends/stats";
 import { compactVolume, groupByMonth, shortDateLabel } from "@/history/logic";
-import { Dead, Pad, Screen, Waiting } from "@/iron/kit";
+import { Pad, Screen, Waiting } from "@/iron/kit";
+import { Missing } from "@/iron/missing";
 import { WorkoutRow } from "@/iron/parts";
 import type { PegSet } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -233,8 +234,8 @@ export default function HistoryScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         ListEmptyComponent={
-          <Dead
-            glyph="history"
+          <Missing
+            bare="pegs"
             title="No workouts yet"
             action="Lift"
             onAction={() => router.dismissTo("/")}

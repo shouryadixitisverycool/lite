@@ -144,7 +144,7 @@ function Rail() {
 
 /** The workout you stepped away from, still loaded. Tap it or pull it up to get back under it. */
 function Parked() {
-  const { running, rest, parked } = useSession();
+  const { running, rest } = useSession();
   const path = usePathname();
   const tab = tabForPath(path);
   const styles = useStyles();
@@ -166,7 +166,8 @@ function Parked() {
       if (!cancelled && dy < -28) back();
     },
   });
-  if (!running || (tab === "workout" && !parked)) return null;
+  // On home it's the bar in the rack, so the rail doesn't say it twice.
+  if (!running || tab === "workout") return null;
   const left = `${running.done}/${running.total}`;
   return (
     <Animated.View {...pan} style={{ transform: [{ translateY: y }] }}>

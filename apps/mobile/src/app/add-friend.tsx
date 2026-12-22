@@ -25,6 +25,7 @@ type Made =
   | { kind: "error"; message: string }
   | { kind: "ready"; text: string; expiresAt: string };
 
+/** The least room the tag gets. */
 const HERO = 268;
 
 /**
@@ -35,7 +36,7 @@ export default function AddFriendScreen() {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const [mode, setMode] = useState<Mode>("friend");
   const [made, setMade] = useState<{ friend: Made; server: Made }>({
@@ -50,16 +51,17 @@ export default function AddFriendScreen() {
   const [fault, setFault] = useState<string | null>(null);
   const host = serverHost(app.session.serverUrl);
   const tag = Math.min(width - 56, 340);
+  const hero = Math.max(HERO, height * 0.5);
   const nodes = useMemo(
     () => [
       tagNode({
         x: width / 2,
-        y: top + 52 + HERO * 0.52,
+        y: top + 52 + hero * 0.46,
         width: tag,
         turn: turn + (mode === "have" ? 0.5 : 0),
       }),
     ],
-    [width, top, tag, turn, mode],
+    [width, top, tag, turn, mode, hero],
   );
   useStage(nodes);
 
@@ -117,7 +119,7 @@ export default function AddFriendScreen() {
   return (
     <Screen title="Add friend" onBack="auto">
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
-        <View style={styles.hero}>
+        <View style={[styles.hero, { height: hero }]}>
           {now && (
             <View style={[styles.face, { width: tag * 0.86 }]}>
               <Text
@@ -147,6 +149,7 @@ export default function AddFriendScreen() {
             </View>
           )}
         </View>
+        <View style={styles.flex} />
         <View style={styles.body}>
           <Detents
             label="Invite"
@@ -183,7 +186,6 @@ export default function AddFriendScreen() {
             now?.kind === "error" && <Fault>{now.message}</Fault>
           )}
         </View>
-        <View style={styles.flex} />
         <View style={[styles.bar, { paddingBottom: 14 + bottom }]}>
           {mode === "have" ? (
             <Pad
@@ -237,17 +239,17 @@ export default function AddFriendScreen() {
 const useStyles = themedStyles(() => ({
   flex: { flex: 1 },
   // The tag hangs here, on the stage behind. The words sit on its face.
-  hero: { height: HERO, alignItems: "center", justifyContent: "center" },
-  face: { alignItems: "center", gap: 4, paddingTop: 16 },
-  // Black in both themes: it's punched into steel.
+  hero: { flexShrink: 1, alignItems: "center", justifyContent: "center" },
+  face: { alignItems: "center", gap: 4, paddingBottom: 14 },
+  // White in both themes: it's stamped into blue enamel.
   stamped: {
-    color: "#101214",
+    color: "#F1EFEA",
     fontSize: 34,
     lineHeight: 38,
     fontWeight: "800",
     textAlign: "center",
   },
-  expires: { color: "#1D2226", fontSize: 18 },
+  expires: { color: "#DCE4F0", fontSize: 18 },
   body: { paddingHorizontal: 20, gap: 14 },
-  bar: { flexDirection: "row", gap: 10, paddingHorizontal: 14 },
+  bar: { flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingTop: 14 },
 }));

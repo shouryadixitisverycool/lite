@@ -33,7 +33,8 @@ import {
 } from "@/friends/stats";
 import { compactVolume, prPillLabel } from "@/history/logic";
 import { PILE_HEIGHT, usePile } from "@/history/pile";
-import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Missing } from "@/iron/missing";
 import { Num, SetToken } from "@/iron/parts";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
@@ -178,8 +179,8 @@ export default function FriendWorkoutScreen() {
   if (!detail)
     return (
       <Screen onBack={goBack}>
-        <Dead
-          glyph="trash"
+        <Missing
+          bare="fallen"
           title="This workout is gone"
           action="Back"
           onAction={goBack}
@@ -206,7 +207,7 @@ export default function FriendWorkoutScreen() {
           : durationLabel(detail.durationMs),
       ]
         .filter(Boolean)
-        .join("  ");
+        .join("\u2003");
   const copyable = detail.completedSetCount > 0;
 
   return (
@@ -265,7 +266,7 @@ export default function FriendWorkoutScreen() {
           </View>
         </View>
         {muscles.length > 0 && (
-          <Text style={styles.muted}>{muscles.join("  ")}</Text>
+          <Text style={styles.muted}>{muscles.join("\u2003")}</Text>
         )}
         {notes && <Text style={styles.note}>{notes}</Text>}
         {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(

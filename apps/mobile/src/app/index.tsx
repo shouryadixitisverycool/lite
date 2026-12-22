@@ -18,7 +18,7 @@ export default function IndexScreen() {
   const catalog = useExerciseCatalog();
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   const starting = useRef(false);
-  const { parked } = useSession();
+  const { parked, running } = useSession();
 
   const refresh = useCallback(
     () =>
@@ -96,7 +96,13 @@ export default function IndexScreen() {
   // "Unknown exercise" with barbell steps until its read lands.
   if (view === undefined || !catalog.ready) return null;
   if (view === null || parked)
-    return <HomeScreen onStart={start} running={view !== null} />;
+    return (
+      <HomeScreen
+        onStart={start}
+        onReturn={() => setSession({ parked: false })}
+        parked={view === null ? null : running}
+      />
+    );
   // Keyed by workout, so a workout swapped in by sync gets fresh fields and a
   // draft typed into the old one can't be saved onto the new one.
   return (

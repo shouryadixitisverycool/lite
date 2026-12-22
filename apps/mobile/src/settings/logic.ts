@@ -47,15 +47,13 @@ export function syncSummary(
   if (!diag.firstSyncDone)
     return {
       title: "Waiting for first sync",
-      detail:
-        detail ??
-        "Your workouts from the server download on the first sync. Logging works in the meantime.",
+      detail: detail ?? "You can log in the meantime.",
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   if (diag.pendingOutboxCount > 0)
     return {
       title: `${plural(diag.pendingOutboxCount, "pending change")}`,
-      detail: detail ?? "They upload on the next sync.",
+      detail,
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };

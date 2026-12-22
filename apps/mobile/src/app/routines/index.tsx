@@ -3,7 +3,8 @@ import { useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { RefreshControl, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Missing } from "@/iron/missing";
 import { Choice, Sheet } from "@/iron/sheet";
 import { useStage } from "@/iron/use-stage";
 import { useRoutineActions } from "@/routines/actions";
@@ -108,8 +109,8 @@ export default function RoutinesScreen() {
         {error === null ? (
           <Waiting label="Loading routines" />
         ) : (
-          <Dead
-            glyph="alert"
+          <Missing
+            bare="rack"
             title="Couldn't load routines"
             detail={error}
             action="Try again"
@@ -166,8 +167,8 @@ export default function RoutinesScreen() {
       })}
     >
       {empty ? (
-        <Dead
-          glyph="rack"
+        <Missing
+          bare="rack"
           title="Empty rack"
           action="New routine"
           onAction={() => newRoutine()}

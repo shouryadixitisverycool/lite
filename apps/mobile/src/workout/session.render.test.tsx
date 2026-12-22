@@ -1,5 +1,12 @@
 // The rest timer has to keep running, knock and post its notification from any screen, not just the workout.
-import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { startRest } from "@lite/core";
 import { act, render } from "@testing-library/react-native";
 import { Text } from "react-native";
@@ -30,6 +37,12 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
 });
+
+let renders = 0;
+function Probe() {
+  renders++;
+  return <Text>{useSession().running?.exercise ?? "none"}</Text>;
+}
 
 describe("RestKeeper", () => {
   it("knocks once when rest is up and once when it is over", async () => {
@@ -79,7 +92,7 @@ describe("session", () => {
   });
 
   it("does not re-render for a change that changes nothing", async () => {
-    let renders = 0;
+    renders = 0;
     const running = {
       workoutId: "w1",
       exercise: "Bench Press",
@@ -89,10 +102,6 @@ describe("session", () => {
       done: 1,
       total: 3,
     };
-    function Probe() {
-      renders++;
-      return <Text>{useSession().running?.exercise ?? "none"}</Text>;
-    }
     const { getByText } = await render(<Probe />);
     await act(async () => setSession({ running }));
     getByText("Bench Press");

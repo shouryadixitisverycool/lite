@@ -271,7 +271,13 @@ export function Detents<T extends string>({
   onChange,
   label,
 }: {
-  options: readonly { value: T; label: string; glyph?: GlyphName }[];
+  options: readonly {
+    value: T;
+    label: string;
+    glyph?: GlyphName;
+    /** Shown in place of the label, which screen readers still get. */
+    text?: string;
+  }[];
   value: T;
   onChange: (value: T) => void;
   /** What the choice is, for screen readers. */
@@ -373,7 +379,7 @@ export function Detents<T extends string>({
               <Glyph name={o.glyph} size={24} color={ink} />
             ) : (
               <Text style={[styles.stopText, { color: ink }]} numberOfLines={1}>
-                {o.label}
+                {o.text ?? o.label}
               </Text>
             )}
           </Pressable>
