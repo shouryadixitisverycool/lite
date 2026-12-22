@@ -607,7 +607,7 @@ const useStyles = themedStyles((c) => ({
     // Every set on a finished workout is logged, so every cell is the done colour.
     backgroundColor: c.done,
   },
-  cellArrow: { position: "absolute", top: 3, right: 3 },
+  cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
   reactions: { marginLeft: 48 },
   actions: {
