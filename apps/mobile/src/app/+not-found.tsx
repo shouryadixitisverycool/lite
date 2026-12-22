@@ -12,7 +12,7 @@ export default function NotFound() {
           label="Today"
           size={64}
           style={{ width: 128 }}
-          onPress={() => router.replace("/")}
+          onPress={() => router.dismissTo("/")}
           a11y="Go to today"
         />
       </Blank>
