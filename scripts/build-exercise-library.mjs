@@ -59,9 +59,13 @@ export const HIDDEN_SOURCE_IDS = new Set([]);
  * Left off: one weight held in both hands, and any bar, machine or single cable
  * moved with both arms or both legs, barbell lunges and split squats included.
  * Also left off as unclear: lifts where the torso or the whole body does the
- * work around one weight (side bends, single-kettlebell windmills, Turkish
- * get-ups, one-arm overhead squats, the one-arm side deadlift), and seated
- * cable presses that don't say whether the handles share a stack.
+ * work around one weight (side bends, bent presses, single-kettlebell
+ * windmills, Turkish get-ups, one-arm overhead squats, the one-arm side
+ * deadlift), and seated cable presses that don't say whether the handles share
+ * a stack.
+ *
+ * `Iron_Cross` has no instructions upstream. It is here because the usual lift
+ * holds a dumbbell in each hand.
  *
  * After a change, bump `LIBRARY_VERSION` and regenerate.
  */
@@ -185,7 +189,6 @@ export const TWO_SIDED_SOURCE_IDS = new Set([
   "Alternating_Kettlebell_Press",
   "Alternating_Kettlebell_Row",
   "Alternating_Renegade_Row",
-  "Bent_Press",
   "Bottoms-Up_Clean_From_The_Hang_Position",
   "Double_Kettlebell_Alternating_Hang_Clean",
   "Double_Kettlebell_Jerk",

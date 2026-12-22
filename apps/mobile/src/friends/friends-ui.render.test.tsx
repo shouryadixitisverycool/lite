@@ -555,7 +555,7 @@ describe("friends and live follow-along", () => {
       screen.getByText("New best Incline Dumbbell Press 65 kg × 5"),
     ).toBeTruthy();
     // Totals in the viewer's unit, and the muscles worked.
-    expect(screen.getByText("1,220 kg, 4 sets")).toBeTruthy();
+    expect(screen.getByText("2,400 kg, 4 sets")).toBeTruthy();
     expect(screen.getByText("Chest")).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
 
@@ -1333,7 +1333,7 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText("Slow negatives")).toBeTruthy();
       expect(screen.getByText("Superset")).toBeTruthy();
       expect(screen.getByText("RPE 8.5")).toBeTruthy();
-      expect(screen.getByLabelText("Volume: 1,220 kg")).toBeTruthy();
+      expect(screen.getByLabelText("Volume: 2,400 kg")).toBeTruthy();
       expect(screen.getByLabelText("Sets: 4")).toBeTruthy();
       expect(screen.getByText("Chest")).toBeTruthy();
       // Removing a friend lives on their profile now.

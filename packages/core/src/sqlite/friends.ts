@@ -442,7 +442,7 @@ export async function readFriendWorkoutDetail(
 
   const totalVolumeG = computeTotalVolumeG(
     visibleEntries,
-    Array.from(setsByEntry.values()).flat(),
+    visibleEntries.flatMap((entry) => setsByEntry.get(entry.id) ?? []),
     customInfo,
   );
   const primaryMuscles = computePrimaryMuscles(

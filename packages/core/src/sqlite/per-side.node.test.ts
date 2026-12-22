@@ -252,6 +252,23 @@ describe("volume in read helpers", () => {
   });
 });
 
+describe("sets whose entry is missing locally", () => {
+  it("leaves them out of a friend's volume as well as the set count", async () => {
+    const { db, store } = await openSqlite();
+    const { workoutId, entryIds } = await log(store, riaWriter, 15, [
+      { exerciseId: BENCH, sets: [[100_000, 5]] },
+      { exerciseId: CURL, sets: [[10_000, 10]] },
+    ]);
+    await store.transaction((tx) => tx.deleteEntry(entryIds[1] as Uuid));
+    const friend = await readFriendWorkoutDetail(db, {
+      workoutId,
+      nowMs: NOW_MS,
+    });
+    expect(friend?.completedSetCount).toBe(1);
+    expect(friend?.totalVolumeG).toBe(500_000);
+  });
+});
+
 describe("volume PRs", () => {
   /** Runs `check` on both stores, so SQL and `SyncStoreTx` loaders must agree. */
   async function onBothStores(
