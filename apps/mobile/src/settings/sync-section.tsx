@@ -7,9 +7,10 @@ import {
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { Button } from "@/ui/button";
-import { Text, themedStyles } from "@/ui/theme";
-import { Block, Divider, Section, StatusDot } from "./components";
+import { Glyph } from "@/iron/glyph";
+import { IconButton, Pad, Slide } from "@/iron/kit";
+import { Line } from "@/iron/parts";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { confirmAction, notify } from "./confirm";
 import { useEngineState, useMounted } from "./hooks";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
@@ -22,7 +23,6 @@ export function SyncSection({
   diag: SyncDiagnostics;
   refresh: () => Promise<void>;
 }) {
-  const styles = useStyles();
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
@@ -42,32 +42,24 @@ export function SyncSection({
       });
   };
 
+  const ok = !syncing && summary.tone === "ok";
   return (
-    <Section title="Sync">
-      <Block>
-        <View style={styles.statusRow}>
-          <StatusDot tone={syncing ? "busy" : summary.tone} />
-          <View style={styles.statusText} accessibilityLiveRegion="polite">
-            <Text style={styles.statusTitle}>{summary.title}</Text>
-            {summary.detail ? (
-              <Text style={styles.muted}>{summary.detail}</Text>
-            ) : null}
-          </View>
-          <Button
-            label="Sync now"
-            kind="secondary"
+    <View>
+      <Line
+        glyph={ok ? "check" : summary.tone === "error" ? "alert" : "unplug"}
+        label={summary.title}
+        detail={ok ? null : summary.detail}
+        right={
+          <Pad
+            glyph="sync"
+            accessibilityLabel="Sync now"
             busy={syncing}
             onPress={syncNow}
           />
-        </View>
-      </Block>
-      {diag.totalErrorCount > 0 && (
-        <>
-          <Divider />
-          <SyncErrors diag={diag} refresh={refresh} />
-        </>
-      )}
-    </Section>
+        }
+      />
+      {diag.totalErrorCount > 0 && <SyncErrors diag={diag} refresh={refresh} />}
+    </View>
   );
 }
 
@@ -79,6 +71,7 @@ function SyncErrors({
   refresh: () => Promise<void>;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -108,8 +101,7 @@ function SyncErrors({
     confirming.current = true;
     const ok = await confirmAction({
       title: "Clear all sync errors?",
-      message:
-        "This hides the messages. The changes stay on this phone as they are, and won't be sent again.",
+      message: "They won't be sent again.",
       confirm: "Clear all",
       destructive: true,
     });
@@ -118,100 +110,84 @@ function SyncErrors({
   };
 
   return (
-    <Block>
+    <View>
       <Pressable
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={title}
-        accessibilityHint={open ? "Hides the details" : "Shows the details"}
-        style={({ pressed }) => [styles.errorHeader, pressed && styles.pressed]}
+        style={styles.head}
       >
-        <Text style={styles.errorBadge}>!</Text>
-        <View style={styles.statusText}>
-          <Text style={styles.errorTitle}>{title}</Text>
-          <Text style={styles.muted}>
-            The server refused them. Your data is still on this phone.
-          </Text>
-        </View>
-        <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
+        <Glyph name="alert" size={28} color={c.error} />
+        <Text style={styles.title}>{title}</Text>
+        <Glyph name={open ? "up" : "down"} size={22} color={c.muted} />
       </Pressable>
       {open && (
-        <View style={styles.errorList}>
+        <View style={styles.list}>
           {diag.errors.map((e) => (
-            <View key={e.id} style={styles.errorItem}>
-              <View style={styles.statusText}>
-                <Text style={styles.errorEntity}>
-                  {entityLabel(e.entity)}
-                  <Text style={styles.muted}>
-                    {"  ·  "}
-                    {agoLabel(e.createdAt, Date.now())}
+            <Slide
+              key={e.id}
+              left={{
+                glyph: "trash",
+                label: "Dismiss",
+                onGo: () => dismiss(e),
+              }}
+            >
+              <View style={styles.item}>
+                <View style={styles.flex}>
+                  <Text style={styles.entity}>
+                    {entityLabel(e.entity)}
+                    <Text style={styles.muted}>
+                      {"  "}
+                      {agoLabel(e.createdAt, Date.now())}
+                    </Text>
                   </Text>
-                </Text>
-                <Text style={styles.errorMessage}>{e.message}</Text>
-                <Text style={styles.code}>{e.code}</Text>
+                  <Text style={styles.muted}>{e.message}</Text>
+                </View>
+                <IconButton
+                  glyph="close"
+                  size={20}
+                  tone="muted"
+                  label={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
+                  disabled={busy !== null}
+                  onPress={() => dismiss(e)}
+                />
               </View>
-              <Button
-                label="Dismiss"
-                kind="plain"
-                busy={busy === e.id}
-                disabled={busy !== null && busy !== e.id}
-                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
-                onPress={() => dismiss(e)}
-              />
-            </View>
+            </Slide>
           ))}
           {diag.totalErrorCount > diag.errors.length && (
             <Text style={styles.muted}>
-              Showing the newest {diag.errors.length} of {diag.totalErrorCount}.
+              {diag.errors.length} of {diag.totalErrorCount}
             </Text>
           )}
-          <View style={styles.clearRow}>
-            <Button
-              label="Clear all"
-              kind="danger"
-              busy={busy === "all"}
-              disabled={busy !== null && busy !== "all"}
-              onPress={() => void clearAll()}
-            />
-          </View>
+          <Pad
+            kind="danger"
+            glyph="trash"
+            label="Clear all"
+            busy={busy === "all"}
+            disabled={busy !== null && busy !== "all"}
+            onPress={() => void clearAll()}
+          />
         </View>
       )}
-    </Block>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  statusText: { flex: 1, gap: 2 },
-  statusTitle: { fontSize: 17, fontWeight: "600" },
-  muted: { fontSize: 13, color: c.muted },
-  pressed: { opacity: 0.6 },
-  errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
-  errorBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 24,
-    fontWeight: "800",
-    color: c.onPrimary,
-    backgroundColor: c.error,
-  },
-  errorTitle: { fontSize: 16, fontWeight: "600", color: c.error },
-  chevron: { fontSize: 18, color: c.muted },
-  errorList: { gap: 10 },
-  errorItem: {
+  flex: { flex: 1 },
+  head: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: 16 },
+  title: { flex: 1, fontSize: 22, color: c.error },
+  list: { gap: 10 },
+  item: {
+    minHeight: 60,
+    borderRadius: 8,
+    paddingLeft: 14,
+    paddingVertical: 6,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: c.background,
+    backgroundColor: c.surface,
   },
-  errorEntity: { fontSize: 15, fontWeight: "600" },
-  errorMessage: { fontSize: 14 },
-  code: { fontSize: 12, color: c.muted },
-  clearRow: { flexDirection: "row", justifyContent: "flex-end" },
+  entity: { fontSize: 20 },
+  muted: { fontSize: 17, color: c.muted },
 }));

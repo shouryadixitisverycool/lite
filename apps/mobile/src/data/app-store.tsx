@@ -29,6 +29,8 @@ import {
   profilePendingFor,
   setLocalDataOwner,
 } from "@/account/session-store";
+import { Glyph } from "@/iron/glyph";
+import { Dead } from "@/iron/kit";
 import { Onboarding } from "@/onboarding/onboarding";
 import {
   cycleChangedRows,
@@ -289,7 +291,10 @@ export function AppStoreProvider({
         : app,
     [app, pulledUnit],
   );
-  if (error) return <Text>Couldn't open the database: {error}</Text>;
+  if (error)
+    return (
+      <Dead glyph="alert" title="Couldn't open your data" detail={error} />
+    );
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)
     return (
@@ -324,14 +329,22 @@ function SyncBanner({ text }: { text: string }) {
       style={[styles.banner, { paddingBottom: 12 + bottom }]}
       accessibilityRole="alert"
     >
+      <Glyph name="unplug" size={24} color="#1C1505" />
       <Text style={styles.bannerText}>{text}</Text>
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  banner: { backgroundColor: c.warn, paddingHorizontal: 16, paddingTop: 12 },
-  bannerText: { fontSize: 15 },
+  banner: {
+    backgroundColor: c.warn,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  bannerText: { flex: 1, fontSize: 18, color: "#1C1505" },
 }));
 
 export function useAppStore(): AppStore {

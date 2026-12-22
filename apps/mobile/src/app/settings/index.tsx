@@ -1,24 +1,22 @@
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ActivityIndicator, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import {
-  DevicesSection,
-  ServerSection,
-  SignOutSection,
-} from "@/settings/account-sections";
-import { Divider, Note, Row, Section } from "@/settings/components";
+import { Screen, Waiting } from "@/iron/kit";
+import { Line } from "@/iron/parts";
+import { useStage } from "@/iron/use-stage";
+import { DevicesSection, SignOutSection } from "@/settings/account-sections";
 import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
 import { seedSettingsPreview } from "@/settings/preview";
 import { ProfileSection } from "@/settings/profile-section";
 import { SyncSection } from "@/settings/sync-section";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { themedStyles } from "@/ui/theme";
 
 /** Profile, sync status and errors, the Hevy import, the server, devices and sign-out. */
 export default function SettingsScreen() {
   const styles = useStyles();
-  const c = useColors();
+  useStage();
   const app = useAppStore();
   const router = useRouter();
   const { data: diag, refresh } = useSyncDiagnostics();
@@ -30,91 +28,48 @@ export default function SettingsScreen() {
     });
   }, [app, refresh]);
 
-  const name = diag?.profile?.displayName ?? app.session.user.username;
-
+  const { user, serverUrl } = app.session;
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: "Settings" }} />
-      <View style={styles.hero}>
-        <View
-          style={styles.avatar}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          <Text style={styles.avatarText}>
-            {[...name.trim()][0]?.toUpperCase() ?? "?"}
-          </Text>
-        </View>
-        <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={1}>
-            {name}
-          </Text>
-          <Text style={styles.heroSub} numberOfLines={1}>
-            @{app.session.user.username} · {serverHost(app.session.serverUrl)}
-          </Text>
-        </View>
-      </View>
-
+    <Screen title="Locker" scroll>
       {!diag ? (
-        <ActivityIndicator color={c.primary} style={styles.loading} />
+        <Waiting label="Loading settings" />
       ) : (
         <>
           <ProfileSection
             savedName={diag.profile?.displayName ?? null}
             onSaved={refresh}
           />
-          <SyncSection diag={diag} refresh={refresh} />
-          <Section title="Data">
-            <Row
-              title="Import from Hevy (CSV)"
-              subtitle={
-                diag.firstSyncDone
-                  ? "Bring over your workout history"
-                  : "Needs the first sync to finish"
+          <View style={styles.shelf}>
+            <SyncSection diag={diag} refresh={refresh} />
+            <Line
+              glyph="link"
+              label={serverHost(serverUrl)}
+              detail={`@${user.username}`}
+              accessibilityLabel={`Server ${serverHost(serverUrl)}, signed in as ${user.username}. Invite someone`}
+              onPress={() => router.push("/add-friend")}
+            />
+            <Line
+              glyph="inbox"
+              label="Import from Hevy"
+              detail={
+                diag.hevyDeletedSkippedCount > 0
+                  ? `${plural(diag.hevyDeletedSkippedCount, "workout")} skipped, you deleted them`
+                  : null
               }
-              chevron
               onPress={() => router.push("/settings/import-hevy")}
             />
-            {diag.hevyDeletedSkippedCount > 0 && (
-              <>
-                <Divider />
-                <View style={styles.note}>
-                  <Note
-                    text={`${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`}
-                  />
-                </View>
-              </>
-            )}
-          </Section>
-          <ServerSection />
-          <DevicesSection />
+          </View>
+          <View style={styles.shelf}>
+            <DevicesSection />
+          </View>
           <SignOutSection pending={diag.pendingOutboxCount} />
         </>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, paddingBottom: 48, gap: 24 },
-  loading: { marginTop: 32 },
-  hero: { flexDirection: "row", alignItems: "center", gap: 14 },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.primary,
-  },
-  avatarText: { fontSize: 24, fontWeight: "700", color: c.onPrimary },
-  heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 22, fontWeight: "700" },
-  heroSub: { fontSize: 14, color: c.muted },
-  note: { padding: 12 },
+  // Each shelf of the locker ends in its steel lip.
+  shelf: { borderBottomWidth: 8, borderBottomColor: c.well, paddingBottom: 6 },
 }));

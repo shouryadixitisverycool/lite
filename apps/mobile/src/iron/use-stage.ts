@@ -31,6 +31,14 @@ export function useStage(nodes: readonly NodeSpec[] = NOTHING) {
   return { onScroll, scrollEventThrottle: 16 };
 }
 
+/** For screens outside the navigator (onboarding), which are always in front. */
+export function useLooseStage(nodes: readonly NodeSpec[] = NOTHING): void {
+  useLayoutEffect(() => {
+    stage.scroll(0);
+    stage.set(nodes);
+  }, [nodes]);
+}
+
 /** An empty floor, for the part of a screen that swaps with a 3D one. */
 export function BareFloor(): null {
   useStage();
