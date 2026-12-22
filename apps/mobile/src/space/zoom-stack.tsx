@@ -11,7 +11,6 @@ import {
 import {
   createContext,
   type ReactNode,
-  use,
   useCallback,
   useEffect,
   useMemo,
@@ -157,9 +156,6 @@ interface ZoomControls {
   close: () => void;
 }
 const ZoomContext = createContext<ZoomControls | null>(null);
-
-/** The layer this screen lives in, or null at the root. */
-export const useZoomLayer = () => use(ZoomContext);
 
 function Layer({
   item,

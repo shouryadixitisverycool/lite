@@ -1,17 +1,8 @@
 // Pure rules for Home, History and the exercise progress chart. Free of React Native so vitest runs them in Node.
-import { formatWeight, type WeightUnit } from "@lite/core";
-import { groupDigits, localDateKey, volumeLabel } from "../friends/stats";
+import type { WeightUnit } from "@lite/core";
+import { groupDigits, volumeLabel } from "../friends/stats";
 
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAYS_LONG = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
 const MONTHS_SHORT = [
   "Jan",
   "Feb",
@@ -41,54 +32,6 @@ const MONTHS_LONG = [
   "December",
 ];
 
-export interface WeekDay {
-  /** `YYYY-MM-DD`, local. */
-  date: string;
-  /** "M", "T", "W"... */
-  letter: string;
-  /** "Monday", for screen readers. */
-  name: string;
-  /** Day of the month, like 14. */
-  dayOfMonth: number;
-  trained: boolean;
-  isToday: boolean;
-  isFuture: boolean;
-}
-
-/**
- * This week, Monday to Sunday, in the device's time zone. `nowMs` should
- * already include the server clock offset, matching how core computed
- * `trainedDays` and the streak.
- */
-export function weekStrip(
-  trainedDays: readonly string[],
-  nowMs: number,
-): WeekDay[] {
-  const trained = new Set(trainedDays);
-  const today = new Date(nowMs);
-  const mondayOffset = (today.getDay() + 6) % 7;
-  const todayKey = localDateKey(nowMs);
-  const days: WeekDay[] = [];
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate() - mondayOffset + i,
-    );
-    const date = localDateKey(d.getTime());
-    days.push({
-      date,
-      letter: (DAYS_LONG[d.getDay()] ?? "").charAt(0),
-      name: DAYS_LONG[d.getDay()] ?? "",
-      dayOfMonth: d.getDate(),
-      trained: trained.has(date),
-      isToday: date === todayKey,
-      isFuture: i > mondayOffset,
-    });
-  }
-  return days;
-}
-
 /** "Mon, 14 Dec", with the year only when it isn't the current one. */
 export function shortDateLabel(ms: number, nowMs: number): string | null {
   if (!Number.isFinite(ms)) return null;
@@ -99,45 +42,10 @@ export function shortDateLabel(ms: number, nowMs: number): string | null {
     : `${base} ${d.getFullYear()}`;
 }
 
-/** "Monday, 14 December 2026 at 09:30". */
-export function longDateLabel(ms: number): string | null {
-  if (!Number.isFinite(ms)) return null;
-  const d = new Date(ms);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()} at ${time}`;
-}
-
 /** "December 2026": the History list's section headers. */
 export function monthTitle(ms: number): string {
   const d = new Date(ms);
   return `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
-}
-
-/** "14 Dec" for a chart's x-axis. */
-export function axisDateLabel(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
-}
-
-export interface MonthSection<T> {
-  title: string;
-  items: T[];
-}
-
-/** Splits newest-first workouts into month sections, keeping their order. */
-export function groupByMonth<T>(
-  items: readonly T[],
-  startedMs: (item: T) => number,
-): MonthSection<T>[] {
-  const sections: MonthSection<T>[] = [];
-  for (const item of items) {
-    const ms = startedMs(item);
-    const title = Number.isFinite(ms) ? monthTitle(ms) : "Undated";
-    const last = sections.at(-1);
-    if (last && last.title === title) last.items.push(item);
-    else sections.push({ title, items: [item] });
-  }
-  return sections;
 }
 
 /** "+3", "−2" (a real minus sign) or "±0". */
@@ -228,19 +136,6 @@ export const SET_TYPE_LABELS: Record<KnownSetType, string> = {
   failure: "Failure",
 };
 
-export const SET_TYPE_HINTS: Record<KnownSetType, string> = {
-  normal: "Counts toward PRs and rest",
-  warmup: "No PRs, no rest after it",
-  drop: "No rest before it",
-  failure: "Taken to failure",
-};
-
-/** The next type when tapping through set types. Unknown types start over at normal. */
-export function nextSetType(type: string): KnownSetType {
-  const i = SET_TYPES.indexOf(type as KnownSetType);
-  return SET_TYPES[(i + 1) % SET_TYPES.length] ?? "normal";
-}
-
 /** Rest choices for an exercise. Null means the app default, 0 means no timer. */
 export const REST_OPTIONS: readonly (number | null)[] = [
   null,
@@ -314,11 +209,6 @@ export function roundOneRm(
   return Math.round(grams / step) * step;
 }
 
-/** A weight for a stat card, or a dash when there's none. */
-export function weightOrDash(grams: number | null, unit: WeightUnit): string {
-  return grams !== null && grams > 0 ? formatWeight(grams, unit) : "–";
-}
-
 /** Who reacted, from detail reactions: "Mira", "Mira and Jun", "Mira, Jun and Sam". */
 export function reactorNames(
   reactions: readonly { displayName: string | null }[],
@@ -326,25 +216,4 @@ export function reactorNames(
   const names = reactions.map((r) => r.displayName?.trim() || "Friend");
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-export interface ReactionGroup<R> {
-  setId: string;
-  first: R;
-  names: string[];
-}
-
-/** Reactions on the same set as one row, newest set first, so three claps read as one line. */
-export function groupReactionsBySet<
-  R extends { setId: string; displayName: string | null },
->(list: readonly R[]): ReactionGroup<R>[] {
-  const bySet = new Map<string, ReactionGroup<R>>();
-  for (const r of list) {
-    const name = r.displayName?.trim() || "Friend";
-    const g = bySet.get(r.setId);
-    if (g) {
-      if (!g.names.includes(name)) g.names.push(name);
-    } else bySet.set(r.setId, { setId: r.setId, first: r, names: [name] });
-  }
-  return [...bySet.values()];
 }

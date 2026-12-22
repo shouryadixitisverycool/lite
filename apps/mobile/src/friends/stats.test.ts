@@ -1,20 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  calendarWeeks,
   filterRankedEntries,
   groupDigits,
   groupSupersets,
   leader,
   muscleShareRows,
-  muscleTags,
   noteText,
   oneRmLabel,
-  ordinal,
   routineSavedMessage,
   rpeLabel,
   sharedExerciseLeader,
-  shares,
-  streakLabel,
   volumeLabel,
 } from "./stats";
 
@@ -36,20 +31,6 @@ describe("groupDigits", () => {
     expect(groupDigits(1234567)).toBe("1,234,567");
     expect(groupDigits(-1200)).toBe("-1,200");
     expect(groupDigits(12)).toBe("12");
-  });
-});
-
-describe("muscleTags", () => {
-  it("labels the first few muscles and counts the rest", () => {
-    expect(
-      muscleTags(["chest", "triceps", "shoulders", "lats", "biceps"]),
-    ).toEqual(["Chest", "Triceps", "Shoulders", "+2"]);
-    expect(muscleTags(["quadriceps"])).toEqual(["Quadriceps"]);
-    expect(muscleTags([])).toEqual([]);
-  });
-
-  it("title-cases a muscle from a newer app", () => {
-    expect(muscleTags(["rotatorCuff"])).toEqual(["Rotator Cuff"]);
   });
 });
 
@@ -93,45 +74,7 @@ describe("groupSupersets", () => {
   });
 });
 
-describe("calendarWeeks", () => {
-  // Wednesday 16 December 2026, local time.
-  const now = new Date(2026, 11, 16, 12).getTime();
-
-  it("lays the window out as Monday-first weeks ending this Sunday", () => {
-    const weeks = calendarWeeks(["2026-12-14", "2026-12-01"], 14, now);
-    // 3 Dec (Thu) to 16 Dec (Wed): weeks from Mon 30 Nov to Sun 20 Dec.
-    expect(weeks).toHaveLength(3);
-    expect(weeks.every((w) => w.length === 7)).toBe(true);
-    expect(weeks[0]?.[0]?.date).toBe("2026-11-30");
-    expect(weeks[2]?.[6]?.date).toBe("2026-12-20");
-    const cells = weeks.flat();
-    expect(cells.filter((c) => c.inRange)).toHaveLength(14);
-    // 1 Dec is before the window, so it isn't drawn as trained.
-    expect(cells.find((c) => c.date === "2026-12-01")?.trained).toBe(false);
-    expect(cells.find((c) => c.date === "2026-12-14")?.trained).toBe(true);
-    expect(cells.find((c) => c.isToday)?.date).toBe("2026-12-16");
-    expect(cells.find((c) => c.date === "2026-12-17")?.inRange).toBe(false);
-  });
-
-  it("covers 90 days in 13 or 14 columns", () => {
-    const weeks = calendarWeeks([], 90, now);
-    expect(weeks.flat().filter((c) => c.inRange)).toHaveLength(90);
-    expect(weeks.length).toBeGreaterThanOrEqual(13);
-    expect(weeks.length).toBeLessThanOrEqual(14);
-  });
-
-  it("returns empty for non-positive day counts", () => {
-    expect(calendarWeeks(["2026-12-16"], 0, now)).toEqual([]);
-    expect(calendarWeeks(["2026-12-16"], -5, now)).toEqual([]);
-  });
-});
-
 describe("compare helpers", () => {
-  it("splits a bar by share, and leaves an empty bar empty", () => {
-    expect(shares(3, 1)).toEqual([0.75, 0.25]);
-    expect(shares(0, 0)).toEqual([0, 0]);
-  });
-
   it("finds the leader, treating missing as last", () => {
     expect(leader(5, 3)).toBe(-1);
     expect(leader(3, 5)).toBe(1);
@@ -266,23 +209,6 @@ describe("compare helpers", () => {
       ["you", 2],
       ["noa", 3],
     ]);
-  });
-
-  it("writes ordinals", () => {
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 103].map(ordinal)).toEqual([
-      "1st",
-      "2nd",
-      "3rd",
-      "4th",
-      "11th",
-      "12th",
-      "13th",
-      "21st",
-      "22nd",
-      "103rd",
-    ]);
-    expect(streakLabel(1)).toBe("1 week");
-    expect(streakLabel(4)).toBe("4 weeks");
   });
 });
 

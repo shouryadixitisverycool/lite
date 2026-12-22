@@ -27,16 +27,6 @@ export function durationLabel(ms: number | null): string | null {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-/** The summary block line, like "3 sets Bench press" (docs/UI.md, "Friends screen"). */
-export function setsLabel(
-  count: number,
-  exerciseId: string,
-  nameOf: NameOf,
-): string {
-  const name = nameOf(exerciseId) ?? "Unknown exercise";
-  return `${count} ${count === 1 ? "set" : "sets"} ${name}`;
-}
-
 export function trainingNowLabel(
   activity: { completedSetCount: number; currentExerciseId: string | null },
   nameOf: NameOf,
@@ -46,13 +36,6 @@ export function trainingNowLabel(
   const name = nameOf(activity.currentExerciseId) ?? "Unknown exercise";
   const n = activity.completedSetCount;
   return `${name}, ${n} ${n === 1 ? "set" : "sets"} done`;
-}
-
-/** One weekday letter per week-strip day, from `localDayBoundaries`. */
-export function dayLetters(boundariesMs: readonly number[]): string[] {
-  return boundariesMs
-    .slice(0, -1)
-    .map((ms) => "SMTWTFS"[new Date(ms).getDay()] ?? "");
 }
 
 /** A timed set, like "45 s", "2:05" or "1:02:05". */
@@ -114,20 +97,6 @@ export function reactionSummary(
 export function distanceLabel(meters: number): string {
   if (meters < 1000) return `${meters} m`;
   return `${Math.round(meters / 10) / 100} km`;
-}
-
-const PR_KIND_LABELS: Record<string, string> = {
-  weight: "Weight PR",
-  reps: "Reps PR",
-  volume: "Volume PR",
-  oneRm: "1RM PR",
-  duration: "Time PR",
-  distance: "Distance PR",
-};
-
-/** The badge for one PR kind. Kinds from a newer app show as plain "PR". */
-export function prKindLabel(kind: string): string {
-  return PR_KIND_LABELS[kind] ?? "PR";
 }
 
 /** "Expires today", "Expires tomorrow" or "Expires in N days". Null when the time didn't parse. */

@@ -8,21 +8,17 @@ import { Alert } from "@/ui/alert";
 export interface RoutineList {
   /** Undefined until the first read lands. */
   data: ReadRoutinesResult | undefined;
-  /** The latest read's failure, until the next read starts. */
-  error: string | null;
   refresh: () => Promise<void>;
 }
 
 /**
  * The user's folders and routines. Re-reads on focus (the editor may have
  * saved) and after a sync cycle that changed rows (another device edited a
- * routine). A failed first read is the screen's to show, with a retry; a
- * failed refresh after that alerts once until a read succeeds.
+ * routine). A failed refresh alerts once until a read succeeds.
  */
 export function useRoutineList(): RoutineList {
   const app = useAppStore();
   const [data, setData] = useState<ReadRoutinesResult>();
-  const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
   const latest = useRef(0);
   const failing = useRef(false);
@@ -36,8 +32,6 @@ export function useRoutineList(): RoutineList {
   const refresh = useCallback(() => {
     // A slow read must not overwrite a newer one.
     const ticket = ++latest.current;
-    // A retry shows the spinner again, so the tap visibly does something.
-    setError(null);
     return app.store
       .read((db) => readRoutines(db, { ownerId: app.ownerId }))
       .then(
@@ -49,9 +43,8 @@ export function useRoutineList(): RoutineList {
         },
         (e: unknown) => {
           if (!live.current || ticket !== latest.current) return;
-          setError(String(e));
-          // Before anything has loaded, the screen shows the error with a
-          // retry. After, a failed refresh alerts once per failing streak.
+          // Folders only fill the editor's menu, so a first read that fails
+          // stays quiet. After that, one alert per failing streak.
           if (failing.current || !hasData.current) return;
           failing.current = true;
           Alert.alert("Couldn't refresh routines", String(e));
@@ -66,5 +59,5 @@ export function useRoutineList(): RoutineList {
       });
     }, [app, refresh]),
   );
-  return { data, error, refresh };
+  return { data, refresh };
 }

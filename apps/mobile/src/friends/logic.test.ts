@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   clockLabel,
-  dayLetters,
   distanceLabel,
   durationLabel,
   elapsedLabel,
   expiresLabel,
   namesLabel,
-  prKindLabel,
   reactionSummary,
-  setsLabel,
   setValueLabel,
   trainingNowLabel,
   whenLabel,
@@ -51,17 +48,6 @@ describe("durationLabel", () => {
   });
 });
 
-describe("setsLabel", () => {
-  it("puts the count before the exercise name", () => {
-    expect(setsLabel(3, "bench", name)).toBe("3 sets Bench press");
-    expect(setsLabel(1, "bench", name)).toBe("1 set Bench press");
-  });
-
-  it("names an exercise the app doesn't know", () => {
-    expect(setsLabel(2, "custom", name)).toBe("2 sets Unknown exercise");
-  });
-});
-
 describe("trainingNowLabel", () => {
   it("says Just started before the first completed set", () => {
     expect(
@@ -76,14 +62,6 @@ describe("trainingNowLabel", () => {
         name,
       ),
     ).toBe("Bench press, 4 sets done");
-  });
-});
-
-describe("dayLetters", () => {
-  it("labels each day of the strip by weekday", () => {
-    // 2026-12-14 is a Monday.
-    const boundaries = [14, 15, 16, 17].map((d) => at(d, 0));
-    expect(dayLetters(boundaries)).toEqual(["M", "T", "W"]);
   });
 });
 
@@ -188,14 +166,6 @@ describe("reactionSummary", () => {
         names: ["Friend"],
       },
     );
-  });
-});
-
-describe("prKindLabel", () => {
-  it("names known kinds and falls back for new ones", () => {
-    expect(prKindLabel("weight")).toBe("Weight PR");
-    expect(prKindLabel("oneRm")).toBe("1RM PR");
-    expect(prKindLabel("power")).toBe("PR");
   });
 });
 

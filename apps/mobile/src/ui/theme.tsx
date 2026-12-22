@@ -43,8 +43,6 @@ const dark: Colors = {
   error: "#FFA394",
 };
 
-export const palettes = { light, dark };
-
 export function useIsDark(): boolean {
   return useColorScheme() === "dark";
 }

@@ -7,8 +7,6 @@ import {
   MAX_TITLE_LENGTH,
   type RoutineDetail,
   type RoutineExerciseTemplate,
-  type RoutineFolderView,
-  type RoutineSummary,
   type RoutineValidationReason,
   type SetType,
   type Uuid,
@@ -67,75 +65,6 @@ export function restOptions(current: number | null): (number | null)[] {
 
 export function plural(n: number, noun: string, many = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : many}`;
-}
-
-/** "4 exercises · 12 sets". */
-export function routineCounts(r: {
-  exerciseCount: number;
-  setCount: number;
-}): string {
-  return `${plural(r.exerciseCount, "exercise")} · ${plural(r.setCount, "set")}`;
-}
-
-/**
- * The exercise line on a routine card: names in order, cut after `max` with
- * "+N more". An id the catalog doesn't know yet (a custom exercise still
- * syncing) reads as "Exercise".
- */
-export function exercisePreview(
-  ids: readonly Uuid[],
-  nameOf: (id: Uuid) => string | undefined,
-  max = 3,
-): string {
-  if (ids.length === 0) return "No exercises yet";
-  const names = ids.slice(0, max).map((id) => nameOf(id) ?? "Exercise");
-  const rest = ids.length - names.length;
-  return rest > 0 ? `${names.join(", ")} +${rest} more` : names.join(", ");
-}
-
-/** The first line of a note, for a one-line preview. Null when it's blank. */
-export function notePreview(notes: string | null): string | null {
-  const line = notes
-    ?.split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  return line ?? null;
-}
-
-export interface FolderGroup {
-  folder: RoutineFolderView;
-  routines: RoutineSummary[];
-}
-
-export interface RoutineGroups {
-  folders: FolderGroup[];
-  unfiled: RoutineSummary[];
-}
-
-/**
- * Routines under their folders, in folder order, with unfiled ones apart.
- * `readRoutines` already sorts both lists and maps a missing folder to null.
- */
-export function groupRoutines(data: {
-  folders: readonly RoutineFolderView[];
-  routines: readonly RoutineSummary[];
-}): RoutineGroups {
-  const byFolder = new Map<Uuid, RoutineSummary[]>(
-    data.folders.map((f) => [f.id, []]),
-  );
-  const unfiled: RoutineSummary[] = [];
-  for (const r of data.routines) {
-    const list = r.folderId === null ? undefined : byFolder.get(r.folderId);
-    if (list) list.push(r);
-    else unfiled.push(r);
-  }
-  return {
-    folders: data.folders.map((folder) => ({
-      folder,
-      routines: byFolder.get(folder.id) ?? [],
-    })),
-    unfiled,
-  };
 }
 
 // ---- Editor draft -------------------------------------------------------

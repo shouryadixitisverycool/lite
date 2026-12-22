@@ -36,13 +36,6 @@ export function countLabel(n: number, one: string, many = `${one}s`): string {
   return `${groupDigits(n)} ${n === 1 ? one : many}`;
 }
 
-/** The first `max` muscle labels, then "+N": `["Chest", "Triceps", "+2"]`. */
-export function muscleTags(muscles: readonly string[], max = 3): string[] {
-  const shown = muscles.slice(0, max).map(muscleLabel);
-  const rest = muscles.length - shown.length;
-  return rest > 0 ? [...shown, `+${rest}`] : shown;
-}
-
 /** "RPE 8" or "RPE 8.5". Null when the set has none or it's out of range. */
 export function rpeLabel(rpe: number | null | undefined): string | null {
   if (rpe === null || rpe === undefined || !Number.isFinite(rpe) || rpe <= 0)
@@ -85,88 +78,12 @@ export function groupSupersets<T>(
   );
 }
 
-export function streakLabel(weeks: number): string {
-  return `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
-}
-
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** `YYYY-MM-DD` for a local day, matching `FriendProfile.trainedDays`. */
 export function localDateKey(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-export interface CalendarCell {
-  /** `YYYY-MM-DD`, local. */
-  date: string;
-  trained: boolean;
-  /** False for days before the window or after today. They draw as blanks. */
-  inRange: boolean;
-  isToday: boolean;
-}
-
-/**
- * The profile's consistency calendar as Monday-first week columns, oldest
- * week first, covering the `days` local days ending today. Each column has
- * seven cells, Monday to Sunday.
- */
-export function calendarWeeks(
-  trainedDays: readonly string[],
-  days: number,
-  nowMs: number,
-): CalendarCell[][] {
-  if (!Number.isFinite(days) || days <= 0) return [];
-  const trained = new Set(trainedDays);
-  const today = new Date(nowMs);
-  const y = today.getFullYear();
-  const m = today.getMonth();
-  const d = today.getDate();
-  const first = new Date(y, m, d - (days - 1));
-  // Pad back to that week's Monday and on to this week's Sunday.
-  const lead = (first.getDay() + 6) % 7;
-  const trail = 6 - ((today.getDay() + 6) % 7);
-  const total = lead + days + trail;
-  const todayKey = localDateKey(nowMs);
-  const weeks: CalendarCell[][] = [];
-  for (let i = 0; i < total; i++) {
-    const day = new Date(
-      first.getFullYear(),
-      first.getMonth(),
-      first.getDate() - lead + i,
-    );
-    const date = localDateKey(day.getTime());
-    const inRange = i >= lead && i < lead + days;
-    if (i % 7 === 0) weeks.push([]);
-    weeks.at(-1)?.push({
-      date,
-      trained: inRange && trained.has(date),
-      inRange,
-      isToday: date === todayKey,
-    });
-  }
-  return weeks;
-}
-
-/** Short month name for the calendar's first day of each month. */
-export function monthLabel(dateKey: string): string {
-  const month = Number(dateKey.slice(5, 7));
-  return (
-    [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ][month - 1] ?? ""
-  );
 }
 
 export const COMPARE_RANGES: readonly { value: CompareRange; label: string }[] =
@@ -176,13 +93,6 @@ export const COMPARE_RANGES: readonly { value: CompareRange; label: string }[] =
     { value: "1y", label: "1 year" },
     { value: "all", label: "All time" },
   ];
-
-/** Each side's share of a two-way bar. Both 0 when neither side has any. */
-export function shares(a: number, b: number): [number, number] {
-  const total = Math.max(0, a) + Math.max(0, b);
-  if (total <= 0) return [0, 0];
-  return [Math.max(0, a) / total, Math.max(0, b) / total];
-}
 
 /** Which side leads: -1 for the first, 1 for the second, 0 for a tie. */
 export function leader(a: number | null, b: number | null): -1 | 0 | 1 {
@@ -311,14 +221,6 @@ export function oneRmLabel(grams: number | null, unit: WeightUnit): string {
   if (grams === null || !Number.isFinite(grams) || grams <= 0) return "";
   const step = unit === "kg" ? 500 : 453.59237;
   return `e1RM ${formatWeight(Math.round(grams / step) * step, unit)}`;
-}
-
-/** "1st", "2nd", "3rd", "11th". */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  const suffix = ["th", "st", "nd", "rd"][n % 10] ?? "th";
-  return `${n}${n % 10 > 3 ? "th" : suffix}`;
 }
 
 /** The alert after "Save as routine". Says what the routine left out and what it added. */
