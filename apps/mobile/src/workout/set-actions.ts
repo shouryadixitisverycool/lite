@@ -63,16 +63,8 @@ export interface SetActions {
   ): Promise<PrKind[] | null>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
-  /**
-   * Adds `delta` to the set's stored reps, or to `emptyReps` when it has none,
-   * clamped to 0..1000. Reads inside the transaction, so quick taps each count.
-   */
-  addReps(
-    tx: SyncStoreTx,
-    setId: Uuid,
-    delta: number,
-    emptyReps: number,
-  ): Promise<void>;
+  /** Saves the chosen count, at most 1000. */
+  setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
@@ -196,12 +188,11 @@ export function createSetActions(options: {
       });
     },
 
-    async addReps(tx, setId, delta, emptyReps) {
+    async setReps(tx, setId, reps) {
       const set = await openSet(tx, setId);
-      const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
       if (reps === set.reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { reps },
+        patch: { reps: Math.min(1000, reps) },
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,

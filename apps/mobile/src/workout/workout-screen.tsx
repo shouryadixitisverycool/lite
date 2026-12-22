@@ -15,7 +15,14 @@ import {
   unitToGrams,
 } from "@lite/core";
 import { Stack, useNavigation, usePathname, useRouter } from "expo-router";
-import { useEffect, useReducer, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
@@ -74,6 +81,13 @@ const now = () => new Date().toISOString();
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
 
+/** The deck's number pad, for a check or Finish that comes before its Done. */
+interface PadHandle {
+  setId: Uuid;
+  /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
+  save(): Promise<boolean>;
+}
+
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
@@ -131,6 +145,7 @@ export function WorkoutScreen({
   const finishing = useRef(false);
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
+  const pad = useRef<PadHandle>(null);
   // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
   const [rest, setRest] = useState<RestTimer | null>(null);
   const [pr, setPr] = useState<PrMoment | null>(null);
@@ -207,6 +222,7 @@ export function WorkoutScreen({
     setConfirming(false);
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
+    void pad.current?.save();
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
         if (!saved) {
@@ -267,6 +283,8 @@ export function WorkoutScreen({
     if (toggling.current.has(set.id)) return;
     toggling.current.add(set.id);
     try {
+      // The number on the pad is what the user sees, so it's what gets logged.
+      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
       await toggleNow(entry, set, fromDeck);
     } finally {
       toggling.current.delete(set.id);
@@ -538,7 +556,9 @@ export function WorkoutScreen({
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
         {deckEntry && deckSet && (
           <Deck
-            key={deckSet.id}
+            // By unit too, so a number typed in kg can't be saved as lb.
+            key={`${deckSet.id} ${app.weightUnit}`}
+            ref={pad}
             app={app}
             entry={deckEntry}
             set={deckSet}
@@ -1036,6 +1056,7 @@ type Field = "weight" | "reps";
  * second opens the number pad in place of the editor and rest strip.
  */
 function Deck(props: {
+  ref: Ref<PadHandle>;
   app: AppStore;
   entry: EntryView;
   set: SetRow;
@@ -1064,6 +1085,8 @@ function Deck(props: {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
   const weightG = live ?? storedG;
+  // Bumped to remount the stepper, which keeps a dragged weight of its own.
+  const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
@@ -1078,6 +1101,7 @@ function Deck(props: {
   };
 
   const draft = pad ? Number(pad.draft) : 0;
+  const typed = pad !== null && !pad.fresh;
   const draftValid =
     pad !== null &&
     pad.draft !== "" &&
@@ -1086,33 +1110,35 @@ function Deck(props: {
       ? draft <= gramsToUnit(MAX_GRAMS, unit)
       : Number.isInteger(draft) && draft <= 1000);
 
-  function confirmPad() {
-    setPad(null);
-    if (field === "weight") {
-      const typed = typedWeight(
-        unitToGrams(draft, unit),
-        storedG,
-        hint?.weightG ?? null,
-        unit,
-      );
-      if (!typed) return;
-      if (typed.confirm) Haptic.confirm();
-      void write((tx) => app.actions.setWeight(tx, set.id, typed.grams));
-    } else {
-      const base = hint?.reps ?? 0;
-      void write((tx) =>
-        app.actions.addReps(tx, set.id, draft - (set.reps ?? base), base),
-      );
+  async function setWeight(grams: number) {
+    const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
+    if (!saved) {
+      setLive(null);
+      setStepper((n) => n + 1);
     }
+    return saved;
+  }
+  const setReps = (n: number) =>
+    write((tx) => app.actions.setReps(tx, set.id, n));
+
+  async function confirmPad() {
+    setPad(null);
+    if (field === "reps") return setReps(draft);
+    const next = typedWeight(
+      unitToGrams(draft, unit),
+      storedG,
+      hint?.weightG ?? null,
+      unit,
+    );
+    if (!next) return true;
+    if (next.confirm) Haptic.confirm();
+    return setWeight(next.grams);
   }
 
-  const setReps = (n: number) => {
-    Haptic.tick();
-    const base = hint?.reps ?? 0;
-    void write((tx) =>
-      app.actions.addReps(tx, set.id, n - (set.reps ?? base), base),
-    );
-  };
+  useImperativeHandle(props.ref, () => ({
+    setId: set.id,
+    save: async () => !typed || (draftValid && confirmPad()),
+  }));
 
   const shown = (f: Field, value: number | null) =>
     pad && field === f
@@ -1121,6 +1147,7 @@ function Deck(props: {
         ? "–"
         : String(value);
   const index = props.entry.sets.indexOf(set);
+  const checkOff = typed && !draftValid;
 
   return (
     <View>
@@ -1172,10 +1199,15 @@ function Deck(props: {
         </Pressable>
         <View style={styles.grow} />
         <Pressable
-          style={[styles.bigCheck, done && styles.checkDone]}
+          style={[
+            styles.bigCheck,
+            done && styles.checkDone,
+            checkOff && styles.disabled,
+          ]}
           onPress={props.onToggle}
+          disabled={checkOff}
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
+          accessibilityState={{ checked: done, disabled: checkOff }}
           accessibilityLabel="This set done"
         >
           <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
@@ -1190,22 +1222,21 @@ function Deck(props: {
             decimals={field === "weight"}
             doneDisabled={!draftValid}
             onKey={(k) => setPad((p) => p && padPress(p, k))}
-            onDone={confirmPad}
+            onDone={() => void confirmPad()}
           />
         </View>
       ) : (
         <View style={styles.editor}>
           {field === "weight" ? (
             <NumberStepper
+              key={stepper}
               valueGrams={storedG ?? 0}
               equipment={props.equipment}
               unit={unit}
               lastTimeGrams={hint?.weightG ?? null}
               onChange={setLive}
               onOpenPad={() => press("weight")}
-              onCommit={(g) =>
-                void write((tx) => app.actions.setWeight(tx, set.id, g))
-              }
+              onCommit={(g) => void setWeight(g)}
             />
           ) : (
             <View style={styles.repStrip}>
@@ -1213,7 +1244,10 @@ function Deck(props: {
                 <Pressable
                   key={n}
                   style={[styles.rep, n === reps && styles.repOn]}
-                  onPress={() => setReps(n)}
+                  onPress={() => {
+                    Haptic.tick();
+                    void setReps(n);
+                  }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: n === reps }}
                   accessibilityLabel={`${n} reps`}
@@ -1238,6 +1272,7 @@ const useStyles = themedStyles((c, dark) => ({
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
   header: {
     flexDirection: "row",
