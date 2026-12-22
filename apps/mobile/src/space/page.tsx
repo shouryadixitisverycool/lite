@@ -232,7 +232,7 @@ const useStyles = themedStyles((c) => ({
   grow: { flex: 1 },
   body: { paddingHorizontal: 20, gap: 16 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  title: { flex: 1, fontSize: 44, lineHeight: 46, fontWeight: "800" },
+  title: { flex: 1, fontSize: 44, lineHeight: 50, fontWeight: "800" },
   heading: { fontSize: 26, fontWeight: "800", marginTop: 12 },
   footer: {
     position: "absolute",

@@ -27,8 +27,8 @@ const typeName = (t: string) =>
 
 /** A set in words: "Set 2, 80 kg × 8, done". */
 function setLabel(s: LiveSet, unit: "kg" | "lb") {
-  const w = s.weightG ?? s.hint?.weightG;
-  const r = s.reps ?? s.hint?.reps;
+  const w = s.plan.weightG;
+  const r = s.plan.reps;
   return [
     s.type === "normal" ? `Set ${s.label}` : typeName(s.type),
     [w != null ? formatWeight(w, unit) : null, r != null ? `× ${r}` : null]
@@ -197,9 +197,7 @@ function Row({
   const held = useSharedValue(0);
   const base = useRef(0);
   const [lifted, setLifted] = useState(false);
-  const ceiling = ceilingFor(
-    ...entry.sets.map((s) => s.weightG ?? s.hint?.weightG),
-  );
+  const ceiling = ceilingFor(...entry.sets.map((s) => s.plan.weightG));
 
   // Hold the name to pick the exercise up, then carry it past its neighbours.
   const js = useRef({ lift() {}, carry(_d: number) {}, drop() {} });
@@ -311,13 +309,13 @@ function Row({
           <SetBlock
             key={s.id}
             set={{
-              weightG: s.weightG ?? s.hint?.weightG ?? null,
-              reps: s.reps ?? s.hint?.reps ?? null,
+              weightG: s.plan.weightG,
+              reps: s.plan.reps,
             }}
             text={blockText(
               {
-                weightG: s.weightG ?? s.hint?.weightG ?? null,
-                reps: s.reps ?? s.hint?.reps ?? null,
+                weightG: s.plan.weightG,
+                reps: s.plan.reps,
               },
               unit,
             )}

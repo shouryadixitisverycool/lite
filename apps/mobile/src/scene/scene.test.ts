@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockHeight, blockWidth, fitType, isThrow } from "./block-size";
-import { mondayOf, weekRuns } from "./timeline-data";
+import { mondayOf, type Tower, toWeeks, weekRuns } from "./timeline-data";
 import {
   dayX,
   LEVEL,
@@ -75,6 +75,38 @@ describe("weekRuns", () => {
     expect(weekRuns([monday + 1, monday + 9, monday + 22])).toEqual([
       [monday, monday + 14],
       [monday + 21, monday + 28],
+    ]);
+  });
+});
+
+describe("toWeeks", () => {
+  it("adds up a week and keeps each muscle at the same depth", () => {
+    const monday = mondayOf(20000);
+    const t = (day: number, ...segments: [number, number, number][]) =>
+      ({
+        day,
+        segments: segments.map(([group, sets, prs]) => ({ group, sets, prs })),
+      }) as Tower;
+    const weeks = toWeeks([
+      t(monday + 0.5, [2, 4, 0], [0, 3, 1]),
+      t(monday + 2.5, [0, 2, 0], [1, 5, 0]),
+      t(monday + 7.5, [4, 1, 0]),
+    ]);
+    expect(weeks).toEqual([
+      {
+        day: monday + 3.5,
+        sets: 14,
+        segments: [
+          { group: 0, sets: 5, prs: 1 },
+          { group: 1, sets: 5, prs: 0 },
+          { group: 2, sets: 4, prs: 0 },
+        ],
+      },
+      {
+        day: monday + 10.5,
+        sets: 1,
+        segments: [{ group: 4, sets: 1, prs: 0 }],
+      },
     ]);
   });
 });

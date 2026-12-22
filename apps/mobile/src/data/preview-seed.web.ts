@@ -75,7 +75,12 @@ export async function seedPreviewYears(
       syncError: false,
     });
     for (const [position, [name, kg, reps, sets]] of day.lifts.entries()) {
-      if (k % 7 === 3 && position === day.lifts.length - 1) continue;
+      // Life: short sessions, a knee that kept legs out for six weeks, a
+      // block of extra pressing, and fewer sets back when it all started.
+      const wave = Math.sin(back / 23) + Math.sin(back / 9.7);
+      if (position > 1 && wave < -0.6) continue;
+      if (day.title === "Legs" && back % 365 > 150 && back % 365 < 192)
+        continue;
       const entryId = id("0b", n++);
       await tx.upsertEntry({
         id: entryId,
@@ -88,7 +93,12 @@ export async function seedPreviewYears(
         notes: null,
         syncError: false,
       });
-      for (let i = 0; i < sets; i++) {
+      const extra = day.title === "Push" && back % 365 > 230 ? 1 : 0;
+      const count = Math.max(
+        1,
+        Math.round((sets + extra) * Math.max(0.55, 1 - back / 1800)),
+      );
+      for (let i = 0; i < count; i++) {
         const w = Math.max(
           0,
           Math.round((kg * strength + i * 2.5) / 2.5) * 2.5,
@@ -107,7 +117,7 @@ export async function seedPreviewYears(
           rpe: null,
           completedAt: new Date(started + (n % 50) * 60_000).toISOString(),
           prKinds:
-            k % 13 === 0 && position === 0 && i === sets - 1 ? ["oneRm"] : [],
+            k % 13 === 0 && position === 0 && i === count - 1 ? ["oneRm"] : [],
           syncError: false,
         });
       }

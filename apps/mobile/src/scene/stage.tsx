@@ -114,8 +114,8 @@ export const Stage = memo(function Stage({
   const { small } = stepSizes(equipment, unit);
 
   const saved = {
-    grams: set.weightG ?? set.hint?.weightG ?? null,
-    reps: set.reps ?? set.hint?.reps ?? null,
+    grams: set.plan.weightG,
+    reps: set.plan.reps,
   };
   // What the finger says right now. Null once it has let go and saved.
   const [draft, setDraft] = useState<{ grams?: number; reps?: number }>({});

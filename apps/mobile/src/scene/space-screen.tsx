@@ -338,12 +338,17 @@ export function SpaceScreen() {
         .maxPointers(1)
         .minDistance(8)
         .enabled(timelineOn)
-        .onStart((e) => {
-          axis.value =
-            Math.abs(e.translationX) >= Math.abs(e.translationY) ? "x" : "y";
-          from.value = axis.value === "x" ? cam.value : tilt.value;
+        .onStart(() => {
+          axis.value = "";
         })
         .onUpdate((e) => {
+          if (axis.value === "") {
+            // Both are still zero when the pan starts, so wait to see where it goes.
+            if (Math.hypot(e.translationX, e.translationY) < 3) return;
+            axis.value =
+              Math.abs(e.translationX) >= Math.abs(e.translationY) ? "x" : "y";
+            from.value = axis.value === "x" ? cam.value : tilt.value;
+          }
           if (axis.value === "x") {
             const d =
               from.value - e.translationX / pixelsPerDay(level.value, width);
@@ -370,7 +375,7 @@ export function SpaceScreen() {
               damping: 22,
               velocity: v,
             });
-          } else {
+          } else if (axis.value === "y") {
             const to = tilt.value + e.velocityY / 1400 > 0.5 ? 1 : 0;
             tilt.value = withSpring(to, SPRING);
           }
@@ -809,7 +814,7 @@ const useStyles = themedStyles((c) => ({
     alignItems: "flex-start",
     gap: 12,
   },
-  title: { fontSize: 46, lineHeight: 48, fontWeight: "800" },
+  title: { fontSize: 46, lineHeight: 54, fontWeight: "800" },
   subRow: {
     flexDirection: "row",
     gap: 14,

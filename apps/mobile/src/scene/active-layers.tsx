@@ -101,8 +101,8 @@ export function ActiveLayers({
     if (!current) return;
     const { set, entry } = current;
     const sets = entry.sets.map((s) => ({
-      weightG: s.weightG ?? s.hint?.weightG ?? null,
-      reps: s.reps ?? s.hint?.reps ?? null,
+      weightG: s.plan.weightG,
+      reps: s.plan.reps,
     }));
     const i = entry.sets.findIndex((s) => s.id === set.id);
     const floor = stageH - STAGE_DOCK;
@@ -291,7 +291,6 @@ export function ActiveLayers({
     ];
   })();
 
-  const last = current?.set.hint;
   const here = current
     ? current.entry.sets.findIndex((s) => s.id === current.set.id)
     : 0;
@@ -351,8 +350,8 @@ export function ActiveLayers({
               data={lift.data}
               group={current.entry.group}
               front={current.entry.sets.map((s) => ({
-                weightG: s.weightG ?? s.hint?.weightG ?? null,
-                reps: s.reps ?? s.hint?.reps ?? null,
+                weightG: s.plan.weightG,
+                reps: s.plan.reps,
                 done: s.done,
               }))}
               unit={app.weightUnit}
@@ -432,7 +431,7 @@ export function ActiveLayers({
                   <Text style={styles.last} numberOfLines={1}>
                     {current.entry.notes}
                   </Text>
-                ) : last?.weightG != null || last?.reps != null ? null : (
+                ) : current.entry.lastTime.length > 0 ? null : (
                   <Text style={styles.last}>First time</Text>
                 )}
               </View>

@@ -50,6 +50,11 @@ export interface LiveSet extends SetRow {
   label: string;
   /** Last time's numbers for this set. */
   hint: WeightReps | null;
+  /**
+   * What logging it now would log: what's entered, else last time's, else the
+   * set before it, for a set last time didn't have.
+   */
+  plan: WeightReps;
 }
 
 export interface LiveEntry extends Omit<EntryView, "sets"> {
@@ -205,6 +210,36 @@ interface Pending {
   reps?: number;
 }
 
+function withPlans(
+  entry: EntryView,
+  labels: readonly string[],
+  pending: ReadonlyMap<Uuid, Pending>,
+): LiveSet[] {
+  const out: LiveSet[] = [];
+  for (const [i, s] of entry.sets.entries()) {
+    const p = pending.get(s.id);
+    const hint = hintFor(i, entry.lastTime);
+    const weightG = p?.weightG ?? s.weightG;
+    const reps = p?.reps ?? s.reps;
+    const before = out[i - 1];
+    // A warm-up's weight isn't a plan for a working set.
+    const carry = before?.type === s.type ? before.plan : null;
+    out.push({
+      ...s,
+      weightG,
+      reps,
+      done: p?.done ?? s.completedAt !== null,
+      label: labels[i] ?? "",
+      hint,
+      plan: {
+        weightG: weightG ?? hint?.weightG ?? carry?.weightG ?? null,
+        reps: reps ?? hint?.reps ?? carry?.reps ?? null,
+      },
+    });
+  }
+  return out;
+}
+
 /** Everything you can do to the open workout. Taps show at once and the save follows. */
 function useSession(
   view: WorkoutView | null,
@@ -266,17 +301,7 @@ function useSession(
           exercise,
           name: exercise?.name ?? "Unknown exercise",
           group: muscleGroup(exercise?.primaryMuscles),
-          sets: e.sets.map((s, i) => {
-            const p = pending.get(s.id);
-            return {
-              ...s,
-              weightG: p?.weightG ?? s.weightG,
-              reps: p?.reps ?? s.reps,
-              done: p?.done ?? s.completedAt !== null,
-              label: labels[i] ?? "",
-              hint: hintFor(i, e.lastTime),
-            };
-          }),
+          sets: withPlans(e, labels, pending),
         };
       }),
     [view, custom, pending],
@@ -357,10 +382,8 @@ function useSession(
         // On screen now. Saving, the record check and sync all come after.
         patch(setId, {
           done: true,
-          ...(set.weightG === null &&
-            set.hint?.weightG != null && { weightG: set.hint.weightG }),
-          ...(set.reps === null &&
-            set.hint?.reps != null && { reps: set.hint.reps }),
+          ...(set.plan.weightG !== null && { weightG: set.plan.weightG }),
+          ...(set.plan.reps !== null && { reps: set.plan.reps }),
         });
         goOn(setId);
         const seconds = restSecondsAfter(
@@ -371,6 +394,17 @@ function useSession(
         setRest(seconds === null ? null : startRest(Date.now(), seconds));
         const out: { earned: PrKind[] | null } = { earned: null };
         void write(async (tx) => {
+          // Core fills last time's numbers itself. Ones carried from the set
+          // before are only this screen's idea, so they're written first.
+          const { plan, hint } = set;
+          if (
+            set.weightG === null &&
+            hint?.weightG == null &&
+            plan.weightG !== null
+          )
+            await app.actions.setWeight(tx, setId, plan.weightG);
+          if (set.reps === null && hint?.reps == null && plan.reps !== null)
+            await app.actions.addReps(tx, setId, plan.reps, 0);
           out.earned = await app.actions.completeSet(tx, setId, now());
         }).then((saved) => {
           busy.current.delete(setId);
@@ -414,7 +448,7 @@ function useSession(
       },
 
       setReps(set, reps) {
-        const base = set.reps ?? set.hint?.reps ?? 0;
+        const base = set.reps ?? 0;
         if (reps === set.reps) return;
         patch(set.id, { reps });
         void write((tx) =>

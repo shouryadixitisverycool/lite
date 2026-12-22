@@ -36,10 +36,11 @@ export function useNest(
   const still = useStill();
   return useAnimatedStyle(() => {
     const L = level.value;
-    const away = clamp01(L - index);
+    // The outermost layer has nothing past it to hand over to.
+    const away = out === null ? 0 : clamp01(L - index);
     const into = clamp01(L - (index - 1));
     const opacity = (1 - smooth(away, 0.4, 0.92)) * smooth(into, 0.08, 0.6);
-    const hidden = L >= index + 1 || (inner !== null && L <= index - 1);
+    const hidden = away >= 1 || (inner !== null && L <= index - 1);
     const show = {
       opacity,
       display: hidden ? ("none" as const) : ("flex" as const),

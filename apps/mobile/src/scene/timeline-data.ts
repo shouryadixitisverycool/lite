@@ -223,3 +223,34 @@ export function mondayOf(day: number): number {
   const d = Math.floor(day);
   return d - ((((d + 3) % 7) + 7) % 7);
 }
+
+/** A week, or a day, as something the timeline can stand on the ground. */
+export type Pile = Pick<Tower, "day" | "segments" | "sets">;
+
+/**
+ * Towers fused into weeks for the far zooms, with the same muscle always at
+ * the same depth, so the colours run across the year in layers and a month
+ * without legs is a layer that stops.
+ */
+export function toWeeks(towers: readonly Tower[]): Pile[] {
+  const weeks: { monday: number; sets: number[]; prs: number[] }[] = [];
+  for (const t of towers) {
+    const monday = mondayOf(t.day);
+    let w = weeks.at(-1);
+    if (w?.monday !== monday) {
+      w = { monday, sets: [], prs: [] };
+      weeks.push(w);
+    }
+    for (const s of t.segments) {
+      w.sets[s.group] = (w.sets[s.group] ?? 0) + s.sets;
+      w.prs[s.group] = (w.prs[s.group] ?? 0) + s.prs;
+    }
+  }
+  return weeks.map((w) => ({
+    day: w.monday + 3.5,
+    sets: w.sets.reduce((a, b) => a + (b ?? 0), 0),
+    segments: w.sets.flatMap((sets, group) =>
+      sets ? [{ group, sets, prs: w.prs[group] ?? 0 }] : [],
+    ),
+  }));
+}

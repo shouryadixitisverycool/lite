@@ -39,7 +39,7 @@ export function Skyline({
   const ceilings = new Map(
     entries.map((e) => [
       e.id,
-      ceilingFor(...e.sets.map((s) => s.weightG ?? s.hint?.weightG)),
+      ceilingFor(...e.sets.map((s) => s.plan.weightG)),
     ]),
   );
 
@@ -98,7 +98,7 @@ export function Skyline({
           {flat.map(({ set, entry }, i) => {
             const h = Math.round(
               blockHeight(
-                set.weightG ?? set.hint?.weightG ?? 0,
+                set.plan.weightG ?? 0,
                 ceilings.get(entry.id) ?? 1,
                 10,
                 38,
