@@ -213,11 +213,18 @@ The app shows one list of reactions and comments on your workouts. What you've s
 One migration adds the columns and tables. Workout reactions get their own table, because the previous release can't read a `reactions` row without a `set_id`.
 
 - `friend_rev` on `sync_state`, `workouts` and `custom_exercises` starts equal to `rev`, so cursors that phones already hold stay valid.
+- New accounts start at `friend_rev = 1`.
 - `friendships.since_rev` starts as `NULL`, so existing friends still get every tombstone they're owed.
 - A version 1 or 2 phone that hadn't pulled a reaction made before the migration gets it when that workout next changes, or when the app updates.
 - Existing set reactions become visible to all of the workout owner's friends. They were made when only the owner could see them. We accept that for claps on PR sets.
 
-**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it. It also doesn't move `friend_rev`, so friends miss what was logged or deleted in the meantime. After upgrading again, run `UPDATE server_meta SET epoch = gen_random_uuid()` with the server stopped, as after a restore. Every phone then does a full resync.
+**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it. It also doesn't move `friend_rev`, so friends miss what was logged or deleted in the meantime. If you did roll back, then after upgrading again, stop the server and run this. Every phone does a full resync.
+
+```sql
+UPDATE workouts w SET friend_rev = s.friend_rev FROM sync_state s
+WHERE s.user_id = w.owner_id AND w.friend_rev IS NULL AND NOT w.private AND NOT w.deleted;
+UPDATE server_meta SET epoch = gen_random_uuid();
+```
 
 **Restoring a backup** taken before a workout was made private makes it visible again. Check with the group after a restore.
 
