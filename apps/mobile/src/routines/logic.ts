@@ -163,11 +163,12 @@ export type FillColumn = "weight" | "reps";
 
 /**
  * How a field relates to its lead, the first set of the same type.
- * - `follows`: takes whatever is typed in the lead.
+ * - `follows`: empty or equal to the lead, so it takes whatever is typed there.
+ * - `filled`: typing in the lead filled it. It also follows the next lead if this one goes.
  * - `differs`: loaded or copied with its own value, so typing in the lead leaves it alone.
  * - `typed`: the user typed here. Nothing overwrites it, even when it equals the lead.
  */
-export type FillState = "follows" | "differs" | "typed";
+export type FillState = "follows" | "filled" | "differs" | "typed";
 
 /** A planned set as the editor holds it: weight and reps as typed text. */
 export interface DraftSet {
@@ -286,8 +287,10 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
 
 /**
  * Works out what follows what after sets load, go or change type. Only sets
- * with a new lead are looked at again: their fields follow it when they're
- * empty or equal to it. Values never change here, and typed fields stay typed.
+ * with a new lead are looked at again. A filled field keeps following when its
+ * lead goes and the next set of the type takes over. Any other field follows
+ * if it's empty or equal to the new lead. Values never change here, and typed
+ * fields stay typed.
  */
 function linkSets(
   sets: DraftSet[],
@@ -296,11 +299,15 @@ function linkSets(
   const oldLeads = new Map(
     before.map((s, i) => [s.key, leadOf(before, i)?.key]),
   );
+  const oldTypes = new Map(before.map((s) => [s.key, s.type]));
   return sets.map((s, i) => {
     const lead = leadOf(sets, i);
     if (lead === null || lead.key === oldLeads.get(s.key)) return s;
+    const handedOn =
+      oldTypes.get(s.key) === s.type && oldTypes.get(lead.key) === s.type;
     const link = (column: FillColumn): FillState => {
-      if (s.fill[column] === "typed") return "typed";
+      const now = s.fill[column];
+      if (now === "typed" || (now === "filled" && handedOn)) return now;
       return s[column] === "" || s[column] === lead[column]
         ? "follows"
         : "differs";
@@ -327,12 +334,14 @@ export function typeInSet(
   return sets.map((s) => {
     if (s === edited)
       return { ...s, [column]: text, fill: { ...s.fill, [column]: "typed" } };
-    if (!leads || s.type !== edited.type || s.fill[column] !== "follows")
-      return s;
+    const state = s.fill[column];
+    if (!leads || s.type !== edited.type) return s;
+    if (state !== "follows" && state !== "filled") return s;
+    const fill: DraftSet["fill"] = { ...s.fill, [column]: "filled" };
     return column === "weight"
       ? // With the lead's stored grams, so the same text saves as the same weight.
-        { ...s, weight: text, loadedWeight: edited.loadedWeight }
-      : { ...s, reps: text };
+        { ...s, weight: text, loadedWeight: edited.loadedWeight, fill }
+      : { ...s, reps: text, fill };
   });
 }
 
@@ -347,7 +356,13 @@ export function addSet(sets: readonly DraftSet[]): DraftSet[] {
     leadOf(sets, sets.length - 1) === null
   )
     return linkSets(next, sets);
-  return [...sets, { ...added, fill: last.fill }];
+  // Nobody typed in the copy itself.
+  const copied = (column: FillColumn): FillState =>
+    last.fill[column] === "typed" ? "differs" : last.fill[column];
+  return [
+    ...sets,
+    { ...added, fill: { weight: copied("weight"), reps: copied("reps") } },
+  ];
 }
 
 export function removeSet(sets: readonly DraftSet[], key: string): DraftSet[] {
@@ -679,7 +694,11 @@ export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
     ...d,
     exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
       ...e,
-      sets: sets.map(({ key: _s, fill: _f, ...s }) => s),
+      sets: sets.map(({ key: _s, fill: _f, loadedWeight, ...s }) => ({
+        ...s,
+        // Stored grams only count while their text is still the weight.
+        grams: loadedWeight?.text === s.weight ? loadedWeight.grams : null,
+      })),
     })),
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
