@@ -325,7 +325,7 @@ describe("exercise picker and custom exercises", () => {
   async function startWorkout() {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await fireEvent.press(await findButton("Start workout"));
+    await fireEvent.press(await findButton("Start empty workout"));
     expect(await screen.findByText("0/0 sets")).toBeTruthy();
     return router;
   }
@@ -387,7 +387,7 @@ describe("exercise picker and custom exercises", () => {
     // The barbell's plates-per-side line shows, so equipment resolved.
     await fireEvent.press(button("Edit weight and reps"));
     // A new exercise has no last time, so it needs reps before it can be ticked.
-    await fireEvent.press(screen.getByRole("button", { name: "+" }));
+    await fireEvent.press(screen.getByRole("button", { name: "One rep more" }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByText("1/1 sets")).toBeTruthy();
 
@@ -626,7 +626,7 @@ describe("exercise picker and custom exercises", () => {
       "It was finished on another device, so nothing was added.",
     );
     expect(entryRows()).toHaveLength(0);
-    expect(await findButton("Start workout")).toBeTruthy();
+    expect(await findButton("Start empty workout")).toBeTruthy();
   });
 
   it("keeps the exercise but skips the add when Save and add meets a finished workout", async () => {

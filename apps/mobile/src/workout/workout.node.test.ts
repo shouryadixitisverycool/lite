@@ -116,11 +116,48 @@ describe("completeSet", () => {
     const id = today.setIds[0]?.[0] as Uuid;
 
     // Reps fills from hint (8); 70 kg x 8 beats 60 kg x 8 on weight, oneRm, volume.
-    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    const earned = await t.run((tx) => t.actions.completeSet(tx, id, NOW));
 
+    expect(earned).toEqual(["weight", "oneRm", "volume"]);
     expect(await t.getSet(id)).toMatchObject({
       weightG: 70_000,
       reps: 8,
+      completedAt: NOW,
+      prKinds: ["weight", "oneRm", "volume"],
+    });
+    const view = await t.read();
+    expect(view?.entries[0]?.sets[0]?.prKinds).toEqual([
+      "weight",
+      "oneRm",
+      "volume",
+    ]);
+  });
+
+  it("returns no PRs when the set doesn't beat history", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[80_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[60_000, 5, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    expect(await t.run((tx) => t.actions.completeSet(tx, id, NOW))).toEqual([]);
+  });
+
+  it("leaves a set that's already done alone, so a double tap earns nothing twice", async () => {
+    const t = await setup();
+    await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [BENCH, [[70_000, 8, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+    await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+
+    const later = "2026-12-16T09:31:00.000Z";
+    expect(
+      await t.run((tx) => t.actions.completeSet(tx, id, later)),
+    ).toBeNull();
+    expect(await t.getSet(id)).toMatchObject({
       completedAt: NOW,
       prKinds: ["weight", "oneRm", "volume"],
     });
@@ -588,7 +625,7 @@ describe("set edits after Finish", () => {
       (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
       (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
       (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
-    ]) {
+    ] as ((tx: SyncStoreTx) => Promise<unknown>)[]) {
       await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
     }
     expect(await t.getSet(id)).toMatchObject({
@@ -613,7 +650,7 @@ describe("edits to a set Finish deleted", () => {
       (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
       (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
       (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
-    ]) {
+    ] as ((tx: SyncStoreTx) => Promise<unknown>)[]) {
       await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
     }
   });
@@ -687,6 +724,7 @@ describe("readActiveWorkout", () => {
         weightG: null,
         reps: null,
         completedAt: null,
+        prKinds: [],
       },
       {
         id: today.setIds[0]![1],
@@ -694,8 +732,15 @@ describe("readActiveWorkout", () => {
         weightG: 70_000,
         reps: 5,
         completedAt: "2026-12-16T09:00:00.000Z",
+        prKinds: [],
       },
     ]);
+    expect(view).toMatchObject({
+      title: "W",
+      notes: null,
+      startedAt: "2026-12-16T09:00:00.000Z",
+    });
+    expect(view?.entries[0]?.notes).toBeNull();
     expect(view?.entries[0]?.lastTime).toEqual([
       { weightG: 60_000, reps: 8 },
       { weightG: 62_500, reps: 6 },

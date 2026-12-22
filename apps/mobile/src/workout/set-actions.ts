@@ -3,6 +3,7 @@ import {
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
+  type PrKind,
   patchSetAndRecomputeExercisePrs,
   readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
@@ -29,7 +30,7 @@ export class WorkoutFinishedError extends Error {
 export interface SetActions {
   /**
    * Starts a workout unless the owner already has one open, so a second tap
-   * on "Start workout" before the screen re-reads adds nothing.
+   * on "Start empty workout" before the screen re-reads adds nothing.
    */
   startWorkout(
     tx: SyncStoreTx,
@@ -53,12 +54,15 @@ export interface SetActions {
   /**
    * Logs a set. Empty weight and reps take last time's values first (docs/UI.md, "The set row").
    * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
+   * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
+   * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
+   * nothing when the set was already done, e.g. a second tap before the screen re-read.
    */
   completeSet(
     tx: SyncStoreTx,
     setId: Uuid,
     completedAt: Timestamp,
-  ): Promise<void>;
+  ): Promise<PrKind[] | null>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
   /**
@@ -148,6 +152,9 @@ export function createSetActions(options: {
 
     async completeSet(tx, setId, completedAt) {
       const set = await openSet(tx, setId);
+      // A completed set stays as it is, so a double tap keeps its time and
+      // earns nothing twice.
+      if (set.completedAt !== null) return null;
       let fill: Partial<WeightReps> = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
@@ -164,7 +171,7 @@ export function createSetActions(options: {
         fill = fillFromHint(set, hintFor(index, lastTime));
       }
       await assertRepsLogged(tx, set.entryId, fill.reps ?? set.reps);
-      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+      return patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { ...fill, completedAt },
         alwaysIncludePrKinds: true,
         loadPriorBest,

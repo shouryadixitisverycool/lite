@@ -93,6 +93,19 @@ ARCHITECTURE.md describes the screen. From the research:
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
 
+## Settings
+
+One scrolling screen of grouped cards, in this order:
+
+- **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
+- **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
+- **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
+- **Server.** The URL, your username, and a one-time sign-up code to share with someone who has no account yet.
+- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
+- **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
+
+The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
+
 ## Not building
 
 - A feed, comments, public profiles, share graphics, "suggested athletes" (Hevy).
@@ -112,7 +125,6 @@ Copied files keep their upstream license header and get a line in the README's c
 
 ## Not designed yet
 
-- Settings: sync errors ("N changes couldn't sync"), the import screen and its upload count, "N workouts skipped because you deleted them", devices and sign-out.
 - Body weight entry (decision 10 in the sync spec).
 - Routines and the routine editor.
 - The finish dialog. It needs the count of sets it will drop ("Finish and drop 3 sets you didn't do?") and the disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone).

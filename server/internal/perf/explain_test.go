@@ -257,7 +257,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		}},
 		{Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{
 			"workoutId": wid, "exerciseId": fx.ds.ExerciseEntries[0].ExerciseID, "position": 0,
-			"supersetGroup": nil, "restSeconds": nil, "notes": nil,
+			"supersetGroup": nil, "restSeconds": nil, "sides": nil, "notes": nil,
 		}},
 		{Entity: "set", ID: sid, Kind: "upsert", Fields: map[string]any{
 			"workoutId": wid, "entryId": eid, "position": 0, "type": "normal", "weightG": 60000, "reps": 5,

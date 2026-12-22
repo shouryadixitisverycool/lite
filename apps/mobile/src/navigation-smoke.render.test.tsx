@@ -340,14 +340,19 @@ describe("navigation render smoke test", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
 
     const startWorkout = await screen.findByRole("button", {
-      name: "Start workout",
+      name: "Start empty workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("Friends")).toBeTruthy();
+    // The tab bar shows on home. "Friends" is also the header link, so ask for the tab.
+    expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
+    expect(screen.getByText("This week")).toBeTruthy();
+    expect(screen.getByText("Your first workout goes here")).toBeTruthy();
 
     // 4. Starting a workout renders the workout screen with the header Friends link.
     await fireEvent.press(startWorkout);
     expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    expect(screen.getByText("Empty workout")).toBeTruthy();
+    expect(screen.getByLabelText("Workout title")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
 
@@ -376,16 +381,16 @@ describe("navigation render smoke test", () => {
       ),
     );
     expect(screen.getByText("0/1 sets")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "+" }));
+    await fireEvent.press(screen.getByRole("button", { name: "One rep more" }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByText("1/1 sets")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
-    const friendsLink = screen.getByText("Friends");
+    const friendsLink = screen.getByRole("tab", { name: "Friends" });
     expect(friendsLink).toBeTruthy();
 
-    // 5. Opening Friends navigates to /friends and renders both empty and populated states.
+    // 5. Opening Friends from the tab bar navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);
     await waitFor(() => {
       expect(screen.getByText("No friends yet")).toBeTruthy();
