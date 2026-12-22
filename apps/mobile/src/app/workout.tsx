@@ -74,6 +74,8 @@ import { WorkoutFinishedError } from "@/workout/set-actions";
 
 const MAX_GRAMS = 1_000_000;
 const RECORD_MS = 5000;
+/** As long as the rep a logged set plays, less the settling. */
+const REP_MS = 1450;
 
 export default function WorkoutRoute() {
   const { view } = useWorkout();
@@ -127,6 +129,8 @@ function Training({
   const [setId, setSetId] = useState<Uuid | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [logging, setLogging] = useState<Uuid | null>(null);
+  /** The lift whose last rep is still moving. The view stays on it till then. */
+  const [rep, setRep] = useState<ReturnType<typeof moveFor> | null>(null);
   const [record, setRecord] = useState<{
     title: string;
     value: string;
@@ -167,6 +171,12 @@ function Training({
     return () => clearTimeout(t);
   }, [record]);
 
+  useEffect(() => {
+    if (rep === null) return;
+    const t = setTimeout(() => setRep(null), REP_MS);
+    return () => clearTimeout(t);
+  }, [rep]);
+
   const write = (fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean> =>
     app.store
       .transaction(fn)
@@ -188,7 +198,9 @@ function Training({
   const window = Math.round(height * open);
   const heat = crew.heatOf(me.id);
   const scene = useMemo<Scene>(() => {
-    const tall = resting ? 1.9 : (shape.tall ?? 1.9);
+    const standing = rep === null && (resting !== null || !entry);
+    const doing = moveOf(rep ?? move);
+    const tall = standing ? 1.9 : (doing.tall ?? 1.9);
     return {
       room,
       camera: {
@@ -205,19 +217,20 @@ function Training({
           person: me,
           at: [0, 0],
           heat,
-          move: resting ? "rest" : entry ? move : "idle",
-          yaw: resting || !entry ? 0 : shape.yaw,
+          move: standing ? (resting ? "rest" : "idle") : (rep ?? move),
+          yaw: standing ? 0 : doing.yaw,
           ring: resting ? { progress: resting.left, tone: "heat" } : null,
         },
       ],
     };
-  }, [entry, heat, height, insets.top, me, move, resting, room, shape, window]);
+  }, [entry, heat, height, insets.top, me, move, rep, resting, room, window]);
   useScene(scene);
 
   const goTo = (e: EntryView) => {
     if (e.id === entry?.id) return;
     Haptic.arrive();
     stage.unspin(me.id);
+    setRep(null);
     setEntryId(e.id);
     setSetId(null);
   };
@@ -244,6 +257,7 @@ function Training({
     // The body answers now. Saving happens behind it.
     Haptic.log();
     setLogging(set.id);
+    if (!stage.calm) setRep(move);
     stage.play(me.id, move, shape.cycle ? 0.85 : 1.5, shape.cycle ? 3 : 1);
     stage.pump(
       me.id,
@@ -276,6 +290,7 @@ function Training({
       if (out.earned.length > 0) {
         const hint = hintFor(at, entry.lastTime);
         Haptic.success();
+        setRep(null);
         stage.play(me.id, "cheer", 0.7, 3);
         setRecord({
           title: prBannerTitle(out.earned),

@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { type Crew, useCrew } from "@/crew/crew-store";
+import { Rise } from "@/crew/floor";
 import { heatOf, readMuscles, warmest } from "@/crew/heat";
 import { meeting, slap } from "@/crew/meet";
 import { Head } from "@/crew/mini";
@@ -426,66 +427,68 @@ export default function CrewScreen() {
         onPress={(id) => (id === at ? open(id) : visit(id))}
         labelFor={labelFor}
       />
-      {nearFriend ? (
-        <Near
-          friend={nearFriend}
-          crew={crew}
-          nameOf={nameOf}
-          onOpen={() => open(nearFriend.owner.userId)}
-          onFive={() => {
-            const id = nearFriend.owner.userId;
-            setMeet(id);
-            slap(me.id, id, 650);
-          }}
-        />
-      ) : at === EMPTY ? (
-        <Bar
-          icon="plus"
-          label="Add a friend"
-          onPress={() => router.push("/add-friend")}
-        />
-      ) : (
-        <>
-          {at === me.id && <Self crew={crew} onOpen={() => open(me.id)} />}
-          <View style={styles.go}>
-            <Key
-              icon="plans"
-              label="Routines"
-              size={60}
-              onPress={() => router.push("/routines")}
-            />
-            <View style={styles.fill}>
-              <Bar
-                icon="lift"
-                label={rest ? rest.label : view ? "Back" : "Start"}
-                spoken={view ? "Back to your workout" : "Start a workout"}
-                haptic="confirm"
-                onPress={start}
+      <Rise key={at ?? "crew"}>
+        {nearFriend ? (
+          <Near
+            friend={nearFriend}
+            crew={crew}
+            nameOf={nameOf}
+            onOpen={() => open(nearFriend.owner.userId)}
+            onFive={() => {
+              const id = nearFriend.owner.userId;
+              setMeet(id);
+              slap(me.id, id, 650);
+            }}
+          />
+        ) : at === EMPTY ? (
+          <Bar
+            icon="plus"
+            label="Add a friend"
+            onPress={() => router.push("/add-friend")}
+          />
+        ) : (
+          <>
+            {at === me.id && <Self crew={crew} onOpen={() => open(me.id)} />}
+            <View style={styles.go}>
+              <Key
+                icon="plans"
+                label="Routines"
+                size={60}
+                onPress={() => router.push("/routines")}
+              />
+              <View style={styles.fill}>
+                <Bar
+                  icon="lift"
+                  label={rest ? rest.label : view ? "Back" : "Start"}
+                  spoken={view ? "Back to your workout" : "Start a workout"}
+                  haptic="confirm"
+                  onPress={start}
+                />
+              </View>
+              <Key
+                icon="podium"
+                label="Leaderboards"
+                size={60}
+                onPress={() => router.push("/leaderboards")}
               />
             </View>
-            <Key
-              icon="podium"
-              label="Leaderboards"
-              size={60}
-              onPress={() => router.push("/leaderboards")}
-            />
-          </View>
-        </>
-      )}
-      {added && at === null ? (
-        <Press
-          label={`You and ${added} are friends now. Dismiss`}
-          onPress={() => router.setParams({ added: undefined })}
-          style={styles.go}
-        >
-          <Icon name="five" color="#FF5A2B" size={28} />
-          <T as="title">{added}</T>
-        </Press>
-      ) : null}
-      {(at === null || at === me.id) && (
-        <Week crew={crew} people={at === null ? people : NOBODY} />
-      )}
-      {at === null && people.length > 0 && <Lately crew={crew} />}
+          </>
+        )}
+        {added && at === null ? (
+          <Press
+            label={`You and ${added} are friends now. Dismiss`}
+            onPress={() => router.setParams({ added: undefined })}
+            style={styles.go}
+          >
+            <Icon name="five" color="#FF5A2B" size={28} />
+            <T as="title">{added}</T>
+          </Press>
+        ) : null}
+        {(at === null || at === me.id) && (
+          <Week crew={crew} people={at === null ? people : NOBODY} />
+        )}
+        {at === null && people.length > 0 && <Lately crew={crew} />}
+      </Rise>
     </Place>
   );
 }

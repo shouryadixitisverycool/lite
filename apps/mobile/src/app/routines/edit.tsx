@@ -578,18 +578,23 @@ export default function RoutineEditorScreen() {
           };
           return (
             <View>
-              <BodyRow
-                person={me}
-                crop
-                size={56}
-                heat={x ? heatForExercise(x) : COLD}
-                title={name.replace(/ - .*$/, "")}
-                sub={e.notes || null}
-                label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`}
-                hint="Opens its sets, rest and note"
-                onPress={() => show(e.sets[0]?.key ?? null)}
-                right={grip}
-              />
+              {/* The grip sits beside the row, so letting go of it can't open the row. */}
+              <View style={styles.lift}>
+                <View style={styles.fill}>
+                  <BodyRow
+                    person={me}
+                    crop
+                    size={56}
+                    heat={x ? heatForExercise(x) : COLD}
+                    title={name.replace(/ - .*$/, "")}
+                    sub={e.notes || null}
+                    label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`}
+                    hint="Opens its sets, rest and note"
+                    onPress={() => show(e.sets[0]?.key ?? null)}
+                  />
+                </View>
+                {grip}
+              </View>
               {bad.messages.map((m) => (
                 <Wrong key={m}>{m}</Wrong>
               ))}
@@ -726,6 +731,7 @@ function Order({
   onMove: (key: string, by: -1 | 1) => void;
   children: (key: string, grip: React.ReactNode) => React.ReactNode;
 }) {
+  const room = useRoom();
   const heights = useRef(new Map<string, number>());
   const live = useRef({ keys, onMove });
   live.current = { keys, onMove };
@@ -776,6 +782,8 @@ function Order({
         held === key && {
           transform: [{ translateY: y }, { scale: 1.03 }],
           zIndex: 2,
+          borderRadius: 24,
+          backgroundColor: room.wall,
         }
       }
     >
@@ -835,6 +843,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   name: { fontFamily: "AnybodyWide", fontSize: 21, letterSpacing: -0.4 },
   tokens: { flexDirection: "row", alignItems: "center", gap: 2 },
+  lift: { flexDirection: "row", alignItems: "center" },
   sets: { flexGrow: 0, marginHorizontal: -18 },
   setsIn: { gap: 7, paddingHorizontal: 18 },
   grip: {

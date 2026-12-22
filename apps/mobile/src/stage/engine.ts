@@ -211,7 +211,11 @@ export class StageEngine {
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
-      if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
+      // A move being played once carries on, with its bench and bar.
+      if (
+        !a.once &&
+        (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
+      )
         a.settle = 0;
       a.spec = spec;
       a.x.to = spec.at[0];
@@ -570,8 +574,8 @@ export class StageEngine {
         continue;
       }
       if (a.once && a.clock - a.once.from > a.once.seconds * a.once.count) {
+        a.settle = a.once.move === a.spec.move ? 0.45 : 0;
         a.once = null;
-        a.settle = 0.3;
       }
       a.settle = Math.min(1, a.settle + dt * 1.7);
       this.target(a.spec, a.clock, a.once, this.want);
