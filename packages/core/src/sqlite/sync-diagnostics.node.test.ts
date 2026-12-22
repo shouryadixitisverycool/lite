@@ -10,6 +10,7 @@ import {
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
+  WEEKDAYS_PROTOCOL_VERSION,
 } from "../index.ts";
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -33,6 +34,40 @@ describe("SQLite sync diagnostics", () => {
       errors: [],
       profile: null,
     });
+
+    store.stopCheckpoints();
+    raw.close();
+  });
+
+  it("counts the changes that wait for a newer server", async () => {
+    const raw = new DatabaseSync(":memory:");
+    const store = await SqliteSyncStore.open(createNodeSqliteDriver(raw));
+    let seq = 0;
+    const nextId = (): Uuid =>
+      `0193c8a1-0000-7000-8000-${String(++seq).padStart(12, "0")}`;
+    const writer = createLocalWriter({ ownerId: SAM, generateId: nextId });
+    await store.transaction((tx) =>
+      writer.createRoutine(tx, nextId(), {
+        name: "Push",
+        position: 0,
+        exercises: [],
+        weekdays: [1],
+      }),
+    );
+
+    for (const [spoken, held] of [
+      [WEEKDAYS_PROTOCOL_VERSION - 1, 1],
+      [WEEKDAYS_PROTOCOL_VERSION, 0],
+    ] as const) {
+      await store.transaction((tx) =>
+        tx.setMetadata({ lastProtocolVersion: spoken }),
+      );
+      const diag = await store.read((db) =>
+        readSyncDiagnostics(db, { ownerId: SAM }),
+      );
+      expect(diag.pendingOutboxCount).toBe(2);
+      expect(diag.heldOutboxCount).toBe(held);
+    }
 
     store.stopCheckpoints();
     raw.close();

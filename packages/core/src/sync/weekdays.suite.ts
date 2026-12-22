@@ -584,6 +584,27 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(store.getOutbox()).toEqual([]);
     });
 
+    it("spaces out full pulls when meta alternates between two servers", async () => {
+      const { server, engine, clock } = await refusedRaise();
+      const fullPulls = () =>
+        server.pullCursors.filter((c) => c === null).length +
+        server.pullVersions.filter((v) => v === N).length;
+      const before = fullPulls();
+      for (let i = 0; i < 4; i++) {
+        for (const v of [N - 1, N]) {
+          server.metaVersion = v;
+          engine.noteServerVersion(v);
+          await engine.runCycle();
+        }
+      }
+      expect(fullPulls()).toBe(before);
+      expect(engine.getState().negotiatedVersion).toBe(N - 1);
+
+      clock.ms += VERSION_RAISE_RETRY_MS + 1;
+      await engine.runCycle();
+      expect(fullPulls()).toBeGreaterThan(before);
+    });
+
     it("goes up at once when the server stops taking the lower version", async () => {
       const { store, server, engine } = await refusedRaise();
       server.version = N;

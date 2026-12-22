@@ -647,8 +647,6 @@ export class SyncEngine {
   private metaRequestsInFlight = 0;
   /** `hello.v` from during a meta request, compared once that settles. */
   private helloVersionDuringMeta: number | null = null;
-  /** An error lowered the version and the server hasn't reported it itself. */
-  private loweredByError = false;
   private lastRaiseAtMs: number | null = null;
   private blockRecheckActive = false;
 
@@ -1198,11 +1196,10 @@ export class SyncEngine {
     const next = Math.min(this.protocolVersion, meta.protocolVersion);
     if (this.negotiated === null || next <= this.negotiated) {
       this.negotiated = next;
-      this.loweredByError = false;
       return true;
     }
-    // Each raise costs a full pull. During a rolling deploy, meta can keep
-    // naming a version that push then refuses, so an error's word holds.
+    // Each raise costs a full pull. During a rolling deploy, meta can name a
+    // version that push then refuses, over and over, so raises are spaced out.
     // Below the server's minimum there's nothing to lose, since it refuses
     // every request.
     const nowMs = this.now();
@@ -1211,7 +1208,6 @@ export class SyncEngine {
         return true;
       }
       if (
-        this.loweredByError &&
         this.lastRaiseAtMs !== null &&
         nowMs - this.lastRaiseAtMs < VERSION_RAISE_RETRY_MS
       ) {
@@ -1219,7 +1215,6 @@ export class SyncEngine {
       }
     }
     this.negotiated = next;
-    this.loweredByError = false;
     this.lastRaiseAtMs = nowMs;
     return true;
   }
@@ -1539,7 +1534,6 @@ export class SyncEngine {
       // Lower it before the re-check, which may fail.
       if (serverVersion !== undefined && serverVersion < sentVersion) {
         this.negotiated = serverVersion;
-        this.loweredByError = true;
       }
     }
     this.metaStaleMarks += 1;

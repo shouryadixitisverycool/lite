@@ -19,7 +19,7 @@ The client opens the socket when the app comes to the foreground and may close i
 All messages are JSON text frames from server to client. The client sends nothing but pong frames.
 
 ```json
-{ "t": "hello", "v": 3 }
+{ "t": "hello", "v": 4 }
 ```
 
 Sent once after connect. The client pulls when it gets this, because it may have missed changes while disconnected.

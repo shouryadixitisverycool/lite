@@ -31,10 +31,7 @@ export const MAX_PULL_LIMIT = 2000;
 export const TRAINING_NOW_WINDOW_MS = 3 * 60 * 60 * 1000;
 export const META_STALE_MS = 60 * 60 * 1000;
 
-/**
- * After an error lowered the protocol version, how long to wait from the last
- * raise before raising it again. Each raise costs a full pull.
- */
+/** The least time between two raises of the protocol version. Each costs a full pull. */
 export const VERSION_RAISE_RETRY_MS = 5 * 60 * 1000;
 
 export const HTTP_BACKOFF_BASE_MS = 1000;
