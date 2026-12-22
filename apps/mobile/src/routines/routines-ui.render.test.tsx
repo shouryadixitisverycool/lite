@@ -873,8 +873,8 @@ describe("routines, folders and the tab bar", () => {
     const router = await openRoutines();
 
     await fireEvent.press(button("Start Push"));
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/5 sets")).toBeTruthy();
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
     expect(screen.getByText(BENCH)).toBeTruthy();
     const [workout] = openWorkouts();
     expect(workout).toMatchObject({ title: "Push", routine_id: PUSH });
@@ -891,6 +891,9 @@ describe("routines, folders and the tab bar", () => {
       ]),
     );
 
+    // The workout replaced Routines, so leaving it goes home.
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("Start Pull"));
     await waitFor(() =>
@@ -902,17 +905,20 @@ describe("routines, folders and the tab bar", () => {
     );
     expect(openWorkouts()).toHaveLength(1);
     await pressAlert("Go to workout");
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/5 sets")).toBeTruthy();
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
   });
 
   it("ignores a double tap on Start and on Save", async () => {
     const router = await openRoutines();
     await doubleTap(button("Start Travel"));
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(openWorkouts()).toHaveLength(1);
     expect(alertSpy).not.toHaveBeenCalled();
 
+    // The workout replaced Routines, so leaving it goes home.
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("New routine"));
     await fireEvent.changeText(
@@ -1034,20 +1040,30 @@ describe("routines, folders and the tab bar", () => {
   it("keeps a running rest timer when switching tabs and back", async () => {
     const router = await openRoutines();
     await fireEvent.press(button("Start Push"));
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     const [firstSet] = await screen.findAllByRole("checkbox", {
       name: "Set 1 done",
     });
     await fireEvent.press(firstSet as ReturnType<typeof button>);
     expect(await findButton("Skip rest")).toBeTruthy();
 
+    // The workout replaced Routines, so leaving it goes home, where the in-progress bar sits above the tab bar.
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(screen.getByTestId("workout-bar")).toBeTruthy();
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(tab("Workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    // The workout screen stayed mounted under the tabs, so the timer is still running.
+    expect(tabBarShown()).toBe(true);
+    // The rest timer lives above the screens, so it is still running.
+    expect(
+      screen.getByLabelText(/^Workout in progress, Push, .*, resting /),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("workout-bar"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(button("Skip rest")).toBeTruthy();
   });
   it("saves only what changed, keeping a field another device edited meanwhile", async () => {

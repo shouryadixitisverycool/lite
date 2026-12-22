@@ -99,6 +99,12 @@ export function shortDateLabel(ms: number, nowMs: number): string | null {
     : `${base} ${d.getFullYear()}`;
 }
 
+/** "Wednesday 16 December", home's title. */
+export function todayTitle(ms: number): string {
+  const d = new Date(ms);
+  return `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
+}
+
 /** "Monday, 14 December 2026 at 09:30". */
 export function longDateLabel(ms: number): string | null {
   if (!Number.isFinite(ms)) return null;
@@ -282,17 +288,6 @@ export function moveEntry<T>(
   next[i] = ids[j] as T;
   next[j] = id;
   return next;
-}
-
-/** "12:05" or "1:02:05" for the live workout clock. */
-export function workoutClock(startedMs: number, nowMs: number): string {
-  if (!Number.isFinite(startedMs)) return "0:00";
-  const total = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
 /** Compact volume for stat tiles: "820 kg", "12.4k kg", "1.2M lb". */

@@ -8,5 +8,5 @@ export function Surface({ children }: SurfaceProps) {
 }
 
 const useStyles = themedStyles((c) => ({
-  surface: { borderRadius: 16, padding: 16, backgroundColor: c.surface },
+  surface: { borderRadius: 8, padding: 16, backgroundColor: c.surface },
 }));

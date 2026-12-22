@@ -1,45 +1,27 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { HomeScreen } from "@/history/home-screen";
 import { notify } from "@/settings/confirm";
-import { cycleChangedRows } from "@/sync/sync-loop";
-import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
-import { WorkoutScreen } from "@/workout/workout-screen";
+import { useActiveWorkout } from "@/workout/active-workout";
 
-/** Home while you're not training, the workout screen while you are. */
+/** Home. A running workout opens on top of it at launch, and the in-progress bar returns to it. */
 export default function IndexScreen() {
   const app = useAppStore();
-  const catalog = useExerciseCatalog();
-  const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
+  const router = useRouter();
+  const pathname = usePathname();
+  const { workout, refresh } = useActiveWorkout();
   const starting = useRef(false);
+  const launched = useRef(false);
 
-  const refresh = useCallback(
-    () =>
-      app.store
-        .read((db) => readActiveWorkout(db, app.ownerId))
-        .then(setView, (e: unknown) =>
-          notify("Couldn't load your workout", String(e)),
-        ),
-    [app],
-  );
-  // Read on focus, since the picker adds exercises from its own screen.
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
-  // And after every sync cycle that changed rows, so a workout pulled from another device shows.
-  useEffect(
-    () =>
-      app.sync.engine.subscribe((e) => {
-        // The write path already re-read its own change.
-        if (cycleChangedRows(e)) void refresh();
-      }),
-    [app, refresh],
-  );
+  // At launch, a workout still running opens straight away, as it did before you could leave it.
+  // Not under a deep link: home is only its anchor then, and the link's screen stays on top.
+  useEffect(() => {
+    if (workout === undefined || launched.current) return;
+    launched.current = true;
+    if (workout && pathname === "/") router.push("/workout");
+  }, [workout, router, pathname]);
 
   const start = () => {
     // A second tap before the re-read must not start a second write.
@@ -54,24 +36,14 @@ export default function IndexScreen() {
       ),
     )
       .then(refresh)
+      .then(() => router.push("/workout"))
       .catch((e: unknown) => notify("Couldn't start workout", String(e)))
       .finally(() => {
         starting.current = false;
       });
   };
 
-  // Wait for the catalog too, or a custom exercise would show as
-  // "Unknown exercise" with barbell steps until its read lands.
-  if (view === undefined || !catalog.ready) return null;
-  if (view === null) return <HomeScreen onStart={start} />;
-  // Keyed by workout, so a workout swapped in by sync gets fresh fields and a
-  // draft typed into the old one can't be saved onto the new one.
-  return (
-    <WorkoutScreen
-      key={view.id}
-      view={view}
-      refresh={refresh}
-      catalog={catalog}
-    />
-  );
+  if (workout === undefined) return null;
+  // While a workout runs, the in-progress bar takes Start's place.
+  return <HomeScreen onStart={workout ? undefined : start} />;
 }

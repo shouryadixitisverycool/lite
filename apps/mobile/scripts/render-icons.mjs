@@ -1,0 +1,68 @@
+// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon.
+// Run from apps/mobile: pnpm icons
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Resvg } from "@resvg/resvg-js";
+
+// The chosen direction (SPEC call 98). The others are "barbell" and "cell".
+const MARK = "wordmark";
+const DIRECTIONS = ["barbell", "cell", "wordmark"];
+const BG = "#F2F2F2";
+const INK = "#111111";
+const INK_DARK = "#EFEFEF";
+
+const assets = new URL("../assets/", import.meta.url);
+const font = {
+  fontFiles: [
+    fileURLToPath(new URL("fonts/ArchivoExtraCondensed-Bold.ttf", assets)),
+  ],
+  loadSystemFonts: false,
+};
+
+// Each mark is drawn on Android's 108 x 108 adaptive grid; 18 to 90 is the part a launcher shows.
+const FULL = "0 0 108 108";
+const VISIBLE = "18 18 72 72";
+
+const body = (name) =>
+  readFileSync(new URL(`icon/${name}.svg`, assets), "utf8").match(
+    /<svg[^>]*>([\s\S]*)<\/svg>/,
+  )[1];
+
+const svg = (inner, viewBox, bg) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${
+    bg ? `<rect width="108" height="108" fill="${bg}"/>` : ""
+  }${inner}</svg>`;
+
+const render = (svgText, size) =>
+  new Resvg(svgText, { fitTo: { mode: "width", value: size }, font })
+    .render()
+    .asPng();
+
+const write = (path, svgText, size) =>
+  writeFileSync(new URL(path, assets), render(svgText, size));
+
+const mark = body(MARK);
+write("images/icon.png", svg(mark, VISIBLE, BG), 1024);
+write("images/android-icon-foreground.png", svg(mark, FULL), 1024);
+// Android tints this by its alpha and ignores colour. That works while the mark's colours don't overlap; the cell's check would need a cut-out.
+write("images/android-icon-monochrome.png", svg(mark, FULL), 1024);
+write("images/splash-icon.png", svg(mark, VISIBLE), 512);
+write(
+  "images/splash-icon-dark.png",
+  svg(mark.replaceAll(INK, INK_DARK), VISIBLE),
+  512,
+);
+write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
+
+// All directions side by side as round launcher icons, for the PR and SPEC.
+const tiles = DIRECTIONS.map(
+  (name, i) =>
+    `<g transform="translate(${i * 88} 0)"><clipPath id="c${i}"><circle cx="40" cy="40" r="36"/></clipPath><g clip-path="url(#c${i})"><rect width="80" height="80" fill="${BG}"/><svg x="4" y="4" width="72" height="72" viewBox="${VISIBLE}">${body(name)}</svg></g></g>`,
+);
+writeFileSync(
+  new URL("icon/directions.png", assets),
+  render(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 80">${tiles.join("")}</svg>`,
+    768,
+  ),
+);

@@ -18,9 +18,12 @@ import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
 export function SyncSection({
   diag,
   refresh,
+  openErrors = false,
 }: {
   diag: SyncDiagnostics;
   refresh: () => Promise<void>;
+  /** Start with the refused changes shown. */
+  openErrors?: boolean;
 }) {
   const styles = useStyles();
   const app = useAppStore();
@@ -64,7 +67,11 @@ export function SyncSection({
       {diag.totalErrorCount > 0 && (
         <>
           <Divider />
-          <SyncErrors diag={diag} refresh={refresh} />
+          <SyncErrors
+            diag={diag}
+            refresh={refresh}
+            initiallyOpen={openErrors}
+          />
         </>
       )}
     </Section>
@@ -74,13 +81,15 @@ export function SyncSection({
 function SyncErrors({
   diag,
   refresh,
+  initiallyOpen,
 }: {
   diag: SyncDiagnostics;
   refresh: () => Promise<void>;
+  initiallyOpen: boolean;
 }) {
   const styles = useStyles();
   const app = useAppStore();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [busy, setBusy] = useState<string | null>(null);
   const mounted = useMounted();
   // A ref, so a second tap while the confirm is open doesn't stack another.
@@ -191,7 +200,7 @@ const useStyles = themedStyles((c) => ({
   errorBadge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 8,
     overflow: "hidden",
     textAlign: "center",
     lineHeight: 24,
@@ -207,11 +216,11 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 8,
     backgroundColor: c.background,
   },
   errorEntity: { fontSize: 15, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
-  code: { fontSize: 12, color: c.muted },
+  code: { fontSize: 13, color: c.muted },
   clearRow: { flexDirection: "row", justifyContent: "flex-end" },
 }));

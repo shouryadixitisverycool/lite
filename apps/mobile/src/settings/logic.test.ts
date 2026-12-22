@@ -12,6 +12,7 @@ import {
   serverHost,
   sortDevices,
   syncSummary,
+  syncTrouble,
 } from "./logic";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
@@ -52,7 +53,20 @@ describe("syncSummary", () => {
       NOW,
       NOW + 8_200,
     );
-    expect(s.detail).toBe("Couldn't reach the server. Retrying in 9s.");
+    expect(s).toEqual({
+      title: "Can't reach your server",
+      detail: "Retrying in 9s. 2 changes waiting.",
+      tone: "error",
+    });
+    // Unreachable wins over the first-sync wait too.
+    expect(
+      syncSummary(
+        { firstSyncDone: false, pendingOutboxCount: 0 },
+        { status: "backoff", block: null },
+        NOW,
+        null,
+      ).title,
+    ).toBe("Can't reach your server");
     const blocked = syncSummary(
       { firstSyncDone: true, pendingOutboxCount: 0 },
       {
@@ -76,6 +90,23 @@ describe("syncSummary", () => {
         "Your lite server is older than this app. Ask whoever runs it to update. 3 changes waiting.",
       tone: "error",
     });
+  });
+});
+
+describe("syncTrouble", () => {
+  it("names why sync is stuck", () => {
+    expect(syncTrouble(idle)).toBeNull();
+    expect(syncTrouble({ status: "syncing", block: null })).toBeNull();
+    expect(syncTrouble({ status: "backoff", block: null })).toBe("unreachable");
+    expect(
+      syncTrouble({
+        status: "blocked",
+        block: { kind: "client_error", status: 422, code: null, message: null },
+      }),
+    ).toBe("rejected");
+    expect(
+      syncTrouble({ status: "blocked", block: { kind: "unauthorized" } }),
+    ).toBe("stopped");
   });
 });
 

@@ -1,10 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost } from "@/friends/actions";
-import { Button, Card } from "@/friends/components";
 import { parseInviteParams } from "@/friends/invite-link";
+import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
 
 /**
@@ -34,6 +35,7 @@ export default function InviteScreen() {
     };
   }, []);
   const host = serverHost(app.session.serverUrl);
+  const insets = useSafeAreaInsets();
   // dismissTo pops back to a friends screen already on the stack (or replaces
   // this one), so a link opened over the add-friend modal doesn't leave the
   // modal and a stale friends screen underneath.
@@ -57,39 +59,36 @@ export default function InviteScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingBottom: 16 + insets.bottom }]}>
       <Stack.Screen options={{ title: "Friend invite" }} />
-      <Card>
-        {parsed.ok ? (
-          <>
-            <Text style={styles.title}>Accept friend invite?</Text>
-            <Text style={styles.body}>
-              You'll see each other's workouts on {host}, follow along when
-              either of you trains, and react to PRs.
-            </Text>
+      {parsed.ok ? (
+        <>
+          <View style={styles.top}>
+            <Text role="title">Accept friend invite?</Text>
+            <Text role="small">{host}</Text>
             {error && (
               <Text style={styles.error} accessibilityRole="alert">
                 {error}
               </Text>
             )}
-            <View style={styles.actions}>
-              <Button
-                label="Accept invite"
-                kind="primary"
-                busy={busy}
-                onPress={accept}
-              />
-              <Button
-                label="Not now"
-                kind="plain"
-                disabled={busy}
-                onPress={toFriends}
-              />
-            </View>
-          </>
-        ) : (
-          <>
-            <Text style={styles.title}>
+          </View>
+          <Button
+            label="Accept invite"
+            kind="primary"
+            busy={busy}
+            onPress={accept}
+          />
+          <Button
+            label="Not now"
+            kind="plain"
+            disabled={busy}
+            onPress={toFriends}
+          />
+        </>
+      ) : (
+        <>
+          <View style={styles.top}>
+            <Text role="title">
               {parsed.reason === "different_server"
                 ? "Invite for another server"
                 : "This invite link doesn't work"}
@@ -98,35 +97,22 @@ export default function InviteScreen() {
               {parsed.message}
             </Text>
             {parsed.reason === "different_server" && (
-              <Text style={styles.body}>
+              <Text role="small">
                 You're signed in to {host}. Friends need accounts on the same
                 server.
               </Text>
             )}
-            <View style={styles.actions}>
-              <Button
-                label="Go to friends"
-                kind="secondary"
-                onPress={toFriends}
-              />
-            </View>
-          </>
-        )}
-      </Card>
+          </View>
+          <Button label="Go to friends" onPress={toFriends} />
+        </>
+      )}
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12 },
-  title: { fontSize: 20, fontWeight: "700" },
-  body: { fontSize: 15, color: c.muted },
-  error: { color: c.error, fontSize: 15 },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 8,
-  },
+  screen: { flex: 1, padding: 16, gap: 8, backgroundColor: c.background },
+  // Pushes the buttons to the bottom, in thumb reach like Start workout on home.
+  top: { flex: 1, gap: 8 },
+  error: { color: c.error },
 }));

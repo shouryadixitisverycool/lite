@@ -624,7 +624,7 @@ const useStyles = themedStyles((c) => ({
   stepNum: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
@@ -634,7 +634,7 @@ const useStyles = themedStyles((c) => ({
   paste: {
     minHeight: 140,
     maxHeight: 260,
-    borderRadius: 12,
+    borderRadius: 8,
     padding: 12,
     fontSize: 13,
     color: c.text,
@@ -648,7 +648,7 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 12,
     padding: 16,
-    borderRadius: 16,
+    borderRadius: 8,
     backgroundColor: c.surface,
   },
   toggleText: { flex: 1, fontSize: 15, lineHeight: 21 },
@@ -656,13 +656,13 @@ const useStyles = themedStyles((c) => ({
   doneCheck: {
     width: 64,
     height: 64,
-    borderRadius: 32,
+    borderRadius: 8,
     overflow: "hidden",
     textAlign: "center",
     lineHeight: 64,
     fontSize: 32,
     fontWeight: "700",
     color: c.onPrimary,
-    backgroundColor: c.success,
+    backgroundColor: c.primary,
   },
 }));

@@ -1,4 +1,4 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -21,6 +21,8 @@ export default function SettingsScreen() {
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
+  // The workout header's "the server rejected a change" opens the refused list.
+  const { errors } = useLocalSearchParams<{ errors?: string }>();
   const { data: diag, refresh } = useSyncDiagnostics();
 
   // Dev-only: the web preview has no server, so it pretends the first sync happened.
@@ -67,7 +69,11 @@ export default function SettingsScreen() {
             savedName={diag.profile?.displayName ?? null}
             onSaved={refresh}
           />
-          <SyncSection diag={diag} refresh={refresh} />
+          <SyncSection
+            diag={diag}
+            refresh={refresh}
+            openErrors={errors === "1"}
+          />
           <Section title="Data">
             <Row
               title="Import from Hevy (CSV)"
@@ -107,7 +113,7 @@ const useStyles = themedStyles((c) => ({
   avatar: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.primary,

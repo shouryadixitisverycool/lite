@@ -1,6 +1,6 @@
 import type { ExerciseItem } from "@lite/core";
 import { memo, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { Chip } from "@/ui/chip";
 import { Text, themedStyles } from "@/ui/theme";
 import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
@@ -22,7 +22,12 @@ export const ExerciseRow = memo(function ExerciseRow({
   pickHint?: string;
 }) {
   const styles = useStyles();
-  const subtitle = exerciseSubtitle(item);
+  const subtitle = [
+    item.source === "custom" ? "Custom" : "",
+    exerciseSubtitle(item),
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <View style={styles.row}>
       <Pressable
@@ -35,51 +40,36 @@ export const ExerciseRow = memo(function ExerciseRow({
         <Text style={styles.name} numberOfLines={2}>
           {item.name}
         </Text>
-        <View style={styles.metaLine}>
-          {/* Archived ones only list under their own "Archived" header. */}
-          {item.source === "custom" && <Tag label="Custom" />}
-          {subtitle.length > 0 && (
-            <Text style={styles.meta} numberOfLines={1}>
-              {subtitle}
-            </Text>
-          )}
-        </View>
+        {subtitle.length > 0 && (
+          <Text role="small" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        )}
       </Pressable>
       <Pressable
         style={({ pressed }) => [styles.info, pressed && styles.pressed]}
         onPress={() => onInfo(item)}
-        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={`Details for ${item.name}`}
       >
-        <Text style={styles.infoText}>ⓘ</Text>
+        <Text role="heading" style={styles.infoText}>
+          ⓘ
+        </Text>
       </Pressable>
     </View>
   );
 });
 
-/** A small tonal label, like "Custom" or "Barbell". */
-export function Tag({
-  label,
-  tone = "plain",
-}: {
-  label: string;
-  tone?: "plain" | "accent";
-}) {
+/** The 1 px divider between picker rows. */
+export function Divider() {
   const styles = useStyles();
-  return (
-    <View style={[styles.tag, tone === "accent" && styles.tagAccent]}>
-      <Text style={[styles.tagText, tone === "accent" && styles.tagAccentText]}>
-        {label}
-      </Text>
-    </View>
-  );
+  return <View style={styles.divider} />;
 }
 
 export function ListHeader({ title }: { title: string }) {
   const styles = useStyles();
   return (
-    <Text style={styles.header} accessibilityRole="header">
+    <Text role="heading" style={styles.header} accessibilityRole="header">
       {title}
     </Text>
   );
@@ -99,13 +89,30 @@ export function ChipGroup({
   return (
     <View style={styles.group}>
       {label !== undefined && (
-        <Text style={styles.groupLabel} accessibilityRole="header">
+        <Text role="small" accessibilityRole="header">
           {label}
         </Text>
       )}
-      {note !== undefined && <Text style={styles.groupNote}>{note}</Text>}
+      {note !== undefined && <Text role="minimum">{note}</Text>}
       <View style={styles.chips}>{children}</View>
     </View>
+  );
+}
+
+/** One horizontally scrolling row of chips, for the picker's filter options. */
+export function ChipRow({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      // Bleeds into the side gutter so chips scroll to the screen edge.
+      style={styles.bleed}
+      contentContainerStyle={styles.chipRow}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -143,48 +150,25 @@ export function OptionChips<T extends string>({
 }
 
 const useStyles = themedStyles((c) => ({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 64,
-    borderRadius: 16,
-    backgroundColor: c.surface,
-    marginBottom: 6,
-  },
-  main: { flex: 1, paddingVertical: 10, paddingLeft: 16, gap: 4 },
+  row: { flexDirection: "row", alignItems: "center", minHeight: 56 },
+  main: { flex: 1, paddingVertical: 8, gap: 2 },
   pressed: { opacity: 0.6 },
-  name: { fontSize: 16, fontWeight: "600" },
-  metaLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  meta: { flexShrink: 1, fontSize: 13, color: c.muted },
+  name: { fontWeight: "600" },
   info: {
-    width: 52,
+    width: 48,
     alignSelf: "stretch",
-    alignItems: "center",
+    alignItems: "flex-end",
     justifyContent: "center",
   },
-  infoText: { fontSize: 22, color: c.primary },
-  tag: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: c.secondary,
-  },
-  tagAccent: { backgroundColor: c.primary },
-  tagText: { fontSize: 12, fontWeight: "600" },
-  tagAccentText: { color: c.onPrimary },
+  infoText: { color: c.muted },
+  divider: { height: 1, backgroundColor: c.line },
   header: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    paddingTop: 14,
+    paddingTop: 20,
     paddingBottom: 8,
-    paddingHorizontal: 4,
     backgroundColor: c.background,
   },
   group: { gap: 8 },
-  groupLabel: { fontSize: 15, fontWeight: "600" },
-  groupNote: { fontSize: 13, color: c.muted },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  bleed: { marginHorizontal: -16, flexGrow: 0 },
+  chipRow: { paddingHorizontal: 16, gap: 8, alignItems: "center" },
 }));

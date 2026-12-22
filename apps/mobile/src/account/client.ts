@@ -75,12 +75,9 @@ export function signUp(
 ): Promise<SignInResult> {
   const { username, password, device } = params;
   const inviteCode = params.inviteCode.trim();
-  // The server has no sign-up without a code, so a blank one would only come back as "wrong".
+  // Asked here, because the server would answer "wrong invite code" to an empty one.
   if (!inviteCode)
-    return Promise.resolve({
-      ok: false,
-      message: "Enter the invite code from whoever runs the server.",
-    });
+    return Promise.resolve({ ok: false, message: "Enter the invite code." });
   return post(params, "/v1/register", {
     inviteCode,
     username,

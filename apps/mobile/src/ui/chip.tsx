@@ -2,7 +2,7 @@ import { Pressable } from "react-native";
 import { Text, themedStyles } from "./theme";
 
 /**
- * A filter or choice chip. Filled in the primary colour when selected. Screen
+ * A filter or choice chip, 36 visible in a 48 touch area. Filled in `ink` when selected. Screen
  * readers get the selected state, so the label stays the plain option name.
  */
 export function Chip({
@@ -25,7 +25,7 @@ export function Chip({
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={4}
+      hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
@@ -47,19 +47,21 @@ export function Chip({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   chip: {
     minHeight: 36,
     paddingHorizontal: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: c.secondary,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    // Unselected follows the secondary button: outlined in light, filled in dark.
+    borderColor: dark ? c.secondary : c.text,
+    backgroundColor: dark ? c.secondary : undefined,
     alignItems: "center",
     justifyContent: "center",
   },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.7 },
-  text: { fontSize: 14, fontWeight: "500" },
-  selectedText: { color: c.onPrimary, fontWeight: "600" },
+  text: { fontSize: 14, fontWeight: "600" },
+  selectedText: { color: c.onPrimary },
 }));
