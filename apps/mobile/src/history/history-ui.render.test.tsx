@@ -35,6 +35,7 @@ import {
   type AlertButton,
   AppState,
 } from "react-native";
+import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -427,6 +428,26 @@ describe("home, history and progress", () => {
     expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
     // Push, Pull and Legs still fill the three rows.
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
+  });
+
+  it("keeps the way to older workouts when the ten newest have no sets", async () => {
+    seedHistory();
+    for (let i = 0; i < 10; i++)
+      net.server.workouts.push(finished(`Empty ${i}`, 0, []));
+    await open("/");
+    expect(
+      await screen.findByText("Nothing logged in your latest workouts"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All workouts" })).toBeTruthy();
+  });
+
+  it("moves Home to the new day at midnight", async () => {
+    const lateMs = new Date(NOW).setHours(23, 59, 0, 0);
+    jest.useFakeTimers({ now: lateMs });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    expect(await screen.findByText(todayTitle(lateMs))).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(61_000));
+    expect(screen.getByText(todayTitle(lateMs + 61_000))).toBeTruthy();
   });
 
   it("opens all history from Home", async () => {
