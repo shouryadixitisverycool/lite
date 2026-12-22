@@ -293,13 +293,14 @@ async function trainedBefore(
   db: SqlDatabase,
   ownerId: Uuid,
   beforeMs: number,
+  sharedOnly: boolean,
 ): Promise<boolean> {
   const row = await db.get(
     `SELECT w.id
      FROM workouts w INDEXED BY workouts_owner_finished
      WHERE w.owner_id = ?
        AND w.finished_at IS NOT NULL
-       AND w.started_at_ms < ?
+       AND w.started_at_ms < ?${sharedOnly ? "\n       AND w.private = 0" : ""}
        AND ${HAS_COMPLETED_SET_SQL}
      LIMIT 1`,
     [ownerId, beforeMs],
@@ -337,9 +338,17 @@ function countCheers(
  * One person's month or year. Workouts belong to the period they started in,
  * by the phone's own calendar, for friends too.
  */
-export async function readRecap(
+export function readRecap(
   db: SqlDatabase,
   options: ReadRecapOptions,
+): Promise<Recap> {
+  return recapOf(db, options, false);
+}
+
+async function recapOf(
+  db: SqlDatabase,
+  options: ReadRecapOptions,
+  sharedOnly: boolean,
 ): Promise<Recap> {
   const { ownerId, period } = options;
   assertOptions(options);
@@ -348,9 +357,13 @@ export async function readRecap(
   const { startMs, endMs } = periodBounds(period);
   const status = periodStatus(nowMs, { startMs, endMs });
 
-  const workouts = await readTrainingWorkouts(db, ownerId, { startMs, endMs });
+  const workouts = await readTrainingWorkouts(db, ownerId, {
+    startMs,
+    endMs,
+    sharedOnly,
+  });
   const totals = sumTotals(workouts);
-  const hasHistory = await trainedBefore(db, ownerId, startMs);
+  const hasHistory = await trainedBefore(db, ownerId, startMs, sharedOnly);
   const historyComplete = await readFirstSyncDone(db);
 
   let previous: RecapComparison | null = null;
@@ -361,7 +374,7 @@ export async function readRecap(
       bounds.endMs = Math.min(bounds.endMs, sameMomentBefore(nowMs, period));
     }
     const beforeTotals = sumTotals(
-      await readTrainingWorkouts(db, ownerId, bounds),
+      await readTrainingWorkouts(db, ownerId, { ...bounds, sharedOnly }),
     );
     previous = {
       period: before,
@@ -494,7 +507,11 @@ export async function readRecap(
   };
 }
 
-/** The same period for you and every friend, with what you did as a group. */
+/**
+ * The same period for you and every friend, with what you did as a group. Your
+ * private workouts don't count, because friends' phones don't have them and
+ * would name someone else as having done the most.
+ */
 export async function readGroupRecap(
   db: SqlDatabase,
   options: ReadGroupRecapOptions,
@@ -505,7 +522,7 @@ export async function readGroupRecap(
   for (const owner of allOwners) {
     members.push({
       owner,
-      recap: await readRecap(db, { ...options, ownerId: owner.userId }),
+      recap: await recapOf(db, { ...options, ownerId: owner.userId }, true),
     });
   }
 

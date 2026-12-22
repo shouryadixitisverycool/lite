@@ -255,6 +255,65 @@ ALTER TABLE exercise_entries ADD COLUMN sides INTEGER;
 ALTER TABLE custom_exercises ADD COLUMN sides INTEGER NOT NULL DEFAULT 1;
 `,
   },
+  {
+    version: 6,
+    // Reactions to whole workouts, comments and private workouts
+    // (docs/sync/social.md). `reactions` is rebuilt because SQLite can't drop
+    // NOT NULL from set_id. Reactions and comments belong with the workout's
+    // owner, so known_owners tracks target_owner_id for them.
+    sql: `
+ALTER TABLE workouts ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_meta ADD COLUMN activity_seen_ms INTEGER;
+
+CREATE TABLE reactions_v6 (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  target_owner_id TEXT,
+  updated_at TEXT,
+  updated_at_ms INTEGER,
+  workout_id TEXT NOT NULL,
+  set_id TEXT,
+  emoji TEXT NOT NULL,
+  removed INTEGER NOT NULL DEFAULT 0,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO reactions_v6
+  (id, owner_id, target_owner_id, updated_at, updated_at_ms, workout_id, set_id, emoji, removed, sync_error)
+SELECT r.id, r.owner_id,
+  COALESCE(r.target_owner_id, (SELECT w.owner_id FROM workouts w WHERE w.id = r.workout_id)),
+  r.updated_at, r.updated_at_ms, r.workout_id, r.set_id, '👏', r.removed, r.sync_error
+FROM reactions r ORDER BY r.rowid;
+DROP TABLE reactions;
+ALTER TABLE reactions_v6 RENAME TO reactions;
+CREATE INDEX reactions_workout ON reactions (workout_id);
+CREATE INDEX reactions_owner ON reactions (owner_id);
+CREATE INDEX reactions_target_active ON reactions (target_owner_id, updated_at_ms DESC, id DESC)
+  WHERE removed = 0;
+INSERT OR IGNORE INTO known_owners (owner_id)
+  SELECT DISTINCT target_owner_id FROM reactions WHERE target_owner_id IS NOT NULL;
+
+CREATE TABLE comments (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  target_owner_id TEXT,
+  workout_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  -- NULL until the server has it.
+  created_at TEXT,
+  created_at_ms INTEGER,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX comments_workout ON comments (workout_id);
+CREATE INDEX comments_owner ON comments (owner_id);
+CREATE INDEX comments_target ON comments (target_owner_id, created_at_ms DESC, id DESC);
+
+-- Names of people who reacted or commented and may not be friends.
+CREATE TABLE people (
+  user_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL
+);
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

@@ -26,8 +26,8 @@ A workout counts once it is finished and has at least one completed set. One dat
 | `exercises_tried` | Exercises tried | 10, 25, 50, 100 |
 | `whole_body_week` | Whole body in a week | 1, 10, 25, 50 weeks that train chest, back, shoulders, arms and legs |
 | `trained_together` | Trained at the same time as a friend | 1, 10, 25, 50 workouts that overlap a friend's by 10 minutes or more. Anything longer than 6 hours is a forgotten Finish and doesn't count |
-| `cheers_given` | Cheers given | 1, 10, 50, 100 |
-| `cheers_received` | Cheers received | 1, 10, 50, 100 |
+| `cheers_given` | Cheers given | 1, 10, 50, 100 reactions to friends' workouts or their sets |
+| `cheers_received` | Cheers received | 1, 10, 50, 100 reactions to yours |
 
 IDs are permanent. Never rename one, and never change what an existing tier asks for. New tiers and new achievements are fine.
 
@@ -42,7 +42,8 @@ Nothing counts days in a row, and nothing uses body weight, so no achievement pa
 - **Weeks are UTC, Monday to Sunday.** Two friends in different time zones would otherwise see different streaks for the same person. The streak on Home uses the phone's own calendar, so the two can differ by a week when someone trains close to midnight on Sunday.
 - **The plates decide the unit.** Friends never see each other's kg or lb setting, so core reads it from the weight. A multiple of 0.25 kg is kilos. Anything else that sits on a half pound is pounds, except that a multiple of 0.1 kg has to sit on 2.5 lb. 100 kg and 225 lb earn the same tier, and 221 lb doesn't, even though it is heavier than 100 kg. Each workout is judged by its heaviest set of the exercise.
 - **A few weights could be either.** Hevy exports 222 lb as 100.7 kg, and 181 lb typed in lite stores as 82.1 kg. Off a 2.5 lb step we read those as kilos, so some odd pound weights earn a tier early: 181 lb earns the 185 lb one, and Hevy's 222, 224, 403, 404, 487 and 584 lb earn the next one up, at most 8 lb early. Hevy's 312.5 lb is exactly 141.75 kg and earns the 140 kg tier the same way. The other way round, 60.1, 120.2, 123.6, 180.3 and 223.4 kg read as pounds and miss the kilo tier they passed. Loads in 0.25 kg steps are always right.
-- **Social ones are yours only.** Reactions sync only to the owner of the workout, and your friends' friends aren't on your phone. A friend's list leaves these three out, because any number we showed would be wrong.
+- **Social ones are yours only.** Your friends' friends and their workouts aren't on your phone, so you'd miss the cheers and shared sessions that involve them. A friend's list leaves these three out, because any number we showed would be wrong.
+- **Private workouts count on your own phone only.** Friends don't have them, so your list on a friend's phone can be behind yours.
 - A friend on a newer app can log a library exercise your app doesn't know. Until you update, its muscles don't count toward their `whole_body_week` on your phone.
 
 ### When to celebrate
@@ -61,7 +62,7 @@ An import lands in pieces. Finishing a workout while one is still running can ce
 
 `readAchievements` answers during the first sync too, with whatever has arrived. Check `firstSyncDone` before showing the list as final.
 
-Unfriending removes that person's workouts and reactions from the phone, so `trained_together` and the two cheers counts can go down.
+Unfriending removes that person's workouts and reactions from the phone, so `trained_together` and the two cheers counts can go down. A friend making a workout private takes it off your phone too, so `trained_together` and `cheers_given` can go down then.
 
 ## Recaps
 
@@ -73,7 +74,7 @@ Unfriending removes that person's workouts and reactions from the phone, so `tra
 - `longestStreakWeeks` counts only weeks inside the period.
 - `cheers` is `null` for a friend, for the reason above.
 
-`readGroupRecap` returns the same thing for you and every friend, plus group totals, the days at least two of you trained, and who had the most of each thing. Members come in the owners order and not as a ranking.
+`readGroupRecap` returns the same thing for you and every friend, plus group totals, the days at least two of you trained, and who had the most of each thing. Members come in the owners order and not as a ranking. Your [private workouts](sync/social.md#private-workouts) are left out, your own totals included, so every phone names the same people.
 
 ## Boosts
 

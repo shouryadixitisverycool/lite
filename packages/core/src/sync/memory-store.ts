@@ -3,6 +3,7 @@ import {
   createInitialSyncMetadata,
   type OutboxEntry,
   type StoredBodyWeight,
+  type StoredComment,
   type StoredCustomExercise,
   type StoredExerciseEntry,
   type StoredProfile,
@@ -32,6 +33,9 @@ export interface MemoryStoreState {
   routines: Map<Uuid, StoredRoutine>;
   bodyWeights: Map<Uuid, StoredBodyWeight>;
   reactions: Map<Uuid, StoredReaction>;
+  comments: Map<Uuid, StoredComment>;
+  /** Display names of reaction and comment authors, by user ID. */
+  people: Map<Uuid, string>;
   /** Oldest first, in insertion order. Optional so older snapshots still load. */
   watchInbox?: WatchInboxEntry[];
 }
@@ -63,6 +67,8 @@ function cloneState(state: MemoryStoreState): MemoryStoreState {
     routines: cloneMap(state.routines),
     bodyWeights: cloneMap(state.bodyWeights),
     reactions: cloneMap(state.reactions),
+    comments: cloneMap(state.comments),
+    people: new Map(state.people),
     watchInbox: cloneJson(state.watchInbox ?? []),
   };
 }
@@ -82,6 +88,8 @@ function createEmptyState(): MemoryStoreState {
     routines: new Map(),
     bodyWeights: new Map(),
     reactions: new Map(),
+    comments: new Map(),
+    people: new Map(),
     watchInbox: [],
   };
 }
@@ -218,6 +226,8 @@ class TxState {
   readonly routines: TxTable<StoredRoutine>;
   readonly bodyWeights: TxTable<StoredBodyWeight>;
   readonly reactions: TxTable<StoredReaction>;
+  readonly comments: TxTable<StoredComment>;
+  people: ReadonlyMap<Uuid, string>;
 
   private readonly base: MemoryStoreState;
   private readonly baseOpIds: Set<string>;
@@ -236,6 +246,8 @@ class TxState {
     this.routines = new TxTable(base.routines);
     this.bodyWeights = new TxTable(base.bodyWeights);
     this.reactions = new TxTable(base.reactions);
+    this.comments = new TxTable(base.comments);
+    this.people = base.people;
   }
 
   get outbox(): readonly OutboxEntry[] {
@@ -253,6 +265,12 @@ class TxState {
     }
     this.outboxCopy.push(entry);
     this.opIdsCopy.add(entry.opId);
+  }
+
+  /** Replaces the whole outbox, keeping each entry's opId. */
+  setOutbox(entries: OutboxEntry[]): void {
+    this.outboxCopy = entries;
+    this.opIdsCopy = new Set(entries.map((e) => e.opId));
   }
 
   removeOutbox(remove: (entry: OutboxEntry) => boolean): void {
@@ -307,6 +325,8 @@ class TxState {
     this.routines.commit();
     this.bodyWeights.commit();
     this.reactions.commit();
+    this.comments.commit();
+    this.base.people = new Map(this.people);
     return this.opIdsCopy ?? this.baseOpIds;
   }
 }
@@ -444,6 +464,19 @@ export class MemorySyncStore implements SyncStore {
     return out;
   }
 
+  listComments(workoutId?: Uuid): StoredComment[] {
+    return cloneJson(
+      Array.from(this.state.comments.values()).filter(
+        (row) => workoutId === undefined || row.workoutId === workoutId,
+      ),
+    );
+  }
+
+  /** Names of reaction and comment authors, by user ID. */
+  getPeople(): Record<Uuid, string> {
+    return Object.fromEntries(this.state.people);
+  }
+
   /** Watch inbox rows, oldest first. */
   getWatchInbox(): WatchInboxEntry[] {
     return cloneJson(this.state.watchInbox ?? []);
@@ -525,6 +558,29 @@ export class MemorySyncStore implements SyncStore {
         return cloneJson(entry);
       },
 
+      async prependOutbox(op) {
+        check();
+        if (working.hasOpId(op.opId)) {
+          throw new Error(`Duplicate outbox opId: ${op.opId}`);
+        }
+        const first = working.outbox[0];
+        const entry: OutboxEntry = {
+          ...cloneJson(op),
+          seq: first ? first.seq - 1 : working.nextSeq++,
+        };
+        working.setOutbox([entry, ...working.outbox]);
+        return cloneJson(entry);
+      },
+
+      async updateOutboxFields(opId, fields) {
+        check();
+        working.setOutbox(
+          working.outbox.map((op) =>
+            op.opId === opId ? { ...op, fields: cloneJson(fields) } : op,
+          ),
+        );
+      },
+
       async deleteOutboxByOpIds(opIds) {
         check();
         if (opIds.length === 0) return;
@@ -595,6 +651,11 @@ export class MemorySyncStore implements SyncStore {
           case "reaction": {
             const row = working.reactions.get(id);
             if (row) working.reactions.set(id, { ...row, syncError });
+            break;
+          }
+          case "comment": {
+            const row = working.comments.get(id);
+            if (row) working.comments.set(id, { ...row, syncError });
             break;
           }
         }
@@ -769,9 +830,78 @@ export class MemorySyncStore implements SyncStore {
         working.reactions.set(row.id, cloneJson(row));
       },
 
+      async listReactionsByWorkout(workoutId) {
+        check();
+        return cloneJson(
+          working.reactions.filter((row) => row.workoutId === workoutId),
+        );
+      },
+
       async deleteReaction(id) {
         check();
         working.reactions.delete(id);
+      },
+
+      async getComment(id) {
+        check();
+        const row = working.comments.get(id);
+        return row ? cloneJson(row) : null;
+      },
+
+      async listCommentsByWorkout(workoutId) {
+        check();
+        return cloneJson(
+          working.comments.filter((row) => row.workoutId === workoutId),
+        );
+      },
+
+      async upsertComment(row) {
+        check();
+        working.comments.set(row.id, cloneJson(row));
+      },
+
+      async deleteComment(id) {
+        check();
+        working.comments.delete(id);
+      },
+
+      async getLatestIncomingActivityMs(ownerId) {
+        check();
+        let latest: number | null = null;
+        const add = (at: string | null) => {
+          const ms = at === null ? Number.NaN : Date.parse(at);
+          if (!Number.isNaN(ms) && (latest === null || ms > latest)) {
+            latest = ms;
+          }
+        };
+        const incoming = (row: { ownerId: Uuid; targetOwnerId: Uuid | null }) =>
+          row.targetOwnerId === ownerId && row.ownerId !== ownerId;
+        for (const row of working.reactions.filter(incoming)) {
+          if (!row.removed) add(row.updatedAt);
+        }
+        for (const row of working.comments.filter(incoming)) add(row.createdAt);
+        return latest;
+      },
+
+      async upsertPeople(people) {
+        check();
+        const next = new Map(working.people);
+        for (const p of people) next.set(p.userId, p.displayName);
+        working.people = next;
+      },
+
+      async prunePeople() {
+        check();
+        const authors = new Set<Uuid>();
+        for (const [, row] of working.reactions.entries()) {
+          authors.add(row.ownerId);
+        }
+        for (const [, row] of working.comments.entries()) {
+          authors.add(row.ownerId);
+        }
+        working.people = new Map(
+          Array.from(working.people).filter(([id]) => authors.has(id)),
+        );
       },
 
       async deleteRowsNotOwnedBy(ownerIds) {
@@ -817,8 +947,13 @@ export class MemorySyncStore implements SyncStore {
           }
         }
         for (const [id, row] of working.reactions.entries()) {
-          if (!ownerIds.has(row.ownerId)) {
+          if (!ownerIds.has(row.targetOwnerId ?? row.ownerId)) {
             working.reactions.delete(id);
+          }
+        }
+        for (const [id, row] of working.comments.entries()) {
+          if (!ownerIds.has(row.targetOwnerId ?? row.ownerId)) {
+            working.comments.delete(id);
           }
         }
       },
@@ -876,6 +1011,7 @@ export class MemorySyncStore implements SyncStore {
         pruneSimple(working.routines);
         pruneSimple(working.bodyWeights);
         pruneSimple(working.reactions);
+        pruneSimple(working.comments);
       },
 
       async getWatchInboxEntry(msgId) {

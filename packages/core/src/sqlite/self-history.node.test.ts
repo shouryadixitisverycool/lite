@@ -95,6 +95,7 @@ function makeWorkout(
     finishedAt,
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
     ...overrides,
   };
@@ -163,6 +164,7 @@ function makeReaction(
     >,
 ): StoredReaction {
   return {
+    emoji: "👏",
     updatedAt: new Date(NOW_MS - 1_800_000).toISOString(),
     removed: false,
     syncError: false,
@@ -677,6 +679,8 @@ describe("readSelfWorkouts (keyset pagination)", () => {
           completedSetCount: 1,
         },
       ],
+      commentCount: 0,
+      private: false,
       reactionCount: 1,
       syncError: true,
     });
@@ -967,6 +971,7 @@ describe("readSelfWorkoutDetail", () => {
         id: u(0x331),
         reactorId: RIA,
         displayName: "Ria",
+        emoji: "👏",
         updatedAt: "2026-12-18T11:10:00.000Z",
       },
     ]);
@@ -1722,7 +1727,7 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
       for (const { detail } of plan) {
         const isForbiddenScan =
           /^SCAN\s+/.test(detail) &&
-          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+          !/^SCAN\s+(?:owners|people|sync_meta)\b/.test(detail);
         expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
         if (detail.includes("exercise_entries_owner_exercise")) {
           sawExerciseIndex = true;

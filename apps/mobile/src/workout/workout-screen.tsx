@@ -11,6 +11,7 @@ import {
   type SetType,
   type SyncStoreTx,
   startRest,
+  TimeMissingError,
   type Uuid,
   unitToGrams,
 } from "@lite/core";
@@ -51,6 +52,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
@@ -86,7 +88,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
-import { TimeMissingError, WorkoutFinishedError } from "./set-actions";
+import { WorkoutFinishedError } from "./set-actions";
 import {
   digitsLabel,
   digitsToSeconds,
@@ -400,6 +402,9 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
+  const addExercise = () =>
+    router.push({ pathname: "/exercises", params: { workoutId } });
+
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
     const done = entry.sets.filter((s) => s.completedAt !== null).length;
@@ -458,7 +463,12 @@ export function WorkoutScreen({
       entry.sets.indexOf(set),
       entry.restSeconds,
     );
-    setRest(workoutId, s === null ? null : startRest(Date.now(), s), set.id);
+    const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
+    setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
+      id: set.id,
+      // Drop and failure sets have a letter for a number.
+      label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
+    });
     if (earned.length > 0) {
       prSeq.current += 1;
       setPr({
@@ -505,6 +515,16 @@ export function WorkoutScreen({
         title: view.title.trim() || "Workout",
         subtitle: `${p.done} of ${p.total} sets done`,
         actions: [
+          // An empty workout has its own button in the list.
+          ...(view.entries.length > 0
+            ? [
+                {
+                  label: "Add exercise",
+                  haptic: "none" as const,
+                  onPress: addExercise,
+                },
+              ]
+            : []),
           // The leave control took Friends' header spot. The bar on Friends comes back here.
           {
             label: "Friends",
@@ -573,7 +593,7 @@ export function WorkoutScreen({
           accessibilityHint="Goes back. The workout keeps running."
           style={styles.leave}
         >
-          <View style={styles.chevron} />
+          <Icon name="keyboard_arrow_down" />
         </Pressable>
         <View style={styles.grow}>
           <TitleInput
@@ -602,10 +622,12 @@ export function WorkoutScreen({
               accessibilityRole="link"
               accessibilityLabel="Sync stopped: the server rejected a change"
               accessibilityHint="Opens Settings with the changes the server refused"
+              style={styles.syncLink}
             >
               <Text role="small" style={styles.syncTrouble}>
-                Sync stopped: the server rejected a change ›
+                Sync stopped: the server rejected a change
               </Text>
+              <Icon name="chevron_right" size="small" color="error" />
             </Pressable>
           )}
         </View>
@@ -618,7 +640,7 @@ export function WorkoutScreen({
           accessibilityLabel="Workout options"
           style={styles.menu}
         >
-          <Text style={styles.menuDots}>•••</Text>
+          <Icon name="more_horiz" color="muted" />
         </Pressable>
       </View>
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
@@ -731,16 +753,16 @@ export function WorkoutScreen({
               />
             );
           })}
-          <View style={styles.addExercise}>
-            <Button
-              label="Add exercise"
-              haptic="none"
-              kind="plain"
-              onPress={() =>
-                router.push({ pathname: "/exercises", params: { workoutId } })
-              }
-            />
-          </View>
+          {view.entries.length === 0 && (
+            <View style={styles.addExercise}>
+              <Button
+                label="Add exercise"
+                haptic="none"
+                kind="plain"
+                onPress={addExercise}
+              />
+            </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
@@ -1178,7 +1200,7 @@ function OpenEntry(props: {
           accessibilityLabel={`${name} options`}
           style={styles.menu}
         >
-          <Text style={styles.menuDots}>•••</Text>
+          <Icon name="more_horiz" color="muted" />
         </Pressable>
       </View>
       {(entry.notes !== null || props.noteFocus > 0) && (
@@ -1323,7 +1345,7 @@ function SetRowView(props: {
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Text style={[styles.checkText, done && styles.onDone]}>✓</Text>
+          <Icon name="check" color={done ? "onDone" : "faint"} />
         </Pressable>
       </Pop>
     </View>
@@ -1468,7 +1490,7 @@ function BigCheck(props: {
         accessibilityState={{ checked: done, disabled }}
         accessibilityLabel="This set done"
       >
-        <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
+        <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
       </Pressable>
     </Pop>
   );
@@ -1870,7 +1892,8 @@ const useStyles = themedStyles((c, dark) => ({
   workout: { flex: 1, backgroundColor: c.background },
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
-  syncTrouble: { color: c.error },
+  syncTrouble: { flexShrink: 1, color: c.error },
+  syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
   header: {
@@ -1888,23 +1911,12 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // A down chevron: the workout tucks into the bar at the bottom.
-  chevron: {
-    width: 12,
-    height: 12,
-    marginTop: -6,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: c.text,
-    transform: [{ rotate: "45deg" }],
-  },
   menu: {
     width: 44,
     height: 48,
     alignItems: "center",
     justifyContent: "center",
   },
-  menuDots: { fontSize: 14, fontWeight: "600", color: c.muted },
   list: { paddingBottom: 8 },
   notes: { paddingHorizontal: 16, paddingBottom: 8 },
   empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
@@ -1984,7 +1996,6 @@ const useStyles = themedStyles((c, dark) => ({
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
   checkDone: { backgroundColor: c.done },
-  checkText: { fontSize: 22, color: c.faint },
   addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
   addExercise: { padding: 4, alignItems: "flex-start" },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
@@ -2047,7 +2058,6 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  bigCheckText: { fontSize: 32, color: c.onPrimary },
   // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
   timedButton: { minHeight: 80, justifyContent: "center" },
   lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },

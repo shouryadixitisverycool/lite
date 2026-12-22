@@ -38,8 +38,15 @@ type workoutState struct {
 	id      uuid.UUID
 	ownerID uuid.UUID
 	deleted bool
+	private bool
 	source  string
+
+	wasVisible bool // friends could see it before this push
+	changed    bool // an op on the workout itself was applied
 }
+
+// visible says whether the owner's friends can see the workout.
+func (w *workoutState) visible() bool { return !w.deleted && !w.private }
 
 type entryState struct {
 	id        uuid.UUID
@@ -75,8 +82,17 @@ type reactionState struct {
 	ownerID       uuid.UUID
 	targetOwnerID uuid.UUID
 	workoutID     uuid.UUID
-	setID         uuid.UUID
+	setID         *uuid.UUID // nil for a reaction on the whole workout
 	removed       bool
+}
+
+type commentState struct {
+	id            uuid.UUID
+	ownerID       uuid.UUID
+	targetOwnerID uuid.UUID
+	workoutID     uuid.UUID
+	text          string
+	deleted       bool
 }
 
 type pushState struct {
@@ -91,6 +107,19 @@ type pushState struct {
 	routineFolders  map[uuid.UUID]*simpleRowState
 	bodyWeights     map[uuid.UUID]*simpleRowState
 	reactions       map[uuid.UUID]*reactionState
+	comments        map[uuid.UUID]*commentState
+
+	// counters holds the sync_state rows this push has locked: the caller's,
+	// and those of friends whose workouts it reacts to or comments on.
+	counters map[uuid.UUID]counters
+	// commentCounts is how many comments the caller has written per workout,
+	// deleted ones included.
+	commentCounts map[uuid.UUID]int
+	// socialWorkouts are workouts whose reactions or comments changed.
+	socialWorkouts map[uuid.UUID]struct{}
+	// changedExercises are custom exercises the push created or edited.
+	changedExercises []uuid.UUID
+	displayNameSet   bool
 }
 
 func newPushState() *pushState {
@@ -105,6 +134,10 @@ func newPushState() *pushState {
 		routineFolders:  make(map[uuid.UUID]*simpleRowState),
 		bodyWeights:     make(map[uuid.UUID]*simpleRowState),
 		reactions:       make(map[uuid.UUID]*reactionState),
+		comments:        make(map[uuid.UUID]*commentState),
+		counters:        make(map[uuid.UUID]counters),
+		commentCounts:   make(map[uuid.UUID]int),
+		socialWorkouts:  make(map[uuid.UUID]struct{}),
 	}
 }
 
@@ -138,16 +171,32 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 		parsed[i] = parseOpShape(op)
 	}
 
+	for attempt := 1; ; attempt++ {
+		resp, err := s.pushOnce(ctx, userID, deviceID, parsed)
+		if errors.Is(err, errOwnerNotLocked) && attempt < maxPushAttempts {
+			continue
+		}
+		return resp, err
+	}
+}
+
+func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, parsed []parsedOp) (PushResponse, error) {
 	var resp PushResponse
-	var anyApplied bool
+	var anyApplied, displayNameSet bool
+	var stamped stampResult
 	var activity *activityLog
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Only pushes with reactions or comments need to know whom else to lock.
+		others, err := socialOwners(ctx, tx, userID, parsed)
+		if err != nil {
+			return err
+		}
 		// Round trip 1: statement_timeout, sync_state ensure + FOR UPDATE lock,
 		// then applied_ops, friendships (if needed) and every referenced row.
 		// Statements in a pipeline run in order, so the loads run with the
-		// per-user lock already held, exactly as if sent separately.
-		state, currentRev, err := loadPushState(ctx, tx, userID, parsed)
+		// locks already held, exactly as if sent separately.
+		state, err := loadPushState(ctx, tx, userID, others, parsed)
 		if err != nil {
 			return err
 		}
@@ -161,14 +210,13 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 		rejectedIndices := make([]int, 0)
 		writeBatch := &pgx.Batch{}
 		touchedWorkouts := make(map[uuid.UUID]struct{})
-		newRev := currentRev
+		newRev := state.counters[userID].rev
 		revBumped := false
 
 		takeRev := func() int64 {
 			if !revBumped {
 				revBumped = true
-				newRev = currentRev + 1
-				writeBatch.Queue(`UPDATE sync_state SET rev = $1 WHERE user_id = $2`, newRev, userID)
+				newRev++
 			}
 			return newRev
 		}
@@ -229,29 +277,27 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 			}
 		}
 
-		// Bump rev/updated_at once per workout whose entries or sets changed.
+		// Round trip 2: execute all writes, then stamp what pulls should send.
 		if revBumped {
-			for wid := range touchedWorkouts {
-				if w, ok := state.workouts[wid]; ok && w.deleted {
-					continue
+			sharedEdits := false
+			if len(state.changedExercises) > 0 {
+				// Whether friends can see a changed exercise depends on this
+				// push's own writes, so those have to land first.
+				if err := execBatch(ctx, tx, writeBatch); err != nil {
+					return err
 				}
-				writeBatch.Queue(`UPDATE workouts SET rev = $1, updated_at = $2 WHERE id = $3`, newRev, now, wid)
-			}
-		}
-
-		// Round trip 2: execute all writes.
-		if writeBatch.Len() > 0 {
-			br := tx.SendBatch(ctx, writeBatch)
-			for range writeBatch.Len() {
-				if _, err := br.Exec(); err != nil {
-					_ = br.Close()
+				writeBatch = &pgx.Batch{}
+				sharedEdits, err = stampSharedExercises(ctx, tx, state.changedExercises, state.counters[userID].friendRev+1)
+				if err != nil {
 					return err
 				}
 			}
-			if err := br.Close(); err != nil {
-				return err
-			}
+			stamped = state.stamp(userID, now, touchedWorkouts, sharedEdits, writeBatch)
 		}
+		if err := execBatch(ctx, tx, writeBatch); err != nil {
+			return err
+		}
+		displayNameSet = state.displayNameSet
 
 		// Load fresh `current` payloads for rejected ops after all writes,
 		// caching lookups so many rejections on the same row or deleted workout
@@ -275,7 +321,10 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 	}
 
 	if anyApplied && s.notifier != nil {
-		s.notifier.NotifyPush(userID, deviceID)
+		s.notifier.NotifyPush(userID, deviceID, stamped.toFriends || displayNameSet)
+		for owner, friendsSee := range stamped.others {
+			s.notifier.NotifyPush(owner, deviceID, friendsSee)
+		}
 	}
 	if activity != nil && len(activity.list) > 0 {
 		s.activity.RecordActivity(activity.list)
@@ -371,20 +420,30 @@ func parseOpShape(raw RawOp) parsedOp {
 			p.refWorkout = &u
 		}
 		if v, exists := fields["setId"]; exists {
-			u, ok := parseJSONUUID(v)
+			u, ok := parseNullableUUID(v)
 			if !ok {
-				p.shapeErr = "setId must be a UUID"
+				p.shapeErr = "setId must be a UUID or null"
 				return p
 			}
-			p.refSet = &u
+			p.refSet = u
+		}
+	case EntityComment:
+		if v, exists := fields["workoutId"]; exists {
+			u, ok := parseJSONUUID(v)
+			if !ok {
+				p.shapeErr = "workoutId must be a UUID"
+				return p
+			}
+			p.refWorkout = &u
 		}
 	}
 	return p
 }
 
-// loadPushState locks userID's sync_state row and loads everything the ops
-// reference, in one pipelined batch. It returns the locked rev.
-func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsedOp) (*pushState, int64, error) {
+// loadPushState locks the sync_state rows of userID and others, in user ID
+// order like every path that locks more than one, and loads everything the ops
+// reference, in one pipelined batch.
+func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uuid.UUID, ops []parsedOp) (*pushState, error) {
 	state := newPushState()
 
 	opIDs := make([]uuid.UUID, 0, len(ops))
@@ -396,6 +455,8 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 	folderIDSet := make(map[uuid.UUID]struct{})
 	bwIDSet := make(map[uuid.UUID]struct{})
 	reactionIDSet := make(map[uuid.UUID]struct{})
+	commentIDSet := make(map[uuid.UUID]struct{})
+	commentedWorkouts := make(map[uuid.UUID]struct{})
 	needProfile := false
 	needFriends := false
 
@@ -440,13 +501,20 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			if op.refSet != nil {
 				setIDSet[*op.refSet] = struct{}{}
 			}
+		case EntityComment:
+			needFriends = true
+			commentIDSet[op.id] = struct{}{}
+			if op.refWorkout != nil {
+				workoutIDSet[*op.refWorkout] = struct{}{}
+				commentedWorkouts[*op.refWorkout] = struct{}{}
+			}
 		}
 	}
 
 	b := &pgx.Batch{}
 	b.Queue("SET LOCAL statement_timeout = '5000ms'")
 	b.Queue(`INSERT INTO sync_state (user_id, rev) VALUES ($1, 0) ON CONFLICT (user_id) DO NOTHING`, userID)
-	b.Queue(`SELECT rev FROM sync_state WHERE user_id = $1 FOR UPDATE`, userID)
+	b.Queue(`SELECT user_id, rev, friend_rev FROM sync_state WHERE user_id = ANY($1) ORDER BY user_id FOR UPDATE`, append(others, userID))
 	type step int
 	const (
 		stepApplied step = iota
@@ -460,6 +528,8 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 		stepFolders
 		stepBodyWeights
 		stepReactions
+		stepComments
+		stepCommentCounts
 	)
 	var steps []step
 
@@ -478,7 +548,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 		steps = append(steps, stepProfile)
 	}
 	if len(workoutIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, deleted, source FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
+		b.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
 		steps = append(steps, stepWorkouts)
 	}
 	if len(entryIDSet) > 0 {
@@ -506,21 +576,48 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 		steps = append(steps, stepBodyWeights)
 	}
 	if len(reactionIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed FROM reactions WHERE id = ANY($1)`, setToSlice(reactionIDSet))
+		b.Queue(
+			`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed FROM reactions WHERE id = ANY($1)
+			 UNION ALL
+			 SELECT id, owner_id, target_owner_id, workout_id, NULL, removed FROM workout_reactions WHERE id = ANY($1)`,
+			setToSlice(reactionIDSet))
 		steps = append(steps, stepReactions)
+	}
+	if len(commentIDSet) > 0 {
+		b.Queue(`SELECT id, owner_id, target_owner_id, workout_id, text, deleted FROM comments WHERE id = ANY($1)`, setToSlice(commentIDSet))
+		steps = append(steps, stepComments)
+	}
+	if len(commentedWorkouts) > 0 {
+		b.Queue(`SELECT workout_id, count(*) FROM comments WHERE workout_id = ANY($1) AND owner_id = $2 GROUP BY workout_id`,
+			setToSlice(commentedWorkouts), userID)
+		steps = append(steps, stepCommentCounts)
 	}
 
 	br := tx.SendBatch(ctx, b)
 	for range 2 {
 		if _, err := br.Exec(); err != nil {
 			_ = br.Close()
-			return nil, 0, err
+			return nil, err
 		}
 	}
-	var currentRev int64
-	if err := br.QueryRow().Scan(&currentRev); err != nil {
+	lockRows, err := br.Query()
+	if err != nil {
 		_ = br.Close()
-		return nil, 0, err
+		return nil, err
+	}
+	for lockRows.Next() {
+		var uid uuid.UUID
+		var c counters
+		if err := lockRows.Scan(&uid, &c.rev, &c.friendRev); err != nil {
+			lockRows.Close()
+			_ = br.Close()
+			return nil, err
+		}
+		state.counters[uid] = c
+	}
+	if err := lockRows.Err(); err != nil {
+		_ = br.Close()
+		return nil, err
 	}
 	for _, st := range steps {
 		switch st {
@@ -528,7 +625,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 			for rows.Next() {
 				var opID uuid.UUID
@@ -538,7 +635,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 				if err := rows.Scan(&opID, &status, &code, &delEnt, &delID, &msg); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, 0, err
+					return nil, err
 				}
 				rec := appliedRecord{status: status, deletedID: delID}
 				if code != nil {
@@ -554,26 +651,26 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepFriends:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 			for rows.Next() {
 				var fid uuid.UUID
 				if err := rows.Scan(&fid); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, 0, err
+					return nil, err
 				}
 				state.friends[fid] = struct{}{}
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepProfile:
 			var one int
@@ -582,80 +679,119 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 				state.profileExists = true
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepWorkouts:
 			if err := scanWorkoutsState(br, state.workouts); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepEntries:
 			if err := scanEntriesState(br, state.entries); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepSets:
 			if err := scanSetsState(br, state.sets); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepCustomEx:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 			for rows.Next() {
 				var r customExerciseState
 				if err := rows.Scan(&r.id, &r.ownerID, &r.deleted, &r.kind); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, 0, err
+					return nil, err
 				}
 				state.customExercises[r.id] = &r
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepRoutines:
 			if err := scanSimpleState(br, state.routines); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepFolders:
 			if err := scanSimpleState(br, state.routineFolders); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepBodyWeights:
 			if err := scanSimpleState(br, state.bodyWeights); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		case stepReactions:
 			rows, err := br.Query()
 			if err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
 			}
 			for rows.Next() {
 				var r reactionState
 				if err := rows.Scan(&r.id, &r.ownerID, &r.targetOwnerID, &r.workoutID, &r.setID, &r.removed); err != nil {
 					rows.Close()
 					_ = br.Close()
-					return nil, 0, err
+					return nil, err
 				}
 				state.reactions[r.id] = &r
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
-				return nil, 0, err
+				return nil, err
+			}
+		case stepComments:
+			rows, err := br.Query()
+			if err != nil {
+				_ = br.Close()
+				return nil, err
+			}
+			for rows.Next() {
+				var c commentState
+				if err := rows.Scan(&c.id, &c.ownerID, &c.targetOwnerID, &c.workoutID, &c.text, &c.deleted); err != nil {
+					rows.Close()
+					_ = br.Close()
+					return nil, err
+				}
+				state.comments[c.id] = &c
+			}
+			if err := rows.Err(); err != nil {
+				_ = br.Close()
+				return nil, err
+			}
+		case stepCommentCounts:
+			rows, err := br.Query()
+			if err != nil {
+				_ = br.Close()
+				return nil, err
+			}
+			for rows.Next() {
+				var wid uuid.UUID
+				var n int
+				if err := rows.Scan(&wid, &n); err != nil {
+					rows.Close()
+					_ = br.Close()
+					return nil, err
+				}
+				state.commentCounts[wid] = n
+			}
+			if err := rows.Err(); err != nil {
+				_ = br.Close()
+				return nil, err
 			}
 		}
 	}
 	if err := br.Close(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
 	// Follow-up load for parents discovered through existing children (e.g. set/entry/reaction patches without workoutId).
@@ -680,8 +816,15 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 		if _, ok := state.workouts[r.workoutID]; !ok {
 			missingWorkouts[r.workoutID] = struct{}{}
 		}
-		if _, ok := state.sets[r.setID]; !ok {
-			missingSets[r.setID] = struct{}{}
+		if r.setID != nil {
+			if _, ok := state.sets[*r.setID]; !ok {
+				missingSets[*r.setID] = struct{}{}
+			}
+		}
+	}
+	for _, c := range state.comments {
+		if _, ok := state.workouts[c.workoutID]; !ok {
+			missingWorkouts[c.workoutID] = struct{}{}
 		}
 	}
 
@@ -689,7 +832,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 		fb := &pgx.Batch{}
 		var fSteps []step
 		if len(missingWorkouts) > 0 {
-			fb.Queue(`SELECT id, owner_id, deleted, source FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
+			fb.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
 			fSteps = append(fSteps, stepWorkouts)
 		}
 		if len(missingEntries) > 0 {
@@ -713,15 +856,15 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parse
 			}
 			if err != nil {
 				_ = fbr.Close()
-				return nil, 0, err
+				return nil, err
 			}
 		}
 		if err := fbr.Close(); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 	}
 
-	return state, currentRev, nil
+	return state, nil
 }
 
 func scanWorkoutsState(br pgx.BatchResults, dst map[uuid.UUID]*workoutState) error {
@@ -731,10 +874,11 @@ func scanWorkoutsState(br pgx.BatchResults, dst map[uuid.UUID]*workoutState) err
 	}
 	for rows.Next() {
 		var w workoutState
-		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.source); err != nil {
+		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.private, &w.source); err != nil {
 			rows.Close()
 			return err
 		}
+		w.wasVisible = w.visible()
 		dst[w.id] = &w
 	}
 	return rows.Err()
@@ -823,7 +967,7 @@ func applyOp(
 	}
 
 	if op.kind == KindDelete {
-		return applyDelete(userID, op, state, takeRev, now, batch, touchedWorkouts), nil
+		return applyDelete(userID, op, state, takeRev, now, batch, touchedWorkouts)
 	}
 
 	switch op.entity {
@@ -844,7 +988,9 @@ func applyOp(
 	case EntityBodyWeight:
 		return applyBodyWeightUpsert(userID, op, state, takeRev, now, batch), nil
 	case EntityReaction:
-		return applyReactionUpsert(userID, op, state, takeRev, now, batch), nil
+		return applyReactionUpsert(userID, op, state, takeRev, now, batch)
+	case EntityComment:
+		return applyCommentUpsert(userID, op, state, takeRev, now, batch)
 	default:
 		return reject(op.raw.OpID, "invalid", "unknown entity"), nil
 	}
@@ -858,18 +1004,19 @@ func applyDelete(
 	now time.Time,
 	batch *pgx.Batch,
 	touchedWorkouts map[uuid.UUID]struct{},
-) OpResult {
+) (OpResult, error) {
 	switch op.entity {
 	case EntityWorkout:
 		w, ok := state.workouts[op.id]
 		if ok && w.ownerID != userID {
-			return reject(op.raw.OpID, "forbidden", "workout belongs to another user")
+			return reject(op.raw.OpID, "forbidden", "workout belongs to another user"), nil
 		}
 		rev := takeRev()
 		if !ok || w.deleted {
-			return OpResult{OpID: op.raw.OpID, Status: "applied"}
+			return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 		}
 		w.deleted = true
+		w.changed = true
 		for _, e := range state.entries {
 			if e.workoutID == op.id {
 				e.deleted = true
@@ -883,16 +1030,16 @@ func applyDelete(
 		batch.Queue(`UPDATE workouts SET deleted = true, rev = $1, updated_at = $2 WHERE id = $3`, rev, now, op.id)
 		batch.Queue(`UPDATE exercise_entries SET deleted = true, updated_at = $1 WHERE workout_id = $2 AND NOT deleted`, now, op.id)
 		batch.Queue(`UPDATE sets SET deleted = true, updated_at = $1 WHERE workout_id = $2 AND NOT deleted`, now, op.id)
-		return OpResult{OpID: op.raw.OpID, Status: "applied"}
+		return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 
 	case EntityExerciseEntry:
 		e, ok := state.entries[op.id]
 		if ok && e.ownerID != userID {
-			return reject(op.raw.OpID, "forbidden", "exerciseEntry belongs to another user")
+			return reject(op.raw.OpID, "forbidden", "exerciseEntry belongs to another user"), nil
 		}
 		_ = takeRev()
 		if !ok || e.deleted {
-			return OpResult{OpID: op.raw.OpID, Status: "applied"}
+			return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 		}
 		e.deleted = true
 		for _, s := range state.sets {
@@ -903,30 +1050,45 @@ func applyDelete(
 		batch.Queue(`UPDATE exercise_entries SET deleted = true, updated_at = $1 WHERE id = $2`, now, op.id)
 		batch.Queue(`UPDATE sets SET deleted = true, updated_at = $1 WHERE workout_id = $2 AND entry_id = $3 AND NOT deleted`, now, e.workoutID, op.id)
 		touchedWorkouts[e.workoutID] = struct{}{}
-		return OpResult{OpID: op.raw.OpID, Status: "applied"}
+		return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 
 	case EntitySet:
 		s, ok := state.sets[op.id]
 		if ok && s.ownerID != userID {
-			return reject(op.raw.OpID, "forbidden", "set belongs to another user")
+			return reject(op.raw.OpID, "forbidden", "set belongs to another user"), nil
 		}
 		_ = takeRev()
 		if !ok || s.deleted {
-			return OpResult{OpID: op.raw.OpID, Status: "applied"}
+			return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 		}
 		s.deleted = true
 		batch.Queue(`UPDATE sets SET deleted = true, updated_at = $1 WHERE id = $2`, now, op.id)
 		touchedWorkouts[s.workoutID] = struct{}{}
-		return OpResult{OpID: op.raw.OpID, Status: "applied"}
+		return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
 
 	case EntityRoutine:
-		return applySimpleDelete(userID, op, state.routines, "routines", takeRev, now, batch)
+		return applySimpleDelete(userID, op, state.routines, "routines", takeRev, now, batch), nil
 	case EntityRoutineFolder:
-		return applySimpleDelete(userID, op, state.routineFolders, "routine_folders", takeRev, now, batch)
+		return applySimpleDelete(userID, op, state.routineFolders, "routine_folders", takeRev, now, batch), nil
 	case EntityBodyWeight:
-		return applySimpleDelete(userID, op, state.bodyWeights, "body_weights", takeRev, now, batch)
+		return applySimpleDelete(userID, op, state.bodyWeights, "body_weights", takeRev, now, batch), nil
+	case EntityComment:
+		c, ok := state.comments[op.id]
+		if ok && c.ownerID != userID && c.targetOwnerID != userID {
+			return reject(op.raw.OpID, "forbidden", "comment belongs to another user"), nil
+		}
+		_ = takeRev()
+		if !ok || c.deleted {
+			return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
+		}
+		// Works while the workout is private or deleted too. Otherwise the
+		// comment would come back with the workout.
+		c.deleted = true
+		batch.Queue(`UPDATE comments SET deleted = true, text = '' WHERE id = $1`, op.id)
+		return OpResult{OpID: op.raw.OpID, Status: "applied"}, state.touchSocial(c.workoutID)
+
 	default:
-		return reject(op.raw.OpID, "invalid", "entity cannot be deleted")
+		return reject(op.raw.OpID, "invalid", "entity cannot be deleted"), nil
 	}
 }
 
@@ -990,6 +1152,9 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	add("rev", rev)
 	add("updated_at", now)
 	args = append(args, userID)
+	if _, ok := op.fields["displayName"]; ok {
+		state.displayNameSet = true
+	}
 	batch.Queue(fmt.Sprintf("UPDATE profiles SET %s WHERE user_id = $%d", strings.Join(sets, ", "), len(args)), args...)
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -1022,7 +1187,11 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		finishedAt *time.Time
 		routineID  *uuid.UUID
 		source     = "app"
+		private    bool
 	)
+	if exists {
+		private = existing.private
+	}
 	var sets []string
 	var args []any
 	add := func(col string, val any) {
@@ -1076,6 +1245,13 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "source is immutable")
 			}
 			source = s
+		case "private":
+			b, ok := parseBool(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "private must be a boolean")
+			}
+			private = b
+			add("private", b)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1083,12 +1259,14 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 
 	rev := takeRev()
 	if !exists {
-		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source}
+		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source, private: private, changed: true}
 		batch.Queue(
-			`INSERT INTO workouts (id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source)
-			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
-			op.id, userID, rev, now, title, notes, startedAt, finishedAt, routineID, source)
+			`INSERT INTO workouts (id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source, private)
+			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			op.id, userID, rev, now, title, notes, startedAt, finishedAt, routineID, source, private)
 	} else {
+		existing.private = private
+		existing.changed = true
 		add("rev", rev)
 		add("updated_at", now)
 		args = append(args, op.id)
@@ -1540,6 +1718,9 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 	}
 
 	rev := takeRev()
+	// New ones count too: a workout friends already have can name an exercise
+	// that only arrives now.
+	state.changedExercises = append(state.changedExercises, op.id)
 	if !exists {
 		state.customExercises[op.id] = &customExerciseState{id: op.id, ownerID: userID, kind: kind}
 		batch.Queue(
@@ -1771,125 +1952,204 @@ func applyBodyWeightUpsert(userID uuid.UUID, op *parsedOp, state *pushState, tak
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
 
-func applyReactionUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) OpResult {
+func applyReactionUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) (OpResult, error) {
 	existing, exists := state.reactions[op.id]
+	refuse := func(code, msg string) (OpResult, error) { return reject(op.raw.OpID, code, msg), nil }
+	applied := OpResult{OpID: op.raw.OpID, Status: "applied"}
 
 	// Order 3: forbidden.
 	if exists && existing.ownerID != userID {
-		return reject(op.raw.OpID, "forbidden", "reaction belongs to another user")
-	}
-	// Check target workout friendship (both from existing reaction and fields.workoutId).
-	checkWorkoutFriend := func(wid uuid.UUID) bool {
-		w, ok := state.workouts[wid]
-		if !ok {
-			return true // missing workout fails Order 5 not_found
-		}
-		if w.ownerID == userID {
-			return true // own set fails Order 6 invalid, not forbidden
-		}
-		_, isFriend := state.friends[w.ownerID]
-		return isFriend
-	}
-	if exists && !checkWorkoutFriend(existing.workoutID) {
-		return reject(op.raw.OpID, "forbidden", "workout owner is not a friend")
-	}
-	if op.refWorkout != nil && !checkWorkoutFriend(*op.refWorkout) {
-		return reject(op.raw.OpID, "forbidden", "workout owner is not a friend")
+		return refuse("forbidden", "reaction belongs to another user")
 	}
 
-	// Order 4 skipped for reactions per spec: reactions to deleted workouts or sets fail Order 6 as invalid.
-
-	// Order 5: not_found.
-	var targetWorkoutID, targetSetID uuid.UUID
-	if exists {
-		targetWorkoutID = existing.workoutID
-		targetSetID = existing.setID
-	} else {
-		for _, req := range []string{"workoutId", "setId"} {
-			if _, ok := op.fields[req]; !ok {
-				return reject(op.raw.OpID, "not_found", "reaction not found and "+req+" is required to create")
+	// Taking a reaction back works whatever state the workout and set are in.
+	// Otherwise it would come back when they do.
+	if exists && len(op.fields) == 1 {
+		if gone, ok := parseBool(op.fields["removed"]); ok && gone {
+			rev := takeRev()
+			if existing.removed {
+				return applied, nil
 			}
-		}
-		targetWorkoutID = *op.refWorkout
-		targetSetID = *op.refSet
-		if _, ok := state.workouts[targetWorkoutID]; !ok {
-			return reject(op.raw.OpID, "not_found", "target workout not found")
-		}
-		if _, ok := state.sets[targetSetID]; !ok {
-			return reject(op.raw.OpID, "not_found", "target set not found")
+			existing.removed = true
+			if existing.setID != nil {
+				batch.Queue(`UPDATE reactions SET removed = true, rev = $1, updated_at = $2 WHERE id = $3`, rev, now, op.id)
+			} else {
+				batch.Queue(`UPDATE workout_reactions SET removed = true, updated_at = $1 WHERE id = $2`, now, op.id)
+			}
+			return applied, state.touchSocial(existing.workoutID)
 		}
 	}
 
-	// Order 6: field values, immutability, and target liveness/completion.
-	var removed bool
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
+	var workoutID uuid.UUID
+	setID := op.refSet
+	switch {
+	case exists:
+		workoutID, setID = existing.workoutID, existing.setID
+	case op.refWorkout != nil:
+		workoutID = *op.refWorkout
+	default:
+		return refuse("not_found", "reaction not found and workoutId is required to create")
+	}
+	if w, ok := state.workouts[workoutID]; ok && w.ownerID == userID {
+		return refuse("invalid", "cannot react to your own workout")
+	}
+	workout, err := state.workoutForSocial(userID, workoutID)
+	if err != nil {
+		return OpResult{}, err
+	}
+	if workout == nil {
+		return refuse("forbidden", "workout is not available")
 	}
 
+	// Order 4 skipped for reactions: a deleted workout is not available, and a
+	// deleted set fails order 6.
+
+	// Order 6: field values, immutability, and the target set.
+	removed := exists && existing.removed
+	var emoji *string
 	for k, v := range op.fields {
 		switch k {
 		case "workoutId":
-			if exists && *op.refWorkout != existing.workoutID {
-				return reject(op.raw.OpID, "invalid", "workoutId is immutable")
+			if *op.refWorkout != workoutID {
+				return refuse("invalid", "workoutId is immutable")
 			}
 		case "setId":
-			if exists && *op.refSet != existing.setID {
-				return reject(op.raw.OpID, "invalid", "setId is immutable")
+			if (op.refSet == nil) != (setID == nil) || (setID != nil && *op.refSet != *setID) {
+				return refuse("invalid", "setId is immutable")
 			}
 		case "removed":
 			b, ok := parseBool(v)
 			if !ok {
-				return reject(op.raw.OpID, "invalid", "removed must be a boolean")
+				return refuse("invalid", "removed must be a boolean")
 			}
 			removed = b
-			add("removed", b)
+		case "emoji":
+			e, ok := parseJSONString(v)
+			if !ok || !isValidReactionEmoji(e) {
+				return refuse("invalid", "emoji is not one of the supported reactions")
+			}
+			emoji = &e
 		default:
-			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
+			return refuse("invalid", fmt.Sprintf("unknown field %q", k))
+		}
+	}
+	if setID != nil {
+		set, ok := state.sets[*setID]
+		if !ok || set.deleted || set.workoutID != workoutID || set.completedAt == nil {
+			return refuse("invalid", "target set is not a live completed set in that workout")
 		}
 	}
 
-	targetWorkout, wok := state.workouts[targetWorkoutID]
-	targetSet, sok := state.sets[targetSetID]
-	if !wok || !sok {
-		return reject(op.raw.OpID, "invalid", "target workout or set is unavailable")
-	}
-	if targetWorkout.ownerID == userID {
-		return reject(op.raw.OpID, "invalid", "cannot react to your own set")
-	}
-	if targetWorkout.deleted {
-		return reject(op.raw.OpID, "invalid", "target workout is deleted")
-	}
-	if targetSet.deleted || targetSet.workoutID != targetWorkoutID || targetSet.completedAt == nil {
-		return reject(op.raw.OpID, "invalid", "target set is not a live completed set in that workout")
+	if exists {
+		rev := takeRev()
+		existing.removed = removed
+		if setID != nil {
+			batch.Queue(`UPDATE reactions SET removed = $1, emoji = COALESCE($2, emoji), rev = $3, updated_at = $4 WHERE id = $5`,
+				removed, emoji, rev, now, op.id)
+		} else {
+			batch.Queue(`UPDATE workout_reactions SET removed = $1, emoji = COALESCE($2, emoji), updated_at = $3 WHERE id = $4`,
+				removed, emoji, now, op.id)
+		}
+		return applied, state.touchSocial(workoutID)
 	}
 
+	// The ID is what limits a person to one reaction per target.
+	wantID := WorkoutReactionID(userID, workoutID)
+	if setID != nil {
+		wantID = SetReactionID(userID, *setID)
+	}
+	if op.id != wantID {
+		return refuse("invalid", "reaction id does not match its author and target")
+	}
 	rev := takeRev()
-	if !exists {
-		state.reactions[op.id] = &reactionState{
-			id:            op.id,
-			ownerID:       userID,
-			targetOwnerID: targetWorkout.ownerID,
-			workoutID:     targetWorkoutID,
-			setID:         targetSetID,
-			removed:       removed,
-		}
-		batch.Queue(
-			`INSERT INTO reactions (id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			op.id, userID, targetWorkout.ownerID, targetWorkoutID, targetSetID, removed, rev, now)
-	} else {
-		if _, ok := op.fields["removed"]; ok {
-			existing.removed = removed
-		}
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE reactions SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+	if emoji == nil {
+		e := DefaultReactionEmoji
+		emoji = &e
 	}
-	return OpResult{OpID: op.raw.OpID, Status: "applied"}
+	state.reactions[op.id] = &reactionState{
+		id: op.id, ownerID: userID, targetOwnerID: workout.ownerID, workoutID: workoutID, setID: setID, removed: removed,
+	}
+	if setID != nil {
+		batch.Queue(
+			`INSERT INTO reactions (id, owner_id, target_owner_id, workout_id, set_id, emoji, removed, rev, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			op.id, userID, workout.ownerID, workoutID, *setID, *emoji, removed, rev, now)
+	} else {
+		batch.Queue(
+			`INSERT INTO workout_reactions (id, owner_id, target_owner_id, workout_id, emoji, removed, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			op.id, userID, workout.ownerID, workoutID, *emoji, removed, now)
+	}
+	return applied, state.touchSocial(workoutID)
+}
+
+func applyCommentUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) (OpResult, error) {
+	existing, exists := state.comments[op.id]
+	refuse := func(code, msg string) (OpResult, error) { return reject(op.raw.OpID, code, msg), nil }
+
+	// Order 3: forbidden.
+	if exists && existing.ownerID != userID {
+		return refuse("forbidden", "comment belongs to another user")
+	}
+	// Order 4: deleted.
+	if exists && existing.deleted {
+		return rejectDeleted(op.raw.OpID, EntityComment, op.id), nil
+	}
+	// Order 5: not_found.
+	var workout *workoutState
+	if !exists {
+		for _, req := range []string{"workoutId", "text"} {
+			if _, ok := op.fields[req]; !ok {
+				return refuse("not_found", "comment not found and "+req+" is required to create")
+			}
+		}
+		var err error
+		workout, err = state.workoutForSocial(userID, *op.refWorkout)
+		if err != nil {
+			return OpResult{}, err
+		}
+		if workout == nil {
+			return refuse("forbidden", "workout is not available")
+		}
+	}
+
+	// Order 6: field values and immutability.
+	var text string
+	for k, v := range op.fields {
+		switch k {
+		case "workoutId":
+			if exists && *op.refWorkout != existing.workoutID {
+				return refuse("invalid", "workoutId is immutable")
+			}
+		case "text":
+			t, ok := parseText(v, 1, MaxCommentRunes)
+			if !ok || strings.TrimSpace(t) == "" {
+				return refuse("invalid", fmt.Sprintf("text must be 1 to %d characters and not blank", MaxCommentRunes))
+			}
+			if exists && t != existing.text {
+				return refuse("invalid", "text is immutable")
+			}
+			text = t
+		default:
+			return refuse("invalid", fmt.Sprintf("unknown field %q", k))
+		}
+	}
+	if exists {
+		_ = takeRev()
+		return OpResult{OpID: op.raw.OpID, Status: "applied"}, nil
+	}
+
+	workoutID := workout.id
+	if state.commentCounts[workoutID] >= MaxCommentsPerWorkout {
+		return refuse("invalid", fmt.Sprintf("at most %d comments per person on one workout", MaxCommentsPerWorkout))
+	}
+	state.commentCounts[workoutID]++
+	_ = takeRev()
+	state.comments[op.id] = &commentState{id: op.id, ownerID: userID, targetOwnerID: workout.ownerID, workoutID: workoutID, text: text}
+	batch.Queue(
+		`INSERT INTO comments (id, owner_id, target_owner_id, workout_id, text, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		op.id, userID, workout.ownerID, workoutID, text, now)
+	return OpResult{OpID: op.raw.OpID, Status: "applied"}, state.touchSocial(workoutID)
 }
 
 type currentCacheKey struct {
@@ -2139,28 +2399,6 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		cache.rows[key] = bw
 		return bw, nil
 
-	case EntityReaction:
-		key := currentCacheKey{entity: EntityReaction, id: id}
-		if v, ok := cache.rows[key]; ok {
-			return v, nil
-		}
-		var r Reaction
-		var updatedAt time.Time
-		err := tx.QueryRow(ctx,
-			`SELECT id, owner_id, target_owner_id, updated_at, workout_id, set_id, removed
-			 FROM reactions WHERE id = $1 AND owner_id = $2`,
-			id, userID).Scan(&r.ID, &r.OwnerID, &r.TargetOwnerID, &updatedAt, &r.WorkoutID, &r.SetID, &r.Removed)
-		if errors.Is(err, pgx.ErrNoRows) {
-			cache.rows[key] = nil
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		r.UpdatedAt = Timestamp(updatedAt)
-		cache.rows[key] = r
-		return r, nil
-
 	default:
 		return nil, nil
 	}
@@ -2171,9 +2409,9 @@ func loadOwnedLiveWorkout(ctx context.Context, tx pgx.Tx, userID, workoutID uuid
 	var updatedAt, startedAt time.Time
 	var finishedAt *time.Time
 	err := tx.QueryRow(ctx,
-		`SELECT id, owner_id, updated_at, title, notes, started_at, finished_at, routine_id, source
+		`SELECT id, owner_id, private, updated_at, title, notes, started_at, finished_at, routine_id, source
 		 FROM workouts WHERE id = $1 AND owner_id = $2 AND NOT deleted`,
-		workoutID, userID).Scan(&w.ID, &w.OwnerID, &updatedAt, &w.Title, &w.Notes, &startedAt, &finishedAt, &w.RoutineID, &w.Source)
+		workoutID, userID).Scan(&w.ID, &w.OwnerID, &w.Private, &updatedAt, &w.Title, &w.Notes, &startedAt, &finishedAt, &w.RoutineID, &w.Source)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -2184,7 +2422,9 @@ func loadOwnedLiveWorkout(ctx context.Context, tx pgx.Tx, userID, workoutID uuid
 	w.StartedAt = Timestamp(startedAt)
 	w.FinishedAt = tsPtr(finishedAt)
 	ws := []Workout{w}
-	if err := attachWorkoutChildren(ctx, tx, ws, true); err != nil {
+	// Every client gets the newest shape here. Older ones ignore what they
+	// don't know, and all of it is the caller's own.
+	if _, err := attachWorkoutChildren(ctx, tx, userID, ws, true, true); err != nil {
 		return nil, err
 	}
 	return ws[0], nil

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import type { SyncTone } from "./logic";
@@ -66,7 +67,7 @@ export function Row({
         {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
       </View>
       {right}
-      {chevron && <Text style={styles.chevron}>›</Text>}
+      {chevron && <Icon name="chevron_right" color="muted" />}
     </>
   );
   if (!onPress) return <View style={styles.row}>{body}</View>;
@@ -240,7 +241,6 @@ const useStyles = themedStyles((c) => ({
   rowBody: { flex: 1, gap: 2 },
   rowTitle: { fontSize: 16, fontWeight: "500" },
   rowSubtitle: { fontSize: 13, color: c.muted },
-  chevron: { fontSize: 22, color: c.muted, marginTop: -2 },
   note: {
     borderRadius: 8,
     paddingHorizontal: 12,

@@ -44,6 +44,8 @@ export function createStepperController(opts: {
   let value = opts.initialGrams;
   let committed = opts.initialGrams;
   let held = 0;
+  // The weight before the held slot's first step, or null once it repeats.
+  let before: number | null = null;
   // True from the first step of a drag until release, even while the thumb
   // rests on the middle slot, so a re-read can't replace the dragged weight.
   let dragging = false;
@@ -54,9 +56,9 @@ export function createStepperController(opts: {
     opts.onChange(next);
   }
 
-  function step(by: number) {
+  function step(by: number, base = value) {
     const { equipment, unit, lastTimeGrams } = opts.inputs();
-    const from = gramsToUnit(value, unit);
+    const from = gramsToUnit(base, unit);
     const grams = Math.min(
       MAX_GRAMS,
       Math.max(0, unitToGrams(from + by, unit)),
@@ -93,6 +95,7 @@ export function createStepperController(opts: {
         held = 0;
         return;
       }
+      before = null;
       step(by);
       repeat(by, fired + 1);
     }, repeatDelayMs(fired));
@@ -110,10 +113,16 @@ export function createStepperController(opts: {
     hold(by) {
       if (by === held) return;
       stop();
+      // On the way out to the big step the thumb crosses the small one. Unless
+      // the small step repeated, the big one replaces it instead of adding to it.
+      const outward =
+        Math.sign(by) === Math.sign(held) && Math.abs(by) > Math.abs(held);
+      const base = outward && before !== null ? before : value;
       held = by;
-      if (by !== 0) dragging = true;
       if (by !== 0) {
-        step(by);
+        dragging = true;
+        before = base;
+        step(by, base);
         repeat(by, 0);
       }
     },

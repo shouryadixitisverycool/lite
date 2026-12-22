@@ -1,9 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { type Boost, createNodeSqliteDriver, readBoosts } from "../index.ts";
+import {
+  applyPullPageInTx,
+  type Boost,
+  createNodeSqliteDriver,
+  readAchievements,
+  readBoosts,
+  readGroupRecap,
+} from "../index.ts";
 import {
   BENCH,
   CURL,
+  OWNERS,
   openTrainingStore,
   RIA,
   SAM,
@@ -185,7 +193,7 @@ describe("readBoosts", () => {
     if (!workout) throw new Error("missing workout");
     await h.react({ from: RIA, to: SAM, workout, at: ago(9) });
     expect(await h.find("recent_cheers")).toBeUndefined();
-    await h.react({ from: RIA, to: SAM, workout, at: ago(2) });
+    await h.react({ from: RIA, to: SAM, workout, at: ago(2), whole: true });
     expect(await h.find("recent_cheers")).toEqual({
       kind: "recent_cheers",
       count: 1,
@@ -193,5 +201,77 @@ describe("readBoosts", () => {
       latestWorkoutId: workout.id,
     });
     expect(await h.boosts(2)).toHaveLength(2);
+  });
+
+  it("forgets a friend's workout everywhere once it goes private", async () => {
+    const h = await open();
+    const at = new Date(2026, 11, 16, 7).toISOString();
+    await h.add({ at });
+    const hers = await h.add({ owner: RIA, at });
+    await h.react({ from: SAM, to: RIA, workout: hers, at, whole: true });
+    const seen = () =>
+      h.store.read(async (q) => {
+        const achievements = await readAchievements(q, {
+          ownerId: SAM,
+          nowMs: NOW_MS,
+        });
+        const value = (id: string) =>
+          achievements.find((a) => a.id === id)?.value;
+        const group = await readGroupRecap(q, {
+          period: { kind: "month", year: 2026, month: 12 },
+          nowMs: NOW_MS,
+        });
+        const boosts = await readBoosts(q, {
+          ownerId: SAM,
+          nowMs: NOW_MS,
+          limit: 10,
+        });
+        return {
+          together: value("trained_together"),
+          given: value("cheers_given"),
+          recap: group.members.find((m) => m.owner.userId === RIA)?.recap.totals
+            .workouts,
+          today: boosts.some((b) => b.kind === "friends_trained_today"),
+        };
+      });
+    expect(await seen()).toEqual({
+      together: 1,
+      given: 1,
+      recap: 1,
+      today: true,
+    });
+    // The test writes Ria's workout like a local one. A pulled one has no ops.
+    await h.store.transaction(async (tx) => {
+      const queued = await tx.listOutbox();
+      await tx.deleteOutboxByOpIds(queued.map((op) => op.opId));
+    });
+    // What the server sends friends when a workout goes private.
+    await h.store.transaction((tx) =>
+      applyPullPageInTx(
+        tx,
+        {
+          serverTime: new Date(NOW_MS).toISOString(),
+          owners: OWNERS,
+          profile: null,
+          workouts: [],
+          customExercises: [],
+          routines: [],
+          routineFolders: [],
+          bodyWeights: [],
+          people: [],
+          deleted: [{ entity: "workout", id: hers.id, ownerId: RIA }],
+          cursor: "c2",
+          hasMore: false,
+          reset: false,
+        },
+        { wasNoCursor: false, serverClockOffsetMs: 0 },
+      ),
+    );
+    expect(await seen()).toEqual({
+      together: 0,
+      given: 0,
+      recap: 0,
+      today: false,
+    });
   });
 });

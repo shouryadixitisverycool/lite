@@ -2,12 +2,13 @@ import type { ExerciseItem } from "@lite/core";
 import { memo, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { Chip } from "@/ui/chip";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
 
 /**
- * One exercise in the picker. Tapping the row picks it; the ⓘ button opens its
+ * One exercise in the picker. Tapping the row picks it; the info button opens its
  * details, so checking form never adds anything by accident.
  */
 export const ExerciseRow = memo(function ExerciseRow({
@@ -54,9 +55,7 @@ export const ExerciseRow = memo(function ExerciseRow({
         accessibilityRole="button"
         accessibilityLabel={`Details for ${item.name}`}
       >
-        <Text role="heading" style={styles.infoText}>
-          ⓘ
-        </Text>
+        <Icon name="info" color="muted" />
       </Pressable>
     </View>
   );
@@ -161,7 +160,6 @@ const useStyles = themedStyles((c) => ({
     alignItems: "flex-end",
     justifyContent: "center",
   },
-  infoText: { color: c.muted },
   divider: { height: 1, backgroundColor: c.line },
   header: {
     paddingTop: 20,

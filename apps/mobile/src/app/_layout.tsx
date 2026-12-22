@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { AppTabBar } from "@/ui/app-tab-bar";
+import { backIcon } from "@/ui/back-icon";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
 import { isTabRoute } from "@/ui/tab-paths";
@@ -53,6 +54,7 @@ export default function RootLayout() {
               <Stack
                 screenOptions={({ route }) => ({
                   presentation: "card",
+                  headerBackIcon: backIcon[scheme],
                   ...(isTabRoute(route.name) && {
                     animation: "fade",
                     headerBackVisible: false,

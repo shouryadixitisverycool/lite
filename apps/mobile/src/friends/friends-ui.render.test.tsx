@@ -14,7 +14,6 @@ import {
   PROTOCOL_VERSION,
   type PullCustomExercise,
   type PullOwner,
-  type PullReaction,
   type PullResponse,
   type PullWorkout,
   type PushRequest,
@@ -196,6 +195,9 @@ function initialServer() {
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       entry(
         "0193c8a1-0000-7000-8000-0000000000e1",
@@ -218,6 +220,9 @@ function initialServer() {
     finishedAt: ago(25 * 60),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       entry(
         "0193c8a1-0000-7000-8000-0000000000e2",
@@ -260,7 +265,6 @@ function initialServer() {
     holdPull: null as Promise<void> | null,
     /** Pulls answer 503 while set, like a server having a bad minute. */
     failPulls: false,
-    reactions: [] as PullReaction[],
     /** Who accepting INVITE_TOKEN makes you friends with. */
     inviter: { userId: SAM, displayName: "Sam" },
   };
@@ -291,6 +295,28 @@ class FakeWebSocket implements FakeSocket {
     this.closed = true;
     this.onclose?.({ code, reason });
   }
+}
+
+/** Pulls send a workout with every reaction on it, so a pushed one has to stick. */
+function storeReaction(
+  workouts: PullWorkout[],
+  op: Extract<PushRequest["ops"][number], { entity: "reaction" }>,
+) {
+  const { workoutId, setId, removed } = op.fields;
+  const target = workouts.find(
+    (w) => w.id === workoutId || w.reactions.some((r) => r.id === op.id),
+  );
+  if (!target) return;
+  const old = target.reactions.find((r) => r.id === op.id);
+  target.reactions = target.reactions.filter((r) => r !== old);
+  if (removed) return;
+  target.reactions.push({
+    id: op.id,
+    ownerId: USER_ID,
+    setId: setId ?? old?.setId ?? null,
+    updatedAt: new Date().toISOString(),
+    emoji: "👏",
+  });
 }
 
 function installFakeServer() {
@@ -327,7 +353,10 @@ function installFakeServer() {
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
         rev += 1;
-        for (const op of req.ops) pushedEntities.push(op.entity);
+        for (const op of req.ops) {
+          pushedEntities.push(op.entity);
+          if (op.entity === "reaction") storeReaction(server.workouts, op);
+        }
         const res: PushResponse = {
           rev,
           results: req.ops.map((op) => ({ opId: op.opId, status: "applied" })),
@@ -347,7 +376,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: server.reactions,
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
@@ -594,7 +623,8 @@ describe("friends and live follow-along", () => {
       }),
     ).toBeTruthy();
     expect(screen.queryByText("1")).toBeNull();
-    expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 1 });
+    // Once the push lands, the next pull leaves it out and the row goes too.
+    expect(reactionRow(JUN_PR_SET)).not.toEqual({ removed: 0 });
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -1270,6 +1300,9 @@ describe("friends and live follow-along", () => {
         finishedAt: ago(start - 50),
         routineId: null,
         source: "app",
+        private: false,
+        reactions: [],
+        comments: [],
         entries: lifts.map(([exercise, kg, reps], i) =>
           entry(nextUuid(), exercise, i, [
             set(nextUuid(), 0, kg, reps, start - 10 - i),
@@ -1292,14 +1325,12 @@ describe("friends and live follow-along", () => {
       if (!mySet) throw new Error("fixture");
       mySet.prKinds = ["weight"];
       net.server.workouts.push(mine);
-      net.server.reactions = [MIRA, JUN].map((ownerId, i) => ({
+      mine.reactions = [MIRA, JUN].map((ownerId, i) => ({
         id: nextUuid(),
         ownerId,
-        targetOwnerId: USER_ID,
         updatedAt: ago(30 - i),
-        workoutId: mine.id,
         setId: mySet.id,
-        removed: false,
+        emoji: "👏",
       }));
 
       await open("/friends");
@@ -1586,6 +1617,9 @@ describe("friends and live follow-along", () => {
         finishedAt: "2026-07-06T10:00:00.000Z",
         routineId: null,
         source: "app",
+        private: false,
+        reactions: [],
+        comments: [],
         entries: [
           entry(nextUuid(), exerciseId("Barbell Squat"), 0, [
             set(nextUuid(), 0, 80, 5, 0),

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -249,9 +250,15 @@ func (s *Service) AcceptInvite(ctx context.Context, callerID uuid.UUID, token st
 			return err
 		}
 
-		// 6. Insert both friendship rows and bump each user's rev once.
+		// 6. Insert both friendship rows and bump each user's rev once. Each row
+		// notes where the friend's stream stood, so the new friend never gets
+		// tombstones from before. friend_rev itself doesn't move, or other
+		// friends would see that something happened.
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO friendships (user_id, friend_id, created_at) VALUES ($1, $2, $3), ($2, $1, $3)`,
+			`INSERT INTO friendships (user_id, friend_id, created_at, since_rev)
+			 SELECT v.a, v.b, $3, s.friend_rev
+			 FROM (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS v (a, b)
+			 JOIN sync_state s ON s.user_id = v.b`,
 			callerID, inviterID, now); err != nil {
 			return err
 		}
@@ -307,14 +314,16 @@ func loadFriendInfo(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (FriendInf
 	return FriendInfo{UserID: userID, DisplayName: displayName}, nil
 }
 
-// Unfriend removes a mutual friendship, bumps both users' rev counters, and
-// stamps any reactions either user made on the other's workouts as removed.
+// Unfriend removes a mutual friendship and everything either user wrote on the
+// other's workouts, and bumps the counters so both users' devices and their
+// remaining friends pull the workouts without it.
 func (s *Service) Unfriend(ctx context.Context, callerID, friendID uuid.UUID) error {
 	if callerID == friendID {
 		return ErrNotFriends
 	}
 
 	var u1Rev int64
+	var friendsSee []uuid.UUID // users whose other friends lose something
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if err := setLocalStatementTimeout(ctx, tx); err != nil {
 			return err
@@ -364,41 +373,27 @@ func (s *Service) Unfriend(ctx context.Context, callerID, friendID uuid.UUID) er
 			return ErrNotFriends
 		}
 
-		// Take next rev for each user once.
-		revRows, err := tx.Query(ctx,
-			`UPDATE sync_state SET rev = rev + 1 WHERE user_id IN ($1, $2) RETURNING user_id, rev`,
-			u1, u2)
-		if err != nil {
+		// Both counters move even if neither wrote anything, so both users'
+		// devices pull the new owners list.
+		if _, err := tx.Exec(ctx, `UPDATE sync_state SET rev = rev + 1 WHERE user_id IN ($1, $2)`, u1, u2); err != nil {
 			return err
 		}
-		revs := make(map[uuid.UUID]int64, 2)
-		for revRows.Next() {
-			var uid uuid.UUID
-			var rev int64
-			if err := revRows.Scan(&uid, &rev); err != nil {
-				revRows.Close()
+		now := s.now().UTC().Truncate(time.Millisecond)
+		for _, u := range []uuid.UUID{u1, u2} {
+			other := u2
+			if u == u2 {
+				other = u1
+			}
+			rev, sees, err := removeSocialBy(ctx, tx, other, u, now)
+			if err != nil {
 				return err
 			}
-			revs[uid] = rev
-		}
-		if err := revRows.Err(); err != nil {
-			return err
-		}
-
-		u1Rev = revs[u1]
-		now := s.now().UTC().Truncate(time.Millisecond)
-		// Stamp removed: true on every reaction either user made on the other's workouts.
-		if _, err := tx.Exec(ctx,
-			`UPDATE reactions SET removed = true, rev = $3, updated_at = $4
-			 WHERE owner_id = $1 AND target_owner_id = $2`,
-			callerID, friendID, revs[callerID], now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx,
-			`UPDATE reactions SET removed = true, rev = $3, updated_at = $4
-			 WHERE owner_id = $1 AND target_owner_id = $2`,
-			friendID, callerID, revs[friendID], now); err != nil {
-			return err
+			if u == u1 {
+				u1Rev = rev
+			}
+			if sees {
+				friendsSee = append(friendsSee, u)
+			}
 		}
 		return nil
 	})
@@ -409,8 +404,76 @@ func (s *Service) Unfriend(ctx context.Context, callerID, friendID uuid.UUID) er
 	if s.notifier != nil {
 		s.notifier.SetFriend(callerID, friendID, false, u1Rev)
 		s.notifier.NotifyUnfriend(callerID, friendID)
+		for _, u := range friendsSee {
+			s.notifier.NotifyPush(u, uuid.Nil, true)
+		}
 	}
 	return nil
+}
+
+// removeSocialBy removes every reaction and comment by author on owner's
+// workouts, and moves owner's counters so those workouts are sent again. The
+// caller holds both sync_state locks and has bumped both revs. It returns
+// owner's new rev and whether owner's friends could see any of what's gone.
+//
+// Pull never splits one counter value across pages, so each WorkoutChunkSize
+// workouts get their own.
+func removeSocialBy(ctx context.Context, tx pgx.Tx, author, owner uuid.UUID, now time.Time) (int64, bool, error) {
+	var rev, friendRev, authorRev int64
+	if err := tx.QueryRow(ctx,
+		`SELECT o.rev, o.friend_rev, a.rev FROM sync_state o, sync_state a WHERE o.user_id = $1 AND a.user_id = $2`,
+		owner, author).Scan(&rev, &friendRev, &authorRev); err != nil {
+		return 0, false, err
+	}
+	// reactions.rev is the author's: clients before ProtocolSocial read their
+	// own reactions by it.
+	rows, err := tx.Query(ctx,
+		`WITH gone AS (
+		   UPDATE reactions SET removed = true, rev = $3, updated_at = $4
+		   WHERE owner_id = $1 AND target_owner_id = $2 AND NOT removed RETURNING workout_id
+		 ), gone_workout AS (
+		   UPDATE workout_reactions SET removed = true, updated_at = $4
+		   WHERE owner_id = $1 AND target_owner_id = $2 AND NOT removed RETURNING workout_id
+		 ), gone_comment AS (
+		   UPDATE comments SET deleted = true, text = ''
+		   WHERE owner_id = $1 AND target_owner_id = $2 AND NOT deleted RETURNING workout_id
+		 )
+		 SELECT id, NOT private FROM workouts
+		 WHERE NOT deleted AND id IN (
+		   SELECT workout_id FROM gone UNION SELECT workout_id FROM gone_workout UNION SELECT workout_id FROM gone_comment)
+		 ORDER BY id`,
+		author, owner, authorRev, now)
+	if err != nil {
+		return 0, false, err
+	}
+	var all, visible []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		var vis bool
+		if err := rows.Scan(&id, &vis); err != nil {
+			rows.Close()
+			return 0, false, err
+		}
+		all = append(all, id)
+		if vis {
+			visible = append(visible, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+
+	b := &pgx.Batch{}
+	for chunk := range slices.Chunk(all, WorkoutChunkSize) {
+		rev++
+		b.Queue(`UPDATE workouts SET rev = $1 WHERE id = ANY($2)`, rev, chunk)
+	}
+	for chunk := range slices.Chunk(visible, WorkoutChunkSize) {
+		friendRev++
+		b.Queue(`UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)`, friendRev, chunk)
+	}
+	b.Queue(`UPDATE sync_state SET rev = $1, friend_rev = $2 WHERE user_id = $3`, rev, friendRev, owner)
+	return rev, len(visible) > 0, execBatch(ctx, tx, b)
 }
 
 // PurgeAppliedOps deletes applied_ops rows older than olderThan.

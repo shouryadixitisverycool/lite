@@ -160,8 +160,8 @@ func (x workout) set(id uuid.UUID, completedAt string, prKinds ...string) syncsv
 		"weightG": 100000, "reps": 5, "completedAt": completedAt, "prKinds": prKinds})
 }
 
-func reactionOp(x workout, set uuid.UUID, id uuid.UUID, removed bool) syncsvc.RawOp {
-	return op("reaction", id, fields{"workoutId": x.id, "setId": set, "removed": removed})
+func reactionOp(by user, x workout, set uuid.UUID, removed bool) syncsvc.RawOp {
+	return op("reaction", syncsvc.SetReactionID(by.id, set), fields{"workoutId": x.id, "setId": set, "removed": removed})
 }
 
 // after moves the clock, runs the worker and returns what it sent as sorted
@@ -403,17 +403,32 @@ func TestReactions(t *testing.T) {
 	w.do(w.alice, append(ops, x.set(s1, w.ago(0), "weight"), x.set(s2, w.ago(0), "reps"))...)
 	w.after(10 * time.Minute)
 
-	r1, r2 := uuid.New(), uuid.New()
-	w.do(w.bob, reactionOp(x, s1, r1, false))
-	w.do(w.bob, reactionOp(x, s1, r1, true))
+	w.do(w.bob, reactionOp(w.bob, x, s1, false))
+	w.do(w.bob, reactionOp(w.bob, x, s1, true))
 	w.want("tapped by mistake", w.after(time.Minute))
-	w.do(w.bob, reactionOp(x, s1, r1, false), reactionOp(x, s2, r2, false))
+	w.do(w.bob, reactionOp(w.bob, x, s1, false), reactionOp(w.bob, x, s2, false))
 	w.want("two taps", w.after(time.Minute), "alice reaction")
-	w.do(w.bob, reactionOp(x, s1, r1, true))
-	w.do(w.bob, reactionOp(x, s1, r1, false))
+	w.do(w.bob, reactionOp(w.bob, x, s1, true))
+	w.do(w.bob, reactionOp(w.bob, x, s1, false))
 	w.want("off and on again", w.after(time.Minute))
-	w.do(w.carol, reactionOp(x, s1, uuid.New(), false))
+	w.do(w.carol, reactionOp(w.carol, x, s1, false))
 	w.want("another friend", w.after(time.Minute), "alice reaction")
+
+	// A reaction to the whole workout counts like one to a set.
+	whole := func(removed bool) syncsvc.RawOp {
+		return op("reaction", syncsvc.WorkoutReactionID(w.bob.id, x.id), fields{"workoutId": x.id, "emoji": "🔥", "removed": removed})
+	}
+	x, ops = w.start(w.alice, nil)
+	s3 := uuid.New()
+	w.do(w.alice, append(ops, x.set(s3, w.ago(0)))...)
+	w.after(10 * time.Minute)
+	w.do(w.bob, whole(false))
+	w.do(w.bob, whole(true))
+	w.want("whole workout, tapped by mistake", w.after(time.Minute))
+	w.do(w.bob, whole(false), reactionOp(w.bob, x, s3, false))
+	w.want("whole workout and a set", w.after(time.Minute), "alice reaction")
+	w.do(w.carol, op("comment", uuid.New(), fields{"workoutId": x.id, "text": "Nice one"}))
+	w.want("comments don't alert yet", w.after(time.Hour))
 }
 
 func TestVisibilityAndSessions(t *testing.T) {
@@ -432,7 +447,7 @@ func TestVisibilityAndSessions(t *testing.T) {
 	x := begin()
 	set := uuid.New()
 	w.do(w.alice, x.set(set, w.ago(0), "weight"))
-	w.do(w.bob, reactionOp(x, set, uuid.New(), false))
+	w.do(w.bob, reactionOp(w.bob, x, set, false))
 	w.check(w.sync.Unfriend(ctx, w.bob.id, w.alice.id))
 	w.want("no friends left", w.after(6*time.Minute))
 	w.befriend(w.alice, w.bob)
@@ -462,6 +477,69 @@ func TestVisibilityAndSessions(t *testing.T) {
 			t.Errorf("token %.10q: %v", bad, err)
 		}
 	}
+}
+
+// TestPrivateWorkouts makes a workout private after its alert was queued, and
+// checks that friends hear nothing.
+func TestPrivateWorkouts(t *testing.T) {
+	w := newWorld(t)
+	begin := func(extra fields) workout {
+		x, ops := w.start(w.alice, extra)
+		w.do(w.alice, ops...)
+		return x
+	}
+	private := func(x workout, on bool) {
+		w.t.Helper()
+		// Save first, so the alert is in the queue before the workout changes.
+		w.push.saveInbox()
+		w.do(w.alice, op("workout", x.id, fields{"private": on}))
+	}
+	finish := func(x workout) { w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)})) }
+
+	x := begin(nil)
+	private(x, true)
+	w.want("started", w.after(2*time.Minute))
+
+	x = begin(nil)
+	w.want("shared so far", w.after(time.Minute), "bob friendStarted", "carol friendStarted")
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	private(x, true)
+	w.want("PR", w.after(6*time.Minute))
+
+	x = begin(nil)
+	w.after(time.Minute)
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	finish(x)
+	private(x, true)
+	w.want("finished with a PR", w.after(6*time.Minute))
+	private(x, false)
+	w.want("shared after the alert was dropped", w.after(10*time.Minute))
+
+	// Between a failed attempt and its retry.
+	x = begin(nil)
+	w.after(time.Minute)
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	w.do(w.alice, x.set(uuid.New(), w.ago(0)))
+	finish(x)
+	w.want("bob's send fails", w.after(0), "carol friendFinished")
+	clear(w.sender.fail)
+	private(x, true)
+	w.want("private before the retry", w.after(10*time.Minute))
+
+	x = begin(fields{"private": true})
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.want("private from the start", w.after(6*time.Minute))
+	finish(x)
+	w.want("private to the end", w.after(10*time.Minute))
+
+	// A reaction goes to the owner, who still sees it.
+	x = begin(nil)
+	set := uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.after(time.Minute)
+	w.do(w.bob, reactionOp(w.bob, x, set, false))
+	private(x, true)
+	w.want("reaction", w.after(time.Minute), "alice reaction")
 }
 
 func TestRetriesAndDeadTokens(t *testing.T) {

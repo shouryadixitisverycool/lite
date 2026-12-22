@@ -9,7 +9,7 @@ Start Postgres 18 (or point at an existing local instance whose role has `CREATE
 - The baseline server registers 5 empty accounts with 2 devices each and runs `healthz` through `auth-login`.
 - The sync server loads the 3-year dataset with `SeedDataset` (about 4 s), starts one in-progress workout per user, and runs the sync and live scenarios.
 
-Both servers are wired like `internal/app`: `sync.Service` notifies `live.Hub`, and every `/v1/*` request except `/v1/meta` sends `X-Lite-Protocol: 2`.
+Both servers are wired like `internal/app`: `sync.Service` notifies `live.Hub`, and every `/v1/*` request except `/v1/meta` sends `X-Lite-Protocol: 3`.
 
 ```bash
 cd server

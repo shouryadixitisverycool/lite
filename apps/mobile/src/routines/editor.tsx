@@ -8,14 +8,17 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { FieldError, IconButton, NotesField } from "./components";
 import {
+  addSet,
   type DraftExercise,
   type DraftSet,
-  newSet,
+  type FillColumn,
+  removeSet,
   restLabel,
   restOptions,
   type SetColumn,
   setFields,
   setTypeName,
+  typeInSet,
 } from "./logic";
 
 const NONE: ReadonlySet<SetColumn> = new Set();
@@ -64,18 +67,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   const styles = useStyles();
   const fields = setFields(kind);
   const labels = setLabels(exercise.sets.map((s) => s.type));
-  const patchSet = (key: string, patch: Partial<DraftSet>) =>
-    onChange({
-      ...exercise,
-      sets: exercise.sets.map((s) => (s.key === key ? { ...s, ...patch } : s)),
-    });
-  const removeSet = (key: string) =>
-    onChange({ ...exercise, sets: exercise.sets.filter((s) => s.key !== key) });
-  const addSet = () =>
-    onChange({
-      ...exercise,
-      sets: [...exercise.sets, newSet(exercise.sets.at(-1))],
-    });
+  const changeSets = (sets: DraftSet[]) => onChange({ ...exercise, sets });
   const full = exercise.sets.length >= MAX_ROUTINE_SETS_PER_EXERCISE;
 
   return (
@@ -186,14 +178,16 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             showReps={fields.reps}
             invalid={badSets.get(s.key) ?? NONE}
             onType={() => onSetType(exercise.key, s.key)}
-            onPatch={(patch) => patchSet(s.key, patch)}
-            onRemove={() => removeSet(s.key)}
+            onTypeIn={(column, text) =>
+              changeSets(typeInSet(exercise.sets, s.key, column, text))
+            }
+            onRemove={() => changeSets(removeSet(exercise.sets, s.key))}
           />
         ))}
         <Pressable
           haptic="tap"
           feedback="dim"
-          onPress={addSet}
+          onPress={() => changeSets(addSet(exercise.sets))}
           disabled={full}
           accessibilityRole="button"
           accessibilityLabel={`Add set to ${name}`}
@@ -224,7 +218,7 @@ function SetRow({
   showReps,
   invalid,
   onType,
-  onPatch,
+  onTypeIn,
   onRemove,
 }: {
   set: DraftSet;
@@ -236,7 +230,7 @@ function SetRow({
   showReps: boolean;
   invalid: ReadonlySet<SetColumn>;
   onType: () => void;
-  onPatch: (patch: Partial<DraftSet>) => void;
+  onTypeIn: (column: FillColumn, text: string) => void;
   onRemove: () => void;
 }) {
   const styles = useStyles();
@@ -272,7 +266,7 @@ function SetRow({
       {showWeight && (
         <TextInput
           value={set.weight}
-          onChangeText={(weight) => onPatch({ weight })}
+          onChangeText={(text) => onTypeIn("weight", text)}
           keyboardType="decimal-pad"
           placeholder="–"
           placeholderTextColor={c.muted}
@@ -291,7 +285,7 @@ function SetRow({
       {showReps && (
         <TextInput
           value={set.reps}
-          onChangeText={(reps) => onPatch({ reps })}
+          onChangeText={(text) => onTypeIn("reps", text)}
           keyboardType="number-pad"
           placeholder="–"
           placeholderTextColor={c.muted}

@@ -298,7 +298,7 @@ func (f *SyncFixture) cursorAtTip(ctx context.Context, i int, lagOwner *uuid.UUI
 		return "", err
 	}
 	rows, err := f.pool.Query(ctx,
-		`SELECT user_id, rev FROM sync_state
+		`SELECT user_id, CASE WHEN user_id = $1 THEN rev ELSE friend_rev END FROM sync_state
 		 WHERE user_id = $1 OR user_id IN (SELECT friend_id FROM friendships WHERE user_id = $1)`, uid)
 	if err != nil {
 		return "", err

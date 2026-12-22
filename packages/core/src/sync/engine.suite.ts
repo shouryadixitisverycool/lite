@@ -7,7 +7,6 @@ import {
   type OutboxEntry,
   PROTOCOL_VERSION,
   type PullOwner,
-  type PullReaction,
   type PullRequestParams,
   type PullResponse,
   type PullWorkout,
@@ -112,7 +111,7 @@ function makeEmptyPull(overrides: Partial<PullResponse> = {}): PullResponse {
     routines: [],
     routineFolders: [],
     bodyWeights: [],
-    reactions: [],
+    people: [],
     deleted: [],
     cursor: "cursor-1",
     hasMore: false,
@@ -217,7 +216,6 @@ export class SimulatedSyncServer {
     Uuid,
     { rev: number; row: PullResponse["customExercises"][number] }
   >();
-  reactions = new Map<Uuid, { rev: number; row: PullReaction }>();
 
   nextRev(userId: Uuid): number {
     const next = (this.revs.get(userId) ?? 0) + 1;
@@ -230,17 +228,16 @@ export class SimulatedSyncServer {
     this.friends.get(b)?.delete(a);
     const revA = this.nextRev(a);
     const revB = this.nextRev(b);
-    for (const rec of this.reactions.values()) {
-      if (
-        (rec.row.ownerId === a && rec.row.targetOwnerId === b) ||
-        (rec.row.ownerId === b && rec.row.targetOwnerId === a)
-      ) {
-        rec.row = {
-          ...rec.row,
-          removed: true,
-          updatedAt: this.serverTime,
-        };
-        rec.rev = rec.row.ownerId === a ? revA : revB;
+    for (const [owner, author, rev] of [
+      [a, b, revA],
+      [b, a, revB],
+    ] as const) {
+      for (const rec of this.workouts.values()) {
+        if (rec.workout.ownerId !== owner) continue;
+        const { reactions, comments } = rec.workout;
+        rec.workout.reactions = reactions.filter((r) => r.ownerId !== author);
+        rec.workout.comments = comments.filter((c) => c.ownerId !== author);
+        rec.rev = rev;
       }
     }
   }
@@ -317,6 +314,9 @@ export class SimulatedSyncServer {
                   finishedAt: op.fields.finishedAt ?? null,
                   routineId: op.fields.routineId ?? null,
                   source: op.fields.source ?? "app",
+                  private: false,
+                  reactions: [],
+                  comments: [],
                   entries: [],
                 },
               });
@@ -478,24 +478,42 @@ export class SimulatedSyncServer {
             continue;
           }
 
-          if (op.entity === "reaction" && op.kind === "upsert") {
-            const wRec = op.fields.workoutId
-              ? this.workouts.get(op.fields.workoutId)
-              : undefined;
-            const targetOwnerId = wRec?.workout.ownerId ?? RIA;
-            const rev = getRev();
-            this.reactions.set(op.id, {
-              rev,
-              row: {
-                id: op.id,
-                ownerId: userId,
-                targetOwnerId,
-                updatedAt: this.serverTime,
-                workoutId: op.fields.workoutId ?? "",
-                setId: op.fields.setId ?? "",
-                removed: op.fields.removed ?? false,
-              },
-            });
+          if (
+            (op.entity === "reaction" || op.entity === "comment") &&
+            op.kind === "upsert"
+          ) {
+            getRev();
+            // Written into the workout, in its owner's stream.
+            const rec = Array.from(this.workouts.values()).find(
+              (w) =>
+                w.workout.id === op.fields.workoutId ||
+                w.workout.reactions.some((r) => r.id === op.id),
+            );
+            if (rec) {
+              rec.rev = this.nextRev(rec.workout.ownerId);
+              if (op.entity === "comment") {
+                rec.workout.comments.push({
+                  id: op.id,
+                  ownerId: userId,
+                  text: op.fields.text ?? "",
+                  createdAt: this.serverTime,
+                });
+              } else {
+                const old = rec.workout.reactions.find((r) => r.id === op.id);
+                rec.workout.reactions = rec.workout.reactions.filter(
+                  (r) => r.id !== op.id,
+                );
+                if (op.fields.removed !== true) {
+                  rec.workout.reactions.push({
+                    id: op.id,
+                    ownerId: userId,
+                    setId: op.fields.setId ?? old?.setId ?? null,
+                    emoji: op.fields.emoji ?? old?.emoji ?? "👏",
+                    updatedAt: this.serverTime,
+                  });
+                }
+              }
+            }
             const res: PushOpResult = { opId: op.opId, status: "applied" };
             this.appliedOps.set(opKey, res);
             results.push(res);
@@ -548,7 +566,6 @@ export class SimulatedSyncServer {
         const nextCursor: Record<Uuid, number> = {};
         const workouts: PullWorkout[] = [];
         const customExercises: PullResponse["customExercises"] = [];
-        const reactions: PullReaction[] = [];
         const deleted: PullResponse["deleted"] = [];
 
         for (const ownerId of ownerIds) {
@@ -594,13 +611,6 @@ export class SimulatedSyncServer {
               customExercises.push(JSON.parse(JSON.stringify(rec.row)));
             }
           }
-
-          for (const rec of this.reactions.values()) {
-            if (rec.row.ownerId !== ownerId || rec.rev <= fromRev) continue;
-            if (ownerId === userId || rec.row.targetOwnerId === userId) {
-              reactions.push(JSON.parse(JSON.stringify(rec.row)));
-            }
-          }
         }
 
         return {
@@ -615,7 +625,14 @@ export class SimulatedSyncServer {
             routines: [],
             routineFolders: [],
             bodyWeights: [],
-            reactions,
+            people: Array.from(
+              new Set(
+                workouts.flatMap((w) =>
+                  [...w.reactions, ...w.comments].map((r) => r.ownerId),
+                ),
+              ),
+              (id) => ({ userId: id, displayName: this.names.get(id) ?? id }),
+            ),
             deleted,
             cursor: JSON.stringify({ e: this.epoch, o: nextCursor }),
             hasMore: false,
@@ -960,7 +977,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       expect(activity2.kind).toBe("last_workout");
     });
 
-    it("Example 4: unfriending wipes all ex-friend rows on both devices and marks own reaction removed", async () => {
+    it("Example 4: unfriending wipes all ex-friend rows on both devices, with the reactions on them", async () => {
       const server = new SimulatedSyncServer();
 
       const samStore = await makeSyncedStore(harness);
@@ -1049,10 +1066,8 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       expect(samStore.listEntries(riaW)).toHaveLength(0);
       expect(samStore.listSets(riaW)).toHaveLength(0);
       expect(samStore.getMetadata().owners.map((o) => o.userId)).toEqual([SAM]);
-      // Sam's own reaction comes back as removed: true.
-      expect(samStore.listReactions(SAM)).toEqual([
-        expect.objectContaining({ id: r1, removed: true }),
-      ]);
+      // Sam's own reaction was on Ria's workout, so it goes with it.
+      expect(samStore.listReactions(SAM)).toHaveLength(0);
     });
 
     it("Example 5: multi-page first sync interrupted mid-page survives restart and runs pendingPrRecompute once on completion", async () => {
@@ -1076,6 +1091,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
               finishedAt: "2026-12-10T10:00:00.000Z",
               routineId: null,
               source: "app",
+              private: false,
+              reactions: [],
+              comments: [],
               entries: [],
             },
           ],
@@ -1236,6 +1254,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -1321,6 +1340,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
                   finishedAt: null,
                   routineId: null,
                   source: "app",
+                  private: false,
+                  reactions: [],
+                  comments: [],
                   entries: [
                     {
                       id: e1,
@@ -1468,6 +1490,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
             finishedAt: null,
             routineId: null,
             source: "app",
+            private: false,
+            reactions: [],
+            comments: [],
             entries: [
               entry(eOld, 0, {}),
               entry(eTwo, 1, { sides: 2 }),
@@ -1528,6 +1553,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -1758,6 +1784,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -1823,6 +1850,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         finishedAt: null,
         routineId: null,
         source: "app",
+        private: false,
+        reactions: [],
+        comments: [],
         entries: [
           {
             id: e1,
@@ -1909,6 +1939,62 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           message: "reps out of range",
         }),
       );
+    });
+
+    it("drops a comment the server says is deleted and keeps syncing", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      const w1 = "0193c8a1-0000-7000-8000-000000008101";
+      const c1 = "0193c8a1-0000-7000-8000-000000008102";
+      await store.transaction(async (tx) => {
+        await writer.createWorkout(tx, w1, {
+          title: "Push",
+          startedAt: "2026-12-15T08:00:00.000Z",
+        });
+        await writer.createComment(tx, c1, { workoutId: w1, text: "Nice" });
+      });
+
+      let pulls = 0;
+      const transport: SyncTransport = {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => ({
+          ok: true,
+          status: 200,
+          data: {
+            rev: 5,
+            results: req.ops.map((op) =>
+              op.entity === "comment"
+                ? {
+                    opId: op.opId,
+                    status: "rejected" as const,
+                    code: "deleted" as const,
+                    deletedEntity: "comment" as const,
+                    deletedId: c1,
+                    message: "comment is deleted",
+                    current: null,
+                  }
+                : { opId: op.opId, status: "applied" as const },
+            ),
+          },
+        }),
+        pull: async () => {
+          pulls += 1;
+          return { ok: true, status: 200, data: makeEmptyPull() };
+        },
+      };
+      const engine = createTestEngine({ store, transport, selfUserId: SAM });
+
+      expect((await engine.runCycle()).status).toBe("ok");
+      expect(pulls).toBe(1);
+      await store.transaction(async (tx) => {
+        expect(await tx.listOutbox()).toEqual([]);
+        expect(await tx.getComment(c1)).toBeNull();
+      });
+      expect(store.getSyncErrors()).toEqual([]);
     });
 
     it("batches up to 200 ops / 256 KiB UTF-8, halves on 413 immediately, and drops oversized single op with sync_error", async () => {
@@ -2036,6 +2122,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: "2026-12-14T10:00:00.000Z",
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertWorkout({
@@ -2048,6 +2135,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -2492,6 +2580,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -2541,6 +2630,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
                   routineId: null,
                   source: "garmin",
                   unknownWorkoutField: 123,
+                  private: false,
+                  reactions: [],
+                  comments: [],
                   entries: [
                     {
                       id: "e-future",
@@ -2618,6 +2710,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
             finishedAt: null,
             routineId: null,
             source: "app",
+            private: false,
             syncError: false,
           });
           throw new Error("boom");
@@ -2648,6 +2741,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -2686,6 +2780,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         finishedAt: null,
         routineId: null,
         source: "app",
+        private: false,
+        reactions: [],
+        comments: [],
         entries: [
           {
             id: e1,
@@ -2845,6 +2942,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -2951,6 +3049,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -3043,6 +3142,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -3315,6 +3415,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -3585,6 +3686,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -3735,6 +3837,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -3800,6 +3903,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
                   finishedAt: null,
                   routineId: null,
                   source: "app",
+                  private: false,
+                  reactions: [],
+                  comments: [],
                   entries: [],
                 },
               })),
@@ -3963,6 +4069,9 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
                   finishedAt: null,
                   routineId: null,
                   source: "app",
+                  private: false,
+                  reactions: [],
+                  comments: [],
                   entries: [
                     {
                       id: riaEntryId,

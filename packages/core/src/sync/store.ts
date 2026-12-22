@@ -1,4 +1,5 @@
 import {
+  MAX_COMMENT_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_NOTES_LENGTH,
   MAX_OP_FIELDS_BYTES,
@@ -6,10 +7,19 @@ import {
   MAX_ROUTINE_SETS_PER_EXERCISE,
   MAX_TITLE_LENGTH,
 } from "../protocol/constants.ts";
-import { createUuidv7Generator, reactionId } from "../protocol/ids.ts";
+import {
+  createUuidv7Generator,
+  reactionId,
+  workoutReactionId,
+} from "../protocol/ids.ts";
+import {
+  DEFAULT_REACTION_EMOJI,
+  type ReactionEmoji,
+} from "../protocol/reactions.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type {
   BodyWeightCreateFields,
+  CommentCreateFields,
   CustomExerciseCreateFields,
   DeletableEntity,
   EntityPatchMap,
@@ -19,6 +29,7 @@ import type {
   OpKind,
   PrKind,
   PullOwner,
+  PullPerson,
   ReactionCreateFields,
   RoutineCreateFields,
   RoutineExerciseTemplate,
@@ -53,6 +64,8 @@ export interface StoredWorkout {
   finishedAt: Timestamp | null;
   routineId: Uuid | null;
   source: OpenString<WorkoutSource>;
+  /** Only you can see it. Always false on a friend's workout. */
+  private: boolean;
   syncError: boolean;
 }
 
@@ -141,8 +154,24 @@ export interface StoredReaction {
   targetOwnerId: Uuid | null;
   updatedAt: Timestamp | null;
   workoutId: Uuid;
-  setId: Uuid;
+  /** Null for a reaction to the whole workout. */
+  setId: Uuid | null;
+  /** As the server sent it. Draw it with `displayReactionEmoji`. */
+  emoji: OpenString<ReactionEmoji>;
   removed: boolean;
+  syncError: boolean;
+}
+
+export interface StoredComment {
+  id: Uuid;
+  /** The author. */
+  ownerId: Uuid;
+  /** The workout's owner. */
+  targetOwnerId: Uuid | null;
+  workoutId: Uuid;
+  text: string;
+  /** Server time, or null until the server has it. */
+  createdAt: Timestamp | null;
   syncError: boolean;
 }
 
@@ -167,6 +196,11 @@ export interface SyncMetadata {
   serverClockOffsetMs: number;
   owners: PullOwner[];
   hevyDeletedSkippedIds: Uuid[];
+  /**
+   * Reactions and comments on your workouts newer than this are unread. Server
+   * time in ms. Null until the first full sync ends. Never synced.
+   */
+  activitySeenMs: number | null;
 }
 
 export interface SyncErrorEntry {
@@ -189,7 +223,7 @@ export interface WatchInboxEntry {
   /** The command's setId, or null for a command that failed to parse. */
   setId: Uuid | null;
   ok: boolean;
-  /** Set when `ok` is false: "set_removed", "workout_finished", "reps_missing" or "invalid". */
+  /** Set when `ok` is false: "set_removed", "workout_finished", "reps_missing", "time_missing" or "invalid". */
   reason: string | null;
   handledAt: number;
 }
@@ -203,6 +237,7 @@ export function createInitialSyncMetadata(): SyncMetadata {
     serverClockOffsetMs: 0,
     owners: [],
     hevyDeletedSkippedIds: [],
+    activitySeenMs: null,
   };
 }
 
@@ -219,6 +254,13 @@ export interface SyncStoreTx {
   /** Returns pending outbox rows strictly ordered by `seq ASC`. */
   listOutbox(limit?: number): Promise<OutboxEntry[]>;
   appendOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
+  /** Like `appendOutbox`, but the op is sent before everything already queued. */
+  prependOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
+  /** Replaces the fields of a queued op. */
+  updateOutboxFields(
+    opId: Uuid,
+    fields: Record<string, unknown>,
+  ): Promise<void>;
   deleteOutboxByOpIds(opIds: readonly Uuid[]): Promise<void>;
   deleteOutboxByRowIds(rowIds: readonly Uuid[]): Promise<void>;
 
@@ -276,9 +318,30 @@ export interface SyncStoreTx {
   // Reactions
   getReaction(id: Uuid): Promise<StoredReaction | null>;
   upsertReaction(row: StoredReaction): Promise<void>;
+  listReactionsByWorkout(workoutId: Uuid): Promise<StoredReaction[]>;
   deleteReaction(id: Uuid): Promise<void>;
 
+  // Comments
+  getComment(id: Uuid): Promise<StoredComment | null>;
+  listCommentsByWorkout(workoutId: Uuid): Promise<StoredComment[]>;
+  upsertComment(row: StoredComment): Promise<void>;
+  deleteComment(id: Uuid): Promise<void>;
+  /**
+   * Server time in ms of the newest reaction or comment by someone else on
+   * `ownerId`'s workouts, or null.
+   */
+  getLatestIncomingActivityMs(ownerId: Uuid): Promise<number | null>;
+
+  // Names of reaction and comment authors. Not owners: they own nothing here.
+  upsertPeople(people: readonly PullPerson[]): Promise<void>;
+  /** Drops people with no reaction or comment left. */
+  prunePeople(): Promise<void>;
+
   // Bulk maintenance operations used during pull application
+  /**
+   * Deletes everything that isn't on the listed users' side. A reaction or
+   * comment belongs with its workout, so it goes by the workout's owner.
+   */
   deleteRowsNotOwnedBy(ownerIds: ReadonlySet<Uuid>): Promise<void>;
   resetSyncedRows(pendingRowIds: ReadonlySet<Uuid>): Promise<void>;
 
@@ -399,11 +462,29 @@ export interface LocalWriter {
     id: Uuid,
     fields: EntityPatchMap["reaction"],
   ): Promise<OutboxEntry>;
+  createComment(
+    tx: SyncStoreTx,
+    id: Uuid,
+    fields: CommentCreateFields,
+  ): Promise<OutboxEntry>;
   deleteRow(
     tx: SyncStoreTx,
     entity: DeletableEntity,
     id: Uuid,
   ): Promise<OutboxEntry>;
+}
+
+/** Deletes the reactions and comments on a workout that's going away locally. */
+export async function deleteWorkoutSocialRows(
+  tx: SyncStoreTx,
+  workoutId: Uuid,
+): Promise<void> {
+  for (const row of await tx.listReactionsByWorkout(workoutId)) {
+    await tx.deleteReaction(row.id);
+  }
+  for (const row of await tx.listCommentsByWorkout(workoutId)) {
+    await tx.deleteComment(row.id);
+  }
 }
 
 function pickAllowedFields(
@@ -534,6 +615,7 @@ const WORKOUT_FIELDS = [
   "finishedAt",
   "routineId",
   "source",
+  "private",
 ] as const;
 const ENTRY_FIELDS = [
   "workoutId",
@@ -576,7 +658,8 @@ const ROUTINE_FIELDS = [
   "exercises",
 ] as const;
 const BODY_WEIGHT_FIELDS = ["measuredAt", "weightG"] as const;
-const REACTION_FIELDS = ["workoutId", "setId", "removed"] as const;
+const REACTION_FIELDS = ["workoutId", "setId", "emoji", "removed"] as const;
+const COMMENT_FIELDS = ["workoutId", "text"] as const;
 
 export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
   const ownerId = options.ownerId;
@@ -616,6 +699,45 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
     });
   }
 
+  /**
+   * Queues `private: true` ahead of everything else. A long outbox takes
+   * several pushes, and friends could pull the sets in the first ones before
+   * a patch at the end arrived. See "Offline" in docs/sync/social.md.
+   */
+  async function enqueueHideWorkout(
+    tx: SyncStoreTx,
+    id: Uuid,
+  ): Promise<OutboxEntry> {
+    const pending = (await tx.listOutbox()).filter(
+      (op) => op.entity === "workout" && op.rowId === id,
+    );
+    for (const op of pending) {
+      if (op.fields?.private === false) {
+        await tx.updateOutboxFields(op.opId, { ...op.fields, private: true });
+      }
+    }
+    const patch = await tx.prependOutbox({
+      opId: generateId(),
+      entity: "workout",
+      rowId: id,
+      kind: "upsert",
+      fields: { private: true },
+      createdAt: now(),
+    });
+    // The patch needs the workout to exist, so a create that hasn't been sent
+    // goes before it. A create names both required fields.
+    const first = pending[0];
+    if (first?.fields?.title !== undefined && first.fields.startedAt) {
+      const { seq: _, ...create } = first;
+      await tx.deleteOutboxByOpIds([first.opId]);
+      await tx.prependOutbox({
+        ...create,
+        fields: { ...first.fields, private: true },
+      });
+    }
+    return patch;
+  }
+
   return {
     async createWorkout(tx, id, fields) {
       const sanitized = pickAllowedFields(fields, WORKOUT_FIELDS);
@@ -639,6 +761,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         finishedAt: fields.finishedAt ?? null,
         routineId: fields.routineId ?? null,
         source: fields.source ?? "app",
+        private: fields.private ?? false,
         syncError: false,
       });
       return enqueueUpsert(tx, "workout", id, sanitized);
@@ -673,8 +796,16 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? { routineId: fields.routineId }
           : {}),
         ...(fields.source !== undefined ? { source: fields.source } : {}),
+        ...(fields.private !== undefined ? { private: fields.private } : {}),
       });
-      return enqueueUpsert(tx, "workout", id, sanitized);
+      if (fields.private !== true) {
+        return enqueueUpsert(tx, "workout", id, sanitized);
+      }
+      const { private: _, ...rest } = sanitized;
+      const hidden = await enqueueHideWorkout(tx, id);
+      return Object.keys(rest).length === 0
+        ? hidden
+        : enqueueUpsert(tx, "workout", id, rest);
     },
 
     async createEntry(tx, id, fields) {
@@ -1097,10 +1228,14 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
     async createReaction(tx, id, fields, targetOwnerId = null) {
       const sanitized = pickAllowedFields(fields, REACTION_FIELDS);
       assertFieldsSize(sanitized);
-      const expectedId = reactionId(ownerId, fields.setId);
+      const setId = fields.setId ?? null;
+      const expectedId =
+        setId === null
+          ? workoutReactionId(ownerId, fields.workoutId)
+          : reactionId(ownerId, setId);
       if (id.toLowerCase() !== expectedId) {
         throw new Error(
-          `reaction.id must equal reactionId(ownerId, setId) (${expectedId})`,
+          `reaction.id must equal reactionId(ownerId, setId) or workoutReactionId(ownerId, workoutId) (${expectedId})`,
         );
       }
       const existing = await tx.getReaction(expectedId);
@@ -1110,13 +1245,15 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           `Reaction ${expectedId} already exists locally; use patchReaction to update it`,
         );
       }
+      const workout = await tx.getWorkout(fields.workoutId);
       await tx.upsertReaction({
         id: expectedId,
         ownerId,
-        targetOwnerId,
+        targetOwnerId: targetOwnerId ?? workout?.ownerId ?? null,
         updatedAt: null,
         workoutId: fields.workoutId,
-        setId: fields.setId,
+        setId,
+        emoji: fields.emoji ?? DEFAULT_REACTION_EMOJI,
         removed: fields.removed ?? false,
         syncError: false,
       });
@@ -1146,9 +1283,40 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? { workoutId: fields.workoutId }
           : {}),
         ...(fields.setId !== undefined ? { setId: fields.setId } : {}),
+        ...(fields.emoji !== undefined ? { emoji: fields.emoji } : {}),
         ...(fields.removed !== undefined ? { removed: fields.removed } : {}),
       });
       return enqueueUpsert(tx, "reaction", id, sanitized);
+    },
+
+    async createComment(tx, id, fields) {
+      const sanitized = pickAllowedFields(fields, COMMENT_FIELDS);
+      const length = Array.from(fields.text).length;
+      if (fields.text.trim() === "" || length > MAX_COMMENT_LENGTH) {
+        throw new Error(
+          `comment must be 1 to ${MAX_COMMENT_LENGTH} characters and not blank (got ${length})`,
+        );
+      }
+      const workout = await tx.getWorkout(fields.workoutId);
+      if (!workout) {
+        throw new Error(`Workout ${fields.workoutId} not found locally`);
+      }
+      if (workout.private) {
+        throw new Error("Cannot comment on a private workout");
+      }
+      if (await tx.getComment(id)) {
+        throw new Error(`Comment ${id} already exists locally`);
+      }
+      await tx.upsertComment({
+        id,
+        ownerId,
+        targetOwnerId: workout.ownerId,
+        workoutId: workout.id,
+        text: fields.text,
+        createdAt: null,
+        syncError: false,
+      });
+      return enqueueUpsert(tx, "comment", id, sanitized);
     },
 
     async deleteRow(tx, entity, id) {
@@ -1167,6 +1335,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           for (const e of entries) {
             await tx.deleteEntry(e.id);
           }
+          await deleteWorkoutSocialRows(tx, id);
           await tx.deleteWorkout(id);
           break;
         }
@@ -1212,6 +1381,15 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           const bw = await tx.getBodyWeight(id);
           if (bw) assertOwned("bodyWeight", bw.ownerId, ownerId);
           await tx.deleteBodyWeight(id);
+          break;
+        }
+        case "comment": {
+          const comment = await tx.getComment(id);
+          // The workout's owner may delete anyone's comment on it.
+          if (comment && comment.targetOwnerId !== ownerId) {
+            assertOwned("comment", comment.ownerId, ownerId);
+          }
+          await tx.deleteComment(id);
           break;
         }
       }

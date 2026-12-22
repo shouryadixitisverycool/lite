@@ -211,6 +211,7 @@ describe("SqliteSyncStore on disk", () => {
       finishedAt: null,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     await store.transaction(async (tx) => {
@@ -229,11 +230,12 @@ describe("SqliteSyncStore on disk", () => {
       );
       await tx.upsertReaction({
         id: "0193c8a1-0000-7000-8000-0000000000c3",
-        ownerId: RIA,
-        targetOwnerId: SAM,
+        ownerId: SAM,
+        targetOwnerId: RIA,
         updatedAt: null,
-        workoutId: "0193c8a1-0000-7000-8000-0000000000c2",
+        workoutId: "0193c8a1-0000-7000-8000-0000000000c1",
         setId: "0193c8a1-0000-7000-8000-0000000000c4",
+        emoji: "👏",
         removed: false,
         syncError: false,
       });
@@ -269,6 +271,7 @@ describe("SqliteSyncStore on disk", () => {
       finishedAt,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     const set = (
@@ -340,6 +343,7 @@ describe("SqliteSyncStore on disk", () => {
         updatedAt: hours(20),
         workoutId: u(0x100),
         setId: u(0x102),
+        emoji: "👏",
         removed: false,
         syncError: false,
       });
@@ -350,6 +354,7 @@ describe("SqliteSyncStore on disk", () => {
         updatedAt: hours(19),
         workoutId: u(0x100),
         setId: u(0x102),
+        emoji: "👏",
         removed: true,
         syncError: false,
       });
@@ -522,6 +527,7 @@ describe("SqliteSyncStore on disk", () => {
       finishedAt: null,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     const pr = (
@@ -551,6 +557,7 @@ describe("SqliteSyncStore on disk", () => {
       updatedAt,
       workoutId: w,
       setId: u(0x110),
+      emoji: "👏",
       removed: false,
       syncError: false,
     });
@@ -636,6 +643,7 @@ describe("SqliteSyncStore on disk", () => {
       finishedAt,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     // Same instant, different strings: the helper ranks by string first.

@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -18,54 +19,61 @@ private const val CHANNEL_ID = "rest_timer_alerts"
 // A channel's vibration is fixed once it exists, and this one never vibrated.
 private const val OLD_CHANNEL_ID = "rest_timer"
 private const val NOTIFICATION_ID = 1
+private const val STOP_ACTION = "app.lite.rest.STOP"
+private const val MORE_ACTION = "app.lite.rest.MORE"
+/** Tells a running JS to read the change. In src/ui/rest-notification.android.ts too. */
+private const val CHANGED_EVENT = "restNotificationChanged"
 private val VIBRATION = longArrayOf(0, 300, 200, 300)
-
-/** One rest, in epoch ms. The phases are the ones in packages/core/src/rest-timer.ts. */
-internal data class Rest(
-  val startedAt: Long,
-  val endsAt: Long,
-  val overAt: Long,
-  val goneAt: Long,
-  val countUp: Boolean
-) {
-  fun writeTo(intent: Intent): Intent = intent
-    .putExtra("times", longArrayOf(startedAt, endsAt, overAt, goneAt))
-    .putExtra("countUp", countUp)
-
-  companion object {
-    fun readFrom(intent: Intent): Rest? {
-      val t = intent.getLongArrayExtra("times") ?: return null
-      return Rest(t[0], t[1], t[2], t[3], intent.getBooleanExtra("countUp", false))
-    }
-  }
-}
 
 /**
  * Keeps the notification on the rest's current phase without JS. An alarm starts [RestAlarmReceiver]
- * when the next phase begins, also under Doze and after Android ended the process. The rest travels
- * in the alarm's intent, so nothing is stored here. The system chronometer draws the time.
+ * when the next phase begins, also under Doze and after Android ended the process. The notification's
+ * buttons work the same way, through [RestActionReceiver]. Both use the rest in [RestStore], never one
+ * from an intent, which may be out of date. The system chronometer draws the time.
  */
 internal object RestAlerts {
   /** Null in a process Android started for the alarm. */
   private var app: WeakReference<ReactContext>? = null
-  /** What JS set last. Means nothing until `app` is there. */
-  private var current: Rest? = null
-
   /** JS started, moved or ended (null) the rest. The user did that, so it never vibrates. */
   @Synchronized
   fun set(context: ReactContext, rest: Rest?) {
     app = WeakReference(context)
-    current = rest
+    val store = RestStore(context)
+    val state = store.state.set(rest)
+    // JS is behind a press. The notification shows that already.
+    if (state.rest != rest) return
+    store.state = state
     update(context, rest, vibrate = false)
   }
 
   @Synchronized
-  fun onAlarm(context: Context, rest: Rest) {
-    // JS changed the rest while this alarm was on its way.
-    if (app != null && rest != current) return
+  fun changeJson(context: ReactContext): String {
+    // From here on JS hears about each press.
+    app = WeakReference(context)
+    return RestStore(context).changeJson
+  }
+
+  @Synchronized
+  fun acknowledge(context: Context, json: String) {
+    val store = RestStore(context)
+    store.state = store.state.acknowledge(store.parseChange(json))
+  }
+
+  @Synchronized
+  fun onAlarm(context: Context) {
+    val rest = RestStore(context).state.rest ?: return
     // In front, JS plays the haptic. AppState in JS reads the same state.
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
     update(context, rest, vibrate = !inFront)
+  }
+
+  /** Stop or "+1 min" on the notification. */
+  @Synchronized
+  fun onPress(context: Context, stop: Boolean) {
+    val store = RestStore(context)
+    store.state = store.state.press(stop, System.currentTimeMillis())
+    update(context, store.state.rest, vibrate = false)
+    app?.get()?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent(CHANGED_EVENT)
   }
 
   private fun update(context: Context, rest: Rest?, vibrate: Boolean) {
@@ -82,15 +90,10 @@ internal object RestAlerts {
     val alarms = context.getSystemService(AlarmManager::class.java)
     val intent = Intent(context, RestAlarmReceiver::class.java)
       .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-    rest?.writeTo(intent)
     val pending = PendingIntent.getBroadcast(
       context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    val at = when {
-      rest == null || now >= rest.overAt -> return alarms.cancel(pending)
-      now < rest.endsAt -> rest.endsAt
-      else -> rest.overAt
-    }
+    val at = rest?.nextAlertAt(now) ?: return alarms.cancel(pending)
     alarms.setExactOrLate(at, pending)
   }
 
@@ -99,9 +102,12 @@ internal object RestAlerts {
     // Missing permission (Android 13+, not yet granted): the in-app rest bar still works.
     if (!manager.areNotificationsEnabled()) return
     createChannel(manager)
-    val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-      PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
-    }
+    val open = PendingIntent.getActivity(
+      context,
+      0,
+      Intent(Intent.ACTION_VIEW, Uri.parse("lite://workout")).setPackage(context.packageName),
+      PendingIntent.FLAG_IMMUTABLE
+    )
     val resting = now < rest.endsAt
     val over = now >= rest.overAt
     // Android 15+ plays an app's second alert within a minute at 30% strength, unless it is an alarm
@@ -111,7 +117,10 @@ internal object RestAlerts {
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(R.drawable.rest_timer_24)
       .setContentTitle(if (resting) "Resting" else if (over) "Rest over" else "Ready")
+      .setContentText(rest.label.ifEmpty { null })
       .setContentIntent(open)
+      .addAction(0, "Stop", press(context, STOP_ACTION))
+      .addAction(0, "+1 min", press(context, MORE_ACTION))
       .setCategory(
         if (timer) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STOPWATCH
       )
@@ -133,6 +142,15 @@ internal object RestAlerts {
       // Permission revoked between the check and the post. Same as not granted.
     }
   }
+
+  private fun press(context: Context, action: String) = PendingIntent.getBroadcast(
+    context,
+    0,
+    Intent(context, RestActionReceiver::class.java)
+      .setAction(action)
+      .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+    PendingIntent.FLAG_IMMUTABLE
+  )
 
   private fun createChannel(manager: NotificationManagerCompat) {
     // Someone who silenced or blocked the old channel keeps that choice.
@@ -158,7 +176,14 @@ internal fun AlarmManager.setExactOrLate(at: Long, pending: PendingIntent) {
 
 /** Runs when a phase begins. */
 class RestAlarmReceiver : BroadcastReceiver() {
-  override fun onReceive(context: Context, intent: Intent) {
-    Rest.readFrom(intent)?.let { RestAlerts.onAlarm(context, it) }
+  override fun onReceive(context: Context, intent: Intent) = RestAlerts.onAlarm(context)
+}
+
+/** Runs when someone presses a button on the notification. */
+class RestActionReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
+    STOP_ACTION -> RestAlerts.onPress(context, stop = true)
+    MORE_ACTION -> RestAlerts.onPress(context, stop = false)
+    else -> Unit
   }
 }

@@ -304,6 +304,12 @@ describe("readAchievements", () => {
       hers.id,
     );
 
+    // Reactions to the whole workout count too, next to one on a set of it.
+    await h.react({ from: RIA, to: SAM, workout: mine, at, whole: true });
+    await h.react({ from: SAM, to: RIA, workout: hers, at, whole: true });
+    expect((await h.get("cheers_received")).value).toBe(2);
+    expect((await h.get("cheers_given")).value).toBe(2);
+
     const friend = await h.all(RIA);
     expect(friend.map((a) => a.id)).toEqual(
       ACHIEVEMENTS.filter((a) => a.scope === "everyone").map((a) => a.id),

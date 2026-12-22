@@ -192,7 +192,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
@@ -331,6 +331,9 @@ describe("exercise picker and custom exercises", () => {
   }
 
   async function openPicker() {
+    // Once the workout has exercises, Add exercise is in the header's menu.
+    if (!screen.queryByRole("button", { name: "Add exercise" }))
+      await fireEvent.press(button("Workout options"));
     await fireEvent.press(button("Add exercise"));
     return screen.findByLabelText("Search exercises");
   }

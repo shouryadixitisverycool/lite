@@ -26,6 +26,7 @@ import {
   readGroupActivityLeaderboard,
   readGroupExerciseLeaderboard,
   readGroupRecap,
+  readIncomingActivity,
   readIncomingReactions,
   readPriorExercisePrBests,
   readRecap,
@@ -36,6 +37,7 @@ import {
   readSelfHome,
   readSelfWorkoutDetail,
   readSelfWorkouts,
+  readWorkoutSocial,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
@@ -56,6 +58,8 @@ const BUDGET_SELF_HISTORY_PAGE_MS = 25;
 const BUDGET_EXERCISE_PROGRESS_MS = 25;
 const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
 const BUDGET_INCOMING_REACTIONS_MS = 20;
+const BUDGET_INCOMING_ACTIVITY_MS = 20;
+const BUDGET_WORKOUT_SOCIAL_MS = 10;
 const BUDGET_COMPARE_30D_MS = 20;
 const BUDGET_COMPARE_ALL_MS = 200;
 const BUDGET_LEADERBOARD_MS = 25;
@@ -156,6 +160,7 @@ beforeAll(async () => {
           finishedAt: iso(startedMs + 3_600_000),
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         for (let e = 0; e < ENTRIES_PER_WORKOUT; e++) {
@@ -204,6 +209,7 @@ beforeAll(async () => {
                 updatedAt: iso(startedMs + DAY_MS),
                 workoutId,
                 setId,
+                emoji: "👏",
                 removed: false,
                 syncError: false,
               });
@@ -216,6 +222,7 @@ beforeAll(async () => {
                 updatedAt: iso(startedMs + DAY_MS),
                 workoutId,
                 setId,
+                emoji: "👏",
                 removed: false,
                 syncError: false,
               });
@@ -240,6 +247,7 @@ beforeAll(async () => {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       }
@@ -259,6 +267,7 @@ beforeAll(async () => {
         finishedAt: null,
         routineId: null,
         source: "app",
+        private: false,
         syncError: false,
       });
       await tx.upsertEntry({
@@ -289,6 +298,7 @@ beforeAll(async () => {
       finishedAt: null,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     await tx.upsertEntry({
@@ -406,6 +416,9 @@ beforeAll(async () => {
     finishedAt: String(w.finished_at),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: latestRows.entries.map((e) => ({
       id: String(e.id),
       exerciseId: String(e.exercise_id),
@@ -969,7 +982,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         routines: [],
         routineFolders: [],
         bodyWeights: [],
-        reactions: [],
+        people: [],
         deleted: [],
         cursor: `bench-${i}`,
         hasMore: false,
@@ -1033,6 +1046,101 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     );
     expect(peakWalBytes).toBeLessThan(8 * 1024 * 1024);
     expect(walAfterBackgroundBytes).toBe(0);
+  });
+
+  it("reads a workout's reactions and comments and the activity list within budgets", async () => {
+    // About three years of a chatty group: every workout of yours has a
+    // reaction and two comments from each friend. Rolled back at the end.
+    const stranger = id();
+    const authors = [...FRIENDS, stranger];
+    db.exec("BEGIN");
+    try {
+      const mine = db
+        .prepare(
+          "SELECT id, started_at_ms AS at FROM workouts WHERE owner_id = ? ORDER BY started_at_ms",
+        )
+        .all(SELF) as { id: string; at: number }[];
+      const reaction = db.prepare(
+        `INSERT INTO reactions (id, owner_id, target_owner_id, updated_at, updated_at_ms, workout_id, set_id, emoji)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, '🔥')`,
+      );
+      const comment = db.prepare(
+        `INSERT INTO comments (id, owner_id, target_owner_id, workout_id, text, created_at, created_at_ms)
+         VALUES (?, ?, ?, ?, 'Strong session', ?, ?)`,
+      );
+      for (const workout of mine) {
+        for (const author of authors) {
+          const at = Number(workout.at) + 3_600_000;
+          reaction.run(id(), author, SELF, iso(at), at, workout.id);
+          for (let i = 0; i < 2; i++)
+            comment.run(id(), author, SELF, workout.id, iso(at + i), at + i);
+        }
+      }
+      db.prepare(
+        "INSERT INTO people (user_id, display_name) VALUES (?, 'Robin')",
+      ).run(stranger);
+      // A month unread, which is far more than anyone leaves.
+      db.prepare("UPDATE sync_meta SET activity_seen_ms = ?").run(
+        NOW_MS - 30 * DAY_MS,
+      );
+
+      const statements = new Set<string>();
+      const driver = createNodeSqliteDriver(db);
+      const recording: SqlDatabase = {
+        ...driver,
+        get: (sql, params) => {
+          statements.add(sql);
+          return driver.get(sql, params);
+        },
+        all: (sql, params) => {
+          statements.add(sql);
+          return driver.all(sql, params);
+        },
+      };
+      const socialSamples: number[] = [];
+      const activitySamples: number[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        const workout = mine[(i * 7) % mine.length];
+        if (!workout) throw new Error("no workouts");
+        const t0 = performance.now();
+        const social = await readWorkoutSocial(recording, {
+          workoutId: workout.id,
+          viewerId: SELF,
+        });
+        socialSamples.push(performance.now() - t0);
+        expect(social?.comments).toHaveLength(authors.length * 2);
+        expect(social?.reactions.map((r) => r.displayName)).toContain("Robin");
+
+        const t1 = performance.now();
+        const activity = await readIncomingActivity(recording, {
+          ownerId: SELF,
+          limit: 30,
+        });
+        activitySamples.push(performance.now() - t1);
+        expect(activity.items).toHaveLength(30);
+        expect(activity.unreadCount).toBeGreaterThan(0);
+      }
+      timings.workoutSocialMs = Number(p95(socialSamples).toFixed(3));
+      timings.incomingActivityMs = Number(p95(activitySamples).toFixed(3));
+      expect(p95(socialSamples)).toBeLessThan(BUDGET_WORKOUT_SOCIAL_MS);
+      expect(p95(activitySamples)).toBeLessThan(BUDGET_INCOMING_ACTIVITY_MS);
+
+      for (const sql of statements) {
+        const plan = db
+          .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all(...(sql.match(/\?/g) ?? []).map(() => "x")) as {
+          detail: string;
+        }[];
+        for (const { detail } of plan) {
+          const isForbiddenScan =
+            /^SCAN\s+/.test(detail) &&
+            !/^SCAN\s+(?:owners|sync_meta|CONSTANT ROW)\b/.test(detail);
+          expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
+        }
+      }
+    } finally {
+      db.exec("ROLLBACK");
+    }
   });
 
   it("answers every friends-screen query with an index search, never a table scan", async () => {

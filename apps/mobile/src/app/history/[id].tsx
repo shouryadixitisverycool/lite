@@ -41,13 +41,13 @@ import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
-import { PrArrow } from "@/workout/pr-mark";
 import {
   bestsOf,
   dialCentre,
@@ -308,7 +308,11 @@ export default function SelfWorkoutScreen() {
                           <Text role="date" style={styles.was}>
                             {r.before}
                           </Text>
-                          <Text role="small">→</Text>
+                          <Icon
+                            name="arrow_forward"
+                            size="small"
+                            color="muted"
+                          />
                         </>
                       )}
                       <Text role="date">{r.after}</Text>
@@ -502,7 +506,7 @@ function ExerciseBlock({
               >
                 {pr && (
                   <View style={styles.cellArrow}>
-                    <PrArrow size={8} />
+                    <Icon name="arrow_upward" size="tiny" color="onDone" />
                   </View>
                 )}
                 <Text style={styles.cellText}>{label}</Text>
@@ -599,7 +603,7 @@ const useStyles = themedStyles((c) => ({
     // Every set on a finished workout is logged, so every cell is the done colour.
     backgroundColor: c.done,
   },
-  cellArrow: { position: "absolute", top: 3, right: 3 },
+  cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
   reactions: { marginLeft: 48 },
   actions: {

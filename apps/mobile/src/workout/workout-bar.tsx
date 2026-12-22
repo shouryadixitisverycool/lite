@@ -13,6 +13,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { durationLabel } from "@/friends/logic";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
@@ -158,7 +159,10 @@ export function WorkoutBar({
             {timeText}
           </Text>
         )}
-        <View style={[styles.chevron, inverted && styles.chevronOnInk]} />
+        <Icon
+          name="keyboard_arrow_up"
+          color={inverted ? "onPrimary" : "text"}
+        />
       </View>
     </Pressable>
   );
@@ -178,21 +182,10 @@ const useStyles = themedStyles((c, dark) => ({
     gap: 16,
     minHeight: 56,
     paddingLeft: 16,
-    paddingRight: 20,
+    paddingRight: 14,
     paddingVertical: 8,
   },
   title: { fontSize: 16, fontWeight: "600" },
   rest: { fontVariant: ["tabular-nums"] },
   onInk: { color: c.onPrimary },
-  // An up chevron: the bar opens the workout back up.
-  chevron: {
-    width: 10,
-    height: 10,
-    marginTop: 4,
-    borderLeftWidth: 2,
-    borderTopWidth: 2,
-    borderColor: c.text,
-    transform: [{ rotate: "45deg" }],
-  },
-  chevronOnInk: { borderColor: c.onPrimary },
 }));

@@ -2,6 +2,7 @@ import type { Uuid } from "../protocol/types.ts";
 import type { SyncStore } from "../sync/store.ts";
 import type { NodeSqliteDatabaseLike } from "./node-driver.ts";
 import {
+  commentCodec,
   customExerciseCodec,
   decodeOutboxRow,
   decodeSyncErrorRow,
@@ -63,6 +64,8 @@ export function inspectSqliteStore(
         hevyDeletedSkippedIds: JSON.parse(
           String(meta.hevy_deleted_skipped_ids_json),
         ) as Uuid[],
+        activitySeenMs:
+          meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
       };
     },
     getOutbox: () =>
@@ -81,6 +84,14 @@ export function inspectSqliteStore(
       list(routineFolderCodec, "owner_id", ownerId),
     listRoutines: (ownerId?: Uuid) => list(routineCodec, "owner_id", ownerId),
     listReactions: (ownerId?: Uuid) => list(reactionCodec, "owner_id", ownerId),
+    listComments: (workoutId?: Uuid) =>
+      list(commentCodec, "workout_id", workoutId),
+    getPeople: () =>
+      Object.fromEntries(
+        rows("SELECT user_id, display_name FROM people ORDER BY rowid").map(
+          (p) => [String(p.user_id), String(p.display_name)],
+        ),
+      ) as Record<Uuid, string>,
     getWatchInbox: () =>
       rows("SELECT * FROM watch_inbox ORDER BY seq").map((r) => ({
         msgId: String(r.msg_id),

@@ -179,7 +179,9 @@ func (a *API) syncPull(w http.ResponseWriter, r *http.Request) {
 		limit = min(n, syncsvc.MaxPullLimit)
 	}
 
-	resp, err := a.sync.Pull(ctx, p.UserID, cursor, limit)
+	// withProtocol has already rejected a header that isn't a supported version.
+	protocol, _ := strconv.Atoi(strings.TrimSpace(r.Header.Get(ProtocolHeader)))
+	resp, err := a.sync.Pull(ctx, p.UserID, protocol, cursor, limit)
 	if err != nil {
 		if clientDisconnected(r) {
 			return

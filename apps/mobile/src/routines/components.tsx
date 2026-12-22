@@ -14,6 +14,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/ui/button";
+import { Icon } from "@/ui/icon";
+import { IconButton as KitIconButton } from "@/ui/icon-button";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
@@ -21,7 +23,7 @@ import { notePreview, plural, routineCounts } from "./logic";
 
 /**
  * One routine in the list. The body opens the editor, Start starts a workout
- * from it, and ⋯ opens the rest of its actions.
+ * from it, and the overflow button opens the rest of its actions.
  */
 export function RoutineCard({
   routine,
@@ -73,8 +75,8 @@ export function RoutineCard({
       <View style={styles.cardFoot}>
         <Text style={styles.counts}>{routineCounts(routine)}</Text>
         <View style={styles.cardActions}>
-          <IconButton
-            glyph="⋯"
+          <KitIconButton
+            icon="more_horiz"
             label={`More for ${routine.name}`}
             onPress={onMore}
           />
@@ -93,7 +95,7 @@ export function RoutineCard({
   );
 }
 
-/** A folder's header: tap to fold it away, ⋯ to rename or delete. */
+/** A folder's header: tap to fold it away, the overflow button to rename or delete. */
 export function FolderHeader({
   folder,
   collapsed,
@@ -120,7 +122,11 @@ export function FolderHeader({
         }
         style={styles.folderMain}
       >
-        <Text style={styles.caret}>{collapsed ? "▸" : "▾"}</Text>
+        <Icon
+          name={collapsed ? "chevron_right" : "keyboard_arrow_down"}
+          size="small"
+          color="muted"
+        />
         <Text style={styles.folderName} numberOfLines={1}>
           {folder.name}
         </Text>
@@ -128,8 +134,8 @@ export function FolderHeader({
           <Text style={styles.countText}>{folder.routineCount}</Text>
         </View>
       </Pressable>
-      <IconButton
-        glyph="⋯"
+      <KitIconButton
+        icon="more_horiz"
         label={`More for ${folder.name} folder`}
         onPress={onMore}
       />
@@ -146,6 +152,7 @@ export function SectionLabel({ title }: { title: string }) {
   );
 }
 
+/** Only the routine editor still uses this text version. Use `IconButton` from `@/ui/icon-button`. */
 export function IconButton({
   glyph,
   label,
@@ -334,7 +341,7 @@ export function SheetActions({
           <Text style={[styles.sheetText, a.destructive && styles.danger]}>
             {a.label}
           </Text>
-          {a.selected && <Text style={styles.check}>✓</Text>}
+          {a.selected && <Icon name="check" />}
         </Pressable>
       ))}
       <Pressable
@@ -529,7 +536,6 @@ const useStyles = themedStyles((c) => ({
     minHeight: 44,
     paddingHorizontal: 4,
   },
-  caret: { width: 16, fontSize: 14, color: c.muted, textAlign: "center" },
   folderName: { flexShrink: 1, fontSize: 16, fontWeight: "700" },
   countPill: {
     minWidth: 24,
@@ -629,7 +635,6 @@ const useStyles = themedStyles((c) => ({
   },
   sheetContent: { flexGrow: 0 },
   sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
-  check: { fontSize: 16, fontWeight: "700", color: c.primary },
   cancelRow: { justifyContent: "center", marginTop: 4 },
   cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
   sheetButtons: {

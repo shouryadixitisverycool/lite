@@ -3,6 +3,7 @@ import type { SyncEntity, Uuid } from "../protocol/types.ts";
 import type {
   OutboxEntry,
   StoredBodyWeight,
+  StoredComment,
   StoredCustomExercise,
   StoredExerciseEntry,
   StoredProfile,
@@ -100,6 +101,7 @@ export const workoutCodec: TableCodec<StoredWorkout> = {
     "finished_at",
     "routine_id",
     "source",
+    "private",
     "sync_error",
   ],
   encode: (r) => [
@@ -114,6 +116,7 @@ export const workoutCodec: TableCodec<StoredWorkout> = {
     r.finishedAt,
     r.routineId,
     r.source,
+    flag(r.private),
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -126,6 +129,7 @@ export const workoutCodec: TableCodec<StoredWorkout> = {
     finishedAt: textOrNull(r, "finished_at"),
     routineId: textOrNull(r, "routine_id"),
     source: text(r, "source"),
+    private: bool(r, "private"),
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
@@ -370,6 +374,7 @@ export const reactionCodec: TableCodec<StoredReaction> = {
     "updated_at_ms",
     "workout_id",
     "set_id",
+    "emoji",
     "removed",
     "sync_error",
   ],
@@ -381,6 +386,7 @@ export const reactionCodec: TableCodec<StoredReaction> = {
     timestampMs(r.updatedAt),
     r.workoutId,
     r.setId,
+    r.emoji,
     flag(r.removed),
     flag(r.syncError),
   ],
@@ -390,12 +396,50 @@ export const reactionCodec: TableCodec<StoredReaction> = {
     targetOwnerId: textOrNull(r, "target_owner_id"),
     updatedAt: textOrNull(r, "updated_at"),
     workoutId: text(r, "workout_id"),
-    setId: text(r, "set_id"),
+    setId: textOrNull(r, "set_id"),
+    emoji: text(r, "emoji"),
     removed: bool(r, "removed"),
     syncError: bool(r, "sync_error"),
   }),
-  ownerOf: (r) => r.ownerId,
+  ownerOf: (r) => r.targetOwnerId ?? r.ownerId,
 };
+
+export const commentCodec: TableCodec<StoredComment> = {
+  table: "comments",
+  columns: [
+    "id",
+    "owner_id",
+    "target_owner_id",
+    "workout_id",
+    "text",
+    "created_at",
+    "created_at_ms",
+    "sync_error",
+  ],
+  encode: (r) => [
+    r.id,
+    r.ownerId,
+    r.targetOwnerId,
+    r.workoutId,
+    r.text,
+    r.createdAt,
+    timestampMs(r.createdAt),
+    flag(r.syncError),
+  ],
+  decode: (r) => ({
+    id: text(r, "id"),
+    ownerId: text(r, "owner_id"),
+    targetOwnerId: textOrNull(r, "target_owner_id"),
+    workoutId: text(r, "workout_id"),
+    text: text(r, "text"),
+    createdAt: textOrNull(r, "created_at"),
+    syncError: bool(r, "sync_error"),
+  }),
+  ownerOf: (r) => r.targetOwnerId ?? r.ownerId,
+};
+
+/** Tables that belong with the owner of the workout in `target_owner_id`. */
+export const SOCIAL_TABLES = [reactionCodec.table, commentCodec.table] as const;
 
 /** Tables keyed by `owner_id`. Profiles are keyed by `id` and handled apart. */
 export const OWNED_TABLES = [
@@ -406,7 +450,6 @@ export const OWNED_TABLES = [
   routineFolderCodec.table,
   routineCodec.table,
   bodyWeightCodec.table,
-  reactionCodec.table,
 ] as const;
 
 export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
@@ -419,6 +462,7 @@ export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
   routine: routineCodec.table,
   bodyWeight: bodyWeightCodec.table,
   reaction: reactionCodec.table,
+  comment: commentCodec.table,
 };
 
 interface OutboxAncestry {

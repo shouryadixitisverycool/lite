@@ -315,9 +315,17 @@ describe("sync under bad networks", {
     return performance.now() - sinceMs;
   }
 
-  async function revs(): Promise<Map<Uuid, number>> {
-    const r = await stack.db.query("SELECT user_id, rev FROM sync_state");
-    return new Map(r.rows.map((x) => [x.user_id as Uuid, Number(x.rev)]));
+  /** Each owner's tip: `rev` for their own devices, `friend_rev` for friends. */
+  async function revs(): Promise<Map<Uuid, { self: number; friend: number }>> {
+    const r = await stack.db.query(
+      "SELECT user_id, rev, friend_rev FROM sync_state",
+    );
+    return new Map(
+      r.rows.map((x) => [
+        x.user_id as Uuid,
+        { self: Number(x.rev), friend: Number(x.friend_rev) },
+      ]),
+    );
   }
 
   async function epoch(): Promise<string> {
@@ -325,7 +333,7 @@ describe("sync under bad networks", {
     return r.rows[0].epoch as string;
   }
 
-  /** Every owner in the device's cursor is at that owner's current rev. */
+  /** Every owner in the device's cursor is at that owner's current tip. */
   async function cursorAtTip(d: Device): Promise<boolean> {
     const meta = d.store.getMetadata();
     if (meta.cursor === null) return false;
@@ -334,7 +342,8 @@ describe("sync under bad networks", {
     if (c.e !== (await epoch())) return false;
     if (meta.owners.length === 0) return false;
     for (const o of meta.owners) {
-      if ((c.o[o.userId] ?? 0) !== (tip.get(o.userId) ?? 0)) return false;
+      const at = tip.get(o.userId)?.[o.self ? "self" : "friend"] ?? 0;
+      if ((c.o[o.userId] ?? 0) !== at) return false;
     }
     return true;
   }
@@ -352,6 +361,7 @@ describe("sync under bad networks", {
       routines: sorted(s.routines),
       bodyWeights: sorted(s.bodyWeights),
       reactions: sorted(s.reactions),
+      comments: sorted(s.comments),
       owners: s.metadata.owners,
     };
   }
@@ -471,7 +481,7 @@ describe("sync under bad networks", {
 
     // Each push that applies anything takes exactly one new rev. If a retry
     // re-applied a committed op, the rev would move with no new applied row.
-    const revNow = (await revs()).get(aliceId()) ?? 0;
+    const revNow = (await revs()).get(aliceId())?.self ?? 0;
     const distinct = await stack.db.query(
       "SELECT count(DISTINCT rev)::int AS n FROM applied_ops WHERE user_id = $1 AND status = 'applied'",
       [aliceId()],
@@ -675,7 +685,7 @@ describe("sync under bad networks", {
         bobPhone.live?.getStatus() === "connected",
       10_000,
     );
-    baseline.rev = (await revs()).get(aliceId()) ?? 0;
+    baseline.rev = (await revs()).get(aliceId())?.self ?? 0;
     const d = await stack.db.query(
       "SELECT count(DISTINCT rev)::int AS n FROM applied_ops WHERE user_id = $1 AND status = 'applied'",
       [aliceId()],
@@ -837,13 +847,13 @@ describe("sync under bad networks", {
         lostIds.length,
         "the server committed the push before the reset",
       );
-      const revAtCommit = (await revs()).get(aliceId());
+      const revAtCommit = (await revs()).get(aliceId())?.self;
 
       await aliceTablet.sync();
       const tabletLog = new Logger(aliceTablet, model, false);
       await tabletLog.patchWorkoutTitle(wid, "Push (tablet)");
       await aliceTablet.sync();
-      const revAfterTablet = (await revs()).get(aliceId());
+      const revAfterTablet = (await revs()).get(aliceId())?.self;
       assert.equal(revAfterTablet, (revAtCommit ?? 0) + 1);
 
       const back = performance.now();

@@ -14,15 +14,24 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
 - If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
-- `completeSet` in `core` fills empty weight and reps from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The phone's check and the watch's `setDone` both call it, so both log the same numbers, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. To show a hint, call `SetActions.planCompletions`, so the row shows exactly what the check logs.
+- `completeSet` in `core` fills empty weight and reps, or a timed set's empty time, from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The watch's `setDone` calls it, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. The phone app has its own `completeSet`, which fills from the hint its row shows. So for a later set the phone can log the set above where the watch logs the same set from last time.
 - An exercise logged as one time (kind `duration`, like Plank) shows and logs that time instead of weight and reps. The hint follows the same rule. See "Timed sets".
-- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way ("Add a time first"), checked by the phone app. Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
+- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way: `completeSet` throws `TimeMissingError`, and the phone says "Add a time first". The phone and the watch share both checks (`assertSetLogged` in `core`). Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
 - A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
+
+## Planning sets in a routine
+
+- Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
+- A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
+- A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
+- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
+- Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
+- The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
 ## Entering weight and reps: `NumberStepper`
 
@@ -40,7 +49,7 @@ Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is 
 
 An exercise of kind `duration` logs one time per set. The kinds with a distance, or with weight and time, still use weight and reps.
 
-- The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first".
+- The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first". When the set has no time, a tick on the watch logs last time's time for that set, or is refused with `time_missing` when there is none.
 - Start counts 5, 4, 3, 2, 1 to get into position, vibrates once, then counts up from 0:00. The five seconds are never part of the time. During the countdown the button is Cancel. On Android it also vibrates if the phone locks during the countdown.
 - While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
 - After Stop the deck adds the difference from last time ("12 s longer"), and "Start again" replaces the time. A countdown you cancel keeps the old one. A time that was typed or came from a routine offers Start instead. A logged set has no Start until you untick it.
@@ -91,13 +100,15 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 
 - Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
-- Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
+- Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 - The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and vibrates each time (two pulses, no sound). That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead, so each phase alerts once. The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
+- The notification names the exercise and set ("Bench press, set 2") and has Stop and "+1 min", in all three phases. A tap opens the workout. "+1 min" after the end starts a minute from now. The buttons work with the app closed: the phone's native side keeps the rest, moves the alarm and hands the change to the app when it next runs.
+- No progress bar on the notification. Without a foreground service nothing could move it between alarms. The system's own timer does run.
 - Without notification permission nothing alerts in the background. The timer in the app works the same.
 - The running rest stays on the phone and doesn't sync. Reopening the app brings it back with the right time, unless its workout is no longer open or the rest was over more than 30 minutes ago. The notification goes away then too. Signing out ends it.
 - Force-stopping the app in Android's settings, or restarting the phone, cancels the alarm. Opening the app sets it again.
@@ -155,7 +166,7 @@ The Hevy import is its own screen: pick the CSV, check the counts (with a switch
 
 ## Not building
 
-- A feed, comments, public profiles, share graphics, "suggested athletes" (Hevy).
+- A feed, comment threads, public profiles, share graphics, "suggested athletes" (Hevy).
 - Video, units on every number, long onboarding (JEFIT has 20 onboarding screens).
 - Plate and warm-up calculator screens. Plates show inline under the weight.
 - RPE input for now. It can come back later, asked during rest when your hands are free (Ischys).
@@ -173,7 +184,7 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- Routines and the routine editor.
+- Routines and the rest of the routine editor.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions

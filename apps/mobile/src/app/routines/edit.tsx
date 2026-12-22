@@ -46,6 +46,7 @@ import { ExerciseBlock } from "@/routines/editor";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
   changedFields,
+  changeSetType,
   checkDraft,
   type DraftExercise,
   type DraftProblem,
@@ -54,6 +55,7 @@ import {
   move,
   newExercise,
   type RoutineDraft,
+  removeSet,
   SET_TYPES,
   type SetColumn,
   sameDraft,
@@ -489,8 +491,9 @@ export default function RoutineEditorScreen() {
             />
           ))}
           <Chip
-            label="+ New folder"
             haptic="tap"
+            icon="add"
+            label="New folder"
             accessibilityLabel="Create folder"
             onPress={() => {
               setFolderError(null);
@@ -590,9 +593,7 @@ export default function RoutineEditorScreen() {
                     ? e
                     : {
                         ...e,
-                        sets: e.sets.map((s) =>
-                          s.key === setKey ? { ...s, type } : s,
-                        ),
+                        sets: changeSetType(e.sets, setKey, type),
                       },
                 ),
               }));
@@ -605,7 +606,7 @@ export default function RoutineEditorScreen() {
                 exercises: d.exercises.map((e) =>
                   e.key !== exerciseKey
                     ? e
-                    : { ...e, sets: e.sets.filter((s) => s.key !== setKey) },
+                    : { ...e, sets: removeSet(e.sets, setKey) },
                 ),
               }));
             }}

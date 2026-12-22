@@ -50,11 +50,14 @@ const mockRestNotification = {
       overAt: number,
       goneAt: number,
       countUp: boolean,
+      label: string,
     ) => void
   >(),
   hide: jest.fn(),
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
+  pendingChange: jest.fn(() => ""),
+  acknowledge: jest.fn<(change: string) => void>(),
 };
 (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
@@ -183,6 +186,9 @@ function lastWeek(): PullWorkout {
     finishedAt: ago(start - 50),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       {
         id: "0193c8a1-0000-7000-8000-0000000000b1",
@@ -212,6 +218,9 @@ function active(benchDonePrKinds: string[] = []): PullWorkout {
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: [
       {
         id: BENCH_ENTRY,
@@ -326,7 +335,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
@@ -391,6 +400,15 @@ async function pressAlert(
     onPress();
   });
 }
+
+// expo-router copies expo-linking on its first render, so this replaces its test kit's empty one before any test.
+const linkListeners = new Set<(event: { url: string }) => void>();
+Object.assign(require("expo-linking"), {
+  addEventListener: (_: "url", listener: (event: { url: string }) => void) => {
+    linkListeners.add(listener);
+    return { remove: () => linkListeners.delete(listener) };
+  },
+});
 
 describe("active workout", () => {
   let consoleErrors: string[] = [];
@@ -770,6 +788,11 @@ describe("active workout", () => {
   it("lets Android's back close a screen on top of an open number pad", async () => {
     const router = await open();
     await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    // With exercises in the workout, Add exercise is only in the header's menu.
+    expect(screen.queryByRole("button", { name: "Add exercise" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
     await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     await act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
@@ -964,6 +987,7 @@ describe("active workout", () => {
       expect.any(Number),
       expect.any(Number),
       false,
+      expect.any(String),
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -1005,6 +1029,7 @@ describe("active workout", () => {
       end + 90_000,
       expect.any(Number),
       true,
+      expect.any(String),
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -1022,6 +1047,7 @@ describe("active workout", () => {
       end + 90_000,
       expect.any(Number),
       true,
+      expect.any(String),
     );
   });
 
@@ -1116,6 +1142,221 @@ describe("active workout", () => {
       expect(mockRestNotification.hide).toHaveBeenCalledTimes(hidden + 1);
       await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
       expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+    });
+
+    describe("the notification's buttons", () => {
+      /** Presses a button on the notification, as RestAlerts.kt reports it. */
+      const press = async (change: object, running = true) => {
+        const json = JSON.stringify(change);
+        mockRestNotification.pendingChange.mockReturnValue(json);
+        mockRestNotification.acknowledge.mockImplementation((id) => {
+          if (id === json)
+            mockRestNotification.pendingChange.mockReturnValue("");
+        });
+        if (running)
+          await act(async () => {
+            DeviceEventEmitter.emit("restNotificationChanged");
+          });
+        return json;
+      };
+      beforeEach(() => {
+        mockRestNotification.pendingChange.mockReset().mockReturnValue("");
+        mockRestNotification.acknowledge.mockReset();
+      });
+
+      /** The next save waits until the returned function runs. */
+      const holdSave = () => {
+        const storage = require("expo-sqlite/kv-store").default as {
+          setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+        };
+        let finish = () => {};
+        const held = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        storage.setItem.mockImplementationOnce(async (key, value) => {
+          await held;
+          mockKvStore.set(key, value);
+        });
+        return () => finish();
+      };
+
+      it("names the exercise and set, and keeps the name when the rest moves", async () => {
+        await open();
+        await logSet2();
+        const label = () => mockRestNotification.show.mock.lastCall?.[5];
+        expect(label()).toMatch(/^.+, set \d$/);
+        const first = label();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "15 seconds more" }),
+        );
+        expect(label()).toBe(first);
+      });
+
+      it("doesn't name a set of an earlier workout for a preset", async () => {
+        save({ workoutId: "an-ended-workout", label: "Squat, set 3" });
+        await open();
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Rest 1 minute" }),
+        );
+        await waitFor(() => expect(saved().workoutId).toBe(ACTIVE));
+        expect(saved().label).toBeUndefined();
+        expect(mockRestNotification.show.mock.lastCall?.[5]).toBe("");
+      });
+
+      it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        const finishSave = holdSave();
+        const json = await press({
+          startedAt,
+          knownEnds: [endsAt],
+          endsAt: endsAt + MIN,
+        });
+        expect(shown().endsAt).toBe(endsAt + MIN);
+        expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
+        await act(async () => finishSave());
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+        );
+        expect(saved().timer.endsAt).toBe(endsAt + MIN);
+        expect(shown().endsAt).toBe(endsAt + MIN);
+        expect(shown().overAt).toBe(endsAt + MIN + 90_000);
+        expect(screen.getByLabelText(/^Resting 2:/)).toBeTruthy();
+      });
+
+      it("takes a second press that comes before the first is saved", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        const once = endsAt + MIN;
+        const finishSave = holdSave();
+        await press({ startedAt, knownEnds: [endsAt], endsAt: once });
+        expect(shown().endsAt).toBe(once);
+        const json = await press({
+          startedAt,
+          knownEnds: [endsAt, once],
+          endsAt: once + MIN,
+        });
+        expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
+        await act(async () => finishSave());
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+        );
+        expect(shown().endsAt).toBe(once + MIN);
+        expect(saved().timer.endsAt).toBe(once + MIN);
+      });
+
+      it("ends the rest on Stop", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        await press({ startedAt, knownEnds: [endsAt], endsAt: null });
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      });
+
+      it("plays no haptic for +1 min or Stop, also when the rest was over", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt, overAt } = shown();
+        await act(() =>
+          jest.advanceTimersByTimeAsync(overAt - Date.now() + 1_000),
+        );
+        expect(await screen.findByText("Rest over")).toBeTruthy();
+        const played = recordHaptics();
+        const later = Date.now() + MIN;
+        await press({ startedAt, knownEnds: [endsAt], endsAt: later });
+        await waitFor(() => expect(shown().endsAt).toBe(later));
+        await act(() => jest.advanceTimersByTimeAsync(1_000));
+        await press({ startedAt, knownEnds: [endsAt, later], endsAt: null });
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(played).toEqual([]);
+      });
+
+      it("ignores a press on a rest that a newer one replaced", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        await press({
+          startedAt: startedAt - 60_000,
+          knownEnds: [endsAt],
+          endsAt: null,
+        });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalled(),
+        );
+        expect(shown().endsAt).toBe(endsAt);
+        expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      });
+
+      it.each([
+        ["+1 min", NOW + 130_000],
+        ["Stop", null],
+      ])(
+        "catches up on %s pressed while the app was closed",
+        async (_, endsAt) => {
+          save({});
+          await press(
+            { startedAt: NOW - 20_000, knownEnds: [NOW + 70_000], endsAt },
+            false,
+          );
+          jest.useFakeTimers({ now: NOW });
+          await renderRouter("./src/app", { initialUrl: "/workout" });
+          await waitFor(() =>
+            expect(mockRestNotification.acknowledge).toHaveBeenCalledTimes(1),
+          );
+          expect(saved()?.timer.endsAt ?? null).toBe(endsAt);
+          await screen.findByRole("button", { name: "Finish" });
+          expect(
+            screen.queryAllByRole("button", { name: "Skip rest" }),
+          ).toHaveLength(endsAt === null ? 0 : 1);
+        },
+      );
+
+      it("brings back a rest extended just before it was forgotten", async () => {
+        // Over 31 minutes ago, with a minute more half a minute ago.
+        const endsAt = NOW - 32.5 * MIN;
+        save({}, { startedAt: endsAt - 90_000, endsAt });
+        await press(
+          {
+            startedAt: endsAt - 90_000,
+            knownEnds: [endsAt],
+            endsAt: NOW + 30_000,
+          },
+          false,
+        );
+        jest.useFakeTimers({ now: NOW });
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledTimes(1),
+        );
+        expect(saved().timer.endsAt).toBe(NOW + 30_000);
+        await screen.findByRole("button", { name: "Skip rest" });
+        expect(shown().endsAt).toBe(NOW + 30_000);
+      });
+
+      it("opens the workout on a tap, and pops what was over it", async () => {
+        const app = await open();
+        const tap = () =>
+          act(async () => {
+            for (const open of linkListeners) open({ url: "lite://workout" });
+          });
+        await act(async () => expoRouter.push("/settings"));
+        await tap();
+        await waitFor(() => expect(app.getPathname()).toBe("/workout"));
+        const stack = () =>
+          JSON.stringify(app.getRouterState()).match(
+            /"name":"(workout|settings[^"]*)"/g,
+          );
+        expect(stack()).toEqual(['"name":"workout"']);
+        await tap();
+        expect(stack()).toEqual(['"name":"workout"']);
+        await act(async () => expoRouter.back());
+        expect(app.getPathname()).toBe("/");
+        await tap();
+        await waitFor(() => expect(app.getPathname()).toBe("/workout"));
+      });
     });
 
     it("moves the alarm to the rest of the next logged set", async () => {
@@ -1899,6 +2140,14 @@ describe("active workout", () => {
       expect.anything(),
     );
 
+    // One exercise is enough to move Add exercise into the menu.
+    expect(screen.queryByRole("button", { name: "Add exercise" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+
     // Rows has nothing logged, so it goes without asking.
     const alerts = alertSpy.mock.calls.length;
     await fireEvent.press(
@@ -1909,6 +2158,18 @@ describe("active workout", () => {
     );
     expect(await screen.findByText("Empty workout")).toBeTruthy();
     expect(alertSpy.mock.calls.length).toBe(alerts);
+
+    // Nothing left to log, so the list offers Add exercise again and the menu doesn't repeat it.
+    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Discard workout" }),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Add exercise" }),
+    ).toHaveLength(1);
   });
 
   describe("haptics", () => {
@@ -2027,8 +2288,12 @@ describe("active workout", () => {
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );
       await act(async () => expoRouter.back());
+      expect(played).toEqual([]);
+      // Opening the menu taps. The item that opens a screen adds nothing.
+      await button("Workout options");
       await button("Add exercise");
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+      expect(played.splice(0)).toEqual(["tap"]);
       await act(async () => expoRouter.back());
       await button("Leave workout");
       await waitFor(() => expect(router.getPathname()).toBe("/"));

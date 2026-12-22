@@ -24,6 +24,7 @@ const (
 	EntityRoutineFolder  = "routineFolder"
 	EntityBodyWeight     = "bodyWeight"
 	EntityReaction       = "reaction"
+	EntityComment        = "comment"
 )
 
 // Operation kinds on the wire.
@@ -35,7 +36,7 @@ const (
 func isValidEntity(e string) bool {
 	switch e {
 	case EntityProfile, EntityWorkout, EntityExerciseEntry, EntitySet,
-		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction:
+		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction, EntityComment:
 		return true
 	default:
 		return false
@@ -44,7 +45,7 @@ func isValidEntity(e string) bool {
 
 func isDeletableEntity(e string) bool {
 	switch e {
-	case EntityWorkout, EntityExerciseEntry, EntitySet, EntityRoutine, EntityRoutineFolder, EntityBodyWeight:
+	case EntityWorkout, EntityExerciseEntry, EntitySet, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityComment:
 		return true
 	default:
 		return false
@@ -62,6 +63,17 @@ func isValidWorkoutSource(s string) bool {
 func isValidSetType(s string) bool {
 	switch s {
 	case "normal", "warmup", "drop", "failure":
+		return true
+	default:
+		return false
+	}
+}
+
+// isValidReactionEmoji keeps free text out of reactions. Keep the list in step
+// with REACTION_EMOJI in packages/core/src/protocol/constants.ts.
+func isValidReactionEmoji(s string) bool {
+	switch s {
+	case DefaultReactionEmoji, "🔥", "💪", "\u2764\ufe0f", "😂", "🤯":
 		return true
 	default:
 		return false

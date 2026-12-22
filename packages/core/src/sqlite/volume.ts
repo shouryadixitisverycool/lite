@@ -129,17 +129,18 @@ WHERE w.owner_id = ?
 /**
  * Totals across an owner's finished workouts, optionally only those started in
  * `[sinceMs, untilMs]`. Sets whose entry is missing locally don't count.
+ * `sharedOnly` leaves out private workouts.
  */
 export async function readFinishedSetTotals(
   db: SqlDatabase,
   ownerId: Uuid,
-  range?: { sinceMs: number; untilMs: number },
+  range?: { sinceMs: number; untilMs: number; sharedOnly?: boolean },
 ): Promise<SetTotals> {
   const rows = range
     ? await db.all<SetTotalsRow>(
         `${FINISHED_TOTALS_SQL}
   AND w.started_at_ms >= ?
-  AND w.started_at_ms <= ?
+  AND w.started_at_ms <= ?${range.sharedOnly ? "\n  AND w.private = 0" : ""}
 GROUP BY e.exercise_id`,
         [ownerId, ownerId, ownerId, range.sinceMs, range.untilMs],
       )

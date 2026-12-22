@@ -128,6 +128,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         weightFromPrevious: false,
         repsFromPrevious: false,
         durationS: null,
+        durationFromPrevious: false,
         distanceM: null,
         restSeconds: 120,
       });
@@ -143,6 +144,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         "weightFromPrevious",
         "repsFromPrevious",
         "durationS",
+        "durationFromPrevious",
         "distanceM",
         "restSeconds",
       ]);
@@ -236,6 +238,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       });
@@ -625,6 +628,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         await tx.upsertSet({
@@ -1200,6 +1204,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           finishedAt: T(1),
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         }),
       );
@@ -2642,6 +2647,111 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         reps: null,
         completedAt: null,
       });
+    });
+
+    /** Last week's plank sets with these times (none for null), then today's empty ones. */
+    async function plank(
+      h: RelayHarness,
+      lastTimes: number[] | null,
+      sets: number,
+    ): Promise<WorkoutFixture> {
+      const seed = (group: number, startedAt: string, count: number) =>
+        seedWorkout(h.store, h.writer, {
+          group,
+          startedAt,
+          entries: [
+            {
+              name: "Plank",
+              kind: "duration",
+              sets: count,
+              weightG: null,
+              reps: null,
+            },
+          ],
+        });
+      if (lastTimes !== null) {
+        const at = "2026-12-08T09:00:00.000Z";
+        const past = await seed(0x40, at, lastTimes.length);
+        await h.store.transaction(async (tx) => {
+          for (const [n, durationS] of lastTimes.entries()) {
+            await h.writer.patchSet(tx, S(past, 0, n), { durationS });
+            await h.actions.completeSet(tx, S(past, 0, n), at);
+          }
+          await h.writer.patchWorkout(tx, past.workoutId, { finishedAt: at });
+        });
+      }
+      return seed(0x50, "2026-12-15T09:00:00.000Z", sets);
+    }
+
+    it("a watch tap on an empty timed set logs the time the watch showed", async () => {
+      const h = await harness();
+      const fx = await plank(h, [60, 45], 3);
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, S(fx, 0, 1), { durationS: 50 }),
+      );
+      await h.relay.start();
+      expect(
+        h.transport.lastState.upcoming.map((u) => [
+          u.durationS,
+          u.durationFromPrevious,
+        ]),
+      ).toEqual([
+        [60, true],
+        // Entered by the user.
+        [50, false],
+        // Last time had only two sets.
+        [null, false],
+      ]);
+
+      const setId = S(fx, 0, 0);
+      const tap = h.watch.done(fx.workoutId, setId, T(10));
+      h.transport.deliver(h.transport.put(tap));
+      await h.relay.idle();
+      expect(h.transport.lastState.handled).toEqual([
+        { msgId: tap.msgId, ok: true },
+      ]);
+      expect(nth(opsFor(h, setId), -1).fields).toEqual({
+        completedAt: T(10),
+        prKinds: [],
+        durationS: 60,
+      });
+      expect(must(setRow(h, setId))).toMatchObject({
+        durationS: 60,
+        weightG: null,
+        reps: null,
+        completedAt: T(10),
+      });
+
+      // Unticking keeps the time: it is the set's own now.
+      h.transport.deliver(h.transport.put(h.watch.undone(fx.workoutId, setId)));
+      await h.relay.idle();
+      expect(nth(h.transport.lastState.upcoming, 0)).toMatchObject({
+        setId,
+        durationS: 60,
+        durationFromPrevious: false,
+      });
+    });
+
+    it("a tap on a timed set with no time and no history gets time_missing", async () => {
+      const h = await harness();
+      const fx = await plank(h, null, 1);
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0)).toMatchObject({
+        durationS: null,
+        durationFromPrevious: false,
+      });
+      const opsBefore = h.store.getOutbox().length;
+      const tap = h.watch.done(fx.workoutId, S(fx, 0, 0), T(9));
+      h.transport.deliver(h.transport.put(tap));
+      await h.relay.idle();
+      expect(h.transport.lastState.handled).toEqual([
+        { msgId: tap.msgId, ok: false, reason: "time_missing" },
+      ]);
+      expect(must(setRow(h, S(fx, 0, 0)))).toMatchObject({
+        durationS: null,
+        completedAt: null,
+      });
+      expect(h.store.getOutbox()).toHaveLength(opsBefore);
     });
   });
 

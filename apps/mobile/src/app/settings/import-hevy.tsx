@@ -29,6 +29,7 @@ import { canPasteCsv, pickCsv } from "@/settings/pick-csv";
 import { seedSettingsPreview } from "@/settings/preview";
 import { type ImportStep, useHevyImport } from "@/settings/use-hevy-import";
 import { Button } from "@/ui/button";
+import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /**
@@ -527,13 +528,9 @@ function Done({ result }: { result: HevyImportResult }) {
   return (
     <>
       <View style={styles.doneHero}>
-        <Text
-          style={styles.doneCheck}
-          importantForAccessibility="no"
-          accessibilityElementsHidden
-        >
-          ✓
-        </Text>
+        <View style={styles.doneCheck}>
+          <Icon name="check" size="large" color="onPrimary" />
+        </View>
         <Text style={styles.h1} accessibilityRole="header">
           {result.workoutsImported > 0
             ? `Imported ${plural(result.workoutsImported, "workout")}`
@@ -659,12 +656,8 @@ const useStyles = themedStyles((c) => ({
     width: 64,
     height: 64,
     borderRadius: 8,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 64,
-    fontSize: 32,
-    fontWeight: "700",
-    color: c.onPrimary,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: c.primary,
   },
 }));

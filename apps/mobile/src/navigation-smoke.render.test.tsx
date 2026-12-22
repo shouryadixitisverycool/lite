@@ -30,6 +30,8 @@ const mockKvStore = new Map<string, string>();
 const mockRestNotification = {
   show: jest.fn(),
   hide: jest.fn(),
+  pendingChange: jest.fn(() => ""),
+  acknowledge: jest.fn(),
 };
 
 let mockSqliteDb: DatabaseSync | null = null;
@@ -189,7 +191,7 @@ function installFakeNetwork() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          reactions: [],
+          people: [],
           deleted: [],
           cursor: String(rev),
           hasMore: false,

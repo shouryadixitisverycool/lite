@@ -69,6 +69,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -594,7 +595,7 @@ function FriendRow({
             <Text role="small">No workouts yet</Text>
           ))}
       </View>
-      <Text style={styles.chevron}>›</Text>
+      <Icon name="chevron_right" color="muted" />
     </Pressable>
   );
   if (!lastWorkout) return <Card>{head}</Card>;
@@ -901,7 +902,6 @@ const useStyles = themedStyles((c) => ({
   name: { flex: 1, fontWeight: "600" },
   nameText: { fontWeight: "600" },
   liveNote: { fontSize: 14, fontWeight: "600" },
-  chevron: { fontSize: 24, color: c.muted, marginTop: -2 },
   meta: { color: c.muted, fontSize: 14 },
   liveCard: {
     paddingBottom: 12,

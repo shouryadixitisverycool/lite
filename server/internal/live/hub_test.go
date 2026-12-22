@@ -137,7 +137,7 @@ func TestHubCoalescingAndRouting(t *testing.T) {
 
 	// Burst 5 pushes from samDev1 inside the coalesce window.
 	for range 5 {
-		hub.NotifyPush(sam, samDev1)
+		hub.NotifyPush(sam, samDev1, true)
 	}
 
 	// Ria and samDev2 receive one immediate changed nudge, then one trailing nudge.
@@ -158,7 +158,7 @@ func TestHubCoalescingAndRouting(t *testing.T) {
 
 	// Stale lower-rev SetFriend(false, 9) must be ignored; newer rev 11 removes friendship.
 	hub.SetFriend(sam, ria, false, 9)
-	hub.NotifyPush(sam, samDev1)
+	hub.NotifyPush(sam, samDev1, true)
 	if m := riaC.next(t, 2*time.Second); m["t"] != "changed" || m["owner"] != sam.String() {
 		t.Fatalf("stale remove dropped friend prematurely: %v", m)
 	}
@@ -167,7 +167,7 @@ func TestHubCoalescingAndRouting(t *testing.T) {
 	// Now remove at rev 11; Ria stays connected (reader is still alive!) and receives no nudge.
 	hub.SetFriend(sam, ria, false, 11)
 	time.Sleep(150 * time.Millisecond)
-	hub.NotifyPush(sam, samDev1)
+	hub.NotifyPush(sam, samDev1, true)
 	if m := samC2.next(t, 2*time.Second); m["t"] != "changed" {
 		t.Fatalf("samC2 missing nudge: %v", m)
 	}
@@ -247,14 +247,14 @@ func TestHubLeadingEdgeTiming(t *testing.T) {
 	_ = samC.next(t, 2*time.Second)
 
 	start := time.Now()
-	hub.NotifyPush(ria, uuid.New())
+	hub.NotifyPush(ria, uuid.New(), true)
 	_ = samC.next(t, 2*time.Second)
 	if lead := time.Since(start); lead > window/4 {
 		t.Fatalf("first changed took %s, want well under the %s window", lead, window)
 	}
 
-	hub.NotifyPush(ria, uuid.New())
-	hub.NotifyPush(ria, uuid.New())
+	hub.NotifyPush(ria, uuid.New(), true)
+	hub.NotifyPush(ria, uuid.New(), true)
 	_ = samC.next(t, 2*window)
 	if trail := time.Since(start); trail < window {
 		t.Fatalf("follow-up arrived %s after the first push, before the %s coalesce window ended", trail, window)
@@ -279,7 +279,7 @@ func TestHubNotifyToFrameLatency(t *testing.T) {
 		owner := uuid.New()
 		hub.SetFriend(owner, sam, true, 0)
 		start := time.Now()
-		hub.NotifyPush(owner, uuid.New())
+		hub.NotifyPush(owner, uuid.New(), true)
 		_ = samC.next(t, 2*time.Second)
 		lat = append(lat, time.Since(start))
 	}

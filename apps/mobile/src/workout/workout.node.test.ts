@@ -6,17 +6,14 @@ import {
   type SqlDatabase,
   SqliteSyncStore,
   type SyncStoreTx,
+  TimeMissingError,
   type Uuid,
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { readActiveWorkout } from "./read-workout";
-import {
-  createSetActions,
-  TimeMissingError,
-  WorkoutFinishedError,
-} from "./set-actions";
+import { createSetActions, WorkoutFinishedError } from "./set-actions";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const BENCH: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";

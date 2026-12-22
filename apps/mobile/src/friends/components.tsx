@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, View } from "react-native";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
@@ -346,7 +347,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** A full-width tappable row between dividers, with a chevron: "Leaderboards ›". */
+/** A full-width tappable row between dividers, with a chevron. */
 export function LinkRow({
   title,
   subtitle,
@@ -376,7 +377,7 @@ export function LinkRow({
           </Text>
         ) : null}
       </View>
-      <Text style={styles.chevron}>›</Text>
+      <Icon name="chevron_right" color="muted" />
     </Pressable>
   );
 }
@@ -438,7 +439,6 @@ const useStyles = themedStyles((c, dark) => ({
   },
   linkBody: { flex: 1, gap: 2 },
   linkTitle: { fontWeight: "600" },
-  chevron: { fontSize: 24, color: c.muted, marginTop: -2 },
   dotBox: { alignItems: "center", justifyContent: "center" },
   dot: { backgroundColor: c.text },
   dotRing: { position: "absolute", backgroundColor: c.text },

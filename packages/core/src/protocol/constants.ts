@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2 as const;
+export const PROTOCOL_VERSION = 3 as const;
 export const WATCH_PROTOCOL_VERSION = 1 as const;
 export const PROTOCOL_HEADER = "X-Lite-Protocol" as const;
 
@@ -10,6 +10,9 @@ export const MAX_OP_FIELDS_BYTES = 16 * 1024;
 export const MAX_TITLE_LENGTH = 100;
 export const MAX_DISPLAY_NAME_LENGTH = 50;
 export const MAX_NOTES_LENGTH = 2000;
+/** In characters (code points), like the server counts them. */
+export const MAX_COMMENT_LENGTH = 500;
+export const MAX_COMMENTS_PER_PERSON_PER_WORKOUT = 50;
 export const MAX_ROUTINE_EXERCISES = 50;
 export const MAX_ROUTINE_SETS_PER_EXERCISE = 20;
 

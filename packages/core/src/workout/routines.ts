@@ -223,6 +223,8 @@ export interface StartWorkoutFromRoutineOptions {
   startedAt: Timestamp;
   /** RN-safe ID generator for created exercise entries and planned sets. */
   nextId: () => Uuid;
+  /** Hide the workout from friends from the start. Defaults to false. */
+  private?: boolean | undefined;
 }
 
 export interface StartWorkoutFromRoutineResult {
@@ -953,6 +955,7 @@ export async function startWorkoutFromRoutine(
     finishedAt: null,
     routineId: routine.id,
     source: "app",
+    ...(options.private ? { private: true } : {}),
   });
   const createdWorkout = await tx.getWorkout(workoutId);
   if (createdWorkout && createdWorkout.ownerId !== ownerId) {

@@ -2,6 +2,7 @@ import { gramsToUnit, unitToGrams } from "@lite/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createStepperController,
+  MAX_GRAMS,
   type StepperHaptic,
   type StepperInputs,
   typedWeight,
@@ -87,6 +88,76 @@ describe("holding a slot", () => {
     vi.advanceTimersByTime(1_000);
     expect(top.ctl.valueGrams).toBe(1_000_000);
     expect(top.haptics).toHaveLength(1);
+  });
+});
+
+describe("dragging through the small step to the big one", () => {
+  // Steps are the barbell's in each unit. Pounds start at 135 lb.
+  it.each([
+    { unit: "kg", start: 50_000, small: 2.5, big: 5, end: 55_000 },
+    { unit: "kg", start: 50_000, small: -2.5, big: -5, end: 45_000 },
+    { unit: "lb", start: 61_235, small: 5, big: 10, end: 65_771 },
+    { unit: "lb", start: 61_235, small: -5, big: -10, end: 56_699 },
+  ] as const)("adds only $big $unit", ({ unit, start, small, big, end }) => {
+    const { ctl, commits } = setup(start, { unit });
+    ctl.hold(0);
+    ctl.hold(small);
+    vi.advanceTimersByTime(30);
+    ctl.hold(big);
+    vi.advanceTimersByTime(30);
+    ctl.release();
+    expect(commits).toEqual([end]);
+  });
+
+  it.each([
+    { start: 1_000, small: -2.5, big: -5, end: 0 }, // both steps clamp
+    { start: 3_000, small: -2.5, big: -5, end: 0 }, // only the big one does
+    { start: 6_000, small: -2.5, big: -5, end: 1_000 }, // neither, but their sum would
+    { start: 999_000, small: 2.5, big: 5, end: MAX_GRAMS },
+    { start: 997_000, small: 2.5, big: 5, end: MAX_GRAMS },
+    { start: 994_000, small: 2.5, big: 5, end: 999_000 },
+  ])("clamps $start g by $big once", ({ start, small, big, end }) => {
+    const { ctl, commits } = setup(start);
+    ctl.hold(small);
+    ctl.hold(big);
+    ctl.release();
+    expect(commits).toEqual([end]);
+  });
+
+  it("plays one haptic when both steps clamp to the same weight", () => {
+    const { ctl, haptics } = setup(1_000);
+    ctl.hold(-2.5);
+    ctl.hold(-5);
+    expect(haptics).toHaveLength(1);
+  });
+
+  it("adds the small step when the thumb slides back in from the big one", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.hold(5); // 55
+    ctl.hold(2.5);
+    ctl.release();
+    expect(commits).toEqual([57_500]);
+  });
+
+  it("repeats the big step on the usual schedule", () => {
+    const { ctl, values } = setup(50_000);
+    ctl.hold(2.5);
+    vi.advanceTimersByTime(30);
+    ctl.hold(5);
+    vi.advanceTimersByTime(499);
+    expect(values).toEqual([52_500, 55_000]);
+    vi.advanceTimersByTime(1);
+    expect(ctl.valueGrams).toBe(60_000);
+    vi.advanceTimersByTime(400);
+    expect(ctl.valueGrams).toBe(65_000);
+  });
+
+  it("adds the whole big step when the drag crosses to the other side", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.hold(2.5); // 52.5
+    ctl.hold(-5); // a fast drag can skip the slots between
+    ctl.release();
+    expect(commits).toEqual([47_500]);
   });
 });
 

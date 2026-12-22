@@ -126,7 +126,7 @@ func BenchmarkSyncPullFast(b *testing.B) {
 	uid := es.Users[0].ID
 	b.ReportAllocs()
 	for b.Loop() {
-		resp, err := es.Sync.Pull(ctx, uid, cursor, syncsvc.DefaultPullLimit)
+		resp, err := es.Sync.Pull(ctx, uid, syncsvc.ProtocolSocial, cursor, syncsvc.DefaultPullLimit)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func BenchmarkSyncPullWorkout(b *testing.B) {
 	uid := es.Users[0].ID
 	b.ReportAllocs()
 	for b.Loop() {
-		resp, err := es.Sync.Pull(ctx, uid, cursor, syncsvc.DefaultPullLimit)
+		resp, err := es.Sync.Pull(ctx, uid, syncsvc.ProtocolSocial, cursor, syncsvc.DefaultPullLimit)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func BenchmarkSyncPullFirstPage(b *testing.B) {
 	uid := es.Users[0].ID
 	b.ReportAllocs()
 	for b.Loop() {
-		resp, err := es.Sync.Pull(ctx, uid, "", DefaultFirstSyncLimit)
+		resp, err := es.Sync.Pull(ctx, uid, syncsvc.ProtocolSocial, "", DefaultFirstSyncLimit)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -262,7 +262,7 @@ func BenchmarkLiveFanout(b *testing.B) {
 	defer deadline.Stop()
 	b.ReportAllocs()
 	for b.Loop() {
-		es.Live.NotifyPush(owner.ID, uuid.Nil)
+		es.Live.NotifyPush(owner.ID, uuid.Nil, true)
 		deadline.Reset(5 * time.Second)
 		for waiting := true; waiting; {
 			select {

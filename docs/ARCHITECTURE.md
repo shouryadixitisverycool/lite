@@ -11,7 +11,7 @@ By the first day back at college, all four of us log every workout in this app i
 | Part | Choice |
 |---|---|
 | Phone app (iOS + Android) | Expo + React Native, TypeScript, one codebase |
-| iOS native look | `expo-glass-effect` (Liquid Glass), `expo-symbols` (SF Symbols), native stack navigation |
+| iOS native look | `expo-glass-effect` (Liquid Glass), native stack navigation |
 | Android native look | `@expo/ui/jetpack-compose` (real Material 3 widgets), Material You colors |
 | Local storage | SQLite via `expo-sqlite` |
 | Watch | Kotlin + Compose for Wear OS, separate Gradle project |
@@ -46,7 +46,7 @@ The kit stays small:
 - `Sheet`
 - `Switch`
 - `Surface` (glass on iOS, tonal surface on Android)
-- `Icon` (SF Symbols on iOS, a Material icon set on Android)
+- `Icon` (Material Symbols from a small bundled font, the same on every platform)
 - `NumberStepper` (weight and reps input, the most-used control in the app)
 - `Haptic`
 
@@ -100,7 +100,8 @@ One screen, at most one row per friend:
 
 - **Training now.** Live dot, current exercise, set count. Tap to follow along.
 - **Last workout.** When, how long, muscles worked, PRs. Tap for the full sets.
-- **PR reaction.** One tap. No comment threads.
+- **Reactions and comments.** One tap to react to a workout or a completed set, plus short plain-text comments. Everyone who can see the workout sees them. No replies or threads. [sync/social.md](sync/social.md) has the rules.
+- **Private workouts.** The server never sends one to anyone but its owner.
 - **Week strip.** Who trained on which day this week.
 
 No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link, or from signing up with a server invite code a friend made.
