@@ -1820,6 +1820,7 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		position  int32
 		notes     *string
 		exercises []byte
+		weekdays  = []int32{}
 	)
 	var sets []string
 	var args []any
@@ -1869,6 +1870,13 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 			}
 			exercises = enc
 			add("exercises", enc)
+		case "weekdays":
+			days, ok := parseWeekdays(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "weekdays must be different integers from 1 (Monday) to 7 (Sunday)")
+			}
+			weekdays = days
+			add("weekdays", days)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1878,9 +1886,9 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	if !exists {
 		state.routines[op.id] = &simpleRowState{id: op.id, ownerID: userID}
 		batch.Queue(
-			`INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises)
-			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9)`,
-			op.id, userID, rev, now, name, folderID, position, notes, exercises)
+			`INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays)
+			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
+			op.id, userID, rev, now, name, folderID, position, notes, exercises, weekdays)
 	} else {
 		add("rev", rev)
 		add("updated_at", now)
@@ -2334,9 +2342,9 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		var updatedAt time.Time
 		var exJSON []byte
 		err := tx.QueryRow(ctx,
-			`SELECT id, owner_id, updated_at, name, folder_id, position, notes, exercises
+			`SELECT id, owner_id, updated_at, name, folder_id, position, notes, exercises, weekdays
 			 FROM routines WHERE id = $1 AND owner_id = $2 AND NOT deleted`,
-			id, userID).Scan(&rt.ID, &rt.OwnerID, &updatedAt, &rt.Name, &rt.FolderID, &rt.Position, &rt.Notes, &exJSON)
+			id, userID).Scan(&rt.ID, &rt.OwnerID, &updatedAt, &rt.Name, &rt.FolderID, &rt.Position, &rt.Notes, &exJSON, &rt.Weekdays)
 		if errors.Is(err, pgx.ErrNoRows) {
 			cache.rows[key] = nil
 			return nil, nil

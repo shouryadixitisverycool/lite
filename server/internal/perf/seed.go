@@ -175,9 +175,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 		if err != nil {
 			return nil, SeedStats{}, fmt.Errorf("marshal routine exercises: %w", err)
 		}
-		routineRows[i] = []any{r.ID, r.OwnerID, r.Rev, r.Deleted, r.UpdatedAt, r.Name, r.FolderID, int32(r.Position), r.Notes, json.RawMessage(exJSON)} //nolint:gosec // G115: small synthetic positions
+		routineRows[i] = []any{r.ID, r.OwnerID, r.Rev, r.Deleted, r.UpdatedAt, r.Name, r.FolderID, int32(r.Position), r.Notes, json.RawMessage(exJSON), r.Weekdays} //nolint:gosec // G115: small synthetic positions
 	}
-	if err := copyRows("routines", []string{"id", "owner_id", "rev", "deleted", "updated_at", "name", "folder_id", "position", "notes", "exercises"}, routineRows); err != nil {
+	if err := copyRows("routines", []string{"id", "owner_id", "rev", "deleted", "updated_at", "name", "folder_id", "position", "notes", "exercises", "weekdays"}, routineRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 

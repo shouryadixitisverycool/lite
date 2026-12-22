@@ -161,6 +161,7 @@ type RoutineRecord struct {
 	Position  int               `json:"position"`
 	Notes     *string           `json:"notes"`
 	Exercises []RoutineExercise `json:"exercises"`
+	Weekdays  []int32           `json:"weekdays"`
 }
 
 // BodyWeightRecord mirrors body_weights.
@@ -557,6 +558,7 @@ func GenerateDataset(cfg DatasetConfig) *Dataset {
 				Position:  ri,
 				Notes:     &note,
 				Exercises: exs,
+				Weekdays:  []int32{int32(ri%7) + 1},
 			})
 			routineIDs = append(routineIDs, rid)
 		}
@@ -1108,6 +1110,7 @@ func (d *Dataset) pushOpsForUser(userID uuid.UUID, includeEntities, includeReact
 					"position":  r.Position,
 					"notes":     r.Notes,
 					"exercises": r.Exercises,
+					"weekdays":  r.Weekdays,
 				},
 			})
 			if r.Deleted {
