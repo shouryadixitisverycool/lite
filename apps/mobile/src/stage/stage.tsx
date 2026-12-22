@@ -3,7 +3,6 @@ import { useIsFocused } from "expo-router";
 import {
   Component,
   type ReactNode,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -102,6 +101,11 @@ export function useScene(scene: Scene | null) {
   }, [focused, scene]);
 }
 
+/** For screens that live outside the navigator, like onboarding. */
+export function useSceneNow(scene: Scene) {
+  useEffect(() => stage.setScene(scene), [scene]);
+}
+
 /** Children that follow a figure's head or feet. Hidden from touches unless `touchable`. */
 export function Follow({
   id,
@@ -114,10 +118,10 @@ export function Follow({
 }: {
   id: string;
   point: "head" | "feet";
-  dx?: number;
-  dy?: number;
-  width?: number;
-  touchable?: boolean;
+  dx?: number | undefined;
+  dy?: number | undefined;
+  width?: number | undefined;
+  touchable?: boolean | undefined;
   children: ReactNode;
 }) {
   const at = useRef(new Animated.ValueXY({ x: -999, y: -999 })).current;
@@ -170,25 +174,18 @@ export function BodyTouch({
 }: {
   /** The figure that turns under the finger. Null for a room, where drags are swipes. */
   id: string | null;
-  onMuscle?: (muscle: number, id: string) => void;
-  onPerson?: (id: string) => void;
+  onMuscle?: ((muscle: number, id: string) => void) | undefined;
+  onPerson?: ((id: string) => void) | undefined;
   /** A sideways flick, when there is no figure to turn. -1 is a flick to the left. */
-  onSwipe?: (direction: -1 | 1) => void;
-  onSide?: (side: "front" | "back") => void;
-  style?: StyleProp<ViewStyle>;
-  children?: ReactNode;
-  label?: string;
+  onSwipe?: ((direction: -1 | 1) => void) | undefined;
+  onSide?: ((side: "front" | "back") => void) | undefined;
+  style?: StyleProp<ViewStyle> | undefined;
+  children?: ReactNode | undefined;
+  label?: string | undefined;
   /** Screen readers step through muscles or people with this instead of dragging. */
-  onStep?: (direction: -1 | 1) => void;
-  valueText?: string;
+  onStep?: ((direction: -1 | 1) => void) | undefined;
+  valueText?: string | undefined;
 }) {
-  const box = useRef<View>(null);
-  const offset = useRef({ x: 0, y: 0 });
-  const measure = useCallback(() => {
-    box.current?.measureInWindow((x, y) => {
-      offset.current = { x: x || 0, y: y || 0 };
-    });
-  }, []);
   const side = useRef<"front" | "back">("front");
   const lastX = useRef(0);
   const pan = usePanGesture({
@@ -221,8 +218,8 @@ export function BodyTouch({
     maxDuration: 400,
     onDeactivate: (e) => {
       const hit = stage.pick(
-        e.x + offset.current.x,
-        e.y + offset.current.y,
+        e.absoluteX,
+        e.absoluteY,
         id && !onPerson ? id : undefined,
       );
       if (!hit) return;
@@ -239,8 +236,6 @@ export function BodyTouch({
   return (
     <GestureDetector gesture={gesture}>
       <View
-        ref={box}
-        onLayout={measure}
         style={style}
         collapsable={false}
         {...(label && {

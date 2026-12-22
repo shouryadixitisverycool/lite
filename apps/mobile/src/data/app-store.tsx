@@ -9,7 +9,6 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { getRandomBytes } from "expo-crypto";
-import { usePathname } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -36,8 +35,8 @@ import {
   startSync,
   updateBanner,
 } from "@/sync/sync-loop";
-import { tabForPath } from "@/ui/tab-paths";
-import { Text, themedStyles } from "@/ui/theme";
+import { Icon } from "@/ui/icon";
+import { T, useRoom } from "@/ui/kit";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { createLiveSocket } from "./live-socket";
 import { openAppDatabase } from "./open-database";
@@ -134,14 +133,7 @@ const AppStoreContext = createContext<AppStore | null>(null);
  * Opens the local database and the saved session at launch. With no session it
  * shows onboarding; otherwise it renders the app once the store is ready.
  */
-export function AppStoreProvider({
-  children,
-  footer,
-}: {
-  children: ReactNode;
-  /** Bottom chrome under the sync banner, like the tab bar. Hidden with the rest until signed in. */
-  footer?: ReactNode;
-}) {
+export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [previewSync, setPreviewSync] = useState<(() => SyncLoop) | undefined>(
@@ -289,7 +281,7 @@ export function AppStoreProvider({
         : app,
     [app, pulledUnit],
   );
-  if (error) return <Text>Couldn't open the database: {error}</Text>;
+  if (error) return <T style={{ padding: 32, paddingTop: 96 }}>{`Couldn't open the database: ${error}`}</T>;
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)
     return (
@@ -309,30 +301,33 @@ export function AppStoreProvider({
     <AppStoreContext value={value}>
       {children}
       {banner?.app === app && <SyncBanner text={banner.text} />}
-      {footer}
     </AppStoreContext>
   );
 }
 
 function SyncBanner({ text }: { text: string }) {
-  const styles = useStyles();
-  const insets = useSafeAreaInsets();
-  // Above the tab bar, the bar keeps clear of the home indicator instead.
-  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  const room = useRoom();
+  const { bottom } = useSafeAreaInsets();
   return (
     <View
-      style={[styles.banner, { paddingBottom: 12 + bottom }]}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        backgroundColor: room.solid,
+        paddingHorizontal: 18,
+        paddingTop: 12,
+        paddingBottom: 12 + bottom,
+      }}
       accessibilityRole="alert"
     >
-      <Text style={styles.bannerText}>{text}</Text>
+      <Icon name="offline" color={room.onSolid} />
+      <T as="small" tone="onSolid" style={{ flex: 1 }}>
+        {text}
+      </T>
     </View>
   );
 }
-
-const useStyles = themedStyles((c) => ({
-  banner: { backgroundColor: c.warn, paddingHorizontal: 16, paddingTop: 12 },
-  bannerText: { fontSize: 15 },
-}));
 
 export function useAppStore(): AppStore {
   const app = use(AppStoreContext);

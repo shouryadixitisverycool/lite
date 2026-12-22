@@ -6,11 +6,11 @@ import {
   saveFriendWorkoutAsRoutine,
   type Uuid,
 } from "@lite/core";
-import { useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
 import { routineSavedMessage } from "./stats";
 
@@ -72,24 +72,17 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
         if (!mounted.current) return null;
         const refusal = refusalAlert(e);
         if (refusal === null)
-          Alert.alert(
+          notify(
             kind === "copy" ? "Couldn't copy workout" : "Couldn't save routine",
             String(e),
           );
+        else if (!refusal.toWorkout) notify(refusal.title, refusal.message);
         else
-          Alert.alert(
-            refusal.title,
-            refusal.message,
-            refusal.toWorkout
-              ? [
-                  { text: "Not now", style: "cancel" },
-                  {
-                    text: "Go to workout",
-                    onPress: () => router.dismissTo("/"),
-                  },
-                ]
-              : undefined,
-          );
+          void confirmAction({
+            title: refusal.title,
+            message: refusal.message,
+            confirm: "Go to workout",
+          }).then((go) => go && router.dismissTo("/workout" as Href));
         return null;
       } finally {
         inFlight.current = false;
@@ -114,8 +107,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
       ).then((r) => {
         if (!r) return;
         Haptic.confirm();
-        // The workout screen is home. Pop back to it rather than stacking a second one.
-        if (mounted.current) router.dismissTo("/");
+        if (mounted.current) router.dismissTo("/workout" as Href);
       }),
     [app, router, run, workoutId],
   );
@@ -135,7 +127,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
       ).then((r) => {
         if (!r || !mounted.current) return;
         Haptic.confirm();
-        Alert.alert("Saved as routine", routineSavedMessage(name, r.value));
+        notify("Saved as routine", routineSavedMessage(name, r.value));
       }),
     [app, run, workoutId],
   );

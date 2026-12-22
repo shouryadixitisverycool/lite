@@ -357,7 +357,10 @@ export class Renderer {
   private look: FrameLook | null = null;
   private current: WebGLProgram | null = null;
 
-  constructor(private readonly gl: GL) {
+  private readonly gl: GL;
+
+  constructor(gl: GL) {
+    this.gl = gl;
     this.figure = program(gl, FIGURE_VS, FIGURE_FS);
     this.shape = program(gl, SHAPE_VS, SHAPE_FS);
     for (const n of [

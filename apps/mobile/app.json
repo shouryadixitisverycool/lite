@@ -37,7 +37,17 @@
       "expo-sqlite",
       "expo-secure-store",
       "./plugins/withReleaseSigning",
-      "expo-font"
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/AnybodyText.ttf",
+            "./assets/fonts/AnybodyBold.ttf",
+            "./assets/fonts/AnybodyWide.ttf",
+            "./assets/fonts/AnybodyNarrow.ttf"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,65 +1,54 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { AppStoreProvider } from "@/data/app-store";
-import { AppTabBar } from "@/ui/app-tab-bar";
-import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
-import { isTabRoute } from "@/ui/tab-paths";
-import { useColors } from "@/ui/theme";
-import { StageView } from "@/stage/stage";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { CrewProvider } from "@/crew/crew-store";
+import { WorkoutPuck } from "@/crew/puck";
+import { WorkoutProvider } from "@/crew/workout-store";
+import { AppStoreProvider } from "@/data/app-store";
+import { useRoomColors } from "@/stage/people";
+import { StageView } from "@/stage/stage";
+import { AskHost } from "@/ui/ask";
+import { useDocumentColorScheme } from "@/ui/color-scheme";
+import { useFontsReady } from "@/ui/fonts";
 
-// A deep link like lite://invite opens with home underneath, so back works.
+// A deep link like lite://invite opens with the crew underneath, so back works.
 export const unstable_settings = { anchor: "index" };
 
+/**
+ * One stage stays put behind everything. Screens are see-through and only say
+ * who stands where, so going somewhere is the camera walking there.
+ */
 export default function RootLayout() {
-  const c = useColors();
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  useDocumentColorScheme(scheme, c.background);
-  const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+  const room = useRoomColors(null);
+  const fonts = useFontsReady();
+  useDocumentColorScheme(room.dark ? "dark" : "light", room.wall);
+  const base = room.dark ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
-    colors: {
-      ...base.colors,
-      primary: c.primary,
-      background: "transparent",
-      card: "transparent",
-      text: c.text,
-    },
+    colors: { ...base.colors, primary: room.ink, background: "transparent", card: "transparent", text: room.ink },
   };
+  if (!fonts) return null;
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
-      {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
-      <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>
+      <GestureHandlerRootView style={{ flex: 1, backgroundColor: room.wall }}>
         <StageView />
-        {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
-        <AppStoreProvider footer={<AppTabBar />}>
-          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
-              Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
-          <Stack
-            screenOptions={({ route }) => ({
-              presentation: "card",
-              headerShown: false,
-              contentStyle: { backgroundColor: "transparent" },
-              animation: "fade",
-              ...(isTabRoute(route.name) && {
-                animation: "fade",
-                headerBackVisible: false,
-                gestureEnabled: false,
-              }),
-            })}
-          >
-            <Stack.Screen
-              name="add-friend"
-              options={{ presentation: "modal" }}
-            />
-            {/* The picker slides up over the workout. Details and the editor push on top of it. */}
-            <Stack.Screen
-              name="exercises/index"
-              options={{ presentation: "modal" }}
-            />
-          </Stack>
+        <AppStoreProvider>
+          <WorkoutProvider>
+            <CrewProvider>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: "fade",
+                  animationDuration: 220,
+                  contentStyle: { backgroundColor: "transparent" },
+                }}
+              />
+              <WorkoutPuck />
+            </CrewProvider>
+          </WorkoutProvider>
         </AppStoreProvider>
+        <AskHost />
       </GestureHandlerRootView>
     </ThemeProvider>
   );

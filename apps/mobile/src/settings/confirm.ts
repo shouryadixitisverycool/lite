@@ -1,33 +1,18 @@
-import { Alert } from "react-native";
+import { ask } from "@/ui/ask";
 
 export interface ConfirmOptions {
   title: string;
   message: string;
-  /** The button that goes ahead, like "Revoke". */
   confirm: string;
   destructive?: boolean;
+  /** The way out, when "Cancel" isn't clear enough. */
+  cancel?: string;
 }
 
-/** Asks before doing something hard to undo. Resolves true when the user goes ahead. */
-export function confirmAction(options: ConfirmOptions): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      options.title,
-      options.message,
-      [
-        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-        {
-          text: options.confirm,
-          style: options.destructive ? "destructive" : "default",
-          onPress: () => resolve(true),
-        },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
+/** Asks before something that's hard to take back. Resolves false on Cancel or dismiss. */
+export const confirmAction = (options: ConfirmOptions): Promise<boolean> =>
+  ask(options);
 
-/** Tells the user something happened, with one OK button. */
 export function notify(title: string, message: string): void {
-  Alert.alert(title, message);
+  void ask({ title, message });
 }

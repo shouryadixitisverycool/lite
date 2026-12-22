@@ -28,22 +28,22 @@ export interface FigureSpec {
   person: Person;
   /** Metres on the floor: x to the right, z toward the viewer. */
   at: readonly [number, number];
-  yaw?: number;
-  scale?: number;
-  move?: MoveName;
+  yaw?: number | undefined;
+  scale?: number | undefined;
+  move?: MoveName | undefined;
   /** "reps" keeps lifting, "still" only breathes. Default still. */
-  motion?: "still" | "reps";
+  motion?: "still" | "reps" | undefined;
   /** Where in the rep a still figure holds. */
-  hold?: number;
+  hold?: number | undefined;
   /** 0..1 per muscle, in MUSCLES order. */
-  heat?: Heat;
+  heat?: Heat | undefined;
   /** Stands on a block this tall. */
-  lift?: number;
+  lift?: number | undefined;
   /** An empty spot someone could stand in. */
-  ghost?: boolean;
+  ghost?: boolean | undefined;
   /** A ring on the floor around the feet: rest left, or a pulse for training now. */
   ring?: { progress: number; tone: "heat" | "ink"; pulse?: boolean } | null;
-  select?: number;
+  select?: number | undefined;
 }
 
 export interface CameraSpec {
@@ -51,9 +51,9 @@ export interface CameraSpec {
   at: Vec3;
   /** Metres that must fit in the free part, top to bottom and side to side. */
   height: number;
-  width?: number;
-  pitch?: number;
-  yaw?: number;
+  width?: number | undefined;
+  pitch?: number | undefined;
+  yaw?: number | undefined;
 }
 
 export interface Scene {
@@ -61,7 +61,7 @@ export interface Scene {
   camera: CameraSpec;
   room: Room;
   /** Pixels covered by controls. */
-  inset?: { top?: number; bottom?: number; left?: number; right?: number };
+  inset?: { top?: number | undefined; bottom?: number; left?: number | undefined; right?: number };
   /** Radius of the round floor, and its middle. */
   floor?: { radius: number; at?: readonly [number, number] };
 }
@@ -431,6 +431,13 @@ export class StageEngine {
     }
     const p: Pose = moveOf(name).at(t);
     for (let i = 0; i < POSE_SIZE; i++) out[i] = p[POSE_KEYS[i] as keyof Pose];
+  }
+
+  /** Dev only: plays some seconds at once, since a headless browser draws a few frames a second. */
+  skip(seconds: number) {
+    for (let t = 0; t < seconds; t += 1 / 60) this.advance(1 / 60);
+    this.draw();
+    for (const fn of this.listeners) fn();
   }
 
   private readonly want = new Float32Array(POSE_SIZE);

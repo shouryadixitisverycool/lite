@@ -1,8 +1,8 @@
 import { type ReadRoutinesResult, readRoutines } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 
 export interface RoutineList {
@@ -54,7 +54,7 @@ export function useRoutineList(): RoutineList {
           // retry. After, a failed refresh alerts once per failing streak.
           if (failing.current || !hasData.current) return;
           failing.current = true;
-          Alert.alert("Couldn't refresh routines", String(e));
+          notify("Couldn't refresh routines", String(e));
         },
       );
   }, [app]);
