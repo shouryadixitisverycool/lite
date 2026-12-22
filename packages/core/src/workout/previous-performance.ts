@@ -1,10 +1,37 @@
+import { getLibraryExercise } from "../library/catalog.ts";
 import type { Uuid } from "../protocol/types.ts";
 import type { StoredWorkoutSet, SyncStoreTx } from "../sync/store.ts";
+import { compareByPosition } from "./order.ts";
 
-/** Weight and reps from an earlier workout, used to fill a set the user left empty. */
+/** A set's values from an earlier workout, used to fill a set the user left empty. */
 export interface PreviousPerformance {
   weightG: number | null;
   reps: number | null;
+  durationS: number | null;
+}
+
+/** The values a fill reads and writes. */
+export type FillableValues = Pick<
+  StoredWorkoutSet,
+  "weightG" | "reps" | "durationS"
+>;
+
+/**
+ * True for an exercise logged as one time (kind `duration`, like Plank). The kinds with a
+ * distance, or with weight and time, are not timed, and neither is a kind this device doesn't know.
+ */
+export async function isTimedExercise(
+  tx: SyncStoreTx,
+  exerciseId: Uuid,
+): Promise<boolean> {
+  const exercise =
+    getLibraryExercise(exerciseId) ?? (await tx.getCustomExercise(exerciseId));
+  return exercise?.kind === "duration";
+}
+
+/** 0 seconds isn't a time, so it counts as none. */
+export function hasTime(durationS: number | null): durationS is number {
+  return durationS !== null && durationS > 0;
 }
 
 /** One set of the running workout that needs its previous performance. */
@@ -34,7 +61,7 @@ export interface PreviousPerformanceQuery {
  *   order (lower `position`, then the smaller `id`). Every entry for the exercise in the running workout gets that one.
  * - Return that entry's set number `setNumber`, counting its sets in `compareByPosition` order
  *   (1-based, warm-ups included, the same counting as the running workout). Its
- *   `weightG` and `reps` are returned as stored, nulls included.
+ *   `weightG`, `reps` and `durationS` are returned as stored, nulls included.
  * - Leave the key out when there is no such workout, or that entry has fewer sets. Don't fall
  *   back to an older workout or another set number: the hint must match what the phone UI shows.
  *
@@ -53,46 +80,65 @@ export type LookupPreviousPerformance = (
 export interface PlannedSetValues {
   weightG: number | null;
   reps: number | null;
+  durationS: number | null;
   weightFromPrevious: boolean;
   repsFromPrevious: boolean;
+  durationFromPrevious: boolean;
 }
 
 /** An incomplete set plus the context needed to look up its previous performance. */
 export interface CompletionTarget {
-  set: Pick<StoredWorkoutSet, "id" | "weightG" | "reps">;
+  set: Pick<StoredWorkoutSet, "id"> & FillableValues;
   exerciseId: Uuid;
   setNumber: number;
 }
 
 /**
- * The one rule for filling: each of `weightG` and `reps` is taken from `previous` only when the
- * set's own value is null and the previous value isn't. Values the user entered always win.
+ * The one rule for filling. A timed exercise's set takes only a time, when it has none and the
+ * previous set has one. Any other set takes each of `weightG` and `reps` on its own, when its value
+ * is null and the previous one isn't. Values the user entered always win.
  */
 export function fillFromPrevious(
-  set: Pick<StoredWorkoutSet, "weightG" | "reps">,
+  set: FillableValues,
   previous: PreviousPerformance | undefined,
+  timed: boolean,
 ): PlannedSetValues {
-  const weightFromPrevious =
-    set.weightG === null && previous != null && previous.weightG !== null;
-  const repsFromPrevious =
-    set.reps === null && previous != null && previous.reps !== null;
-  return {
-    weightG: weightFromPrevious ? (previous?.weightG ?? null) : set.weightG,
-    reps: repsFromPrevious ? (previous?.reps ?? null) : set.reps,
-    weightFromPrevious,
-    repsFromPrevious,
+  const plan: PlannedSetValues = {
+    weightG: set.weightG,
+    reps: set.reps,
+    durationS: set.durationS,
+    weightFromPrevious: false,
+    repsFromPrevious: false,
+    durationFromPrevious: false,
   };
+  if (previous === undefined) return plan;
+  if (timed) {
+    if (!hasTime(set.durationS) && hasTime(previous.durationS)) {
+      plan.durationS = previous.durationS;
+      plan.durationFromPrevious = true;
+    }
+    return plan;
+  }
+  if (set.weightG === null && previous.weightG !== null) {
+    plan.weightG = previous.weightG;
+    plan.weightFromPrevious = true;
+  }
+  if (set.reps === null && previous.reps !== null) {
+    plan.reps = previous.reps;
+    plan.repsFromPrevious = true;
+  }
+  return plan;
 }
 
-export function needsPrevious(
-  set: Pick<StoredWorkoutSet, "weightG" | "reps">,
-): boolean {
-  return set.weightG === null || set.reps === null;
+function needsPrevious(set: FillableValues, timed: boolean): boolean {
+  return timed
+    ? !hasTime(set.durationS)
+    : set.weightG === null || set.reps === null;
 }
 
 /**
- * Plans a batch with one lookup call. Sets with both values entered skip the lookup, and a
- * batch where every set has both makes no call at all.
+ * Plans a batch with one lookup call. Sets with nothing to fill skip the lookup, and a batch of
+ * only those makes no call at all.
  */
 export async function planCompletions(
   lookup: LookupPreviousPerformance,
@@ -100,9 +146,15 @@ export async function planCompletions(
   workoutId: Uuid,
   targets: readonly CompletionTarget[],
 ): Promise<Map<Uuid, PlannedSetValues>> {
+  const timed = new Map<Uuid, boolean>();
   const queries: PreviousPerformanceQuery[] = [];
   for (const t of targets) {
-    if (needsPrevious(t.set)) {
+    let isTimed = timed.get(t.exerciseId);
+    if (isTimed === undefined) {
+      isTimed = await isTimedExercise(tx, t.exerciseId);
+      timed.set(t.exerciseId, isTimed);
+    }
+    if (needsPrevious(t.set, isTimed)) {
       queries.push({
         setId: t.set.id,
         exerciseId: t.exerciseId,
@@ -114,7 +166,45 @@ export async function planCompletions(
     queries.length > 0 ? await lookup(tx, workoutId, queries) : null;
   const planned = new Map<Uuid, PlannedSetValues>();
   for (const t of targets) {
-    planned.set(t.set.id, fillFromPrevious(t.set, previous?.get(t.set.id)));
+    planned.set(
+      t.set.id,
+      fillFromPrevious(
+        t.set,
+        previous?.get(t.set.id),
+        timed.get(t.exerciseId) ?? false,
+      ),
+    );
   }
   return planned;
+}
+
+/**
+ * Plans one stored set, finding its exercise and set number itself. `values` replaces the stored
+ * ones, for a caller that writes other fields in the same op.
+ */
+export async function planSetCompletion(
+  lookup: LookupPreviousPerformance,
+  tx: SyncStoreTx,
+  set: StoredWorkoutSet,
+  values: FillableValues = set,
+): Promise<FillableValues> {
+  const [entry, siblings] = await Promise.all([
+    tx.getEntry(set.entryId),
+    tx.listSetsByEntry(set.entryId),
+  ]);
+  if (!entry) return values;
+  // 1-based place in position order, counted without sorting or copying the list.
+  let setNumber = 1;
+  for (const s of siblings) {
+    if (s.id !== set.id && compareByPosition(s, set) < 0) setNumber++;
+  }
+  const { weightG, reps, durationS } = values;
+  const plan = await planCompletions(lookup, tx, set.workoutId, [
+    {
+      set: { id: set.id, weightG, reps, durationS },
+      exerciseId: entry.exerciseId,
+      setNumber,
+    },
+  ]);
+  return plan.get(set.id) ?? values;
 }

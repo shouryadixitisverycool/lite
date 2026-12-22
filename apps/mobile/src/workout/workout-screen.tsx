@@ -11,6 +11,7 @@ import {
   type SetType,
   type SyncStoreTx,
   startRest,
+  TimeMissingError,
   type Uuid,
   unitToGrams,
 } from "@lite/core";
@@ -85,7 +86,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
-import { TimeMissingError, WorkoutFinishedError } from "./set-actions";
+import { WorkoutFinishedError } from "./set-actions";
 import {
   digitsLabel,
   digitsToSeconds,

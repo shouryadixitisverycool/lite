@@ -104,11 +104,11 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 3, "setCount": 4, "type": "normal",
       "weightG": 100000, "reps": 5, "weightFromPrevious": false, "repsFromPrevious": false,
-      "durationS": null, "distanceM": null, "restSeconds": 120 },
+      "durationS": null, "durationFromPrevious": false, "distanceM": null, "restSeconds": 120 },
     { "setId": "...", "entryId": "...", "exerciseName": "Bench Press (Barbell)",
       "setNumber": 4, "setCount": 4, "type": "normal",
       "weightG": 100000, "reps": 5, "weightFromPrevious": true, "repsFromPrevious": false,
-      "durationS": null, "distanceM": null, "restSeconds": 120 }
+      "durationS": null, "durationFromPrevious": false, "distanceM": null, "restSeconds": 120 }
   ],
   "restEndsAt": "2026-12-15T09:14:30.000Z",
   "lastPr": { "setId": "...", "kinds": ["weight"] },
@@ -121,9 +121,10 @@ All payloads are UTF-8 JSON with `"v": 1` (see [versioning](../sync-protocol.md#
 - `upcoming` is the next 10 incomplete sets in workout order. The first is current. An empty list means everything is done. Ten sets let the watch keep going through several taps while Bluetooth is down.
 - Workout order is entry `position`, then set `position` within the entry. Supersets don't change it in month one.
 - `setNumber` is the set's 1-based place among all sets of its entry, warm-ups included. `setCount` is the number of sets in the entry, done or not. So after two of four bench sets are done, the current one is `setNumber: 3, setCount: 4`.
-- `weightG` and `reps` are what a tap on the set logs. That's the set's own value, or, when the user left it empty, the value from the set's previous performance: the same set number of the same exercise in the user's newest finished workout that started before this one and had it (`LookupPreviousPerformance` in `packages/core/src/workout/previous-performance.ts` has the full rule). Each field is filled on its own, and a value the user entered, 0 included, is never replaced. Null means a tap logs it empty.
-- `weightFromPrevious` and `repsFromPrevious` are true when that field came from the previous performance. The watch can show those values greyed, like the phone's hints. A tap logs them either way. Phones from before these fields don't send them, so the watch treats a missing key as false (see [versioning](../sync-protocol.md#watch-and-phone) for unknown and missing keys).
-- Once a tap fills a set, the values are the set's own. Unticking keeps them, so the next state shows them with both flags false, and other devices pull them as real values. If done and undone for an empty set reach the phone in reverse order, the late done is skipped and the set stays empty, so the next state shows the same numbers as hints with the flags true. Either way the set is incomplete. Telling a filled value from a typed one on undo would need stored state the set doesn't have.
+- `weightG` and `reps` are what a tap on the set logs. That's the set's own value, or, when the user left it empty, the value from the set's previous performance: the same set number of the same exercise in the user's newest finished workout that started before this one and had it (`LookupPreviousPerformance` in `packages/core/src/workout/previous-performance.ts` has the full rule). Each field is filled on its own, and a value the user entered, 0 included, is never replaced. Null means a tap logs it empty, or gets `reps_missing` when the exercise is counted in reps.
+- `durationS` follows the same rule for a timed exercise (kind `duration`, like Plank). Its sets take only a time from the previous performance, never weight or reps. 0 seconds isn't a time, so 0 counts as empty, in the set and in the previous one. If `durationS` is null or 0 on a timed set, a tap gets `time_missing`. For every other exercise, `durationS` is the set's own value and is never filled.
+- `weightFromPrevious`, `repsFromPrevious` and `durationFromPrevious` are true when that field came from the previous performance. The watch can show those values greyed, like the phone's hints. A tap logs them either way. Phones from before these fields don't send them, so the watch treats a missing key as false (see [versioning](../sync-protocol.md#watch-and-phone) for unknown and missing keys).
+- Once a tap fills a set, the values are the set's own. Unticking keeps them, so the next state shows them with the flags false, and other devices pull them as real values. If done and undone for an empty set reach the phone in reverse order, the late done is skipped and the set stays empty, so the next state shows the same numbers as hints with the flags true. Either way the set is incomplete. Telling a filled value from a typed one on undo would need stored state the set doesn't have.
 - The tap fills from the phone's current view of the workout. If the phone reordered, added or deleted sets since the watch's last state, the tap can log a different previous set than the watch showed, like any other phone edit that wins a race.
 - `restSeconds` is the entry's `restSeconds`, null for no rest.
 - `restEndsAt` is wall-clock time: the `completedAt` of the most recently completed set (latest `completedAt`, not position) plus its entry's `restSeconds`. It's null when no set is done, that entry has no rest, or no set is left. It can be in the past, and the watch doesn't buzz for a past time. The watch schedules its own vibration for it, so the buzz doesn't depend on Bluetooth.
@@ -144,14 +145,14 @@ The state is at most about 19 KiB: 10 upcoming sets with 100-character names, a 
 
 | `t` | Fields | Phone does |
 |---|---|---|
-| `setDone` | `workoutId`, `setId`, `completedAt` | Same `core` call as tapping "set done" on the phone. Empty weight or reps are filled from the previous performance, the values `upcoming` showed unless the phone reordered, added or deleted sets since |
+| `setDone` | `workoutId`, `setId`, `completedAt` | Marks the set done with `completeSet` in `core`. Empty weight or reps, or a timed set's empty time, are filled from the previous performance, the values `upcoming` showed unless the phone reordered, added or deleted sets since |
 | `setUndone` | `workoutId`, `setId` | Same `core` call as unticking a set on the phone |
 
 `msgId` is a UUIDv7 from a monotonic generator on the watch, so later commands always sort after earlier ones.
 
 `completedAt` is an RFC 3339 UTC timestamp with a 4-digit year, ending in `Z`, with 0 to 9 fraction digits. `Instant.now().toString()` on the watch is fine, including on a whole second, where it drops the fraction. The phone stores it with exactly three fraction digits, like every other timestamp. Anything else, including an offset other than `Z` or a date that doesn't exist such as February 30, gets `invalid`.
 
-The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field. A tap on a set with empty weight or reps does write the filled values, in the same op as `completedAt`, exactly like accepting the hint on the phone. If another device typed a weight into that set and the phone hasn't pulled it yet, the later op wins, as with any phone edit.
+The watch doesn't edit weight or reps in month one (decision 6). That removes the only real phone/watch race over a field. A tap on a set with empty weight or reps, or a timed set with no time, does write the filled values, in the same op as `completedAt`, like accepting the hint on the phone, though the phone's hint for a later set is the set above it ([the set row](../UI.md)). If another device typed a weight into that set and the phone hasn't pulled it yet, the later op wins, as with any phone edit.
 
 The watch creates the data item and updates its own screen at once: it marks the set done in its copy of `upcoming`, moves to the next one, and starts the rest timer from `restSeconds`. It keeps the command in a pending list and shows pending commands on top of the last state it received. A command leaves the pending list only when a state arrives whose `handled` list contains its `msgId`. Commands and state updates live at different Data Layer paths and can arrive out of order, so the watch never clears a command just because its item was deleted or because a newer command was handled.
 
@@ -166,7 +167,8 @@ The watch creates the data item and updates its own screen at once: it marks the
    - If the workout is finished, record `ok: false` with `reason: "workout_finished"`. This comes before the set check, because finishing deleted the incomplete sets and "Workout already finished" is the more useful message.
    - If the set is gone, belongs to a different workout than the command names, or belongs to someone else, record `ok: false` with `reason: "set_removed"`.
    - If the set has no reps, no previous performance fills them, and the exercise is counted in reps, record `ok: false` with `reason: "reps_missing"` and write nothing ([the set row](../UI.md)).
-   - Otherwise call the same `core` function the phone UI calls. It writes the set and appends the outbox op, exactly as a phone tap does. A `setDone` for a set that is already done completes it again with the new `completedAt`, like a second tap on the phone.
+   - If the exercise is timed, the set has no time and no previous performance fills it, record `ok: false` with `reason: "time_missing"` and write nothing.
+   - Otherwise call `completeSet` or `uncompleteSet` in `core`. It writes the set and appends the outbox op. A `setDone` for a set that is already done completes it again with the new `completedAt`.
    - Insert `msgId`, `setId` and the result into `watch_inbox`.
 4. After commit, rewrite the state item with the result in `handled`, then delete the command's data item. State goes first so the watch receives `handled` as soon as possible and a crash before delete still leaves the result on the watch. The phone deletes an item only if its `msgId` is in the `handled` list it just wrote. The Data Layer only syncs the latest value of the state item, so two writes in quick succession can reach the watch as one. That's why the phone never writes more than 100 new results (the size of `handled`) within one second, however the commands arrive. With a longer backlog, it handles the oldest 100 by `msgId`, and the next ones a second later. While `NodeClient` reports the watch disconnected, the phone still applies every command, so its own screen is current. It holds their results, leaving them out of every state it writes, and doesn't delete their items, because the watch would only get the latest state on reconnect. The phone reads the connection state when it starts, then follows `NodeClient`'s changes. If it can't read it, it keeps what it last knew. On reconnect, including a restart that finds the watch back, it first writes the results it sent in the second before the drop again. Nothing new goes out before that write, and the repeated results count against the usual pacing from that moment, so the held ones follow within the 100-per-second limit.
 
@@ -178,7 +180,7 @@ A command the phone can't run is answered `ok: false` with `reason: "invalid"` a
 
 The command ID (`msgId`) and the outbox `opId` are different IDs. `watch_inbox` makes a command apply once on the phone. `opId` makes the op apply once on the server. A crash at any step either redoes the step or skips it on retry. It never writes the set twice.
 
-On `ok: false`, the watch shows "Set was removed on phone", "Workout already finished" or "Add reps on phone" for 2 seconds. For `invalid` or any reason it doesn't know, it shows "Couldn't apply on phone".
+On `ok: false`, the watch shows "Set was removed on phone", "Workout already finished", "Add reps on phone" or, for `time_missing`, "Add a time on phone" for 2 seconds. For `invalid` or any reason it doesn't know, it shows "Couldn't apply on phone".
 
 `watch_inbox` keeps the last 500 IDs, oldest by insertion dropped first. It never drops a row whose data item the phone hasn't deleted yet, which a finish over a long backlog can cause. Data items for older commands are long gone by then. Its columns are `msg_id` (unique), `set_id` (null for `invalid`), `ok`, `reason` and `handled_at`, with an index on `(set_id, msg_id)` for the "higher `msgId` for the same set" check (`WHERE set_id = ? AND ok = 1`). It's local only, and pulls and full resyncs don't touch it.
 

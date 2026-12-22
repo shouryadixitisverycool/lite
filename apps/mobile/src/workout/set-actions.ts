@@ -1,6 +1,6 @@
 import {
-  assertRepsLogged,
-  getLibraryExercise,
+  assertSetLogged,
+  isTimedExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
@@ -25,13 +25,6 @@ import { MAX_TIME_S } from "./stopwatch";
 export class WorkoutFinishedError extends Error {
   constructor() {
     super("The workout is already finished");
-  }
-}
-
-/** Thrown by `completeSet` when a timed set still has no time after the hint. */
-export class TimeMissingError extends Error {
-  constructor() {
-    super("Add a time before marking the set done");
   }
 }
 
@@ -115,10 +108,6 @@ export function createSetActions(options: {
     return set;
   };
 
-  const isTimed = async (tx: SyncStoreTx, exerciseId: Uuid) =>
-    (getLibraryExercise(exerciseId) ?? (await tx.getCustomExercise(exerciseId)))
-      ?.kind === "duration";
-
   const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
     readPriorExercisePrBests(db, query);
   const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, query) =>
@@ -167,7 +156,8 @@ export function createSetActions(options: {
       let fill: Partial<Pick<typeof set, "weightG" | "reps" | "durationS">> =
         {};
       const entry = await tx.getEntry(set.entryId);
-      const timed = entry !== null && (await isTimed(tx, entry.exerciseId));
+      const timed =
+        entry !== null && (await isTimedExercise(tx, entry.exerciseId));
       const missing = timed
         ? !set.durationS
         : set.weightG === null || set.reps === null;
@@ -184,11 +174,10 @@ export function createSetActions(options: {
         );
         if (timed) {
           const durationS = timeHint(index, lastTime, siblings);
-          if (durationS === null) throw new TimeMissingError();
-          fill = { durationS };
+          if (durationS !== null) fill = { durationS };
         } else fill = fillFromHint(set, hintFor(index, lastTime, siblings));
       }
-      await assertRepsLogged(tx, set.entryId, fill.reps ?? set.reps);
+      await assertSetLogged(tx, set.entryId, { ...set, ...fill });
       return patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { ...fill, completedAt },
         alwaysIncludePrKinds: true,
