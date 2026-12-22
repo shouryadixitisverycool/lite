@@ -28,7 +28,7 @@ Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is 
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The workout deck shows weight and reps big. The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). The second tap opens lite's own number pad in place of the stepper, never the system keyboard.
+- The workout deck shows weight and reps big. The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw the bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar. No plate calculator screen and no "per side" caption.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
