@@ -131,9 +131,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 
 	syncRows := make([][]any, len(ds.SyncStates))
 	for i, s := range ds.SyncStates {
-		syncRows[i] = []any{s.UserID, s.Rev}
+		syncRows[i] = []any{s.UserID, s.Rev, s.Rev}
 	}
-	if err := copyRows("sync_state", []string{"user_id", "rev"}, syncRows); err != nil {
+	if err := copyRows("sync_state", []string{"user_id", "rev", "friend_rev"}, syncRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 
@@ -151,9 +151,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 
 	ceRows := make([][]any, len(ds.CustomExercises))
 	for i, c := range ds.CustomExercises {
-		ceRows[i] = []any{c.ID, c.OwnerID, c.Rev, false, c.UpdatedAt, c.Name, c.Kind, c.Equipment, nonNilStrings(c.PrimaryMuscles), nonNilStrings(c.SecondaryMuscles), c.Archived, int32(c.Sides)} //nolint:gosec // G115: 1 or 2
+		ceRows[i] = []any{c.ID, c.OwnerID, c.Rev, c.Rev, false, c.UpdatedAt, c.Name, c.Kind, c.Equipment, nonNilStrings(c.PrimaryMuscles), nonNilStrings(c.SecondaryMuscles), c.Archived, int32(c.Sides)} //nolint:gosec // G115: 1 or 2
 	}
-	if err := copyRows("custom_exercises", []string{"id", "owner_id", "rev", "deleted", "updated_at", "name", "kind", "equipment", "primary_muscles", "secondary_muscles", "archived", "sides"}, ceRows); err != nil {
+	if err := copyRows("custom_exercises", []string{"id", "owner_id", "rev", "friend_rev", "deleted", "updated_at", "name", "kind", "equipment", "primary_muscles", "secondary_muscles", "archived", "sides"}, ceRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 
@@ -193,9 +193,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 	workoutRows := make([][]any, len(ds.Workouts))
 	for i, w := range ds.Workouts {
 		workoutRev[w.ID] = w.Rev
-		workoutRows[i] = []any{w.ID, w.OwnerID, w.Rev, w.Deleted, w.UpdatedAt, w.Title, w.Notes, w.StartedAt, w.FinishedAt, w.RoutineID, w.Source}
+		workoutRows[i] = []any{w.ID, w.OwnerID, w.Rev, w.Rev, w.Deleted, w.UpdatedAt, w.Title, w.Notes, w.StartedAt, w.FinishedAt, w.RoutineID, w.Source}
 	}
-	if err := copyRows("workouts", []string{"id", "owner_id", "rev", "deleted", "updated_at", "title", "notes", "started_at", "finished_at", "routine_id", "source"}, workoutRows); err != nil {
+	if err := copyRows("workouts", []string{"id", "owner_id", "rev", "friend_rev", "deleted", "updated_at", "title", "notes", "started_at", "finished_at", "routine_id", "source"}, workoutRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 

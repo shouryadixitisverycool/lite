@@ -47,12 +47,16 @@ func TestDecodeCursorValidation(t *testing.T) {
 	// encode within MaxCursorBytes and round-trip cleanly.
 	owners := make([]Owner, MaxFriends+1)
 	cur := make(map[uuid.UUID]int64, MaxFriends+1)
+	friends := make(map[uuid.UUID]friendship, MaxFriends)
 	for i := range owners {
 		id := uuid.Must(uuid.NewV7())
 		owners[i] = Owner{UserID: id, Self: i == 0}
 		cur[id] = math.MaxInt64
+		if i > 0 {
+			friends[id] = friendship{began: math.MaxInt64}
+		}
 	}
-	encoded, err := encodeCursor(epoch, owners, cur)
+	encoded, err := encodeCursor(epoch, owners, cur, friends)
 	if err != nil {
 		t.Fatalf("encodeCursor max friends: %v", err)
 	}

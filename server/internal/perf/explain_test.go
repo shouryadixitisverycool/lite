@@ -21,7 +21,7 @@ import (
 // noSeqScanTables are the tables that grow with history. A Seq Scan on any of
 // them in a pull or push plan means a query stopped using its index.
 var noSeqScanTables = []string{
-	"workouts", "exercise_entries", "sets", "reactions", "applied_ops",
+	"workouts", "exercise_entries", "sets", "reactions", "workout_reactions", "comments", "applied_ops",
 	"custom_exercises", "routines", "routine_folders", "body_weights",
 }
 
@@ -188,12 +188,14 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Pull(ctx, me.ID, c, syncsvc.DefaultPullLimit); err != nil {
+		if _, err := svc.Pull(ctx, me.ID, syncsvc.ProtocolSocial, c, syncsvc.DefaultPullLimit); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.Pull(ctx, me.ID, "", DefaultFirstSyncLimit); err != nil {
-		t.Fatal(err)
+	for _, protocol := range []int{1, syncsvc.ProtocolSocial} {
+		if _, err := svc.Pull(ctx, me.ID, protocol, "", DefaultFirstSyncLimit); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	push := func(ops []PushOp, wantStatus string) {
@@ -297,6 +299,20 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "gone"}},
 		{Entity: "routine", ID: newRoutine.ID, Kind: "upsert", Fields: map[string]any{"name": "gone"}},
 	}, "rejected")
+
+	// Reactions and comments on a friend's workout, and hiding one's own.
+	comment := mustV7()
+	push([]PushOp{
+		{Entity: "reaction", ID: syncsvc.WorkoutReactionID(me.ID, friendSet.WorkoutID), Kind: "upsert", Fields: map[string]any{"workoutId": friendSet.WorkoutID, "emoji": "🔥", "removed": false}},
+		{Entity: "comment", ID: comment, Kind: "upsert", Fields: map[string]any{"workoutId": friendSet.WorkoutID, "text": "Plan check"}},
+	}, "applied")
+	push([]PushOp{
+		{Entity: "reaction", ID: syncsvc.WorkoutReactionID(me.ID, friendSet.WorkoutID), Kind: "upsert", Fields: map[string]any{"removed": true}},
+		{Entity: "comment", ID: comment, Kind: "delete"},
+	}, "applied")
+	hidden := mustV7()
+	push([]PushOp{{Entity: "workout", ID: hidden, Kind: "upsert", Fields: map[string]any{"title": "Hidden", "startedAt": now, "private": true}}}, "applied")
+	push([]PushOp{{Entity: "workout", ID: hidden, Kind: "delete"}}, "applied")
 
 	// Retention purge. Use a window that deletes nothing so later tests and
 	// benchmarks see the same table.

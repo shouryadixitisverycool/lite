@@ -145,9 +145,9 @@ The server compares the workout before and after the whole push, not after each 
 
 ### Push
 
-A reaction or comment takes the next `rev` of its author and of the workout's owner, and bumps the workout like a set does. It does not change the workout's `updatedAt`, or a clap on an abandoned workout would show its owner as training now.
+A push that adds, changes or removes a reaction or comment takes the next `rev` of the person pushing and of the workout's owner, and bumps the workout like a set does. If the workout is hidden, only the owner's `rev` moves. It does not change the workout's `updatedAt`, or a clap on an abandoned workout would show its owner as training now.
 
-The push locks the `sync_state` rows of the author and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. To know whom to lock, it first looks up who owns the workouts that the reaction and comment ops name, including through an existing reaction or comment. Ownership never changes, so that read needs no lock. Friendship, `private` and `deleted` are all checked under the locks. If a workout's owner turns out not to be locked, because the friendship or the workout appeared in between, the push starts over. Accepting an invite and unfriending lock the same way, so there is no deadlock. A reaction and a "make private" on the same workout can't pass each other.
+The push locks the `sync_state` rows of the person pushing and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. To know whom to lock, it first looks up who owns the workouts that the reaction and comment ops name, including through an existing reaction or comment. Ownership never changes, so that read needs no lock. Friendship, `private` and `deleted` are all checked under the locks. If a workout's owner turns out not to be locked, because the friendship or the workout appeared in between, the push starts over. Accepting an invite and unfriending lock the same way, so there is no deadlock. A reaction and a "make private" on the same workout can't pass each other.
 
 A reaction or comment on a workout you can't see is `forbidden`, with one message. It's the same whether the workout is private, deleted, someone else's, or doesn't exist.
 
@@ -186,7 +186,7 @@ Reactions, comments and custom exercises count toward the page's `limit`.
 
 **Custom exercises.** With a friend's workouts, the server sends the owner's custom exercises that the entries in this copy use. It never sends someone else's, even if an entry names one. An edit also has to reach friends who already have the workout, so `custom_exercises` gets a `friend_rev`. An edit made while a visible workout has a completed set of the exercise stamps it. A friend's pull sends exercises above the cursor that are still used that way.
 
-**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all the set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
+**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all your friends' set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
 
 ### Applying a page
 

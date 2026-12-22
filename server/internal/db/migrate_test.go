@@ -160,7 +160,7 @@ func TestMigration0004KeepsOldRowsAndWrites(t *testing.T) {
 	}
 
 	oldWrites()
-	if err := apply(ctx, pool, ms[:4], quiet); err != nil {
+	if err := apply(ctx, pool, ms[:5], quiet); err != nil {
 		t.Fatalf("migrate over existing rows: %v", err)
 	}
 	oldWrites()
@@ -311,5 +311,63 @@ func TestMigrateConcurrent(t *testing.T) {
 	}
 	if got := versions(t, pool); len(got) != 2 {
 		t.Fatalf("schema_migrations = %v, want [1 2]", got)
+	}
+}
+
+// TestMigration0006KeepsOldRowsAndWrites upgrades a database that has rows,
+// then writes to it like the previous release, which knows none of the new
+// columns.
+func TestMigration0006KeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(ctx, pool, ms[:5], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		sam, ria     = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+		workout, set = "00000000-0000-7000-8000-000000000003", "00000000-0000-7000-8000-000000000004"
+		entry        = "00000000-0000-7000-8000-000000000005"
+	)
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash'), ($2, 'ria', 'hash')`, sam, ria)
+	exec(`UPDATE sync_state SET rev = 7 WHERE user_id = $1`, sam)
+	exec(`INSERT INTO workouts (id, owner_id, rev, updated_at, title, started_at) VALUES ($1, $2, 6, now(), 'Push', now())`, workout, sam)
+	exec(`INSERT INTO exercise_entries (id, owner_id, workout_id, updated_at, exercise_id, position) VALUES ($1, $2, $3, now(), gen_random_uuid(), 0)`, entry, sam, workout)
+	exec(`INSERT INTO sets (id, owner_id, workout_id, entry_id, updated_at, position) VALUES ($1, $2, $3, $4, now(), 0)`, set, sam, workout, entry)
+	oldWrites := func() {
+		t.Helper()
+		exec(`DELETE FROM friendships`)
+		exec(`INSERT INTO friendships (user_id, friend_id, created_at) VALUES ($1, $2, now()), ($2, $1, now())`, sam, ria)
+		exec(`INSERT INTO reactions (id, owner_id, target_owner_id, workout_id, set_id, removed, rev, updated_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, false, 1, now())`, ria, sam, workout, set)
+		exec(`INSERT INTO custom_exercises (id, owner_id, rev, deleted, updated_at, name, kind)
+			VALUES (gen_random_uuid(), $1, 1, false, now(), 'Sled', 'weightReps')`, sam)
+	}
+	oldWrites()
+	if err := Migrate(ctx, pool, quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	oldWrites()
+
+	var friendRev, workoutFriendRev int64
+	var private bool
+	var claps int
+	if err := pool.QueryRow(ctx, `SELECT s.friend_rev, w.friend_rev, w.private,
+		(SELECT count(*) FROM reactions WHERE emoji = '👏')
+		FROM workouts w JOIN sync_state s ON s.user_id = w.owner_id WHERE w.id = $1`, workout).
+		Scan(&friendRev, &workoutFriendRev, &private, &claps); err != nil {
+		t.Fatal(err)
+	}
+	if friendRev != 7 || workoutFriendRev != 6 || private || claps != 2 {
+		t.Fatalf("friend_rev %d, workout friend_rev %d, private %v, claps %d; want 7, 6, false, 2", friendRev, workoutFriendRev, private, claps)
 	}
 }
