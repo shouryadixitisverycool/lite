@@ -94,7 +94,7 @@ While a workout is private, the server:
 
 ### In your own app
 
-A private workout counts in your history, streaks, stats and PRs like any other. Marking it private doesn't change `prKinds`. So a friend may see no PR badge on a lift that beats everything they can see, because a private one beat it. We accept that.
+A private workout counts in your history, streaks, stats and PRs like any other. Marking it private doesn't change `prKinds`. So a friend may see no PR badge on a lift that beats everything they can see, because a private one beat it. Deleting that private workout can give the visible lift its badge. We accept that hint.
 
 **Leaderboards and comparisons leave out private workouts, on your own phone too.** Every phone works out the board from its own rows, so friends can't count your private workouts. If your phone did, you'd each see a different ranking.
 
@@ -151,19 +151,24 @@ The push locks the `sync_state` rows of the author and of every friend whose wor
 
 A reaction or comment on a workout you can't see is `forbidden`, with one message. It's the same whether the workout is private, deleted, someone else's, or doesn't exist.
 
-Taking something back always works. `removed: true` on your own reaction and deleting a comment you may delete are accepted while the workout is hidden or deleted. Otherwise something you removed would return when the workout does.
+Taking something back always works. A patch that sets only `removed: true` on your own reaction is accepted whatever state the workout or the set is in. So is deleting a comment you may delete. Otherwise something you removed would return when the workout is shown again or the set is ticked again.
 
 ### Friendship start
 
 `friendships` gets `since_rev`, the friend's `friend_rev` when the friendship began. Accepting an invite and registering with someone's code both set it. Friends get tombstones only above it, so you never hear about something that went away before you were friends.
 
-The cursor stores it for each friend: `"s": {"<friendUserId>": 250}`, left out when it's 0. If it doesn't match the current friendship, the entry comes from an earlier friendship with the same person. The device missed the unfriending and may hold rows whose tombstones it will never get, so the server answers `reset: true`. The check comes before the fast path.
+Two people can unfriend and become friends again while a phone is offline. That phone may hold rows whose tombstones it will never get. Both sides detect this with the same value, the friendship's start time:
 
-A phone can also lose its cursor by updating the app, and then the server can't tell. So the client compares `friendsSince` for each friend with the one it stored. If it changed, the client deletes that friend's rows before it applies the page.
+- The cursor stores it for each friend: `"s": {"<friendUserId>": <ms>}`. If it doesn't match, the cursor entry is from an earlier friendship. For version 3 the server starts that friend from 0. For versions 1 and 2 it answers `reset: true`. The check comes before the fast path.
+- A version 3 client compares each friend's `friendsSince` with the one it stored. If it changed, the client deletes that friend's rows before it applies the page. This also covers a phone that lost its cursor in an app update.
+
+A friend with no entry in the cursor is new, not a mismatch. Friendships from before the migration have `since_rev = NULL` and no `s`, so cursors that phones already hold stay valid.
 
 ### Unfriending
 
 In the same transaction that ends the friendship, the server sets `removed` on every reaction and deletes every comment that either person wrote on the other's workouts. It bumps those workouts, so each side's other friends get them again without the ex-friend's rows. None of it comes back if the two become friends again.
+
+Someone may have reacted to hundreds of workouts, and pull never splits one counter value across pages. So the bump uses a new value for every 20 workouts, on both counters.
 
 ### Pull
 
@@ -171,15 +176,17 @@ For clients on version 3, each of `workouts[]` has:
 
 - `private`. Always `false` on a friend's.
 - `reactions`: `{id, ownerId, setId, emoji, updatedAt}` for each active one. A reaction on a set is left out unless the set is done and in this copy.
-- `comments`: `{id, ownerId, text, createdAt}`, oldest first.
+- `comments`: `{id, ownerId, text, createdAt}`, by `createdAt`, then `id`.
 
 The page also has `people`: `{userId, displayName}` for each author on it. Clients store it apart from `owners`, use the `owners` name when there is one, and drop people who have no rows left. If a non-friend changes their name, you see it the next time a workout they wrote on is sent.
 
 The top-level `reactions` list is always empty for version 3.
 
-**Custom exercises.** With a friend's workouts, the server sends the custom exercises that the entries in this copy use. If the owner edits one, friends get it again only while a visible workout uses it.
+Reactions, comments and custom exercises count toward the page's `limit`.
 
-**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all the set reactions on it, removed ones included. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
+**Custom exercises.** With a friend's workouts, the server sends the owner's custom exercises that the entries in this copy use. It never sends someone else's, even if an entry names one. An edit also has to reach friends who already have the workout, so `custom_exercises` gets a `friend_rev`. An edit made while a visible workout has a completed set of the exercise stamps it. A friend's pull sends exercises above the cursor that are still used that way.
+
+**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all the set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
 
 ### Applying a page
 
@@ -199,17 +206,18 @@ An unfriending that removed something nudges each side's remaining friends too.
 
 ## Unread activity
 
-The app shows one list of reactions and comments on your workouts. What you've seen is one server timestamp stored on the device and never synced. An item is unread if it's newer. Pushes to one owner's workouts are serialized, so a later arrival never has an earlier time. When the first full sync on a phone ends, the marker is set to the newest item it brought, so old items don't show up as unread.
+The app shows one list of reactions and comments on your workouts. What you've seen is one server timestamp stored on the device and never synced. An item is unread if it's newer. Pushes to one owner's workouts are serialized, so a later arrival never has an earlier time. When a full sync ends on a phone that has no marker, the marker is set to the newest item it brought, so old items don't show up as unread.
 
 ## Migration
 
 One migration adds the columns and tables. Workout reactions get their own table, because the previous release can't read a `reactions` row without a `set_id`.
 
-- `sync_state.friend_rev` and `workouts.friend_rev` start equal to `rev`, so cursors that phones already hold stay valid.
-- `friendships.since_rev` starts at 0, so existing friends still get every tombstone they're owed.
+- `friend_rev` on `sync_state`, `workouts` and `custom_exercises` starts equal to `rev`, so cursors that phones already hold stay valid.
+- `friendships.since_rev` starts as `NULL`, so existing friends still get every tombstone they're owed.
+- A version 1 or 2 phone that hadn't pulled a reaction made before the migration gets it when that workout next changes, or when the app updates.
 - Existing set reactions become visible to all of the workout owner's friends. They were made when only the owner could see them. We accept that for claps on PR sets.
 
-**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it. It also doesn't move `friend_rev`, so friends miss what was logged in the meantime until those workouts change again.
+**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it. It also doesn't move `friend_rev`, so friends miss what was logged or deleted in the meantime. After upgrading again, run `UPDATE server_meta SET epoch = gen_random_uuid()` with the server stopped, as after a restore. Every phone then does a full resync.
 
 **Restoring a backup** taken before a workout was made private makes it visible again. Check with the group after a restore.
 
