@@ -17,6 +17,7 @@ import {
   type PullWorkout,
   type PushRequest,
   type PushResponse,
+  SyncEngine,
   type Uuid,
 } from "@lite/core";
 import { router as expoRouter } from "expo-router";
@@ -1335,27 +1336,28 @@ describe("active workout", () => {
 
       it("starts no rest when turned off while the set was saving", async () => {
         await open();
-        const read = readWorkout.readActiveWorkout;
         let land = () => {};
         const held = new Promise<void>((resolve) => {
           land = resolve;
         });
-        const spy = jest
-          .spyOn(readWorkout, "readActiveWorkout")
-          .mockImplementation(async (...args) => {
-            await held;
-            return read(...args);
-          });
+        // The save waits for this between its write and its re-read.
+        const trigger = jest
+          .spyOn(SyncEngine.prototype, "trigger")
+          .mockImplementation((reason) =>
+            reason === "local_write"
+              ? (held as unknown as undefined)
+              : undefined,
+          );
         await fireEvent.press(
           screen.getByRole("checkbox", { name: "Set 2 done" }),
         );
         await openSettings();
         await flip("Start after each set");
         await act(async () => land());
-        spy.mockRestore();
+        trigger.mockRestore();
+        await tick(1000);
         await act(async () => expoRouter.back());
         await screen.findByText(/ 2 of 4 sets/);
-        await tick(1000);
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         expect(mockKvStore.has("rest")).toBe(false);
       });
