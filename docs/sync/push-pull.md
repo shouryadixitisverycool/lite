@@ -184,7 +184,7 @@ Leave out `cursor` for a first sync.
       "title": "Push", "notes": null, "startedAt": "...", "finishedAt": "...",
       "routineId": null, "source": "app",
       "entries": [
-        { "id": "...", "exerciseId": "...", "position": 0, "supersetGroup": null, "restSeconds": 120, "notes": null,
+        { "id": "...", "exerciseId": "...", "position": 0, "supersetGroup": null, "restSeconds": 120, "sides": null, "notes": null,
           "sets": [ { "id": "...", "position": 0, "type": "normal", "weightG": 100000, "reps": 5,
                       "durationS": null, "distanceM": null, "rpe": 8, "completedAt": "...", "prKinds": ["weight"] } ] }
       ]

@@ -93,7 +93,7 @@ func (f *SyncFixture) startLiveWorkout(ctx context.Context, i int) error {
 		}},
 		{OpID: mustV7(), Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{
 			"workoutId": wid, "exerciseId": f.ds.ExerciseEntries[0].ExerciseID, "position": 0,
-			"supersetGroup": nil, "restSeconds": 120, "notes": nil,
+			"supersetGroup": nil, "restSeconds": 120, "sides": nil, "notes": nil,
 		}},
 	}
 	batch, err := BuildPushBatches(u.ID, ops, MaxPushBatchOps, MaxPushBatchBytes)

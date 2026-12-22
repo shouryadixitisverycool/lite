@@ -20,6 +20,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as expoRouter } from "expo-router";
 import {
   act,
   cleanup,
@@ -501,18 +502,28 @@ describe("home, history and progress", () => {
   it("saves your own workout as a routine", async () => {
     const { push } = seedHistory();
     await open(`/history/${push.id}`);
+    // Renamed with the keyboard still up: the routine takes the new name, and the title saves.
+    await fireEvent.changeText(
+      await screen.findByLabelText("Workout title"),
+      "Push A",
+    );
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Save as routine" }),
+      screen.getByRole("button", { name: "Save as routine" }),
     );
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Saved as routine",
-        expect.stringContaining('"Push" is in your routines with 2 exercises'),
+        expect.stringContaining(
+          '"Push A" is in your routines with 2 exercises',
+        ),
       ),
     );
     expect(
       db().prepare("SELECT name FROM routines WHERE owner_id = ?").all(USER_ID),
-    ).toEqual([{ name: "Push" }]);
+    ).toEqual([{ name: "Push A" }]);
+    expect(
+      db().prepare("SELECT title FROM workouts WHERE id = ?").get(push.id),
+    ).toEqual({ title: "Push A" });
   });
 
   it("deletes a workout after confirming and goes back", async () => {
@@ -531,6 +542,7 @@ describe("home, history and progress", () => {
       "Delete workout?",
       expect.stringContaining('"Push" and its 2 sets will be deleted'),
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Delete");
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
@@ -541,6 +553,32 @@ describe("home, history and progress", () => {
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
     expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+  });
+
+  it("shows the gone card after a delete that landed while another screen was open", async () => {
+    const { push } = seedHistory();
+    const router = await open(`/history/${push.id}`);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Delete workout" }),
+    );
+    // The user opens an exercise before the delete lands.
+    await act(async () => {
+      expoRouter.push(`/exercises/${BENCH}`);
+    });
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
+    );
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(
+        db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
+      ).toBeUndefined(),
+    );
+    expect(router.getPathname()).toBe(`/exercises/${BENCH}`);
+    await act(async () => {
+      expoRouter.back();
+    });
+    expect(await screen.findByText("This workout is gone")).toBeTruthy();
   });
 
   it("charts an exercise's progress with all-time bests and range tabs", async () => {

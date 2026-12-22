@@ -19,6 +19,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as expoRouter } from "expo-router";
 import {
   act,
   cleanup,
@@ -524,6 +525,23 @@ describe("active workout", () => {
       ).toBeUndefined(),
     );
     expect(await screen.findByText(/ 1 of 3 sets/)).toBeTruthy();
+
+    // A logged set asks first.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 1, Normal" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Delete this set?",
+      "It's logged, and you can't undo this.",
+      expect.anything(),
+      expect.anything(),
+    );
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
+    );
+    expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
   });
 
   it("adds a set that copies the set above and moves the deck to it", async () => {
@@ -552,6 +570,17 @@ describe("active workout", () => {
 
   it("asks before removing an exercise with logged sets", async () => {
     await open();
+    // A note typed but never blurred goes with the exercise, without an error.
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Add exercise note" }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText(`${BENCH_NAME} note`),
+      "Typed, then removed",
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
@@ -562,6 +591,7 @@ describe("active workout", () => {
       `Remove ${BENCH_NAME}?`,
       "Its 1 logged set will be deleted.",
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Remove");
     await waitFor(() =>
@@ -570,6 +600,10 @@ describe("active workout", () => {
       ).toBeUndefined(),
     );
     expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't save",
+      expect.anything(),
+    );
 
     // Rows has nothing logged, so it goes without asking.
     const alerts = alertSpy.mock.calls.length;
@@ -628,6 +662,15 @@ describe("active workout", () => {
 
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
+    // A note typed with the keyboard still up, never blurred, still saves.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Workout notes"),
+      "Typed then finished",
+    );
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
     expect(
@@ -644,10 +687,43 @@ describe("active workout", () => {
         ACTIVE,
       ),
     ).toEqual({ done: 1 });
+    expect(row("SELECT notes FROM workouts WHERE id = ?", ACTIVE)).toEqual({
+      notes: "Typed then finished",
+    });
+  });
+
+  it("finishes without covering a screen the user opened meanwhile", async () => {
+    const router = await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const finish = within(screen.getByTestId("finish-sheet")).getByRole(
+      "button",
+      { name: "Finish" },
+    );
+    // The user moves on before the finish lands, as a slow write lets them.
+    await act(async () => {
+      expoRouter.push("/exercises");
+    });
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    await fireEvent.press(finish);
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT finished_at IS NOT NULL AS done FROM workouts WHERE id = ?",
+          ACTIVE,
+        ),
+      ).toEqual({ done: 1 }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(100));
+    expect(router.getPathname()).toBe("/exercises");
   });
 
   it("discards the workout after confirming and goes back to Home", async () => {
     await open();
+    // A title typed but never blurred goes with the workout, without an error.
+    await fireEvent.changeText(
+      screen.getByLabelText("Workout title"),
+      "Typed, then discarded",
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
@@ -658,11 +734,16 @@ describe("active workout", () => {
       "Discard workout?",
       "This deletes the workout and its 1 logged set. You can't undo this.",
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Discard");
     expect(
       await screen.findByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't save",
+      expect.anything(),
+    );
   });
 });

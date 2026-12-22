@@ -14,9 +14,9 @@ import {
   type Uuid,
   unitToGrams,
 } from "@lite/core";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useNavigation, usePathname, useRouter } from "expo-router";
 import { useEffect, useReducer, useRef, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
+import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
@@ -34,6 +34,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { NumberPad } from "@/ui/number-pad";
@@ -45,10 +46,12 @@ import { fonts, Text, themedStyles } from "@/ui/theme";
 import { Barbell } from "./barbell";
 import {
   ActionSheet,
+  type Drafts,
   NotesInput,
   PrBanner,
   type SheetAction,
   TitleInput,
+  useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
 import {
@@ -106,6 +109,7 @@ export function WorkoutScreen({
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
   const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
@@ -115,11 +119,18 @@ export function WorkoutScreen({
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  // A second tap on the closing sheet would push a second summary.
-  const finishing = useRef(false);
   const [sheet, setSheet] = useState<SheetState>(null);
-  const [noteFor, setNoteFor] = useState<Uuid | null>(null);
-  const [workoutNotesOpen, setWorkoutNotesOpen] = useState(false);
+  // The entry whose note field is open, and a counter that focuses it.
+  const [noteFor, setNoteFor] = useState<{ entryId: Uuid; n: number } | null>(
+    null,
+  );
+  // Bumped to open and focus the workout notes field.
+  const [notesFocus, setNotesFocus] = useState(0);
+  const drafts = useDrafts();
+  // Set synchronously, so a second Finish before the re-read can't push the summary twice.
+  const finishing = useRef(false);
+  // Sets whose check is being written.
+  const toggling = useRef(new Set<Uuid>());
   // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
   const [rest, setRest] = useState<RestTimer | null>(null);
   const [pr, setPr] = useState<PrMoment | null>(null);
@@ -132,6 +143,11 @@ export function WorkoutScreen({
     const t = setTimeout(() => setPr(null), PR_BANNER_MS);
     return () => clearTimeout(t);
   }, [pr]);
+  // The moment ends for good once its set is unticked, deleted or loses the
+  // PR, so a pull that re-completes it never brings the banner back.
+  useEffect(() => {
+    if (pr && !prStillDone(pr, view)) setPr(null);
+  }, [pr, view]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write: Write = (fn) =>
@@ -144,7 +160,7 @@ export function WorkoutScreen({
         (e: unknown) => {
           // A tap queued behind Finish. The finish already re-read the screen.
           if (e instanceof WorkoutFinishedError) return false;
-          Alert.alert("Couldn't save", String(e));
+          notify("Couldn't save", String(e));
           return false;
         },
       );
@@ -161,55 +177,63 @@ export function WorkoutScreen({
   const notSynced =
     offline && view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : "";
 
-  const discardNow = () =>
+  const discardNow = () => {
+    // The title and note edits go with the workout.
+    drafts.drop();
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
-      if (!saved) return;
+      // Still here, so later edits save as usual.
+      if (!saved) return drafts.keep();
       setRest(null);
       setPr(null);
     });
-  const discard = () => {
-    Alert.alert(
-      "Discard workout?",
-      `${
+  };
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const discard = () =>
+    void confirmAction({
+      title: "Discard workout?",
+      message: `${
         p.done > 0
           ? `This deletes the workout and its ${countLabel(p.done, "logged set")}.`
           : "Nothing is logged yet."
       } You can't undo this.`,
-      [
-        { text: "Keep training", style: "cancel" },
-        { text: "Discard", style: "destructive", onPress: discardNow },
-      ],
-    );
-  };
+      confirm: "Discard",
+      destructive: true,
+    }).then((ok) => ok && discardNow());
 
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
   const finishNow = () => {
     if (finishing.current) return;
     finishing.current = true;
     setConfirming(false);
+    // A title or note typed with the keyboard still up saves first.
+    drafts.flush();
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
-        finishing.current = false;
-        if (!saved) return;
+        if (!saved) {
+          finishing.current = false;
+          return;
+        }
         setRest(null);
         setPr(null);
-        router.push({
-          pathname: "/history/[id]",
-          params: { id: workoutId, done: "1" },
-        });
+        // The summary, with "vs last time", is the reward for finishing. Skip it
+        // if a slow write let the user move on, so it doesn't cover their next screen.
+        if (navigation.isFocused())
+          router.push({
+            pathname: "/history/[id]",
+            params: { id: workoutId, done: "1" },
+          });
       },
     );
   };
   const finish = () => {
     if (p.done === 0) {
-      Alert.alert(
-        "Nothing logged yet",
-        "A workout needs at least one done set to finish. Discard it instead?",
-        [
-          { text: "Keep training", style: "cancel" },
-          { text: "Discard", style: "destructive", onPress: discardNow },
-        ],
-      );
+      void confirmAction({
+        title: "Nothing logged yet",
+        message:
+          "A workout needs at least one done set to finish. Discard it instead?",
+        confirm: "Discard",
+        destructive: true,
+      }).then((ok) => ok && discardNow());
       return;
     }
     setConfirming(true);
@@ -228,27 +252,39 @@ export function WorkoutScreen({
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
     const done = entry.sets.filter((s) => s.completedAt !== null).length;
     if (done === 0) return go();
-    Alert.alert(
-      `Remove ${nameOf(entry.exerciseId)}?`,
-      `Its ${countLabel(done, "logged set")} will be deleted.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: go },
-      ],
-    );
+    void confirmAction({
+      title: `Remove ${nameOf(entry.exerciseId)}?`,
+      message: `Its ${countLabel(done, "logged set")} will be deleted.`,
+      confirm: "Remove",
+      destructive: true,
+    }).then((ok) => ok && go());
   };
 
   // Logs or unlogs a set. Logging starts its rest and may land a PR; from the deck it also moves the deck on.
   async function toggle(entry: EntryView, set: SetRow, fromDeck: boolean) {
+    // One write per set at a time, so a quick second tap neither undoes the
+    // set nor restarts the rest timer.
+    if (toggling.current.has(set.id)) return;
+    toggling.current.add(set.id);
+    try {
+      await toggleNow(entry, set, fromDeck);
+    } finally {
+      toggling.current.delete(set.id);
+    }
+  }
+
+  async function toggleNow(entry: EntryView, set: SetRow, fromDeck: boolean) {
     if (set.completedAt !== null) {
       await write((tx) => app.actions.uncompleteSet(tx, set.id));
       return;
     }
-    let earned: PrKind[] = [];
+    const out: { earned: PrKind[] | null } = { earned: null };
     const saved = await write(async (tx) => {
-      earned = await app.actions.completeSet(tx, set.id, now());
+      out.earned = await app.actions.completeSet(tx, set.id, now());
     });
-    if (!saved) return;
+    const { earned } = out;
+    // Null: a second tap on a set that was already done. No haptic, no new rest.
+    if (!saved || earned === null) return;
     // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
     if (earned.length > 0) Haptic.success();
     else Haptic.confirm();
@@ -271,11 +307,6 @@ export function WorkoutScreen({
     if (fromDeck) setFocus((f) => f && { entryId: f.entryId, setId: null });
   }
 
-  const deleteSet = (setId: Uuid) => {
-    setFocus((f) => (f?.setId === setId ? { ...f, setId: null } : f));
-    void write((tx) => edits.deleteSet(tx, setId));
-  };
-
   const sheetEntry =
     sheet && sheet.kind !== "workout"
       ? view.entries.find((e) => e.id === sheet.entryId)
@@ -287,6 +318,77 @@ export function WorkoutScreen({
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
 
+  const deleteSet = (set: SetRow) => {
+    const go = () => {
+      setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
+      void write((tx) => edits.deleteSet(tx, set.id));
+    };
+    if (set.completedAt === null) return go();
+    // A logged set can hold PRs, and later ones recompute without it.
+    void confirmAction({
+      title: "Delete this set?",
+      message: "It's logged, and you can't undo this.",
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && go());
+  };
+
+  const content: SheetContent | null = (() => {
+    if (sheet?.kind === "workout")
+      return {
+        title: view.title.trim() || "Workout",
+        subtitle: `${p.done} of ${p.total} sets done`,
+        actions: [
+          {
+            label: view.notes === null ? "Add notes" : "Edit notes",
+            onPress: () => setNotesFocus((n) => n + 1),
+          },
+          { label: "Discard workout", danger: true, onPress: discard },
+        ],
+      };
+    if (!sheetEntry) return null;
+    const name = nameOf(sheetEntry.exerciseId);
+    if (sheet?.kind === "entry")
+      return {
+        title: name,
+        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`,
+        actions: entryActions({
+          entry: sheetEntry,
+          index: sheetIndex,
+          count: view.entries.length,
+          name,
+          onMove: (d) => move(sheetEntry.id, d),
+          onNote: () =>
+            setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
+          onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
+          onRemove: () => removeEntry(sheetEntry),
+        }),
+      };
+    if (sheet?.kind === "rest")
+      return {
+        title: "Rest timer",
+        subtitle: `After each set of ${name}`,
+        actions: REST_OPTIONS.map((seconds) => ({
+          label: restLabel(seconds, DEFAULT_REST_SECONDS),
+          selected: sheetEntry.restSeconds === seconds,
+          onPress: () =>
+            void write((tx) =>
+              edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
+            ),
+        })),
+      };
+    if (sheet?.kind === "set")
+      return setSheetContent({
+        entry: sheetEntry,
+        setId: sheet.setId,
+        name,
+        onType: (setId, type) =>
+          void write((tx) => edits.setType(tx, setId, type)),
+        onDelete: deleteSet,
+      });
+    return null;
+  })();
+
   return (
     <View style={[styles.workout, { paddingTop: insets.top }]}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -294,8 +396,9 @@ export function WorkoutScreen({
         <View style={styles.grow}>
           <TitleInput
             value={view.title}
+            drafts={drafts}
             onCommit={(title) =>
-              void write((tx) => edits.meta(tx, workoutId, { title }))
+              write((tx) => edits.meta(tx, workoutId, { title }))
             }
           />
           <Text role="small">
@@ -323,18 +426,22 @@ export function WorkoutScreen({
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
       >
-        {(view.notes !== null || workoutNotesOpen) && (
+        {(view.notes !== null || notesFocus > 0) && (
           <View style={styles.notes}>
             <NotesInput
               value={view.notes ?? ""}
               placeholder="How's it going? Notes for this workout"
               label="Workout notes"
-              autoFocus={workoutNotesOpen && view.notes === null}
-              onCommit={(text) => {
-                setWorkoutNotesOpen(false);
-                void write((tx) =>
+              focusRequest={notesFocus}
+              drafts={drafts}
+              onCommit={(text) =>
+                write((tx) =>
                   edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
-                );
+                )
+              }
+              // Stays open while a new note saves; only a blank one closes.
+              onBlur={(draft) => {
+                if (draft.trim() === "") setNotesFocus(0);
               }}
             />
           </View>
@@ -372,12 +479,21 @@ export function WorkoutScreen({
                   edits.setType(tx, set.id, nextSetType(set.type)),
                 )
               }
-              noteOpen={noteFor === entry.id}
-              onNoteCommit={(text) => {
-                setNoteFor(null);
-                void write((tx) =>
-                  edits.entryMeta(tx, entry.id, { notes: cleanNotes(text) }),
-                );
+              noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
+              drafts={drafts}
+              onNoteCommit={(text) =>
+                write(async (tx) => {
+                  // Removed while its note was still being typed: nothing to save.
+                  if (!(await tx.getEntry(entry.id))) return;
+                  await edits.entryMeta(tx, entry.id, {
+                    notes: cleanNotes(text),
+                  });
+                })
+              }
+              onNoteBlur={(draft) => {
+                // Stays open while a new note saves; only a blank one closes.
+                if (draft.trim() === "")
+                  setNoteFor((f) => (f?.entryId === entry.id ? null : f));
               }}
               onPick={(setId) => setFocus({ entryId: entry.id, setId })}
               onToggle={(set) => void toggle(entry, set, false)}
@@ -438,7 +554,7 @@ export function WorkoutScreen({
           <RestBar timer={rest} onChange={setRest} />
         </View>
       </View>
-      {pr && (
+      {pr && prStillDone(pr, view) && (
         <View style={[styles.bannerSpot, { top: insets.top }]}>
           <PrBanner
             key={pr.seq}
@@ -456,73 +572,15 @@ export function WorkoutScreen({
         onFinish={finishNow}
         onCancel={() => setConfirming(false)}
       />
+      {/* One sheet for every menu, so going from the exercise menu to its
+          rest picker swaps content instead of stacking a second Modal, which
+          iOS refuses mid-dismissal. */}
       <ActionSheet
-        visible={sheet?.kind === "workout"}
-        title={view.title.trim() || "Workout"}
-        subtitle={`${p.done} of ${p.total} sets done`}
+        visible={content !== null}
+        title={content?.title ?? ""}
+        subtitle={content?.subtitle ?? null}
+        actions={content?.actions ?? []}
         onClose={() => setSheet(null)}
-        actions={[
-          {
-            label: view.notes === null ? "Add notes" : "Edit notes",
-            onPress: () => setWorkoutNotesOpen(true),
-          },
-          { label: "Discard workout", danger: true, onPress: discard },
-        ]}
-      />
-      <ActionSheet
-        visible={sheet?.kind === "entry" && sheetEntry !== undefined}
-        title={sheetEntry ? nameOf(sheetEntry.exerciseId) : ""}
-        subtitle={
-          sheetEntry
-            ? `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`
-            : null
-        }
-        onClose={() => setSheet(null)}
-        actions={
-          sheetEntry
-            ? entryActions({
-                entry: sheetEntry,
-                index: sheetIndex,
-                count: view.entries.length,
-                name: nameOf(sheetEntry.exerciseId),
-                onMove: (d) => move(sheetEntry.id, d),
-                onNote: () => setNoteFor(sheetEntry.id),
-                onRest: () =>
-                  setSheet({ kind: "rest", entryId: sheetEntry.id }),
-                onRemove: () => removeEntry(sheetEntry),
-              })
-            : []
-        }
-      />
-      <ActionSheet
-        visible={sheet?.kind === "rest" && sheetEntry !== undefined}
-        title="Rest timer"
-        subtitle={
-          sheetEntry
-            ? `After each set of ${nameOf(sheetEntry.exerciseId)}`
-            : null
-        }
-        onClose={() => setSheet(null)}
-        actions={REST_OPTIONS.map((seconds) => ({
-          label: restLabel(seconds, DEFAULT_REST_SECONDS),
-          selected: sheetEntry?.restSeconds === seconds,
-          onPress: () => {
-            if (sheetEntry)
-              void write((tx) =>
-                edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
-              );
-          },
-        }))}
-      />
-      <SetSheet
-        sheet={sheet}
-        entry={sheetEntry}
-        name={sheetEntry ? nameOf(sheetEntry.exerciseId) : ""}
-        onClose={() => setSheet(null)}
-        onType={(setId, type) =>
-          void write((tx) => edits.setType(tx, setId, type))
-        }
-        onDelete={deleteSet}
       />
     </View>
   );
@@ -657,53 +715,58 @@ function entryActions(o: {
   ];
 }
 
-function SetSheet({
-  sheet,
+interface SheetContent {
+  title: string;
+  subtitle: string | null;
+  actions: SheetAction[];
+}
+
+function setSheetContent({
   entry,
+  setId,
   name,
-  onClose,
   onType,
   onDelete,
 }: {
-  sheet: SheetState;
-  entry: EntryView | undefined;
+  entry: EntryView;
+  setId: Uuid;
   name: string;
-  onClose: () => void;
   onType: (setId: Uuid, type: SetType) => void;
-  onDelete: (setId: Uuid) => void;
-}) {
-  const set =
-    sheet?.kind === "set"
-      ? entry?.sets.find((s) => s.id === sheet.setId)
-      : undefined;
-  const labels = entry ? setLabels(entry.sets.map((s) => s.type)) : [];
-  const label = set && entry ? labels[entry.sets.indexOf(set)] : undefined;
-  return (
-    <ActionSheet
-      visible={set !== undefined}
-      title={`Set ${label ?? ""}`.trim()}
-      subtitle={name}
-      onClose={onClose}
-      actions={
-        set
-          ? [
-              ...SET_TYPES.map((type: KnownSetType) => ({
-                label: SET_TYPE_LABELS[type],
-                hint: SET_TYPE_HINTS[type],
-                selected: set.type === type,
-                onPress: () => {
-                  if (set.type !== type) onType(set.id, type);
-                },
-              })),
-              {
-                label: "Delete set",
-                danger: true,
-                onPress: () => onDelete(set.id),
-              },
-            ]
-          : []
-      }
-    />
+  onDelete: (set: SetRow) => void;
+}): SheetContent | null {
+  const set = entry.sets.find((s) => s.id === setId);
+  // The set was deleted, e.g. by Finish on another phone.
+  if (!set) return null;
+  const label = setLabels(entry.sets.map((s) => s.type))[
+    entry.sets.indexOf(set)
+  ];
+  return {
+    title: `Set ${label ?? ""}`.trim(),
+    subtitle: name,
+    actions: [
+      ...SET_TYPES.map((type: KnownSetType) => ({
+        label: SET_TYPE_LABELS[type],
+        hint: SET_TYPE_HINTS[type],
+        selected: set.type === type,
+        onPress: () => {
+          if (set.type !== type) onType(set.id, type);
+        },
+      })),
+      { label: "Delete set", danger: true, onPress: () => onDelete(set) },
+    ],
+  };
+}
+
+/**
+ * The banner celebrates a set that's still done and still holds a PR.
+ * Unticking, deleting or turning it into a warm-up ends the moment.
+ */
+function prStillDone(pr: PrMoment, view: WorkoutView): boolean {
+  return view.entries.some((e) =>
+    e.sets.some(
+      (s) =>
+        s.id === pr.setId && s.completedAt !== null && s.prKinds.length > 0,
+    ),
   );
 }
 
@@ -795,8 +858,11 @@ function OpenEntry(props: {
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
-  noteOpen: boolean;
-  onNoteCommit(text: string): void;
+  /** Non-zero while the note field is open; a new value focuses it. */
+  noteFocus: number;
+  drafts: Drafts;
+  onNoteCommit(text: string): Promise<boolean>;
+  onNoteBlur(draft: string): void;
   onPick(setId: Uuid): void;
   onToggle(set: SetRow): void;
   onAddSet(): void;
@@ -840,14 +906,16 @@ function OpenEntry(props: {
           <Text style={styles.menuDots}>•••</Text>
         </Pressable>
       </View>
-      {(entry.notes !== null || props.noteOpen) && (
+      {(entry.notes !== null || props.noteFocus > 0) && (
         <View style={styles.notes}>
           <NotesInput
             value={entry.notes ?? ""}
             placeholder="Note for this exercise, like seat height"
             label={`${name} note`}
-            autoFocus={props.noteOpen}
+            focusRequest={props.noteFocus}
+            drafts={props.drafts}
             onCommit={props.onNoteCommit}
+            onBlur={props.onNoteBlur}
           />
         </View>
       )}

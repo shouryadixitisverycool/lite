@@ -175,9 +175,9 @@ describe("completeSet", () => {
     await t.run((tx) => t.actions.completeSet(tx, id, NOW));
 
     const later = "2026-12-16T09:31:00.000Z";
-    expect(await t.run((tx) => t.actions.completeSet(tx, id, later))).toEqual(
-      [],
-    );
+    expect(
+      await t.run((tx) => t.actions.completeSet(tx, id, later)),
+    ).toBeNull();
     expect(await t.getSet(id)).toMatchObject({
       completedAt: NOW,
       prKinds: ["weight", "oneRm", "volume"],

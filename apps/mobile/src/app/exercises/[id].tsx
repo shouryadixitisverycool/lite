@@ -43,14 +43,17 @@ export default function ExerciseDetailsScreen() {
   const { bottom } = useSafeAreaInsets();
   const exercise = resolveExercise(id, catalog.customById);
   const [range, setRange] = useState<ExerciseProgressRange>("6m");
+  // Tagged with its range, so a slow read never shows old points under a new tab.
   const readProgress = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      readExerciseProgress(db, {
+    async (db: SqlDatabase, nowMs: number) => ({
+      range,
+      result: await readExerciseProgress(db, {
         ownerId: app.ownerId,
         exerciseId: id,
         nowMs,
         range,
       }),
+    }),
     [app.ownerId, id, range],
   );
   const progress = useSelfRead(readProgress, "Couldn't load progress");
@@ -146,8 +149,8 @@ export default function ExerciseDetailsScreen() {
 
         {progress.data && (
           <ExerciseProgress
-            progress={progress.data}
-            range={range}
+            progress={progress.data.result}
+            range={progress.data.range}
             onRange={setRange}
             unit={app.weightUnit}
             nowMs={progress.nowMs}

@@ -19,7 +19,7 @@ import { compactVolume, groupReactionsBySet, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
 const REACTION_GROUPS_SHOWN = 3;
-/** The routines tab ships in a sibling PR; until then the link opens the not-found screen. */
+/** Pushed like the tab bar does from home, so back returns here. Cast like the tab bar's paths. */
 const ROUTINES_HREF = "/routines" as Href;
 
 /**
@@ -128,7 +128,7 @@ export function HomeScreen({ onStart }: { onStart: () => void }) {
               key={w.id}
               workout={w}
               unit={app.weightUnit}
-              nowMs={nowMs}
+              nowMs={serverNow}
               maxExercises={2}
               onPress={() => openWorkout(w.id)}
             />
