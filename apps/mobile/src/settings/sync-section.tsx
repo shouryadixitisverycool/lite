@@ -1,35 +1,33 @@
-import {
-  clearSyncErrors,
-  dismissSyncError,
-  type SyncDiagnostics,
-  type SyncErrorItem,
-} from "@lite/core";
+import { clearSyncErrors, dismissSyncError, type SyncDiagnostics, type SyncErrorItem } from "@lite/core";
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { Button } from "@/ui/button";
-import { Text, themedStyles } from "@/ui/theme";
-import { Block, Divider, Section, StatusDot } from "./components";
+import type { FigureSpec } from "@/stage/engine";
+import { Haptic } from "@/ui/haptic";
+import { Bar, Key, Sheet, T, useRoom } from "@/ui/kit";
+import { Fact } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { useEngineState, useMounted } from "./hooks";
-import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
+import { agoLabel, entityLabel, plural, type SyncSummary, syncSummary } from "./logic";
 
-/** Where sync is, a "Sync now" button, and the changes the server refused. */
-export function SyncSection({
-  diag,
-  refresh,
-}: {
-  diag: SyncDiagnostics;
-  refresh: () => Promise<void>;
-}) {
-  const styles = useStyles();
+export interface SyncState {
+  summary: SyncSummary | null;
+  syncing: boolean;
+  /** Pulled down: the spinner shows for this one only. */
+  manual: boolean;
+  syncNow: () => void;
+  /** The same news round your feet: whole when synced, beating while it talks, broken when stuck. */
+  ring: NonNullable<FigureSpec["ring"]>;
+}
+
+/** Where sync is, for the row that says so and the ring you stand in. */
+export function useSyncState(diag: SyncDiagnostics | null, refresh: () => Promise<void>): SyncState {
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
   const [manual, setManual] = useState(false);
-  const summary = syncSummary(diag, state, nowMs, state.nextRetryAtMs);
+  const summary = diag && syncSummary(diag, state, nowMs, state.nextRetryAtMs);
   const syncing = manual || state.status === "syncing";
-
   const syncNow = () => {
     if (syncing) return;
     setManual(true);
@@ -38,47 +36,48 @@ export function SyncSection({
       .catch(() => {})
       .then(() => (mounted.current ? refresh() : undefined))
       .finally(() => {
-        if (mounted.current) setManual(false);
+        if (!mounted.current) return;
+        setManual(false);
+        Haptic.click();
       });
   };
+  return {
+    summary,
+    syncing,
+    manual,
+    syncNow,
+    ring: { progress: summary?.tone === "ok" || syncing ? 1 : 0.62, tone: "ink", ...(syncing && { pulse: true }) },
+  };
+}
 
+const TONE_ICON = { ok: "check", busy: "sync", waiting: "sync", error: "offline" } as const;
+
+/** One row that says where sync is. Pressing it syncs, like pulling down does. */
+export function SyncSection({ diag, refresh, sync }: { diag: SyncDiagnostics; refresh: () => Promise<void>; sync: SyncState }) {
+  const { summary, syncing, syncNow } = sync;
+  if (!summary) return null;
   return (
-    <Section title="Sync">
-      <Block>
-        <View style={styles.statusRow}>
-          <StatusDot tone={syncing ? "busy" : summary.tone} />
-          <View style={styles.statusText} accessibilityLiveRegion="polite">
-            <Text style={styles.statusTitle}>{summary.title}</Text>
-            {summary.detail ? (
-              <Text style={styles.muted}>{summary.detail}</Text>
-            ) : null}
-          </View>
-          <Button
-            label="Sync now"
-            kind="secondary"
-            busy={syncing}
-            onPress={syncNow}
-          />
-        </View>
-      </Block>
-      {diag.totalErrorCount > 0 && (
-        <>
-          <Divider />
-          <SyncErrors diag={diag} refresh={refresh} />
-        </>
-      )}
-    </Section>
+    <>
+      <View accessibilityLiveRegion="polite">
+        <Fact
+          icon={TONE_ICON[summary.tone]}
+          title={summary.title}
+          sub={summary.detail}
+          busy={syncing}
+          alarm={summary.tone === "error"}
+          hint="Syncs now"
+          onPress={syncNow}
+          right={<T as="small" tone="soft">Sync</T>}
+        />
+      </View>
+      {diag.totalErrorCount > 0 && <SyncErrors diag={diag} refresh={refresh} />}
+    </>
   );
 }
 
-function SyncErrors({
-  diag,
-  refresh,
-}: {
-  diag: SyncDiagnostics;
-  refresh: () => Promise<void>;
-}) {
-  const styles = useStyles();
+/** The changes the server refused. */
+function SyncErrors({ diag, refresh }: { diag: SyncDiagnostics; refresh: () => Promise<void> }) {
+  const room = useRoom();
   const app = useAppStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -118,100 +117,41 @@ function SyncErrors({
   };
 
   return (
-    <Block>
-      <Pressable
-        onPress={() => setOpen((o) => !o)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={title}
-        accessibilityHint={open ? "Hides the details" : "Shows the details"}
-        style={({ pressed }) => [styles.errorHeader, pressed && styles.pressed]}
-      >
-        <Text style={styles.errorBadge}>!</Text>
-        <View style={styles.statusText}>
-          <Text style={styles.errorTitle}>{title}</Text>
-          <Text style={styles.muted}>
-            The server refused them. Your data is still on this phone.
-          </Text>
-        </View>
-        <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
-      </Pressable>
-      {open && (
-        <View style={styles.errorList}>
-          {diag.errors.map((e) => (
-            <View key={e.id} style={styles.errorItem}>
-              <View style={styles.statusText}>
-                <Text style={styles.errorEntity}>
-                  {entityLabel(e.entity)}
-                  <Text style={styles.muted}>
-                    {"  ·  "}
-                    {agoLabel(e.createdAt, Date.now())}
-                  </Text>
-                </Text>
-                <Text style={styles.errorMessage}>{e.message}</Text>
-                <Text style={styles.code}>{e.code}</Text>
-              </View>
-              <Button
-                label="Dismiss"
-                kind="plain"
-                busy={busy === e.id}
-                disabled={busy !== null && busy !== e.id}
-                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
-                onPress={() => dismiss(e)}
-              />
+    <>
+      <Fact icon="offline" alarm title={title} sub="Still on this phone" hint="Shows the details" onPress={() => setOpen(true)} />
+      <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
+        <T tone="soft">The server refused these. Your data is still on this phone.</T>
+        {diag.errors.map((e) => (
+          <View key={e.id} style={[styles.error, { backgroundColor: room.pad }]}>
+            <View style={styles.words}>
+              <T as="num">{entityLabel(e.entity)}</T>
+              <T>{e.message}</T>
+              <T as="small" tone="soft">
+                {agoLabel(e.createdAt, Date.now())}, {e.code}
+              </T>
             </View>
-          ))}
-          {diag.totalErrorCount > diag.errors.length && (
-            <Text style={styles.muted}>
-              Showing the newest {diag.errors.length} of {diag.totalErrorCount}.
-            </Text>
-          )}
-          <View style={styles.clearRow}>
-            <Button
-              label="Clear all"
-              kind="danger"
-              busy={busy === "all"}
-              disabled={busy !== null && busy !== "all"}
-              onPress={() => void clearAll()}
+            <Key
+              icon="check"
+              tone="bare"
+              busy={busy === e.id}
+              disabled={busy !== null && busy !== e.id}
+              label={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
+              onPress={() => dismiss(e)}
             />
           </View>
-        </View>
-      )}
-    </Block>
+        ))}
+        {diag.totalErrorCount > diag.errors.length && (
+          <T tone="soft">
+            The newest {diag.errors.length} of {diag.totalErrorCount}.
+          </T>
+        )}
+        <Bar label="Clear all" icon="trash" tone="danger" busy={busy === "all"} disabled={busy !== null && busy !== "all"} onPress={() => void clearAll()} />
+      </Sheet>
+    </>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  statusText: { flex: 1, gap: 2 },
-  statusTitle: { fontSize: 17, fontWeight: "600" },
-  muted: { fontSize: 13, color: c.muted },
-  pressed: { opacity: 0.6 },
-  errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
-  errorBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 24,
-    fontWeight: "800",
-    color: c.onPrimary,
-    backgroundColor: c.error,
-  },
-  errorTitle: { fontSize: 16, fontWeight: "600", color: c.error },
-  chevron: { fontSize: 18, color: c.muted },
-  errorList: { gap: 10 },
-  errorItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: c.background,
-  },
-  errorEntity: { fontSize: 15, fontWeight: "600" },
-  errorMessage: { fontSize: 14 },
-  code: { fontSize: 12, color: c.muted },
-  clearRow: { flexDirection: "row", justifyContent: "flex-end" },
-}));
+const styles = StyleSheet.create({
+  words: { flex: 1, gap: 2 },
+  error: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 24, paddingLeft: 18, paddingRight: 8, paddingVertical: 12 },
+});

@@ -17,7 +17,7 @@ import Svg, { Circle } from "react-native-svg";
 import { useCrew } from "@/crew/crew-store";
 import { heatForExercise, muscleIndex } from "@/crew/heat";
 import { MiniBody } from "@/crew/mini";
-import { Floor } from "@/crew/place";
+import { Floor } from "@/crew/floor";
 import { rest, useRest } from "@/crew/rest";
 import { useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";

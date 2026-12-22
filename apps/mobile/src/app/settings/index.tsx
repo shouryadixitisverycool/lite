@@ -1,27 +1,30 @@
-import { Stack, useRouter } from "expo-router";
-import { useEffect } from "react";
-import { ActivityIndicator, ScrollView, View } from "react-native";
+import { useRouter } from "expo-router";
+import { useEffect, useMemo } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { useCrew } from "@/crew/crew-store";
+import { Place } from "@/crew/place";
 import { useAppStore } from "@/data/app-store";
-import {
-  DevicesSection,
-  ServerSection,
-  SignOutSection,
-} from "@/settings/account-sections";
-import { Divider, Note, Row, Section } from "@/settings/components";
+import { DevicesSection, ServerSection, SignOutSection } from "@/settings/account-sections";
+import { Fact } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
-import { plural, serverHost } from "@/settings/logic";
+import { plural } from "@/settings/logic";
 import { seedSettingsPreview } from "@/settings/preview";
 import { ProfileSection } from "@/settings/profile-section";
-import { SyncSection } from "@/settings/sync-section";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { SyncSection, useSyncState } from "@/settings/sync-section";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
+import { BodyTouch, stage } from "@/stage/stage";
+import { Haptic } from "@/ui/haptic";
+import { useRoom } from "@/ui/kit";
 
-/** Profile, sync status and errors, the Hevy import, the server, devices and sign-out. */
+const CAMERA: CameraSpec = { at: [0, 0.92, 0], height: 2.12, width: 1.5, pitch: 0.16 };
+
+/** You, alone. The ring you stand in is sync. Pull down to sync, slide across to turn. */
 export default function SettingsScreen() {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const router = useRouter();
+  const { me, heatOf } = useCrew();
   const { data: diag, refresh } = useSyncDiagnostics();
+  const sync = useSyncState(diag ?? null, refresh);
 
   // Dev-only: the web preview has no server, so it pretends the first sync happened.
   useEffect(() => {
@@ -30,91 +33,59 @@ export default function SettingsScreen() {
     });
   }, [app, refresh]);
 
-  const name = diag?.profile?.displayName ?? app.session.user.username;
-
+  const { progress, pulse } = sync.ring;
+  const heat = heatOf(me.id);
+  const figures = useMemo<FigureSpec[]>(
+    () => [{ id: me.id, person: me, at: [0, 0], move: "idle", heat, ring: { progress, tone: "ink", ...(pulse && { pulse }) } }],
+    [me, heat, progress, pulse],
+  );
+  const wave = () => {
+    Haptic.touch();
+    stage.play(me.id, "cheer", 1.1);
+  };
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
+    <Place
+      person={me}
+      figures={figures}
+      camera={CAMERA}
+      open={0.4}
+      refreshing={sync.manual}
+      onRefresh={sync.syncNow}
+      touch={<BodyTouch id={me.id} style={styles.fill} label="You" {...(sync.summary && { valueText: sync.summary.title })} onMuscle={wave} />}
     >
-      <Stack.Screen options={{ title: "Settings" }} />
-      <View style={styles.hero}>
-        <View
-          style={styles.avatar}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          <Text style={styles.avatarText}>
-            {[...name.trim()][0]?.toUpperCase() ?? "?"}
-          </Text>
-        </View>
-        <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={1}>
-            {name}
-          </Text>
-          <Text style={styles.heroSub} numberOfLines={1}>
-            @{app.session.user.username} · {serverHost(app.session.serverUrl)}
-          </Text>
-        </View>
-      </View>
-
       {!diag ? (
-        <ActivityIndicator color={c.primary} style={styles.loading} />
+        <Loading />
       ) : (
         <>
-          <ProfileSection
-            savedName={diag.profile?.displayName ?? null}
-            onSaved={refresh}
+          <ProfileSection savedName={diag.profile?.displayName ?? null} onSaved={refresh} />
+          <View style={styles.gap} />
+          <SyncSection diag={diag} refresh={refresh} sync={sync} />
+          <Fact
+            icon="file"
+            title="Import from Hevy"
+            sub={
+              !diag.firstSyncDone
+                ? "Needs the first sync"
+                : diag.hevyDeletedSkippedCount > 0
+                  ? `${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`
+                  : null
+            }
+            onPress={() => router.push("/settings/import-hevy")}
           />
-          <SyncSection diag={diag} refresh={refresh} />
-          <Section title="Data">
-            <Row
-              title="Import from Hevy (CSV)"
-              subtitle={
-                diag.firstSyncDone
-                  ? "Bring over your workout history"
-                  : "Needs the first sync to finish"
-              }
-              chevron
-              onPress={() => router.push("/settings/import-hevy")}
-            />
-            {diag.hevyDeletedSkippedCount > 0 && (
-              <>
-                <Divider />
-                <View style={styles.note}>
-                  <Note
-                    text={`${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`}
-                  />
-                </View>
-              </>
-            )}
-          </Section>
+          <View style={styles.gap} />
           <ServerSection />
           <DevicesSection />
+          <View style={styles.gap} />
           <SignOutSection pending={diag.pendingOutboxCount} />
         </>
       )}
-    </ScrollView>
+    </Place>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, paddingBottom: 48, gap: 24 },
-  loading: { marginTop: 32 },
-  hero: { flexDirection: "row", alignItems: "center", gap: 14 },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.primary,
-  },
-  avatarText: { fontSize: 24, fontWeight: "700", color: c.onPrimary },
-  heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 22, fontWeight: "700" },
-  heroSub: { fontSize: 14, color: c.muted },
-  note: { padding: 12 },
-}));
+function Loading() {
+  const room = useRoom();
+  return <ActivityIndicator color={room.ink} accessibilityLabel="Loading settings" />;
+}
+
+const styles = StyleSheet.create({ fill: { flex: 1 }, gap: { height: 8 } });

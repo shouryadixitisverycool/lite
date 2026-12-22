@@ -2,7 +2,7 @@ import { MUSCLES, muscleLabel } from "@lite/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { TurnHint } from "@/crew/finder";
+import { TurnHint } from "@/crew/turn-hint";
 import { COLD, muscleIndex } from "@/crew/heat";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { useRoomColors } from "@/stage/people";

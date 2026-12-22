@@ -1,15 +1,14 @@
 import { MAX_DISPLAY_NAME_LENGTH, type WeightUnit } from "@lite/core";
 import { useRef, useState } from "react";
-import { TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
-import { Text, themedStyles, useColors } from "@/ui/theme";
-import { Block, Divider, Section } from "./components";
+import { stage } from "@/stage/stage";
+import { Haptic } from "@/ui/haptic";
+import { Field, Key, Pick, T, Wrong } from "@/ui/kit";
 import { useMounted } from "./hooks";
 import { saveProfile } from "./profile";
 
-/** Display name and weight unit. Both write a profile patch that syncs to your other devices. */
+/** Your name, written straight on the floor under you, and the unit you lift in. Both sync. */
 export function ProfileSection({
   savedName,
   onSaved,
@@ -19,8 +18,6 @@ export function ProfileSection({
   /** Re-reads the profile, so `savedName` shows the write. */
   onSaved: () => Promise<void>;
 }) {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
   const saved = savedName ?? app.session.user.username;
@@ -47,6 +44,7 @@ export function ProfileSection({
     if (!mounted.current) return;
     if (!r.ok) {
       setNameBusy(false);
+      Haptic.refuse();
       return setNameError(r.message);
     }
     // Re-read first, so the field doesn't show the old name for a frame.
@@ -56,10 +54,13 @@ export function ProfileSection({
     // Text typed while it saved stays as the new draft.
     setDraft((d) => (d === submitted ? null : d));
     setJustSaved(true);
+    Haptic.success();
+    stage.play(app.ownerId, "cheer", 1.1);
   };
 
   const pickUnit = async (next: WeightUnit) => {
     if (next === unit) return;
+    stage.twirl(app.ownerId, next === "kg" ? -1 : 1);
     const ticket = ++unitTicket.current;
     setPendingUnit(next);
     setUnitError(null);
@@ -72,104 +73,62 @@ export function ProfileSection({
   };
 
   return (
-    <Section title="Profile">
-      <Block>
-        <Text style={styles.label}>Name your friends see</Text>
-        <TextInput
-          style={styles.input}
-          placeholderTextColor={c.muted}
-          selectionColor={c.primary}
-          cursorColor={c.primary}
-          value={value}
-          onChangeText={(t) => {
-            setDraft(t);
-            setJustSaved(false);
-            setNameError(null);
-          }}
-          onSubmitEditing={() => void saveName()}
-          maxLength={MAX_DISPLAY_NAME_LENGTH}
-          autoCapitalize="words"
-          autoCorrect={false}
-          returnKeyType="done"
-          accessibilityLabel="Display name"
-        />
-        {nameError ? (
-          <Text style={styles.error} accessibilityRole="alert">
-            {nameError}
-          </Text>
-        ) : null}
-        {changed || nameBusy ? (
-          <View style={styles.actions}>
-            <Button
-              label="Save name"
-              kind="primary"
-              busy={nameBusy}
-              onPress={() => void saveName()}
-            />
-            <Button
-              label="Cancel"
-              kind="plain"
-              disabled={nameBusy}
-              onPress={() => {
-                setDraft(null);
-                setNameError(null);
-              }}
-            />
-          </View>
-        ) : justSaved ? (
-          <Text style={styles.saved} accessibilityLiveRegion="polite">
-            Saved. Friends see it after the next sync.
-          </Text>
-        ) : null}
-      </Block>
-      <Divider />
-      <Block>
-        <View style={styles.unitRow}>
-          <View style={styles.unitText}>
-            <Text style={styles.title}>Weights in</Text>
-            <Text style={styles.muted}>
-              Changes how weights show and how you enter them. Logged sets don't
-              change.
-            </Text>
-          </View>
-          <View style={styles.chips} accessibilityLabel="Weight unit">
-            {(["kg", "lb"] as const).map((u) => (
-              <Chip
-                key={u}
-                label={u}
-                selected={unit === u}
-                accessibilityLabel={u === "kg" ? "Kilograms" : "Pounds"}
-                onPress={() => void pickUnit(u)}
+    <>
+      <Field
+        label="Your name"
+        accessibilityLabel="Name your friends see"
+        value={value}
+        onChangeText={(t) => {
+          setDraft(t);
+          setJustSaved(false);
+          setNameError(null);
+        }}
+        onSubmitEditing={() => void saveName()}
+        maxLength={MAX_DISPLAY_NAME_LENGTH}
+        autoCapitalize="words"
+        autoCorrect={false}
+        returnKeyType="done"
+        error={nameError}
+        style={styles.name}
+        right={
+          changed || nameBusy ? (
+            <View style={styles.keys}>
+              <Key
+                icon="close"
+                label="Keep the old name"
+                size={44}
+                tone="bare"
+                disabled={nameBusy}
+                onPress={() => {
+                  setDraft(null);
+                  setNameError(null);
+                }}
               />
-            ))}
-          </View>
-        </View>
-        {unitError ? (
-          <Text style={styles.error} accessibilityRole="alert">
-            {unitError}
-          </Text>
-        ) : null}
-      </Block>
-    </Section>
+              <Key icon="check" label="Save name" size={44} tone="solid" haptic={null} busy={nameBusy} onPress={() => void saveName()} />
+            </View>
+          ) : undefined
+        }
+      />
+      {justSaved && !changed && (
+        <T as="small" tone="soft" accessibilityLiveRegion="polite">
+          Saved. Friends see it after the next sync.
+        </T>
+      )}
+      <Pick
+        label="Weight unit. Logged sets don't change."
+        value={unit}
+        onChange={(u) => void pickUnit(u)}
+        options={[
+          { value: "kg", label: "kg", spoken: "Kilograms" },
+          { value: "lb", label: "lb", spoken: "Pounds" },
+        ]}
+      />
+      {unitError && <Wrong>{unitError}</Wrong>}
+    </>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  label: { fontSize: 13, color: c.muted },
-  input: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontSize: 16,
-    color: c.text,
-    backgroundColor: c.background,
-  },
-  title: { fontSize: 16, fontWeight: "500" },
-  muted: { fontSize: 13, color: c.muted },
-  error: { fontSize: 14, color: c.error },
-  saved: { fontSize: 13, color: c.success },
-  actions: { flexDirection: "row", gap: 8, alignItems: "center" },
-  unitRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  unitText: { flex: 1, gap: 2 },
-  chips: { flexDirection: "row", gap: 6 },
-}));
+const styles = StyleSheet.create({
+  name: { fontFamily: "AnybodyWide", fontSize: 24, letterSpacing: -0.5 },
+  keys: { flexDirection: "row", gap: 4 },
+});

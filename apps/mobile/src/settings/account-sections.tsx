@@ -1,12 +1,11 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { StyleSheet } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { expiresLabel } from "@/friends/logic";
-import { Button } from "@/ui/button";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Bar, Key, Sheet, T, Wrong } from "@/ui/kit";
 import { accountApi } from "./account-api";
-import { Block, Divider, Note, Row, Section } from "./components";
+import { Fact } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { useDevices, useMounted } from "./hooks";
 import { deviceSubtitle, plural, serverHost } from "./logic";
@@ -22,7 +21,7 @@ const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
 /** Which server you're on, and a sign-up code so a friend can join it. */
 export function ServerSection() {
-  const styles = useStyles();
+  const [open, setOpen] = useState(false);
   const app = useAppStore();
   const mounted = useMounted();
   const [invite, setInvite] = useState<Invite>({ kind: "idle" });
@@ -48,7 +47,7 @@ export function ServerSection() {
 
   const share = (code: string) =>
     void shareText(
-      `Join me on lite. Open the app, choose "Create account", and enter the server ${serverUrl} with the invite code ${code}.`,
+      `Join me on lite. Open the app, choose "I'm new" and enter the server ${serverUrl} with the invite code ${code}.`,
     ).then((r) => {
       if (!mounted.current) return;
       if (r === "copied") setCopied(true);
@@ -56,71 +55,46 @@ export function ServerSection() {
     });
 
   return (
-    <Section title="Server">
-      <Row title="Server" subtitle={serverUrl} />
-      <Divider />
-      <Row title="Signed in as" subtitle={`@${user.username}`} />
-      <Divider />
-      <Block>
-        <Text style={styles.title}>Invite a friend to {host}</Text>
-        <Text style={styles.muted}>
-          A one-time code they enter when creating their account. It's the only
-          way to sign up on a lite server.
-        </Text>
+    <>
+      <Fact icon="server" title={host} sub={`@${user.username}`} spoken={`Server ${serverUrl}. Signed in as ${user.username}`} />
+      <Fact
+        icon="plus"
+        title="Bring someone to this server"
+        onPress={() => {
+          setOpen(true);
+          if (invite.kind === "idle") create();
+        }}
+      />
+      <Sheet visible={open} onClose={() => setOpen(false)} title={`Join ${host}`}>
         {invite.kind === "ready" ? (
-          <View style={styles.codeBox}>
-            <Text
-              style={styles.code}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              selectable
-              accessibilityLabel={`Invite code ${invite.code}`}
-            >
+          <>
+            <T as="huge" style={styles.code} numberOfLines={1} adjustsFontSizeToFit selectable accessibilityLabel={`Invite code ${invite.code}`}>
               {invite.code}
-            </Text>
-            <Text style={styles.muted}>
-              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            <View style={styles.actions}>
-              <Button
-                label={shareLabel}
-                kind="primary"
-                onPress={() => share(invite.code)}
-              />
-              <Button label="New code" kind="plain" onPress={create} />
-            </View>
+            </T>
+            <T tone="soft" style={styles.center}>
+              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"].filter(Boolean).join(". ")}
+            </T>
+            <Bar tall icon="share" label={shareLabel} onPress={() => share(invite.code)} />
             {copied && (
-              <Text style={styles.ok} accessibilityLiveRegion="polite">
+              <T style={styles.center} accessibilityLiveRegion="polite">
                 Copied, with the server address.
-              </Text>
+              </T>
             )}
-          </View>
+            <Bar tone="pad" icon="sync" label="New code" onPress={create} />
+          </>
         ) : (
-          <View style={styles.actions}>
-            <Button
-              label="Generate server invite code"
-              kind="secondary"
-              busy={invite.kind === "busy"}
-              onPress={create}
-            />
-          </View>
+          <>
+            {invite.kind === "error" && <Wrong>{invite.message}</Wrong>}
+            <Bar tall icon="sync" label={invite.kind === "error" ? "Try again" : "Get a code"} busy={invite.kind === "busy"} onPress={create} />
+          </>
         )}
-        {invite.kind === "error" && (
-          <Text style={styles.error} accessibilityRole="alert">
-            {invite.message}
-          </Text>
-        )}
-      </Block>
-    </Section>
+      </Sheet>
+    </>
   );
 }
 
 /** Every phone signed in to this account. Revoking one signs it out on the server. */
 export function DevicesSection() {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
   const { state, reload, remove } = useDevices();
@@ -149,63 +123,32 @@ export function DevicesSection() {
     notify(`Couldn't revoke ${name}`, r.message);
   };
 
-  const footer =
-    state.kind === "ready" && state.devices.length > 1
-      ? `${plural(state.devices.length, "device")} signed in. Revoke one you no longer use.`
-      : null;
-
+  if (state.kind === "loading") return <Fact icon="phone" title="Devices" busy />;
+  if (state.kind === "error") return <Fact icon="phone" title="Devices" sub={state.message} hint="Tries again" onPress={reload} right={<T as="small" tone="soft">Retry</T>} />;
   return (
-    <Section title="Devices" footer={footer}>
-      {state.kind === "loading" && (
-        <View style={styles.center}>
-          <ActivityIndicator color={c.primary} />
-          <Text style={styles.muted}>Loading devices…</Text>
-        </View>
-      )}
-      {state.kind === "error" && (
-        <Block>
-          <Note tone="warn" text={state.message} />
-          <View style={styles.actions}>
-            <Button label="Retry" kind="secondary" onPress={reload} />
-          </View>
-        </Block>
-      )}
-      {state.kind === "ready" &&
-        state.devices.map((d, i) => {
-          const current = d.current || d.id === app.session.deviceId;
-          return (
-            <View key={d.id}>
-              {i > 0 && <Divider />}
-              <Row
-                title={deviceName(d)}
-                subtitle={deviceSubtitle(d, Date.now())}
-                right={
-                  current ? (
-                    <View style={styles.thisDevice}>
-                      <Text style={styles.thisDeviceText}>This device</Text>
-                    </View>
-                  ) : (
-                    <Button
-                      label="Revoke"
-                      kind="danger"
-                      busy={revoking === d.id}
-                      disabled={revoking !== null && revoking !== d.id}
-                      accessibilityLabel={`Revoke ${deviceName(d)}`}
-                      onPress={() => void revoke(d)}
-                    />
-                  )
-                }
-              />
-            </View>
-          );
-        })}
-    </Section>
+    <>
+      {state.devices.map((d) => {
+        const current = d.current || d.id === app.session.deviceId;
+        return (
+          <Fact
+            key={d.id}
+            icon="phone"
+            title={deviceName(d)}
+            sub={current ? "This device" : deviceSubtitle(d, Date.now())}
+            right={
+              current ? undefined : (
+                <Key icon="leave" tone="bare" busy={revoking === d.id} disabled={revoking !== null && revoking !== d.id} label={`Revoke ${deviceName(d)}`} onPress={() => void revoke(d)} />
+              )
+            }
+          />
+        );
+      })}
+    </>
   );
 }
 
 /** Signs out here. The server forgets this device; the workouts stay on the phone. */
 export function SignOutSection({ pending }: { pending: number }) {
-  const styles = useStyles();
   const app = useAppStore();
   const mounted = useMounted();
   const [busy, setBusy] = useState(false);
@@ -257,62 +200,10 @@ export function SignOutSection({ pending }: { pending: number }) {
     if (!done && mounted.current) setBusy(false);
   };
 
-  return (
-    <View style={styles.signOut}>
-      <Button
-        label="Sign out"
-        kind="danger"
-        busy={busy}
-        onPress={() => void signOut()}
-      />
-      <Text style={styles.signOutNote}>
-        Workouts stay on this phone after you sign out.
-      </Text>
-    </View>
-  );
+  return <Bar icon="leave" tone="danger" label="Sign out" busy={busy} onPress={() => void signOut()} />;
 }
 
-const useStyles = themedStyles((c) => ({
-  title: { fontSize: 16, fontWeight: "600" },
-  muted: { fontSize: 13, color: c.muted },
-  error: { fontSize: 14, color: c.error },
-  ok: { fontSize: 13, color: c.success },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-  },
-  codeBox: {
-    gap: 8,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: c.primary,
-    backgroundColor: c.background,
-  },
-  code: {
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: 4,
-    textAlign: "center",
-    color: c.primary,
-  },
-  center: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: 20,
-  },
-  thisDevice: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: c.secondary,
-  },
-  thisDeviceText: { fontSize: 12, fontWeight: "600" },
-  signOut: { alignItems: "center", gap: 4, paddingTop: 4 },
-  signOutNote: { fontSize: 13, color: c.muted, textAlign: "center" },
-}));
+const styles = StyleSheet.create({
+  code: { textAlign: "center", fontSize: 44, letterSpacing: 1 },
+  center: { textAlign: "center" },
+});

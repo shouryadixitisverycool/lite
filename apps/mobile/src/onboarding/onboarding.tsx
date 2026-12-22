@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type DeviceInfo, type Session, signIn, signUp } from "@/account/client";
 import { clearProfilePending, localDataOwner, markProfilePending, markSplashSeen, saveSession, setLocalDataOwner, splashSeen } from "@/account/session-store";
 import { heatOf } from "@/crew/heat";
-import { Floor } from "@/crew/place";
+import { Floor } from "@/crew/floor";
 import { countPendingChanges, readSyncedUserId, sameOwner, serverKey, wipeLocalData } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { confirmAction } from "@/settings/confirm";

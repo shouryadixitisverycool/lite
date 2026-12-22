@@ -15,6 +15,7 @@ import { useCrew } from "./crew-store";
 import { COLD, heatForExercise, muscleIndex } from "./heat";
 import { Place } from "./place";
 import { BodyRow } from "./rows";
+import { TurnHint } from "./turn-hint";
 
 const CAMERA: CameraSpec = { at: [0, 0.94, 0], height: 1.95, width: 1.2, pitch: 0.08 };
 
@@ -169,10 +170,6 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
 function Panel({ children }: { children: ReactNode }) {
   const room = useRoom();
   return <View style={[styles.panel, { backgroundColor: room.floor }]}>{children}</View>;
-}
-export function TurnHint() {
-  const room = useRoom();
-  return <Icon name="turn" size={34} color={room.soft} />;
 }
 function Recent() {
   const room = useRoom();

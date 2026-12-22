@@ -14,6 +14,7 @@ import type { CameraSpec, FigureSpec, Scene } from "@/stage/engine";
 import { type Person, useRoomColors } from "@/stage/people";
 import { useScene } from "@/stage/stage";
 import { InRoom, Key, useRoom } from "@/ui/kit";
+import { Floor } from "./floor";
 import { useWorkout } from "./workout-store";
 
 /** Room the bar at the top takes, under the status bar. */
@@ -142,18 +143,6 @@ export function Place({
   );
 }
 
-/** The panel. Same colour as the ground, so it's one surface. */
-export function Floor({ children, bottom = 28 }: { children?: ReactNode | undefined; bottom?: number }) {
-  const room = useRoom();
-  return (
-    <View
-      style={[styles.floor, { backgroundColor: room.floor, paddingBottom: bottom }]}
-    >
-      {children}
-    </View>
-  );
-}
-
 function Dock({ children }: { children: ReactNode }) {
   const room = useRoom();
   const { bottom } = useSafeAreaInsets();
@@ -193,7 +182,6 @@ const styles = StyleSheet.create({
     pointerEvents: "box-none",
   },
   title: { flex: 1, pointerEvents: "box-none" },
-  floor: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 18, gap: 14 },
   dock: {
     position: "absolute",
     left: 0,
