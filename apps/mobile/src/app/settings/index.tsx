@@ -1,0 +1,120 @@
+import { Stack, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { ActivityIndicator, ScrollView, View } from "react-native";
+import { useAppStore } from "@/data/app-store";
+import {
+  DevicesSection,
+  ServerSection,
+  SignOutSection,
+} from "@/settings/account-sections";
+import { Divider, Note, Row, Section } from "@/settings/components";
+import { useSyncDiagnostics } from "@/settings/hooks";
+import { plural, serverHost } from "@/settings/logic";
+import { seedSettingsPreview } from "@/settings/preview";
+import { ProfileSection } from "@/settings/profile-section";
+import { SyncSection } from "@/settings/sync-section";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+
+/** Profile, sync status and errors, the Hevy import, the server, devices and sign-out. */
+export default function SettingsScreen() {
+  const styles = useStyles();
+  const c = useColors();
+  const app = useAppStore();
+  const router = useRouter();
+  const { data: diag, refresh } = useSyncDiagnostics();
+
+  // Dev-only: the web preview has no server, so it pretends the first sync happened.
+  useEffect(() => {
+    void seedSettingsPreview(app).then((seeded) => {
+      if (seeded) void refresh();
+    });
+  }, [app, refresh]);
+
+  const name = diag?.profile?.displayName ?? app.session.user.username;
+
+  return (
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={styles.screen}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Stack.Screen options={{ title: "Settings" }} />
+      <View style={styles.hero}>
+        <View
+          style={styles.avatar}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          <Text style={styles.avatarText}>
+            {[...name.trim()][0]?.toUpperCase() ?? "?"}
+          </Text>
+        </View>
+        <View style={styles.heroText}>
+          <Text style={styles.heroName} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text style={styles.heroSub} numberOfLines={1}>
+            @{app.session.user.username} · {serverHost(app.session.serverUrl)}
+          </Text>
+        </View>
+      </View>
+
+      {!diag ? (
+        <ActivityIndicator color={c.primary} style={styles.loading} />
+      ) : (
+        <>
+          <ProfileSection
+            savedName={diag.profile?.displayName ?? null}
+            onSaved={refresh}
+          />
+          <SyncSection diag={diag} refresh={refresh} />
+          <Section title="Data">
+            <Row
+              title="Import from Hevy (CSV)"
+              subtitle={
+                diag.firstSyncDone
+                  ? "Bring over your workout history"
+                  : "Needs the first sync to finish"
+              }
+              chevron
+              onPress={() => router.push("/settings/import-hevy")}
+            />
+            {diag.hevyDeletedSkippedCount > 0 && (
+              <>
+                <Divider />
+                <View style={styles.note}>
+                  <Note
+                    text={`${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`}
+                  />
+                </View>
+              </>
+            )}
+          </Section>
+          <ServerSection />
+          <DevicesSection />
+          <SignOutSection pending={diag.pendingOutboxCount} />
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  flex: { flex: 1 },
+  screen: { padding: 16, paddingBottom: 48, gap: 24 },
+  loading: { marginTop: 32 },
+  hero: { flexDirection: "row", alignItems: "center", gap: 14 },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.primary,
+  },
+  avatarText: { fontSize: 24, fontWeight: "700", color: c.onPrimary },
+  heroText: { flex: 1, gap: 2 },
+  heroName: { fontSize: 22, fontWeight: "700" },
+  heroSub: { fontSize: 14, color: c.muted },
+  note: { padding: 12 },
+}));

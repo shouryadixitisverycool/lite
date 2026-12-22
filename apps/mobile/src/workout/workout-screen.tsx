@@ -14,7 +14,7 @@ import {
   type Uuid,
   unitToGrams,
 } from "@lite/core";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +40,7 @@ import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
+import { tabForPath } from "@/ui/tab-paths";
 import { fonts, Text, themedStyles } from "@/ui/theme";
 import { Barbell } from "./barbell";
 import {
@@ -106,6 +107,8 @@ export function WorkoutScreen({
   const app = useAppStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
+  const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const edits = workoutEdits(app);
   // The exercise or set the user picked. Null follows the current set.
   const [focus, setFocus] = useState<Focus>(null);
@@ -416,7 +419,7 @@ export function WorkoutScreen({
           />
         </View>
       </ScrollView>
-      <View style={[styles.deck, { paddingBottom: insets.bottom }]}>
+      <View style={[styles.deck, { paddingBottom: deckBottom }]}>
         {deckEntry && deckSet && (
           <Deck
             key={deckSet.id}

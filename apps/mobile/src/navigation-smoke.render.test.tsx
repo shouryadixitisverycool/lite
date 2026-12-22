@@ -343,9 +343,10 @@ describe("navigation render smoke test", () => {
       name: "Start empty workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("Friends")).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
     expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    // The tab bar shows on home. "Friends" is also the header link, so ask for the tab.
+    expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
 
     // 4. Starting a workout renders the workout screen with the header Friends link.
     await fireEvent.press(startWorkout);
@@ -377,10 +378,10 @@ describe("navigation render smoke test", () => {
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
-    const friendsLink = screen.getByRole("button", { name: "Friends" });
+    const friendsLink = screen.getByRole("tab", { name: "Friends" });
     expect(friendsLink).toBeTruthy();
 
-    // 5. Opening Friends navigates to /friends and renders both empty and populated states.
+    // 5. Opening Friends from the tab bar navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);
     await waitFor(() => {
       expect(screen.getByText("No friends yet")).toBeTruthy();
