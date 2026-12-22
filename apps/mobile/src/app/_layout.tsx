@@ -2,8 +2,10 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
+import { AppTabBar } from "@/ui/app-tab-bar";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
+import { isTabRoute } from "@/ui/tab-paths";
 import { fonts, useColors } from "@/ui/theme";
 
 // A deep link like lite://invite opens with home underneath, so back works.
@@ -39,9 +41,20 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
-        <AppStoreProvider>
-          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal. */}
-          <Stack screenOptions={{ presentation: "card" }}>
+        {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
+        <AppStoreProvider footer={<AppTabBar />}>
+          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
+              Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
+          <Stack
+            screenOptions={({ route }) => ({
+              presentation: "card",
+              ...(isTabRoute(route.name) && {
+                animation: "fade",
+                headerBackVisible: false,
+                gestureEnabled: false,
+              }),
+            })}
+          >
             <Stack.Screen
               name="add-friend"
               options={{ presentation: "modal" }}
