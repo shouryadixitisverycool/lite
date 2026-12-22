@@ -74,6 +74,8 @@ import { WorkoutFinishedError } from "@/workout/set-actions";
 
 const MAX_GRAMS = 1_000_000;
 const RECORD_MS = 5000;
+/** Ink on a solid HEAT plate, the same in both themes. */
+const ON_HEAT = "#2B0B00";
 /** As long as the rep a logged set plays, less the settling. */
 const REP_MS = 1450;
 
@@ -452,13 +454,19 @@ function Training({
             onPress={() => setRecord(null)}
             style={styles.record}
           >
-            <Icon name="peak" size={34} color={room.heatInk} weight={3} />
-            <T as="big" tone="heat">
-              {record.value}
-            </T>
-            <T as="small" tone="heat" accessibilityRole="alert">
-              {record.title}
-            </T>
+            <Icon name="peak" size={38} color={ON_HEAT} weight={3} />
+            <View style={styles.fill}>
+              <T as="big" style={{ color: ON_HEAT }}>
+                {record.value}
+              </T>
+              <T
+                as="small"
+                style={{ color: ON_HEAT }}
+                accessibilityRole="alert"
+              >
+                {record.title}
+              </T>
+            </View>
           </Press>
         )}
       </View>
@@ -978,7 +986,7 @@ function SetToken({
       ]}
     >
       {done && set.prKinds.length > 0 && (
-        <Icon name="peak" size={16} color="#2B0B00" weight={3} />
+        <Icon name="peak" size={16} color={ON_HEAT} weight={3} />
       )}
       <T as="num" tone={done ? "onHeat" : "ink"} style={{ fontSize: 16 }}>
         {done
@@ -1126,7 +1134,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   dials: { flexDirection: "row", gap: 10, minHeight: 0 },
-  record: { position: "absolute", left: 18, bottom: 34, gap: 2 },
+  record: {
+    position: "absolute",
+    left: 18,
+    right: 18,
+    bottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 26,
+    backgroundColor: HEAT,
+  },
   pair: { flexDirection: "row", gap: 10 },
   quick: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   quickOne: {

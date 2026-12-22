@@ -236,9 +236,10 @@ export default function LeaderboardsScreen() {
         />
       }
       over={standing.slice(0, PLACES.length).map((s) => (
-        <Follow key={s.id} id={s.id} point="head" dy={-46} width={130}>
+        <Follow key={s.id} id={s.id} point="head" dy={-46} width={100}>
           <T as="title" style={{ fontSize: 17, lineHeight: 20 }}>
-            {s.value}
+            {/* Reps are in the row below; four of these share the width. */}
+            {s.value.replace(/ × .*$/, "")}
           </T>
           <T as="small" numberOfLines={1}>
             {s.name}
