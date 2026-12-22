@@ -2,8 +2,6 @@ import { unitToGrams } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { padPress, stepHaptic } from "./stepper-logic";
 
-});
-
 describe("stepHaptic", () => {
   const kg = (n: number) => unitToGrams(n, "kg");
   const lb = (n: number) => unitToGrams(n, "lb");
