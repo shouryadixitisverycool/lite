@@ -76,6 +76,7 @@ export default function CompareScreen() {
         {header}
         <Text role="heading">You're no longer friends.</Text>
         <Button
+          haptic="none"
           label="Back to friends"
           kind="primary"
           onPress={() => router.dismissTo("/friends")}

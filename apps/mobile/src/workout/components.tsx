@@ -11,12 +11,13 @@ import {
 import {
   Animated,
   Modal,
-  Pressable,
+  Pressable as NativePressable,
   ScrollView,
   TextInput,
   View,
 } from "react-native";
-import { useReduceMotion } from "@/friends/components";
+import { Pressable, type PressHaptic } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { PrMark } from "./pr-mark";
 import { useWindowBottomInset } from "./workout-bar";
@@ -29,6 +30,8 @@ export interface SheetAction {
   danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
+  /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
+  haptic?: PressHaptic;
   /** Overrides the spoken label, e.g. to name the exercise. */
   accessibilityLabel?: string;
 }
@@ -65,7 +68,7 @@ export function ActionSheet({
       statusBarTranslucent
     >
       <View style={styles.sheetRoot}>
-        <Pressable
+        <NativePressable
           style={styles.backdrop}
           onPress={onClose}
           accessibilityRole="button"
@@ -93,6 +96,8 @@ export function ActionSheet({
           >
             {actions.map((a) => (
               <Pressable
+                haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
+                feedback="dim"
                 key={a.label}
                 disabled={a.disabled}
                 onPress={() => {
@@ -105,11 +110,10 @@ export function ActionSheet({
                   disabled: a.disabled === true,
                   selected: a.selected === true,
                 }}
-                style={({ pressed }) => [
+                style={[
                   styles.action,
                   a.selected && styles.actionSelected,
                   a.disabled && styles.disabled,
-                  pressed && styles.pressed,
                 ]}
               >
                 <View style={styles.flex}>
@@ -138,10 +142,12 @@ export function ActionSheet({
             ))}
           </ScrollView>
           <Pressable
+            haptic="tap"
+            feedback="dim"
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Cancel"
-            style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+            style={styles.cancel}
           >
             <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
@@ -216,11 +222,12 @@ export function PrBanner({
         </Text>
       </View>
       <Pressable
+        haptic="tap"
         onPress={onDismiss}
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel="Dismiss PR"
-        style={({ pressed }) => [styles.dismiss, pressed && styles.pressed]}
+        style={styles.dismiss}
       >
         <Text style={styles.dismissText}>✕</Text>
       </Pressable>
@@ -455,7 +462,6 @@ export function NotesInput({
 
 const useStyles = themedStyles((c, dark) => ({
   flex: { flex: 1 },
-  pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
   backdrop: {

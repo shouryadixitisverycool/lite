@@ -1,5 +1,6 @@
 import { type ComponentProps, type Ref, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
+import { Pressable } from "./pressable";
 import { fonts, Text, themedStyles, useColors } from "./theme";
 
 type TextFieldProps = Omit<
@@ -37,6 +38,7 @@ export function TextField({ onClear, ref, ...props }: TextFieldProps) {
       />
       {showClear && (
         <Pressable
+          haptic="tap"
           onPress={onClear}
           hitSlop={8}
           accessibilityRole="button"

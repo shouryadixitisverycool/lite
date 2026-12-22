@@ -7,13 +7,14 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
+  Pressable as NativePressable,
   ScrollView,
   TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/ui/button";
+import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notePreview, plural, routineCounts } from "./logic";
@@ -50,7 +51,7 @@ export function RoutineCard({
         accessibilityRole="button"
         accessibilityLabel={`${routine.name}, ${routineCounts(routine)}${routine.syncError ? ", not synced" : ""}`}
         accessibilityHint="Edits the routine"
-        style={({ pressed }) => [styles.cardBody, pressed && styles.pressed]}
+        style={styles.cardBody}
       >
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={2}>
@@ -78,6 +79,7 @@ export function RoutineCard({
             onPress={onMore}
           />
           <Button
+            haptic="none"
             label="Start"
             kind="primary"
             busy={starting}
@@ -107,6 +109,8 @@ export function FolderHeader({
   return (
     <View style={styles.folderRow}>
       <Pressable
+        haptic="tap"
+        feedback="dim"
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={`${folder.name} folder, ${plural(folder.routineCount, "routine")}`}
@@ -114,7 +118,7 @@ export function FolderHeader({
         accessibilityHint={
           collapsed ? "Shows its routines" : "Hides its routines"
         }
-        style={({ pressed }) => [styles.folderMain, pressed && styles.pressed]}
+        style={styles.folderMain}
       >
         <Text style={styles.caret}>{collapsed ? "▸" : "▾"}</Text>
         <Text style={styles.folderName} numberOfLines={1}>
@@ -161,17 +165,17 @@ export function IconButton({
   const styles = useStyles();
   return (
     <Pressable
+      haptic="tap"
       onPress={onPress}
       disabled={disabled}
       hitSlop={small ? 4 : 0}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
-      style={({ pressed }) => [
+      style={[
         styles.iconButton,
         small && styles.iconSmall,
         disabled && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       <Text style={[styles.iconGlyph, tone === "danger" && styles.danger]}>
@@ -206,7 +210,12 @@ export function EmptyRoutines({
         from it in one tap. Last time's numbers still fill in as you go.
       </Text>
       <View style={styles.emptyActions}>
-        <Button label="New routine" kind="primary" onPress={onCreate} />
+        <Button
+          haptic="none"
+          label="New routine"
+          kind="primary"
+          onPress={onCreate}
+        />
         <Button label="New folder" kind="plain" onPress={onCreateFolder} />
       </View>
     </View>
@@ -220,6 +229,8 @@ export interface SheetAction {
   onPress: () => void;
   destructive?: boolean;
   selected?: boolean;
+  /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
+  haptic?: PressHaptic;
 }
 
 /**
@@ -250,7 +261,7 @@ export function Sheet({
       {/* A modal doesn't resize for the keyboard, so the name form would sit under it. */}
       <KeyboardAvoidingView style={styles.dim} behavior="padding">
         {/* Screen readers close the sheet with Cancel or back, so the backdrop stays out of their way. */}
-        <Pressable
+        <NativePressable
           style={styles.backdrop}
           onPress={onClose}
           accessible={false}
@@ -306,6 +317,8 @@ export function SheetActions({
       )}
       {actions.map((a) => (
         <Pressable
+          haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
+          feedback="dim"
           key={a.key ?? a.label}
           onPress={a.onPress}
           disabled={disabled}
@@ -316,11 +329,7 @@ export function SheetActions({
               ? { disabled }
               : { disabled, selected: a.selected }
           }
-          style={({ pressed }) => [
-            styles.sheetRow,
-            disabled && styles.disabled,
-            pressed && styles.sheetPressed,
-          ]}
+          style={[styles.sheetRow, disabled && styles.disabled]}
         >
           <Text style={[styles.sheetText, a.destructive && styles.danger]}>
             {a.label}
@@ -329,14 +338,12 @@ export function SheetActions({
         </Pressable>
       ))}
       <Pressable
+        haptic="tap"
+        feedback="dim"
         onPress={onClose}
         accessibilityRole="button"
         accessibilityLabel="Cancel"
-        style={({ pressed }) => [
-          styles.sheetRow,
-          styles.cancelRow,
-          pressed && styles.sheetPressed,
-        ]}
+        style={[styles.sheetRow, styles.cancelRow]}
       >
         <Text style={styles.cancelText}>Cancel</Text>
       </Pressable>
@@ -508,7 +515,6 @@ const useStyles = themedStyles((c) => ({
     fontVariant: ["tabular-nums"],
   },
   cardActions: { flexDirection: "row", alignItems: "center", gap: 4 },
-  pressed: { opacity: 0.6 },
   disabled: { opacity: 0.35 },
   folderRow: {
     flexDirection: "row",
@@ -622,7 +628,6 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
   },
   sheetContent: { flexGrow: 0 },
-  sheetPressed: { backgroundColor: c.secondary },
   sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
   check: { fontSize: 16, fontWeight: "700", color: c.primary },
   cancelRow: { justifyContent: "center", marginTop: 4 },

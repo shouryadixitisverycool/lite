@@ -1,37 +1,11 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { type ReactNode, useEffect, useRef } from "react";
+import { Animated, View } from "react-native";
+import { Pressable } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
 import { namesLabel, type ReactionSummary } from "./logic";
 
 export { Button } from "@/ui/button";
-
-// The last answer from the system, so rows that mount later know it at once.
-let lastReduceMotion: boolean | null = null;
-
-/**
- * Whether the system asks for less motion: null until it answers. Starts from
- * the last known answer, then asks again and follows changes.
- */
-export function useReduceMotion(): boolean | null {
-  const [reduce, setReduce] = useState(lastReduceMotion);
-  useEffect(() => {
-    let live = true;
-    const update = (r: boolean) => {
-      lastReduceMotion = r;
-      if (live) setReduce(r);
-    };
-    AccessibilityInfo.isReduceMotionEnabled().then(update, () => update(true));
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      update,
-    );
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return reduce;
-}
 
 /** The `ink` "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
@@ -140,11 +114,12 @@ export function Card({
   if (!onPress) return <View style={styles.card}>{children}</View>;
   return (
     <Pressable
+      feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={styles.card}
     >
       {children}
     </Pressable>
@@ -188,11 +163,7 @@ export function ReactionChip({
         on ? `Take back your clap on ${label}` : `Clap for ${label}`
       }
       accessibilityHint={who ? `Clapped: ${who}` : undefined}
-      style={({ pressed }) => [
-        styles.chip,
-        on && styles.chipOn,
-        pressed && styles.pressed,
-      ]}
+      style={[styles.chip, on && styles.chipOn]}
     >
       <Text style={[styles.chipText, on && styles.chipOnText]}>
         {on ? "Clapped" : "Clap"}
@@ -354,16 +325,13 @@ export function Segmented<T extends string>({
         const on = o.value === value;
         return (
           <Pressable
+            haptic="tick"
             key={o.value}
             onPress={() => onChange(o.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={o.label}
-            style={({ pressed }) => [
-              styles.segment,
-              on && styles.segmentOn,
-              pressed && styles.pressed,
-            ]}
+            style={[styles.segment, on && styles.segmentOn]}
           >
             <Text
               style={[styles.segmentText, on && styles.segmentOnText]}
@@ -393,11 +361,12 @@ export function LinkRow({
   const styles = useStyles();
   return (
     <Pressable
+      feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [styles.linkRow, pressed && styles.pressed]}
+      style={styles.linkRow}
     >
       <View style={styles.linkBody}>
         <Text style={styles.linkTitle}>{title}</Text>
@@ -480,7 +449,6 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomWidth: 1,
     borderColor: c.line,
   },
-  pressed: { opacity: 0.7 },
   section: { marginTop: 12 },
   chip: {
     flexDirection: "row",

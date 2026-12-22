@@ -7,12 +7,13 @@ import {
   useEffect,
   useReducer,
 } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { durationLabel } from "@/friends/logic";
+import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import {
@@ -128,16 +129,16 @@ export function WorkoutBar({
 
   return (
     <Pressable
+      feedback="dim"
       onPress={openWorkout}
       accessibilityRole="button"
       accessibilityLabel={`Workout in progress, ${title}, ${elapsed}${timeSpoken}`}
       accessibilityHint="Opens the workout"
       testID="workout-bar"
-      style={({ pressed }) => [
+      style={[
         styles.bar,
         inverted && styles.inverted,
         { paddingBottom: bottomInset },
-        pressed && styles.pressed,
       ]}
     >
       <View style={styles.row}>
@@ -171,7 +172,6 @@ const useStyles = themedStyles((c, dark) => ({
     ...(dark ? {} : { borderTopWidth: 1, borderColor: c.line }),
   },
   inverted: { backgroundColor: c.primary, borderColor: c.primary },
-  pressed: { opacity: 0.8 },
   row: {
     flexDirection: "row",
     alignItems: "center",

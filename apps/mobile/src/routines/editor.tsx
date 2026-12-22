@@ -1,8 +1,9 @@
 import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
 import { memo } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { ScrollView, TextInput, View } from "react-native";
 import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
+import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { FieldError, IconButton, NotesField } from "./components";
@@ -190,16 +191,14 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           />
         ))}
         <Pressable
+          haptic="tap"
+          feedback="dim"
           onPress={addSet}
           disabled={full}
           accessibilityRole="button"
           accessibilityLabel={`Add set to ${name}`}
           accessibilityState={{ disabled: full }}
-          style={({ pressed }) => [
-            styles.addSet,
-            full && styles.disabled,
-            pressed && styles.pressed,
-          ]}
+          style={[styles.addSet, full && styles.disabled]}
         >
           <Text style={styles.addSetText}>
             {full
@@ -246,19 +245,19 @@ function SetRow({
   return (
     <View style={styles.setRow}>
       <Pressable
+        haptic="tap"
         onPress={onType}
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={`${what}, ${setTypeName(set.type)}`}
         accessibilityHint="Changes the set type"
-        style={({ pressed }) => [
+        style={[
           styles.colSet,
           styles.badge,
           set.type === "warmup" && styles.badgeWarmup,
           set.type === "drop" && styles.badgeDrop,
           set.type === "failure" && styles.badgeFailure,
           invalid.has("type") && styles.invalid,
-          pressed && styles.pressed,
         ]}
       >
         <Text
@@ -401,5 +400,4 @@ const useStyles = themedStyles((c) => ({
   },
   addSetText: { fontSize: 14, fontWeight: "700", color: c.primary },
   disabled: { opacity: 0.5 },
-  pressed: { opacity: 0.6 },
 }));

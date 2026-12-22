@@ -35,6 +35,7 @@ import {
   type AlertButton,
   AppState,
 } from "react-native";
+import { Haptic } from "@/ui/haptic";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -871,10 +872,16 @@ describe("routines, folders and the tab bar", () => {
 
   it("starts a workout from a routine, and offers the running one instead of a second", async () => {
     const router = await openRoutines();
+    const [tap, confirm, reject] = (["tap", "confirm", "reject"] as const).map(
+      (kind) => jest.spyOn(Haptic, kind),
+    );
 
     await fireEvent.press(button("Start Push"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
+    // One haptic, from the result.
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(tap).not.toHaveBeenCalled();
     expect(screen.getByText(BENCH)).toBeTruthy();
     const [workout] = openWorkouts();
     expect(workout).toMatchObject({ title: "Push", routine_id: PUSH });
@@ -904,6 +911,9 @@ describe("routines, folders and the tab bar", () => {
       ),
     );
     expect(openWorkouts()).toHaveLength(1);
+    expect(reject).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(tap).not.toHaveBeenCalled();
     await pressAlert("Go to workout");
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();

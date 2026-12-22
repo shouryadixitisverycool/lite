@@ -1,4 +1,4 @@
-import { Pressable } from "react-native";
+import { Pressable, type PressHaptic } from "./pressable";
 import { Text, themedStyles } from "./theme";
 
 /**
@@ -9,6 +9,7 @@ export function Chip({
   label,
   selected = false,
   disabled = false,
+  haptic = "tick",
   onPress,
   accessibilityLabel,
   accessibilityHint,
@@ -16,6 +17,7 @@ export function Chip({
   label: string;
   selected?: boolean;
   disabled?: boolean;
+  haptic?: PressHaptic;
   onPress: () => void;
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -23,6 +25,7 @@ export function Chip({
   const styles = useStyles();
   return (
     <Pressable
+      haptic={haptic}
       onPress={onPress}
       disabled={disabled}
       hitSlop={6}
@@ -30,11 +33,10 @@ export function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected, disabled }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
         selected && styles.selected,
         disabled && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       <Text
@@ -61,7 +63,6 @@ const useStyles = themedStyles((c, dark) => ({
   },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
   disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.7 },
   text: { fontSize: 14, fontWeight: "600" },
   selectedText: { color: c.onPrimary },
 }));

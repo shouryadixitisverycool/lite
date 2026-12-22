@@ -3,6 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { Haptic } from "@/ui/haptic";
 
 export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
@@ -91,6 +92,7 @@ export function useFocusedRead<T>(
   refreshRef.current = refresh;
 
   const onRefresh = () => {
+    Haptic.tick();
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")

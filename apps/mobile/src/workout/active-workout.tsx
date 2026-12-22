@@ -33,6 +33,7 @@ import { loadRestDirection, saveRestDirection } from "./rest-direction";
 import { loadRest, type SavedRest, saveRest } from "./saved-rest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
 import {
+  COUNTDOWN_S,
   type Stopwatch,
   type StopwatchState,
   stopwatchState,
@@ -286,21 +287,30 @@ function useInFrontSince() {
 }
 
 /**
- * Vibrates once when the countdown ends, on any screen. Android pauses the
+ * Ticks through the countdown and vibrates once when it ends, on any screen. Android pauses the
  * timer in the background, so there the alarm vibrates and a late timer says nothing.
+ * The tap on Start is the first second's haptic, so the ticks begin a second later.
  */
 function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
   const inFrontSince = useInFrontSince();
   useEffect(() => {
     if (!stopwatch) return;
-    const wait = stopwatch.startedAt - Date.now();
-    if (wait <= 0) return;
-    const id = setTimeout(() => {
-      if (stopwatch.startedAt >= inFrontSince.current) Haptic.start();
-    }, wait);
+    if (stopwatch.startedAt <= Date.now()) return;
+    const ids: ReturnType<typeof setTimeout>[] = [];
+    for (let left = 0; left < COUNTDOWN_S; left++) {
+      const at = stopwatch.startedAt - left * 1000;
+      if (at <= Date.now()) break;
+      ids.push(
+        setTimeout(() => {
+          if (at < inFrontSince.current) return;
+          if (left === 0) Haptic.start();
+          else Haptic.tick();
+        }, at - Date.now()),
+      );
+    }
     setStartAlarm(stopwatch.startedAt);
     return () => {
-      clearTimeout(id);
+      for (const id of ids) clearTimeout(id);
       cancelStartAlarm();
     };
   }, [stopwatch, inFrontSince]);

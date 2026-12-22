@@ -84,6 +84,7 @@ export default function InviteScreen() {
             onPress={accept}
           />
           <Button
+            haptic="none"
             label="Not now"
             kind="plain"
             disabled={busy}
@@ -108,7 +109,7 @@ export default function InviteScreen() {
               </Text>
             )}
           </View>
-          <Button label="Go to friends" onPress={toFriends} />
+          <Button haptic="none" label="Go to friends" onPress={toFriends} />
         </>
       )}
     </View>

@@ -135,6 +135,7 @@ export default function ExercisePickerScreen() {
           title: workoutId ? "Add exercise" : "Exercises",
           headerRight: () => (
             <Button
+              haptic="none"
               label="Custom"
               kind="plain"
               accessibilityLabel="New custom exercise"
@@ -254,6 +255,7 @@ export default function ExercisePickerScreen() {
                 </Text>
               )}
               <Button
+                haptic="none"
                 label={typed ? `Create "${typed}"` : "Create a custom exercise"}
                 kind={empty ? "primary" : "secondary"}
                 onPress={createNew}

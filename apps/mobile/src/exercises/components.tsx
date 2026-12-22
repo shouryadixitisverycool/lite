@@ -1,7 +1,8 @@
 import type { ExerciseItem } from "@lite/core";
 import { memo, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Chip } from "@/ui/chip";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
 
@@ -31,7 +32,8 @@ export const ExerciseRow = memo(function ExerciseRow({
   return (
     <View style={styles.row}>
       <Pressable
-        style={({ pressed }) => [styles.main, pressed && styles.pressed]}
+        feedback="dim"
+        style={styles.main}
         onPress={() => onPress(item)}
         accessibilityRole="button"
         accessibilityLabel={exerciseA11yLabel(item)}
@@ -47,7 +49,7 @@ export const ExerciseRow = memo(function ExerciseRow({
         )}
       </Pressable>
       <Pressable
-        style={({ pressed }) => [styles.info, pressed && styles.pressed]}
+        style={styles.info}
         onPress={() => onInfo(item)}
         accessibilityRole="button"
         accessibilityLabel={`Details for ${item.name}`}
@@ -152,7 +154,6 @@ export function OptionChips<T extends string>({
 const useStyles = themedStyles((c) => ({
   row: { flexDirection: "row", alignItems: "center", minHeight: 56 },
   main: { flex: 1, paddingVertical: 8, gap: 2 },
-  pressed: { opacity: 0.6 },
   name: { fontWeight: "600" },
   info: {
     width: 48,

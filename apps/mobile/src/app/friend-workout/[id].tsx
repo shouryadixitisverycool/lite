@@ -53,6 +53,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -155,6 +156,7 @@ export default function FriendWorkoutScreen() {
   const removedIds = useHiddenFriends();
 
   const onRefresh = () => {
+    Haptic.tick();
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -189,7 +191,7 @@ export default function FriendWorkoutScreen() {
         {header}
         <Text role="heading">This workout is no longer available.</Text>
         <Text role="small">It was deleted, or you're no longer friends.</Text>
-        <Button label="Back" kind="primary" onPress={goBack} />
+        <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
       </View>
     );
   }
@@ -212,6 +214,7 @@ export default function FriendWorkoutScreen() {
         <View style={styles.actions}>
           <View style={styles.action}>
             <Button
+              haptic="none"
               label="Copy workout"
               kind="primary"
               busy={busy === "copy"}
@@ -222,6 +225,7 @@ export default function FriendWorkoutScreen() {
           </View>
           <View style={styles.action}>
             <Button
+              haptic="none"
               label="Save as routine"
               busy={busy === "routine"}
               disabled={busy !== null}
@@ -276,6 +280,7 @@ export default function FriendWorkoutScreen() {
       )}
       <View style={styles.footer}>
         <Button
+          haptic="none"
           label={`See ${title}'s profile`}
           kind="plain"
           onPress={() =>

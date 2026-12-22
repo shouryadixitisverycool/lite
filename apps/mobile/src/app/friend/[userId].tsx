@@ -10,13 +10,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   useHiddenFriends,
@@ -53,6 +47,7 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 
@@ -201,7 +196,12 @@ export default function FriendProfileScreen() {
         <Text role="small">
           To see their workouts again, one of you sends a new invite.
         </Text>
-        <Button label="Back to friends" kind="primary" onPress={goToFriends} />
+        <Button
+          haptic="none"
+          label="Back to friends"
+          kind="primary"
+          onPress={goToFriends}
+        />
       </View>
     );
 
@@ -327,6 +327,7 @@ export default function FriendProfileScreen() {
         />
       </Card>
       <Button
+        haptic="none"
         label={`Compare with ${name}`}
         kind="primary"
         onPress={() =>
@@ -424,11 +425,12 @@ function MenuButton({
   const styles = useStyles();
   return (
     <Pressable
+      haptic="tap"
       onPress={onPress}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+      style={styles.menu}
     >
       <Text style={styles.menuDots}>•••</Text>
     </Pressable>
@@ -470,11 +472,12 @@ function LiveCard({
   return (
     <View style={styles.live}>
       <Pressable
+        feedback="dim"
         onPress={() => onOpen(activity.workout.id)}
         accessibilityRole="button"
         accessibilityLabel={`Training now${title ? `, ${title}` : ""}. ${status}`}
         accessibilityHint="Follow along live"
-        style={({ pressed }) => [styles.liveBody, pressed && styles.pressed]}
+        style={styles.liveBody}
       >
         <View style={styles.liveHead}>
           <LiveDot />
@@ -632,7 +635,6 @@ function WorkoutRow({
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   muted: { color: c.muted, fontSize: 14 },
-  pressed: { opacity: 0.7 },
   menu: {
     minWidth: 48,
     minHeight: 48,

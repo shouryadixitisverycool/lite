@@ -32,6 +32,7 @@ import {
   AppState,
   Share,
 } from "react-native";
+import { Haptic } from "@/ui/haptic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -806,11 +807,13 @@ describe("settings and Hevy import", () => {
     it("switches a category, and back when the server refuses", async () => {
       await open("/settings");
       expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
+      const haptic = jest.spyOn(Haptic, "toggle");
       await fireEvent.press(toggle("A friend hits a PR"));
       await waitFor(() =>
         expect(net.server.push.categories.friendPr).toBe(false),
       );
       expect(toggle("A friend hits a PR")).not.toBeChecked();
+      expect(haptic.mock.calls).toEqual([[false]]);
 
       net.server.push.failPatch = true;
       await fireEvent.press(toggle("A friend starts training"));

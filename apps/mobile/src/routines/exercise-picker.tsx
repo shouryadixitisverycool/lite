@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Keyboard, Pressable, SectionList, View } from "react-native";
+import { Keyboard, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ChipGroup,
@@ -34,6 +34,7 @@ import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { plural } from "./logic";
@@ -89,8 +90,9 @@ export function RoutineExercisePicker({
         if (prev.length >= remaining) return prev;
         return [...prev, item.id];
       });
-      // A tick for a selection only, not for an unselect or a full routine.
-      if (!picked.includes(item.id) && picked.length < remaining) Haptic.tick();
+      if (!picked.includes(item.id) && picked.length >= remaining)
+        Haptic.reject();
+      else Haptic.tick();
     },
     [picked, remaining],
   );
@@ -236,6 +238,7 @@ export function RoutineExercisePicker({
         <Button label="Cancel" kind="plain" onPress={onCancel} />
         <View style={styles.grow}>
           <Button
+            haptic="none"
             label={
               picked.length === 0
                 ? "Select exercises"
