@@ -73,6 +73,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
+- Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.

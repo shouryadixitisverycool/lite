@@ -4,6 +4,8 @@ import Storage from "expo-sqlite/kv-store";
 /** A rest and the open workout it belongs to. */
 export interface SavedRest {
   workoutId: Uuid;
+  /** The set that started it. Null when a preset did, or an older version saved it. */
+  setId: Uuid | null;
   timer: RestTimer;
 }
 
@@ -38,10 +40,14 @@ function parseRest(json: string | null, nowMs: number): SavedRest | null {
   } catch {
     return null;
   }
-  const { workoutId, timer } = value ?? {};
+  const { workoutId, setId, timer } = value ?? {};
   if (typeof workoutId !== "string" || !timer) return null;
   const { startedAt, endsAt, readyMs } = timer;
   if (![startedAt, endsAt, readyMs].every(Number.isFinite)) return null;
   if (nowMs >= endsAt + readyMs + REST_STALE_MS) return null;
-  return { workoutId, timer: { startedAt, endsAt, readyMs } };
+  return {
+    workoutId,
+    setId: typeof setId === "string" ? setId : null,
+    timer: { startedAt, endsAt, readyMs },
+  };
 }

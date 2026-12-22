@@ -1120,6 +1120,40 @@ describe("active workout", () => {
       );
     });
 
+    it("ends the rest when the set that started it is unticked, also after a restart", async () => {
+      await open();
+      await logSet2();
+      // A moved rest still belongs to its set.
+      await fireEvent.press(
+        screen.getByRole("button", { name: "15 seconds more" }),
+      );
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Skip rest" });
+      mockRestNotification.hide.mockClear();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(mockRestNotification.hide).toHaveBeenCalled();
+    });
+
+    it("keeps the rest when an earlier set is unticked", async () => {
+      await open();
+      await logSet2();
+      const before = shown();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 1 done" }),
+      );
+      await screen.findByText(/ 1 of 4 sets/);
+      expect(
+        screen.getByRole("checkbox", { name: "Set 1 done" }),
+      ).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      expect(shown()).toEqual(before);
+    });
+
     it.each(["Finish", "Discard"])("cancels the alarm on %s", async (way) => {
       await open();
       await logSet2();

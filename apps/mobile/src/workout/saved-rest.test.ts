@@ -28,7 +28,7 @@ vi.mock("expo-sqlite/kv-store", () => {
 
 const T0 = Date.parse("2026-06-17T12:00:00.000Z");
 const MIN = 60_000;
-const rest = { workoutId: "w1", timer: startRest(T0, 90) };
+const rest = { workoutId: "w1", setId: "s1", timer: startRest(T0, 90) };
 
 beforeEach(() => kv.clear());
 
@@ -37,6 +37,12 @@ describe("saved rest", () => {
     await saveRest(rest);
     for (const at of [T0 + 20_000, T0 + 2 * MIN, T0 + 5 * MIN])
       expect(await loadRest(at)).toEqual(rest);
+  });
+
+  it("still reads a rest saved without its set, by an older version", async () => {
+    const { workoutId, timer } = rest;
+    kv.set("rest", JSON.stringify({ workoutId, timer }));
+    expect(await loadRest(T0)).toEqual({ workoutId, setId: null, timer });
   });
 
   it("drops a rest that was over half an hour ago", async () => {

@@ -51,8 +51,10 @@ interface ActiveWorkoutState {
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
   rest: RestTimer | null;
+  /** The set that started the rest, if one did. */
+  restSetId: Uuid | null;
   /** Starts, moves or ends (null) the rest of `workoutId`. */
-  setRest(workoutId: Uuid, timer: RestTimer | null): void;
+  setRest(workoutId: Uuid, timer: RestTimer | null, setId?: Uuid | null): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
   stopwatch: Stopwatch | null;
   /** Starts the stopwatch, or ends it (null). The one that ran before it ends without saving its time. */
@@ -128,12 +130,15 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       () => {}, // Unreadable: no stopwatch.
     );
   }, []);
-  const setRest = useCallback((workoutId: Uuid, timer: RestTimer | null) => {
-    const next = timer && { workoutId, timer };
-    setSavedRest(next);
-    // Failing only means a restart forgets this rest, not worth an alert mid-set.
-    saveRest(next).catch(() => {});
-  }, []);
+  const setRest = useCallback(
+    (workoutId: Uuid, timer: RestTimer | null, setId: Uuid | null = null) => {
+      const next = timer && { workoutId, setId, timer };
+      setSavedRest(next);
+      // Failing only means a restart forgets this rest, not worth an alert mid-set.
+      saveRest(next).catch(() => {});
+    },
+    [],
+  );
   const setStopwatch = useCallback((next: Stopwatch | null) => {
     setSavedStopwatch(next);
     // Failing only means a restart forgets this time, not worth an alert mid-set.
@@ -186,6 +191,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   // even when the same sync brought the next one.
   const rest =
     savedRest && savedRest.workoutId === workout?.id ? savedRest.timer : null;
+  const restSetId = rest && savedRest ? savedRest.setId : null;
   const stopwatch =
     savedStopwatch && savedStopwatch.workoutId === workout?.id
       ? savedStopwatch
@@ -201,6 +207,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workout,
       refresh,
       rest,
+      restSetId,
       setRest,
       stopwatch,
       setStopwatch,
@@ -212,6 +219,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workout,
       refresh,
       rest,
+      restSetId,
       setRest,
       stopwatch,
       setStopwatch,
