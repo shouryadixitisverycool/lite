@@ -86,6 +86,7 @@ CREATE INDEX sets_workout ON sets (workout_id);
 --   id uuid PRIMARY KEY, owner_id uuid NOT NULL, rev bigint NOT NULL,
 --   deleted boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL,
 --   then the entity's fields. routines.exercises is jsonb.
+--   routines.weekdays is integer[] NOT NULL DEFAULT '{}', with a CHECK for 1 to 7.
 --   custom_exercises.sides is integer NOT NULL DEFAULT 1 CHECK (sides IN (1, 2)).
 --   custom_exercises.friend_rev is bigint, with an index on (owner_id, friend_rev).
 -- Each gets: CREATE INDEX <table>_owner_rev ON <table> (owner_id, rev);

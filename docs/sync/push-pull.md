@@ -49,7 +49,8 @@ CREATE TABLE outbox (
   row_id     TEXT NOT NULL,
   kind       TEXT NOT NULL,                     -- 'upsert' | 'delete'
   fields     TEXT,                              -- JSON object, NULL for delete
-  created_at INTEGER NOT NULL                   -- device ms, for debugging
+  created_at INTEGER NOT NULL,                  -- device ms, for debugging
+  min_protocol INTEGER NOT NULL DEFAULT 1       -- lowest version that knows the op
 );
 CREATE INDEX outbox_row ON outbox (row_id);
 ```
@@ -59,7 +60,7 @@ Rules for `core`:
 1. Every local change writes the row and appends its operation in **one SQLite transaction**. Never one without the other.
 2. The op's `fields` holds only the fields that change. Creating a row includes all its required fields.
 3. Changes that happen together go in one transaction, with one op per row. Finishing a workout is one op on the workout plus one delete per incomplete set (decision 11).
-4. Never reorder, merge or edit pending ops in month one. Send them in `seq` order. A UI that changes a value many times (a stepper) writes once when the user commits the value, not on every tick. Marking a workout private is the one exception, because the patch has to arrive before the sets it hides. See [offline](social.md#offline).
+4. Never reorder, merge or edit pending ops in month one. Send them in `seq` order. A UI that changes a value many times (a stepper) writes once when the user commits the value, not on every tick. There are two exceptions. Marking a workout private goes to the front, because the patch has to arrive before the sets it hides. See [offline](social.md#offline). An op the server is too old for waits while later ones pass it. See [a server older than the app](../sync-protocol.md#a-server-older-than-the-app).
 5. When an app update changes the shape of an op (a breaking protocol change), the app's SQLite migration rewrites pending outbox rows to the new shape. If it can't, it drops them and records each in `sync_errors`.
 
 ## The sync loop
@@ -68,7 +69,7 @@ The sync client runs one loop per device. Push and pull never overlap.
 
 One cycle:
 
-1. Push batches from the head of the outbox until it's empty. If a push fails, the cycle ends there and backs off. It doesn't pull.
+1. Push batches from the head of the outbox until nothing is left that the server knows. If a push fails, the cycle ends there and backs off. It doesn't pull.
 2. Pull pages until `hasMore` is false. If a pull fails, the cycle ends and backs off.
 
 Triggers (app foreground, network back, a local write, a live `hello` or `changed`, pull to refresh) mark the loop dirty. If a cycle is running, another runs right after it, and only one: any number of triggers during a cycle add up to one follow-up. Otherwise one starts at once. Failures back off as in [retries](../sync-protocol.md#retries-and-backoff), and the triggers listed there cut a backoff short.

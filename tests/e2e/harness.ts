@@ -6,6 +6,7 @@
 // database with FORCE on teardown.
 //
 // LITE_E2E_SERVER_BIN skips `go build` and uses a binary you built already.
+// StackOptions.serverBin overrides both, to start on an older release.
 // LITE_E2E_SERVER_LOG writes the server's stderr to that path, so CI can
 // upload it when a test fails.
 
@@ -45,12 +46,16 @@ export interface Stack {
     signal?: "SIGTERM" | "SIGKILL",
     downForMs?: number,
   ): Promise<{ downMs: number }>;
+  /** Replaces a `serverBin` server with this checkout's, like a deploy. */
+  upgrade(): Promise<void>;
   stop(): Promise<void>;
 }
 
 export interface StackOptions {
   /** Extra LITE_* variables for the server process. */
   env?: Record<string, string>;
+  /** Start on this binary instead of this checkout's server. */
+  serverBin?: string;
 }
 
 async function freePort(): Promise<number> {
@@ -211,7 +216,9 @@ export async function startStack(
   };
 
   try {
-    const bin = await buildServer(workDir);
+    let bin = options.serverBin
+      ? resolve(options.serverBin)
+      : await buildServer(workDir);
     const port = await freePort();
     const baseUrl = `http://127.0.0.1:${port}`;
     const env: NodeJS.ProcessEnv = {
@@ -279,6 +286,10 @@ export async function startStack(
       baseUrl,
       port,
       restart,
+      async upgrade() {
+        bin = await buildServer(workDir);
+        await restart();
+      },
       databaseUrl,
       db: conn,
       async adminInvite() {

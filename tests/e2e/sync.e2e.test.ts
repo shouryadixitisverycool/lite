@@ -315,11 +315,23 @@ describe("lite-server x @lite/core contract", {
     assert.equal(newRes.errorBody?.error, "protocol_too_new");
     assert.equal(newRes.errorBody?.protocolVersion, serverVersion);
 
-    // An engine built for a newer protocol blocks on /v1/meta before sending anything.
+    // A newer app that still supports this server speaks its version.
+    const nextEngine = new SyncEngine({
+      store: new MemorySyncStore(),
+      transport,
+      protocolVersion: serverVersion + 1,
+      minServerProtocolVersion: serverVersion,
+      recomputePrs: async () => {},
+    });
+    assert.equal((await nextEngine.runCycle()).status, "ok");
+    assert.equal(nextEngine.getState().negotiatedVersion, serverVersion);
+
+    // One that doesn't blocks on /v1/meta before sending anything.
     const futureEngine = new SyncEngine({
       store: new MemorySyncStore(),
       transport,
       protocolVersion: serverVersion + 1,
+      minServerProtocolVersion: serverVersion + 1,
       recomputePrs: async () => {},
     });
     const blocked = await futureEngine.runCycle();

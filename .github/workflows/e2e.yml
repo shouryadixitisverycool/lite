@@ -69,6 +69,10 @@ jobs:
     env:
       LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
       LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
+      # The last commit at protocol 3, for the newer-app-on-an-older-server
+      # tests. Move it when MIN_SERVER_PROTOCOL_VERSION goes up.
+      OLD_SERVER_SHA: 6380647aabacb1fd9b4ad5296962a3a10c0bc52c
+      LITE_E2E_OLD_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server-old
       LITE_E2E_SERVER_LOG: ${{ github.workspace }}/tests/e2e/server.log
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +100,15 @@ jobs:
       - name: Build lite-server
         working-directory: server
         run: go build -o bin/lite-server ./cmd/lite-server
+
+      - name: Build the older lite-server
+        run: |
+          git fetch --depth 1 origin "$OLD_SERVER_SHA"
+          mkdir -p "$RUNNER_TEMP/old"
+          git archive FETCH_HEAD server | tar -x -C "$RUNNER_TEMP/old"
+          cd "$RUNNER_TEMP/old/server"
+          go build -buildvcs=false -o "$LITE_E2E_OLD_SERVER_BIN" ./cmd/lite-server
+
       - name: Save Go cache
         if: steps.go.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

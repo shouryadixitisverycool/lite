@@ -127,7 +127,7 @@ class VersionedServer {
       routines: [...this.routines.values()].map((r) => this.wire(r)),
       routineFolders: [],
       bodyWeights: [],
-      reactions: [],
+      people: [],
       deleted: reset || cursor === null ? [] : this.deleted,
       cursor: `epoch-${this.epoch}`,
       hasMore: false,
@@ -392,6 +392,26 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(store.listRoutines()).toEqual([]);
       expect(store.getOutbox()).toEqual([]);
     });
+  });
+
+  it("keeps an op's version when it's queued ahead of the rest", async () => {
+    const { store } = await setup(N);
+    await addWorkout(store);
+    await store.transaction((tx) =>
+      tx.prependOutbox({
+        opId: newId(),
+        entity: "routine",
+        rowId: newId(),
+        kind: "upsert",
+        fields: { weekdays: [1] },
+        createdAt: 0,
+        minProtocol: N,
+      }),
+    );
+    expect(store.getOutbox().map((op) => op.minProtocol)).toEqual([
+      N,
+      undefined,
+    ]);
   });
 
   describe("version changes", () => {

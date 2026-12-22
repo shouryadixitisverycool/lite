@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 3.
+lite. Status: draft for review, 2026-12-15. Protocol version 4.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
@@ -78,11 +78,25 @@ Every request to `/v1/*` except `/v1/meta` carries `X-Lite-Protocol: <n>`, the c
 |---|---|---|
 | `n < minProtocolVersion` | `426 {"error":"protocol_too_old","minProtocolVersion":m}` | "Update lite to keep syncing." Logging keeps working offline and the outbox keeps growing. |
 | `min <= n <= protocolVersion` | Normal service | Nothing |
-| `n > protocolVersion` | `400 {"error":"protocol_too_new","protocolVersion":p}` | "Your lite server is older than this app. Ask whoever runs it to update." |
+| `n > protocolVersion` | `400 {"error":"protocol_too_new","protocolVersion":p}` | Nothing if the app still supports version `p`, see [below](#a-server-older-than-the-app). Otherwise "Your lite server is older than this app. Ask whoever runs it to update." |
 
 The app checks `/v1/meta` at launch and before each sync cycle if the last check is over an hour old, so it can show the banner without waiting for a failed request.
 
 Update order: server first, then apps. The server owner is in the friend group, so this is a message in the group chat, not a process.
+
+### A server older than the app
+
+The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/protocol/constants.ts`. It's 3 today. If the server's `protocolVersion` is at or above the floor, the app speaks the lower of the two versions, in the header of every request and of the live socket. Below the floor it stops and shows the banner.
+
+Someone sets the floor by hand in each release. It isn't "one below the current version", because each step down needs a check of what the older server would get wrong. Version 2 servers are below it because they reject private workouts and comments.
+
+**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. `routine.weekdays` is the only one. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting.
+
+**When the version goes down**, because the server was rolled back or because `/v1/meta` and `/v1/sync` disagree during a deploy, the server answers `400 protocol_too_new`. The app reads `/v1/meta` again and repeats the cycle once on the lower version. It keeps its cursor.
+
+**When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check.
+
+One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them.
 
 ### What bumps which number
 
@@ -111,6 +125,9 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 1 | 1 | First version |
 | 2 | 1 | `sides` on `exerciseEntry` and `customExercise`, for [per-side lifts](sync/data-model.md#per-side-lifts) |
 | 3 | 1 | `private` on `workout`, `emoji` and whole-workout targets on `reaction`, the `comment` entity, reactions and comments nested in pulled workouts, and `people`. See [social.md](sync/social.md). |
+| 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
+
+**Why version 4 keeps `minProtocolVersion` at 1.** An older app doesn't show the days, and that is all. It never sends `weekdays`, so its edits leave them alone. If it copies a routine, the copy is unscheduled.
 
 **Why version 3 keeps `minProtocolVersion` at 1.** Older apps show less, not something false, and the server hides private workouts from friends on every version. [social.md](sync/social.md#is-this-breaking) goes through each case.
 
@@ -127,7 +144,7 @@ Updating the app fixes the volume it shows, because the first sync after an upda
 
 ### Cursor reset on upgrade
 
-An old client ignores entities it doesn't know, but its cursor still moves past them. After it upgrades, it would never receive them. So when the app's protocol version changes, the client discards its cursor and does a full pull on the next sync. See [first sync](sync/push-pull.md#first-sync-and-full-resync). The server can also force this with `"reset": true` in a pull response.
+An old client ignores entities it doesn't know, but its cursor still moves past them. After it upgrades, it would never receive them. So when the protocol version it speaks goes up, the client discards its cursor and does a full pull on the next sync. See [first sync](sync/push-pull.md#first-sync-and-full-resync). The server can also force this with `"reset": true` in a pull response.
 
 ### Watch and phone
 
@@ -193,7 +210,8 @@ The server's 10 s request deadline is longer than the initial 6 s response-start
 | `429` or `5xx` with `Retry-After` | Wait at least `Retry-After`, then retry |
 | `413` | Halve the batch and retry at once. A single operation that still gets `413` is dropped with a local error. |
 | `401` | Stop. Ask the user to sign in. |
-| `426`, `400 protocol_too_new` | Stop. Show the banner. Check `/v1/meta` again on next launch. |
+| `400 protocol_too_new`, or `426` while speaking less than the app's own version | Check `/v1/meta` and repeat the cycle once with [the version both know](#a-server-older-than-the-app). If there is none, stop and show the banner. |
+| `426` on the app's own version | Stop. Show the banner. Check `/v1/meta` again on launch, on foreground and when the network returns. |
 | Other `4xx` | Log it, stop the sync loop for this session, and show "Sync error" in settings. It's a bug in the client or server. |
 | `200` with rejected operations | Not an error. See [rejected operations](sync/push-pull.md#rejected-operations). |
 
