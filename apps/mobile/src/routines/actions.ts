@@ -13,6 +13,7 @@ import {
   type Uuid,
   updateRoutine,
 } from "@lite/core";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -99,6 +100,7 @@ export function useGuardedWrite() {
  */
 export function useRoutineActions(onChanged: () => unknown) {
   const app = useAppStore();
+  const router = useRouter();
   const openWorkout = useOpenWorkout();
   const { write, busy, mounted } = useGuardedWrite();
 
@@ -144,7 +146,8 @@ export function useRoutineActions(onChanged: () => unknown) {
       if (r === null || !mounted.current) return;
       if (r.ok) {
         Haptic.confirm();
-        openWorkout();
+        // Swap this screen for the new workout, so back and the summary's Done go home (spec call 88).
+        router.replace("/workout");
         return;
       }
       if (r.error instanceof ActiveWorkoutExistsError) {
@@ -160,7 +163,7 @@ export function useRoutineActions(onChanged: () => unknown) {
       }
       failed("Couldn't start the workout", r.error);
     },
-    [app, openWorkout, write, failed, mounted],
+    [app, router, openWorkout, write, failed, mounted],
   );
 
   const duplicate = useCallback(
