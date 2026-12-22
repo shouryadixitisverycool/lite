@@ -237,7 +237,10 @@ export default function SelfWorkoutScreen() {
           }
         />
         <View style={styles.nums}>
-          <Num value={groupDigits(data.completedSetCount)} label="sets" />
+          <Num
+            value={groupDigits(data.completedSetCount)}
+            label={data.completedSetCount === 1 ? "set" : "sets"}
+          />
           <Num value={groupDigits(data.totalCompletedReps)} label="reps" />
           {data.prCount > 0 && (
             <Num

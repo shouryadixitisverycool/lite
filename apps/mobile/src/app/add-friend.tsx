@@ -125,9 +125,7 @@ export default function AddFriendScreen() {
               <Text
                 style={styles.stamped}
                 selectable
-                numberOfLines={
-                  now.kind === "ready" && mode === "friend" ? 3 : 1
-                }
+                numberOfLines={1}
                 adjustsFontSizeToFit
                 accessibilityLabel={
                   now.kind === "ready"
@@ -137,7 +135,11 @@ export default function AddFriendScreen() {
                     : host
                 }
               >
-                {now.kind === "ready" ? now.text : host}
+                {now.kind !== "ready"
+                  ? host
+                  : mode === "friend"
+                    ? `${host} · ${now.text.slice(-4)}`
+                    : now.text}
               </Text>
               <Text style={styles.expires}>
                 {now.kind === "ready"

@@ -37,9 +37,12 @@ import {
 import type { LocalDb } from "@/data/app-store";
 import { Detents, Fault, Field, Pad } from "@/iron/kit";
 import { PLATES } from "@/iron/load";
+import { BAR_ROT } from "@/iron/loader";
+import type { V3 } from "@/iron/math";
 import type { NodeSpec } from "@/iron/stage";
 import { useLooseStage } from "@/iron/use-stage";
 import { confirmAction } from "@/settings/confirm";
+import { Haptic } from "@/ui/haptic";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { Text, themedStyles } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
@@ -190,8 +193,49 @@ function Account({
     onSignedIn(result.session, result.created);
   };
 
+  const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
-  useLooseStage();
+  // The bar from the splash comes along, and every answer puts a plate on it.
+  const filled = (
+    creating
+      ? [serverUrl, inviteCode, username, password]
+      : [serverUrl, username, password]
+  ).filter((v) => v.trim() !== "").length;
+  const roomy = height - top - bottom >= 720;
+  const nodes = useMemo((): NodeSpec[] => {
+    if (!roomy) return [];
+    const at: V3 = [width * 0.42, height - bottom - 236, 0];
+    const size = 82;
+    let x = 0;
+    return [
+      {
+        id: "bar",
+        model: { kind: "bar", label: "20" },
+        pos: at,
+        rot: BAR_ROT,
+        size,
+        heft: 0.4,
+        from: { pos: [at[0], -300, 0] },
+        exit: { pos: [width + 300, at[1], 0], fade: 0 },
+        shadow: { y: at[1] + size * 1.35, w: size * 1.7 },
+      },
+      ...PLATES.kg.slice(1, 2 + filled).map((spec, i): NodeSpec => {
+        const pos: V3 = [x + 0.012, 0, 0];
+        x += spec.t + 0.012;
+        return {
+          id: `answer-${i}`,
+          parent: "bar",
+          model: { kind: "plate", spec },
+          pos,
+          heft: 0.5,
+          from: { pos: [pos[0] + 2.6, 0, 0], fade: 0 },
+          exit: { pos: [pos[0] + 2.6, 0, 0], fade: 0 },
+          ...(i > 0 && { onSeat: () => Haptic.plateOn(0.4) }),
+        };
+      }),
+    ];
+  }, [roomy, width, height, bottom, filled]);
+  useLooseStage(nodes);
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { paddingTop: top }]}

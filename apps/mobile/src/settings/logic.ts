@@ -47,7 +47,7 @@ export function syncSummary(
   if (!diag.firstSyncDone)
     return {
       title: "Waiting for first sync",
-      detail: detail ?? "You can log in the meantime.",
+      detail: detail ?? "Logging works in the meantime.",
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   if (diag.pendingOutboxCount > 0)
@@ -159,9 +159,12 @@ export function csvErrorMessage(error: HevyCsvFormatError): {
     case "missing_columns":
       return {
         title: "This doesn't look like a Hevy export",
-        body: error.missingColumns?.length
-          ? `It's missing ${error.missingColumns.join(", ")}. In Hevy, use Settings › Export & import data › Export workouts, then pick that file.`
-          : "In Hevy, use Settings › Export & import data › Export workouts, then pick that file.",
+        // Most of them missing means it's some other file. A list won't help.
+        body: `${
+          error.missingColumns?.length && error.missingColumns.length <= 3
+            ? `It's missing ${error.missingColumns.join(", ")}. `
+            : ""
+        }In Hevy, use Settings › Export & import data › Export workouts.`,
       };
     default:
       return {

@@ -16,6 +16,5 @@ export function tagNode(o: {
     heft: 0.35,
     from: { pos: [o.x, o.y - 500, 0], rot: [0.4, -1, 0.4] },
     exit: { pos: [o.x, o.y - 560, 0], fade: 0 },
-    shadow: { y: o.y + o.width * 0.42, w: o.width * 0.42 },
   };
 }

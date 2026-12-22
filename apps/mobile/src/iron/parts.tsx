@@ -29,7 +29,9 @@ export function Num({
       <Text
         style={{
           fontSize: size,
-          lineHeight: size * 1.04,
+          // Room for the tail of a "g", taken back outside the box.
+          lineHeight: size * 1.2,
+          marginVertical: size * -0.08,
           fontWeight: "800",
           color: brass ? c.brass : c.text,
         }}
