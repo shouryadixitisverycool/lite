@@ -7,3 +7,6 @@ jest.mock("react-native-safe-area-context", () => {
   const mock = require("react-native-safe-area-context/jest/mock");
   return mock.default ?? mock;
 });
+
+// Each test brings its own database, and the app keeps the first one it opens.
+beforeEach(() => require("@/data/local-db").forgetLocalDb());
