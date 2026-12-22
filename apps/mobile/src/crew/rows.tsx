@@ -55,7 +55,7 @@ export function BodyRow({
         <T
           as="title"
           numberOfLines={2}
-          style={{ fontSize: 17, lineHeight: 21 }}
+          style={right ? styles.beside : styles.alone}
         >
           {title}
         </T>
@@ -137,6 +137,9 @@ export function Num({
 }
 
 const styles = StyleSheet.create({
+  alone: { fontSize: 17, lineHeight: 21 },
+  /** A size down next to a number, so a lift's name still fits. */
+  beside: { fontSize: 15, lineHeight: 19 },
   row: {
     flexDirection: "row",
     alignItems: "center",

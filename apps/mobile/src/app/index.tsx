@@ -209,9 +209,22 @@ export default function CrewScreen() {
       move: "offer",
       yaw: -x * 0.22,
     });
-    return out;
+    const host = out.find((f) => f.id === at);
+    if (!host) return out;
+    // Whoever is in the way steps aside. People further back stay put.
+    const clear = meet === at ? 1.7 : 1.35;
+    return out.map((f) => {
+      const dx = f.at[0] - host.at[0];
+      if (f === host || (f.id === me.id && meet === at)) return f;
+      if (f.at[1] < host.at[1] - 0.3 || Math.abs(dx) >= clear) return f;
+      return {
+        ...f,
+        at: [host.at[0] + (dx < 0 ? -clear : clear), f.at[1]] as const,
+      };
+    });
   }, [
     app.ownerId,
+    at,
     crew.heatOf,
     hands,
     me,
