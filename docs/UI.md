@@ -106,7 +106,10 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
-- A set rests for the exercise's own rest, or else the default: 1:30, or any time up to an hour typed in Settings. The default stays on the phone, so the watch still uses 1:30.
+- A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
+- "Rest timer" in the exercise's menu picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
+- Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out forgets them all.
+- The remembered rests and the default stay on the phone. So the watch rests as the routine says, or else 1:30.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest. The watch doesn't follow it.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
@@ -166,7 +169,7 @@ ARCHITECTURE.md describes the screen. From the research:
 One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
-- **Rest timer.** Start after each set, Default rest, "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
+- **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.

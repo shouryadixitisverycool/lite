@@ -41,7 +41,6 @@ import {
   moveEntry,
   nextSetType,
   prBannerTitle,
-  REST_OPTIONS,
   restLabel,
   SET_TYPE_HINTS,
   SET_TYPE_LABELS,
@@ -87,6 +86,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
+import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import {
   digitsLabel,
@@ -124,6 +124,7 @@ type SheetState =
   | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
   | { kind: "rest"; entryId: Uuid }
+  | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | null;
 
@@ -188,6 +189,7 @@ export function WorkoutScreen({
     endRestOf,
     restDirection,
     restSettings,
+    setExerciseRest,
     stopwatch,
     setStopwatch,
   } = useActiveWorkout();
@@ -252,6 +254,18 @@ export function WorkoutScreen({
     resolveExercise(exerciseId, catalog.customById);
   const nameOf = (exerciseId: Uuid) =>
     exerciseOf(exerciseId)?.name ?? "Unknown exercise";
+  /** The routine's rest, or else the one remembered on this phone. Null: the default. */
+  const restOf = (entry: EntryView) =>
+    entry.restSeconds ?? restSettings.exercises[entry.exerciseId] ?? null;
+  /** A rest from the routine changes for this workout only. Default drops both. */
+  const pickRest = (entry: EntryView, seconds: number | null) => {
+    if (seconds === null || entry.restSeconds === null)
+      setExerciseRest(entry.exerciseId, seconds);
+    if (entry.restSeconds !== null)
+      void write((tx) =>
+        edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
+      );
+  };
   // The set being timed. Its set can go or get logged from another device, and that ends the stopwatch.
   const timingEntry = stopwatch
     ? view.entries.find((e) =>
@@ -467,7 +481,7 @@ export function WorkoutScreen({
     const s = restSecondsAfter(
       types,
       entry.sets.indexOf(set),
-      entry.restSeconds,
+      restOf(entry),
       restSettings.defaultSeconds,
     );
     const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
@@ -550,13 +564,13 @@ export function WorkoutScreen({
     if (sheet?.kind === "entry")
       return {
         title: name,
-        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, restSettings.defaultSeconds).toLowerCase()}`,
+        subtitle: `Rest ${restLabel(restOf(sheetEntry), restSettings.defaultSeconds).toLowerCase()}`,
         actions: entryActions({
           entry: sheetEntry,
           index: sheetIndex,
           count: view.entries.length,
           name,
-          defaultRest: restSettings.defaultSeconds,
+          rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
           onMove: (d) => move(sheetEntry.id, d),
           onNote: () =>
             setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
@@ -568,14 +582,12 @@ export function WorkoutScreen({
       return {
         title: "Rest timer",
         subtitle: `After each set of ${name}`,
-        actions: REST_OPTIONS.map((seconds) => ({
-          label: restLabel(seconds, restSettings.defaultSeconds),
-          selected: sheetEntry.restSeconds === seconds,
-          onPress: () =>
-            void write((tx) =>
-              edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
-            ),
-        })),
+        actions: restActions({
+          seconds: restOf(sheetEntry),
+          defaultSeconds: restSettings.defaultSeconds,
+          onPick: (seconds) => pickRest(sheetEntry, seconds),
+          onOther: () => setSheet({ kind: "restTime", entryId: sheetEntry.id }),
+        }),
       };
     if (sheet?.kind === "set")
       return setSheetContent({
@@ -694,6 +706,7 @@ export function WorkoutScreen({
                 app={app}
                 entry={entry}
                 exercise={exercise}
+                rest={restOf(entry)}
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
@@ -852,6 +865,17 @@ export function WorkoutScreen({
         actions={content?.actions ?? []}
         onClose={() => setSheet(null)}
       />
+      {sheet?.kind === "restTime" && sheetEntry && (
+        <RestSheet
+          title={nameOf(sheetEntry.exerciseId)}
+          seconds={restOf(sheetEntry) || restSettings.defaultSeconds}
+          onDone={(seconds) => {
+            setSheet(null);
+            pickRest(sheetEntry, seconds);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </View>
   );
 }
@@ -957,7 +981,7 @@ function entryActions(o: {
   index: number;
   count: number;
   name: string;
-  defaultRest: number;
+  rest: string;
   onMove: (direction: -1 | 1) => void;
   onNote: () => void;
   onRest: () => void;
@@ -982,7 +1006,7 @@ function entryActions(o: {
     },
     {
       label: "Rest timer",
-      hint: restLabel(o.entry.restSeconds, o.defaultRest),
+      hint: o.rest,
       onPress: o.onRest,
     },
     {
@@ -1155,6 +1179,8 @@ function OpenEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
+  /** Its own rest, or null for the default. */
+  rest: number | null;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1180,9 +1206,7 @@ function OpenEntry(props: {
   const name = props.exercise?.name ?? "Unknown exercise";
   const subtitle = [
     props.exercise ? exerciseSubtitle(props.exercise) : "",
-    entry.restSeconds !== null
-      ? `rest ${restLabel(entry.restSeconds).toLowerCase()}`
-      : "",
+    props.rest !== null ? `rest ${restLabel(props.rest).toLowerCase()}` : "",
   ]
     .filter(Boolean)
     .join(", ");

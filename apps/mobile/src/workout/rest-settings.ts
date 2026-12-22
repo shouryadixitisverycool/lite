@@ -1,4 +1,4 @@
-import { DEFAULT_REST_SECONDS } from "@lite/core";
+import { DEFAULT_REST_SECONDS, type Uuid } from "@lite/core";
 import Storage from "expo-sqlite/kv-store";
 
 /** How rests behave, from Settings. On this phone only: the profile that syncs has no fields for them. */
@@ -7,6 +7,8 @@ export interface RestSettings {
   on: boolean;
   /** The rest of an exercise without its own. */
   defaultSeconds: number;
+  /** The rest last picked for an exercise in a workout, by exercise. 0 is off. A routine's own rest wins over it. */
+  exercises: Readonly<Record<Uuid, number>>;
   sound: boolean;
   vibration: boolean;
   /** Three one-second pulses in place of two short ones. */
@@ -21,6 +23,7 @@ export interface RestSettings {
 export const REST_SETTINGS: RestSettings = {
   on: true,
   defaultSeconds: DEFAULT_REST_SECONDS,
+  exercises: {},
   sound: false,
   vibration: true,
   longVibration: false,
@@ -40,3 +43,10 @@ export const loadRestSettings = async (): Promise<RestSettings> => ({
 
 export const saveRestSettings = (settings: RestSettings) =>
   Storage.setItem(KEY, JSON.stringify(settings));
+
+/** For signing out: the next account starts without them. The other settings belong to the phone. */
+export async function forgetExerciseRests(): Promise<void> {
+  const settings = await loadRestSettings();
+  if (Object.keys(settings.exercises).length > 0)
+    await saveRestSettings({ ...settings, exercises: {} });
+}

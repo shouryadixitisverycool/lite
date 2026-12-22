@@ -43,6 +43,7 @@ import {
 import { hideRestNotification } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
+import { forgetExerciseRests } from "@/workout/rest-settings";
 import { saveRest } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
@@ -244,6 +245,8 @@ export function AppStoreProvider({
         void push.signOut();
         signingOut.current = false;
         await clearSession().catch(() => {});
+        // Only here: an expired sign-in keeps them.
+        await forgetExerciseRests().catch(() => {});
         setApp(null);
         setSession(null);
         return true;

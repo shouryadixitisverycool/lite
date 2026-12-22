@@ -671,6 +671,10 @@ describe("settings and Hevy import", () => {
     });
 
     it("signs out on the server and keeps local data", async () => {
+      mockKvStore.set(
+        "restSettings",
+        JSON.stringify({ sound: true, exercises: { [LITE_WORKOUT]: 60 } }),
+      );
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
@@ -680,6 +684,11 @@ describe("settings and Hevy import", () => {
       expect(net.calls).toContain("POST /v1/logout");
       expect(sockets.some((x) => x.closed)).toBe(true);
       expect(mockSecureStore.has("session")).toBe(false);
+      // The rests of this account's exercises go. How the phone alerts stays.
+      expect(JSON.parse(mockKvStore.get("restSettings") ?? "")).toMatchObject({
+        sound: true,
+        exercises: {},
+      });
       // Workouts stay.
       expect(
         sql("SELECT id FROM workouts WHERE id = ?", LITE_WORKOUT),

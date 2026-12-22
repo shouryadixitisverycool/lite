@@ -559,21 +559,16 @@ describe("active workout", () => {
       ).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
 
-    // Rest override, from the exercise's menu.
+    // A rest from the exercise's menu, remembered on the phone.
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
     await fireEvent.press(screen.getByRole("button", { name: "Rest timer" }));
     await fireEvent.press(await screen.findByRole("button", { name: "2:00" }));
-    await waitFor(() =>
-      expect(
-        row(
-          "SELECT rest_seconds FROM exercise_entries WHERE id = ?",
-          ROW_ENTRY,
-        ),
-      ).toEqual({ rest_seconds: 120 }),
-    );
     expect(await screen.findByText(/rest 2:00$/)).toBeTruthy();
+    expect(JSON.parse(mockKvStore.get("restSettings") ?? "")).toMatchObject({
+      exercises: { [ROW]: 120 },
+    });
 
     // An exercise note.
     await fireEvent.press(
@@ -1346,6 +1341,114 @@ describe("active workout", () => {
         await waitFor(() =>
           expect(shown().endsAt - shown().startedAt).toBe(60_000),
         );
+      });
+
+      describe("by exercise", () => {
+        const rests = () =>
+          JSON.parse(mockKvStore.get("restSettings") ?? "{}").exercises;
+        const length = () => shown().endsAt - shown().startedAt;
+        const entryRest = () =>
+          row(
+            "SELECT rest_seconds FROM exercise_entries WHERE id = ?",
+            BENCH_ENTRY,
+          );
+        const menu = async () => {
+          await press(`${BENCH_NAME} options`);
+          await press("Rest timer");
+        };
+
+        it("remembers any typed rest, also after a restart, and forgets it on Default", async () => {
+          set({ defaultSeconds: 60 });
+          await open();
+          await menu();
+          await press("Other");
+          for (const key of ["2", "1", "5"]) await press(key);
+          await press("Done");
+          await screen.findByText(/rest 2:15/);
+          expect(rests()).toEqual({ [BENCH]: 135 });
+          expect(entryRest()).toEqual({ rest_seconds: null });
+
+          await cleanup();
+          await open();
+          await screen.findByText(/rest 2:15/);
+          await logSet2();
+          expect(length()).toBe(135_000);
+
+          await menu();
+          expect(
+            screen.getByRole("button", { name: "2:15" }).props
+              .accessibilityState,
+          ).toMatchObject({ selected: true });
+          await press("Default (1:00)");
+          expect(rests()).toEqual({});
+          await fireEvent.press(
+            screen.getByRole("checkbox", { name: "Set 3 done" }),
+          );
+          await waitFor(() => expect(length()).toBe(60_000));
+        });
+
+        it("starts no rest after an exercise set to Off", async () => {
+          set({ exercises: { [BENCH]: 0 } });
+          await open();
+          await screen.findByText(/rest off/);
+          await fireEvent.press(
+            screen.getByRole("checkbox", { name: "Set 2 done" }),
+          );
+          await screen.findByText(/ 2 of 4 sets/);
+          expect(mockRestNotification.show).not.toHaveBeenCalled();
+        });
+
+        it("lets a routine's rest win, and changes that one for this workout only", async () => {
+          set({ exercises: { [BENCH]: 45 } });
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          await press("2:00");
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: 120 }),
+          );
+          expect(rests()).toEqual({ [BENCH]: 45 });
+          await logSet2();
+          expect(length()).toBe(120_000);
+          // Default means the default, so it drops both.
+          await menu();
+          await press("Default (1:30)");
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: null }),
+          );
+          expect(rests()).toEqual({});
+        });
+
+        it("lists them in Settings, to change or remove", async () => {
+          set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
+          await open();
+          await openSettings();
+          await press("Rest by exercise, 2");
+          await press(`${ROW_NAME}, Off`);
+          await press("1:00");
+          await screen.findByRole("button", { name: `${ROW_NAME}, 1:00` });
+          await press(`${BENCH_NAME}, 2:15`);
+          await press("Default (1:30)");
+          await waitFor(() => expect(rests()).toEqual({ [ROW]: 60 }));
+          expect(
+            screen.queryByRole("button", { name: `${BENCH_NAME}, 2:15` }),
+          ).toBeNull();
+          await press(`${ROW_NAME}, 1:00`);
+          await press("Default (1:30)");
+          await act(async () => expoRouter.back());
+          await screen.findByRole("switch", { name: "Start after each set" });
+          expect(
+            screen.queryByRole("button", { name: /^Rest by exercise/ }),
+          ).toBeNull();
+          expect(
+            JSON.parse(mockKvStore.get("restSettings") ?? ""),
+          ).toMatchObject({ sound: true, exercises: {} });
+        });
       });
 
       it("refuses a default over an hour", async () => {

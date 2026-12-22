@@ -89,7 +89,11 @@ interface ActiveWorkoutState {
   restSettings: RestSettings;
   /** Changes these settings only. Turning rests off ends the running one. */
   setRestSettings(change: Partial<RestSettings>): void;
+  /** Remembers the rest of an exercise for every workout, or forgets it (null). */
+  setExerciseRest(exerciseId: Uuid, seconds: number | null): void;
 }
+
+type SettingsChange = (current: RestSettings) => Partial<RestSettings>;
 
 const Context = createContext<ActiveWorkoutState | null>(null);
 
@@ -138,7 +142,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [savedSettings, setSavedSettings] = useState<RestSettings | null>(null);
   const latestSettings = useRef<RestSettings | null>(null);
   /** Changes from before the read landed, to go on top of what it finds. */
-  const earlySettings = useRef<Partial<RestSettings>[]>([]);
+  const earlySettings = useRef<SettingsChange[]>([]);
   const restSettings = savedSettings ?? REST_SETTINGS;
   const [restLoaded, setRestLoaded] = useState(false);
   // Undefined until read. A Start or Stop before the read lands wins over it.
@@ -235,13 +239,16 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const setRestSettings = useCallback(
-    (change: Partial<RestSettings>) => {
+  const changeSettings = useCallback(
+    (change: SettingsChange) => {
       if (!latestSettings.current) {
         earlySettings.current.push(change);
         return;
       }
-      const next = { ...latestSettings.current, ...change };
+      const next = {
+        ...latestSettings.current,
+        ...change(latestSettings.current),
+      };
       latestSettings.current = next;
       setSavedSettings(next);
       if (!next.on && latestRest.current)
@@ -252,14 +259,29 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     },
     [setRest],
   );
+  const setRestSettings = useCallback(
+    (change: Partial<RestSettings>) => changeSettings(() => change),
+    [changeSettings],
+  );
+  const setExerciseRest = useCallback(
+    (exerciseId: Uuid, seconds: number | null) =>
+      changeSettings(({ exercises }) => {
+        const { [exerciseId]: _, ...others } = exercises;
+        return {
+          exercises:
+            seconds === null ? others : { ...others, [exerciseId]: seconds },
+        };
+      }),
+    [changeSettings],
+  );
   useEffect(() => {
     if (!restLoaded) return;
     for (const change of earlySettings.current.splice(0))
-      setRestSettings(change);
+      changeSettings(change);
     // A set logged before the read landed started one, though rests are off.
     if (!latestSettings.current?.on && latestRest.current)
       setRest(latestRest.current.workoutId, null);
-  }, [restLoaded, setRest, setRestSettings]);
+  }, [restLoaded, setRest, changeSettings]);
   // Until they're read, the notification keeps the ones it has. Only on a change of these four, because it ends a ring.
   const { sound, vibration, longVibration, keepRinging } = restSettings;
   useEffect(() => {
@@ -329,6 +351,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setRestDirection,
       restSettings,
       setRestSettings,
+      setExerciseRest,
     }),
     [
       workout,
@@ -342,6 +365,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setRestDirection,
       restSettings,
       setRestSettings,
+      setExerciseRest,
     ],
   );
   return (
