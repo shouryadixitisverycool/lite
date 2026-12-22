@@ -43,6 +43,32 @@ describe("restState", () => {
   });
 });
 
+describe("restState counting up", () => {
+  const timer = startRest(t0, 90);
+  const up = (s: number, t = timer) => restState(t, at(s), "up");
+
+  it("shows the time since the set in every phase, from one start", () => {
+    expect(up(0)).toEqual({ phase: "resting", label: "0:00" });
+    expect(up(89.9)).toEqual({ phase: "resting", label: "1:29" });
+    expect(up(90)).toEqual({ phase: "ready", label: "1:30" });
+    expect(up(179.9)).toEqual({ phase: "ready", label: "2:59" });
+    expect(up(180)).toEqual({ phase: "over", label: "3:00" });
+    expect(up(61 * 60)).toEqual({ phase: "over", label: "61:00" });
+  });
+
+  it("keeps the elapsed time when the end moves", () => {
+    const longer = { ...timer, endsAt: timer.endsAt + 15_000 };
+    const shorter = { ...timer, endsAt: timer.endsAt - 15_000 };
+    expect(up(80, longer)).toEqual({ phase: "resting", label: "1:20" });
+    expect(up(95, longer)).toEqual({ phase: "resting", label: "1:35" });
+    expect(up(80, shorter)).toEqual({ phase: "ready", label: "1:20" });
+  });
+
+  it("shows 0:00 when the phone's clock moves back past the start", () => {
+    expect(up(-5)).toEqual({ phase: "resting", label: "0:00" });
+  });
+});
+
 describe("restSecondsAfter", () => {
   it("uses the entry's rest, or 90 s when it has none", () => {
     expect(restSecondsAfter(["normal", "normal"], 0, 120)).toBe(120);

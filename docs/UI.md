@@ -54,11 +54,12 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
 
-- Three phases, from LiftLog: resting, then ready, then over (counting up as "+0:12"). One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
-- Store `endsAt`, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
+- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
+- The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
+- Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch gets the same value as `restEndsAt` and schedules its own buzz.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
-- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows the time left and no total.
+- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 
 ## The PR moment
@@ -101,6 +102,7 @@ ARCHITECTURE.md describes the screen. From the research:
 One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
+- **Workout.** Rest timer: "Counts down" (default) or "Counts up" (see "Rest timer"). On this phone only.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
 - **Server.** The URL, your username, and a one-time sign-up code to share with someone who has no account yet.

@@ -12,10 +12,11 @@ import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
 import { seedSettingsPreview } from "@/settings/preview";
 import { ProfileSection } from "@/settings/profile-section";
+import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
-/** Profile, sync status and errors, the Hevy import, the server, devices and sign-out. */
+/** Profile, the rest timer, sync status and errors, the Hevy import, the server, devices and sign-out. */
 export default function SettingsScreen() {
   const styles = useStyles();
   const c = useColors();
@@ -69,6 +70,7 @@ export default function SettingsScreen() {
             savedName={diag.profile?.displayName ?? null}
             onSaved={refresh}
           />
+          <RestSection />
           <SyncSection
             diag={diag}
             refresh={refresh}

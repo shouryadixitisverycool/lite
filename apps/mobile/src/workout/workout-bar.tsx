@@ -65,7 +65,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** "Push A, 24 min" with the rest countdown on the right. One tap goes back to the workout. */
+/** "Push A, 24 min" with the rest time on the right. One tap goes back to the workout. */
 export function WorkoutBar({
   workout,
   bottomInset,
@@ -75,7 +75,8 @@ export function WorkoutBar({
 }) {
   const styles = useStyles();
   const openWorkout = useOpenWorkout();
-  const { rest } = useActiveWorkout();
+  const { rest, restDirection } = useActiveWorkout();
+  const up = restDirection === "up";
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     // Seconds matter only while resting. The elapsed time shows whole minutes.
@@ -87,19 +88,27 @@ export function WorkoutBar({
   const title = workout.title.trim() || "Workout";
   const elapsed =
     durationLabel(Math.max(0, now - Date.parse(workout.startedAt))) ?? "";
-  const state = rest ? restState(rest, now) : null;
+  const state = rest ? restState(rest, now, restDirection) : null;
   // Ready and over invert the bar, as they do the rest strip (spec call 1).
   const inverted = state !== null && state.phase !== "resting";
   const restText =
-    state === null ? null : state.phase === "ready" ? "Ready" : state.label;
+    state === null
+      ? null
+      : state.phase !== "ready"
+        ? state.label
+        : up
+          ? `Ready ${state.label}`
+          : "Ready";
   const restSpoken =
     state === null
       ? ""
       : state.phase === "resting"
-        ? `, resting ${state.label}`
-        : state.phase === "ready"
-          ? ", rest ready"
-          : `, rest over ${state.label}`;
+        ? `, resting ${up ? "for " : ""}${state.label}`
+        : up
+          ? `, rest ${state.phase}, rested for ${state.label}`
+          : state.phase === "ready"
+            ? ", rest ready"
+            : `, rest over ${state.label}`;
 
   return (
     <Pressable

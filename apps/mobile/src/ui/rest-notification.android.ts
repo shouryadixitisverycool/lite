@@ -1,4 +1,4 @@
-import type { RestPhase, RestTimer } from "@lite/core";
+import type { RestDirection, RestPhase, RestTimer } from "@lite/core";
 import { requireOptionalNativeModule } from "expo";
 import { PermissionsAndroid, Platform } from "react-native";
 
@@ -22,12 +22,20 @@ const TITLES: Record<RestPhase, string> = {
   over: "Rest over",
 };
 
-export function showRestNotification(timer: RestTimer, phase: RestPhase) {
+export function showRestNotification(
+  timer: RestTimer,
+  phase: RestPhase,
+  direction: RestDirection,
+) {
   const overAt = timer.endsAt + timer.readyMs;
   native?.show(
     TITLES[phase],
-    phase === "resting" ? timer.endsAt : overAt,
-    phase !== "over",
+    direction === "up"
+      ? timer.startedAt
+      : phase === "resting"
+        ? timer.endsAt
+        : overAt,
+    direction === "down" && phase !== "over",
     // At least a minute, so a repost after JS slept past the stale point still expires.
     Math.max(overAt + STALE_MS - Date.now(), 60_000),
   );
