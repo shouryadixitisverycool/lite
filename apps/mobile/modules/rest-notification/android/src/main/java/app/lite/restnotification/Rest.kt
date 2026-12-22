@@ -87,3 +87,34 @@ internal data class RestState(val rest: Rest?, val change: RestChange?) {
   fun acknowledge(saved: RestChange?): RestState =
     if (saved == change) copy(change = null) else this
 }
+
+/** How a phase alerts, from the app's Settings. The defaults match src/workout/rest-settings.ts. */
+internal data class AlertSettings(
+  val sound: Boolean = false,
+  val vibration: Boolean = true,
+  /** Repeats the alert until someone reacts to it. */
+  val keepRinging: Boolean = false
+) {
+  /**
+   * With the app in front JS plays a haptic, which is enough unless the alert should be heard or
+   * go on.
+   */
+  val alertsInFront get() = sound || (vibration && keepRinging)
+
+  /** Android fixes a channel's sound and vibration when it is made, so each pair has its own. */
+  val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") + (if (vibration) "_vibration" else "")
+
+  val channelName get() = when {
+    sound && vibration -> "Rest timer, sound and vibration"
+    sound -> "Rest timer, sound"
+    vibration -> "Rest timer, vibration"
+    else -> "Rest timer, silent"
+  }
+
+  companion object {
+    val ALL = listOf(true, false).flatMap { s -> listOf(true, false).map { v -> AlertSettings(s, v) } }
+  }
+}
+
+/** A phase of a rest, as last put on the lock screen. */
+internal data class Posted(val rest: Rest, val phase: Rest.Phase)

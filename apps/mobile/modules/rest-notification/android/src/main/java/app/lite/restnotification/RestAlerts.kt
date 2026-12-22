@@ -1,6 +1,7 @@
 package app.lite.restnotification
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -8,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -15,15 +17,15 @@ import com.facebook.react.bridge.ReactContext
 import com.facebook.react.common.LifecycleState
 import java.lang.ref.WeakReference
 
-private const val CHANNEL_ID = "rest_timer_alerts"
-// A channel's vibration is fixed once it exists, and this one never vibrated.
-private const val OLD_CHANNEL_ID = "rest_timer"
+/** Channels of earlier versions. The ones now are in [AlertSettings.channelId]. */
+private val OLD_CHANNEL_IDS = listOf("rest_timer", "rest_timer_alerts")
 private const val NOTIFICATION_ID = 1
 private const val STOP_ACTION = "app.lite.rest.STOP"
 private const val MORE_ACTION = "app.lite.rest.MORE"
 /** Tells a running JS to read the change. In src/ui/rest-notification.android.ts too. */
 private const val CHANGED_EVENT = "restNotificationChanged"
-private val VIBRATION = longArrayOf(0, 300, 200, 300)
+/** Three of a second each. It starts with a gap, so a repeat doesn't run into the pulse before it. */
+private val VIBRATION = longArrayOf(300, 1000, 300, 1000, 300, 1000)
 
 /**
  * Keeps the notification on the rest's current phase without JS. An alarm starts [RestAlarmReceiver]
@@ -34,16 +36,29 @@ private val VIBRATION = longArrayOf(0, 300, 200, 300)
 internal object RestAlerts {
   /** Null in a process Android started for the alarm. */
   private var app: WeakReference<ReactContext>? = null
-  /** JS started, moved or ended (null) the rest. The user did that, so it never vibrates. */
+  /** What this process last put on the lock screen. */
+  private var posted: Posted? = null
+
+  /**
+   * JS started, moved or ended (null) the rest. The user did that, so it is silent, and stops an
+   * alert that still rings. With `alert`, JS says instead that the next phase began in front.
+   */
   @Synchronized
-  fun set(context: ReactContext, rest: Rest?) {
+  fun set(context: ReactContext, rest: Rest?, alert: Boolean) {
     app = WeakReference(context)
+    // The alarm got here first. Posting again would cut its alert short.
+    if (alert && rest != null && isPosted(rest)) return
     val store = RestStore(context)
     val state = store.state.set(rest)
     // JS is behind a press. The notification shows that already.
     if (state.rest != rest) return
     store.state = state
-    update(context, rest, vibrate = false)
+    update(context, rest, alert && store.alerts.alertsInFront)
+  }
+
+  @Synchronized
+  fun setAlerts(context: Context, alerts: AlertSettings) {
+    RestStore(context).alerts = alerts
   }
 
   @Synchronized
@@ -61,28 +76,34 @@ internal object RestAlerts {
 
   @Synchronized
   fun onAlarm(context: Context) {
-    val rest = RestStore(context).state.rest ?: return
+    val store = RestStore(context)
+    val rest = store.state.rest ?: return
     // In front, JS plays the haptic. AppState in JS reads the same state.
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
-    update(context, rest, vibrate = !inFront)
+    // JS got here first.
+    if (inFront && isPosted(rest)) return
+    update(context, rest, !inFront || store.alerts.alertsInFront)
   }
+
+  private fun isPosted(rest: Rest) = posted == Posted(rest, rest.phase(System.currentTimeMillis()))
 
   /** Stop or "+1 min" on the notification. */
   @Synchronized
   fun onPress(context: Context, stop: Boolean) {
     val store = RestStore(context)
     store.state = store.state.press(stop, System.currentTimeMillis())
-    update(context, store.state.rest, vibrate = false)
+    update(context, store.state.rest, alert = false)
     app?.get()?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent(CHANGED_EVENT)
   }
 
-  private fun update(context: Context, rest: Rest?, vibrate: Boolean) {
+  private fun update(context: Context, rest: Rest?, alert: Boolean) {
     val now = System.currentTimeMillis()
     val live = rest?.takeIf { now < it.goneAt }
     schedule(context, live, now)
+    posted = live?.let { Posted(it, it.phase(now)) }
     if (live == null) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     // Still resting after an alarm means the phone's clock was set back.
-    else notify(context, live, now, vibrate && now >= live.endsAt)
+    else notify(context, live, now, alert && now >= live.endsAt)
   }
 
   /** One alarm at a time, for the next phase. It replaces or cancels the one before. */
@@ -97,11 +118,12 @@ internal object RestAlerts {
     alarms.setExactOrLate(at, pending)
   }
 
-  private fun notify(context: Context, rest: Rest, now: Long, vibrate: Boolean) {
+  private fun notify(context: Context, rest: Rest, now: Long, alert: Boolean) {
     val manager = NotificationManagerCompat.from(context)
     // Missing permission (Android 13+, not yet granted): the in-app rest bar still works.
     if (!manager.areNotificationsEnabled()) return
-    createChannel(manager)
+    val alerts = RestStore(context).alerts
+    createChannel(manager, alerts)
     val open = PendingIntent.getActivity(
       context,
       0,
@@ -112,9 +134,9 @@ internal object RestAlerts {
     val over = now >= rest.overAt
     // Android 15+ plays an app's second alert within a minute at 30% strength, unless it is an alarm
     // or timer. That category also gets past Do Not Disturb, so it is used only while that is off.
-    val timer = vibrate &&
+    val timer = alert &&
       manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
-    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+    val builder = NotificationCompat.Builder(context, alerts.channelId)
       .setSmallIcon(R.drawable.rest_timer_24)
       .setContentTitle(if (resting) "Resting" else if (over) "Rest over" else "Ready")
       .setContentText(rest.label.ifEmpty { null })
@@ -127,17 +149,22 @@ internal object RestAlerts {
       // The default, private, hides the time on a secure lock screen.
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOngoing(true)
-      .setSilent(!vibrate)
-      // Before channels (Android 7), the notification carries the vibration.
-      .setVibrate(VIBRATION)
+      .setSilent(!alert)
+      // Before channels (Android 7), the notification carries these three.
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setVibrate(if (alerts.vibration) VIBRATION else null)
+      .setSound(if (alerts.sound) Settings.System.DEFAULT_NOTIFICATION_URI else null)
       .setShowWhen(true)
       .setWhen(if (rest.countUp) rest.startedAt else if (resting) rest.endsAt else rest.overAt)
       .setUsesChronometer(true)
       .setChronometerCountDown(!rest.countUp && !over)
       .setRequestPromotedOngoing(true)
       .setTimeoutAfter(rest.goneAt - now)
+    val notification = builder.build()
+    // Until someone opens the shade or the app, or presses a button.
+    if (alert && alerts.keepRinging) notification.flags = notification.flags or Notification.FLAG_INSISTENT
     try {
-      manager.notify(NOTIFICATION_ID, builder.build())
+      manager.notify(NOTIFICATION_ID, notification)
     } catch (_: SecurityException) {
       // Permission revoked between the check and the post. Same as not granted.
     }
@@ -152,24 +179,32 @@ internal object RestAlerts {
     PendingIntent.FLAG_IMMUTABLE
   )
 
-  private fun createChannel(manager: NotificationManagerCompat) {
-    // Someone who silenced or blocked the old channel keeps that choice.
-    val importance = manager.getNotificationChannelCompat(OLD_CHANNEL_ID)?.importance
-      ?: NotificationManagerCompat.IMPORTANCE_DEFAULT
-    manager.createNotificationChannel(
-      NotificationChannelCompat.Builder(CHANNEL_ID, importance)
-        .setName("Rest timer")
-        .setVibrationPattern(VIBRATION)
-        .setSound(null, null)
-        .build()
-    )
-    manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+  /** Made when first used, so Android's settings list only the ones someone picked. */
+  private fun createChannel(manager: NotificationManagerCompat, alerts: AlertSettings) {
+    if (manager.getNotificationChannelCompat(alerts.channelId) != null) return
+    // Someone who silenced or blocked the rest timer before keeps that choice.
+    val lowered = (OLD_CHANNEL_IDS + AlertSettings.ALL.map { it.channelId })
+      .mapNotNull { manager.getNotificationChannelCompat(it)?.importance }
+      .filter { it < NotificationManagerCompat.IMPORTANCE_DEFAULT }
+      .minOrNull()
+    val channel = NotificationChannelCompat
+      .Builder(alerts.channelId, lowered ?: NotificationManagerCompat.IMPORTANCE_HIGH)
+      .setName(alerts.channelName)
+    if (alerts.vibration) channel.setVibrationPattern(VIBRATION)
+    // Without this line a channel gets the phone's notification sound.
+    if (!alerts.sound) channel.setSound(null, null)
+    manager.createNotificationChannel(channel.build())
+    OLD_CHANNEL_IDS.forEach(manager::deleteNotificationChannel)
   }
 }
 
-/** Only Android 12 and 12L let the user turn exact alarms off. The alert may then be late. */
+/** Only Android 12 and 12L let the user turn exact alarms off. */
+internal fun AlarmManager.exactAllowed() =
+  Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms()
+
+/** Without exact alarms the alert may be late. */
 internal fun AlarmManager.setExactOrLate(at: Long, pending: PendingIntent) {
-  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms())
+  if (exactAllowed())
     setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
   else setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
 }

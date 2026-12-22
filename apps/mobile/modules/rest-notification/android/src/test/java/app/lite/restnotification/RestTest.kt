@@ -2,7 +2,9 @@ package app.lite.restnotification
 
 import app.lite.restnotification.Rest.Phase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestTest {
@@ -112,5 +114,22 @@ class RestTest {
   fun `a press without a rest does nothing`() {
     val none = RestState(null, null)
     assertEquals(none, none.press(false, 50_000))
+  }
+
+  @Test
+  fun `each mix of sound and vibration has its own channel`() {
+    assertEquals(4, AlertSettings.ALL.map { it.channelId }.toSet().size)
+    assertEquals(4, AlertSettings.ALL.map { it.channelName }.toSet().size)
+    // A new ID here loses what people changed in Android's settings.
+    assertEquals("rest_timer_2_vibration", AlertSettings().channelId)
+    assertEquals(AlertSettings().channelId, AlertSettings(keepRinging = true).channelId)
+  }
+
+  @Test
+  fun `the notification alerts with the app in front only when a haptic is not enough`() {
+    assertFalse(AlertSettings().alertsInFront)
+    assertTrue(AlertSettings(sound = true, vibration = false).alertsInFront)
+    assertTrue(AlertSettings(keepRinging = true).alertsInFront)
+    assertFalse(AlertSettings(vibration = false, keepRinging = true).alertsInFront)
   }
 }

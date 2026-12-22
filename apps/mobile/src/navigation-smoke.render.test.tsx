@@ -32,6 +32,8 @@ const mockRestNotification = {
   hide: jest.fn(),
   pendingChange: jest.fn(() => ""),
   acknowledge: jest.fn(),
+  setAlerts: jest.fn(),
+  exactAlarmsOff: jest.fn(() => false),
 };
 
 let mockSqliteDb: DatabaseSync | null = null;

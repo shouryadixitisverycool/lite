@@ -1,6 +1,7 @@
 import type { RestDirection, RestTimer } from "@lite/core";
 import { requireOptionalNativeModule } from "expo";
 import { DeviceEventEmitter, PermissionsAndroid, Platform } from "react-native";
+import type { RestSettings } from "@/workout/rest-settings";
 import { REST_STALE_MS } from "@/workout/saved-rest";
 import type { RestChange } from "./rest-notification";
 
@@ -13,7 +14,11 @@ const native = requireOptionalNativeModule<{
     goneAt: number,
     countUp: boolean,
     label: string,
+    alert: boolean,
   ): void;
+  setAlerts(sound: boolean, vibration: boolean, keepRinging: boolean): void;
+  exactAlarmsOff(): boolean;
+  openExactAlarmSettings(): void;
   hide(): void;
   setStartAlarm(at: number): void;
   cancelStartAlarm(): void;
@@ -25,6 +30,7 @@ export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   label: string,
+  alert: boolean,
 ) {
   const overAt = timer.endsAt + timer.readyMs;
   native?.show(
@@ -34,7 +40,22 @@ export function showRestNotification(
     overAt + REST_STALE_MS,
     direction === "up",
     label,
+    alert,
   );
+}
+
+export function setRestAlerts({
+  sound,
+  vibration,
+  keepRinging,
+}: Pick<RestSettings, "sound" | "vibration" | "keepRinging">) {
+  native?.setAlerts(sound, vibration, keepRinging);
+}
+
+export const exactAlarmsOff = () => native?.exactAlarmsOff() ?? false;
+
+export function openExactAlarmSettings() {
+  native?.openExactAlarmSettings();
 }
 
 export function hideRestNotification() {

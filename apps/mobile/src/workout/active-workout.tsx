@@ -5,6 +5,7 @@ import {
   restState,
   type Uuid,
 } from "@lite/core";
+import { useKeepAwake } from "expo-keep-awake";
 import { usePathname, useRouter } from "expo-router";
 import {
   createContext,
@@ -28,11 +29,18 @@ import {
   hideRestNotification,
   onRestChange,
   readRestChange,
+  setRestAlerts,
   setStartAlarm,
   showRestNotification,
 } from "@/ui/rest-notification";
 import { readActiveWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
+import {
+  loadRestSettings,
+  REST_SETTINGS,
+  type RestSettings,
+  saveRestSettings,
+} from "./rest-settings";
 import {
   applyRestChange,
   loadRest,
@@ -77,6 +85,9 @@ interface ActiveWorkoutState {
   /** Which way every rest time counts, from Settings. */
   restDirection: RestDirection;
   setRestDirection(direction: RestDirection): void;
+  restSettings: RestSettings;
+  /** Changes these settings only. Turning rests off ends the running one. */
+  setRestSettings(change: Partial<RestSettings>): void;
 }
 
 const Context = createContext<ActiveWorkoutState | null>(null);
@@ -122,6 +133,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     null,
   );
   const restDirection = savedDirection ?? "down";
+  // Null until read, as for the direction. The ref has a change before the next render.
+  const [savedSettings, setSavedSettings] = useState<RestSettings | null>(null);
+  const latestSettings = useRef<RestSettings | null>(null);
+  const restSettings = savedSettings ?? REST_SETTINGS;
   const [restLoaded, setRestLoaded] = useState(false);
   // Undefined until read. A Start or Stop before the read lands wins over it.
   const [savedStopwatch, setSavedStopwatch] = useState<
@@ -132,6 +147,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       loadRestDirection().then(
         (d) => setSavedDirection((current) => current ?? d),
         () => {}, // Unreadable: it counts down, as by default.
+      ),
+      loadRestSettings().then(
+        (s) => {
+          latestSettings.current ??= s;
+          setSavedSettings(latestSettings.current);
+        },
+        () => {}, // Unreadable: the defaults.
       ),
       loadRest(Date.now(), readRestChange()).then(
         (r) => {
@@ -206,6 +228,24 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const setRestSettings = useCallback(
+    (change: Partial<RestSettings>) => {
+      const next = { ...(latestSettings.current ?? REST_SETTINGS), ...change };
+      latestSettings.current = next;
+      setSavedSettings(next);
+      if (!next.on && latestRest.current)
+        setRest(latestRest.current.workoutId, null);
+      saveRestSettings(next).catch((e: unknown) =>
+        notify("Couldn't save the rest timer setting", String(e)),
+      );
+    },
+    [setRest],
+  );
+  // Until they're read, the notification keeps the ones it has.
+  useEffect(() => {
+    if (savedSettings) setRestAlerts(savedSettings);
+  }, [savedSettings]);
+
   const refresh = useCallback(
     () =>
       app.store
@@ -266,6 +306,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setStopwatch,
       restDirection,
       setRestDirection,
+      restSettings,
+      setRestSettings,
     }),
     [
       workout,
@@ -277,6 +319,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setStopwatch,
       restDirection,
       setRestDirection,
+      restSettings,
+      setRestSettings,
     ],
   );
   return (
@@ -288,6 +332,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           timer={rest}
           direction={restDirection}
           label={savedRest?.label ?? ""}
+          haptics={restSettings.vibration}
+          keepScreenOn={restSettings.keepScreenOn}
         />
       )}
       <StopwatchStart stopwatch={stopwatch} />
@@ -348,7 +394,7 @@ function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
 /**
  * Keeps the lock-screen notification and its alarm on this timer, on any screen,
  * and plays one haptic per phase change while the app is in front. When it isn't,
- * the alarm vibrates instead. A new or adjusted timer, or a new direction, only
+ * the alarm alerts instead. A new or adjusted timer, or a new direction, only
  * moves the notification and the alarm. Its own element, so the 250 ms tick
  * re-renders nothing else.
  *
@@ -359,10 +405,14 @@ function RestAlerts({
   timer,
   direction,
   label,
+  haptics,
+  keepScreenOn,
 }: {
   timer: RestTimer | null;
   direction: RestDirection;
   label: string;
+  haptics: boolean;
+  keepScreenOn: boolean;
 }) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -392,9 +442,18 @@ function RestAlerts({
       return;
     const changedAt =
       phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
-    if (phaseChanged && changedAt >= inFrontSince.current) Haptic.phase();
+    const alert = phaseChanged && changedAt >= inFrontSince.current;
+    if (alert && haptics) Haptic.phase();
     shown.current = { timer, phase, direction };
-    showRestNotification(timer, direction, label);
-  }, [timer, phase, direction, label, inFrontSince]);
+    showRestNotification(timer, direction, label, alert);
+  }, [timer, phase, direction, label, haptics, inFrontSince]);
+  // Over has no end, so there the screen may turn off.
+  return keepScreenOn && phase && phase !== "over" ? <ScreenOn /> : null;
+}
+
+/** Keeps the screen on while it's mounted. */
+function ScreenOn() {
+  // Browsers without a wake lock can't release one either.
+  useKeepAwake("rest", { suppressDeactivateWarnings: true });
   return null;
 }

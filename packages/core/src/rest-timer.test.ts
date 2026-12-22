@@ -73,6 +73,8 @@ describe("restSecondsAfter", () => {
   it("uses the entry's rest, or 90 s when it has none", () => {
     expect(restSecondsAfter(["normal", "normal"], 0, 120)).toBe(120);
     expect(restSecondsAfter(["normal", "normal"], 0, null)).toBe(90);
+    expect(restSecondsAfter(["normal", "normal"], 0, null, 135)).toBe(135);
+    expect(restSecondsAfter(["normal", "normal"], 0, 120, 135)).toBe(120);
   });
 
   it("rests after the last set too, before the next exercise", () => {
