@@ -55,7 +55,12 @@ const mockRestNotification = {
   >(() => false),
   setAlerts:
     jest.fn<
-      (sound: boolean, vibration: boolean, keepRinging: boolean) => void
+      (
+        sound: boolean,
+        vibration: boolean,
+        longVibration: boolean,
+        keepRinging: boolean,
+      ) => void
     >(),
   exactAlarmsOff: jest.fn(() => false),
   openExactAlarmSettings: jest.fn(),
@@ -1175,13 +1180,21 @@ describe("active workout", () => {
 
       it("tells the notification how to alert, also after a restart", async () => {
         await open();
-        await waitFor(() => expect(alerts()).toEqual([false, true, false]));
+        await waitFor(() =>
+          expect(alerts()).toEqual([false, true, false, false]),
+        );
         await openSettings();
+        await flip("Long vibration");
+        expect(alerts()).toEqual([false, true, true, false]);
+        await flip("Long vibration");
         await flip("Sound");
         await flip("Keep ringing");
-        expect(alerts()).toEqual([true, true, true]);
+        expect(alerts()).toEqual([true, true, false, true]);
         await flip("Vibration");
-        expect(alerts()).toEqual([true, false, true]);
+        expect(alerts()).toEqual([true, false, false, true]);
+        expect(
+          screen.queryByRole("switch", { name: "Long vibration" }),
+        ).toBeNull();
         await flip("Sound");
         // Nothing is left to go on ringing.
         expect(
@@ -1191,7 +1204,9 @@ describe("active workout", () => {
         await cleanup();
         mockRestNotification.setAlerts.mockClear();
         await renderRouter("./src/app", { initialUrl: "/settings" });
-        await waitFor(() => expect(alerts()).toEqual([false, false, true]));
+        await waitFor(() =>
+          expect(alerts()).toEqual([false, false, false, true]),
+        );
         expect(mockRestNotification.setAlerts).toHaveBeenCalledTimes(1);
       });
 
@@ -1348,6 +1363,29 @@ describe("active workout", () => {
         expect(
           screen.queryByRole("button", { name: "Rest 1 minute" }),
         ).toBeNull();
+      });
+
+      it("ends a rest started before it read that rests are off", async () => {
+        set({ on: false });
+        const storage = require("expo-sqlite/kv-store").default as {
+          getItem: jest.Mock<(key: string) => Promise<string | null>>;
+        };
+        const read = storage.getItem.getMockImplementation();
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        storage.getItem.mockImplementation(async (key) => {
+          if (key === "restSettings") await held;
+          return mockKvStore.get(key) ?? null;
+        });
+        await open();
+        await logSet2();
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(true));
+        await act(async () => land());
+        if (read) storage.getItem.mockImplementation(read);
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(mockRestNotification.hide).toHaveBeenCalled();
       });
 
       it("starts no rest when turned off while the set was saving", async () => {

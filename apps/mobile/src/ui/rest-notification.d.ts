@@ -17,7 +17,10 @@ export function showRestNotification(
 ): boolean;
 /** How the notification alerts from now on, also while the app is closed. */
 export function setRestAlerts(
-  settings: Pick<RestSettings, "sound" | "vibration" | "keepRinging">,
+  settings: Pick<
+    RestSettings,
+    "sound" | "vibration" | "longVibration" | "keepRinging"
+  >,
 ): void;
 /** True when Android 12 or 12L has exact alarms off for lite, so alerts can be late. */
 export function exactAlarmsOff(): boolean;

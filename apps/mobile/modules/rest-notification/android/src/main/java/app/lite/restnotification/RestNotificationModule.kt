@@ -41,8 +41,8 @@ class RestNotificationModule : Module() {
 
   /** How the next alert sounds and feels. Kept for when the app isn't running. */
   @JS
-  fun setAlerts(sound: Boolean, vibration: Boolean, keepRinging: Boolean) =
-    RestAlerts.setAlerts(reactContext, AlertSettings(sound, vibration, keepRinging))
+  fun setAlerts(sound: Boolean, vibration: Boolean, longVibration: Boolean, keepRinging: Boolean) =
+    RestAlerts.setAlerts(reactContext, AlertSettings(sound, vibration, longVibration, keepRinging))
 
   /** Android 12 and 12L let the user turn exact alarms off. Then alerts can come late. */
   @JS

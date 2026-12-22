@@ -117,12 +117,16 @@ class RestTest {
   }
 
   @Test
-  fun `each mix of sound and vibration has its own channel`() {
-    assertEquals(4, AlertSettings.ALL.map { it.channelId }.toSet().size)
-    assertEquals(4, AlertSettings.ALL.map { it.channelName }.toSet().size)
+  fun `each mix of sound and vibration has its own channel, with the short one by default`() {
+    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
+    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
     // A new ID here loses what people changed in Android's settings.
-    assertEquals("rest_timer_2_vibration", AlertSettings().channelId)
+    assertEquals("rest_timer_2_short", AlertSettings().channelId)
     assertEquals(AlertSettings().channelId, AlertSettings(keepRinging = true).channelId)
+    assertEquals(
+      AlertSettings(vibration = false).channelId,
+      AlertSettings(vibration = false, longVibration = true).channelId
+    )
   }
 
   @Test

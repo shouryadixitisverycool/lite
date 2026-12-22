@@ -25,6 +25,7 @@ internal class RestStore(context: Context) {
       AlertSettings(
         prefs.getBoolean("sound", it.sound),
         prefs.getBoolean("vibration", it.vibration),
+        prefs.getBoolean("longVibration", it.longVibration),
         prefs.getBoolean("keepRinging", it.keepRinging)
       )
     }
@@ -32,6 +33,7 @@ internal class RestStore(context: Context) {
       prefs.edit()
         .putBoolean("sound", value.sound)
         .putBoolean("vibration", value.vibration)
+        .putBoolean("longVibration", value.longVibration)
         .putBoolean("keepRinging", value.keepRinging)
         .commit()
     }

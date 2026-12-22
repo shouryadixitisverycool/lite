@@ -92,6 +92,8 @@ internal data class RestState(val rest: Rest?, val change: RestChange?) {
 internal data class AlertSettings(
   val sound: Boolean = false,
   val vibration: Boolean = true,
+  /** Three long pulses in place of two short ones. Only counts with `vibration`. */
+  val longVibration: Boolean = false,
   /** Repeats the alert until someone reacts to it. */
   val keepRinging: Boolean = false
 ) {
@@ -111,18 +113,28 @@ internal data class AlertSettings(
     else -> Announce.SILENT
   }
 
-  /** Android fixes a channel's sound and vibration when it is made, so each pair has its own. */
-  val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") + (if (vibration) "_vibration" else "")
+  /** Android fixes a channel's sound and vibration when it is made, so each mix has its own. */
+  val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") +
+    (if (!vibration) "" else if (longVibration) "_long" else "_short")
 
-  val channelName get() = when {
-    sound && vibration -> "Rest timer, sound and vibration"
-    sound -> "Rest timer, sound"
-    vibration -> "Rest timer, vibration"
-    else -> "Rest timer, silent"
+  val channelName: String get() {
+    val pulses = if (longVibration) "long vibration" else "vibration"
+    return "Rest timer, " + when {
+      sound && vibration -> "sound and $pulses"
+      sound -> "sound"
+      vibration -> pulses
+      else -> "silent"
+    }
   }
 
   companion object {
-    val ALL = listOf(true, false).flatMap { s -> listOf(true, false).map { v -> AlertSettings(s, v) } }
+    val ALL = listOf(true, false).flatMap { sound ->
+      listOf(
+        AlertSettings(sound, vibration = false),
+        AlertSettings(sound),
+        AlertSettings(sound, longVibration = true)
+      )
+    }
   }
 }
 

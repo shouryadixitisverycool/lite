@@ -9,18 +9,21 @@ export interface RestSettings {
   defaultSeconds: number;
   sound: boolean;
   vibration: boolean;
+  /** Three one-second pulses in place of two short ones. */
+  longVibration: boolean;
   /** Repeats the notification's alert until someone reacts to it. */
   keepRinging: boolean;
   /** Until the rest is over, on any screen of the app. */
   keepScreenOn: boolean;
 }
 
-// AlertSettings in modules/rest-notification has the same three alert defaults.
+// AlertSettings in modules/rest-notification has the same alert defaults.
 export const REST_SETTINGS: RestSettings = {
   on: true,
   defaultSeconds: DEFAULT_REST_SECONDS,
   sound: false,
   vibration: true,
+  longVibration: false,
   keepRinging: false,
   keepScreenOn: false,
 };

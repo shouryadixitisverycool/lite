@@ -73,6 +73,12 @@ export function RestSection() {
               {toggle("Sound", "sound")}
               <Divider />
               {toggle("Vibration", "vibration")}
+              {vibration && (
+                <>
+                  <Divider />
+                  {toggle("Long vibration", "longVibration")}
+                </>
+              )}
               {(sound || vibration) && (
                 <>
                   <Divider />

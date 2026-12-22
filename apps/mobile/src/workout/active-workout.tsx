@@ -255,7 +255,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     if (!restLoaded) return;
     for (const change of earlySettings.current.splice(0))
       setRestSettings(change);
-  }, [restLoaded, setRestSettings]);
+    // A set logged before the read landed started one, though rests are off.
+    if (!latestSettings.current?.on && latestRest.current)
+      setRest(latestRest.current.workoutId, null);
+  }, [restLoaded, setRest, setRestSettings]);
   // Until they're read, the notification keeps the ones it has.
   useEffect(() => {
     if (savedSettings) setRestAlerts(savedSettings);
