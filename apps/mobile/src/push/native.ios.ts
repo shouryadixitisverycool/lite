@@ -5,6 +5,7 @@ export const PushNative = {
   ask: async () => false,
   register: () => Promise.reject(new Error("no push on iOS")),
   unregister: async () => {},
+  forgetSaved: async () => {},
   setFriends() {},
   setVisibleWorkout() {},
 };

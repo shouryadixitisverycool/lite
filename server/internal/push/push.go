@@ -488,22 +488,33 @@ func (s *Service) process(ctx context.Context, e event) error {
 
 // withdraw drops an alert that is no longer true or came too late. If nobody got it yet, it's
 // forgotten, so the real thing can still alert: a PR after a mistyped one, or a
-// reaction put back. A held PR alert it had taken over goes back in the queue.
+// reaction put back. A held PR alert it had taken over goes back in the queue,
+// for the phones that didn't get this one.
 func (s *Service) withdraw(ctx context.Context, e event) error {
-	tag, err := s.pool.Exec(ctx,
-		`DELETE FROM push_events WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM push_sent WHERE event_id = $1)`, e.ID)
-	if err != nil {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if e.WithPR {
+			_, err := tx.Exec(ctx,
+				`WITH pr AS (
+				   UPDATE push_events SET done_at = NULL
+				   WHERE kind = 'friendPr' AND actor_id = $2 AND subject_id = $3
+				   RETURNING id
+				 )
+				 INSERT INTO push_sent (event_id, device_id)
+				 SELECT pr.id, x.device_id FROM pr JOIN push_sent x ON x.event_id = $1
+				 ON CONFLICT DO NOTHING`,
+				e.ID, e.ActorID, e.WorkoutID)
+			if err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx,
+			`DELETE FROM push_events WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM push_sent WHERE event_id = $1)`, e.ID)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE push_events SET done_at = $2 WHERE id = $1`, e.ID, s.now())
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return s.finish(ctx, e)
-	}
-	if e.WithPR {
-		_, err = s.pool.Exec(ctx,
-			`UPDATE push_events SET done_at = NULL WHERE kind = 'friendPr' AND actor_id = $1 AND subject_id = $2`,
-			e.ActorID, e.WorkoutID)
-	}
-	return err
+	})
 }
 
 // takeOverPR folds the workout's held PR alert into its finished alert, so

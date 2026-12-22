@@ -195,6 +195,9 @@ export function AppStoreProvider({
       .then(
         ({ l, s, pendingFor, createSync }) => {
           if (!active) return;
+          // Signed out, or the keystore couldn't read the session. Push keeps
+          // its own copy, so without this the last account's alerts go on.
+          if (!s) void PushNative.forgetSaved();
           setLocal(l);
           setSession(s);
           setPreviewSync(() => createSync);

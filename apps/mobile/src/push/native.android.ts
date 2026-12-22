@@ -13,6 +13,7 @@ const native = requireOptionalNativeModule<{
     deviceId: string,
   ): Promise<string>;
   unregister(deviceId: string): Promise<void>;
+  unregisterSaved(): Promise<void>;
   setFriends(json: string): void;
   setVisibleWorkout(id: string): void;
   openSettings(): void;
@@ -40,6 +41,10 @@ export const PushNative = {
       : Promise.reject(new Error("no push module in this build")),
   unregister: async (deviceId: string) => {
     await native?.unregister(deviceId).catch(() => {});
+  },
+  forgetSaved: async () => {
+    native?.setFriends("{}");
+    await native?.unregisterSaved().catch(() => {});
   },
   setFriends: (names: Record<string, string>) =>
     native?.setFriends(JSON.stringify(names)),

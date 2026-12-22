@@ -367,6 +367,18 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
 	w.want("finished again", w.after(time.Minute))
 
+	// Same with a PR in the finish: bob still hears of the PR, carol already has.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("bob's send fails again", w.after(0), "carol friendFinished+pr")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("bob's PR", w.after(6*time.Minute), "bob friendPr")
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("finished for good", w.after(10*time.Minute))
+
 	// A PR on the last set: one buzz, following each friend's choices.
 	ctx := context.Background()
 	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityFinished: false}))

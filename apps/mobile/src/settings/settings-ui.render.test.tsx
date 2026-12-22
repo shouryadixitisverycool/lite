@@ -68,6 +68,7 @@ const mockPush = {
   isAllowed: () => mockPush.allowed,
   register: jest.fn(async (..._args: string[]) => "push-token"),
   unregister: jest.fn(async (_deviceId: string) => {}),
+  unregisterSaved: jest.fn(async () => {}),
   setFriends: jest.fn(),
   setVisibleWorkout: jest.fn(),
   openSettings: jest.fn(),
@@ -443,6 +444,7 @@ describe("settings and Hevy import", () => {
     mockPush.allowed = true;
     mockPush.register.mockClear();
     mockPush.unregister.mockClear();
+    mockPush.unregisterSaved.mockClear();
     mockSecureStore.set(
       "session",
       JSON.stringify({
@@ -769,6 +771,17 @@ describe("settings and Hevy import", () => {
   describe("notifications", () => {
     const toggle = (name: string) => screen.getByRole("switch", { name });
 
+    it("drops the last account's alerts when launch finds no session", async () => {
+      mockSecureStore.delete("session");
+      await open("/settings");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await waitFor(() =>
+        expect(mockPush.unregisterSaved).toHaveBeenCalledTimes(1),
+      );
+      expect(mockPush.setFriends).toHaveBeenLastCalledWith("{}");
+      expect(mockPush.register).not.toHaveBeenCalled();
+    });
+
     it("registers this phone and signs it out of push", async () => {
       await open("/settings");
       expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
@@ -782,6 +795,7 @@ describe("settings and Hevy import", () => {
       expect(net.pushTokens).toEqual(["push-token"]);
       expect(mockPush.setFriends).toHaveBeenCalledWith("{}");
       expect(mockPush.unregister).not.toHaveBeenCalled();
+      expect(mockPush.unregisterSaved).not.toHaveBeenCalled();
 
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");

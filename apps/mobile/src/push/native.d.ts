@@ -15,6 +15,11 @@ export const PushNative: {
   register(config: FirebaseClientConfig, deviceId: string): Promise<string>;
   /** Forgets this session and its token. Never rejects. */
   unregister(deviceId: string): Promise<void>;
+  /**
+   * Forgets whichever session this phone last registered, and friends' names.
+   * For a launch that finds no account. Never rejects.
+   */
+  forgetSaved(): Promise<void>;
   /** Friends' names by user ID, for alerts that arrive while the app is closed. */
   setFriends(names: Record<string, string>): void;
   /** The workout on screen, or null. It gets no alerts while it's there. */

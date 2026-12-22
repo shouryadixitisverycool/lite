@@ -39,6 +39,12 @@ class PushNotificationsModule : Module() {
     FirebaseSetup.unregister(androidContext, deviceId)
   }
 
+  /** `unregister` for whichever session is saved here, when JS no longer knows its ID. */
+  @JS
+  suspend fun unregisterSaved(): Unit {
+    PushState(androidContext).deviceId?.let { unregister(it) }
+  }
+
   /** Friends' names by user ID, as a JSON object, for alerts that arrive while the app is closed. */
   @JS
   fun setFriends(json: String) {
