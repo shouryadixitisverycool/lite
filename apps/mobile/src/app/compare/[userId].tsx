@@ -24,7 +24,7 @@ import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
 import { Key } from "@/space/key";
 import { HUES, muscleGroup } from "@/space/muscles";
-import { Blank, Heading, Page } from "@/space/page";
+import { Blank, Heading, Page, Unread } from "@/space/page";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // Shared exercises past this many sit behind "Show all".
@@ -48,13 +48,18 @@ export default function CompareScreen() {
       }),
     [app.ownerId, userId, range],
   );
-  const { data, refreshing, onRefresh } = useFocusedRead(read, {
+  const { data, failure, refresh, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't compare",
   });
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
-  if (!hidden && data === undefined) return <Page />;
+  if (!hidden && data === undefined)
+    return (
+      <Page>
+        <Unread failure={failure} onRetry={() => void refresh()} />
+      </Page>
+    );
   if (
     hidden ||
     data === undefined ||

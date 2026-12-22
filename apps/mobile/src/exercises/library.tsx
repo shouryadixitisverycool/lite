@@ -93,8 +93,11 @@ export function Library({
     setFilter((f) => ({ ...f, ...patch }));
 
   const rows = useMemo<Row[]>(() => {
+    // A colour means what it mainly works. One muscle also finds what helps.
     const inGroup = (e: ExerciseItem) =>
-      group === null || muscleGroup(e.primaryMuscles) === group;
+      group === null ||
+      filter.muscle !== null ||
+      muscleGroup(e.primaryMuscles) === group;
     return pickerSections(
       catalog.items,
       { ...filter, query },

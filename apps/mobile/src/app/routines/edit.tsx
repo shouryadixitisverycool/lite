@@ -43,7 +43,7 @@ import { Field } from "@/space/field";
 import { Key } from "@/space/key";
 import { muscleGroup } from "@/space/muscles";
 import { NameSheet } from "@/space/name-sheet";
-import { Blank, Fault, Page } from "@/space/page";
+import { Blank, Fault, Page, Unread } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 import { themedStyles, type, useColors } from "@/ui/theme";
@@ -91,6 +91,8 @@ export default function RoutineEditorScreen() {
   const [draft, setDraft] = useState<RoutineDraft>(
     loaded.status === "ready" ? loaded.initial : EMPTY_DRAFT,
   );
+  // Goes up with each "Try again".
+  const [attempt, setAttempt] = useState(0);
   const [problems, setProblems] = useState<readonly DraftProblem[]>([]);
   const [picking, setPicking] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -108,6 +110,7 @@ export default function RoutineEditorScreen() {
     };
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt reads again
   useEffect(() => {
     if (!routineId) return;
     let live = true;
@@ -128,7 +131,7 @@ export default function RoutineEditorScreen() {
     return () => {
       live = false;
     };
-  }, [app.store, app.ownerId, routineId, unit]);
+  }, [app.store, app.ownerId, routineId, unit, attempt]);
 
   const items = useMemo(
     () => new Map(catalog.items.map((e) => [e.id, e])),
@@ -333,17 +336,24 @@ export default function RoutineEditorScreen() {
         <Blank busy text="Loading the routine" />
       </Page>
     );
-  if (loaded.status !== "ready")
+  if (loaded.status === "missing")
     return (
       <Page>
-        <Blank
-          alert={loaded.status === "error"}
-          glyph="trash"
-          text={
-            loaded.status === "missing"
-              ? "This routine was deleted"
-              : loaded.message
-          }
+        <Blank glyph="trash" text="This routine was deleted" />
+      </Page>
+    );
+  if (loaded.status === "error")
+    return (
+      <Page>
+        <Unread
+          failure={{
+            title: "Couldn't load the routine",
+            detail: loaded.message,
+          }}
+          onRetry={() => {
+            setLoaded({ status: "loading" });
+            setAttempt((n) => n + 1);
+          }}
         />
       </Page>
     );

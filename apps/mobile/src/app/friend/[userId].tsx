@@ -35,7 +35,7 @@ import { TowerLine } from "@/scene/tower-row";
 import { Glyph } from "@/space/glyph";
 import { Hold } from "@/space/hold";
 import { Key } from "@/space/key";
-import { Blank, Facts, Heading, Page } from "@/space/page";
+import { Blank, Facts, Heading, Page, Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -75,7 +75,7 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
+  const { data, failure, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't load profile",
     clockMs: CLOCK_MS,
   });
@@ -110,7 +110,12 @@ export default function FriendProfileScreen() {
         <Blank glyph="person" text="Not friends" />
       </Page>
     );
-  if (data === undefined) return <Page />;
+  if (data === undefined)
+    return (
+      <Page>
+        <Unread failure={failure} onRetry={() => void refresh()} />
+      </Page>
+    );
 
   const { profile } = data;
   const name = profile.owner.displayName;

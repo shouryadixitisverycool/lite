@@ -31,7 +31,8 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert, AppState } from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
+import { alertStore } from "@/ui/alert";
 import { WORKOUT_FINISHED_TITLE } from "@/exercises/alerts";
 
 const mockSecureStore = new Map<string, string>();
@@ -200,6 +201,7 @@ function installFakeServer() {
         };
         return json(200, res);
       }
+      if (url.pathname === "/v1/devices") return json(200, { devices: [] });
       unhandled.push(`${method} ${input}`);
       throw new Error(`Unhandled fetch ${method} ${input}`);
     },
@@ -263,9 +265,15 @@ const doubleTap = (element: ReturnType<typeof button>) =>
 const selected = (name: string) =>
   button(name).props.accessibilityState?.selected === true;
 
+/** A muscle in the form: solid is primary, outlined is secondary. */
+const muscle = (name: string) =>
+  button(name).props.accessibilityValue?.text as string | undefined;
+const noDialog = () =>
+  screen.queryByText("Couldn't save") === null &&
+  screen.queryByText(WORKOUT_FINISHED_TITLE) === null;
+
 describe("exercise picker and custom exercises", () => {
   let consoleErrors: string[] = [];
-  let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
 
@@ -292,7 +300,7 @@ describe("exercise picker and custom exercises", () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
-    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    alertStore.reset();
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       consoleErrors.push(format(...args));
@@ -325,9 +333,15 @@ describe("exercise picker and custom exercises", () => {
   async function startWorkout() {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await fireEvent.press(await findButton("Start empty workout"));
-    expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    await fireEvent.press(await findButton("Start an empty workout"));
+    expect(await findButton("Add exercise")).toBeTruthy();
     return router;
+  }
+
+  /** Press a stop on the zoom dial and let the camera arrive. */
+  async function zoomTo(level: "Lift" | "Session") {
+    await fireEvent.press(screen.getByRole("tab", { name: `${level} view` }));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
   }
 
   async function openPicker() {
@@ -339,55 +353,63 @@ describe("exercise picker and custom exercises", () => {
     const router = await startWorkout();
     const search = await openPicker();
     expect(router.getPathname()).toBe("/exercises");
-    expect(screen.getByText("All exercises")).toBeTruthy();
+    expect(screen.getByText("A to Z")).toBeTruthy();
     expect(screen.queryByText("Recent")).toBeNull();
 
     // Partial and multi-token queries.
-    await fireEvent.changeText(search, "bench");
     const all = mergeExerciseCatalog([]);
-    const benchCount = searchExercises(all, { query: "bench" }).length;
-    expect(await screen.findByText(`${benchCount} exercises`)).toBeTruthy();
     await fireEvent.changeText(search, "pull up");
     expect(await findButton("Pullups, Lats, Bodyweight")).toBeTruthy();
 
-    // Muscle and equipment filters stack with the query.
+    // Muscle and equipment stack with the query.
     await fireEvent.changeText(search, "bench");
-    await fireEvent.press(button("Muscle: Any"));
     await fireEvent.press(button("Chest"));
-    expect(button("Muscle: Chest")).toBeTruthy();
-    await fireEvent.press(button("Equipment: Any"));
+    expect(selected("Chest")).toBe(true);
+    await fireEvent.press(button("Equipment: any"));
     await fireEvent.press(button("Barbell"));
+    expect(button("Equipment: Barbell")).toBeTruthy();
     const filtered = searchExercises(all, {
       query: "bench",
-      muscle: "chest",
       equipment: "barbell",
-    });
-    expect(
-      await screen.findByText(`${filtered.length} exercises`),
-    ).toBeTruthy();
-    expect(filtered.length).toBeLessThan(benchCount);
+    }).filter((e) => e.primaryMuscles[0] === "chest");
+    expect(filtered.length).toBeLessThan(
+      searchExercises(all, { query: "bench" }).length,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /^Details for / }),
+      ).toHaveLength(filtered.length),
+    );
     expect(await findButton(row(BENCH.name))).toBeTruthy();
+    // One press clears all of it.
+    await fireEvent.press(button("Clear search and filters"));
+    expect(button("Equipment: any")).toBeTruthy();
+    expect(selected("Chest")).toBe(false);
+    await fireEvent.changeText(search, "bench press medium");
 
-    // ⓘ opens details without adding anything.
-    await fireEvent.press(button(`Details for ${BENCH.name}`));
-    expect(await screen.findByText("How to do it")).toBeTruthy();
+    // The info key opens details without adding anything.
+    await fireEvent.press(await findButton(`Details for ${BENCH.name}`));
+    await fireEvent.press(await findButton("How to do it"));
     expect(screen.getByText(BENCH.instructions[0] ?? "")).toBeTruthy();
-    expect(
-      screen.getByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
-    ).toBeTruthy();
-    expect(screen.getByText("Weight & Reps")).toBeTruthy();
+    for (const m of BENCH.primaryMuscles)
+      expect(screen.getByLabelText(`Primary: ${muscleLabel(m)}`)).toBeTruthy();
+    for (const m of BENCH.secondaryMuscles)
+      expect(
+        screen.getByLabelText(`Secondary: ${muscleLabel(m)}`),
+      ).toBeTruthy();
+    expect(screen.getByText(/Weight & Reps/)).toBeTruthy();
     expect(screen.queryByText("Edit")).toBeNull();
 
     await fireEvent.press(button("Add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
-    expect(screen.getByText(BENCH.name)).toBeTruthy();
-    expect(screen.getByText("Chest · Barbell")).toBeTruthy();
-
-    // The barbell's plates-per-side line shows, so equipment resolved.
-    await fireEvent.press(button("Edit weight and reps"));
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText("1/1 sets")).toBeTruthy();
+    // Its first set is one press away from the stage.
+    await fireEvent.press(button(/^Set 1, /));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await fireEvent.press(await findButton("Log set 1"));
+    expect(await findButton("Undo set 1")).toBeTruthy();
+    await zoomTo("Lift");
+    expect(button(`${BENCH.name}, details`)).toBeTruthy();
+    await zoomTo("Session");
 
     // The next time the picker opens, the exercise is in Recent.
     await openPicker();
@@ -395,7 +417,7 @@ describe("exercise picker and custom exercises", () => {
     expect(
       screen.getAllByRole("button", { name: row(BENCH.name) }),
     ).toHaveLength(1);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(noDialog()).toBe(true);
   });
 
   it("creates a custom exercise from a search, adds it, edits it, archives and unarchives it", async () => {
@@ -404,9 +426,9 @@ describe("exercise picker and custom exercises", () => {
 
     await fireEvent.changeText(search, "Nordic curl");
     expect(
-      await screen.findByText('Nothing matches "Nordic curl".'),
+      await screen.findByText('No "Nordic curl"'),
     ).toBeTruthy();
-    await fireEvent.press(button('Create "Nordic curl"'));
+    await fireEvent.press(button("Create Nordic curl"));
     expect(router.getPathname()).toBe("/exercises/edit");
     expect(screen.getByLabelText("Exercise name").props.value).toBe(
       "Nordic curl",
@@ -416,14 +438,16 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Bodyweight Reps"));
     expect(selected("Bodyweight Reps")).toBe(true);
     await fireEvent.press(button("Bodyweight"));
-    await fireEvent.press(button("Primary muscles: Hamstrings"));
-    await fireEvent.press(button("Secondary muscles: Glutes"));
+    await fireEvent.press(button("Hamstrings"));
+    // A second tap makes it a muscle that only helps.
+    await fireEvent.press(button("Glutes"));
+    await fireEvent.press(button("Glutes"));
+    expect(muscle("Hamstrings")).toBe("Primary");
+    expect(muscle("Glutes")).toBe("Secondary");
     await fireEvent.press(button("Save and add to workout"));
 
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
-    expect(screen.getByText("Nordic curl")).toBeTruthy();
-    expect(screen.getByText("Hamstrings · Bodyweight")).toBeTruthy();
+    expect(await findButton(/^Set 1, /)).toBeTruthy();
     expect(customRows()).toEqual([
       expect.objectContaining({
         name: "Nordic curl",
@@ -436,10 +460,11 @@ describe("exercise picker and custom exercises", () => {
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     expect(net.pushed.map((op) => op.entity)).toContain("customExercise");
 
-    // Tapping the name in the workout opens its details.
+    // Tapping the name in the workout goes to its history, then its details.
     await fireEvent.press(button("Nordic curl"));
-    expect(await screen.findByText("Custom")).toBeTruthy();
-    await fireEvent.press(button("Edit"));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await fireEvent.press(button("Nordic curl, details"));
+    await fireEvent.press(await findButton("Edit"));
     expect(await screen.findByLabelText("Exercise name")).toBeTruthy();
     // Kind can't change after creation.
     expect(button("Weight & Reps").props.accessibilityState?.disabled).toBe(
@@ -450,7 +475,7 @@ describe("exercise picker and custom exercises", () => {
       "Nordic drop",
     );
     await fireEvent.press(button("None"));
-    await fireEvent.press(button("Save changes"));
+    await fireEvent.press(button("Save"));
     expect(await screen.findByText("Nordic drop")).toBeTruthy();
     expect(customRows()[0]).toMatchObject({
       name: "Nordic drop",
@@ -464,54 +489,54 @@ describe("exercise picker and custom exercises", () => {
     expect(customRows()[0]?.archived).toBe(1);
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await zoomTo("Session");
     const again = await openPicker();
     await fireEvent.changeText(again, "nordic");
-    expect(await screen.findByText("0 exercises")).toBeTruthy();
+    expect(await screen.findByText('No "nordic"')).toBeTruthy();
     await fireEvent.changeText(again, "");
-    await fireEvent.press(button("Only my custom exercises"));
+    await fireEvent.press(button("Only my exercises"));
     expect(await screen.findByText("Archived")).toBeTruthy();
-    expect(screen.getByText("0 custom exercises")).toBeTruthy();
 
     // Tapping an archived one opens details instead of adding it.
     await fireEvent.press(button(row("Nordic drop")));
     await fireEvent.press(await findButton("Unarchive"));
     expect(await findButton("Archive")).toBeTruthy();
     expect(customRows()[0]?.archived).toBe(0);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(noDialog()).toBe(true);
   });
 
   it("won't save a duplicate name and offers to unarchive the archived one", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Farmer hold",
     );
-    await fireEvent.press(button("Save"));
+    await fireEvent.press(button("Only save"));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     expect(customRows()).toHaveLength(1);
 
     // Archive it from its details.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Only my exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() => expect(customRows()[0]?.archived).toBe(1));
     await act(() => expoRouter.back());
 
     // The same name again, in other case and spacing.
-    await fireEvent.press(await findButton("New custom exercise"));
+    await fireEvent.press(await findButton("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "  farmer   HOLD ",
     );
-    await fireEvent.press(button("Save"));
+    await fireEvent.press(button("Only save"));
     expect(
       await screen.findByText(
         '"Farmer hold" is in your archived exercises. Unarchive it instead?',
       ),
     ).toBeTruthy();
-    await fireEvent.press(button('Unarchive "Farmer hold"'));
+    await fireEvent.press(button("Unarchive Farmer hold"));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     expect(customRows()).toEqual([
       expect.objectContaining({ name: "Farmer hold", archived: 0 }),
@@ -520,21 +545,21 @@ describe("exercise picker and custom exercises", () => {
   it("saves only the fields the user changed when another phone edited the exercise meanwhile", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Zercher carry",
     );
     await fireEvent.press(button("Barbell"));
-    await fireEvent.press(button("Primary muscles: Quadriceps"));
-    await fireEvent.press(button("Save"));
+    await fireEvent.press(button("Quadriceps"));
+    await fireEvent.press(button("Only save"));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     const [row] = customRows();
     if (!row) throw new Error("not created");
 
     // Open the form on the exercise as it is now.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Only my exercises"));
     await fireEvent.press(await findButton("Details for Zercher carry"));
     await fireEvent.press(await findButton("Edit"));
     const nameField = await screen.findByLabelText("Exercise name");
@@ -566,7 +591,7 @@ describe("exercise picker and custom exercises", () => {
     // The user only renames it.
     const pushedBefore = net.pushed.length;
     await fireEvent.changeText(nameField, "Zercher walk");
-    await fireEvent.press(button("Save changes"));
+    await fireEvent.press(button("Save"));
     await waitFor(() =>
       expect(customRows()[0]).toMatchObject({ name: "Zercher walk" }),
     );
@@ -580,7 +605,7 @@ describe("exercise picker and custom exercises", () => {
         .slice(pushedBefore)
         .map((op) => ("fields" in op ? op.fields : null)),
     ).toEqual([{ name: "Zercher walk" }]);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(noDialog()).toBe(true);
   });
   it("adds once when Add to workout is tapped twice before the screen updates", async () => {
     const router = await startWorkout();
@@ -590,14 +615,14 @@ describe("exercise picker and custom exercises", () => {
     const add = await findButton("Add to workout");
     await doubleTap(add);
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await findButton(/^Set 1, /)).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
   });
 
   it("creates once when Save is tapped twice before the screen updates", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
@@ -619,18 +644,20 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.changeText(search, "barbell squat");
     await fireEvent.press(await findButton(row("Barbell Squat")));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(alertSpy).toHaveBeenCalledWith(
-      WORKOUT_FINISHED_TITLE,
-      "It was finished on another device, so nothing was added.",
-    );
+    expect(await screen.findByText(WORKOUT_FINISHED_TITLE)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "It was finished on another device, so nothing was added.",
+      ),
+    ).toBeTruthy();
     expect(entryRows()).toHaveLength(0);
-    expect(await findButton("Start empty workout")).toBeTruthy();
+    expect(await findButton("Start an empty workout")).toBeTruthy();
   });
 
   it("keeps the exercise but skips the add when Save and add meets a finished workout", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
@@ -640,10 +667,12 @@ describe("exercise picker and custom exercises", () => {
       .run(new Date().toISOString());
     await fireEvent.press(button("Save and add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(alertSpy).toHaveBeenCalledWith(
-      WORKOUT_FINISHED_TITLE,
-      'Saved "Nordic curl". The workout was finished on another device, so it wasn\'t added.',
-    );
+    expect(await screen.findByText(WORKOUT_FINISHED_TITLE)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Saved "Nordic curl". The workout was finished on another device, so it wasn\'t added.',
+      ),
+    ).toBeTruthy();
     expect(customRows()).toEqual([
       expect.objectContaining({ name: "Nordic curl" }),
     ]);
@@ -654,15 +683,15 @@ describe("exercise picker and custom exercises", () => {
     const router = await startWorkout();
     await openPicker();
     for (const name of ["Farmer hold", "Suitcase carry"]) {
-      await fireEvent.press(await findButton("New custom exercise"));
+      await fireEvent.press(await findButton("Create a custom exercise"));
       await fireEvent.changeText(
         await screen.findByLabelText("Exercise name"),
         name,
       );
-      await fireEvent.press(button("Save"));
+      await fireEvent.press(button("Only save"));
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     }
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Only my exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() =>
@@ -675,12 +704,12 @@ describe("exercise picker and custom exercises", () => {
     // Rename the other one to the archived name.
     await fireEvent.press(await findButton("Details for Suitcase carry"));
     await fireEvent.press(await findButton("Edit"));
-    await fireEvent.press(await findButton("Primary muscles: Forearms"));
+    await fireEvent.press(await findButton("Forearms"));
     await fireEvent.changeText(
       screen.getByLabelText("Exercise name"),
       "Farmer hold",
     );
-    await fireEvent.press(button("Save changes"));
+    await fireEvent.press(button("Save"));
     expect(
       await screen.findByText(
         'You already have an archived exercise called "Farmer hold".',
@@ -689,21 +718,21 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.queryByRole("button", { name: /^Unarchive/ })).toBeNull();
     // Still on the form, with the edit intact.
     expect(router.getPathname()).toBe("/exercises/edit");
-    expect(selected("Primary muscles: Forearms")).toBe(true);
+    expect(muscle("Forearms")).toBe("Primary");
   });
 
   it("reads muscles, equipment and custom out on picker rows", async () => {
     await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("Create a custom exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
     );
     await fireEvent.press(button("Bodyweight"));
-    await fireEvent.press(button("Primary muscles: Hamstrings"));
-    await fireEvent.press(button("Save"));
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(button("Hamstrings"));
+    await fireEvent.press(button("Only save"));
+    await fireEvent.press(await findButton("Only my exercises"));
     expect(
       await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
     ).toBeTruthy();

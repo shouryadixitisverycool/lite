@@ -29,12 +29,8 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  type AlertButton,
-  AppState,
-} from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
+import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -252,6 +248,7 @@ function installFakeServer() {
         };
         return json(200, res);
       }
+      if (url.pathname === "/v1/devices") return json(200, { devices: [] });
       unhandled.push(`${method} ${input}`);
       throw new Error(`Unhandled fetch ${method} ${input}`);
     },
@@ -273,23 +270,12 @@ const db = () => {
   return mockSqliteDb;
 };
 
-/** Presses the button styled `style` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
+/** Answers the open question by pressing one of its buttons. */
+const answer = async (text: string) =>
+  fireEvent.press(await screen.findByRole("button", { name: text }));
 
 describe("home, history and progress", () => {
   let consoleErrors: string[] = [];
-  let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
 
@@ -316,7 +302,7 @@ describe("home, history and progress", () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
-    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    alertStore.reset();
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       consoleErrors.push(format(...args));
@@ -375,91 +361,90 @@ describe("home, history and progress", () => {
     return { push, pull, legs, old, benchSet };
   }
 
-  it("shows this week, totals, reactions and the last three workouts on Home", async () => {
+  /** The title of the space says what is under the middle of the screen. */
+  const step = async (from: RegExp, actionName: "earlier" | "later") => {
+    await fireEvent(await screen.findByLabelText(from), "accessibilityAction", {
+      nativeEvent: { actionName },
+    });
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+  };
+
+  it("walks back through your workouts from today and opens the one in the middle", async () => {
     const { push } = seedHistory();
     const router = await open("/");
 
-    expect(await screen.findByText("This week")).toBeTruthy();
-    expect(await screen.findByLabelText("Workouts: 4")).toBeTruthy();
-    expect(screen.getByLabelText("Last 30 days: 3")).toBeTruthy();
-    expect(screen.getByLabelText(/^Total volume: /)).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Weekly streak: [1-9]\d* weeks?\. Best: /),
+      await screen.findByLabelText("Today, 3 workouts in 30 days"),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Trained [1-9] days? this week/),
+      screen.getByLabelText(/^[1-9]\d* weeks? in a row\. Best [1-9]\d*\.$/),
     ).toBeTruthy();
-
-    // The old dev link is gone, the three actions are there.
-    expect(screen.queryByText("Try the NumberStepper")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Start empty workout" }),
+      screen.getByRole("button", { name: "Start an empty workout" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
 
-    // Three recent workouts, newest first; the oldest one waits in History.
-    expect(screen.getByRole("button", { name: /^Push, / })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Pull, / })).toBeTruthy();
+    await step(/^Today, /, "earlier");
+    // Two friends clapped for a set in it.
+    expect(screen.getByLabelText(/^Push, .*, 2 claps$/)).toBeTruthy();
+    await step(/^Push, /, "earlier");
+    await step(/^Pull, /, "earlier");
+    await step(/^Legs, /, "earlier");
+    expect(screen.getByRole("button", { name: /^Old bench, / })).toBeTruthy();
+    await step(/^Old bench, /, "later");
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Old bench, / })).toBeNull();
 
-    // Both claps on one set make one row, and it opens that workout.
-    const reaction = screen.getByRole("button", {
-      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
-    });
-    await fireEvent.press(reaction);
+    // One press comes all the way back.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Back to today" }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await step(/^Today, /, "earlier");
+    await fireEvent.press(screen.getByRole("button", { name: /^Push, / }));
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     expect(await screen.findByLabelText("Workout title")).toBeTruthy();
-    // Oldest clap first on the set itself.
-    expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
-    ).toBeTruthy();
+    // Oldest clap first on the record itself.
+    expect(screen.getByLabelText("Claps from Mira and Jun")).toBeTruthy();
   });
 
-  it("opens all history from Home", async () => {
+  it("opens /history on the years, with each month added up", async () => {
     seedHistory();
-    const router = await open("/");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "See all history" }),
-    );
-    await waitFor(() => expect(router.getPathname()).toBe("/history"));
+    const router = await open("/history");
     expect(
-      await screen.findByRole("button", { name: /^Old bench, / }),
+      await screen.findByLabelText(/^June.*, 3 workouts /),
     ).toBeTruthy();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(router.getPathname()).toBe("/");
+    await step(/^June/, "earlier");
+    expect(screen.getByLabelText(/^May.*, 1 workout /)).toBeTruthy();
+    // Pressing the month goes in to its days.
+    await fireEvent.press(screen.getByRole("button", { name: /^May/ }));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    expect(screen.getByRole("button", { name: /^Old bench, / })).toBeTruthy();
   });
 
-  it("shows an empty Home for a new account", async () => {
+  it("shows an empty space for a new account", async () => {
     await open("/");
+    expect(await screen.findByLabelText("Today")).toBeTruthy();
+    expect(screen.getByLabelText("0 weeks in a row. Best 0.")).toBeTruthy();
     expect(
-      await screen.findByText("Your first workout goes here"),
+      screen.getByRole("button", { name: "Start an empty workout" }),
     ).toBeTruthy();
-    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "See all history" }),
-    ).toBeNull();
+    expect(screen.getByRole("button", { name: "New routine" })).toBeTruthy();
   });
 
-  it("pages through history 20 at a time", async () => {
+  it("keeps every workout within reach, however many there are", async () => {
     for (let d = 1; d <= 26; d++)
       net.server.workouts.push(
         finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
       );
     await open("/history");
-
-    expect(
-      await screen.findByRole("button", { name: /^Session 1, / }),
-    ).toBeTruthy();
-    expect(screen.queryByText(/That's all of them/)).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
-    expect(
-      await screen.findByText("26 workouts. That's all of them."),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    await step(/^June/, "earlier");
+    await fireEvent.press(await screen.findByRole("button", { name: /^May/ }));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    // 30 days back is past the first workout, so it stops there.
+    expect(screen.getByRole("button", { name: /^Session 26, / })).toBeTruthy();
   });
 
   it("edits a finished workout's title and notes, compares it with last time, and shows PRs and reactions", async () => {
@@ -484,16 +469,12 @@ describe("home, history and progress", () => {
       ).toEqual({ notes: "Felt strong" }),
     );
 
-    expect(screen.getByText("vs last time")).toBeTruthy();
-    expect(screen.getByLabelText(/^Sets [+−±]\d+$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Volume [+−±]/)).toBeTruthy();
-    expect(screen.getByText("100 kg × 5")).toBeTruthy();
-    expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
-    ).toBeTruthy();
-    // Bench beat the old 90 kg session, so its set holds PRs.
-    expect(screen.getAllByText(/ PR$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^\d+ PRs?$/)).toBeTruthy();
+    expect(screen.getByText(/^vs /)).toBeTruthy();
+    expect(screen.getByLabelText(/^Sets: [+−±]\d+$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Volume: [+−±]/)).toBeTruthy();
+    expect(screen.getByLabelText("Claps from Mira and Jun")).toBeTruthy();
+    // Bench beat the old 90 kg session, so its set holds records.
+    expect(screen.getByLabelText(/, 100 kg × 5, .* PR/)).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {
@@ -507,14 +488,7 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Save as routine" }),
     );
-    await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith(
-        "Saved as routine",
-        expect.stringContaining(
-          '"Push A" is in your routines with 2 exercises',
-        ),
-      ),
-    );
+    expect(await screen.findByText(/Push A/)).toBeTruthy();
     expect(
       db().prepare("SELECT name FROM routines WHERE owner_id = ?").all(USER_ID),
     ).toEqual([{ name: "Push A" }]);
@@ -525,31 +499,30 @@ describe("home, history and progress", () => {
 
   it("deletes a workout after confirming and goes back", async () => {
     const { push } = seedHistory();
-    const router = await open("/history");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: /^Push, / }),
-    );
+    const router = await open("/");
+    await step(/^Today, /, "earlier");
+    await fireEvent.press(screen.getByRole("button", { name: /^Push, / }));
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Delete workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete workout?",
-      expect.stringContaining('"Push" and its 2 sets will be deleted'),
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
-    await waitFor(() => expect(router.getPathname()).toBe("/history"));
+    // A tap asks. Holding would have gone straight through.
+    expect(await screen.findByText("Delete Push?")).toBeTruthy();
+    expect(screen.getByText("2 sets. No undo.")).toBeTruthy();
+    await answer("Delete");
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(
       db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
     ).toBeUndefined();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
-    expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+    // Three days ago is next in line now.
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await step(/^Today, /, "earlier");
+    expect(screen.getByRole("button", { name: /^Pull, / })).toBeTruthy();
   });
 
   it("shows the gone card after a delete that landed while another screen was open", async () => {
@@ -565,7 +538,7 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
     );
-    await pressAlert(alertSpy, "Delete");
+    await answer("Delete");
     await waitFor(() =>
       expect(
         db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -575,45 +548,46 @@ describe("home, history and progress", () => {
     await act(async () => {
       expoRouter.back();
     });
-    expect(await screen.findByText("This workout is gone")).toBeTruthy();
+    expect(await screen.findByText("This workout was deleted")).toBeTruthy();
   });
 
-  it("charts an exercise's progress with all-time bests and range tabs", async () => {
-    seedHistory();
-    await open(`/exercises/${BENCH}`);
+  it("shows an exercise's progress with all-time bests and ranges", async () => {
+    const { push } = seedHistory();
+    const router = await open(`/exercises/${BENCH}`);
 
-    expect(await screen.findByText("Progress")).toBeTruthy();
-    expect(screen.getByLabelText("Best e1RM: 116.5 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Best weight: 100 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Best set volume: 500 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
+    expect(await screen.findByLabelText("Sessions: 2")).toBeTruthy();
+    expect(screen.getByLabelText("Heaviest: 100 kg")).toBeTruthy();
+    expect(screen.getByLabelText(/^Best set: /)).toBeTruthy();
 
+    await fireEvent.press(
+      screen.getByRole("button", { name: "See it over time" }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
     // Six months holds both bench sessions.
-    expect(screen.getByRole("tab", { name: "6M" })).toBeTruthy();
     expect(
-      screen.getByLabelText("e1RM chart, 2 sessions, from 105 kg to 116.5 kg"),
+      screen.getByRole("button", { name: "6 months" }).props.accessibilityState,
+    ).toMatchObject({ selected: true });
+    expect(
+      screen.getByLabelText(/ over 2 sessions, from 105 kg to 116\.5 kg/),
     ).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Weight" }));
-    expect(
-      await screen.findByLabelText(
-        "Weight chart, 2 sessions, from 90 kg to 100 kg",
-      ),
-    ).toBeTruthy();
-
-    await fireEvent.press(screen.getByRole("tab", { name: "All" }));
-    expect(
-      await screen.findByLabelText(/^Weight chart, 2 sessions/),
-    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "All time" }));
+    expect(await screen.findByLabelText(/ over 2 sessions, /)).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Open the workout from / }),
+    );
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/history/${push.id}`),
+    );
   });
 
-  it("shows an empty progress card for an exercise you haven't logged", async () => {
+  it("says so for an exercise you haven't logged", async () => {
     seedHistory();
     const unlogged = LIBRARY_EXERCISES.find(
       (e) => ![BENCH, ROW, SQUAT, CURL].includes(e.id),
     );
     if (!unlogged) throw new Error("fixture");
     await open(`/exercises/${unlogged.id}`);
-    expect(await screen.findByText("No sessions yet")).toBeTruthy();
+    expect(await screen.findByLabelText("No sessions yet")).toBeTruthy();
   });
 });

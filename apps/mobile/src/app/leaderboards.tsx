@@ -44,7 +44,7 @@ import {
   type MuscleGroup,
   muscleGroup,
 } from "@/space/muscles";
-import { Blank, Fault, Line, Page } from "@/space/page";
+import { Blank, Fault, Line, Page, Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -157,7 +157,7 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
+  const { data, failure, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
     errorTitle: "Couldn't load leaderboard",
   });
   useEffect(() => {
@@ -178,6 +178,7 @@ function ActivityBoard({
         onChange={setDays}
         options={ACTIVITY_WINDOWS}
       />
+      <Unread failure={failure} onRetry={() => void refresh()} />
       {entries && (
         <Podium
           rows={entries.map((e) => {
@@ -254,7 +255,7 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
+  const { data, failure, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
     read,
     {
       errorTitle: "Couldn't load leaderboard",
@@ -343,6 +344,9 @@ function ExerciseBoard({
               r.label,
           }))}
         />
+      )}
+      {!searching && (
+        <Unread failure={failure} onRetry={() => void refresh()} />
       )}
       {!searching && matching && entries && entries.length === 0 && (
         <Blank glyph="rank" text="Nobody yet" />

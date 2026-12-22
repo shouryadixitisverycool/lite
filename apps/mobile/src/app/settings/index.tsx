@@ -15,7 +15,7 @@ import { saveProfile } from "@/settings/profile";
 import { SyncSection } from "@/settings/sync-section";
 import { Field } from "@/space/field";
 import { Key } from "@/space/key";
-import { Blank, Fault, Line, Page } from "@/space/page";
+import { Blank, Fault, Line, Page, Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -24,7 +24,7 @@ export default function SettingsScreen() {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
-  const { data: diag, refresh } = useSyncDiagnostics();
+  const { data: diag, failure, refresh } = useSyncDiagnostics();
 
   // Dev-only: the web preview has no server, so it pretends the first sync happened.
   useEffect(() => {
@@ -36,7 +36,11 @@ export default function SettingsScreen() {
   if (!diag)
     return (
       <Page>
-        <Blank busy />
+        {failure ? (
+          <Unread failure={failure} onRetry={() => void refresh()} />
+        ) : (
+          <Blank busy />
+        )}
       </Page>
     );
   return (

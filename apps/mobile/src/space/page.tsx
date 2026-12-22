@@ -8,9 +8,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ReadFailure } from "@/friends/use-focused-read";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { Glyph, type GlyphName } from "./glyph";
+import { Key } from "./key";
 import { SHRINK_SPACE } from "./zoom-stack";
 
 /**
@@ -123,6 +125,23 @@ export function Blank({
       {text ? <Text style={styles.blankText}>{text}</Text> : null}
       {children}
     </View>
+  );
+}
+
+/** What a page shows before its first read lands: nothing yet, or a way to try again. */
+export function Unread({
+  failure,
+  onRetry,
+}: {
+  failure: ReadFailure | null;
+  onRetry: () => void;
+}) {
+  if (!failure) return null;
+  return (
+    <Blank glyph="sync" alert text={failure.title}>
+      <Fault text={failure.detail} />
+      <Key label="Try again" onPress={onRetry} />
+    </Blank>
   );
 }
 

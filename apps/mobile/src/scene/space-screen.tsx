@@ -30,6 +30,7 @@ import { Key } from "@/space/key";
 import { LENS_HEIGHT, Lens } from "@/space/lens";
 import { type Joint, useNest } from "@/space/nest";
 import { growFrom, setOrigin } from "@/space/origin";
+import { Page, Unread } from "@/space/page";
 import { SPRING, useStill } from "@/space/reduce-motion";
 import { useBack } from "@/space/use-back";
 import { Haptic } from "@/ui/haptic";
@@ -89,6 +90,7 @@ export function SpaceScreen() {
   );
   const {
     data: got,
+    failure,
     nowMs,
     refresh,
   } = useFocusedRead(read, {
@@ -210,6 +212,11 @@ export function SpaceScreen() {
     [stopList],
   );
   const focus = mine[towerAt(mine, focusDay, 0.01)] ?? null;
+  // The workout you were on can be deleted: rest on what's next to the gap.
+  useEffect(() => {
+    if (tilt.value > 0.5 || stopList.includes(focusDay)) return;
+    move(cam, nearestStop(stopList, focusDay));
+  }, [stopList, focusDay, move, cam, tilt]);
 
   // ---- Arriving ----
   const place = `${at ?? ""}:${n ?? ""}`;
@@ -235,6 +242,8 @@ export function SpaceScreen() {
     known.current = workoutId;
     if (before === workoutId) return;
     if (workoutId === null) {
+      // Nothing open at launch: stay where the link pointed.
+      if (before === undefined) return;
       move(level, LEVEL.week);
       move(cam, today);
       return;
@@ -356,6 +365,7 @@ export function SpaceScreen() {
   const from = useSharedValue(0);
   const people = friends.length > 0;
   const timelineOn = zone >= LEVEL.week;
+  const farOut = zone >= LEVEL.year;
   const pan = useMemo(
     () =>
       Gesture.Pan()
@@ -425,6 +435,17 @@ export function SpaceScreen() {
       today,
     ],
   );
+  // The timeline is a drawing, so a screen reader walks it from the title.
+  const step = (by: -1 | 1) => {
+    if (farOut) {
+      // From years out, a month at a time.
+      const far = focusDay + by * 30;
+      return move(cam, nearestStop(stopList, far));
+    }
+    const i = stopList.indexOf(nearestStop(stopList, focusDay));
+    const to = stopList[i + by];
+    if (to !== undefined) move(cam, to);
+  };
   const min = training ? LEVEL.set : focus ? LEVEL.session : LEVEL.week;
   const goRef = useRef(go);
   goRef.current = go;
@@ -483,10 +504,15 @@ export function SpaceScreen() {
     };
   }, [seam, width, height, floorY, liveSets, slab]);
   const timelineStyle = useNest(level, LEVEL.week, width, height, null, seam);
-  const farOut = zone >= LEVEL.year;
 
   if (!data || active.session === undefined)
-    return <View style={styles.root} accessibilityLabel="Loading" />;
+    return failure ? (
+      <Page>
+        <Unread failure={failure} onRetry={() => void refresh()} />
+      </Page>
+    ) : (
+      <View style={styles.root} accessibilityLabel="Loading" />
+    );
 
   return (
     <GestureDetector gesture={hands}>
@@ -530,7 +556,8 @@ export function SpaceScreen() {
             mine={mine}
             nowMs={nowMs}
             top={insets.top}
-            onOpen={openMine}
+            onOpen={(t) => (farOut ? goTo(LEVEL.week) : openMine(t))}
+            onStep={step}
             added={added}
             people={people}
           />
@@ -598,6 +625,10 @@ export function SpaceScreen() {
   );
 }
 
+const STEPS = [
+  { name: "earlier", label: "Earlier" },
+  { name: "later", label: "Later" },
+];
 const NO_TOWERS: Tower[] = [];
 const NO_PLANS: SpaceData["plans"]["plans"] = [];
 
@@ -613,6 +644,7 @@ function Header({
   nowMs,
   top,
   onOpen,
+  onStep,
   added,
   people,
 }: {
@@ -626,6 +658,7 @@ function Header({
   nowMs: number;
   top: number;
   onOpen: (t: Tower) => void;
+  onStep: (by: -1 | 1) => void;
   added: string | undefined;
   people: boolean;
 }) {
@@ -690,9 +723,13 @@ function Header({
   return (
     <View style={[styles.header, { top: top + 8 }]} pointerEvents="box-none">
       <Pressable
-        disabled={!focus || up || farOut}
-        onPress={() => focus && onOpen(focus)}
-        accessibilityRole={focus ? "button" : "header"}
+        // Not disabled without a workout: that would switch off the actions too.
+        onPress={focus && !up ? () => onOpen(focus) : undefined}
+        accessibilityRole={focus && !up ? "button" : "header"}
+        accessibilityActions={up ? [] : STEPS}
+        onAccessibilityAction={(e) =>
+          onStep(e.nativeEvent.actionName === "earlier" ? -1 : 1)
+        }
         accessibilityLabel={[
           title,
           sub,

@@ -5,9 +5,17 @@ import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Alert } from "@/ui/alert";
 
+/** Why nothing has been read yet. */
+export interface ReadFailure {
+  title: string;
+  detail: string;
+}
+
 export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
+  /** Set while there is nothing to show because the read failed. */
+  failure: ReadFailure | null;
   /** The device clock when `data` was read. */
   nowMs: number;
   refresh: () => Promise<void>;
@@ -19,7 +27,8 @@ export interface FocusedRead<T> {
 /**
  * Reads local rows while the screen is focused: on focus, after every sync
  * cycle (so a friend's pulled sets or an unfriend show), and every `clockMs`
- * while the app is active, if given. A read that keeps failing alerts once.
+ * while the app is active, if given. When the first read fails, `failure` says
+ * why so the page can offer another try; later failures alert once.
  * Re-runs whenever `read` changes, so keep it in a `useCallback`.
  */
 export function useFocusedRead<T>(
@@ -28,7 +37,9 @@ export function useFocusedRead<T>(
 ): FocusedRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const landed = useRef(false);
   const failing = useRef(false);
   // A slow read from an older `read` (a range the user already left) must
   // not overwrite a newer one.
@@ -50,11 +61,15 @@ export function useFocusedRead<T>(
         (data) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          landed.current = true;
+          setFailure(null);
           setState({ data, nowMs });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current || ticket !== latest.current)
-            return;
+          if (!mounted.current || ticket !== latest.current) return;
+          if (!landed.current)
+            return setFailure({ title: errorTitle, detail: String(e) });
+          if (failing.current) return;
           failing.current = true;
           Alert.alert(errorTitle, String(e));
         },
@@ -105,6 +120,7 @@ export function useFocusedRead<T>(
 
   return {
     data: state?.data,
+    failure,
     nowMs: state?.nowMs ?? 0,
     refresh,
     refreshing,

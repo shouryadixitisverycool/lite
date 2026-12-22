@@ -24,7 +24,7 @@ import { notify } from "@/settings/confirm";
 import { Hold } from "@/space/hold";
 import { Key } from "@/space/key";
 import { muscleGroup } from "@/space/muscles";
-import { Blank, Facts, Page } from "@/space/page";
+import { Blank, Facts, Page, Unread } from "@/space/page";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
@@ -46,7 +46,10 @@ export default function SelfWorkoutScreen() {
       readSelfWorkoutDetail(db, { ownerId: app.ownerId, workoutId: id }),
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const { data, failure, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load workout",
+  );
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
@@ -64,7 +67,13 @@ export default function SelfWorkoutScreen() {
 
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/");
-  if (data === undefined || left.current) return <Page />;
+  if (left.current) return <Page />;
+  if (data === undefined)
+    return (
+      <Page>
+        <Unread failure={failure} onRetry={() => void refresh()} />
+      </Page>
+    );
   if (data === null)
     return (
       <Page>

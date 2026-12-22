@@ -21,7 +21,8 @@ import { noteText, volumeLabel } from "@/friends/stats";
 import { type BodyEntry, WorkoutBody } from "@/scene/workout-body";
 import { Key } from "@/space/key";
 import { muscleGroup } from "@/space/muscles";
-import { Blank, Facts, Page } from "@/space/page";
+import type { ReadFailure } from "@/friends/use-focused-read";
+import { Blank, Facts, Page, Unread } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -49,6 +50,8 @@ export default function FriendWorkoutScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [view, setView] = useState<Loaded | undefined>(undefined);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
+  const landed = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const failing = useRef(false);
@@ -69,6 +72,8 @@ export default function FriendWorkoutScreen() {
         (detail) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          landed.current = true;
+          setFailure(null);
           setView((prev) => {
             const before = prev ? new Set(setIds(prev.detail)) : null;
             const fresh = new Set(
@@ -78,8 +83,13 @@ export default function FriendWorkoutScreen() {
           });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current || ticket !== latest.current)
-            return;
+          if (!mounted.current || ticket !== latest.current) return;
+          if (!landed.current)
+            return setFailure({
+              title: "Couldn't load workout",
+              detail: String(e),
+            });
+          if (failing.current) return;
           failing.current = true;
           Alert.alert("Couldn't load workout", String(e));
         },
@@ -132,7 +142,12 @@ export default function FriendWorkoutScreen() {
 
   const hidden =
     view?.detail != null && removedIds.has(view.detail.owner.userId);
-  if (view === undefined) return <Page />;
+  if (view === undefined)
+    return (
+      <Page>
+        <Unread failure={failure} onRetry={() => void refresh()} />
+      </Page>
+    );
   const { detail, nowMs, fresh } = view;
   if (detail === null || hidden)
     return (
