@@ -111,7 +111,9 @@ export function T({
       {...rest}
       style={[
         TYPE[as],
-        { color, fontVariant: ["tabular-nums"], userSelect: "none" },
+        { color, fontVariant: ["tabular-nums"] },
+        // Dragging over a page in a browser turns bodies; it must not paint text.
+        !rest.selectable && { userSelect: "none" },
         style,
       ]}
     />

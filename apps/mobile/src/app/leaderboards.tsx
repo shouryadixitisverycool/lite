@@ -166,18 +166,28 @@ export default function LeaderboardsScreen() {
   const posed = last.current;
   const figures = useMemo<FigureSpec[]>(
     () =>
-      posed.slice(0, PLACES.length).map((s, i) => ({
-        id: s.id,
-        person: crew.personOf(s.id),
-        at: PLACES[i] ?? [0, 0],
-        heat: crew.heatOf(s.id),
-        // Everyone gets a block to stand on. Its height is the number, not the person.
-        lift: 0.14 + 0.62 * s.height,
-        yaw: -(PLACES[i]?.[0] ?? 0) * 0.2,
-        move: i === 0 && s.height > 0 ? "cheer" : "idle",
-        hold: 0,
-      })),
-    [crew.heatOf, crew.personOf, posed],
+      fresh && posed.length === 0
+        ? // Nobody yet: three places, waiting.
+          PLACES.slice(0, 3).map((at, i) => ({
+            id: `place:${i}`,
+            person: crew.me,
+            at,
+            ghost: true,
+            lift: 0.7 - i * 0.2,
+            yaw: -at[0] * 0.2,
+          }))
+        : posed.slice(0, PLACES.length).map((s, i) => ({
+            id: s.id,
+            person: crew.personOf(s.id),
+            at: PLACES[i] ?? [0, 0],
+            heat: crew.heatOf(s.id),
+            // Everyone gets a block to stand on. Its height is the number, not the person.
+            lift: 0.14 + 0.62 * s.height,
+            yaw: -(PLACES[i]?.[0] ?? 0) * 0.2,
+            move: i === 0 && s.height > 0 ? "cheer" : "idle",
+            hold: 0,
+          })),
+    [crew.heatOf, crew.me, crew.personOf, fresh, posed],
   );
   const camera = useMemo<CameraSpec>(
     () => ({
@@ -255,6 +265,7 @@ export default function LeaderboardsScreen() {
           id={null}
           style={styles.fill}
           onPerson={(id) => {
+            if (id.startsWith("place:")) return;
             Haptic.arrive();
             visit(id);
           }}

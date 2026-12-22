@@ -81,7 +81,7 @@ export function ServerSection() {
               as="huge"
               style={[
                 styles.code,
-                { fontSize: Math.min(60, 380 / invite.code.length) },
+                { fontSize: Math.min(60, 310 / invite.code.length) },
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit

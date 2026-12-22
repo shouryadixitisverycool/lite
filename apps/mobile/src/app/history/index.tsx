@@ -17,7 +17,7 @@ import { countLabel } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { groupByMonth } from "@/history/logic";
 import { notify } from "@/settings/confirm";
-import type { CameraSpec } from "@/stage/engine";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { BodyTouch } from "@/stage/stage";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
@@ -183,20 +183,26 @@ export default function HistoryScreen() {
   const { data: muscles } = useFocusedRead(read, {
     errorTitle: "Couldn't load history",
   });
-  const figures = useMemo(
+  const figures = useMemo<FigureSpec[]>(
     () =>
-      lineUp(
-        me,
-        (data?.workouts ?? []).slice(0, 5).map((w) => ({
-          id: w.id,
-          heat: heatOf(
-            w.exercisesPreview.map((e) => ({
-              ...(muscles?.get(e.exerciseId) ?? { primary: [], secondary: [] }),
-              sets: e.completedSetCount * 1.6,
+      // Nothing yet is an outline waiting to be filled in, like an empty spot in the crew.
+      data?.workouts.length === 0
+        ? [{ id: "past:none", person: me, at: [0, 0], ghost: true }]
+        : lineUp(
+            me,
+            (data?.workouts ?? []).slice(0, 5).map((w) => ({
+              id: w.id,
+              heat: heatOf(
+                w.exercisesPreview.map((e) => ({
+                  ...(muscles?.get(e.exerciseId) ?? {
+                    primary: [],
+                    secondary: [],
+                  }),
+                  sets: e.completedSetCount * 1.6,
+                })),
+              ),
             })),
           ),
-        })),
-      ),
     [data, me, muscles],
   );
   if (!data) return null;
@@ -217,6 +223,8 @@ export default function HistoryScreen() {
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           initialNumToRender={3}
+          contentContainerStyle={styles.grow}
+          ListFooterComponentStyle={styles.grow}
           ListHeaderComponent={
             <View>
               {opening}
@@ -224,8 +232,13 @@ export default function HistoryScreen() {
                 <BodyTouch
                   id={null}
                   style={styles.fill}
-                  label="Your last workouts, newest in front"
+                  label={
+                    data.workouts.length > 0
+                      ? "Your last workouts, newest in front"
+                      : "An empty outline. Your workouts will stand here"
+                  }
                   onPerson={(id) => {
+                    if (id === "past:none") return;
                     Haptic.arrive();
                     open(id.replace("past:", ""));
                   }}
@@ -239,7 +252,7 @@ export default function HistoryScreen() {
             </Month>
           }
           ListFooterComponent={
-            <Month>
+            <Month last>
               <View style={[styles.end, { paddingBottom: bottom }]}>
                 {data.nextCursor ? (
                   <Key
@@ -287,10 +300,23 @@ export default function HistoryScreen() {
   );
 }
 
-function Month({ children }: { children: React.ReactNode }) {
+function Month({
+  children,
+  last = false,
+}: {
+  children: React.ReactNode;
+  /** Carries the floor on to the bottom of the screen. */
+  last?: boolean;
+}) {
   const room = useRoom();
   return (
-    <View style={[styles.month, { backgroundColor: room.floor }]}>
+    <View
+      style={[
+        styles.month,
+        last && styles.grow,
+        { backgroundColor: room.floor },
+      ]}
+    >
       {children}
     </View>
   );
@@ -299,6 +325,7 @@ function Month({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   touch: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  grow: { flexGrow: 1 },
   month: { paddingHorizontal: 18, paddingTop: 16 },
   end: { alignItems: "center", minHeight: 400 },
 });
