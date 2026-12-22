@@ -21,4 +21,11 @@ class RestNotificationModule : Module() {
 
   @JS
   fun hide() = RestAlerts.set(reactContext, null)
+
+  /** Vibrates at `at` (epoch ms) if the app isn't in front then. See [StartAlarm]. */
+  @JS
+  fun setStartAlarm(at: Double) = StartAlarm.set(reactContext, at.toLong())
+
+  @JS
+  fun cancelStartAlarm() = StartAlarm.set(reactContext, null)
 }

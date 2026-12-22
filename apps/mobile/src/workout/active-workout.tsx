@@ -23,7 +23,9 @@ import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import {
+  cancelStartAlarm,
   hideRestNotification,
+  setStartAlarm,
   showRestNotification,
 } from "@/ui/rest-notification";
 import { readActiveWorkout } from "./read-workout";
@@ -270,7 +272,7 @@ export function useStopwatchState(
 
 /**
  * Vibrates once when the countdown ends, on any screen. Android pauses the
- * timer in the background, so one that comes late says nothing.
+ * timer in the background, so there the alarm vibrates and a late timer says nothing.
  */
 function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
   useEffect(() => {
@@ -280,7 +282,11 @@ function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
     const id = setTimeout(() => {
       if (Date.now() - stopwatch.startedAt < 1000) Haptic.start();
     }, wait);
-    return () => clearTimeout(id);
+    setStartAlarm(stopwatch.startedAt);
+    return () => {
+      clearTimeout(id);
+      cancelStartAlarm();
+    };
   }, [stopwatch]);
   return null;
 }

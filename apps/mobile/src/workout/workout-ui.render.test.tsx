@@ -51,6 +51,8 @@ const mockRestNotification = {
     ) => void
   >(),
   hide: jest.fn(),
+  setStartAlarm: jest.fn<(at: number) => void>(),
+  cancelStartAlarm: jest.fn(),
 };
 (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
@@ -1474,11 +1476,29 @@ describe("active workout", () => {
       ).toBeTruthy();
     });
 
+    it("sets an alarm for the end of the countdown, for when the phone locks", async () => {
+      const { setStartAlarm, cancelStartAlarm } = mockRestNotification;
+      setStartAlarm.mockClear();
+      cancelStartAlarm.mockClear();
+      await open();
+      const startsAt = Date.now() + 5_000;
+      await press("Start");
+      expect(setStartAlarm.mock.calls).toEqual([[startsAt]]);
+      expect(cancelStartAlarm).not.toHaveBeenCalled();
+      // Android runs no timer while paused, so the first one back is late and the alarm has vibrated.
+      jest.setSystemTime(Date.now() + 20_000);
+      await tick(5_000);
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(setStartAlarm).toHaveBeenCalledTimes(1);
+    });
+
     it("cancels the countdown without a time or a vibration", async () => {
       await open();
       await press("Start");
       await tick(3_000);
+      mockRestNotification.cancelStartAlarm.mockClear();
       await press("Cancel the stopwatch");
+      expect(mockRestNotification.cancelStartAlarm).toHaveBeenCalledTimes(1);
       await tick(10_000);
       expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
       expect(stored()).toEqual({ s: null, done: 0 });

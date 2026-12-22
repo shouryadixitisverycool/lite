@@ -11,5 +11,8 @@ export function showRestNotification(
 ): void;
 /** Takes the rest timer off the lock screen and cancels its alarm. */
 export function hideRestNotification(): void;
+/** Vibrates once at this time (epoch ms) if the app isn't in front then. Replaces the one before. */
+export function setStartAlarm(at: number): void;
+export function cancelStartAlarm(): void;
 /** Asks for notification permission where the platform needs it. */
 export function askNotificationPermission(): void;
