@@ -19,6 +19,7 @@ function makeWorkout(overrides: Partial<StoredWorkout> = {}): StoredWorkout {
     finishedAt: null,
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
     ...overrides,
   };

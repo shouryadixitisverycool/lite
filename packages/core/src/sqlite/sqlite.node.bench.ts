@@ -156,6 +156,7 @@ beforeAll(async () => {
           finishedAt: iso(startedMs + 3_600_000),
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
         for (let e = 0; e < ENTRIES_PER_WORKOUT; e++) {
@@ -204,6 +205,7 @@ beforeAll(async () => {
                 updatedAt: iso(startedMs + DAY_MS),
                 workoutId,
                 setId,
+                emoji: "👏",
                 removed: false,
                 syncError: false,
               });
@@ -216,6 +218,7 @@ beforeAll(async () => {
                 updatedAt: iso(startedMs + DAY_MS),
                 workoutId,
                 setId,
+                emoji: "👏",
                 removed: false,
                 syncError: false,
               });
@@ -240,6 +243,7 @@ beforeAll(async () => {
           finishedAt: null,
           routineId: null,
           source: "app",
+          private: false,
           syncError: false,
         });
       }
@@ -259,6 +263,7 @@ beforeAll(async () => {
         finishedAt: null,
         routineId: null,
         source: "app",
+        private: false,
         syncError: false,
       });
       await tx.upsertEntry({
@@ -289,6 +294,7 @@ beforeAll(async () => {
       finishedAt: null,
       routineId: null,
       source: "app",
+      private: false,
       syncError: false,
     });
     await tx.upsertEntry({
@@ -406,6 +412,9 @@ beforeAll(async () => {
     finishedAt: String(w.finished_at),
     routineId: null,
     source: "app",
+    private: false,
+    reactions: [],
+    comments: [],
     entries: latestRows.entries.map((e) => ({
       id: String(e.id),
       exerciseId: String(e.exercise_id),
@@ -969,7 +978,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         routines: [],
         routineFolders: [],
         bodyWeights: [],
-        reactions: [],
+        people: [],
         deleted: [],
         cursor: `bench-${i}`,
         hasMore: false,

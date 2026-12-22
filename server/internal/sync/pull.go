@@ -234,6 +234,10 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 		Reactions:       []Reaction{},
 		Deleted:         []Tombstone{},
 	}
+	if social {
+		// Set before the fast path returns: clients reject a page without it.
+		resp.People = []Person{}
+	}
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{
 		IsoLevel:   pgx.RepeatableRead,

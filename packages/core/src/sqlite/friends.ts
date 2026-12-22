@@ -19,6 +19,7 @@ import {
   computeTotalVolumeG,
   decodeOwnerRow,
   type EntrySides,
+  emptyWorkoutSocial,
   entrySides,
   loadLiveWorkoutDetails,
   loadWorkoutDetails,
@@ -29,6 +30,8 @@ import {
   readLatestFinishedWorkout,
   readPrSetsForDetails,
   readServerClockOffsetMs,
+  readSocialByWorkout,
+  type WorkoutSocial,
 } from "./friends-internal.ts";
 import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
 
@@ -91,6 +94,14 @@ export interface FriendWorkoutSummary {
    */
   primaryMuscles: string[];
   prSets: FriendPrSet[];
+  /** Active reactions on the workout and its completed sets, yours included. */
+  reactionCount: number;
+  /**
+   * Reactions to the whole workout, oldest first, yours included. Names are in
+   * `ownerNames`, also for people who aren't your friends.
+   */
+  workoutReactions: StoredReaction[];
+  commentCount: number;
 }
 
 export interface FriendOverview {
@@ -114,7 +125,10 @@ export interface FriendsOverview {
   friends: FriendOverview[];
   /** Custom exercise names keyed by exercise id for all referenced exercises. */
   customExerciseNames: Record<Uuid, string>;
-  /** Display names for all rows in `owners` (including self), keyed by user id. */
+  /**
+   * Display names keyed by user id: everyone in `owners` (including self), and
+   * anyone else who reacted or commented on a workout you can see.
+   */
   ownerNames: Record<Uuid, string>;
 }
 
@@ -161,7 +175,10 @@ export interface FriendWorkoutDetail {
   primaryMuscles: string[];
   entries: FriendWorkoutDetailEntry[];
   customExerciseNames: Record<Uuid, string>;
-  /** Display names for all rows in `owners` (including self), keyed by user id. */
+  /**
+   * Display names keyed by user id: everyone in `owners` (including self), and
+   * anyone else who reacted or commented on a workout you can see.
+   */
   ownerNames: Record<Uuid, string>;
 }
 
@@ -191,7 +208,7 @@ interface FriendReadDraft {
   liveWorkoutTitle: string | null;
   livePrSets: FriendPrSet[];
   lastDetails: FriendWorkoutWithDetails | null;
-  lastReactionsBySet: Map<Uuid, StoredReaction[]>;
+  lastSocial: WorkoutSocial;
   trainedDays: boolean[];
 }
 
@@ -261,14 +278,12 @@ async function readFriendDraft(
       ? await readPrSetsForDetails(db, liveDetails)
       : [];
 
-  const lastHasPrSets =
-    lastDetails?.sets.some(
-      (s) => s.completedAt !== null && s.prKinds.length > 0,
-    ) ?? false;
-  const lastReactionsBySet =
-    lastDetails && lastHasPrSets
-      ? await readActiveReactionsBySet(db, lastDetails.workout.id)
-      : new Map<Uuid, StoredReaction[]>();
+  const lastSocial =
+    (lastDetails &&
+      (await readSocialByWorkout(db, [lastDetails.workout.id])).get(
+        lastDetails.workout.id,
+      )) ||
+    emptyWorkoutSocial();
 
   return {
     owner,
@@ -277,7 +292,7 @@ async function readFriendDraft(
       activity.kind === "training_now" ? activity.workout.title : null,
     livePrSets,
     lastDetails,
-    lastReactionsBySet,
+    lastSocial,
     trainedDays,
   };
 }
@@ -352,11 +367,7 @@ export async function readFriendsOverview(
     liveWorkoutTitle: draft.liveWorkoutTitle,
     livePrSets: draft.livePrSets,
     lastWorkout: draft.lastDetails
-      ? buildSummaryFromParts(
-          draft.lastDetails,
-          draft.lastReactionsBySet,
-          customInfo,
-        )
+      ? buildSummaryFromParts(draft.lastDetails, draft.lastSocial, customInfo)
       : null,
     trainedDays: draft.trainedDays,
   }));

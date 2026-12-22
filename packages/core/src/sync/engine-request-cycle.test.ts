@@ -78,7 +78,7 @@ function makeEmptyPull(overrides: Partial<PullResponse> = {}): PullResponse {
     routines: [],
     routineFolders: [],
     bodyWeights: [],
-    reactions: [],
+    people: [],
     deleted: [],
     cursor: "cursor-1",
     hasMore: false,

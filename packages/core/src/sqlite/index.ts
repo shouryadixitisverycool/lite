@@ -12,6 +12,7 @@ export * from "./recap.ts";
 export * from "./routines.ts";
 export * from "./schema.ts";
 export * from "./self-history.ts";
+export * from "./social.ts";
 export {
   readSyncMetadata,
   SqliteSyncStore,

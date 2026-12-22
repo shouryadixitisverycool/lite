@@ -1,6 +1,7 @@
 import { resolveExerciseName } from "../library/catalog.ts";
 import { setVolumeG } from "../library/sides.ts";
 import { epley1RM } from "../one-rep-max.ts";
+import { displayReactionEmoji } from "../protocol/reactions.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type {
   OpenString,
@@ -11,6 +12,7 @@ import type {
 } from "../protocol/types.ts";
 import type {
   StoredExerciseEntry,
+  StoredReaction,
   StoredWorkout,
   StoredWorkoutSet,
 } from "../sync/store.ts";
@@ -27,12 +29,14 @@ import {
   computePrimaryMuscles,
   computeTotalVolumeG,
   type EntrySides,
+  emptyWorkoutSocial,
   entrySides,
   LOOKUP_CHUNK_SIZE,
   readActiveReactionsBySet,
   readAllOwners,
   readCustomExerciseInfo,
   readServerClockOffsetMs,
+  readSocialByWorkout,
 } from "./friends-internal.ts";
 import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
 import {
@@ -107,8 +111,12 @@ export interface SelfWorkoutSummary {
   primaryMuscles: string[];
   /** Entries with at least one completed set in entry order, with resolved exercise name and completed set count. */
   exercisesPreview: SelfWorkoutExercisePreview[];
-  /** Count of active (`removed = 0`) non-self reactions on completed sets of this workout. */
+  /** Active reactions by others on the workout and its completed sets. */
   reactionCount: number;
+  /** Comments on this workout, yours included. */
+  commentCount: number;
+  /** Only you can see it. */
+  private: boolean;
   syncError: boolean;
 }
 
@@ -167,6 +175,8 @@ export interface SelfWorkoutDetailReaction {
   reactorId: Uuid;
   /** Display name of the friend who reacted, or `null` if missing from `owners`. */
   displayName: string | null;
+  /** Safe to draw as it is. */
+  emoji: string;
   updatedAt: Timestamp | null;
 }
 
@@ -344,13 +354,6 @@ interface ActiveSetCountRow {
   [column: string]: unknown;
 }
 
-interface ActiveReactionCountRow {
-  workout_id: string;
-  set_id: string;
-  owner_id: string;
-  [column: string]: unknown;
-}
-
 interface PreviousWorkoutRow {
   id: string;
   title: string;
@@ -432,10 +435,6 @@ async function summarizeSelfWorkoutsBatch(
   const workoutIds = workouts.map((w) => w.id);
   const entriesByWorkout = new Map<Uuid, StoredExerciseEntry[]>();
   const setsByWorkout = new Map<Uuid, StoredWorkoutSet[]>();
-  const reactionsByWorkout = new Map<
-    Uuid,
-    Array<{ setId: Uuid; ownerId: Uuid }>
-  >();
 
   for (let i = 0; i < workoutIds.length; i += LOOKUP_CHUNK_SIZE) {
     const chunk = workoutIds.slice(i, i + LOOKUP_CHUNK_SIZE);
@@ -464,21 +463,8 @@ async function summarizeSelfWorkoutsBatch(
       list.push(set);
       setsByWorkout.set(set.workoutId, list);
     }
-
-    const reactionRows = await db.all<ActiveReactionCountRow>(
-      `SELECT workout_id, set_id, owner_id FROM reactions WHERE workout_id IN (${placeholders}) AND removed = 0`,
-      chunk,
-    );
-    for (const row of reactionRows) {
-      const wid = String(row.workout_id);
-      const list = reactionsByWorkout.get(wid) ?? [];
-      list.push({
-        setId: String(row.set_id),
-        ownerId: String(row.owner_id),
-      });
-      reactionsByWorkout.set(wid, list);
-    }
   }
+  const social = await readSocialByWorkout(db, workoutIds);
 
   const referencedExerciseIds = new Set<Uuid>();
   const prepared = workouts.map((workout) => {
@@ -513,13 +499,16 @@ async function summarizeSelfWorkoutsBatch(
 
     const ownerIdLower = ownerId.toLowerCase();
     let reactionCount = 0;
-    for (const reaction of reactionsByWorkout.get(workout.id) ?? []) {
-      if (
-        reaction.ownerId.toLowerCase() !== ownerIdLower &&
-        completedSetIds.has(reaction.setId)
-      ) {
-        reactionCount++;
+    const { reactionsBySet, workoutReactions } =
+      social.get(workout.id) ?? emptyWorkoutSocial();
+    const countOthers = (list: readonly StoredReaction[]) => {
+      for (const r of list) {
+        if (r.ownerId.toLowerCase() !== ownerIdLower) reactionCount++;
       }
+    };
+    countOthers(workoutReactions);
+    for (const [setId, list] of reactionsBySet) {
+      if (completedSetIds.has(setId)) countOthers(list);
     }
 
     return {
@@ -566,6 +555,8 @@ async function summarizeSelfWorkoutsBatch(
         }),
       ),
       reactionCount,
+      commentCount: social.get(workout.id)?.commentCount ?? 0,
+      private: workout.private,
       syncError: workout.syncError,
     }),
   );
@@ -943,6 +934,7 @@ export async function readSelfWorkoutDetail(
             id: r.id,
             reactorId: r.ownerId,
             displayName: ownerNames[r.ownerId] ?? null,
+            emoji: displayReactionEmoji(r.emoji),
             updatedAt: r.updatedAt,
           });
         }

@@ -6,7 +6,6 @@ import type {
   PullCustomExercise,
   PullDeletedTombstone,
   PullProfile,
-  PullReaction,
   PullResponse,
   PullRoutine,
   PullRoutineFolder,
@@ -24,13 +23,13 @@ import type {
   StoredCustomExercise,
   StoredExerciseEntry,
   StoredProfile,
-  StoredReaction,
   StoredRoutine,
   StoredRoutineFolder,
   StoredWorkout,
   StoredWorkoutSet,
   SyncStoreTx,
 } from "./store.ts";
+import { deleteWorkoutSocialRows } from "./store.ts";
 
 export interface PendingOpSummary {
   rowIds: Set<Uuid>;
@@ -55,13 +54,21 @@ export interface WorkoutDeletedNotice {
   workoutId: Uuid;
 }
 
+/** The server refused a comment, usually because its workout is gone or private now. */
+export interface CommentNotPostedNotice {
+  type: "commentNotPosted";
+  workoutId: Uuid;
+  /** What the author wrote, so the app can offer it back. */
+  text: string;
+}
+
 export interface PushApplyOutcome {
   appliedCount: number;
   duplicateCount: number;
   rejectedCount: number;
   syncErrorCount: number;
   hevyDeletedSkipped: Uuid[];
-  notices: WorkoutDeletedNotice[];
+  notices: Array<WorkoutDeletedNotice | CommentNotPostedNotice>;
 }
 
 export function outboxEntryToWireOp(entry: OutboxEntry): SyncOp {
@@ -171,13 +178,13 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
       rows += entrySets.length;
       sets += entrySets.length;
     }
+    rows += (workout.reactions ?? []).length + (workout.comments ?? []).length;
   }
 
   rows += (page.customExercises ?? []).length;
   rows += (page.routines ?? []).length;
   rows += (page.routineFolders ?? []).length;
   rows += (page.bodyWeights ?? []).length;
-  rows += (page.reactions ?? []).length;
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
@@ -261,6 +268,12 @@ export async function applyWorkoutReplacement(
       "routineId",
     ),
     source: pickField(existingWorkout, workout.source, workoutFields, "source"),
+    private: pickField(
+      existingWorkout,
+      workout.private ?? false,
+      workoutFields,
+      "private",
+    ),
     syncError: existingWorkout?.syncError ?? false,
   };
   await tx.upsertWorkout(nextWorkout);
@@ -413,6 +426,8 @@ export async function applyWorkoutReplacement(
       await tx.deleteEntry(localEntry.id);
     }
   }
+
+  await applyWorkoutSocial(tx, workout, pending);
 }
 
 export async function applyCustomExerciseRow(
@@ -529,30 +544,63 @@ export async function applyBodyWeightRow(
   await tx.upsertBodyWeight(next);
 }
 
-export async function applyReactionRow(
+/**
+ * Replaces a workout's reactions and comments with the server's copy, by the
+ * same pending-op rules as its sets.
+ */
+async function applyWorkoutSocial(
   tx: SyncStoreTx,
-  row: PullReaction,
+  workout: PullWorkout,
   pending: PendingOpSummary,
 ): Promise<void> {
-  if (pending.deleteIds.has(row.id)) {
-    return;
+  const keep = new Set<Uuid>();
+  const localReactions = new Map(
+    (await tx.listReactionsByWorkout(workout.id)).map((r) => [r.id, r]),
+  );
+  for (const row of workout.reactions ?? []) {
+    if (pending.deleteIds.has(row.id)) continue;
+    const existing = localReactions.get(row.id) ?? null;
+    const fields = pending.upsertFields.get(row.id);
+    keep.add(row.id);
+    await tx.upsertReaction({
+      id: row.id,
+      ownerId: row.ownerId,
+      targetOwnerId: workout.ownerId,
+      updatedAt: row.updatedAt,
+      workoutId: workout.id,
+      setId: row.setId,
+      emoji: pickField(existing, row.emoji, fields, "emoji"),
+      removed: pickField(existing, false, fields, "removed"),
+      syncError: existing?.syncError ?? false,
+    });
   }
-  const existing = await tx.getReaction(row.id);
-  if (existing && existing.ownerId !== row.ownerId) {
-    throw new Error(`Reaction ${row.id} owner mismatch`);
+  for (const row of localReactions.values()) {
+    if (keep.has(row.id) || pending.upsertIds.has(row.id) || row.syncError) {
+      continue;
+    }
+    await tx.deleteReaction(row.id);
   }
-  const fields = pending.upsertFields.get(row.id);
-  const next: StoredReaction = {
-    id: row.id,
-    ownerId: row.ownerId,
-    targetOwnerId: row.targetOwnerId,
-    updatedAt: row.updatedAt,
-    workoutId: pickField(existing, row.workoutId, fields, "workoutId"),
-    setId: pickField(existing, row.setId, fields, "setId"),
-    removed: pickField(existing, row.removed, fields, "removed"),
-    syncError: existing?.syncError ?? false,
-  };
-  await tx.upsertReaction(next);
+
+  const localComments = await tx.listCommentsByWorkout(workout.id);
+  for (const row of workout.comments ?? []) {
+    if (pending.deleteIds.has(row.id)) continue;
+    keep.add(row.id);
+    await tx.upsertComment({
+      id: row.id,
+      ownerId: row.ownerId,
+      targetOwnerId: workout.ownerId,
+      workoutId: workout.id,
+      text: row.text,
+      createdAt: row.createdAt,
+      syncError: false,
+    });
+  }
+  for (const row of localComments) {
+    if (keep.has(row.id) || pending.upsertIds.has(row.id) || row.syncError) {
+      continue;
+    }
+    await tx.deleteComment(row.id);
+  }
 }
 
 /**
@@ -596,6 +644,9 @@ async function applyTombstone(
         }
       }
       if (!hasPendingChild) {
+        // A pending reaction or comment doesn't keep the workout: it's a
+        // friend's, and they took it away.
+        await deleteWorkoutSocialRows(tx, id);
         await tx.deleteWorkout(id);
       }
       break;
@@ -640,7 +691,21 @@ export async function applyPullPageInTx(
   }
 
   // 2. Delete every local row whose owner isn't in `owners` (unfriending wipe).
-  const allowedOwners = new Set<Uuid>(page.owners.map((o) => o.userId));
+  //    A friend whose friendsSince changed is a new friendship with the same person. This
+  //    phone missed the unfriending, so their old rows go too and the server resends the rest.
+  const prevMeta = await tx.getMetadata();
+  const friendsSince = new Map(
+    prevMeta.owners.map((o) => [o.userId, o.friendsSince]),
+  );
+  const allowedOwners = new Set<Uuid>(
+    page.owners
+      .filter(
+        (o) =>
+          !friendsSince.has(o.userId) ||
+          friendsSince.get(o.userId) === o.friendsSince,
+      )
+      .map((o) => o.userId),
+  );
   await tx.deleteRowsNotOwnedBy(allowedOwners);
 
   // 3. Apply `deleted` tombstones unless the row (or a child) has pending ops.
@@ -667,14 +732,12 @@ export async function applyPullPageInTx(
   for (const bodyWeight of page.bodyWeights ?? []) {
     await applyBodyWeightRow(tx, bodyWeight, pending);
   }
-  for (const reaction of page.reactions ?? []) {
-    await applyReactionRow(tx, reaction, pending);
-  }
+  await tx.upsertPeople(page.people ?? []);
+  await tx.prunePeople();
 
   // 5. Save cursor, owners, clock offset, and persisted firstSyncDone / pendingPrRecompute flags.
   //    On a multi-page reset (`reset: true` and `hasMore: true`), firstSyncDone drops back to false
   //    so Hevy import stays disabled until the full resync completes.
-  const prevMeta = await tx.getMetadata();
   const shouldMarkPrRecompute =
     prevMeta.pendingPrRecompute || options.wasNoCursor || page.reset;
   const nextFirstSyncDone = page.reset
@@ -688,6 +751,16 @@ export async function applyPullPageInTx(
     pendingPrRecompute: shouldMarkPrRecompute,
     firstSyncDone: nextFirstSyncDone,
   });
+
+  // 6. What's already there when a phone first catches up isn't news.
+  if (!page.hasMore && prevMeta.activitySeenMs === null) {
+    const self = page.owners.find((o) => o.self)?.userId;
+    if (self !== undefined) {
+      await tx.setMetadata({
+        activitySeenMs: (await tx.getLatestIncomingActivityMs(self)) ?? 0,
+      });
+    }
+  }
 
   return countPullPageRows(page);
 }
@@ -721,7 +794,8 @@ async function applyCurrentSnapshot(
       await applyBodyWeightRow(tx, current as PullBodyWeight, pending);
       break;
     case "reaction":
-      await applyReactionRow(tx, current as PullReaction, pending);
+    case "comment":
+      // The server never sends a copy of these on their own.
       break;
   }
 }
@@ -797,6 +871,7 @@ export async function applyPushResponseInTx(
     "routine",
     "routineFolder",
     "bodyWeight",
+    "comment",
   ]);
 
   const meta = await tx.getMetadata();
@@ -1032,6 +1107,7 @@ export async function applyPushResponseInTx(
           rowIdsToDrop.add(e.id);
           await tx.deleteEntry(e.id);
         }
+        await deleteWorkoutSocialRows(tx, targetId);
         await tx.deleteWorkout(targetId);
 
         for (const pendingOp of remainingOutbox) {
@@ -1071,6 +1147,8 @@ export async function applyPushResponseInTx(
         await tx.deleteRoutineFolder(targetId);
       } else if (targetEntity === "bodyWeight") {
         await tx.deleteBodyWeight(targetId);
+      } else if (targetEntity === "comment") {
+        await tx.deleteComment(targetId);
       }
 
       await tx.deleteOutboxByRowIds(Array.from(rowIdsToDrop));
@@ -1088,14 +1166,26 @@ export async function applyPushResponseInTx(
         (op) =>
           op.kind === "upsert" &&
           op.fields !== null &&
-          typeof op.fields.workoutId === "string" &&
-          typeof op.fields.setId === "string",
+          typeof op.fields.workoutId === "string",
       );
       if (!hasNewerFullCreate) {
         if (rowOps.length > 0) {
           await tx.deleteOutboxByOpIds(rowOps.map((op) => op.opId));
         }
         await tx.deleteReaction(sentOp.rowId);
+      }
+      continue;
+    }
+
+    if (
+      sentOp.entity === "comment" &&
+      (result.code === "forbidden" || result.code === "invalid")
+    ) {
+      await tx.deleteOutboxByRowIds([sentOp.rowId]);
+      await tx.deleteComment(sentOp.rowId);
+      const { workoutId, text } = sentOp.fields ?? {};
+      if (typeof workoutId === "string" && typeof text === "string") {
+        outcome.notices.push({ type: "commentNotPosted", workoutId, text });
       }
       continue;
     }

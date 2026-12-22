@@ -159,6 +159,17 @@ export function reactionId(reactorUserId: Uuid, setId: Uuid): Uuid {
 }
 
 /**
+ * Row ID of a reaction to a whole workout:
+ * uuidv5(NS_REACTION, "<reactorUserId>:workout:<workoutId>").
+ */
+export function workoutReactionId(reactorUserId: Uuid, workoutId: Uuid): Uuid {
+  return uuidv5(
+    NS_REACTION,
+    `${reactorUserId.toLowerCase()}:workout:${workoutId.toLowerCase()}`,
+  );
+}
+
+/**
  * Seeded library exercise ID: uuidv5(NS_LIBRARY, freeExerciseDbId).
  */
 export function libraryExerciseId(freeExerciseDbId: string): Uuid {

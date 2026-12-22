@@ -96,6 +96,7 @@ function makeWorkout(
     finishedAt,
     routineId: null,
     source: "app",
+    private: false,
     syncError: false,
     ...overrides,
   };
@@ -161,6 +162,7 @@ function makeReaction(
     Pick<StoredReaction, "id" | "ownerId" | "workoutId" | "setId">,
 ): StoredReaction {
   return {
+    emoji: "👏",
     targetOwnerId: SAM,
     updatedAt: new Date(NOW_MS - 1_800_000).toISOString(),
     removed: false,
@@ -1620,11 +1622,11 @@ describe("EXPLAIN QUERY PLAN for friend profile, history, activity & incoming re
         .all(...placeholders) as { detail: string }[];
       for (const { detail } of plan) {
         // Reject SCAN on any table or alias (e.g. `SCAN w`, `SCAN s`,
-        // `SCAN workouts`). Only tiny metadata tables (`owners`, `sync_meta`)
+        // `SCAN workouts`). Only tiny metadata tables (`owners`, `people`, `sync_meta`)
         // are allowed.
         const isForbiddenScan =
           /^SCAN\s+/.test(detail) &&
-          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+          !/^SCAN\s+(?:owners|people|sync_meta)\b/.test(detail);
         expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
         if (detail.includes("workouts_owner_in_progress")) {
           expect(detail, sql).toContain("updated_at_ms>?");

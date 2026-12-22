@@ -41,6 +41,7 @@ import {
 } from "./friends.ts";
 import {
   bodyWeightCodec,
+  commentCodec,
   customExerciseCodec,
   decodeOutboxRow,
   decodeSyncErrorRow,
@@ -52,6 +53,7 @@ import {
   reactionCodec,
   routineCodec,
   routineFolderCodec,
+  SOCIAL_TABLES,
   selectSql,
   setCodec,
   type TableCodec,
@@ -59,6 +61,14 @@ import {
   workoutCodec,
 } from "./rows.ts";
 import { migrateSqliteSchema } from "./schema.ts";
+import {
+  type IncomingActivity,
+  type ReadIncomingActivityOptions,
+  type ReadWorkoutSocialOptions,
+  readIncomingActivity,
+  readWorkoutSocial,
+  type WorkoutSocialView,
+} from "./social.ts";
 
 function jsonIds(ids: Iterable<Uuid>): string {
   return JSON.stringify(Array.from(ids));
@@ -73,6 +83,7 @@ interface MetaRow extends SqlRow {
   pending_pr_recompute: number;
   server_clock_offset_ms: number;
   hevy_deleted_skipped_ids_json: string;
+  activity_seen_ms: number | null;
 }
 
 interface OwnerRow extends SqlRow {
@@ -84,7 +95,7 @@ interface OwnerRow extends SqlRow {
 
 export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
   const meta = await db.get<MetaRow>(
-    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json FROM sync_meta WHERE id = 1",
+    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json, activity_seen_ms FROM sync_meta WHERE id = 1",
   );
   const owners = await db.all<OwnerRow>(
     "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
@@ -110,6 +121,8 @@ export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
     hevyDeletedSkippedIds: JSON.parse(
       String(meta.hevy_deleted_skipped_ids_json),
     ) as Uuid[],
+    activitySeenMs:
+      meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
   };
 }
 
@@ -121,6 +134,7 @@ const META_COLUMNS: Partial<
   firstSyncDone: (v: boolean) => ["first_sync_done", v ? 1 : 0],
   pendingPrRecompute: (v: boolean) => ["pending_pr_recompute", v ? 1 : 0],
   serverClockOffsetMs: (v: number) => ["server_clock_offset_ms", Math.round(v)],
+  activitySeenMs: (v: number | null) => ["activity_seen_ms", v],
   hevyDeletedSkippedIds: (v: Uuid[]) => [
     "hevy_deleted_skipped_ids_json",
     JSON.stringify(v),
@@ -362,6 +376,20 @@ export class SqliteSyncStore implements SyncStore {
   ): Promise<IncomingReaction[]> {
     return this.read((db) => readIncomingReactions(db, options));
   }
+
+  /** Reactions and comments on one workout, with names. */
+  getWorkoutSocial(
+    options: ReadWorkoutSocialOptions,
+  ): Promise<WorkoutSocialView | null> {
+    return this.read((db) => readWorkoutSocial(db, options));
+  }
+
+  /** Reactions and comments by others on the signed-in user's workouts. */
+  getIncomingActivity(
+    options: ReadIncomingActivityOptions,
+  ): Promise<IncomingActivity> {
+    return this.read((db) => readIncomingActivity(db, options));
+  }
 }
 
 function createSqliteTx(
@@ -509,6 +537,43 @@ function createSqliteTx(
       return entry;
     },
 
+    async prependOutbox(op) {
+      check();
+      const first = await db.get<{ seq: number | null }>(
+        "SELECT MIN(seq) AS seq FROM outbox",
+      );
+      if (first?.seq === null || first?.seq === undefined) {
+        return this.appendOutbox(op);
+      }
+      const seq = Number(first.seq) - 1;
+      count(
+        await db.run(
+          "INSERT INTO outbox (seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          [
+            seq,
+            op.opId,
+            op.entity,
+            op.rowId,
+            op.kind,
+            op.fields ? JSON.stringify(op.fields) : null,
+            op.createdAt,
+            encodeOutboxAncestry(op),
+          ],
+        ),
+      );
+      return { ...op, seq };
+    },
+
+    async updateOutboxFields(opId, fields) {
+      check();
+      count(
+        await db.run("UPDATE outbox SET fields_json = ? WHERE op_id = ?", [
+          JSON.stringify(fields),
+          opId,
+        ]),
+      );
+    },
+
     async deleteOutboxByOpIds(opIds) {
       check();
       if (opIds.length === 0) return;
@@ -612,7 +677,52 @@ function createSqliteTx(
 
     getReaction: (id) => getRow(reactionCodec, id),
     upsertReaction: (row) => upsertRow(reactionCodec, row),
+    listReactionsByWorkout: (workoutId) =>
+      listRows(reactionCodec, "WHERE workout_id = ?", [workoutId]),
     deleteReaction: (id) => deleteRow(reactionCodec, id),
+
+    getComment: (id) => getRow(commentCodec, id),
+    listCommentsByWorkout: (workoutId) =>
+      listRows(commentCodec, "WHERE workout_id = ?", [workoutId]),
+    upsertComment: (row) => upsertRow(commentCodec, row),
+    deleteComment: (id) => deleteRow(commentCodec, id),
+
+    async getLatestIncomingActivityMs(ownerId) {
+      check();
+      const row = await db.get<{ at: number | null }>(
+        `SELECT MAX(at) AS at FROM (
+           SELECT * FROM (SELECT updated_at_ms AS at FROM reactions INDEXED BY reactions_target_active
+             WHERE target_owner_id = ? AND removed = 0 AND owner_id != ? ORDER BY updated_at_ms DESC LIMIT 1)
+           UNION ALL
+           SELECT * FROM (SELECT created_at_ms AS at FROM comments INDEXED BY comments_target
+             WHERE target_owner_id = ? AND owner_id != ? ORDER BY created_at_ms DESC LIMIT 1))`,
+        [ownerId, ownerId, ownerId, ownerId],
+      );
+      return row?.at === null || row?.at === undefined ? null : Number(row.at);
+    },
+
+    async upsertPeople(people) {
+      check();
+      for (const p of people) {
+        count(
+          await db.run(
+            "INSERT INTO people (user_id, display_name) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name",
+            [p.userId, p.displayName],
+          ),
+        );
+      }
+    },
+
+    async prunePeople() {
+      check();
+      count(
+        await db.run(
+          `DELETE FROM people
+           WHERE NOT EXISTS (SELECT 1 FROM reactions r WHERE r.owner_id = people.user_id)
+             AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.owner_id = people.user_id)`,
+        ),
+      );
+    },
 
     async deleteRowsNotOwnedBy(ownerIds) {
       check();
@@ -626,6 +736,13 @@ function createSqliteTx(
         for (const table of OWNED_TABLES) {
           count(
             await db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [ownerId]),
+          );
+        }
+        for (const table of SOCIAL_TABLES) {
+          count(
+            await db.run(`DELETE FROM ${table} WHERE target_owner_id = ?`, [
+              ownerId,
+            ]),
           );
         }
         count(
@@ -664,7 +781,7 @@ function createSqliteTx(
         routineFolderCodec.table,
         routineCodec.table,
         bodyWeightCodec.table,
-        reactionCodec.table,
+        ...SOCIAL_TABLES,
       ]) {
         count(
           await db.run(`DELETE FROM ${table} WHERE NOT ${keepSet}`, [pending]),

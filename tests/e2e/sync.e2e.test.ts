@@ -69,9 +69,11 @@ function assertPullTimestamps(page: PullResponse): void {
           assert.match(s.completedAt, TS_MS, "set.completedAt");
       }
     }
+    for (const r of w.reactions)
+      assert.match(r.updatedAt, TS_MS, "reaction.updatedAt");
+    for (const c of w.comments)
+      assert.match(c.createdAt, TS_MS, "comment.createdAt");
   }
-  for (const r of page.reactions)
-    assert.match(r.updatedAt, TS_MS, "reaction.updatedAt");
   for (const c of page.customExercises)
     assert.match(c.updatedAt, TS_MS, "customExercise.updatedAt");
 }
@@ -509,10 +511,8 @@ describe("lite-server x @lite/core contract", {
       !bobSets.some((s) => s.id === plannedSetId),
       "planned set must not leak",
     );
-    assert.equal(
-      bobPhone.store.listCustomExercises(alicePhone.userId).length,
-      1,
-    );
+    // No workout Bob can see uses Alice's custom exercise yet.
+    assert.deepEqual(bobPhone.store.listCustomExercises(alicePhone.userId), []);
 
     const activity = selectFriendActivity(
       [
@@ -1133,11 +1133,8 @@ describe("lite-server x @lite/core contract", {
       bobPhone.store.listSets().every((s) => s.ownerId === bobPhone.userId),
       "no sets of alice's left",
     );
-    // Bob's own reaction to Alice's PR is soft-removed by the server.
-    const bobsReaction = bobPhone.store
-      .listReactions(bobPhone.userId)
-      .find((r) => r.id === reactionId(bobPhone.userId, prSetId));
-    assert.equal(bobsReaction?.removed, true);
+    // Bob's own reaction leaves his phone with Alice's workout.
+    assert.deepEqual(bobPhone.store.listReactions(bobPhone.userId), []);
     assert.ok(
       bobPhone.store.getWorkout(bobWorkoutId),
       "bob keeps his own workout",
@@ -1147,10 +1144,13 @@ describe("lite-server x @lite/core contract", {
     await alicePhone.sync();
     assert.equal(alicePhone.store.listWorkouts(bobPhone.userId).length, 0);
     assert.equal(alicePhone.store.listReactions(bobPhone.userId).length, 0);
-    const alicesReaction = alicePhone.store
-      .listReactions(alicePhone.userId)
-      .find((r) => r.id === aliceReactionToBobId);
-    assert.equal(alicesReaction?.removed, true);
+    assert.deepEqual(alicePhone.store.listReactions(alicePhone.userId), []);
+    // The server removed both, so they don't come back with a new friendship.
+    const left = await stack.db.query(
+      "SELECT id::text FROM reactions WHERE id = ANY($1) AND removed",
+      [[reactionId(bobPhone.userId, prSetId), aliceReactionToBobId]],
+    );
+    assert.equal(left.rows.length, 2);
 
     const fwd = await api<{ error: string }>(
       stack.baseUrl,

@@ -22,6 +22,7 @@ import {
   applyPullPageInTx,
   applyPushResponseInTx,
   buildPushBatch,
+  type CommentNotPostedNotice,
   type WorkoutDeletedNotice,
 } from "./apply.ts";
 import { computeBackoffDelayMs } from "./backoff.ts";
@@ -125,7 +126,8 @@ export type SyncEngineEvent =
   | { type: "blocked"; block: SyncBlockState }
   | { type: "pull_progress"; progress: SyncPullProgress }
   | { type: "pr_recomputed" }
-  | WorkoutDeletedNotice;
+  | WorkoutDeletedNotice
+  | CommentNotPostedNotice;
 
 export type SyncEngineStatus = "idle" | "syncing" | "backoff" | "blocked";
 
@@ -342,7 +344,7 @@ function isValidPullResponse(
     !Array.isArray(page.routines) ||
     !Array.isArray(page.routineFolders) ||
     !Array.isArray(page.bodyWeights) ||
-    !Array.isArray(page.reactions) ||
+    !Array.isArray(page.people) ||
     !Array.isArray(page.deleted)
   ) {
     return false;
@@ -354,7 +356,9 @@ function isValidPullResponse(
       typeof workout !== "object" ||
       typeof workout.id !== "string" ||
       typeof workout.ownerId !== "string" ||
-      !Array.isArray(workout.entries)
+      !Array.isArray(workout.entries) ||
+      !Array.isArray(workout.reactions) ||
+      !Array.isArray(workout.comments)
     ) {
       return false;
     }

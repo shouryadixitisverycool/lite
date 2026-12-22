@@ -126,7 +126,12 @@ func (p *person) page(limit int) (more bool) {
 	store("workouts", p.workouts)
 	store("customExercises", p.exercises)
 	store("reactions", p.reactions)
-	if list, ok := r.body["people"].([]any); ok {
+	// The client rejects a page without the list, even when nothing changed.
+	list, ok := r.body["people"].([]any)
+	if ok != (p.proto == "3") {
+		p.e.t.Fatalf("protocol %s page has people = %t: %s", p.proto, ok, r.raw)
+	}
+	if ok {
 		for _, raw := range list {
 			m := raw.(map[string]any)
 			if len(m) != 2 {
@@ -143,6 +148,7 @@ func (p *person) sync() {
 	p.e.t.Helper()
 	for range 50 {
 		if !p.page(0) {
+			p.page(0) // nothing changed since, so this takes the fast path
 			return
 		}
 	}

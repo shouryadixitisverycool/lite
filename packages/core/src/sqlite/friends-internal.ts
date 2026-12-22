@@ -192,6 +192,7 @@ export function decodeOwnerRow(row: OwnerRow): PullOwner {
 }
 
 export async function readAllOwners(db: SqlDatabase): Promise<{
+  /** Names of owners and of anyone else whose reactions or comments are here. */
   ownerNames: Record<Uuid, string>;
   friends: PullOwner[];
   allOwners: PullOwner[];
@@ -200,6 +201,12 @@ export async function readAllOwners(db: SqlDatabase): Promise<{
     "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
   );
   const ownerNames: Record<Uuid, string> = {};
+  // People who only reacted or commented. An owner's own row wins.
+  const people = await db.all<{ user_id: string; display_name: string }>(
+    "SELECT user_id, display_name FROM people",
+  );
+  for (const p of people)
+    ownerNames[String(p.user_id)] = String(p.display_name);
   const friends: PullOwner[] = [];
   const allOwners: PullOwner[] = [];
   for (const row of rows) {
@@ -308,22 +315,67 @@ export async function readLatestFinishedWorkout(
   return result.kind === "none" ? null : result.workout;
 }
 
+/** Active reactions and the comment count of one workout. */
+export interface WorkoutSocial {
+  /** Oldest first. Reactions the server hasn't confirmed come last. */
+  reactionsBySet: Map<Uuid, StoredReaction[]>;
+  /** Reactions to the whole workout, in the same order. */
+  workoutReactions: StoredReaction[];
+  commentCount: number;
+}
+
+export function emptyWorkoutSocial(): WorkoutSocial {
+  return { reactionsBySet: new Map(), workoutReactions: [], commentCount: 0 };
+}
+
+/** Looks workouts up by `reactions_workout` and `comments_workout`. */
+export async function readSocialByWorkout(
+  db: SqlDatabase,
+  workoutIds: readonly Uuid[],
+): Promise<Map<Uuid, WorkoutSocial>> {
+  const byWorkout = new Map<Uuid, WorkoutSocial>();
+  const of = (workoutId: Uuid) => {
+    const social = byWorkout.get(workoutId) ?? emptyWorkoutSocial();
+    byWorkout.set(workoutId, social);
+    return social;
+  };
+  for (let i = 0; i < workoutIds.length; i += LOOKUP_CHUNK_SIZE) {
+    const chunk = workoutIds.slice(i, i + LOOKUP_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const reactions = (
+      await db.all(
+        `${selectSql(reactionCodec)} WHERE workout_id IN (${placeholders}) AND removed = 0`,
+        chunk,
+      )
+    )
+      .map(reactionCodec.decode)
+      .sort(compareReactionsOldestFirst);
+    for (const reaction of reactions) {
+      const { reactionsBySet, workoutReactions } = of(reaction.workoutId);
+      if (reaction.setId === null) {
+        workoutReactions.push(reaction);
+        continue;
+      }
+      const list = reactionsBySet.get(reaction.setId) ?? [];
+      list.push(reaction);
+      reactionsBySet.set(reaction.setId, list);
+    }
+    const counts = await db.all<{ workout_id: string; n: number }>(
+      `SELECT workout_id, COUNT(*) AS n FROM comments WHERE workout_id IN (${placeholders}) GROUP BY workout_id`,
+      chunk,
+    );
+    for (const row of counts)
+      of(String(row.workout_id)).commentCount = Number(row.n);
+  }
+  return byWorkout;
+}
+
 export async function readActiveReactionsBySet(
   db: SqlDatabase,
   workoutId: Uuid,
 ): Promise<Map<Uuid, StoredReaction[]>> {
-  const reactionsBySet = new Map<Uuid, StoredReaction[]>();
-  const rows = await db.all(
-    `${selectSql(reactionCodec)} WHERE workout_id = ? AND removed = 0 ORDER BY updated_at_ms IS NULL, updated_at_ms, id`,
-    [workoutId],
-  );
-  for (const row of rows) {
-    const reaction = reactionCodec.decode(row);
-    const list = reactionsBySet.get(reaction.setId) ?? [];
-    list.push(reaction);
-    reactionsBySet.set(reaction.setId, list);
-  }
-  return reactionsBySet;
+  const social = (await readSocialByWorkout(db, [workoutId])).get(workoutId);
+  return social?.reactionsBySet ?? new Map();
 }
 
 function compareReactionsOldestFirst(
@@ -377,7 +429,7 @@ export async function readPrSetsForDetails(
 
 export function buildSummaryFromParts(
   details: FriendWorkoutWithDetails,
-  reactionsBySet: ReadonlyMap<Uuid, StoredReaction[]>,
+  social: WorkoutSocial,
   customInfo: Pick<CustomExerciseInfo, "primaryMuscles" | "sides">,
 ): FriendWorkoutSummary {
   const { workout, entries, sets } = details;
@@ -406,8 +458,17 @@ export function buildSummaryFromParts(
     workout.finishedAt === null ? Number.NaN : Date.parse(workout.finishedAt);
   const durationMs = finishedMs - startedMs;
 
+  const completedIds = new Set(completed.map((s) => s.id));
+  let reactionCount = social.workoutReactions.length;
+  for (const [setId, list] of social.reactionsBySet) {
+    if (completedIds.has(setId)) reactionCount += list.length;
+  }
+
   return {
     workout,
+    reactionCount,
+    workoutReactions: social.workoutReactions,
+    commentCount: social.commentCount,
     durationMs: Number.isNaN(durationMs) ? null : durationMs,
     exerciseIds: entries.map((e) => e.exerciseId),
     exercises,
@@ -420,7 +481,7 @@ export function buildSummaryFromParts(
     prSets: prSets.map((set) => ({
       set,
       exerciseId: exerciseByEntry.get(set.entryId) ?? null,
-      reactions: reactionsBySet.get(set.id) ?? [],
+      reactions: social.reactionsBySet.get(set.id) ?? [],
     })),
   };
 }
@@ -428,7 +489,8 @@ export function buildSummaryFromParts(
 /**
  * Batch-builds `FriendWorkoutSummary` values for a list of workouts using
  * chunked `IN (...)` indexed lookups on `exercise_entries_workout`,
- * `sets_workout`, `reactions_workout`, and `custom_exercises` PK.
+ * `sets_workout`, `reactions_workout`, `comments_workout`, and
+ * `custom_exercises` PK.
  */
 export async function summarizeWorkoutsBatch(
   db: SqlDatabase,
@@ -472,7 +534,6 @@ export async function summarizeWorkoutsBatch(
     }
   }
 
-  const prWorkoutIds: Uuid[] = [];
   const referencedExerciseIds = new Set<Uuid>();
   const detailsList: FriendWorkoutWithDetails[] = [];
 
@@ -485,40 +546,23 @@ export async function summarizeWorkoutsBatch(
     );
     const entryExercise = new Map(entries.map((e) => [e.id, e.exerciseId]));
 
-    let hasPr = false;
     for (const set of sets) {
       if (set.completedAt === null) continue;
       const exId = entryExercise.get(set.entryId);
       if (exId !== undefined) referencedExerciseIds.add(exId);
-      if (set.prKinds.length > 0) hasPr = true;
     }
-    if (hasPr) prWorkoutIds.push(workout.id);
 
     detailsList.push({ workout, entries, sets });
   }
 
-  const reactionsBySet = new Map<Uuid, StoredReaction[]>();
-  for (let i = 0; i < prWorkoutIds.length; i += LOOKUP_CHUNK_SIZE) {
-    const chunk = prWorkoutIds.slice(i, i + LOOKUP_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    const rows = await db.all(
-      `${selectSql(reactionCodec)} WHERE workout_id IN (${placeholders}) AND removed = 0`,
-      chunk,
-    );
-    for (const row of rows) {
-      const reaction = reactionCodec.decode(row);
-      const list = reactionsBySet.get(reaction.setId) ?? [];
-      list.push(reaction);
-      reactionsBySet.set(reaction.setId, list);
-    }
-  }
-  for (const list of reactionsBySet.values()) {
-    list.sort(compareReactionsOldestFirst);
-  }
-
+  const social = await readSocialByWorkout(db, workoutIds);
   const customInfo = await readCustomExerciseInfo(db, referencedExerciseIds);
   const summaries = detailsList.map((details) =>
-    buildSummaryFromParts(details, reactionsBySet, customInfo),
+    buildSummaryFromParts(
+      details,
+      social.get(details.workout.id) ?? emptyWorkoutSocial(),
+      customInfo,
+    ),
   );
 
   return {
