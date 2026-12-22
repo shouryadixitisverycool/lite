@@ -36,8 +36,11 @@ function setup() {
         if (world.token instanceof Error) throw world.token;
         return world.token;
       },
-      unregister: async () => {
-        world.log.push("unregister");
+      unregister: async (deviceId) => {
+        world.log.push(`unregister ${deviceId}`);
+      },
+      setFriends: (names) => {
+        world.log.push(`names ${JSON.stringify(names)}`);
       },
     },
     deviceId: "dev",
@@ -94,11 +97,23 @@ describe("push registration", () => {
 
   it("asks nobody for anything without the permission or the module", async () => {
     const { world, took } = setup();
-    world.allowed = false;
-    expect(await took(true)).toEqual([]);
-    world.allowed = true;
     world.supported = false;
     expect(await took(true)).toEqual([]);
+    world.supported = true;
+    world.allowed = false;
+    expect(await took(true)).toEqual(["unregister dev"]);
+    expect(await took(true)).toEqual([]);
+  });
+
+  it("drops the token when the permission is taken away, and gets one when it's back", async () => {
+    const { world, took } = setup();
+    await took();
+    world.allowed = false;
+    expect(await took()).toEqual(["unregister dev"]);
+    world.allowed = true;
+    expect(await took()).toEqual(FULL);
+    world.allowed = false;
+    expect(await took()).toEqual(["unregister dev"]);
   });
 
   it("stays away from Google when the server has no push", async () => {
@@ -140,7 +155,7 @@ describe("push registration", () => {
     const running = reg.refresh();
     await reg.signOut();
     await running;
-    expect(world.log).toEqual(["settings", "unregister"]);
+    expect(world.log).toEqual(["settings", "names {}", "unregister dev"]);
     expect(await took(true)).toEqual([]);
   });
 });

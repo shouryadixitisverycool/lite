@@ -30,15 +30,13 @@ class PushNotificationsModule : Module() {
     FirebaseSetup.register(androidContext, FirebaseConfig(projectId, appId, apiKey, senderId), deviceId)
   }
 
-  /** Signs this phone out of push. Works offline; the token goes too when Google can be reached. */
+  /** Ends push for this session. Works offline; the token goes too when Google can be reached. */
   @JS
-  suspend fun unregister(): Unit = withContext(Dispatchers.IO) {
-    PushState(androidContext).apply {
-      deviceId = null
-      friendsJson = null
-    }
+  suspend fun unregister(deviceId: String): Unit = withContext(Dispatchers.IO) {
+    // Now, not after a running registration: alerts stop at once.
+    PushState(androidContext).forget(deviceId)
     PushAlerts.clear(androidContext, null)
-    FirebaseSetup.dropToken(androidContext)
+    FirebaseSetup.unregister(androidContext, deviceId)
   }
 
   /** Friends' names by user ID, as a JSON object, for alerts that arrive while the app is closed. */

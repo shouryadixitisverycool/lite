@@ -2,6 +2,7 @@ import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { useVisibleWorkout } from "@/push/hooks";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
 import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
@@ -21,6 +22,7 @@ export default function WorkoutRoute() {
     };
   }, [screenOnStack]);
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
+  useVisibleWorkout(view?.id ?? null);
   // True while Finish or Discard saves, and once this screen is leaving, so
   // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);

@@ -16,6 +16,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router } from "expo-router";
 import {
   act,
   cleanup,
@@ -66,7 +67,7 @@ const mockPush = {
   allowed: true,
   isAllowed: () => mockPush.allowed,
   register: jest.fn(async (..._args: string[]) => "push-token"),
-  unregister: jest.fn(async () => {}),
+  unregister: jest.fn(async (_deviceId: string) => {}),
   setFriends: jest.fn(),
   setVisibleWorkout: jest.fn(),
   openSettings: jest.fn(),
@@ -785,7 +786,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
       expect(await screen.findByText("Create your account")).toBeTruthy();
-      expect(mockPush.unregister).toHaveBeenCalledTimes(1);
+      expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
     });
 
     it("switches a category, and back when the server refuses", async () => {
@@ -843,6 +844,32 @@ describe("settings and Hevy import", () => {
       expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(LITE_WORKOUT);
       await cleanup();
       expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith("");
+    });
+
+    it("goes on tracking the workout opened on top of another", async () => {
+      const other = LITE_WORKOUT.replace(/b1$/, "b2");
+      net.server.workouts.push({ ...liteWorkout(), id: other });
+      const screenRouter = await open(`/history/${LITE_WORKOUT}`);
+      expect(await screen.findByText("Save as routine")).toBeTruthy();
+      await act(async () => router.push(`/history/${other}`));
+      await waitFor(() => expect(screenRouter.getPathname()).toContain(other));
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(other);
+      await act(async () => router.back());
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(LITE_WORKOUT);
+    });
+
+    it("opens the running workout from an alert about it", async () => {
+      net.server.workouts.push({
+        ...liteWorkout(),
+        id: LITE_WORKOUT.replace(/b1$/, "b3"),
+        finishedAt: null,
+      });
+      const id = LITE_WORKOUT.replace(/b1$/, "b3");
+      const result = await open(`/history/${id}`);
+      await waitFor(() => expect(result.getPathname()).toBe("/"));
+      await waitFor(() =>
+        expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(id),
+      );
     });
   });
 

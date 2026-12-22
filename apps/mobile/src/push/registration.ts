@@ -24,7 +24,7 @@ export interface PushRegistration {
 export function createPushRegistration(options: {
   native: Pick<
     typeof PushNative,
-    "supported" | "isAllowed" | "register" | "unregister"
+    "supported" | "isAllowed" | "register" | "unregister" | "setFriends"
   >;
   deviceId: string;
   getSettings(): Promise<AccountApiResult<{ settings: PushSettings }>>;
@@ -36,8 +36,10 @@ export function createPushRegistration(options: {
   let checkedAt: number | null = null;
   let running: Promise<void> | null = null;
   let stopped = false;
+  let dropped = false;
 
   const run = async () => {
+    dropped = false;
     const r = await getSettings();
     if (stopped) return;
     if (!r.ok) {
@@ -54,9 +56,14 @@ export function createPushRegistration(options: {
 
   return {
     refresh(force = false) {
-      // No permission means no token, so Google never hears of this phone.
-      if (stopped || !native.supported || !native.isAllowed())
-        return Promise.resolve();
+      if (stopped || !native.supported) return Promise.resolve();
+      if (!native.isAllowed()) {
+        // No permission, no token. Also when it was taken away later.
+        checkedAt = null;
+        if (dropped) return Promise.resolve();
+        dropped = true;
+        return native.unregister(deviceId);
+      }
       if (!force && checkedAt !== null && now() - checkedAt < RECHECK_MS)
         return Promise.resolve();
       running ??= run()
@@ -68,7 +75,8 @@ export function createPushRegistration(options: {
     },
     async signOut() {
       stopped = true;
-      await native.unregister();
+      native.setFriends({});
+      await native.unregister(deviceId);
     },
   };
 }

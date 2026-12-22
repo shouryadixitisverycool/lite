@@ -51,11 +51,18 @@ internal object FirebaseSetup {
   }
 
   /**
-   * Drops the token. Offline this fails and that's fine: PushAlerts ignores messages for a device
-   * ID that isn't the current one.
+   * Drops the session and its token. The lock makes it wait for a running `register`, which may
+   * have written the session back.
    */
   @Synchronized
-  fun dropToken(context: Context) {
+  fun unregister(context: Context, deviceId: String) {
+    val state = PushState(context)
+    state.forget(deviceId)
+    if (state.deviceId == null) dropToken(context)
+  }
+
+  /** Offline this fails and that's fine: PushAlerts ignores messages for any other device ID. */
+  private fun dropToken(context: Context) {
     if (running(context) == null) return
     try {
       Tasks.await(FirebaseMessaging.getInstance().deleteToken(), TIMEOUT_S, TimeUnit.SECONDS)

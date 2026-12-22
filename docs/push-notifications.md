@@ -17,7 +17,7 @@ iOS has no alerts. Apple only allows push with a paid developer account ($99 a y
 - **PR, then finish.** Finishing while a PR alert is held sends one alert, "Sam finished a workout and hit a PR". A friend who turned off one of the two gets the other.
 - **The hold catches mistakes.** A workout discarded within the minute, or a mistyped PR undone within five, alerts nobody.
 - **Old news is dropped.** Someone who trained offline and syncs hours later hasn't "just started". After an outage, the server sends only what is still fresh.
-- **Not from history.** A Hevy import never alerts. A recompute sends `prKinds` without `completedAt`, so the server can tell it from a set just logged. A PR added to an old workout doesn't count, because the set was completed after the workout finished.
+- **Not from history.** A Hevy import never alerts. A recompute changes only `prKinds`, so the server can tell it from a set just logged or corrected. A PR added to an old workout doesn't count, because the set was completed after the workout finished.
 - **Checked when sent.** Right before every attempt the server checks that the event is still true and that the friend may still see the workout. A deleted workout, an ended friendship, a signed-out device or a category turned off meanwhile means no alert.
 - **Never to yourself.** None of your own devices hear about what you did.
 
@@ -63,7 +63,8 @@ Names, usernames, workout titles, exercises, weights and your server's address a
 - **When the app is closed,** Android starts it for the message without running any JavaScript. `FirebaseStartProvider` starts Firebase from values saved on the phone, and `PushAlerts` writes the text from saved friends' names. A name it doesn't have becomes "A friend". It never shows an ID.
 - **Signing out** deletes the token. If the phone is offline then, messages for the old session still arrive, and the phone drops them because `d` doesn't match. Signing in to another server, or a new Firebase project on the same one, replaces the token.
 - **A tap** opens `lite://friend-workout/<id>`, or `lite://history/<id>` for a reaction. If the workout hasn't synced yet, the screen waits for it.
-- **The workout on screen** gets no alerts, and opening one clears its alerts.
+- **The workout on screen** gets no alerts, and opening one clears its alerts. That includes the workout you're logging. Tapping a reaction to it goes to the workout screen.
+- **Permission taken away.** The app deletes its token the next time it's opened. Until then messages still reach the phone through Google, and Android shows nothing.
 - **Force stop.** Android delivers nothing to an app the user force-stopped until they open it again. Some phone makers do the same when they save battery.
 
 ## Adding an alert

@@ -42,6 +42,11 @@ internal class PushState(context: Context) {
     get() = prefs.getString("deviceId", null)
     set(value) = prefs.edit().putString("deviceId", value).apply()
 
+  /** Signs `id` out. Another session may have registered since, and that one stays. */
+  fun forget(id: String) {
+    if (deviceId == id) deviceId = null
+  }
+
   /** Friends' names by user ID, as a JSON object. */
   var friendsJson: String?
     get() = prefs.getString("friends", null)

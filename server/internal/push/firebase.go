@@ -72,8 +72,10 @@ type FCM struct {
 	http    *http.Client
 	baseURL string // tests point it at a fake
 
-	mu     sync.Mutex
-	tokens oauth2.TokenSource
+	mu         sync.Mutex
+	tokens     oauth2.TokenSource
+	signInErr  error // the last failure, reused until signInWait
+	signInWait time.Time
 }
 
 // LoadFCM reads the two Firebase files from dir. It returns nil and no error
@@ -91,13 +93,14 @@ func LoadFCM(dir string) (*FCM, error) {
 	if err := errors.Join(accountErr, clientErr); err != nil {
 		return nil, err
 	}
-	account, err := parseServiceAccount(accountJSON)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ServiceAccountFile, err)
-	}
+	// First, because its error is the one that says the files are swapped.
 	client, err := parseClientConfig(clientJSON)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ClientConfigFile, err)
+	}
+	account, err := parseServiceAccount(accountJSON)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ServiceAccountFile, err)
 	}
 	if account.ProjectID != client.ProjectID {
 		return nil, fmt.Errorf("%s and %s are from different Firebase projects", ServiceAccountFile, ClientConfigFile)
@@ -209,7 +212,7 @@ func (f *FCM) Send(ctx context.Context, m Message) error {
 	if err != nil {
 		return err
 	}
-	access, err := f.accessToken()
+	access, err := f.accessToken(ctx)
 	if err != nil {
 		return err
 	}
@@ -275,9 +278,17 @@ func (f *FCM) sendError(resp *http.Response, reply []byte) error {
 }
 
 // accessToken returns a cached Google access token, fetching one when needed.
-func (f *FCM) accessToken() (*oauth2.Token, error) {
+// Sends share one attempt, so an outage at Google costs one timeout and not
+// one per device.
+func (f *FCM) accessToken(ctx context.Context) (*oauth2.Token, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, &RetryError{Err: err}
+	}
+	if time.Now().Before(f.signInWait) {
+		return nil, f.signInErr
+	}
 	if f.tokens == nil {
 		// Not the request's context: the source outlives this send.
 		ctx := context.WithValue(context.Background(), oauth2.HTTPClient, f.http)
@@ -286,7 +297,9 @@ func (f *FCM) accessToken() (*oauth2.Token, error) {
 	t, err := f.tokens.Token()
 	if err != nil {
 		// A *RetrieveError prints Google's reply, which doesn't hold the key.
-		return nil, &RetryError{Err: fmt.Errorf("google sign-in: %w", err)}
+		f.signInErr = &RetryError{Err: fmt.Errorf("google sign-in: %w", err)}
+		f.signInWait = time.Now().Add(sendTimeout)
+		return nil, f.signInErr
 	}
 	return t, nil
 }

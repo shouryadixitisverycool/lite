@@ -38,7 +38,8 @@ type ActivitySink interface {
 // activityLog collects activities while Push applies operations. It reads the
 // operations rather than the resulting rows, because only the operation tells
 // a PR set just now from one a recompute or a Hevy import found: completing a
-// set sends completedAt and prKinds together, a recompute sends prKinds alone.
+// set sends completedAt and prKinds together, correcting one sends the new
+// numbers with prKinds, and a recompute sends prKinds alone.
 type activityLog struct {
 	known map[uuid.UUID]struct{} // workouts that existed before this push
 	list  []Activity
@@ -77,10 +78,6 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 			record(ActivityStarted, op.id, at)
 		}
 	case EntitySet:
-		at, ok := timeField(op, "completedAt")
-		if !ok {
-			return
-		}
 		prs, ok := parsePRKinds(op.fields["prKinds"])
 		if !ok || len(prs) == 0 {
 			return
@@ -88,6 +85,13 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 		set := state.sets[op.id]
 		if set == nil {
 			return
+		}
+		at, ok := timeField(op, "completedAt")
+		if !ok {
+			if set.completedAt == nil || !changesNumbers(op) {
+				return
+			}
+			at = *set.completedAt
 		}
 		if w := state.workouts[set.workoutID]; w == nil || w.source != "app" {
 			return
@@ -106,6 +110,16 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 		}
 		record(ActivityReaction, r.workoutID, at)
 	}
+}
+
+// changesNumbers reports whether a set operation changes what was lifted.
+func changesNumbers(op *parsedOp) bool {
+	for _, f := range []string{"weightG", "reps", "durationS", "distanceM"} {
+		if _, ok := op.fields[f]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // timeField returns a timestamp the operation sets, and false if it leaves the

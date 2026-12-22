@@ -292,6 +292,42 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"prKinds": []string{"weight"}}))
 	w.want("recompute", w.after(6*time.Minute))
 
+	// Ticked first, then corrected to what was really lifted.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.do(w.alice, op("set", set, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
+	w.want("corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// The finish and its PR come due together, as after a short outage.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("both due at once", w.after(6*time.Minute), "bob friendFinished+pr", "carol friendFinished+pr")
+
+	// The finish fails and the workout is reopened before the retry.
+	outage := &RetryError{Err: errors.New("503")}
+	x = quietStart()
+	w.sender.fail[w.bob.token], w.sender.fail[w.carol.token] = outage, outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("outage", w.after(0))
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("the PR still goes out", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// Same, but carol already got the finish: finishing again tells nobody twice.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0)))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("bob's send fails", w.after(0), "carol friendFinished")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("reopened", w.after(time.Minute))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("finished again", w.after(time.Minute))
+
 	// A PR on the last set: one buzz, following each friend's choices.
 	ctx := context.Background()
 	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityFinished: false}))

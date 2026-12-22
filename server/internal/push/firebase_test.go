@@ -83,7 +83,8 @@ func TestLoadFCM(t *testing.T) {
 	bad := []struct{ name, account, client, want string }{
 		{"no account", "", client, ServiceAccountFile},
 		{"no client config", account, "", ClientConfigFile},
-		{"swapped", client, account, "not a service account"},
+		{"swapped", client, account, "swapped"},
+		{"client config twice", client, client, "not a service account"},
 		{"account in both", account, account, "private key"},
 		{"key merged into client config", account, merged, "private key"},
 		{"odd value", account, smuggled, "doesn't look like"},
@@ -190,6 +191,11 @@ func TestFCMSend(t *testing.T) {
 		t.Errorf("after a 401: err %v, %d sign-ins, want a second one", err, signIns)
 	}
 	srv.Close()
+	f.tokens = nil
+	_, first := f.accessToken(context.Background())
+	if _, again := f.accessToken(context.Background()); first == nil || again != first {
+		t.Errorf("sign-in during an outage: %v then %v, want one attempt", first, again)
+	}
 	if _, ok := errors.AsType[*RetryError](send()); !ok {
 		t.Error("an unreachable FCM should be retried")
 	}

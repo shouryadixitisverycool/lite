@@ -317,14 +317,21 @@ type event struct {
 // sendDue handles every alert whose time has come and returns how long to
 // sleep if nothing new arrives.
 func (s *Service) sendDue(ctx context.Context) time.Duration {
-	events, err := s.dueEvents(ctx)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.log.Warn("push: could not read alerts", "err", err)
+	for n := 0; ; n++ {
+		if n == eventsPerPass {
+			return 0 // let Run save what arrived meanwhile
 		}
-		return idlePoll
-	}
-	for _, e := range events {
+		// One at a time, because handling an alert can settle another one.
+		e, err := s.nextDue(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("push: could not read alerts", "err", err)
+			}
+			return idlePoll
+		}
 		if err := s.process(ctx, e); err != nil {
 			if ctx.Err() != nil {
 				return 0
@@ -334,9 +341,6 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 			s.retryLater(ctx, e, 0)
 		}
 	}
-	if len(events) == eventsPerPass {
-		return 0
-	}
 	var next *time.Time
 	if err := s.pool.QueryRow(ctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil || next == nil {
 		return idlePoll
@@ -345,18 +349,18 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 	return min(max(next.Sub(s.now()), time.Second), idlePoll)
 }
 
-func (s *Service) dueEvents(ctx context.Context) ([]event, error) {
+func (s *Service) nextDue(ctx context.Context) (event, error) {
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	// Finished first: it takes over the workout's pending PR alert.
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, kind, actor_id, workout_id, occurred_at, expires_at, with_pr, attempts
 		 FROM push_events WHERE done_at IS NULL AND due_at <= $1
-		 ORDER BY kind = 'friendFinished' DESC, due_at LIMIT $2`, s.now(), eventsPerPass)
+		 ORDER BY kind = 'friendFinished' DESC, due_at LIMIT 1`, s.now())
 	if err != nil {
-		return nil, err
+		return event{}, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[event])
+	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[event])
 }
 
 // stillTrue checks that what an alert says is still so, because the workout may
@@ -444,10 +448,7 @@ func (s *Service) process(ctx context.Context, e event) error {
 		return err
 	}
 	if !ok {
-		// Forget it instead of marking it done, so the real thing can still
-		// alert: a PR after a mistyped one, or a reaction put back.
-		_, err := s.pool.Exec(dbctx, `DELETE FROM push_events WHERE id = $1`, e.ID)
-		return err
+		return s.withdraw(dbctx, e)
 	}
 	if e.Kind == syncsvc.ActivityFinished {
 		if e.WithPR, err = s.takeOverPR(dbctx, e); err != nil {
@@ -467,6 +468,26 @@ func (s *Service) process(ctx context.Context, e event) error {
 		return nil
 	}
 	return s.finish(ctx, e)
+}
+
+// withdraw drops an alert that is no longer true. If nobody got it yet, it's
+// forgotten, so the real thing can still alert: a PR after a mistyped one, or a
+// reaction put back. A held PR alert it had taken over goes back in the queue.
+func (s *Service) withdraw(ctx context.Context, e event) error {
+	tag, err := s.pool.Exec(ctx,
+		`DELETE FROM push_events WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM push_sent WHERE event_id = $1)`, e.ID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return s.finish(ctx, e)
+	}
+	if e.WithPR {
+		_, err = s.pool.Exec(ctx,
+			`UPDATE push_events SET done_at = NULL WHERE kind = 'friendPr' AND actor_id = $1 AND subject_id = $2`,
+			e.ActorID, e.WorkoutID)
+	}
+	return err
 }
 
 // takeOverPR folds the workout's held PR alert into its finished alert, so

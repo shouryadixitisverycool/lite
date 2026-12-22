@@ -13,8 +13,8 @@ export const PushNative: {
   ask(): Promise<boolean>;
   /** This phone's push token in the server's Firebase project. Rejects offline. */
   register(config: FirebaseClientConfig, deviceId: string): Promise<string>;
-  /** Forgets the session and the token. Never rejects. */
-  unregister(): Promise<void>;
+  /** Forgets this session and its token. Never rejects. */
+  unregister(deviceId: string): Promise<void>;
   /** Friends' names by user ID, for alerts that arrive while the app is closed. */
   setFriends(names: Record<string, string>): void;
   /** The workout on screen, or null. It gets no alerts while it's there. */
