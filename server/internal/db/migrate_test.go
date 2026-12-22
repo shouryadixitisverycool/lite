@@ -176,6 +176,65 @@ func TestMigration0004KeepsOldRowsAndWrites(t *testing.T) {
 	}
 }
 
+// TestMigrationRoutineWeekdaysKeepsOldRowsAndWrites upgrades a database that
+// has routines, then writes like the previous release, which doesn't know
+// `weekdays`.
+func TestMigrationRoutineWeekdaysKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "routine_weekdays" })
+	if at < 0 {
+		t.Fatal("no routine_weekdays migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const user, routine = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+	insert := `INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises)
+		VALUES ($1, $2, 1, false, now(), 'Push', NULL, 0, NULL, '[]')`
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, user)
+	exec(insert, routine, user)
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	exec(insert, "00000000-0000-7000-8000-000000000003", user)
+
+	var unscheduled int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM routines WHERE weekdays = '{}'`).Scan(&unscheduled); err != nil {
+		t.Fatal(err)
+	}
+	if unscheduled != 2 {
+		t.Fatalf("%d unscheduled routines, want 2", unscheduled)
+	}
+
+	// The previous release's edit leaves days alone.
+	exec(`UPDATE routines SET weekdays = '{1,4}' WHERE id = $1`, routine)
+	exec(`UPDATE routines SET name = 'Push A', rev = 2 WHERE id = $1`, routine)
+	var days []int32
+	if err := pool.QueryRow(ctx, `SELECT weekdays FROM routines WHERE id = $1`, routine).Scan(&days); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(days, []int32{1, 4}) {
+		t.Fatalf("days after an old edit = %v, want [1 4]", days)
+	}
+
+	for _, bad := range []string{"{0}", "{8}", "{NULL}", "{1,1,1,1,1,1,1,1}"} {
+		if _, err := pool.Exec(ctx, `UPDATE routines SET weekdays = $2::text::integer[] WHERE id = $1`, routine, bad); err == nil {
+			t.Errorf("weekdays %s passed the CHECK", bad)
+		}
+	}
+}
+
 func TestMigrateMultiStatementAndOrder(t *testing.T) {
 	pool := newPool(t)
 	ctx := context.Background()

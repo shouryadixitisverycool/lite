@@ -21,7 +21,7 @@ const idle = { status: "idle" as const, block: null };
 describe("syncSummary", () => {
   it("waits for the first sync before anything else", () => {
     const s = syncSummary(
-      { firstSyncDone: false, pendingOutboxCount: 4 },
+      { firstSyncDone: false, pendingOutboxCount: 4, heldOutboxCount: 0 },
       idle,
       NOW,
     );
@@ -31,15 +31,29 @@ describe("syncSummary", () => {
 
   it("counts pending changes, then says synced", () => {
     expect(
-      syncSummary({ firstSyncDone: true, pendingOutboxCount: 1 }, idle, NOW)
-        .title,
+      syncSummary(
+        { firstSyncDone: true, pendingOutboxCount: 1, heldOutboxCount: 0 },
+        idle,
+        NOW,
+      ).title,
     ).toBe("1 pending change");
     expect(
-      syncSummary({ firstSyncDone: true, pendingOutboxCount: 12 }, idle, NOW)
-        .title,
+      syncSummary(
+        { firstSyncDone: true, pendingOutboxCount: 12, heldOutboxCount: 0 },
+        idle,
+        NOW,
+      ).title,
     ).toBe("12 pending changes");
+    const held = (heldOutboxCount: number) =>
+      syncSummary(
+        { firstSyncDone: true, pendingOutboxCount: 2, heldOutboxCount },
+        idle,
+        NOW,
+      ).detail;
+    expect(held(2)).toBe("Waiting for a server update.");
+    expect(held(1)).toBe("1 waiting for a server update.");
     const synced = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 0 },
+      { firstSyncDone: true, pendingOutboxCount: 0, heldOutboxCount: 0 },
       idle,
       NOW,
     );
@@ -48,7 +62,7 @@ describe("syncSummary", () => {
 
   it("explains a backoff with its countdown, and a block", () => {
     const s = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 2 },
+      { firstSyncDone: true, pendingOutboxCount: 2, heldOutboxCount: 0 },
       { status: "backoff", block: null },
       NOW,
       NOW + 8_200,
@@ -61,14 +75,14 @@ describe("syncSummary", () => {
     // Unreachable wins over the first-sync wait too.
     expect(
       syncSummary(
-        { firstSyncDone: false, pendingOutboxCount: 0 },
+        { firstSyncDone: false, pendingOutboxCount: 0, heldOutboxCount: 0 },
         { status: "backoff", block: null },
         NOW,
         null,
       ).title,
     ).toBe("Can't reach your server");
     const blocked = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 0 },
+      { firstSyncDone: true, pendingOutboxCount: 0, heldOutboxCount: 0 },
       {
         status: "blocked",
         block: { kind: "protocol_too_old", minProtocolVersion: 3 },
@@ -80,7 +94,7 @@ describe("syncSummary", () => {
     expect(blocked.tone).toBe("error");
     // Before the first sync too, with the waiting changes counted.
     const early = syncSummary(
-      { firstSyncDone: false, pendingOutboxCount: 3 },
+      { firstSyncDone: false, pendingOutboxCount: 3, heldOutboxCount: 0 },
       { status: "blocked", block: { kind: "protocol_too_new" } },
       NOW,
     );

@@ -101,6 +101,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         name: "Upper",
         folderId: rf1,
         position: 0,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,

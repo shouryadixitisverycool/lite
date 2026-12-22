@@ -45,6 +45,7 @@ const summary = (
   exerciseCount: 0,
   setCount: 0,
   exerciseIds: [],
+  weekdays: [],
   syncError: false,
   ...over,
 });

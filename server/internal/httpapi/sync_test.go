@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -895,6 +897,101 @@ func TestSides(t *testing.T) {
 	want(ceTwo, float64(2))
 	want(eOne, float64(1))
 	want(eV1, nil)
+}
+
+func TestRoutineWeekdays(t *testing.T) {
+	e := newSyncEnv(t)
+	e.proto = strconv.Itoa(version.ProtocolVersion)
+	_, _, tok := e.registerUser("sam")
+
+	push := func(id string, fields map[string]any) map[string]any {
+		t.Helper()
+		r := e.push(tok, []map[string]any{{"opId": newUUID(), "entity": "routine", "id": id, "kind": "upsert", "fields": fields}})
+		wantStatus(t, r, http.StatusOK, "")
+		return r.body["results"].([]any)[0].(map[string]any)
+	}
+	apply := func(id string, fields map[string]any) {
+		t.Helper()
+		if res := push(id, fields); res["status"] != "applied" {
+			t.Fatalf("push %v = %v", fields, res)
+		}
+	}
+	create := func(extra map[string]any) string {
+		t.Helper()
+		id := newUUID()
+		fields := map[string]any{"name": "Push", "position": 0, "exercises": []any{}}
+		maps.Copy(fields, extra)
+		apply(id, fields)
+		return id
+	}
+	// want checks a full pull.
+	want := func(id string, days ...any) {
+		t.Helper()
+		r := e.pull(tok, "", 0)
+		wantStatus(t, r, http.StatusOK, "")
+		for _, row := range r.body["routines"].([]any) {
+			m := row.(map[string]any)
+			if m["id"] != id {
+				continue
+			}
+			got, ok := m["weekdays"].([]any)
+			if !ok || !slices.Equal(got, days) {
+				t.Fatalf("weekdays = %v, want %v", m["weekdays"], days)
+			}
+			return
+		}
+		t.Fatalf("routine %s not in pull", id)
+	}
+
+	// Creates: left out, empty, and out of order.
+	want(create(nil))
+	want(create(map[string]any{"weekdays": []int{}}))
+	id := create(map[string]any{"weekdays": []int{7, 1, 4}})
+	want(id, 1.0, 4.0, 7.0)
+
+	// Every invalid value is rejected, and `current` carries the stored days.
+	for _, bad := range []any{nil, 1, "1", true, map[string]any{}, []any{0}, []any{8}, []any{-1}, []any{1.5}, []any{"1"}, []any{nil}, []any{[]int{1}}, []any{2, 2}, []any{1, 2, 3, 4, 5, 6, 7, 1}} {
+		res := push(id, map[string]any{"weekdays": bad})
+		if res["status"] != "rejected" || res["code"] != "invalid" {
+			t.Fatalf("weekdays %v = %v, want rejected/invalid", bad, res)
+		}
+		if got := res["current"].(map[string]any)["weekdays"]; !slices.Equal(got.([]any), []any{1.0, 4.0, 7.0}) {
+			t.Fatalf("current weekdays = %v", got)
+		}
+	}
+	fields := map[string]any{"name": "Pull", "position": 0, "exercises": []any{}, "weekdays": []int{3, 3}}
+	if res := push(newUUID(), fields); res["code"] != "invalid" {
+		t.Fatalf("create with duplicate days = %v, want invalid", res)
+	}
+
+	// Older apps still sync. Editing, moving and reordering keep the days, and
+	// a routine they create is unscheduled.
+	for _, proto := range []string{"1", "2", "3"} {
+		e.proto = proto
+		folder := newUUID()
+		r := e.push(tok, []map[string]any{{"opId": newUUID(), "entity": "routineFolder", "id": folder, "kind": "upsert", "fields": map[string]any{"name": "Split", "position": 0}}})
+		wantStatus(t, r, http.StatusOK, "")
+		apply(id, map[string]any{"name": "Push A", "notes": "slow", "exercises": []any{}})
+		apply(id, map[string]any{"folderId": folder})
+		apply(id, map[string]any{"position": 3})
+		want(id, 1.0, 4.0, 7.0)
+		want(create(nil))
+	}
+
+	// Patches: change and clear, seen by an incremental pull.
+	e.proto = strconv.Itoa(version.ProtocolVersion)
+	for _, days := range [][]any{{2.0, 6.0}, {}} {
+		cursor := e.pull(tok, "", 0).str("cursor")
+		apply(id, map[string]any{"weekdays": days})
+		rows := e.pull(tok, cursor, 0).body["routines"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("incremental pull = %v, want one routine", rows)
+		}
+		got, ok := rows[0].(map[string]any)["weekdays"].([]any)
+		if !ok || !slices.Equal(got, days) {
+			t.Fatalf("incremental weekdays = %v, want %v", got, days)
+		}
+	}
 }
 
 func TestFriendVisibilityReactionsAndUnfriend(t *testing.T) {

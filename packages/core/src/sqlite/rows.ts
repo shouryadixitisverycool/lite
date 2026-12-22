@@ -1,5 +1,6 @@
 import { normalizeSides } from "../protocol/sides.ts";
 import type { SyncEntity, Uuid } from "../protocol/types.ts";
+import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type {
   OutboxEntry,
   StoredBodyWeight,
@@ -308,6 +309,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     "position",
     "notes",
     "exercises_json",
+    "weekdays_json",
     "sync_error",
   ],
   encode: (r) => [
@@ -319,6 +321,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     r.position,
     r.notes,
     JSON.stringify(r.exercises),
+    JSON.stringify(r.weekdays),
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -330,6 +333,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     position: num(r, "position"),
     notes: textOrNull(r, "notes"),
     exercises: json(r, "exercises_json"),
+    weekdays: normalizeWeekdays(json(r, "weekdays_json")) ?? [],
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
@@ -486,6 +490,7 @@ export function decodeOutboxRow(r: SqlRow): OutboxEntry {
   const ancestryJson = textOrNull(r, "ancestry_json");
   const ancestry: OutboxAncestry =
     ancestryJson === null ? {} : (JSON.parse(ancestryJson) as OutboxAncestry);
+  const minProtocol = num(r, "min_protocol");
   return {
     seq: num(r, "seq"),
     opId: text(r, "op_id"),
@@ -498,6 +503,7 @@ export function decodeOutboxRow(r: SqlRow): OutboxEntry {
         : (JSON.parse(fieldsJson) as Record<string, unknown>),
     createdAt: num(r, "created_at"),
     ...ancestry,
+    ...(minProtocol > 1 ? { minProtocol } : {}),
   };
 }
 

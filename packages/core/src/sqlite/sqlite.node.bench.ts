@@ -366,6 +366,7 @@ beforeAll(async () => {
           name: `Routine ${String(r + 1).padStart(2, "0")}`,
           folderId,
           position: r,
+          weekdays: [],
           notes: r % 3 === 0 ? "Control eccentric" : null,
           exercises: Array.from({ length: 6 }, (_, exIdx) => ({
             exerciseId: exerciseIds[(r + exIdx) % exerciseIds.length] as Uuid,

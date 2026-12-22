@@ -534,6 +534,14 @@ export class MemorySyncStore implements SyncStore {
         return cloneJson(items as OutboxEntry[]);
       },
 
+      async listSendableOutbox(protocolVersion, limit) {
+        check();
+        const items = working.outbox
+          .filter((op) => (op.minProtocol ?? 1) <= protocolVersion)
+          .slice(0, limit === undefined ? undefined : Math.max(0, limit));
+        return cloneJson(items);
+      },
+
       async appendOutbox(op) {
         check();
         if (working.hasOpId(op.opId)) {
@@ -552,6 +560,9 @@ export class MemorySyncStore implements SyncStore {
             : {}),
           ...(op.parentEntryId !== undefined
             ? { parentEntryId: op.parentEntryId }
+            : {}),
+          ...(op.minProtocol !== undefined
+            ? { minProtocol: op.minProtocol }
             : {}),
         };
         working.appendOutbox(entry);

@@ -4,3 +4,4 @@ export * from "./reactions.ts";
 export * from "./sides.ts";
 export * from "./types.ts";
 export * from "./utf8.ts";
+export * from "./weekdays.ts";

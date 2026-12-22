@@ -84,16 +84,24 @@ export function startSync(options: {
     baseUrl: session.serverUrl,
     getToken,
     createSocket: options.createSocket,
+    getProtocolVersion: () => engine.getLiveProtocolVersion(),
+    onHelloVersion: (v) => engine.noteServerVersion(v),
+    onVersionRefused: (code, sent) =>
+      engine.handleLiveVersionRefused(code, sent),
     onNudge: (e) => engine.requestCycle(e.reason),
     // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
     onAlive: () => engine.noteServerReachable(),
     onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
   });
-  // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
-  const unsubscribe = engine.subscribe((e) => {
-    if (e.type === "cycle_succeeded") live.noteServerReachable();
-  });
   let stopped = false;
+  let foreground = true;
+  const unsubscribe = engine.subscribe((e) => {
+    // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
+    if (e.type === "cycle_succeeded") live.noteServerReachable();
+    // Nothing can act on a nudge while sync is blocked.
+    if (e.type === "blocked") live.disconnect();
+    if (e.type === "unblocked" && foreground && !stopped) live.connect();
+  });
   engine.start();
   live.connect();
   return {
@@ -101,8 +109,9 @@ export function startSync(options: {
     trigger: (reason) => engine.trigger(reason),
     setForeground(active) {
       if (stopped) return;
+      foreground = active;
       if (!active) return live.disconnect();
-      live.connect();
+      if (engine.getState().block === null) live.connect();
       engine.trigger("foreground");
     },
     stop() {

@@ -226,6 +226,8 @@ type Routine struct {
 	Position  int32             `json:"position"`
 	Notes     *string           `json:"notes"`
 	Exercises []RoutineExercise `json:"exercises"`
+	// Weekdays is ascending, 1 (Monday) to 7 (Sunday). Never nil: empty means unscheduled.
+	Weekdays []int32 `json:"weekdays"`
 }
 
 // RoutineFolder is a folder grouping routines on the wire.

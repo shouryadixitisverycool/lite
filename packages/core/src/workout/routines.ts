@@ -13,8 +13,10 @@ import type {
   SetType,
   Timestamp,
   Uuid,
+  Weekday,
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import { readLastEntrySides } from "../sqlite/volume.ts";
 import type {
@@ -82,6 +84,7 @@ export type RoutineValidationReason =
   | "invalid_exercise"
   | "invalid_set"
   | "invalid_position"
+  | "invalid_weekdays"
   | "duplicate_routine_id";
 
 /**
@@ -108,6 +111,7 @@ export interface CreateRoutineOptions {
   folderId?: Uuid | null | undefined;
   notes?: string | null | undefined;
   exercises: readonly RoutineExerciseTemplate[];
+  weekdays?: readonly Weekday[] | undefined;
 }
 
 export interface CreateRoutineResult {
@@ -128,6 +132,7 @@ export interface UpdateRoutineOptions {
   position?: number | undefined;
   notes?: string | null | undefined;
   exercises?: readonly RoutineExerciseTemplate[] | undefined;
+  weekdays?: readonly Weekday[] | undefined;
 }
 
 export interface UpdateRoutineResult {
@@ -398,8 +403,23 @@ function sanitizeRoutineExercises(
   });
 }
 
-function assertOpFieldsByteLimit(fields: object): void {
-  const bytes = utf8ByteLength(JSON.stringify(fields));
+function validateWeekdays(value: readonly Weekday[]): Weekday[] {
+  const days = normalizeWeekdays(value);
+  if (days === null) {
+    throw new RoutineValidationError(
+      "invalid_weekdays",
+      "Weekdays must be different integers from 1 (Monday) to 7 (Sunday)",
+    );
+  }
+  return days;
+}
+
+/** Leaves out `weekdays`, which the writer sends in an op of its own. */
+function assertOpFieldsByteLimit(
+  fields: RoutineCreateFields | RoutinePatch,
+): void {
+  const { weekdays: _, ...op } = fields;
+  const bytes = utf8ByteLength(JSON.stringify(op));
   if (bytes > MAX_OP_FIELDS_BYTES) {
     throw new RoutineValidationError(
       "payload_too_large",
@@ -537,6 +557,7 @@ export async function createRoutine(
   const folderId = options.folderId ?? null;
   const notes = validateNotes(options.notes ?? null);
   const exercises = sanitizeRoutineExercises(options.exercises);
+  const weekdays = validateWeekdays(options.weekdays ?? []);
 
   if (folderId !== null) {
     await assertOwnedFolder(tx, ownerId, folderId);
@@ -549,6 +570,7 @@ export async function createRoutine(
     position,
     notes,
     exercises,
+    weekdays,
   };
   assertOpFieldsByteLimit(fields);
 
@@ -634,6 +656,13 @@ export async function updateRoutine(
     assertOpFieldsByteLimit(patch);
     await writer.patchRoutine(tx, routineId, patch);
   }
+  if (options.weekdays !== undefined) {
+    const weekdays = validateWeekdays(options.weekdays);
+    // On its own, since an older server rejects an op with this field.
+    if (weekdays.join() !== existing.weekdays.join()) {
+      await writer.patchRoutine(tx, routineId, { weekdays });
+    }
+  }
 
   const finalName = patch.name ?? existing.name;
   const finalFolderId =
@@ -706,6 +735,7 @@ export async function duplicateRoutine(
     normalizeUnknownSetType: true,
   });
   const position = await computeNextRoutinePosition(db, ownerId, folderId);
+  const { weekdays } = source;
 
   const fields: RoutineCreateFields = {
     name,
@@ -713,6 +743,7 @@ export async function duplicateRoutine(
     position,
     notes,
     exercises,
+    weekdays,
   };
   assertOpFieldsByteLimit(fields);
 

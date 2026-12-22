@@ -12,6 +12,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import type { Session } from "../account/client";
+import { sendVersioned } from "../account/protocol";
 
 export type FriendsApiErrorKind =
   | "unauthorized"
@@ -180,7 +181,18 @@ interface Reply {
 
 const SERVER_URL_RE = /^https?:\/\/[^/\s?#]+$/i;
 
-async function send(
+function send(
+  opts: FriendsApiOptions,
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+): Promise<Reply | undefined> {
+  return sendVersioned(PROTOCOL_VERSION, (version) =>
+    sendAt(version, opts, method, path),
+  );
+}
+
+async function sendAt(
+  version: number,
   opts: FriendsApiOptions,
   method: "GET" | "POST" | "DELETE",
   path: string,
@@ -200,7 +212,7 @@ async function send(
       method,
       headers: {
         Authorization: `Bearer ${opts.session.token}`,
-        [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+        [PROTOCOL_HEADER]: String(version),
       },
       signal: controller.signal,
     });

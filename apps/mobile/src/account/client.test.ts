@@ -108,6 +108,23 @@ describe("signIn", () => {
     });
   });
 
+  it("signs in to a server one version older at that version", async () => {
+    const server = fakeServer({
+      "/v1/meta": {
+        status: 200,
+        body: {
+          ...(META.body as object),
+          protocolVersion: PROTOCOL_VERSION - 1,
+        },
+      },
+      "/v1/login": { status: 200, body: SESSION },
+    });
+    expect(await login(server.fetch)).toMatchObject({ ok: true });
+    expect(server.calls[1]?.headers["X-Lite-Protocol"]).toBe(
+      String(PROTOCOL_VERSION - 1),
+    );
+  });
+
   it("says the username or password is wrong on 401", async () => {
     const server = fakeServer({
       "/v1/meta": META,

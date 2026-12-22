@@ -1,7 +1,8 @@
-import { defineEngineSuite } from "./engine.suite.ts";
+import { defineEngineSuite, type EngineSuiteHarness } from "./engine.suite.ts";
 import { MemorySyncStore } from "./memory-store.ts";
+import { defineWeekdaysSuite } from "./weekdays.suite.ts";
 
-defineEngineSuite({
+const harness: EngineSuiteHarness = {
   create: async () => new MemorySyncStore(),
   restart: async (store) => {
     if (!(store instanceof MemorySyncStore)) {
@@ -9,4 +10,7 @@ defineEngineSuite({
     }
     return new MemorySyncStore(store.snapshot());
   },
-});
+};
+
+defineEngineSuite(harness);
+defineWeekdaysSuite(harness);

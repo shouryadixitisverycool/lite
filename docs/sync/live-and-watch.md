@@ -19,7 +19,7 @@ The client opens the socket when the app comes to the foreground and may close i
 All messages are JSON text frames from server to client. The client sends nothing but pong frames.
 
 ```json
-{ "t": "hello", "v": 3 }
+{ "t": "hello", "v": 4 }
 ```
 
 Sent once after connect. The client pulls when it gets this, because it may have missed changes while disconnected.
@@ -58,7 +58,7 @@ Unknown `t` values are ignored, so the server can add message types.
 - The server sends a WebSocket ping and a `ping` message every 30 s. If the client receives no message for 50 s, it closes and reconnects. Ping frames count too where the platform exposes them. The server's 30 s ticker and 5 s write timeout put the worst-case send gap at 35 s, so 50 s leaves 15 s of network and timer headroom (the server's own 10 s pong wait runs inside that ticker cycle and closes stalled sockets from the server side first). A silently dead socket is noticed 20 to 50 s after it dies, and at most 50 s after the last keepalive (it was 45 to 75 s with a 75 s timeout). Going lower would mean pinging more often, and every ping wakes the phone's radio, so the interval stays at 30 s. The server refuses `LITE_LIVE_PING_INTERVAL` above 30 s, because slower pings would make idle sockets reconnect. Change the two values together.
 - Reconnect with the same backoff as HTTP: random wait between 0 and `min(60 s, 1 s × 2^attempt)`. Reset `attempt` on `hello`. If a sync request succeeds while the socket waits to reconnect, reconnect at once, at most once between two `hello`s. A network that lets HTTP through and blocks WebSockets then costs one extra attempt per streak, not one per sync.
 - On foreground or network back, the app reconnects at once, like the sync loop.
-- React Native's `WebSocket` doesn't expose the HTTP status of a failed handshake. So the server always completes the upgrade, then closes at once with a code if something is wrong: 4401 for a bad token, 4426 for a protocol below the minimum, 4400 for a protocol above the server's (or a missing header). Handle them like `401`, `426` and `400 protocol_too_new` on HTTP, and don't reconnect.
+- React Native's `WebSocket` doesn't expose the HTTP status of a failed handshake. So the server always completes the upgrade, then closes at once with a code if something is wrong: 4401 for a bad token, 4426 for a protocol below the minimum, 4400 for a protocol above the server's (or a missing header). Handle them like `401`, `426` and `400 protocol_too_new` on HTTP. After 4401, don't reconnect. After the other two, reconnect only if the `/v1/meta` check finds [a version both sides know](../sync-protocol.md#a-server-older-than-the-app).
 
 ### Server rules
 
