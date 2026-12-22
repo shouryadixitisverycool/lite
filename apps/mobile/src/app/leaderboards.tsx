@@ -11,7 +11,6 @@ import {
   searchExercises,
   type Uuid,
 } from "@lite/core";
-import { Stack } from "expo-router";
 import {
   type MutableRefObject,
   useCallback,
@@ -21,17 +20,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -42,16 +34,26 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { Chip } from "@/ui/chip";
-import { TextField } from "@/ui/text-field";
+import { compactVolume } from "@/history/logic";
+import { Field } from "@/space/field";
+import { Glyph } from "@/space/glyph";
+import { Key } from "@/space/key";
+import {
+  BLOCK_INK,
+  HUES,
+  type MuscleGroup,
+  muscleGroup,
+} from "@/space/muscles";
+import { Blank, Fault, Line, Page } from "@/space/page";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type Board = "activity" | "exercise";
 
 const ACTIVITY_WINDOWS = [
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
+  { value: "7", label: "7d" },
+  { value: "30", label: "30d" },
+  { value: "90", label: "90d" },
 ] as const;
 type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number]["value"];
 
@@ -69,12 +71,8 @@ const STARTERS: readonly Uuid[] = STARTER_NAMES.flatMap((name) => {
 const QUICK_PICKS = 6;
 const SEARCH_RESULTS = 12;
 
-const MEDALS = ["🥇", "🥈", "🥉"];
-
 /** Friendly rankings across you and your friends (readGroup*Leaderboard). */
 export default function LeaderboardsScreen() {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const [board, setBoard] = useState<Board>("activity");
   const [refreshing, setRefreshing] = useState(false);
@@ -98,26 +96,14 @@ export default function LeaderboardsScreen() {
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
-      }
-    >
-      <Stack.Screen options={{ title: "Leaderboards" }} />
-      <Segmented
+    <Page refreshing={refreshing} onRefresh={onRefresh}>
+      <Tabs
         label="Leaderboard"
         value={board}
         onChange={setBoard}
         options={[
-          { value: "activity", label: "Activity" },
-          { value: "exercise", label: "Exercise" },
+          { value: "activity", label: "Workouts" },
+          { value: "exercise", label: "Lift" },
         ]}
       />
       {board === "activity" ? (
@@ -125,7 +111,35 @@ export default function LeaderboardsScreen() {
       ) : (
         <ExerciseBoard refreshRef={refreshActive} />
       )}
-    </ScrollView>
+    </Page>
+  );
+}
+
+function Tabs<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.keys} accessibilityLabel={label}>
+      {options.map((o) => (
+        <Key
+          key={o.value}
+          wide
+          size={42}
+          label={o.label}
+          selected={o.value === value}
+          onPress={() => onChange(o.value)}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -134,7 +148,6 @@ function ActivityBoard({
 }: {
   refreshRef: MutableRefObject<(() => Promise<void>) | null>;
 }) {
-  const styles = useStyles();
   const app = useAppStore();
   const removedIds = useHiddenFriends();
   const [days, setDays] = useState<ActivityWindow>("30");
@@ -159,39 +172,29 @@ function ActivityBoard({
       : null;
   return (
     <>
-      <Segmented
+      <Tabs
         label="Time window"
         value={days}
         onChange={setDays}
         options={ACTIVITY_WINDOWS}
       />
-      <Text style={styles.caption}>
-        Ranked by workouts finished, then volume.
-      </Text>
       {entries && (
-        <Card>
-          {entries.map((e, i) => {
+        <Podium
+          rows={entries.map((e) => {
             const self = e.owner.userId === app.ownerId;
-            const name = self ? "You" : e.owner.displayName;
-            const detail = [
-              countLabel(e.totalSets, "set"),
-              volumeOrZero(e.totalVolumeG, app.weightUnit),
-              totalTimeLabel(e.durationMs),
-            ].join(" · ");
-            return (
-              <RankRow
-                key={e.owner.userId}
-                rank={e.rank}
-                first={i === 0}
-                name={name}
-                self={self}
-                value={String(e.workoutCount)}
-                valueLabel={e.workoutCount === 1 ? "workout" : "workouts"}
-                detail={detail}
-              />
-            );
+            return {
+              id: e.owner.userId,
+              rank: e.rank,
+              self,
+              name: self ? "You" : e.owner.displayName,
+              // Ranked by workouts, then volume, so a tie still stands level.
+              score: e.workoutCount,
+              value: String(e.workoutCount),
+              sub: compactVolume(e.totalVolumeG, app.weightUnit),
+              spoken: `${countLabel(e.workoutCount, "workout")}, ${countLabel(e.totalSets, "set")}, ${volumeOrZero(e.totalVolumeG, app.weightUnit)}, ${totalTimeLabel(e.durationMs)}`,
+            };
           })}
-        </Card>
+        />
       )}
     </>
   );
@@ -276,224 +279,191 @@ function ExerciseBoard({
     ? filterRankedEntries(matching.entries, removedIds)
     : null;
 
+  const hue = muscleGroup(
+    catalog.items.find((i) => i.id === exerciseId)?.primaryMuscles,
+  );
   return (
     <>
-      <Card>
-        <Text style={styles.pickLabel}>Exercise</Text>
-        <View style={styles.pickRow}>
-          <Text style={styles.pickName} numberOfLines={2}>
-            {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
-          </Text>
-          <Button
-            kind="plain"
-            label={searching ? "Cancel" : "Change"}
-            accessibilityLabel={searching ? "Cancel search" : "Change exercise"}
-            onPress={() => {
-              setSearching((s) => !s);
-              setQuery("");
-            }}
+      <Pressable
+        onPress={() => {
+          Haptic.tick();
+          setSearching((v) => !v);
+          setQuery("");
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={
+          searching
+            ? "Cancel search"
+            : `${exerciseId ? nameOf(exerciseId) : "Pick an exercise"}. Change exercise`
+        }
+        style={styles.pick}
+      >
+        <Text style={styles.pickName} numberOfLines={2}>
+          {exerciseId ? nameOf(exerciseId) : "Pick a lift"}
+        </Text>
+        <Glyph name={searching ? "close" : "search"} size={26} />
+      </Pressable>
+      {searching ? (
+        <View>
+          <Field
+            label="Search exercises"
+            placeholder=""
+            value={query}
+            onChangeText={setQuery}
+            autoFocus
+            returnKeyType="search"
           />
-        </View>
-        {searching ? (
-          <>
-            <TextField
-              value={query}
-              onChangeText={setQuery}
-              onClear={() => setQuery("")}
-              placeholder="Search exercises"
-              autoFocus
-              autoCorrect={false}
-              returnKeyType="search"
-              accessibilityLabel="Search exercises"
+          {(deferred.trim()
+            ? results
+            : quick.flatMap((id) => {
+                const item = catalog.items.find((i) => i.id === id);
+                return item ? [item] : [];
+              })
+          ).map((item) => (
+            <Line
+              key={item.id}
+              title={item.name}
+              a11y={item.name}
+              onPress={() => choose(item)}
             />
-            {results.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => choose(item)}
-                accessibilityRole="button"
-                accessibilityLabel={item.name}
-                style={({ pressed }) => [
-                  styles.result,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.resultText} numberOfLines={1}>
-                  {item.name}
-                </Text>
-              </Pressable>
-            ))}
-            {deferred.trim() !== "" && results.length === 0 && (
-              <Text style={styles.muted}>No exercise matches.</Text>
-            )}
-          </>
-        ) : (
-          <View style={styles.chips}>
-            {quick.map((id) => (
-              <Chip
-                key={id}
-                label={nameOf(id)}
-                selected={id === exerciseId}
-                onPress={() => setPicked(id)}
-              />
-            ))}
-          </View>
-        )}
-      </Card>
-      <Segmented
-        label="Time range"
-        value={range}
-        onChange={setRange}
-        options={COMPARE_RANGES}
-      />
-      <Text style={styles.caption}>
-        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
-      </Text>
-      {matching && entries && (
-        <>
-          <SectionTitle title={nameOf(matching.exerciseId)} />
-          {entries.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                Nobody has logged this exercise in this range. Be the first.
-              </Text>
-            </Card>
-          ) : (
-            <Card>
-              {entries.map((e, i) => {
-                const self = e.owner.userId === app.ownerId;
-                const best = e.bestSet
-                  ? setValueLabel(e.bestSet, app.weightUnit)
-                  : "";
-                const oneRm = oneRmLabel(e.bestOneRmG, app.weightUnit);
-                return (
-                  <RankRow
-                    key={e.owner.userId}
-                    rank={e.rank}
-                    first={i === 0}
-                    name={self ? "You" : e.owner.displayName}
-                    self={self}
-                    value={best || "Warm-ups only"}
-                    valueLabel={oneRm}
-                    detail={countLabel(e.completedSetCount, "set")}
-                  />
-                );
-              })}
-            </Card>
+          ))}
+          {deferred.trim() !== "" && results.length === 0 && (
+            <Fault text={`No "${deferred.trim()}"`} />
           )}
-        </>
+        </View>
+      ) : (
+        <Tabs
+          label="Time range"
+          value={range}
+          onChange={setRange}
+          options={COMPARE_RANGES.map((r) => ({
+            value: r.value,
+            label:
+              { "30d": "30d", "3m": "3M", "1y": "1Y", all: "All" }[r.value] ??
+              r.label,
+          }))}
+        />
+      )}
+      {!searching && matching && entries && entries.length === 0 && (
+        <Blank glyph="rank" text="Nobody yet" />
+      )}
+      {!searching && matching && entries && entries.length > 0 && (
+        <Podium
+          group={hue}
+          rows={entries.map((e) => {
+            const self = e.owner.userId === app.ownerId;
+            const best = e.bestSet
+              ? setValueLabel(e.bestSet, app.weightUnit)
+              : "Warm-ups";
+            const oneRm = oneRmLabel(e.bestOneRmG, app.weightUnit);
+            return {
+              id: e.owner.userId,
+              rank: e.rank,
+              self,
+              name: self ? "You" : e.owner.displayName,
+              score: e.bestOneRmG ?? entries.length + 1 - e.rank,
+              value: best,
+              sub: oneRm,
+              spoken: `${best}, ${oneRm}, ${countLabel(e.completedSetCount, "set")}`,
+            };
+          })}
+        />
       )}
     </>
   );
 }
 
-function RankRow({
-  rank,
-  first,
-  name,
-  self,
-  value,
-  valueLabel,
-  detail,
+const TALL = 330;
+
+/** Everyone on the same ground. Taller is ahead, and yours is in ink. */
+function Podium({
+  rows,
+  group,
 }: {
-  rank: number;
-  first: boolean;
-  name: string;
-  self: boolean;
-  value: string;
-  valueLabel: string;
-  detail: string;
+  rows: readonly {
+    id: string;
+    rank: number;
+    self: boolean;
+    name: string;
+    score: number;
+    value: string;
+    sub: string;
+    spoken: string;
+  }[];
+  group?: MuscleGroup;
 }) {
   const styles = useStyles();
-  const medal = MEDALS[rank - 1];
+  const c = useColors();
+  const top = Math.max(1, ...rows.map((r) => r.score));
+  const hue = group ? HUES[group].front : c.secondary;
   return (
-    <View
-      style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
-      accessible
-      accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
-    >
-      <Text style={[styles.rank, medal !== undefined && styles.medal]}>
-        {medal ?? rank}
-      </Text>
-      <Avatar name={name} size={36} highlight={self} />
-      <View style={styles.rankBody}>
-        <Text
-          style={[styles.rankName, self && styles.selfName]}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
-        <Text style={styles.rankDetail} numberOfLines={2}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
-          {value}
-        </Text>
-        {valueLabel ? (
-          <Text style={styles.rankValueLabel} numberOfLines={1}>
-            {valueLabel}
-          </Text>
-        ) : null}
-      </View>
+    <View style={styles.podium}>
+      {rows.map((r) => {
+        const h = Math.max(40, (r.score / top) * TALL);
+        return (
+          <View
+            key={r.id}
+            style={styles.stand}
+            accessible
+            accessibilityLabel={`Rank ${r.rank}, ${r.name}, ${r.spoken}`}
+          >
+            <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+              {r.value}
+            </Text>
+            <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit>
+              {r.sub}
+            </Text>
+            <View
+              style={[
+                styles.column,
+                { height: h, backgroundColor: r.self ? c.primary : hue },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.rank,
+                  { color: r.self ? c.onPrimary : group ? BLOCK_INK : c.text },
+                ]}
+              >
+                {r.rank}
+              </Text>
+            </View>
+            <Text style={styles.name} numberOfLines={1}>
+              {r.name}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  pressed: { opacity: 0.7 },
-  caption: { color: c.muted, fontSize: 13, marginHorizontal: 4 },
-  pickLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pickName: { flex: 1, fontSize: 18, fontWeight: "700" },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  result: {
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: c.secondary,
-  },
-  resultText: { fontSize: 15 },
-  rankRow: {
+  keys: { flexDirection: "row", gap: 6 },
+  pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60 },
+  pickName: { flex: 1, fontSize: 32, lineHeight: 34, fontWeight: "800" },
+  podium: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-end",
     gap: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    minHeight: TALL + 110,
   },
-  divider: { borderTopWidth: 1, borderTopColor: c.secondary },
-  selfRow: { backgroundColor: c.secondary, borderTopColor: "transparent" },
-  rank: {
-    width: 28,
-    textAlign: "center",
-    fontSize: 16,
-    fontWeight: "800",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-  },
-  medal: { fontSize: 22 },
-  rankBody: { flex: 1, gap: 2 },
-  rankName: { fontSize: 16, fontWeight: "600" },
-  rankDetail: {
-    color: c.muted,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
-  selfName: { fontWeight: "800" },
-  rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
-  rankValue: {
-    fontSize: 16,
+  stand: { flex: 1, maxWidth: 120 },
+  value: {
+    fontSize: 25,
+    lineHeight: 28,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-  rankValueLabel: { fontSize: 12, color: c.muted },
+  sub: { fontSize: 17, lineHeight: 20, color: c.muted, fontWeight: "600" },
+  column: { marginTop: 6, justifyContent: "flex-end", padding: 8 },
+  rank: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
+  name: {
+    fontSize: 20,
+    lineHeight: 24,
+    fontWeight: "800",
+    borderTopWidth: 4,
+    borderTopColor: c.text,
+    paddingTop: 4,
+  },
 }));

@@ -1,301 +1,210 @@
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Share,
-  TextInput,
-  View,
-} from "react-native";
-import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost } from "@/friends/actions";
+import { Share, View } from "react-native";
+import { type AppStore, useAppStore } from "@/data/app-store";
+import { acceptInvite } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
-import { Button, Card } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Field } from "@/space/field";
+import type { GlyphName } from "@/space/glyph";
+import { Key } from "@/space/key";
+import { Fault, Page } from "@/space/page";
+import { Haptic } from "@/ui/haptic";
+import { Text, themedStyles } from "@/ui/theme";
 
-type Created<T> =
-  | { kind: "idle" }
-  | { kind: "busy" }
-  | { kind: "error"; message: string }
-  | ({ kind: "ready" } & T);
-
-/** Opened from the friends screen header. Invite a friend, invite someone to the server, or accept an invite. */
+/** Three doors: hand someone a link, hand someone new a code, or use one you got. */
 export default function AddFriendScreen() {
-  const styles = useStyles();
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ScrollView
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Stack.Screen
-          options={{ title: "Add friend", headerRight: renderDoneButton }}
-        />
-        <FriendInviteCard />
-        <ServerInviteCard />
-        <AcceptCard />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <Page title="Friends">
+      <Accept />
+      <Give
+        glyph="link"
+        title="Has lite"
+        a11y="Create a friend invite link"
+        create={async (app) => {
+          const r = await createFriendInvite({ session: app.session });
+          return r.ok
+            ? {
+                ok: true,
+                shown: r.invite.url,
+                message: `Add me as a friend on lite: ${r.invite.url}`,
+                expiresAt: r.invite.expiresAt,
+              }
+            : r;
+        }}
+      />
+      <Give
+        glyph="plus"
+        title="New here"
+        a11y="Create a sign-up code"
+        big
+        create={async (app) => {
+          const r = await createServerInvite({ session: app.session });
+          return r.ok
+            ? {
+                ok: true,
+                shown: r.code,
+                message: `Join me on lite. Sign up on ${app.session.serverUrl} with the invite code ${r.code} and we'll be friends.`,
+                expiresAt: r.expiresAt,
+              }
+            : r;
+        }}
+      />
+    </Page>
   );
 }
 
-// headerRight gets a render function, so DoneButton's hooks run in its own element (see index.tsx).
-const renderDoneButton = () => <DoneButton />;
+type Made =
+  | { ok: true; shown: string; message: string; expiresAt: string }
+  | { ok: false; message: string };
 
-function DoneButton() {
-  const styles = useStyles();
-  const router = useRouter();
-  return (
-    <Pressable
-      onPress={() => router.back()}
-      accessibilityRole="button"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Done</Text>
-    </Pressable>
-  );
-}
-
-function FriendInviteCard() {
+function Give({
+  glyph,
+  title,
+  a11y,
+  big = false,
+  create,
+}: {
+  glyph: GlyphName;
+  title: string;
+  a11y: string;
+  big?: boolean;
+  create: (app: AppStore) => Promise<Made>;
+}) {
   const styles = useStyles();
   const app = useAppStore();
-  const [state, setState] = useState<
-    Created<{ url: string; expiresAt: string }>
-  >({ kind: "idle" });
-  const create = () => {
-    setState({ kind: "busy" });
-    void createFriendInvite({ session: app.session }).then((r) =>
-      setState(
-        r.ok
-          ? { kind: "ready", url: r.invite.url, expiresAt: r.invite.expiresAt }
-          : { kind: "error", message: r.message },
-      ),
-    );
+  const [made, setMade] = useState<Made | "busy" | null>(null);
+  const make = () => {
+    if (made === "busy") return;
+    setMade("busy");
+    void create(app).then((r) => {
+      if (r.ok) Haptic.land();
+      else Haptic.wall();
+      setMade(r);
+    });
   };
+  const ready = made !== "busy" && made?.ok ? made : null;
   return (
-    <Card>
-      <Text style={styles.title}>Invite a friend</Text>
-      <Text style={styles.muted}>
-        For someone who already has an account on{" "}
-        {serverHost(app.session.serverUrl)}. The link works once.
-      </Text>
-      {state.kind === "ready" ? (
-        <>
-          <Text style={styles.code} selectable accessibilityLabel="Invite link">
-            {state.url}
-          </Text>
-          <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
-          </Text>
-          <View style={styles.actions}>
-            <Button
-              label="Share link"
-              kind="primary"
+    <View style={styles.door}>
+      <View style={styles.row}>
+        <Text style={styles.title}>{title}</Text>
+        {ready ? (
+          <>
+            <Key glyph="sync" size={48} onPress={make} a11y="Make a new one" />
+            <Key
+              glyph="share"
+              tone="ink"
+              size={48}
+              a11y="Share"
               onPress={() =>
-                void Share.share({
-                  message: `Add me as a friend on lite: ${state.url}`,
-                  url: state.url,
-                }).catch(() => {})
+                void Share.share({ message: ready.message }).catch(() => {})
               }
             />
-            <Button label="New link" kind="plain" onPress={create} />
-          </View>
-        </>
-      ) : (
-        <View style={styles.actions}>
-          <Button
-            label="Create invite link"
-            kind="secondary"
-            busy={state.kind === "busy"}
-            onPress={create}
+          </>
+        ) : (
+          <Key
+            glyph={glyph}
+            tone="ink"
+            busy={made === "busy"}
+            onPress={make}
+            a11y={a11y}
           />
-        </View>
-      )}
-      {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
-  );
-}
-
-function ServerInviteCard() {
-  const styles = useStyles();
-  const app = useAppStore();
-  const host = serverHost(app.session.serverUrl);
-  const [state, setState] = useState<
-    Created<{ code: string; expiresAt: string }>
-  >({ kind: "idle" });
-  const create = () => {
-    setState({ kind: "busy" });
-    void createServerInvite({ session: app.session }).then((r) =>
-      setState(
-        r.ok
-          ? { kind: "ready", code: r.code, expiresAt: r.expiresAt }
-          : { kind: "error", message: r.message },
-      ),
-    );
-  };
-  return (
-    <Card>
-      <Text style={styles.title}>Invite someone new</Text>
-      <Text style={styles.muted}>
-        A sign-up code for {host}. Whoever creates an account with it becomes
-        your friend automatically.
-      </Text>
-      {state.kind === "ready" ? (
+        )}
+      </View>
+      {ready && (
         <>
           <Text
-            style={[styles.code, styles.bigCode]}
-            // One line: a code split mid-group is hard to read out or type.
-            numberOfLines={1}
-            adjustsFontSizeToFit
+            style={[styles.code, big && styles.big]}
+            // A code split mid-group is hard to read out or type.
+            numberOfLines={big ? 1 : 3}
+            adjustsFontSizeToFit={big}
             selectable
-            accessibilityLabel={`Sign-up code ${state.code}`}
           >
-            {state.code}
+            {ready.shown}
           </Text>
           <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
+            {[expiresLabel(ready.expiresAt, Date.now()), "Works once"]
+              .filter(Boolean)
+              .join("  ")}
           </Text>
-          <View style={styles.actions}>
-            <Button
-              label="Share code"
-              kind="primary"
-              onPress={() =>
-                void Share.share({
-                  message: `Join me on lite. Sign up on ${app.session.serverUrl} with the invite code ${state.code} and we'll be friends.`,
-                }).catch(() => {})
-              }
-            />
-          </View>
         </>
-      ) : (
-        <View style={styles.actions}>
-          <Button
-            label="Create sign-up code"
-            kind="secondary"
-            busy={state.kind === "busy"}
-            onPress={create}
-          />
-        </View>
       )}
-      {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
+      {made !== null && made !== "busy" && !made.ok && (
+        <Fault text={made.message} />
+      )}
+    </View>
   );
 }
 
-function AcceptCard() {
+function Accept() {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
+  const router = useRouter();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
-  const [result, setResult] = useState<
-    { ok: true; name: string } | { ok: false; message: string } | null
-  >(null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
     const parsed = parseFriendInviteInput(input, app.session.serverUrl);
-    if (!parsed.ok) return setResult({ ok: false, message: parsed.message });
+    if (!parsed.ok) {
+      Haptic.wall();
+      return setError(parsed.message);
+    }
     sending.current = true;
     setBusy(true);
     void acceptInvite(app, parsed.token).then((r) => {
       sending.current = false;
       setBusy(false);
-      if (!r.ok) return setResult({ ok: false, message: r.message });
-      setInput("");
-      setResult({ ok: true, name: r.friend.displayName });
+      if (!r.ok) {
+        Haptic.wall();
+        return setError(r.message);
+      }
+      Haptic.success();
+      // To the people, where they now have a lane.
+      router.dismissTo({
+        pathname: "/",
+        params: { at: "us", added: r.friend.displayName, n: Date.now() },
+      });
     });
   };
   return (
-    <Card>
-      <Text style={styles.title}>Have an invite?</Text>
-      <Text style={styles.muted}>
-        Paste the link or code a friend sent you.
-      </Text>
-      <TextInput
-        style={styles.input}
-        value={input}
-        onChangeText={(t) => {
-          setInput(t);
-          if (result && !result.ok) setResult(null);
-        }}
-        placeholder="Invite link or code"
-        placeholderTextColor={c.muted}
-        accessibilityLabel="Invite link or code"
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="go"
-        onSubmitEditing={accept}
-      />
-      <View style={styles.actions}>
-        <Button
-          label="Accept invite"
-          kind="primary"
-          busy={busy}
-          disabled={input.trim() === ""}
-          onPress={accept}
+    <View style={styles.row}>
+      <View style={styles.grow}>
+        <Field
+          label="Invite link or code"
+          value={input}
+          onChangeText={(t) => {
+            setInput(t);
+            setError(null);
+          }}
+          autoCapitalize="none"
+          returnKeyType="go"
+          onSubmitEditing={accept}
+          error={error}
         />
       </View>
-      {result?.ok === false && <ErrorText>{result.message}</ErrorText>}
-      {result?.ok === true && (
-        <Text style={styles.success} accessibilityRole="alert">
-          You and {result.name} are now friends
-        </Text>
-      )}
-    </Card>
-  );
-}
-
-function ErrorText({ children }: { children: string }) {
-  const styles = useStyles();
-  return (
-    <Text style={styles.error} accessibilityRole="alert">
-      {children}
-    </Text>
+      <Key
+        glyph="check"
+        tone="ink"
+        busy={busy}
+        disabled={input.trim() === ""}
+        onPress={accept}
+        a11y="Accept invite"
+      />
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
-  title: { fontSize: 18, fontWeight: "600" },
-  muted: { color: c.muted, fontSize: 14 },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 4,
-  },
-  code: {
-    fontSize: 15,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: c.background,
-  },
-  bigCode: {
-    fontSize: 20,
-    letterSpacing: 1,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  input: {
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: c.secondary,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: c.text,
-    backgroundColor: c.background,
-  },
-  error: { color: c.error, fontSize: 14 },
-  success: { color: c.success, fontSize: 15, fontWeight: "600" },
+  grow: { flex: 1 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  door: { gap: 8, paddingTop: 20 },
+  title: { flex: 1, fontSize: 28, fontWeight: "800" },
+  code: { fontSize: 21, lineHeight: 26, fontWeight: "600" },
+  big: { fontSize: 56, lineHeight: 60, fontWeight: "800" },
+  muted: { fontSize: 18, color: c.muted, fontWeight: "600" },
 }));

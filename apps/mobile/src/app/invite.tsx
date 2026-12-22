@@ -1,10 +1,11 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost } from "@/friends/actions";
-import { Button, Card } from "@/friends/components";
 import { parseInviteParams } from "@/friends/invite-link";
+import { Key } from "@/space/key";
+import { Blank, Fault, Page } from "@/space/page";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
 /**
@@ -34,11 +35,6 @@ export default function InviteScreen() {
     };
   }, []);
   const host = serverHost(app.session.serverUrl);
-  // dismissTo pops back to a friends screen already on the stack (or replaces
-  // this one), so a link opened over the add-friend modal doesn't leave the
-  // modal and a stale friends screen underneath.
-  const toFriends = () => router.dismissTo("/friends");
-
   const accept = () => {
     if (!parsed.ok || sending.current) return;
     sending.current = true;
@@ -49,84 +45,51 @@ export default function InviteScreen() {
       if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);
+      Haptic.success();
       router.dismissTo({
-        pathname: "/friends",
-        params: { added: r.friend.displayName },
+        pathname: "/",
+        params: { at: "us", added: r.friend.displayName, n: Date.now() },
       });
     });
   };
 
+  if (!parsed.ok)
+    return (
+      <Page>
+        <Blank glyph="link" alert text={parsed.message}>
+          {parsed.reason === "different_server" ? (
+            <Text style={styles.host}>You're on {host}</Text>
+          ) : null}
+        </Blank>
+      </Page>
+    );
   return (
-    <View style={styles.screen}>
-      <Stack.Screen options={{ title: "Friend invite" }} />
-      <Card>
-        {parsed.ok ? (
-          <>
-            <Text style={styles.title}>Accept friend invite?</Text>
-            <Text style={styles.body}>
-              You'll see each other's workouts on {host}, follow along when
-              either of you trains, and react to PRs.
-            </Text>
-            {error && (
-              <Text style={styles.error} accessibilityRole="alert">
-                {error}
-              </Text>
-            )}
-            <View style={styles.actions}>
-              <Button
-                label="Accept invite"
-                kind="primary"
-                busy={busy}
-                onPress={accept}
-              />
-              <Button
-                label="Not now"
-                kind="plain"
-                disabled={busy}
-                onPress={toFriends}
-              />
-            </View>
-          </>
-        ) : (
-          <>
-            <Text style={styles.title}>
-              {parsed.reason === "different_server"
-                ? "Invite for another server"
-                : "This invite link doesn't work"}
-            </Text>
-            <Text style={styles.error} accessibilityRole="alert">
-              {parsed.message}
-            </Text>
-            {parsed.reason === "different_server" && (
-              <Text style={styles.body}>
-                You're signed in to {host}. Friends need accounts on the same
-                server.
-              </Text>
-            )}
-            <View style={styles.actions}>
-              <Button
-                label="Go to friends"
-                kind="secondary"
-                onPress={toFriends}
-              />
-            </View>
-          </>
-        )}
-      </Card>
-    </View>
+    <Page
+      footer={
+        <Key
+          glyph="check"
+          tone="ink"
+          size={72}
+          style={{ width: 140 }}
+          busy={busy}
+          onPress={accept}
+          a11y="Accept invite"
+        />
+      }
+    >
+      <Blank glyph="person" text="Train together?">
+        <Text style={styles.host}>You'll see each other's workouts</Text>
+        {error ? <Fault text={error} /> : null}
+      </Blank>
+    </Page>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12 },
-  title: { fontSize: 20, fontWeight: "700" },
-  body: { fontSize: 15, color: c.muted },
-  error: { color: c.error, fontSize: 15 },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 8,
+  host: {
+    fontSize: 19,
+    color: c.muted,
+    fontWeight: "600",
+    textAlign: "center",
   },
 }));
