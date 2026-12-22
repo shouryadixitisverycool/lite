@@ -103,6 +103,21 @@ A change is **breaking** if an old client following this spec would write wrong 
 
 The PR template's "Protocol and migrations" section asks about this on every protocol PR.
 
+### Version history
+
+| `protocolVersion` | `minProtocolVersion` | Change |
+|---|---|---|
+| 1 | 1 | First version |
+| 2 | 1 | `sides` on `exerciseEntry` and `customExercise`, for [per-side lifts](sync/data-model.md#per-side-lifts) |
+
+**Why version 2 keeps `minProtocolVersion` at 1.** A version 1 app doesn't know `sides`, so it counts per-side lifts once and shows the old, lower volume. By the rule above that is "wrong data without knowing", so this is an exception. We accept it for these reasons:
+
+- A version 1 app never sends `sides`, and patches carry only changed fields, so it can't wipe a value a newer app wrote.
+- Weights, reps and estimated 1RM are the same in both versions. The volume it shows is the number every app showed before version 2.
+- Raising the minimum would stop sync for everyone who hasn't updated, over a number that corrects itself when they do.
+
+One wrong value can reach the server. A version 1 app also leaves `sides` out when it decides the `"volume"` entry in `prKinds`. If all of an exercise's entries have the same `sides`, that changes nothing, because both numbers in the comparison are off by the same factor. If they differ, it can add or miss a volume badge, and friends see that badge until an updated app recomputes it. The weight, reps and 1RM badges aren't affected.
+
 ### Cursor reset on upgrade
 
 An old client ignores entities it doesn't know, but its cursor still moves past them. After it upgrades, it would never receive them. So when the app's protocol version changes, the client discards its cursor and does a full pull on the next sync. See [first sync](sync/push-pull.md#first-sync-and-full-resync). The server can also force this with `"reset": true` in a pull response.
