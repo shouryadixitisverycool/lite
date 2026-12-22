@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import type { SyncTone } from "./logic";
 
@@ -71,13 +73,14 @@ export function Row({
   if (!onPress) return <View style={styles.row}>{body}</View>;
   return (
     <Pressable
+      feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={
         accessibilityLabel ?? (subtitle ? `${title}. ${subtitle}` : title)
       }
       accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={styles.row}
     >
       {body}
     </Pressable>
@@ -121,7 +124,10 @@ export function Toggle({
   const styles = useStyles();
   return (
     <Pressable
-      onPress={() => onValueChange(!value)}
+      onPress={() => {
+        Haptic.toggle(!value);
+        onValueChange(!value);
+      }}
       hitSlop={8}
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
@@ -232,7 +238,6 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  pressed: { opacity: 0.6 },
   rowBody: { flex: 1, gap: 2 },
   rowTitle: { fontSize: 16, fontWeight: "500" },
   rowSubtitle: { fontSize: 13, color: c.muted },

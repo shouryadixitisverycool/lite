@@ -828,6 +828,10 @@ describe("social reads", () => {
       ],
       comments: [said(0x110, BEN, "first", -20), said(0x111, CAL, "thanks")],
     });
+    // A weighted carry, so the set has a time and a distance too.
+    const carry = mine.entries[0]?.sets[0];
+    if (!carry) throw new Error("fixture");
+    Object.assign(carry, { durationS: 95, distanceM: 40 });
     await applyPage(store, page({ workouts: [mine] }), true);
     const read = (limit?: number) =>
       store.getIncomingActivity({ ownerId: CAL, limit });
@@ -857,7 +861,13 @@ describe("social reads", () => {
     ]);
     expect(list.items[1]).toMatchObject({
       displayName: "Ben",
-      set: { id: u(0x102), weightG: 100_000, reps: 5 },
+      set: {
+        id: u(0x102),
+        weightG: 100_000,
+        reps: 5,
+        durationS: 95,
+        distanceM: 40,
+      },
     });
     expect((await read(1)).unreadCount).toBe(2);
 

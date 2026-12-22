@@ -1,5 +1,5 @@
-import { Pressable } from "react-native";
 import { Icon, type IconName } from "./icon";
+import { Pressable } from "./pressable";
 import { type Colors, themedStyles } from "./theme";
 
 /** A button that is only an icon, so `label` is what screen readers say. The touch target is 48. */
@@ -24,6 +24,7 @@ export function IconButton({
   const styles = useStyles();
   return (
     <Pressable
+      haptic="tap"
       onPress={onPress}
       disabled={disabled}
       hitSlop={small ? 6 : 0}
@@ -31,11 +32,10 @@ export function IconButton({
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         small && styles.small,
         disabled && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       <Icon name={icon} color={color} />
@@ -53,5 +53,4 @@ const useStyles = themedStyles(() => ({
   },
   small: { width: 36, height: 36 },
   disabled: { opacity: 0.35 },
-  pressed: { opacity: 0.6 },
 }));

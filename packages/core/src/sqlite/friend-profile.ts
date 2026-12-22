@@ -1,5 +1,6 @@
 import {
   getLibraryExerciseName,
+  getTimedLibraryExerciseIds,
   resolveExerciseName,
 } from "../library/catalog.ts";
 import { epley1RM } from "../one-rep-max.ts";
@@ -107,6 +108,16 @@ export interface FriendExercisePr {
   achievedAt: Timestamp;
 }
 
+/** A friend's longest set of one timed exercise (kind `duration`, like Plank). */
+export interface FriendExerciseTime {
+  exerciseId: Uuid;
+  exerciseName: string | null;
+  durationS: number;
+  workoutId: Uuid;
+  setId: Uuid;
+  achievedAt: Timestamp;
+}
+
 export interface ReadFriendProfileOptions {
   friendId: Uuid;
   /** Device clock. The store adds `serverClockOffsetMs` for live & time-window checks. */
@@ -119,7 +130,7 @@ export interface ReadFriendProfileOptions {
   calendarDays?: number | undefined;
   /** Training-now window. Defaults to 3 hours. */
   windowMs?: number | undefined;
-  /** Maximum number of top exercise PRs to return. Defaults to 10. */
+  /** Maximum length of `topExercisePrs`, and of `topExerciseTimes`. Defaults to 10. */
   topPrLimit?: number | undefined;
 }
 
@@ -145,6 +156,12 @@ export interface FriendProfile {
    * earliest `completedAt` (`completed_at_ms ASC, id DESC`).
    */
   topExercisePrs: FriendExercisePr[];
+  /**
+   * Longest non-warmup set per timed exercise across finished workouts, longest
+   * first. Its own list, since a time and a weight can't be ranked together.
+   * Ties go to the earliest `completedAt`, as in `topExercisePrs`.
+   */
+  topExerciseTimes: FriendExerciseTime[];
   /**
    * Cursor-paginated finished workouts with parseable `startedAt`
    * (`started_at_ms IS NOT NULL`).
@@ -196,6 +213,8 @@ export interface IncomingReaction {
   exerciseName: string | null;
   weightG: number | null;
   reps: number | null;
+  durationS: number | null;
+  distanceM: number | null;
   prKinds: OpenString<PrKind>[];
   updatedAt: Timestamp | null;
 }
@@ -376,10 +395,77 @@ interface TopExercisePrRow {
   [column: string]: unknown;
 }
 
+interface TopExerciseTimeRow {
+  exercise_id: string;
+  set_id: string;
+  workout_id: string;
+  duration_s: number;
+  completed_at: string;
+  [column: string]: unknown;
+}
+
+/**
+ * Seeks the friend's entries of timed exercises only, so a friend who never
+ * logs a time costs next to nothing.
+ */
+async function readTopExerciseTimes(
+  db: SqlDatabase,
+  friendId: Uuid,
+  limit: number,
+): Promise<TopExerciseTimeRow[]> {
+  if (limit <= 0) return [];
+  const custom = await db.all<{ id: string }>(
+    "SELECT id FROM custom_exercises INDEXED BY custom_exercises_owner WHERE owner_id = ? AND kind = 'duration'",
+    [friendId],
+  );
+  const timedIds = [
+    ...getTimedLibraryExerciseIds(),
+    ...custom.map((row) => String(row.id)),
+  ];
+  // The rank key works like the one for topExercisePrs in readFriendProfile.
+  return db.all<TopExerciseTimeRow>(
+    `SELECT
+       e.exercise_id,
+       s.id AS set_id,
+       w.id AS workout_id,
+       s.duration_s,
+       s.completed_at,
+       MAX(
+         printf(
+           '%012d:%d:%013d:%s',
+           s.duration_s,
+           CASE WHEN s.completed_at_ms IS NULL THEN 0 ELSE 1 END,
+           CASE
+             WHEN s.completed_at_ms IS NULL THEN 0
+             ELSE 9999999999999 - MAX(0, MIN(9999999999999, s.completed_at_ms))
+           END,
+           s.id
+         )
+       ) AS rank_key
+     FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
+     JOIN workouts w ON w.id = e.workout_id
+     JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
+     WHERE e.owner_id = ?
+       AND e.exercise_id IN (${timedIds.map(() => "?").join(", ")})
+       AND +w.owner_id = ?
+       AND w.finished_at IS NOT NULL
+       AND w.private = 0
+       AND +s.owner_id = ?
+       AND +s.workout_id = w.id
+       AND s.completed_at IS NOT NULL
+       AND s.type != 'warmup'
+       AND s.duration_s > 0
+     GROUP BY e.exercise_id
+     ORDER BY rank_key DESC, e.exercise_id ASC
+     LIMIT ?`,
+    [friendId, ...timedIds, friendId, friendId, limit],
+  );
+}
+
 /**
  * Loads one friend's full profile summary: owner info, live activity & live PR
  * metadata, weekly streaks, viewer-local calendar trained days, aggregate
- * stats, top exercise PRs, and a cursor-paginated page of finished workouts.
+ * stats, top exercise PRs and times, and a cursor-paginated page of finished workouts.
  * Returns `null` when `friendId` is not a friend in `owners` (`self = 0`).
  */
 export async function readFriendProfile(
@@ -513,6 +599,7 @@ export async function readFriendProfile(
            JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
            WHERE w.owner_id = ?
              AND w.finished_at IS NOT NULL
+             AND w.private = 0
              AND +e.owner_id = ?
              AND +s.owner_id = ?
              AND +s.workout_id = w.id
@@ -526,6 +613,7 @@ export async function readFriendProfile(
           [friendId, friendId, friendId, topPrLimit],
         )
       : [];
+  const topTimeRows = await readTopExerciseTimes(db, friendId, topPrLimit);
 
   // 5. Cursor-paginated finished workouts (friend ownership already verified above).
   const workoutsPage = await readFriendWorkoutsUnchecked(db, {
@@ -566,7 +654,7 @@ export async function readFriendProfile(
       ? await readPrSetsForDetails(db, liveDetails)
       : [];
 
-  // 7. Resolve any remaining custom exercise names from live workout & top PRs.
+  // 7. Resolve any remaining custom exercise names from live workout, top PRs & times.
   const customExerciseNames: Record<Uuid, string> = {
     ...workoutsPage.customExerciseNames,
   };
@@ -586,7 +674,7 @@ export async function readFriendProfile(
       extraExerciseIds.add(prSet.exerciseId);
     }
   }
-  for (const row of topPrRows) {
+  for (const row of [...topPrRows, ...topTimeRows]) {
     const exId = String(row.exercise_id);
     if (!Object.hasOwn(customExerciseNames, exId)) {
       extraExerciseIds.add(exId);
@@ -612,6 +700,17 @@ export async function readFriendProfile(
       achievedAt: String(row.completed_at),
     };
   });
+  const topExerciseTimes: FriendExerciseTime[] = topTimeRows.map((row) => {
+    const exerciseId = String(row.exercise_id);
+    return {
+      exerciseId,
+      exerciseName: resolveExerciseName(exerciseId, customExerciseNames),
+      durationS: Number(row.duration_s),
+      workoutId: String(row.workout_id),
+      setId: String(row.set_id),
+      achievedAt: String(row.completed_at),
+    };
+  });
   await addAuthorNames(
     db,
     ownerNames,
@@ -630,6 +729,7 @@ export async function readFriendProfile(
     calendarDays,
     stats,
     topExercisePrs,
+    topExerciseTimes,
     workouts: workoutsPage.workouts,
     nextCursor: workoutsPage.nextCursor,
     customExerciseNames,
@@ -740,6 +840,8 @@ interface IncomingReactionRow {
   custom_exercise_name: string | null;
   weight_g: number | null;
   reps: number | null;
+  duration_s: number | null;
+  distance_m: number | null;
   pr_kinds_json: string;
   [column: string]: unknown;
 }
@@ -788,6 +890,8 @@ export async function readIncomingReactions(
        ce.name AS custom_exercise_name,
        s.weight_g AS weight_g,
        s.reps AS reps,
+       s.duration_s AS duration_s,
+       s.distance_m AS distance_m,
        s.pr_kinds_json AS pr_kinds_json
      FROM reactions r INDEXED BY reactions_target_active
      JOIN sets s ON s.id = r.set_id
@@ -834,6 +938,14 @@ export async function readIncomingReactions(
           : Number(row.weight_g),
       reps:
         row.reps === null || row.reps === undefined ? null : Number(row.reps),
+      durationS:
+        row.duration_s === null || row.duration_s === undefined
+          ? null
+          : Number(row.duration_s),
+      distanceM:
+        row.distance_m === null || row.distance_m === undefined
+          ? null
+          : Number(row.distance_m),
       prKinds: parsePrKinds(row.pr_kinds_json),
       updatedAt:
         row.reaction_updated_at === null ||

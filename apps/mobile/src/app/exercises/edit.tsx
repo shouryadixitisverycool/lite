@@ -109,7 +109,10 @@ function Form({
     const check = checkDraft(draft, all, existing?.id);
     setError(check.ok ? null : check);
     // The message sits under the name field, which may be scrolled away.
-    if (!check.ok) return scroll.current?.scrollTo({ y: 0, animated: true });
+    if (!check.ok) {
+      Haptic.reject();
+      return scroll.current?.scrollTo({ y: 0, animated: true });
+    }
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(andAdd ? "add" : "save");
@@ -121,9 +124,9 @@ function Form({
     }).then(
       (added) => {
         setBusy(null);
+        if (added || !andAdd) Haptic.confirm();
         if (!andAdd) return router.back();
-        if (added) Haptic.confirm();
-        else alertWorkoutFinished(check.name);
+        if (!added) alertWorkoutFinished(check.name);
         router.dismissTo(added ? "/workout" : "/");
       },
       (e: unknown) => {
@@ -245,6 +248,7 @@ function Form({
       <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
         {canAdd && (
           <Button
+            haptic="none"
             label="Save and add to workout"
             kind="primary"
             busy={busy === "add"}
@@ -253,6 +257,7 @@ function Form({
           />
         )}
         <Button
+          haptic="none"
           label={existing ? "Save changes" : "Save"}
           kind={canAdd ? "secondary" : "primary"}
           busy={busy === "save"}

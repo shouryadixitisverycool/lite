@@ -24,7 +24,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
-  Pressable,
   RefreshControl,
   ScrollView,
   View,
@@ -69,7 +68,9 @@ import {
   ordinal,
   volumeLabel,
 } from "@/friends/stats";
+import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // "Training now" ends 3 hours after a friend's last activity, elapsed time
@@ -194,6 +195,7 @@ export default function FriendsScreen() {
   const removedIds = useHiddenFriends();
 
   const onRefresh = () => {
+    Haptic.tick();
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -253,6 +255,8 @@ export default function FriendsScreen() {
       {header}
       {added ? (
         <Pressable
+          haptic="tap"
+          feedback="dim"
           style={styles.banner}
           accessibilityRole="button"
           accessibilityHint="Dismisses this message"
@@ -497,14 +501,12 @@ function LiveRow({
       {/* The PR chips sit outside the button, like on the friend rows, so
           screen readers can reach them. */}
       <Pressable
+        feedback="dim"
         onPress={() => onPress(activity.workout.id)}
         accessibilityRole="button"
         accessibilityLabel={`${name} is training now${title ? `, ${title}` : ""}. ${status}`}
         accessibilityHint="Follow along live"
-        style={({ pressed }) => [
-          styles.summaryBlock,
-          pressed && styles.pressed,
-        ]}
+        style={styles.summaryBlock}
       >
         <View style={styles.headRow}>
           <LiveDot />
@@ -529,6 +531,7 @@ function LiveRow({
       />
       <View style={styles.followRow}>
         <Button
+          haptic="none"
           label="Follow along"
           accessibilityLabel={`Follow ${name} live`}
           onPress={() => onPress(activity.workout.id)}
@@ -573,11 +576,12 @@ function FriendRow({
   const name = friend.owner.displayName;
   const head = (
     <Pressable
+      feedback="dim"
       onPress={onProfile}
       accessibilityRole="button"
       accessibilityLabel={`${name}'s profile`}
       accessibilityHint="Shows their streak, records and every workout"
-      style={({ pressed }) => [styles.headRow, pressed && styles.pressed]}
+      style={styles.headRow}
     >
       <Avatar name={name} size={36} />
       <View style={styles.nameBlock}>
@@ -612,15 +616,12 @@ function FriendRow({
           inside it: an accessible Pressable merges its children into one
           screen-reader element, which would hide the reaction chips. */}
       <Pressable
+        feedback="dim"
         onPress={() => onPress(lastWorkout.workout.id)}
         accessibilityRole="button"
         accessibilityLabel={`${name}, last workout ${title}, ${meta}`}
         accessibilityHint="Shows every set"
-        style={({ pressed }) => [
-          styles.summaryBlock,
-          styles.lastWorkout,
-          pressed && styles.pressed,
-        ]}
+        style={[styles.summaryBlock, styles.lastWorkout]}
       >
         <View style={styles.titleRow}>
           <Text style={styles.workoutTitle} numberOfLines={1}>
@@ -690,15 +691,7 @@ function IncomingReactions({
   return (
     <View>
       {shown.map(({ setId, first, names }, i) => {
-        const value = setValueLabel(
-          {
-            weightG: first.weightG,
-            reps: first.reps,
-            durationS: null,
-            distanceM: null,
-          },
-          unit,
-        );
+        const value = setValueLabel(first, unit);
         const exercise = first.exerciseName ?? "Unknown exercise";
         const what = [exercise, value].filter(Boolean).join(" ");
         const kind = first.prKinds[0];
@@ -780,16 +773,13 @@ function ActivityList({
         const more = summary.exercises.length - top.length;
         return (
           <Pressable
+            feedback="dim"
             key={summary.workout.id}
             onPress={() => onPress(summary.workout.id)}
             accessibilityRole="button"
             accessibilityLabel={`${owner.displayName}, ${title}, ${when ?? ""}, ${totalsLine(summary, unit)}`}
             accessibilityHint="Shows every set"
-            style={({ pressed }) => [
-              styles.activityRow,
-              i > 0 && styles.divider,
-              pressed && styles.pressed,
-            ]}
+            style={[styles.activityRow, i > 0 && styles.divider]}
           >
             <Avatar name={owner.displayName} size={36} />
             <View style={styles.activityBody}>
@@ -861,8 +851,9 @@ function WeekStrip({
       </View>
       {friends.map((f) => (
         <Pressable
+          feedback="dim"
           key={f.owner.userId}
-          style={({ pressed }) => [styles.stripRow, pressed && styles.pressed]}
+          style={styles.stripRow}
           onPress={() => onPress(f.owner.userId)}
           accessibilityRole="button"
           accessibilityLabel={`${f.owner.displayName} trained ${f.trainedDays.filter(Boolean).length} of the last ${f.trainedDays.length} days`}
@@ -915,7 +906,6 @@ const useStyles = themedStyles((c) => ({
   workoutTitle: { flex: 1, fontWeight: "600" },
   summaryBlock: { gap: 4 },
   lastWorkout: { paddingTop: 4 },
-  pressed: { opacity: 0.7 },
   prRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   prText: { flex: 1, fontSize: 14 },
   prValue: { fontWeight: "600" },

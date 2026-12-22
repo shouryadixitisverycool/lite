@@ -10,13 +10,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   useHiddenFriends,
@@ -34,6 +28,7 @@ import {
   TagRow,
 } from "@/friends/components";
 import {
+  clockLabel,
   durationLabel,
   elapsedLabel,
   reactionSummary,
@@ -54,6 +49,7 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
 import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 
@@ -65,7 +61,7 @@ const CLOCK_MS = 30_000;
 
 /**
  * A friend's private profile: live status, weekly streak, a 90-day calendar,
- * totals, best lifts and every finished workout, a page at a time. Only you
+ * totals, best lifts and times, and every finished workout, a page at a time. Only you
  * and your friends can see it, since it reads rows the server only sends to
  * friends.
  */
@@ -85,7 +81,6 @@ export default function FriendProfileScreen() {
     names: Record<string, string>;
   } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [allPrs, setAllPrs] = useState(false);
   // Remove friend lives in the overflow sheet, then a confirm, so no single tap removes anyone.
   const [menu, setMenu] = useState(false);
 
@@ -202,7 +197,12 @@ export default function FriendProfileScreen() {
         <Text role="small">
           To see their workouts again, one of you sends a new invite.
         </Text>
-        <Button label="Back to friends" kind="primary" onPress={goToFriends} />
+        <Button
+          haptic="none"
+          label="Back to friends"
+          kind="primary"
+          onPress={goToFriends}
+        />
       </View>
     );
 
@@ -216,9 +216,6 @@ export default function FriendProfileScreen() {
   const since = data.owner.friendsSince
     ? monthYear(data.owner.friendsSince)
     : "";
-  const prs = allPrs
-    ? data.topExercisePrs
-    : data.topExercisePrs.slice(0, PRS_SHOWN);
 
   return (
     <ScrollView
@@ -328,6 +325,7 @@ export default function FriendProfileScreen() {
         />
       </Card>
       <Button
+        haptic="none"
         label={`Compare with ${name}`}
         kind="primary"
         onPress={() =>
@@ -338,55 +336,26 @@ export default function FriendProfileScreen() {
         }
       />
 
-      {data.topExercisePrs.length > 0 && (
-        <>
-          <SectionTitle title="Best lifts" />
-          <Card>
-            {prs.map((pr, i) => (
-              <View
-                key={pr.exerciseId}
-                style={[styles.prRow, i > 0 && styles.divider]}
-                accessible
-                accessibilityLabel={`${pr.exerciseName ?? "Unknown exercise"}, ${setValueLabel({ ...pr, durationS: null, distanceM: null }, app.weightUnit)}, ${oneRmLabel(pr.estimated1RmG, app.weightUnit)}`}
-              >
-                <Text role="date" style={styles.prRank}>
-                  {i + 1}
-                </Text>
-                <View style={styles.prBody}>
-                  <Text style={styles.prName} numberOfLines={1}>
-                    {pr.exerciseName ?? "Unknown exercise"}
-                  </Text>
-                  <Text role="small">
-                    {whenLabel(Date.parse(pr.achievedAt), serverNowMs)}
-                  </Text>
-                </View>
-                <View style={styles.prNumbers}>
-                  <Text style={styles.prValue}>
-                    {setValueLabel(
-                      { ...pr, durationS: null, distanceM: null },
-                      app.weightUnit,
-                    )}
-                  </Text>
-                  <Text role="small">
-                    {oneRmLabel(pr.estimated1RmG, app.weightUnit)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-            {data.topExercisePrs.length > PRS_SHOWN && (
-              <Button
-                kind="plain"
-                label={
-                  allPrs
-                    ? "Show fewer"
-                    : `Show all ${data.topExercisePrs.length}`
-                }
-                onPress={() => setAllPrs((a) => !a)}
-              />
-            )}
-          </Card>
-        </>
-      )}
+      <BestList
+        title="Best lifts"
+        nowMs={serverNowMs}
+        rows={data.topExercisePrs.map((pr) => ({
+          ...pr,
+          value: setValueLabel(
+            { ...pr, durationS: null, distanceM: null },
+            app.weightUnit,
+          ),
+          note: oneRmLabel(pr.estimated1RmG, app.weightUnit),
+        }))}
+      />
+      <BestList
+        title="Best times"
+        nowMs={serverNowMs}
+        rows={data.topExerciseTimes.map((t) => ({
+          ...t,
+          value: clockLabel(t.durationS),
+        }))}
+      />
 
       <SectionTitle title="Workouts" />
       {workouts.length === 0 ? (
@@ -414,6 +383,73 @@ export default function FriendProfileScreen() {
   );
 }
 
+interface BestRow {
+  exerciseId: string;
+  exerciseName: string | null;
+  achievedAt: string;
+  value: string;
+  /** A second number under the value, like the estimated 1RM. */
+  note?: string;
+}
+
+/** The friend's best set per exercise, best first. Nothing when there are none. */
+function BestList({
+  title,
+  rows,
+  nowMs,
+}: {
+  title: string;
+  rows: readonly BestRow[];
+  nowMs: number;
+}) {
+  const styles = useStyles();
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <SectionTitle title={title} />
+      <Card>
+        {(all ? rows : rows.slice(0, PRS_SHOWN)).map((row, i) => {
+          const name = row.exerciseName ?? "Unknown exercise";
+          return (
+            <View
+              key={row.exerciseId}
+              style={[styles.prRow, i > 0 && styles.divider]}
+              accessible
+              accessibilityLabel={[name, row.value, row.note]
+                .filter(Boolean)
+                .join(", ")}
+            >
+              <Text role="date" style={styles.prRank}>
+                {i + 1}
+              </Text>
+              <View style={styles.prBody}>
+                <Text style={styles.prName} numberOfLines={1}>
+                  {name}
+                </Text>
+                <Text role="small">
+                  {whenLabel(Date.parse(row.achievedAt), nowMs)}
+                </Text>
+              </View>
+              <View style={styles.prNumbers}>
+                <Text style={styles.prValue}>{row.value}</Text>
+                {row.note && <Text role="small">{row.note}</Text>}
+              </View>
+            </View>
+          );
+        })}
+        {rows.length > PRS_SHOWN && (
+          <Button
+            kind="plain"
+            label={all ? "Show fewer" : `Show all ${rows.length}`}
+            onPress={() => setAll((a) => !a)}
+          />
+        )}
+      </Card>
+    </>
+  );
+}
+
 /** The overflow button in the stack header. Its own component, since React Navigation calls `headerRight` as a plain function. */
 function MenuButton({
   label,
@@ -425,11 +461,12 @@ function MenuButton({
   const styles = useStyles();
   return (
     <Pressable
+      haptic="tap"
       onPress={onPress}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+      style={styles.menu}
     >
       <Icon name="more_horiz" />
     </Pressable>
@@ -471,11 +508,12 @@ function LiveCard({
   return (
     <View style={styles.live}>
       <Pressable
+        feedback="dim"
         onPress={() => onOpen(activity.workout.id)}
         accessibilityRole="button"
         accessibilityLabel={`Training now${title ? `, ${title}` : ""}. ${status}`}
         accessibilityHint="Follow along live"
-        style={({ pressed }) => [styles.liveBody, pressed && styles.pressed]}
+        style={styles.liveBody}
       >
         <View style={styles.liveHead}>
           <LiveDot />
@@ -633,7 +671,6 @@ function WorkoutRow({
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   muted: { color: c.muted, fontSize: 14 },
-  pressed: { opacity: 0.7 },
   menu: {
     minWidth: 48,
     minHeight: 48,

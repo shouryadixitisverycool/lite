@@ -244,5 +244,12 @@ describe("setValueLabel", () => {
       setValueLabel({ ...blank, weightG: 20000, durationS: 60 }, "kg"),
     ).toBe("20 kg · 1:00");
     expect(setValueLabel({ ...blank, distanceM: 800 }, "kg")).toBe("800 m");
+    // An import can store 0 for "none".
+    expect(
+      setValueLabel(
+        { weightG: 100000, reps: 5, durationS: 0, distanceM: 0 },
+        "kg",
+      ),
+    ).toBe("100 kg × 5");
   });
 });

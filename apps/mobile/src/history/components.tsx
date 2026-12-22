@@ -4,9 +4,10 @@ import type {
   WeightUnit,
 } from "@lite/core";
 import { useState } from "react";
-import { type LayoutChangeEvent, Pressable, View } from "react-native";
+import { type LayoutChangeEvent, View } from "react-native";
 import { durationLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
 import {
@@ -143,6 +144,7 @@ export function WorkoutSummaryRow({
   const more = workout.exercisesPreview.length - shown.length;
   return (
     <Pressable
+      feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={[
@@ -154,11 +156,7 @@ export function WorkoutSummaryRow({
         .filter(Boolean)
         .join(", ")}
       accessibilityHint="Shows every set"
-      style={({ pressed }) => [
-        styles.row,
-        divider && styles.divider,
-        pressed && styles.pressed,
-      ]}
+      style={[styles.row, divider && styles.divider]}
     >
       <View style={styles.rowDate}>
         <Text role="date">
@@ -352,6 +350,7 @@ export function ProgressChart({
           const point = points[p.index];
           return (
             <Pressable
+              haptic="tick"
               key={p.index}
               onPress={() => setSelected(point?.workoutId ?? null)}
               hitSlop={12}
@@ -395,7 +394,6 @@ export function ProgressChart({
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
-  pressed: { opacity: 0.7 },
   week: { gap: 6 },
   weekRow: { flexDirection: "row", gap: 6 },
   weekLetter: { flex: 1, textAlign: "center" },

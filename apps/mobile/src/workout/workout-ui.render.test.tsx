@@ -34,10 +34,12 @@ import {
   AccessibilityInfo,
   Alert,
   type AlertButton,
+  Animated,
   AppState,
   DeviceEventEmitter,
   Vibration,
 } from "react-native";
+import { Haptic } from "@/ui/haptic";
 import * as readWorkout from "@/workout/read-workout";
 
 // The Android notification's native module. The app looks it up here on first import.
@@ -401,6 +403,14 @@ const row = (sql: string, ...params: string[]) =>
   db()
     .prepare(sql)
     .get(...params);
+
+/** Every haptic from here on, by meaning. */
+function recordHaptics(): string[] {
+  const played: string[] = [];
+  for (const kind of Object.keys(Haptic) as (keyof typeof Haptic)[])
+    jest.spyOn(Haptic, kind).mockImplementation(() => void played.push(kind));
+  return played;
+}
 
 /** Presses the button named `text` in the last Alert.alert call. */
 async function pressAlert(
@@ -1558,6 +1568,24 @@ describe("active workout", () => {
         expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
       });
 
+      it("plays no haptic for +1 min or Stop, also when the rest was over", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt, overAt } = shown();
+        await act(() =>
+          jest.advanceTimersByTimeAsync(overAt - Date.now() + 1_000),
+        );
+        expect(await screen.findByText("Rest over")).toBeTruthy();
+        const played = recordHaptics();
+        const later = Date.now() + MIN;
+        await press({ startedAt, knownEnds: [endsAt], endsAt: later });
+        await waitFor(() => expect(shown().endsAt).toBe(later));
+        await act(() => jest.advanceTimersByTimeAsync(1_000));
+        await press({ startedAt, knownEnds: [endsAt, later], endsAt: null });
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(played).toEqual([]);
+      });
+
       it("ignores a press on a rest that a newer one replaced", async () => {
         await open();
         await logSet2();
@@ -2014,6 +2042,33 @@ describe("active workout", () => {
       ).toBeTruthy();
     });
 
+    it("ticks each second of the countdown, and stops on Cancel or in the background", async () => {
+      await open();
+      const played = recordHaptics();
+      await press("Start");
+      // The tap is the first second's.
+      expect(played).toEqual(["tap"]);
+      await tick(4_500);
+      expect(played.splice(0)).toEqual(["tap", "tick", "tick", "tick", "tick"]);
+      await tick(5_000);
+      expect(played.splice(0)).toEqual(["start"]);
+      await press("Stop");
+      await screen.findByRole("button", { name: "Start again" });
+      played.length = 0;
+
+      await press("Start again");
+      await tick(2_500);
+      await press("Cancel the stopwatch");
+      await tick(10_000);
+      expect(played.splice(0)).toEqual(["tap", "tick", "tick", "tap"]);
+
+      await press("Start again");
+      await tick(1_500);
+      await appState("background");
+      await tick(5_000);
+      expect(played).toEqual(["tap", "tick"]);
+    });
+
     it("sets an alarm for the end of the countdown, for when the phone locks", async () => {
       const { setStartAlarm, cancelStartAlarm } = mockRestNotification;
       setStartAlarm.mockClear();
@@ -2257,17 +2312,14 @@ describe("active workout", () => {
     expect(bar()).toMatch(/, resting 1:(10|09)$/);
 
     mockRestNotification.show.mockClear();
-    const haptics = require("expo-haptics") as {
-      performAndroidHapticsAsync: jest.Mock;
-    };
-    haptics.performAndroidHapticsAsync.mockClear();
+    const played = recordHaptics();
     await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
-    // One repost with the new direction, and no phase haptic for it.
+    // One repost with the new direction, and only the chip's own tick for it.
     expect(mockRestNotification.show.mock.calls.map((c) => c[4])).toEqual([
       true,
     ]);
-    expect(haptics.performAndroidHapticsAsync).not.toHaveBeenCalled();
+    expect(played).toEqual(["tick"]);
 
     await tick(75_000);
     expect(bar()).toMatch(/, rest ready, rested for 1:3[567]$/);
@@ -2432,6 +2484,178 @@ describe("active workout", () => {
     expect(
       screen.getAllByRole("button", { name: "Add exercise" }),
     ).toHaveLength(1);
+  });
+
+  describe("haptics", () => {
+    const button = (name: string | RegExp) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const check = (name: string) =>
+      fireEvent.press(screen.getByRole("checkbox", { name }));
+
+    it("plays one for a set: a PR, an untick, then a plain set", async () => {
+      await open();
+      const played = recordHaptics();
+      await check("Set 2 done");
+      expect(await screen.findByText("3 new PRs")).toBeTruthy();
+      expect(played).toEqual(["success"]);
+      await check("Set 1 done");
+      await screen.findByText(/ 1 of 4 sets/);
+      expect(played).toEqual(["success", "tick"]);
+      await check("Set 3 done");
+      await screen.findByText(/ 2 of 4 sets/);
+      expect(played).toEqual(["success", "tick", "confirm"]);
+    });
+
+    it("leaves a typed weight's haptic to the check that logs it", async () => {
+      await open();
+      // Set 2 is planned at 90, and its hint is the set above's 80.
+      await button("Weight 90 kg");
+      const played = recordHaptics();
+      for (const key of ["8", "0"]) await button(key);
+      expect(played).toEqual(["tap", "tap"]);
+      await check("This set done");
+      await screen.findByText(/ 2 of 4 sets/);
+      expect(played.slice(2)).toHaveLength(1);
+      expect(played[2]).not.toBe("tap");
+    });
+
+    it("confirms last time's weight on the pad's Done, and taps for any other", async () => {
+      await open();
+      const played = recordHaptics();
+      await button("Weight 90 kg");
+      for (const key of ["8", "0"]) await button(key);
+      await button("Done");
+      await screen.findByRole("button", { name: "Weight 80 kg" });
+      expect(played).toEqual(["tap", "tap", "tap", "confirm"]);
+      await button("Weight 80 kg");
+      for (const key of ["8", "5"]) await button(key);
+      await button("Done");
+      await screen.findByRole("button", { name: "Weight 85 kg" });
+      expect(played.slice(4)).toEqual(["tap", "tap", "tap", "tap"]);
+    });
+
+    it("rejects a set without reps, and a number the pad can't save, once each", async () => {
+      await open();
+      await button(new RegExp(`^${ROW_NAME}, 0 of 1`));
+      const played = recordHaptics();
+      await check("Set 1 done");
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenLastCalledWith(
+          "Add reps first",
+          expect.anything(),
+        ),
+      );
+      expect(played).toEqual(["reject"]);
+
+      await button(/^Weight/);
+      for (const key of ["9", "9", "9", "9"]) await button(key);
+      played.length = 0;
+      for (const name of ["Finish", "Add set", "Leave workout"]) {
+        await button(name);
+        expect(played.splice(0)).toEqual(["reject"]);
+      }
+    });
+
+    it("ticks for a rest preset, −15 and +15, and taps for Skip", async () => {
+      await open();
+      const played = recordHaptics();
+      await button("Rest 2 minutes");
+      await button("15 seconds less");
+      await button("15 seconds more");
+      await button("Skip rest");
+      expect(played).toEqual(["tick", "tick", "tick", "tap"]);
+    });
+
+    it("taps to open the set's sheet and ticks for its type, tapped or held", async () => {
+      await open();
+      const played = recordHaptics();
+      await button("Set 2, Normal");
+      await button("Warm-up");
+      expect(played).toEqual(["tap", "tick"]);
+      const badge = await screen.findByRole("button", {
+        name: "Set W, Warm-up",
+      });
+      await fireEvent(badge, "longPress");
+      expect(played).toEqual(["tap", "tick", "tick"]);
+    });
+
+    it("confirms a finished workout once", async () => {
+      const router = await open();
+      const played = recordHaptics();
+      await button("Finish");
+      const sheet = await screen.findByTestId("finish-sheet");
+      expect(played).toEqual(["tap"]);
+      await fireEvent.press(
+        within(sheet).getByRole("button", { name: "Finish" }),
+      );
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
+      );
+      expect(played).toEqual(["tap", "confirm"]);
+    });
+
+    it("stays silent for screens, back and what another phone changed", async () => {
+      const router = await open();
+      const played = recordHaptics();
+      await button(BENCH_NAME);
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
+      );
+      await act(async () => expoRouter.back());
+      expect(played).toEqual([]);
+      // Opening the menu taps. The item that opens a screen adds nothing.
+      await button("Workout options");
+      await button("Add exercise");
+      await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+      expect(played.splice(0)).toEqual(["tap"]);
+      await act(async () => expoRouter.back());
+      await button("Leave workout");
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+
+      const changed = active(["reps"]);
+      const heavy = changed.entries[0]?.sets[1];
+      if (!heavy) throw new Error("no set");
+      heavy.completedAt = ago(0);
+      heavy.prKinds = ["weight"];
+      net.server.next = [
+        { ...changed, updatedAt: new Date(NOW + 1000).toISOString() },
+      ];
+      await net.changed();
+      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(played).toEqual([]);
+    });
+  });
+
+  it("pops the check for a set ticked here, not when another phone ticks it again", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+    const pops = jest.spyOn(Animated, "sequence");
+    await open();
+    pops.mockClear();
+    const set2 = () => screen.getByRole("checkbox", { name: "Set 2 done" });
+    await fireEvent.press(set2());
+    await waitFor(() => expect(set2()).toBeChecked());
+    expect(pops).toHaveBeenCalled();
+
+    // Another phone unticks it, then ticks it again.
+    const pull = async (completedAt: string | null, updatedMs: number) => {
+      const next = active();
+      const heavy = next.entries[0]?.sets[1];
+      if (!heavy) throw new Error("no set");
+      heavy.completedAt = completedAt;
+      net.server.next = [
+        { ...next, updatedAt: new Date(NOW + updatedMs).toISOString() },
+      ];
+      await net.changed();
+    };
+    await pull(null, 1000);
+    await waitFor(() => expect(set2()).not.toBeChecked());
+    pops.mockClear();
+    await pull(ago(0), 2000);
+    await waitFor(() => expect(set2()).toBeChecked());
+    expect(pops).not.toHaveBeenCalled();
   });
 
   it("celebrates a PR from a live tap, and never from a pull", async () => {

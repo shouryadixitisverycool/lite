@@ -147,7 +147,7 @@ export function namesLabel(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00". */
+/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00". A time or distance of 0 is none. */
 export function setValueLabel(
   set: {
     weightG: number | null;
@@ -167,8 +167,8 @@ export function setValueLabel(
           : null));
   return [
     load,
-    set.durationS !== null ? clockLabel(set.durationS) : null,
-    set.distanceM !== null ? distanceLabel(set.distanceM) : null,
+    set.durationS ? clockLabel(set.durationS) : null,
+    set.distanceM ? distanceLabel(set.distanceM) : null,
   ]
     .filter(Boolean)
     .join(" · ");

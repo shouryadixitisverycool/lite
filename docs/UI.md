@@ -64,15 +64,35 @@ Kenko ticks on every step and does nothing else. lite grades them:
 
 | Event | Haptic |
 |---|---|
+| Button that does something, icon button, opening a menu or sheet | Tap |
+| Number pad key | Tap |
 | One stepper step | Tick |
+| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set | Tick |
+| Unticking a set | Tick |
+| Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
+| Pull to refresh, when it triggers | Tick |
+| Switch | Toggle on or toggle off, a tick before Android 14 |
 | Crossing a plate pair (barbell) | Firmer click |
 | Reaching last time's weight | Confirm |
-| Set done | Confirm |
+| Set done, something saved or added, workout finished | Confirm |
+| A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
 
+- One haptic per tap. When the result plays its own, like a save's confirm, the button stays quiet (`haptic="none"`).
+- Silent: rows, cards and links that only open another screen, back, scrolling, typing on the system keyboard, and anything you didn't do, such as sync or a friend's change.
+- PR is the strongest, then confirm. The rest timer's and stopwatch's alerts sit outside this order, because the phone may be on the floor.
+- Except for PR and the two alerts, these are Android's system effects, so the phone's own touch feedback setting turns them off. lite has no setting for it.
+
 Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps each to the platform's effect. Ischys's `haptics.ts` (MIT) already maps semantic haptics to Android system effects, so the Android kit file starts from it.
+
+## Touch feedback: `Pressable`
+
+- Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
+- Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
+- The check pops when you tick a set. A set another device logged fills in without it.
+- With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
 
 ## Rest timer
 
@@ -135,6 +155,8 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- A clap on your set, here and on Home, shows the set's numbers, with its time and distance if it has them.
+- A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Settings
 

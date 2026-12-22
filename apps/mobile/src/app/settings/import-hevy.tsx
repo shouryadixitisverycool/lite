@@ -589,11 +589,13 @@ function Done({ result }: { result: HevyImportResult }) {
         </Section>
       )}
       <Button
+        haptic="none"
         label="Go to Home"
         kind="primary"
         onPress={() => router.dismissTo("/")}
       />
       <Button
+        haptic="none"
         label="Back to Settings"
         kind="plain"
         onPress={() => router.back()}

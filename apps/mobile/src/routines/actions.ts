@@ -151,6 +151,7 @@ export function useRoutineActions(onChanged: () => unknown) {
         return;
       }
       if (r.error instanceof ActiveWorkoutExistsError) {
+        Haptic.reject();
         Alert.alert(
           "You're already in a workout",
           `Finish or discard it before starting ${routine.name}.`,

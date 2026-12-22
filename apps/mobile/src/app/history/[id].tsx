@@ -16,12 +16,7 @@ import {
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -47,6 +42,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
@@ -149,7 +145,7 @@ export default function SelfWorkoutScreen() {
         <Text role="heading">This workout is gone</Text>
         <Text role="small">It was deleted, maybe on another device.</Text>
         <View style={styles.messageAction}>
-          <Button label="Back" kind="primary" onPress={goBack} />
+          <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
         </View>
       </View>
     );
@@ -388,6 +384,7 @@ export default function SelfWorkoutScreen() {
 
           <View style={styles.actions}>
             <Button
+              haptic="none"
               label="Save as routine"
               busy={saving}
               disabled={deleting || data.completedSetCount === 0}
@@ -405,7 +402,7 @@ export default function SelfWorkoutScreen() {
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
           <Text role="small">Your friends see this workout.</Text>
-          <Button label="Done" kind="primary" onPress={goHome} />
+          <Button haptic="none" label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
     </View>
@@ -484,11 +481,11 @@ function ExerciseBlock({
   return (
     <View style={styles.block}>
       <Pressable
+        feedback="dim"
         onPress={onOpen}
         accessibilityRole="button"
         accessibilityLabel={name}
         accessibilityHint="Shows this exercise's progress"
-        style={({ pressed }) => pressed && styles.pressed}
       >
         <Text style={styles.strong}>{name}</Text>
       </Pressable>
@@ -541,7 +538,6 @@ const useStyles = themedStyles((c) => ({
   scroll: { paddingBottom: 24 },
   pad: { paddingHorizontal: 16, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },
-  pressed: { opacity: 0.6 },
   strong: { fontWeight: "600" },
   message: { padding: 16, gap: 6 },
   messageAction: { marginTop: 12, alignItems: "flex-start" },

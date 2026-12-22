@@ -8,7 +8,6 @@ import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   View,
@@ -29,6 +28,8 @@ import {
 import { useRoutineList } from "@/routines/data";
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { Button } from "@/ui/button";
+import { Haptic } from "@/ui/haptic";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type SheetState =
@@ -84,6 +85,7 @@ export default function RoutinesScreen() {
   const groups = useMemo(() => (data ? groupRoutines(data) : null), [data]);
 
   const onRefresh = () => {
+    Haptic.tick();
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -164,6 +166,7 @@ export default function RoutinesScreen() {
             <View style={styles.topActions}>
               <View style={styles.grow}>
                 <Button
+                  haptic="none"
                   label="New routine"
                   kind="primary"
                   onPress={() => newRoutine()}
@@ -192,10 +195,7 @@ export default function RoutinesScreen() {
                         onPress={() => newRoutine(folder.id)}
                         accessibilityRole="button"
                         accessibilityLabel={`New routine in ${folder.name}`}
-                        style={({ pressed }) => [
-                          styles.emptyFolder,
-                          pressed && styles.pressed,
-                        ]}
+                        style={styles.emptyFolder}
                       >
                         <Text style={styles.emptyFolderText}>
                           Empty folder. Add a routine
@@ -303,8 +303,16 @@ function SheetContent({
           disabled={busy}
           onClose={onClose}
           actions={[
-            { label: "Edit routine", onPress: () => onEdit(r.id) },
-            { label: "Duplicate", onPress: () => onDuplicate(r.id) },
+            {
+              label: "Edit routine",
+              haptic: "none",
+              onPress: () => onEdit(r.id),
+            },
+            {
+              label: "Duplicate",
+              haptic: "none",
+              onPress: () => onDuplicate(r.id),
+            },
             {
               label: "Move to folder",
               onPress: () => onOpen({ kind: "move", routine: r }),
@@ -425,7 +433,6 @@ const useStyles = themedStyles((c) => ({
   topActions: { flexDirection: "row", gap: 8 },
   grow: { flex: 1 },
   group: { gap: 10 },
-  pressed: { opacity: 0.6 },
   emptyFolder: {
     minHeight: 52,
     borderRadius: 8,

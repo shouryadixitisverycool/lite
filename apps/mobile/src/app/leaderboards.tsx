@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
@@ -43,6 +43,8 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Chip } from "@/ui/chip";
+import { Haptic } from "@/ui/haptic";
+import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -86,6 +88,7 @@ export default function LeaderboardsScreen() {
   }, []);
 
   const onRefresh = () => {
+    Haptic.tick();
     setRefreshing(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -306,14 +309,13 @@ function ExerciseBoard({
             />
             {results.map((item) => (
               <Pressable
+                haptic="tick"
+                feedback="dim"
                 key={item.id}
                 onPress={() => choose(item)}
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
-                style={({ pressed }) => [
-                  styles.result,
-                  pressed && styles.pressed,
-                ]}
+                style={styles.result}
               >
                 <Text style={styles.resultText} numberOfLines={1}>
                   {item.name}
@@ -437,7 +439,6 @@ function RankRow({
 
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
-  pressed: { opacity: 0.7 },
   caption: { marginTop: -4 },
   pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   pickName: { flex: 1, fontSize: 18, fontWeight: "600" },

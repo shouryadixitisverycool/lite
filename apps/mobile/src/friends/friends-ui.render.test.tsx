@@ -1369,6 +1369,43 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
     });
 
+    it("shows times on a clapped set and in a friend's best times", async () => {
+      const plank = exerciseId("Plank");
+      const hold = (workout: PullWorkout, durationS: number) => {
+        const only = workout.entries[0]?.sets[0];
+        if (!only) throw new Error("fixture");
+        Object.assign(only, { weightG: null, reps: null, durationS });
+        return only;
+      };
+      const mine = finished(USER_ID, "Core", 2, [[plank, 0, 0]]);
+      mine.reactions = [
+        {
+          id: nextUuid(),
+          ownerId: MIRA,
+          updatedAt: ago(30),
+          setId: hold(mine, 95).id,
+          emoji: "👏",
+        },
+      ];
+      const junShort = finished(JUN, "Core", 3, [[plank, 0, 0]]);
+      hold(junShort, 60);
+      const junLong = finished(JUN, "Core", 5, [[plank, 0, 0]]);
+      hold(junLong, 130);
+      net.server.workouts.push(mine, junShort, junLong);
+
+      await open("/friends");
+      expect(
+        await screen.findByLabelText("Mira clapped your Plank 1:35"),
+      ).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Jun's profile" }),
+      );
+      expect(await screen.findByText("Best times")).toBeTruthy();
+      expect(screen.getByLabelText("Plank, 2:10")).toBeTruthy();
+      expect(screen.queryByLabelText("Plank, 1:00")).toBeNull();
+      expect(screen.getByText("Best lifts")).toBeTruthy();
+    });
+
     it("shows notes, supersets, RPE and totals on a friend's workout", async () => {
       const jun = net.server.workouts[1];
       if (!jun) throw new Error("fixture");
@@ -1495,6 +1532,7 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.getByLabelText("Workouts: 26")).toBeTruthy();
       expect(screen.getByText("Best lifts")).toBeTruthy();
+      expect(screen.queryByText("Best times")).toBeNull();
       // The newest page of 20, then the rest on request.
       expect(
         screen.getByRole("button", { name: /^Push, Yesterday/ }),

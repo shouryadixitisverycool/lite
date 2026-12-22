@@ -5,10 +5,11 @@ import {
   type SyncErrorItem,
 } from "@lite/core";
 import { useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Divider, Section, StatusDot } from "./components";
 import { confirmAction, notify } from "./confirm";
@@ -130,12 +131,14 @@ function SyncErrors({
   return (
     <Block>
       <Pressable
+        haptic="tap"
+        feedback="dim"
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={title}
         accessibilityHint={open ? "Hides the details" : "Shows the details"}
-        style={({ pressed }) => [styles.errorHeader, pressed && styles.pressed]}
+        style={styles.errorHeader}
       >
         <View style={styles.errorBadge}>
           <Icon name="priority_high" size="small" color="onPrimary" />
@@ -201,7 +204,6 @@ const useStyles = themedStyles((c) => ({
   statusText: { flex: 1, gap: 2 },
   statusTitle: { fontSize: 17, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
-  pressed: { opacity: 0.6 },
   errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
   errorBadge: {
     width: 24,

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   computeWeeklyStreak,
   createNodeSqliteDriver,
+  LIBRARY_EXERCISES,
   migrateSqliteSchema,
   type PullOwner,
   readFriendProfile,
@@ -48,10 +49,17 @@ const RIA = u(0x2);
 const KAI = u(0x3);
 const ZED = u(0x4);
 
+function libraryId(name: string): Uuid {
+  const found = LIBRARY_EXERCISES.find((e) => e.name === name);
+  if (!found) throw new Error(`no exercise ${name}`);
+  return found.id;
+}
+
 // Seeded library exercises from packages/core/library/exercises.json
 const LIB_BENCH = "fd716110-6a09-5a37-9f80-4fe1cfcb8e15"; // Barbell Bench Press - Medium Grip (chest)
 const LIB_SQUAT = "d2bf3b97-9c80-50e3-be1f-85fc78b65e3c"; // Barbell Squat (quadriceps)
 const LIB_DEADLIFT = "39f6fc48-8378-56b2-a730-3d9f09353008"; // Barbell Deadlift (glutes, hamstrings, quadriceps)
+const LIB_PLANK = libraryId("Plank");
 const CUSTOM_ZERCHER = u(0x20);
 const CUSTOM_SEAL_ROW = u(0x21);
 const UNKNOWN_EXERCISE = u(0x99);
@@ -745,6 +753,110 @@ describe("readFriendProfile", () => {
     expect(nextPage.nextCursor).toBeNull();
   });
 
+  it("lists the longest set of each timed exercise, apart from the lifts", async () => {
+    const { store } = await openMemory();
+    const wPublic = u(0x700);
+    const wPrivate = u(0x701);
+    const wOpen = u(0x702);
+    const customHold = u(0x710);
+    const run = LIBRARY_EXERCISES.find((e) => e.kind === "distanceDuration");
+    if (!run) throw new Error("fixture");
+    let next = 0x720;
+    const achievedAt = (min: number) =>
+      new Date(NOW_MS - 90 * 60_000 + min * 60_000).toISOString();
+
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: customHold,
+          ownerId: RIA,
+          name: "Towel Hang",
+          kind: "duration",
+        }),
+      );
+      const log = async (
+        workoutId: Uuid,
+        exerciseId: Uuid,
+        position: number,
+        sets: Partial<StoredWorkoutSet>[],
+        ownerId = RIA,
+      ) => {
+        const entryId = u(next++);
+        await tx.upsertEntry(
+          makeEntry({ id: entryId, ownerId, workoutId, exerciseId, position }),
+        );
+        for (const [i, values] of sets.entries())
+          await tx.upsertSet(
+            makeSet({
+              id: u(next++),
+              ownerId,
+              workoutId,
+              entryId,
+              position: i,
+              weightG: null,
+              reps: null,
+              completedAt: achievedAt(i),
+              ...values,
+            }),
+          );
+      };
+      await tx.upsertWorkout(makeWorkout({ id: wPublic, ownerId: RIA }));
+      await log(wPublic, LIB_PLANK, 0, [
+        { durationS: 60 },
+        { durationS: 95, id: u(0x7f0) },
+        { durationS: 95 }, // a tie, but later
+        { durationS: 300, type: "warmup" },
+        { durationS: 200, completedAt: null },
+        { durationS: 0 },
+      ]);
+      await log(wPublic, customHold, 1, [{ durationS: 120, id: u(0x7f1) }]);
+      // A run's time and a lift's aren't best times.
+      await log(wPublic, run.id, 2, [{ durationS: 1500, distanceM: 5000 }]);
+      await log(wPublic, LIB_BENCH, 3, [{ weightG: 100_000, reps: 5 }]);
+      // The server never sends these. If one is here anyway, it stays out.
+      await tx.upsertWorkout(
+        makeWorkout({ id: wPrivate, ownerId: RIA, private: true }),
+      );
+      await log(wPrivate, LIB_PLANK, 0, [{ durationS: 600 }]);
+      await log(wPrivate, LIB_SQUAT, 1, [{ weightG: 200_000, reps: 5 }]);
+      await tx.upsertWorkout(
+        makeWorkout({ id: wOpen, ownerId: RIA, finishedAt: null }),
+      );
+      await log(wOpen, LIB_PLANK, 0, [{ durationS: 500 }]);
+      const wOther = u(0x703);
+      await tx.upsertWorkout(makeWorkout({ id: wOther, ownerId: KAI }));
+      await log(wOther, LIB_PLANK, 0, [{ durationS: 900 }], KAI);
+    });
+
+    const read = (topPrLimit?: number) =>
+      store.getFriendProfile({ friendId: RIA, nowMs: NOW_MS, topPrLimit });
+    const profile = await read();
+    expect(profile?.topExerciseTimes).toEqual([
+      {
+        exerciseId: customHold,
+        exerciseName: "Towel Hang",
+        durationS: 120,
+        workoutId: wPublic,
+        setId: u(0x7f1),
+        achievedAt: achievedAt(0),
+      },
+      {
+        exerciseId: LIB_PLANK,
+        exerciseName: "Plank",
+        durationS: 95,
+        workoutId: wPublic,
+        setId: u(0x7f0),
+        achievedAt: achievedAt(1),
+      },
+    ]);
+    expect(profile?.topExercisePrs.map((pr) => pr.exerciseId)).toEqual([
+      LIB_BENCH,
+    ]);
+    expect((await read(1))?.topExerciseTimes).toHaveLength(1);
+    expect((await read(0))?.topExerciseTimes).toEqual([]);
+  });
+
   it("handles a friend with zero workouts cleanly", async () => {
     const { store } = await openMemory();
     await store.transaction(async (tx) => {
@@ -1233,6 +1345,8 @@ describe("readIncomingReactions", () => {
           position: 0,
           weightG: null,
           reps: 15,
+          durationS: 90,
+          distanceM: 400,
           prKinds: ["reps"],
         }),
       );
@@ -1368,6 +1482,8 @@ describe("readIncomingReactions", () => {
         exerciseName: "Barbell Bench Press - Medium Grip",
         weightG: 100_000,
         reps: 5,
+        durationS: null,
+        distanceM: null,
         prKinds: ["weight", "oneRm"],
         updatedAt: "2026-12-20T14:00:00.000Z",
       },
@@ -1383,6 +1499,8 @@ describe("readIncomingReactions", () => {
         exerciseName: "Zercher Squat",
         weightG: 120_000,
         reps: 3,
+        durationS: null,
+        distanceM: null,
         prKinds: ["weight"],
         updatedAt: "2026-12-20T13:00:00.000Z",
       },
@@ -1398,6 +1516,8 @@ describe("readIncomingReactions", () => {
         exerciseName: null,
         weightG: null,
         reps: 15,
+        durationS: 90,
+        distanceM: 400,
         prKinds: ["reps"],
         updatedAt: "2026-12-20T12:00:00.000Z",
       },

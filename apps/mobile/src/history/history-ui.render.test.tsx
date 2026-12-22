@@ -419,6 +419,29 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
+  it("shows the time of a clapped Plank on Home", async () => {
+    const w = finished("Core", 1, [[exerciseId("Plank"), 0, 0]]);
+    const only = w.entries[0]?.sets[0];
+    if (!only) throw new Error("fixture");
+    Object.assign(only, { weightG: null, reps: null, durationS: 95 });
+    w.reactions = [
+      {
+        id: nextUuid(),
+        ownerId: MIRA,
+        updatedAt: ago(30),
+        setId: only.id,
+        emoji: "👏",
+      },
+    ];
+    net.server.workouts.push(w);
+    await open("/");
+    expect(
+      await screen.findByRole("button", {
+        name: "Mira clapped your Plank 1:35",
+      }),
+    ).toBeTruthy();
+  });
+
   it("leaves a workout finished with no sets out of Recent", async () => {
     seedHistory();
     net.server.workouts.push(finished("Empty", 0, []));
