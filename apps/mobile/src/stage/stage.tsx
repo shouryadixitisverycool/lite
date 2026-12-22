@@ -108,6 +108,7 @@ export function useScene(scene: Scene | null) {
   useEffect(() => {
     if (focused && scene) stage.setScene(scene);
   }, [focused, scene]);
+  useEffect(() => (focused ? () => stage.straighten() : undefined), [focused]);
 }
 
 /** For screens that live outside the navigator, like onboarding. */
@@ -232,6 +233,7 @@ export function BodyTouch({
     onActivate: (e) => {
       lastX.current = 0;
       beside.current = null;
+      if (id) side.current = stage.sideOf(id);
       const [x, y] = [
         e.absoluteX - e.translationX,
         e.absoluteY - e.translationY,

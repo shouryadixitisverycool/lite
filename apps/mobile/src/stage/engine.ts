@@ -104,6 +104,8 @@ interface Actor {
   pose: Float32Array;
   /** 0 right after a change of move, 1 once settled into it. */
   settle: number;
+  /** Its hand has met another, so it stops holding one up. */
+  met: boolean;
   // Position, turn, scale and lift, each with a velocity.
   x: Spring;
   z: Spring;
@@ -246,6 +248,7 @@ export class StageEngine {
         (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
       )
         a.settle = 0;
+      if (spec.move !== "offer") a.met = false;
       a.spec = spec;
       if (this.carried?.id !== spec.id) {
         a.x.to = spec.at[0];
@@ -278,11 +281,12 @@ export class StageEngine {
 
   private enter(spec: FigureSpec, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
-    this.target(spec, 0, null, pose);
+    this.target(spec, 0, null, false, pose);
     const a: Actor = {
       spec,
       pose,
       settle: 1,
+      met: false,
       x: spring(spec.at[0]),
       z: spring(spec.at[1]),
       yaw: spring((spec.yaw ?? 0) + (instantly ? 0 : -1.4)),
@@ -405,6 +409,18 @@ export class StageEngine {
     const a = this.actors.get(id);
     if (a) a.spin.to = 0;
     this.wake();
+  }
+
+  /** Everyone goes back to facing the way their scene has them. A turn stays on the screen it was made on. */
+  straighten() {
+    for (const a of this.actors.values())
+      a.spin.to = Math.round(a.spin.to / (2 * Math.PI)) * 2 * Math.PI;
+    this.wake();
+  }
+  /** Which side of someone the camera sees. */
+  sideOf(id: string): "front" | "back" {
+    const a = this.actors.get(id);
+    return a && Math.cos(a.yaw.to + a.spin.to) < 0 ? "back" : "front";
   }
 
   /** Where a finger points on the plane at waist height. */
@@ -638,9 +654,10 @@ export class StageEngine {
     spec: FigureSpec,
     clock: number,
     once: Actor["once"],
+    met: boolean,
     out: Float32Array,
   ) {
-    let name: MoveName = spec.move ?? "idle";
+    let name: MoveName = met ? "idle" : (spec.move ?? "idle");
     let t: number;
     if (once) {
       name = once.move;
@@ -721,10 +738,11 @@ export class StageEngine {
       }
       if (a.once && a.clock - a.once.from > a.once.seconds * a.once.count) {
         a.settle = a.once.move === a.spec.move ? 0.45 : 0;
+        a.met = a.once.move === "five" && a.spec.move === "offer";
         a.once = null;
       }
       a.settle = Math.min(1, a.settle + dt * 1.7);
-      this.target(a.spec, a.clock, a.once, this.want);
+      this.target(a.spec, a.clock, a.once, a.met, this.want);
       const k = jump ? 1 : 1 - Math.exp(-dt * lerp(5, 26, a.settle * a.settle));
       for (let i = 0; i < POSE_SIZE; i++)
         a.pose[i] =

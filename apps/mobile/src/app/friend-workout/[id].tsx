@@ -102,7 +102,7 @@ export default function FriendWorkoutScreen() {
   useEffect(() => {
     if (five === 0) return;
     const off = slap(selfId, theirId, 550);
-    const t = setTimeout(() => setFive(0), 2600);
+    const t = setTimeout(() => setFive(0), 2100);
     return () => {
       off();
       clearTimeout(t);

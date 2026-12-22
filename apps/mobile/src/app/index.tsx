@@ -74,7 +74,7 @@ const placeOf = (n: number): readonly [number, number] =>
     -5.8 - Math.floor((n - SPOTS.length) / 4) * 1.2,
   ];
 /** How long you stand together after walking up, hands meeting included. */
-const MEET_MS = 2100;
+const MEET_MS = 1900;
 const EMPTY = "empty-spot";
 const ACTIVITY_DAYS = 14;
 
