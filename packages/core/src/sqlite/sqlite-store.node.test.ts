@@ -7,6 +7,7 @@ import {
   createLocalWriter,
   createNodeSqliteDriver,
   migrateSqliteSchema,
+  SQLITE_MIGRATIONS,
   SQLITE_SCHEMA_VERSION,
   SqliteSyncStore,
   type StoredWorkout,
@@ -200,6 +201,36 @@ describe("SqliteSyncStore on disk", () => {
     await expect(
       migrateSqliteSchema(createNodeSqliteDriver(db)),
     ).rejects.toThrow("newer than this build");
+    db.close();
+  });
+
+  it("keeps routines and queued ops from schema 6, unscheduled and free to send", async () => {
+    const path = nextPath();
+    const old = new DatabaseSync(path);
+    await migrateSqliteSchema(
+      createNodeSqliteDriver(old),
+      SQLITE_MIGRATIONS.slice(0, 6),
+    );
+    const id = "0193c8a1-0000-7000-8000-0000000000d1";
+    old
+      .prepare(
+        "INSERT INTO routines (id, owner_id, name, position, exercises_json) VALUES (?, ?, 'Push', 0, '[]')",
+      )
+      .run(id, SAM);
+    old
+      .prepare(
+        `INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at) VALUES (?, 'routine', ?, 'upsert', '{"name":"Push"}', 1)`,
+      )
+      .run("0193c8a1-0000-7000-8000-0000000000d2", id);
+    old.close();
+
+    const { db, inspected } = await openAt(path);
+    expect(inspected.listRoutines()).toMatchObject([
+      { id, name: "Push", weekdays: [] },
+    ]);
+    const [op] = inspected.getOutbox();
+    expect(op).toMatchObject({ rowId: id, fields: { name: "Push" } });
+    expect(op?.minProtocol).toBeUndefined();
     db.close();
   });
 
