@@ -44,6 +44,8 @@ export interface FigureSpec {
   /** A ring on the floor around the feet: rest left, or a pulse for training now. */
   ring?: { progress: number; tone: "heat" | "ink"; pulse?: boolean } | null;
   select?: number | undefined;
+  /** Draws a faint line round every muscle, to show they can be touched. */
+  map?: boolean | undefined;
 }
 
 export interface CameraSpec {
@@ -285,6 +287,13 @@ export class StageEngine {
     a.spin.dv = this.calm ? 0 : velocity;
     this.wake();
     return Math.abs(half) % 2 === 1 ? "back" : "front";
+  }
+  /** One whole turn on the spot, ending where it started. */
+  twirl(id: string, direction: -1 | 1) {
+    const a = this.actors.get(id);
+    if (!a || this.calm) return;
+    a.spin.v = a.spin.to - direction * 2 * Math.PI;
+    this.wake();
   }
   face(id: string, side: "front" | "back") {
     const a = this.actors.get(id);
@@ -641,6 +650,7 @@ export class StageEngine {
           color: person.rgb,
           select: a.spec.select ?? -1,
           ghost: ghost === true,
+          map: a.spec.map === true,
           shadowAt,
         });
         const headMat = multiply(

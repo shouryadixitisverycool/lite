@@ -73,6 +73,7 @@ uniform vec3 uEye;
 uniform vec4 uShadow;
 uniform vec3 uShadowColor;
 uniform float uGhost;
+uniform float uMap;
 out vec4 color;
 void main() {
   if (uShadow.w > 0.5) {
@@ -97,10 +98,10 @@ void main() {
   // A triangle between two petals belongs to neither.
   float vPeak = fwidth(vRegion) > 0.01 ? 9.0 : length(vPetal);
   float px = fwidth(length(vPetal)) * 0.8;
-  float fill = mix(0.24, 1.0, h);
+  float fill = mix(0.55, 1.0, h);
   float in_ = (1.0 - smoothstep(fill - px, fill + px, vPeak)) * step(0.02, h);
   c = mix(c, uHot, in_);
-  float core = fill - 0.44;
+  float core = (h - 0.3) * 0.75;
   c = mix(c, uHotter, in_ * (1.0 - smoothstep(core - px, core + px, vPeak)) * step(0.05, core));
   vec3 key = normalize(vec3(-0.45, 0.85, 0.62));
   float d = dot(n, key) * 0.5 + 0.5;
@@ -112,6 +113,9 @@ void main() {
   lit += (uWall * 0.35 + 0.08) * rim * (0.35 + 0.65 * d);
   vec3 hv = normalize(key + v);
   lit += 0.1 * pow(max(0.0, dot(n, hv)), 22.0);
+  // Where you can touch, drawn faintly round every petal.
+  float rim2 = smoothstep(1.0 - px, 1.0 + px, vPeak) * (1.0 - smoothstep(1.07 - px, 1.07 + px, vPeak));
+  lit = mix(lit, uInk, rim2 * 0.3 * uMap);
   // The muscle under your finger gets a hard ring at the petal's edge.
   if (vSelect > 0.5) {
     float sel = smoothstep(1.0 - px, 1.0 + px, vPeak) * (1.0 - smoothstep(1.12 - px, 1.12 + px, vPeak));
@@ -365,7 +369,7 @@ export class Renderer {
     this.shape = program(gl, SHAPE_VS, SHAPE_FS);
     for (const n of [
       "uVP", "uBones", "uHeat", "uPump", "uSelect", "uShadow", "uBody", "uWall",
-      "uHot", "uHotter", "uInk", "uEye", "uShadowColor", "uGhost",
+      "uHot", "uHotter", "uInk", "uEye", "uShadowColor", "uGhost", "uMap", "uMap",
     ])
       this.fu[n] = gl.getUniformLocation(this.figure, n);
     for (const n of [
@@ -461,6 +465,7 @@ export class Renderer {
     color: Rgb;
     select: number;
     ghost: boolean;
+    map: boolean;
     /** Floor height to cast onto, or null to draw the body itself. */
     shadowAt: number | null;
   }) {
@@ -471,6 +476,7 @@ export class Renderer {
     gl.uniform1fv(fu.uPump as WebGLUniformLocation, o.pump);
     gl.uniform1f(fu.uSelect as WebGLUniformLocation, o.select);
     gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost ? 1 : 0);
+    gl.uniform1f(fu.uMap as WebGLUniformLocation, o.map ? 1 : 0);
     gl.uniform3fv(fu.uBody as WebGLUniformLocation, o.color);
     gl.uniform4f(
       fu.uShadow as WebGLUniformLocation,

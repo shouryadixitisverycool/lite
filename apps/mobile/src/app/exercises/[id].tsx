@@ -1,284 +1,188 @@
-import {
-  type ExerciseProgressRange,
-  equipmentLabel,
-  exerciseKindLabel,
-  muscleLabel,
-  readExerciseProgress,
-  resolveExercise,
-  type SqlDatabase,
-} from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { type ExerciseProgressRange, equipmentLabel, exerciseKindLabel, MUSCLES, muscleLabel, readExerciseProgress, resolveExercise, type SqlDatabase } from "@lite/core";
+import { type Href, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { ProgressLine } from "@/crew/chart";
+import { useCrew } from "@/crew/crew-store";
+import { Gone } from "@/crew/gone";
+import { heatForExercise } from "@/crew/heat";
+import { Place } from "@/crew/place";
+import { Num } from "@/crew/rows";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
-import { Tag } from "@/exercises/components";
 import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { ExerciseProgress } from "@/history/progress-section";
+import { countLabel } from "@/friends/stats";
+import { availableMetrics, METRIC_LABELS, type ProgressMetric } from "@/history/chart";
+import { weightOrDash } from "@/history/logic";
 import { useSelfRead } from "@/history/use-self-read";
-import { Button } from "@/ui/button";
+import { notify } from "@/settings/confirm";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
+import { moveFor, moveOf } from "@/stage/moves";
+import { BodyTouch } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
-import { Text, themedStyles } from "@/ui/theme";
+import { Act, Bar, Key, Pick, Sheet, T, Token } from "@/ui/kit";
 
-/**
- * One exercise: your progress and all-time bests, muscles, equipment and the
- * library's step-by-step instructions. Custom exercises can be edited and
- * archived here.
- */
+const RANGES: readonly { value: ExerciseProgressRange; label: string; spoken: string }[] = [
+  { value: "3m", label: "3M", spoken: "3 months" },
+  { value: "6m", label: "6M", spoken: "6 months" },
+  { value: "1y", label: "1Y", spoken: "1 year" },
+  { value: "all", label: "All", spoken: "All time" },
+];
+
+/** One lift: your body doing it, lit where it works, and how you've done at it. */
 export default function ExerciseDetailsScreen() {
-  const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
-  const { id, workoutId } = useLocalSearchParams<{
-    id: string;
-    workoutId?: string;
-  }>();
+  const { me } = useCrew();
+  const { id, workoutId } = useLocalSearchParams<{ id: string; workoutId?: string }>();
   const catalog = useExerciseCatalog();
   const [busy, setBusy] = useState(false);
-  // Set synchronously, so a second tap before the re-render can't add twice.
   const inFlight = useRef(false);
-  const { bottom } = useSafeAreaInsets();
-  const exercise = resolveExercise(id, catalog.customById);
+  const [sheet, setSheet] = useState<"how" | "menu" | null>(null);
   const [range, setRange] = useState<ExerciseProgressRange>("6m");
+  const [picked, setPicked] = useState<ProgressMetric | null>(null);
+  const exercise = resolveExercise(id, catalog.customById);
   // Tagged with its range, so a slow read never shows old points under a new tab.
-  const readProgress = useCallback(
-    async (db: SqlDatabase, nowMs: number) => ({
-      range,
-      result: await readExerciseProgress(db, {
-        ownerId: app.ownerId,
-        exerciseId: id,
-        nowMs,
-        range,
-      }),
-    }),
+  const read = useCallback(
+    async (db: SqlDatabase, nowMs: number) => ({ range, result: await readExerciseProgress(db, { ownerId: app.ownerId, exerciseId: id, nowMs, range }) }),
     [app.ownerId, id, range],
   );
-  const progress = useSelfRead(readProgress, "Couldn't load progress");
+  const { data, nowMs } = useSelfRead(read, "Couldn't load progress");
 
-  if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
-  if (!exercise)
-    return (
-      <View style={styles.screen}>
-        <Stack.Screen options={{ title: "Exercise" }} />
-        <Text style={styles.muted}>
-          This exercise isn't in your library. A friend may have logged it on a
-          newer version of lite.
-        </Text>
-      </View>
-    );
+  const move = moveFor(exercise);
+  const shape = moveOf(move);
+  const heat = useMemo(() => heatForExercise(exercise), [exercise]);
+  const figures = useMemo<FigureSpec[]>(() => [{ id: me.id, person: me, at: [0, 0], heat, move, motion: "reps", yaw: shape.yaw }], [heat, me, move, shape]);
+  const camera = useMemo<CameraSpec>(() => ({ at: [0, (shape.tall ?? 1.9) / 2, 0], height: (shape.tall ?? 1.9) + 0.14, width: 1.7, pitch: 0.12 }), [shape]);
+  const back = () => (router.canGoBack() ? router.back() : router.replace("/exercises"));
+
+  if (!catalog.ready) return null;
+  if (!exercise) return <Gone title="Unknown lift" message="A friend may have logged it on a newer lite." onBack={back} />;
 
   const custom = exercise.source === "custom";
-  const canAdd = workoutId !== undefined && !exercise.archived;
-
-  /**
-   * One write at a time. `leaves` keeps the guard up after success, because
-   * the screen is closing and a queued tap must not run again.
-   */
-  const run = <T,>(
-    fn: () => Promise<T>,
-    after: (result: T) => void,
-    leaves: boolean,
-  ) => {
+  /** One write at a time. `leaves` keeps the guard up, because the screen is closing. */
+  const run = <R,>(fn: () => Promise<R>, after: (r: R) => void, leaves: boolean) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     fn().then(
-      (result) => {
+      (r) => {
         if (!leaves) inFlight.current = false;
         setBusy(false);
-        after(result);
+        after(r);
       },
       (e: unknown) => {
         inFlight.current = false;
         setBusy(false);
-        Alert.alert("Couldn't save", String(e));
+        notify("Couldn't save", String(e));
       },
     );
   };
   const add = () => {
     if (!workoutId) return;
     run(
-      () =>
-        writeLocal(app, (tx) =>
-          app.actions.addExercise(tx, workoutId, exercise.id, {
-            entryId: app.newId(),
-            setId: app.newId(),
-          }),
-        ),
+      () => writeLocal(app, (tx) => app.actions.addExercise(tx, workoutId, exercise.id, { entryId: app.newId(), setId: app.newId() })),
       (added) => {
         if (added) Haptic.confirm();
         else alertWorkoutFinished();
-        // Back past the picker, straight to the workout.
-        router.dismissTo("/");
+        router.dismissTo((added ? "/workout" : "/") as Href);
       },
       true,
     );
   };
-  const setArchived = (archived: boolean) =>
+  const archive = (archived: boolean) =>
     run(
       async () => {
-        await writeLocal(app, (tx) =>
-          setCustomExerciseArchived(app.writer, tx, exercise.id, archived),
-        );
-        // Re-read before the buttons come back, so "Add to workout" is gone
-        // by the time an archived exercise could be tapped.
+        await writeLocal(app, (tx) => setCustomExerciseArchived(app.writer, tx, exercise.id, archived));
         await catalog.refresh();
       },
-      () => {},
+      () => setSheet(null),
       false,
     );
-
+  const progress = data?.result;
+  const metrics = availableMetrics(progress?.points ?? []);
+  const metric = picked !== null && metrics.includes(picked) ? picked : metrics[0];
+  const summary = progress?.summary;
   return (
-    <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.screen}>
-        <Stack.Screen
-          options={{ title: custom ? "Your exercise" : "Exercise" }}
+    <Place
+      person={me}
+      figures={figures}
+      camera={camera}
+      open={0.46}
+      touch={
+        <BodyTouch
+          id={me.id}
+          style={styles.fill}
+          label={`${exercise.name}. Works ${exercise.primaryMuscles.map(muscleLabel).join(", ") || "nothing listed"}${exercise.secondaryMuscles.length > 0 ? `, helped by ${exercise.secondaryMuscles.map(muscleLabel).join(", ")}` : ""}`}
+          onMuscle={(m) => {
+            Haptic.touch();
+            router.push({ pathname: "/exercises", params: { muscle: MUSCLES[m] ?? "", ...(workoutId && { workoutId }) } } as unknown as Href);
+          }}
         />
-        <Text style={styles.title} accessibilityRole="header">
-          {exercise.name}
-        </Text>
-        <View style={styles.tags}>
-          {custom && <Tag label="Custom" tone="accent" />}
-          {exercise.archived && <Tag label="Archived" />}
-          <Tag label={exerciseKindLabel(exercise.kind)} />
-          <Tag label={equipmentLabel(exercise.equipment)} />
-        </View>
-
-        {progress.data && (
-          <ExerciseProgress
-            progress={progress.data.result}
-            range={progress.data.range}
-            onRange={setRange}
-            unit={app.weightUnit}
-            nowMs={progress.nowMs}
-            name={exercise.name}
-          />
-        )}
-
-        <View style={styles.card}>
-          <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
-          <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
-        </View>
-
-        {exercise.instructions.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle} accessibilityRole="header">
-              How to do it
-            </Text>
-            {exercise.instructions.map((step, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
-              <View key={i} style={styles.step}>
-                <Text style={styles.stepNumber}>{i + 1}</Text>
-                <Text style={styles.stepText}>{step}</Text>
-              </View>
-            ))}
+      }
+      top={
+        <>
+          {exercise.instructions.length > 0 && <Key icon="how" label="How to do it" onPress={() => setSheet("how")} />}
+          <Key icon="podium" label="Everyone's best" onPress={() => router.push({ pathname: "/leaderboards", params: { exerciseId: id } } as unknown as Href)} />
+          {custom && <Key icon="more" label="Exercise options" onPress={() => setSheet("menu")} />}
+        </>
+      }
+      {...(workoutId !== undefined && !exercise.archived && {
+        dock: (
+          <View style={styles.fill}>
+            <Bar icon="plus" label="Add" spoken="Add to workout" busy={busy} onPress={add} />
           </View>
-        )}
-
-        {exercise.archived && (
-          <Text style={styles.muted}>
-            Archived exercises are hidden from the picker. Workouts that use
-            them still show them.
-          </Text>
-        )}
-
-        <View style={styles.actions}>
-          {custom && (
-            <Button
-              label="Edit"
-              disabled={busy}
-              onPress={() =>
-                router.push({
-                  pathname: "/exercises/edit",
-                  params: { id: exercise.id },
-                })
-              }
-            />
+        ),
+      })}
+    >
+      <View>
+        <T as="title" style={{ fontSize: 22, lineHeight: 27 }} accessibilityRole="header">{exercise.name}</T>
+        <T as="small" tone="soft">
+          {[exercise.equipment ? equipmentLabel(exercise.equipment) : null, exercise.kind === "weightReps" ? null : exerciseKindLabel(exercise.kind), custom ? "yours" : null, exercise.archived ? "archived" : null].filter(Boolean).join("  ")}
+        </T>
+      </View>
+      {summary && summary.totalSessions > 0 && metric && progress ? (
+        <>
+          <ProgressLine key={`${data.range}${metric}`} points={progress.points} metric={metric} unit={app.weightUnit} nowMs={nowMs} />
+          <Pick label="Time range" value={range} options={RANGES} onChange={setRange} />
+          {metrics.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {metrics.map((m) => <Token key={m} role="radio" label={METRIC_LABELS[m]} selected={m === metric} onPress={() => setPicked(m)} />)}
+            </ScrollView>
           )}
-          {custom &&
-            (exercise.archived ? (
-              <Button
-                label="Unarchive"
-                kind="plain"
-                disabled={busy}
-                onPress={() => setArchived(false)}
-              />
-            ) : (
-              <Button
-                label="Archive"
-                kind="danger"
-                disabled={busy}
-                onPress={() => setArchived(true)}
-              />
-            ))}
-        </View>
-      </ScrollView>
-      {/* Pinned, so adding never means scrolling past the instructions. */}
-      {canAdd && (
-        <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
-          <Button
-            label="Add to workout"
-            kind="primary"
-            busy={busy}
-            onPress={add}
-          />
+        </>
+      ) : null}
+      {summary && summary.totalSessions > 0 && !metric && <Pick label="Time range" value={range} options={RANGES} onChange={setRange} />}
+      {summary && (
+        <View style={styles.row}>
+          {summary.bestWeightG !== null && <Num value={weightOrDash(summary.bestWeightG, app.weightUnit)} unit="heaviest" label={`Heaviest: ${weightOrDash(summary.bestWeightG, app.weightUnit)}`} />}
+          <Num value={String(summary.totalSessions)} unit={summary.totalSessions === 1 ? "session" : "sessions"} label={countLabel(summary.totalSessions, "session")} />
         </View>
       )}
-    </View>
+      <Sheet visible={sheet !== null} onClose={() => setSheet(null)} title={exercise.name}>
+        {sheet === "how" &&
+          exercise.instructions.map((line, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
+            <View key={i} style={styles.step}>
+              <T as="title" tone="soft">{i + 1}</T>
+              <T style={styles.fill}>{line}</T>
+            </View>
+          ))}
+        {sheet === "menu" && (
+          <>
+            <Act icon="edit" label="Edit" onPress={() => { setSheet(null); router.push({ pathname: "/exercises/edit", params: { id } }); }} />
+            <Act icon="archive" label={exercise.archived ? "Bring back" : "Archive"} spoken={exercise.archived ? "Unarchive" : "Archive. Hides it from the list and keeps its history"} busy={busy} onPress={() => archive(!exercise.archived)} />
+          </>
+        )}
+      </Sheet>
+    </Place>
   );
 }
 
-function MuscleLine({
-  label,
-  muscles,
-}: {
-  label: string;
-  muscles: readonly string[];
-}) {
-  const styles = useStyles();
-  return (
-    <View style={styles.muscleLine}>
-      <Text style={styles.muscleLabel}>{label}</Text>
-      <Text style={styles.muscleValue}>
-        {muscles.length > 0 ? muscles.map(muscleLabel).join(", ") : "None"}
-      </Text>
-    </View>
-  );
-}
-
-const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 16, paddingBottom: 40 },
-  bar: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: c.background,
-    borderTopWidth: 1,
-    borderTopColor: c.surface,
-  },
-  title: { fontSize: 26, fontWeight: "700" },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: -6 },
-  card: { borderRadius: 16, padding: 16, gap: 12, backgroundColor: c.surface },
-  cardTitle: { fontSize: 17, fontWeight: "600" },
-  muscleLine: { flexDirection: "row", gap: 12 },
-  muscleLabel: { width: 88, fontSize: 15, color: c.muted },
-  muscleValue: { flex: 1, fontSize: 15, fontWeight: "500" },
-  step: { flexDirection: "row", gap: 12 },
-  stepNumber: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 24,
-    fontSize: 13,
-    fontWeight: "700",
-    backgroundColor: c.secondary,
-  },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 22 },
-  muted: { fontSize: 14, color: c.muted },
-  actions: { gap: 8 },
-}));
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  row: { flexDirection: "row", gap: 12 },
+  step: { flexDirection: "row", gap: 14 },
+});

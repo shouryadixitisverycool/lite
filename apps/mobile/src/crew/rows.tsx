@@ -98,7 +98,12 @@ export function Num({
 }) {
   return (
     <View style={styles.num} accessible accessibilityLabel={label}>
-      <T as={as} tone={tone} numberOfLines={1} adjustsFontSizeToFit>
+      <T
+        as={as}
+        tone={tone}
+        numberOfLines={1}
+        style={as === "big" && value.length > 4 ? { fontSize: 23 } : undefined}
+      >
         {value}
       </T>
       {unit ? (

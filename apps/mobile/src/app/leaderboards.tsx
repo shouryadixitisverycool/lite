@@ -1,499 +1,173 @@
-import {
-  type CompareRange,
-  type ExerciseItem,
-  type GroupActivityLeaderboard,
-  type GroupExerciseLeaderboard,
-  LIBRARY_EXERCISES,
-  readGroupActivityLeaderboard,
-  readGroupExerciseLeaderboard,
-  resolveExerciseName,
-  type SqlDatabase,
-  searchExercises,
-  type Uuid,
-} from "@lite/core";
-import { Stack } from "expo-router";
-import {
-  type MutableRefObject,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { type CompareRange, LIBRARY_EXERCISES, readGroupActivityLeaderboard, readGroupExerciseLeaderboard, resolveExerciseName, type SqlDatabase, type Uuid } from "@lite/core";
+import { type Href, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useCrew } from "@/crew/crew-store";
+import { heatForExercise } from "@/crew/heat";
+import { Head, MiniBody } from "@/crew/mini";
+import { Place } from "@/crew/place";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
-import {
-  COMPARE_RANGES,
-  countLabel,
-  filterRankedEntries,
-  oneRmLabel,
-  totalTimeLabel,
-  volumeOrZero,
-} from "@/friends/stats";
+import { countLabel, filterRankedEntries, oneRmLabel, totalTimeLabel, volumeOrZero } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { Chip } from "@/ui/chip";
-import { TextField } from "@/ui/text-field";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
+import { BodyTouch, Follow } from "@/stage/stage";
+import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
+import { Bar, Key, Pick, Press, T, useRoom } from "@/ui/kit";
+import { resolveExercise } from "@lite/core";
 
-type Board = "activity" | "exercise";
-
-const ACTIVITY_WINDOWS = [
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
-] as const;
-type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number]["value"];
-
-// Big lifts most groups share, for the exercise board before you've picked one.
-const STARTER_NAMES = [
-  "Barbell Bench Press - Medium Grip",
-  "Barbell Squat",
-  "Barbell Deadlift",
-  "Standing Military Press",
+const RANGES: readonly { value: CompareRange; label: string; spoken: string }[] = [
+  { value: "30d", label: "30D", spoken: "30 days" },
+  { value: "3m", label: "3M", spoken: "3 months" },
+  { value: "1y", label: "1Y", spoken: "1 year" },
+  { value: "all", label: "All", spoken: "All time" },
 ];
-const STARTERS: readonly Uuid[] = STARTER_NAMES.flatMap((name) => {
-  const e = LIBRARY_EXERCISES.find((x) => x.name === name);
-  return e ? [e.id] : [];
-});
-const QUICK_PICKS = 6;
-const SEARCH_RESULTS = 12;
+const DAYS: Record<CompareRange, number> = { "30d": 30, "3m": 90, "1y": 365, all: 36_500 };
+const STARTERS = ["Barbell Bench Press - Medium Grip", "Barbell Squat", "Barbell Deadlift", "Standing Military Press"].flatMap((n) => LIBRARY_EXERCISES.find((x) => x.name === n)?.id ?? []);
+const QUICK = 6;
+/** First in the middle, then either side, then a row behind. */
+const PLACES: readonly (readonly [number, number])[] = [[0, 0], [-0.92, 0.12], [0.92, 0.12], [-0.46, -1.3], [0.46, -1.3], [-1.38, -1.3], [1.38, -1.3], [0, -2.5]];
 
-const MEDALS = ["🥇", "🥈", "🥉"];
+interface Standing {
+  id: Uuid;
+  rank: number;
+  name: string;
+  value: string;
+  detail: string;
+  /** How high the block is, against the best. */
+  height: number;
+}
 
-/** Friendly rankings across you and your friends (readGroup*Leaderboard). */
+/** Everyone standing on what they did. */
 export default function LeaderboardsScreen() {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
-  const [board, setBoard] = useState<Board>("activity");
-  const [refreshing, setRefreshing] = useState(false);
-  const refreshActive = useRef<(() => Promise<void>) | null>(null);
-  const mounted = useRef(true);
+  const router = useRouter();
+  const crew = useCrew();
+  const catalog = useExerciseCatalog();
+  const hidden = useHiddenFriends();
+  const params = useLocalSearchParams<{ exerciseId?: string }>();
+  // Null ranks workouts done.
+  const [lift, setLift] = useState<Uuid | null>(params.exerciseId ?? null);
+  const [range, setRange] = useState<CompareRange>(params.exerciseId ? "all" : "30d");
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+    if (!params.exerciseId) return;
+    setLift(params.exerciseId);
+    setRange("all");
+  }, [params.exerciseId]);
+  const read = useCallback(
+    async (db: SqlDatabase, nowMs: number) => ({
+      key: `${lift}:${range}`,
+      activity: lift === null ? await readGroupActivityLeaderboard(db, { nowMs, days: DAYS[range] }) : null,
+      exercise: lift === null ? null : await readGroupExerciseLeaderboard(db, { exerciseId: lift, nowMs, range }),
+    }),
+    [lift, range],
+  );
+  const { data, refreshing, onRefresh } = useFocusedRead(read, { errorTitle: "Couldn't load the leaderboard" });
+  const fresh = data?.key === `${lift}:${range}` ? data : null;
+  const unit = app.weightUnit;
+  const standing = useMemo<Standing[]>(() => {
+    const who = (o: { userId: string; displayName: string }) => ({ id: o.userId, name: o.userId === app.ownerId ? "You" : o.displayName });
+    if (fresh?.activity) {
+      const list = filterRankedEntries(fresh.activity.entries, hidden);
+      const max = Math.max(1, ...list.map((e) => e.workoutCount));
+      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: String(e.workoutCount), detail: [countLabel(e.totalSets, "set"), volumeOrZero(e.totalVolumeG, unit), totalTimeLabel(e.durationMs)].join("  "), height: e.workoutCount / max }));
+    }
+    if (fresh?.exercise) {
+      const list = filterRankedEntries(fresh.exercise.entries, hidden);
+      const score = (e: (typeof list)[number]) => e.bestOneRmG ?? e.bestWeightG ?? e.bestSet?.reps ?? e.bestSet?.durationS ?? 0;
+      const max = Math.max(1, ...list.map(score));
+      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: e.bestSet ? setValueLabel(e.bestSet, unit) : "–", detail: [oneRmLabel(e.bestOneRmG, unit), countLabel(e.completedSetCount, "set")].filter(Boolean).join("  "), height: score(e) / max }));
+    }
+    return [];
+  }, [app.ownerId, fresh, hidden, unit]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    void app.sync.engine
-      .requestCycle("manual_refresh")
-      .then(() => refreshActive.current?.())
-      .finally(() => {
-        if (mounted.current) setRefreshing(false);
-      });
-  };
-
+  const figures = useMemo<FigureSpec[]>(
+    () =>
+      standing.slice(0, PLACES.length).map((s, i) => ({
+        id: s.id,
+        person: crew.personOf(s.id),
+        at: PLACES[i] ?? [0, 0],
+        heat: crew.heatOf(s.id),
+        // Everyone gets a block to stand on. Its height is the number, not the person.
+        lift: 0.14 + 0.62 * s.height,
+        yaw: -(PLACES[i]?.[0] ?? 0) * 0.2,
+        move: i === 0 && s.height > 0 ? "cheer" : "idle",
+        hold: 0,
+      })),
+    [crew.heatOf, crew.personOf, standing],
+  );
+  const camera = useMemo<CameraSpec>(() => ({ at: [0, 1.2, -0.2], height: 3.0, width: standing.length > 5 ? 3.6 : standing.length > 2 ? 2.75 : 2.3, pitch: 0.16 }), [standing.length]);
+  const quick = [...new Set([...(lift ? [lift] : []), ...catalog.recentIds.filter((id) => !catalog.customById.get(id)?.archived), ...STARTERS])].slice(0, QUICK);
+  const nameOf = (id: Uuid) => resolveExerciseName(id, catalog.customById) ?? resolveExerciseName(id, crew.overview?.customExerciseNames) ?? "Unknown exercise";
+  const visit = (id: Uuid) => router.push(id === app.ownerId ? ("/you" as Href) : { pathname: "/friend/[userId]", params: { userId: id } });
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
+    <Place
+      person={null}
+      figures={figures}
+      camera={camera}
+      floor={{ radius: 2.1, at: [0, -0.4] }}
+      open={0.5}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      top={<Key icon="search" label="Rank another exercise" onPress={() => router.push({ pathname: "/exercises", params: { board: "1" } } as unknown as Href)} />}
+      over={standing.slice(0, 3).map((s) => (
+        <Follow key={s.id} id={s.id} point="head" dy={-46} width={130}>
+          <T as="title" style={{ fontSize: 17, lineHeight: 20 }}>{s.value}</T>
+          <T as="small" numberOfLines={1}>{s.name}</T>
+        </Follow>
+      ))}
+      touch={
+        <BodyTouch
+          id={null}
+          style={styles.fill}
+          onPerson={(id) => {
+            Haptic.arrive();
+            visit(id);
+          }}
+          label={standing.map((s) => `${s.rank}: ${s.name}, ${s.value}${lift === null ? " workouts" : ""}`).join(". ") || "Nobody yet"}
         />
       }
     >
-      <Stack.Screen options={{ title: "Leaderboards" }} />
-      <Segmented
-        label="Leaderboard"
-        value={board}
-        onChange={setBoard}
-        options={[
-          { value: "activity", label: "Activity" },
-          { value: "exercise", label: "Exercise" },
-        ]}
-      />
-      {board === "activity" ? (
-        <ActivityBoard refreshRef={refreshActive} />
-      ) : (
-        <ExerciseBoard refreshRef={refreshActive} />
-      )}
-    </ScrollView>
-  );
-}
-
-function ActivityBoard({
-  refreshRef,
-}: {
-  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
-}) {
-  const styles = useStyles();
-  const app = useAppStore();
-  const removedIds = useHiddenFriends();
-  const [days, setDays] = useState<ActivityWindow>("30");
-  const windowDays = Number(days);
-  const read = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
-    [windowDays],
-  );
-  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
-  useEffect(() => {
-    refreshRef.current = refresh;
-    return () => {
-      if (refreshRef.current === refresh) refreshRef.current = null;
-    };
-  }, [refresh, refreshRef]);
-  const entries =
-    data && data.days === windowDays
-      ? filterRankedEntries(data.entries, removedIds)
-      : null;
-  return (
-    <>
-      <Segmented
-        label="Time window"
-        value={days}
-        onChange={setDays}
-        options={ACTIVITY_WINDOWS}
-      />
-      <Text style={styles.caption}>
-        Ranked by workouts finished, then volume.
-      </Text>
-      {entries && (
-        <Card>
-          {entries.map((e, i) => {
-            const self = e.owner.userId === app.ownerId;
-            const name = self ? "You" : e.owner.displayName;
-            const detail = [
-              countLabel(e.totalSets, "set"),
-              volumeOrZero(e.totalVolumeG, app.weightUnit),
-              totalTimeLabel(e.durationMs),
-            ].join(" · ");
-            return (
-              <RankRow
-                key={e.owner.userId}
-                rank={e.rank}
-                first={i === 0}
-                name={name}
-                self={self}
-                value={String(e.workoutCount)}
-                valueLabel={e.workoutCount === 1 ? "workout" : "workouts"}
-                detail={detail}
-              />
-            );
-          })}
-        </Card>
-      )}
-    </>
-  );
-}
-
-function ExerciseBoard({
-  refreshRef,
-}: {
-  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
-}) {
-  const styles = useStyles();
-  const app = useAppStore();
-  const catalog = useExerciseCatalog();
-  const removedIds = useHiddenFriends();
-  const [range, setRange] = useState<CompareRange>("all");
-  const [picked, setPicked] = useState<Uuid | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState("");
-  const deferred = useDeferredValue(query);
-
-  const searchableItems = useMemo(
-    () => catalog.items.filter((item) => !item.archived),
-    [catalog.items],
-  );
-
-  // Your recent non-archived exercises first, then the big lifts, without repeats.
-  const quick = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...catalog.recentIds.filter(
-            (id) => !catalog.customById.get(id)?.archived,
-          ),
-          ...STARTERS,
-        ]),
-      ].slice(0, QUICK_PICKS),
-    [catalog.recentIds, catalog.customById],
-  );
-  const exerciseId = picked ?? quick[0] ?? STARTERS[0] ?? null;
-  const results = useMemo(
-    () =>
-      deferred.trim()
-        ? searchExercises(searchableItems, { query: deferred }).slice(
-            0,
-            SEARCH_RESULTS,
-          )
-        : [],
-    [searchableItems, deferred],
-  );
-  const nameOf = (id: Uuid) =>
-    resolveExerciseName(id, catalog.customById) ?? "Unknown exercise";
-
-  const read = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      exerciseId === null
-        ? Promise.resolve(null)
-        : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
-    [exerciseId, range],
-  );
-  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
-    read,
-    {
-      errorTitle: "Couldn't load leaderboard",
-    },
-  );
-  useEffect(() => {
-    refreshRef.current = refresh;
-    return () => {
-      if (refreshRef.current === refresh) refreshRef.current = null;
-    };
-  }, [refresh, refreshRef]);
-  const choose = (item: ExerciseItem) => {
-    setPicked(item.id);
-    setSearching(false);
-    setQuery("");
-  };
-  const matching =
-    data && data.exerciseId === exerciseId && data.range === range
-      ? data
-      : null;
-  const entries = matching
-    ? filterRankedEntries(matching.entries, removedIds)
-    : null;
-
-  return (
-    <>
-      <Card>
-        <Text style={styles.pickLabel}>Exercise</Text>
-        <View style={styles.pickRow}>
-          <Text style={styles.pickName} numberOfLines={2}>
-            {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
-          </Text>
-          <Button
-            kind="plain"
-            label={searching ? "Cancel" : "Change"}
-            accessibilityLabel={searching ? "Cancel search" : "Change exercise"}
-            onPress={() => {
-              setSearching((s) => !s);
-              setQuery("");
-            }}
-          />
-        </View>
-        {searching ? (
-          <>
-            <TextField
-              value={query}
-              onChangeText={setQuery}
-              onClear={() => setQuery("")}
-              placeholder="Search exercises"
-              autoFocus
-              autoCorrect={false}
-              returnKeyType="search"
-              accessibilityLabel="Search exercises"
-            />
-            {results.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => choose(item)}
-                accessibilityRole="button"
-                accessibilityLabel={item.name}
-                style={({ pressed }) => [
-                  styles.result,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.resultText} numberOfLines={1}>
-                  {item.name}
-                </Text>
-              </Pressable>
-            ))}
-            {deferred.trim() !== "" && results.length === 0 && (
-              <Text style={styles.muted}>No exercise matches.</Text>
-            )}
-          </>
-        ) : (
-          <View style={styles.chips}>
-            {quick.map((id) => (
-              <Chip
-                key={id}
-                label={nameOf(id)}
-                selected={id === exerciseId}
-                onPress={() => setPicked(id)}
-              />
-            ))}
+      <T as="title" accessibilityRole="header" numberOfLines={1}>{lift === null ? "Workouts" : nameOf(lift).replace(/ - .*$/, "")}</T>
+      <Pick label="Time range" value={range} options={RANGES} onChange={setRange} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickBox} contentContainerStyle={styles.quick}>
+        <Choice label="Workouts" on={lift === null} onPress={() => { setLift(null); setRange("30d"); }} />
+        {quick.map((id) => <Choice key={id} id={id} label={nameOf(id)} on={id === lift} onPress={() => { setLift(id); if (lift === null) setRange("all"); }} />)}
+      </ScrollView>
+      {fresh && standing.length === 0 && <T as="title">Nobody yet</T>}
+      {standing.map((s) => (
+        <Press key={s.id} label={`${s.rank}, ${s.name}, ${s.value}${lift === null ? " workouts" : ""}, ${s.detail}`} hint="Opens their page" give={0.98} onPress={() => visit(s.id)} style={styles.row}>
+          <T as="big" tone={s.rank === 1 ? "heat" : "soft"} style={{ width: 34 }}>{s.rank}</T>
+          <Head person={crew.personOf(s.id)} size={30} />
+          <View style={styles.fill}>
+            <T as="num" numberOfLines={1}>{s.name}</T>
+            <T as="small" tone="soft" numberOfLines={1}>{s.detail}</T>
           </View>
-        )}
-      </Card>
-      <Segmented
-        label="Time range"
-        value={range}
-        onChange={setRange}
-        options={COMPARE_RANGES}
-      />
-      <Text style={styles.caption}>
-        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
-      </Text>
-      {matching && entries && (
-        <>
-          <SectionTitle title={nameOf(matching.exerciseId)} />
-          {entries.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                Nobody has logged this exercise in this range. Be the first.
-              </Text>
-            </Card>
-          ) : (
-            <Card>
-              {entries.map((e, i) => {
-                const self = e.owner.userId === app.ownerId;
-                const best = e.bestSet
-                  ? setValueLabel(e.bestSet, app.weightUnit)
-                  : "";
-                const oneRm = oneRmLabel(e.bestOneRmG, app.weightUnit);
-                return (
-                  <RankRow
-                    key={e.owner.userId}
-                    rank={e.rank}
-                    first={i === 0}
-                    name={self ? "You" : e.owner.displayName}
-                    self={self}
-                    value={best || "Warm-ups only"}
-                    valueLabel={oneRm}
-                    detail={countLabel(e.completedSetCount, "set")}
-                  />
-                );
-              })}
-            </Card>
-          )}
-        </>
-      )}
-    </>
+          <T as="title">{s.value}</T>
+        </Press>
+      ))}
+      {crew.ready && crew.friends.length === 0 && <Bar tone="pad" icon="plus" label="Add a friend" onPress={() => router.push("/add-friend")} />}
+    </Place>
   );
 }
 
-function RankRow({
-  rank,
-  first,
-  name,
-  self,
-  value,
-  valueLabel,
-  detail,
-}: {
-  rank: number;
-  first: boolean;
-  name: string;
-  self: boolean;
-  value: string;
-  valueLabel: string;
-  detail: string;
-}) {
-  const styles = useStyles();
-  const medal = MEDALS[rank - 1];
+function Choice({ id, label, on, onPress }: { id?: Uuid; label: string; on: boolean; onPress: () => void }) {
+  const room = useRoom();
+  const { me } = useCrew();
   return (
-    <View
-      style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
-      accessible
-      accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
-    >
-      <Text style={[styles.rank, medal !== undefined && styles.medal]}>
-        {medal ?? rank}
-      </Text>
-      <Avatar name={name} size={36} highlight={self} />
-      <View style={styles.rankBody}>
-        <Text
-          style={[styles.rankName, self && styles.selfName]}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
-        <Text style={styles.rankDetail} numberOfLines={2}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
-          {value}
-        </Text>
-        {valueLabel ? (
-          <Text style={styles.rankValueLabel} numberOfLines={1}>
-            {valueLabel}
-          </Text>
-        ) : null}
-      </View>
-    </View>
+    <Press label={label} role="radio" selected={on} onPress={onPress} style={[styles.choice, { backgroundColor: on ? room.solid : room.pad }]}>
+      {id ? <MiniBody person={me} heat={heatForExercise(resolveExercise(id))} size={44} crop /> : <Icon name="days" color={on ? room.onSolid : room.ink} size={26} />}
+    </Press>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  pressed: { opacity: 0.7 },
-  caption: { color: c.muted, fontSize: 13, marginHorizontal: 4 },
-  pickLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pickName: { flex: 1, fontSize: 18, fontWeight: "700" },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  result: {
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: c.secondary,
-  },
-  resultText: { fontSize: 15 },
-  rankRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 12,
-  },
-  divider: { borderTopWidth: 1, borderTopColor: c.secondary },
-  selfRow: { backgroundColor: c.secondary, borderTopColor: "transparent" },
-  rank: {
-    width: 28,
-    textAlign: "center",
-    fontSize: 16,
-    fontWeight: "800",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-  },
-  medal: { fontSize: 22 },
-  rankBody: { flex: 1, gap: 2 },
-  rankName: { fontSize: 16, fontWeight: "600" },
-  rankDetail: {
-    color: c.muted,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
-  selfName: { fontWeight: "800" },
-  rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
-  rankValue: {
-    fontSize: 16,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  rankValueLabel: { fontSize: 12, color: c.muted },
-}));
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  quickBox: { flexGrow: 0, marginHorizontal: -18 },
+  quick: { gap: 8, paddingHorizontal: 18 },
+  choice: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 66 },
+});

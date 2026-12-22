@@ -116,7 +116,8 @@ const torso = {
     // One oval belly. No six-pack to live up to, and a chest that is a place, not a shape.
     { m: "abdominals", f: 0, c: [0, 1.105, 0.06], r: [0.085, 0.132, 0.05], p: [0.088, 0.138] },
     ...both([
-      { m: "chest", f: 12, c: [0.078, 1.332, 0.036], r: [0.076, 0.07, 0.058], p: [0.07, 0.064], rot: 0.25 },
+      // Only the volume. What you see is the one band in `petals`.
+      { m: "chest", c: [0.078, 1.332, 0.036], r: [0.076, 0.07, 0.058], rot: 0.25 },
       { m: "lats", f: 138, c: [0.104, 1.215, -0.046], r: [0.062, 0.115, 0.058], p: [0.062, 0.112], rot: -0.12 },
       { m: "middle_back", f: 180, c: [0.045, 1.315, -0.066], r: [0.046, 0.076, 0.044], p: [0.038, 0.07], rot: -0.06 },
       { m: "traps", f: 180, c: [0.075, 1.428, -0.03], r: [0.072, 0.036, 0.05], p: [0.066, 0.034], rot: -0.22 },
@@ -124,6 +125,10 @@ const torso = {
       { m: "glutes", f: 172, c: [0.08, 0.93, -0.056], r: [0.078, 0.08, 0.058], p: [0.068, 0.07], rot: 0.1 },
       { m: "abductors", f: 90, c: [0.132, 0.965, 0.014], r: [0.038, 0.07, 0.06], p: [0.05, 0.062] },
     ]),
+  ],
+  // The chest is one band across the body, never two spots.
+  petals: [
+    { m: "chest", f: 0, c: [0, 1.345, 0.05], r: [0.15, 0.05, 0.06], p: [0.148, 0.05], touch: [-0.075, 0.075] },
   ],
   box: [-0.28, 0.76, -0.2, 0.28, 1.58, 0.19],
   weights: (p) => {
@@ -203,6 +208,9 @@ const foot = {
   box: [0.0, -0.02, -0.13, 0.21, 0.17, 0.21],
 };
 
+/** What gets lit and touched: every pod with a petal, plus the ones that are only a petal. */
+const petalsOf = (part) => [...part.pods.filter((x) => x.p), ...(part.petals ?? [])];
+
 function podDistance(pod, p) {
   return ellipsoid(p, pod.c, pod.r, pod.rot);
 }
@@ -223,7 +231,10 @@ function muscleAt(part, p, n) {
   let best = NONE;
   let bestD = Number.POSITIVE_INFINITY;
   let uv = [2.5, 0];
-  for (const pod of part.pods) {
+  for (const pod of petalsOf(part).flatMap((x) =>
+    // A wide one can be touched in more than one place.
+    (x.touch ?? [0]).map((dx) => ({ ...x, c: [x.c[0] + dx, x.c[1], x.c[2]] })),
+  )) {
     const a = (pod.f * Math.PI) / 180;
     const out = [Math.sin(a), Math.cos(a)];
     if (n[0] * out[0] + n[2] * out[1] < -0.12) continue;
@@ -377,7 +388,10 @@ for (const part of parts) {
 // Touch anchors: every pod's peak, pushed out to the skin, with its bone.
 const anchors = [];
 for (const part of parts) {
-  for (const pod of part.pods) {
+  for (const pod of petalsOf(part).flatMap((x) =>
+    // A wide one can be touched in more than one place.
+    (x.touch ?? [0]).map((dx) => ({ ...x, c: [x.c[0] + dx, x.c[1], x.c[2]] })),
+  )) {
     const a = (pod.f * Math.PI) / 180;
     const dir = [Math.sin(a), 0, Math.cos(a)];
     const l = 1;

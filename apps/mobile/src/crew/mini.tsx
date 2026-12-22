@@ -91,7 +91,7 @@ export const MiniBody = memo(function MiniBody({
       {PETALS[view].map(({ index, petals: blobs }) => {
         const h = heat[index] ?? 0;
         if (h < 0.03) return null;
-        const k = 0.4 + 0.65 * h;
+        const k = 0.6 + 0.45 * h;
         return blobs.map((p) => (
           <G
             key={`${index}-${p.x}-${p.y}`}

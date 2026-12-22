@@ -1,21 +1,25 @@
-import {
-  readSelfWorkouts,
-  type SelfWorkoutCursor,
-  type SelfWorkoutSummary,
-} from "@lite/core";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { readSelfWorkouts, type SelfWorkoutCursor, type SelfWorkoutSummary, type SqlDatabase } from "@lite/core";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, StyleSheet, View } from "react-native";
+import { useCrew } from "@/crew/crew-store";
+import { heatOf, readMuscles } from "@/crew/heat";
+import { lineUp } from "@/crew/history-line";
+import { Past } from "@/crew/person-page";
+import { Place } from "@/crew/place";
 import { useAppStore } from "@/data/app-store";
 import { countLabel } from "@/friends/stats";
-import { WorkoutSummaryRow } from "@/history/components";
+import { useFocusedRead } from "@/friends/use-focused-read";
 import { groupByMonth } from "@/history/logic";
 import { notify } from "@/settings/confirm";
+import type { CameraSpec } from "@/stage/engine";
+import { BodyTouch } from "@/stage/stage";
 import { cycleChangedRows } from "@/sync/sync-loop";
-import { Button } from "@/ui/button";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Haptic } from "@/ui/haptic";
+import { Key, T, useRoom } from "@/ui/kit";
 
 const PAGE_SIZE = 20;
+const CAMERA: CameraSpec = { at: [0, 0.8, -1], height: 3.1, width: 2.5, pitch: 0.3 };
 
 interface Loaded {
   workouts: SelfWorkoutSummary[];
@@ -23,14 +27,9 @@ interface Loaded {
   nowMs: number;
 }
 
-type Row =
-  | { kind: "month"; key: string; title: string }
-  | { kind: "workout"; key: string; workout: SelfWorkoutSummary };
-
-/** Every finished workout, newest first, a page at a time. */
+/** Every workout you've done, as the body it left you with. The newest stand in line on top. */
 export default function HistoryScreen() {
-  const styles = useStyles();
-  const c = useColors();
+  const { me } = useCrew();
   const app = useAppStore();
   const router = useRouter();
   const [data, setData] = useState<Loaded | undefined>(undefined);
@@ -164,108 +163,95 @@ export default function HistoryScreen() {
   };
   loadMoreRef.current = loadMore;
 
-  const header = <Stack.Screen options={{ title: "History" }} />;
-  if (!data) return header;
-
-  const rows: Row[] = groupByMonth(data.workouts, (w) =>
-    Date.parse(w.startedAt),
-  ).flatMap((section) => [
-    {
-      kind: "month" as const,
-      key: `month-${section.title}`,
-      title: section.title,
-    },
-    ...section.items.map((w) => ({
-      kind: "workout" as const,
-      key: w.id,
-      workout: w,
-    })),
-  ]);
-
+  const ids = (data?.workouts ?? []).flatMap((w) => w.exercisesPreview.map((e) => e.exerciseId)).join();
+  const read = useCallback((db: SqlDatabase) => readMuscles(db, ids === "" ? [] : ids.split(",")), [ids]);
+  const { data: muscles } = useFocusedRead(read, { errorTitle: "Couldn't load history" });
+  const figures = useMemo(
+    () =>
+      lineUp(
+        me,
+        (data?.workouts ?? []).slice(0, 5).map((w) => ({
+          id: w.id,
+          heat: heatOf(w.exercisesPreview.map((e) => ({ ...(muscles?.get(e.exerciseId) ?? { primary: [], secondary: [] }), sets: e.completedSetCount * 1.6 }))),
+        })),
+      ),
+    [data, me, muscles],
+  );
+  if (!data) return null;
+  const months = groupByMonth(data.workouts, (w) => Date.parse(w.startedAt));
+  const open = (id: string) => router.push({ pathname: "/history/[id]", params: { id } });
   return (
-    <>
-      {header}
-      <FlatList
-        data={rows}
-        keyExtractor={(r) => r.key}
-        contentContainerStyle={styles.screen}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.5}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No workouts yet</Text>
-            <Text style={styles.muted}>
-              Finished workouts land here, newest first, with their PRs and your
-              friends' reactions.
-            </Text>
-            <View style={styles.emptyAction}>
-              <Button
-                label="Back to home"
-                kind="primary"
-                onPress={() => router.dismissTo("/")}
+    <Place
+      person={me}
+      figures={figures}
+      camera={CAMERA}
+      open={0.4}
+      list={(opening, bottom) => (
+        <FlatList
+          data={months}
+          keyExtractor={(m) => m.title}
+          showsVerticalScrollIndicator={false}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
+          initialNumToRender={3}
+          ListHeaderComponent={
+            <View>
+              {opening}
+              <View style={styles.touch}>
+                <BodyTouch
+                  id={null}
+                  style={styles.fill}
+                  label="Your last workouts, newest in front"
+                  onPerson={(id) => {
+                    Haptic.arrive();
+                    open(id.replace("past:", ""));
+                  }}
+                />
+              </View>
+            </View>
+          }
+          ListEmptyComponent={
+            <Month>
+              <T as="title">No workouts yet</T>
+            </Month>
+          }
+          ListFooterComponent={
+            <Month>
+              <View style={[styles.end, { paddingBottom: bottom }]}>
+                {data.nextCursor ? (
+                  <Key icon="down" label="Older workouts" busy={loadingMore} onPress={loadMore} />
+                ) : data.workouts.length > 0 ? (
+                  <T as="small" tone="soft">{countLabel(data.workouts.length, "workout")}</T>
+                ) : null}
+              </View>
+            </Month>
+          }
+          renderItem={({ item }) => (
+            <Month>
+              <T as="title" accessibilityRole="header">{item.title}</T>
+              <Past
+                person={me}
+                nowMs={data.nowMs}
+                onOpen={open}
+                info={(id) => muscles?.get(id) ?? { primary: [], secondary: [] }}
+                workouts={item.items.map((w) => ({ id: w.id, title: w.title, startedAt: w.startedAt, records: w.prCount, work: w.exercisesPreview.map((e) => ({ exerciseId: e.exerciseId, sets: e.completedSetCount })) }))}
               />
-            </View>
-          </View>
-        }
-        ListFooterComponent={
-          data.workouts.length === 0 ? undefined : data.nextCursor ? (
-            <View style={styles.footer}>
-              {loadingMore ? (
-                <ActivityIndicator color={c.primary} />
-              ) : (
-                <Button label="Load more" kind="plain" onPress={loadMore} />
-              )}
-            </View>
-          ) : (
-            <Text style={styles.end}>
-              {countLabel(data.workouts.length, "workout")}. That's all of them.
-            </Text>
-          )
-        }
-        renderItem={({ item }) =>
-          item.kind === "month" ? (
-            <Text style={styles.month} accessibilityRole="header">
-              {item.title}
-            </Text>
-          ) : (
-            <WorkoutSummaryRow
-              workout={item.workout}
-              unit={app.weightUnit}
-              nowMs={data.nowMs}
-              onPress={() =>
-                router.push({
-                  pathname: "/history/[id]",
-                  params: { id: item.workout.id },
-                })
-              }
-            />
-          )
-        }
-      />
-    </>
+            </Month>
+          )}
+        />
+      )}
+    />
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 10, paddingBottom: 40 },
-  muted: { fontSize: 14, color: c.muted, textAlign: "center" },
-  month: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    marginTop: 10,
-    marginHorizontal: 4,
-  },
-  empty: { alignItems: "center", gap: 8, paddingVertical: 48 },
-  emptyTitle: { fontSize: 20, fontWeight: "700" },
-  emptyAction: { marginTop: 8 },
-  footer: { paddingVertical: 12, alignItems: "center" },
-  end: {
-    fontSize: 13,
-    color: c.muted,
-    textAlign: "center",
-    paddingVertical: 16,
-  },
-}));
+function Month({ children }: { children: React.ReactNode }) {
+  const room = useRoom();
+  return <View style={[styles.month, { backgroundColor: room.floor }]}>{children}</View>;
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  touch: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  month: { paddingHorizontal: 18, paddingTop: 16 },
+  end: { alignItems: "center", minHeight: 400 },
+});

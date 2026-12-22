@@ -69,7 +69,7 @@ export function PersonPage({ person, name, sub, live, heat, stats, streak, best,
   const [allBests, setAllBests] = useState(false);
   const [turned, setTurned] = useState(false);
   const figures = useMemo<FigureSpec[]>(
-    () => [{ id: person.id, person, at: [0, 0], heat, select: muscle ? muscleIndex(muscle) : -1, ...figure }],
+    () => [{ id: person.id, person, at: [0, 0], heat, select: muscle ? muscleIndex(muscle) : -1, map: true, ...figure }],
     [figure, heat, muscle, person],
   );
   const pick = (m: number) => {
@@ -144,7 +144,7 @@ export function PersonPage({ person, name, sub, live, heat, stats, streak, best,
           <View style={styles.row}>
             <Num value={String(stats.workouts)} unit="workouts" label={`${countLabel(stats.workouts, "workout")}, ${stats.month} in the last 30 days`} />
             <Num value={String(stats.sets)} unit="sets" label={countLabel(stats.sets, "set")} />
-            <Num value={compactVolume(stats.volumeG, app.weightUnit).replace(/ ?(kg|lb|t)$/, "")} unit={compactVolume(stats.volumeG, app.weightUnit).match(/(kg|lb|t)$/)?.[0] ?? app.weightUnit} label={`Lifted ${compactVolume(stats.volumeG, app.weightUnit)} in all`} />
+            <Num value={compactVolume(stats.volumeG, app.weightUnit).split(" ")[0] ?? ""} unit={app.weightUnit} label={`Lifted ${compactVolume(stats.volumeG, app.weightUnit)} in all`} />
           </View>
         </>
       )}
