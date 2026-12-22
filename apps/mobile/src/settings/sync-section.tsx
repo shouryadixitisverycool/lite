@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
+import { Icon } from "@/ui/icon";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Divider, Section, StatusDot } from "./components";
 import { confirmAction, notify } from "./confirm";
@@ -136,14 +137,19 @@ function SyncErrors({
         accessibilityHint={open ? "Hides the details" : "Shows the details"}
         style={({ pressed }) => [styles.errorHeader, pressed && styles.pressed]}
       >
-        <Text style={styles.errorBadge}>!</Text>
+        <View style={styles.errorBadge}>
+          <Icon name="priority_high" size="small" color="onPrimary" />
+        </View>
         <View style={styles.statusText}>
           <Text style={styles.errorTitle}>{title}</Text>
           <Text style={styles.muted}>
             The server refused them. Your data is still on this phone.
           </Text>
         </View>
-        <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
+        <Icon
+          name={open ? "keyboard_arrow_up" : "keyboard_arrow_down"}
+          color="muted"
+        />
       </Pressable>
       {open && (
         <View style={styles.errorList}>
@@ -201,15 +207,11 @@ const useStyles = themedStyles((c) => ({
     width: 24,
     height: 24,
     borderRadius: 8,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 24,
-    fontWeight: "800",
-    color: c.onPrimary,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: c.error,
   },
   errorTitle: { fontSize: 16, fontWeight: "600", color: c.error },
-  chevron: { fontSize: 18, color: c.muted },
   errorList: { gap: 10 },
   errorItem: {
     flexDirection: "row",

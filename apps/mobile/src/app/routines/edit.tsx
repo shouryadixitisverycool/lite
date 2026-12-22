@@ -489,7 +489,8 @@ export default function RoutineEditorScreen() {
             />
           ))}
           <Chip
-            label="+ New folder"
+            icon="add"
+            label="New folder"
             accessibilityLabel="Create folder"
             onPress={() => {
               setFolderError(null);

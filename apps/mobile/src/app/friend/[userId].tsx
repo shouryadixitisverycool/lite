@@ -53,6 +53,7 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
+import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 
@@ -413,7 +414,7 @@ export default function FriendProfileScreen() {
   );
 }
 
-/** "•••" in the stack header. Its own component, since React Navigation calls `headerRight` as a plain function. */
+/** The overflow button in the stack header. Its own component, since React Navigation calls `headerRight` as a plain function. */
 function MenuButton({
   label,
   onPress,
@@ -430,7 +431,7 @@ function MenuButton({
       accessibilityLabel={label}
       style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
     >
-      <Text style={styles.menuDots}>•••</Text>
+      <Icon name="more_horiz" />
     </Pressable>
   );
 }
@@ -639,7 +640,6 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  menuDots: { fontSize: 16, fontWeight: "600", letterSpacing: 1 },
   hero: { flexDirection: "row", alignItems: "center", gap: 16 },
   heroText: { flex: 1, gap: 2 },
   live: {

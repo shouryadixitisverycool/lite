@@ -52,6 +52,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
@@ -558,7 +559,7 @@ export function WorkoutScreen({
           accessibilityHint="Goes back. The workout keeps running."
           style={({ pressed }) => [styles.leave, pressed && styles.pressed]}
         >
-          <View style={styles.chevron} />
+          <Icon name="keyboard_arrow_down" />
         </Pressable>
         <View style={styles.grow}>
           <TitleInput
@@ -586,11 +587,15 @@ export function WorkoutScreen({
               accessibilityRole="link"
               accessibilityLabel="Sync stopped: the server rejected a change"
               accessibilityHint="Opens Settings with the changes the server refused"
-              style={({ pressed }) => pressed && styles.pressed}
+              style={({ pressed }) => [
+                styles.syncLink,
+                pressed && styles.pressed,
+              ]}
             >
               <Text role="small" style={styles.syncTrouble}>
-                Sync stopped: the server rejected a change ›
+                Sync stopped: the server rejected a change
               </Text>
+              <Icon name="chevron_right" size="small" color="error" />
             </Pressable>
           )}
         </View>
@@ -602,7 +607,7 @@ export function WorkoutScreen({
           accessibilityLabel="Workout options"
           style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
         >
-          <Text style={styles.menuDots}>•••</Text>
+          <Icon name="more_horiz" color="muted" />
         </Pressable>
       </View>
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
@@ -1142,7 +1147,7 @@ function OpenEntry(props: {
           accessibilityLabel={`${name} options`}
           style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
         >
-          <Text style={styles.menuDots}>•••</Text>
+          <Icon name="more_horiz" color="muted" />
         </Pressable>
       </View>
       {(entry.notes !== null || props.noteFocus > 0) && (
@@ -1277,7 +1282,7 @@ function SetRowView(props: {
         accessibilityState={{ checked: done }}
         accessibilityLabel={`Set ${props.label} done`}
       >
-        <Text style={[styles.checkText, done && styles.onDone]}>✓</Text>
+        <Icon name="check" color={done ? "onDone" : "faint"} />
       </Pressable>
     </View>
   );
@@ -1397,7 +1402,7 @@ function BigCheck(props: {
       accessibilityState={{ checked: done, disabled }}
       accessibilityLabel="This set done"
     >
-      <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
+      <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
     </Pressable>
   );
 }
@@ -1775,6 +1780,7 @@ const useStyles = themedStyles((c, dark) => ({
   grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
   syncTrouble: { color: c.error },
+  syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
   header: {
@@ -1792,23 +1798,12 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // A down chevron: the workout tucks into the bar at the bottom.
-  chevron: {
-    width: 12,
-    height: 12,
-    marginTop: -6,
-    borderRightWidth: 2,
-    borderBottomWidth: 2,
-    borderColor: c.text,
-    transform: [{ rotate: "45deg" }],
-  },
   menu: {
     width: 44,
     height: 48,
     alignItems: "center",
     justifyContent: "center",
   },
-  menuDots: { fontSize: 14, fontWeight: "600", color: c.muted },
   list: { paddingBottom: 8 },
   notes: { paddingHorizontal: 16, paddingBottom: 8 },
   empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
@@ -1888,7 +1883,6 @@ const useStyles = themedStyles((c, dark) => ({
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
   checkDone: { backgroundColor: c.done },
-  checkText: { fontSize: 22, color: c.faint },
   addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
   addExercise: { padding: 4, alignItems: "flex-start" },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
@@ -1951,7 +1945,6 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  bigCheckText: { fontSize: 32, color: c.onPrimary },
   // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
   timedButton: { minHeight: 80, justifyContent: "center" },
   lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },

@@ -156,14 +156,24 @@ export default function ExercisePickerScreen() {
         />
         <ChipRow>
           <Chip
-            label={`${filter.muscle ? muscleLabel(filter.muscle) : "Muscle"} ${panel === "muscle" ? "▴" : "▾"}`}
+            label={filter.muscle ? muscleLabel(filter.muscle) : "Muscle"}
+            trailingIcon={
+              panel === "muscle" ? "keyboard_arrow_up" : "keyboard_arrow_down"
+            }
             accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
             accessibilityHint="Shows the muscle options"
             selected={filter.muscle !== null}
             onPress={() => togglePanel("muscle")}
           />
           <Chip
-            label={`${filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"} ${panel === "equipment" ? "▴" : "▾"}`}
+            label={
+              filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"
+            }
+            trailingIcon={
+              panel === "equipment"
+                ? "keyboard_arrow_up"
+                : "keyboard_arrow_down"
+            }
             accessibilityLabel={`Equipment: ${filter.equipment ? equipmentLabel(filter.equipment) : "Any"}`}
             accessibilityHint="Shows the equipment options"
             selected={filter.equipment !== null}
