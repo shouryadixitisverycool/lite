@@ -1,11 +1,12 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { AppTabBar } from "@/ui/app-tab-bar";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { isTabRoute } from "@/ui/tab-paths";
 import { useColors } from "@/ui/theme";
+import { StageView } from "@/stage/stage";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
@@ -20,8 +21,8 @@ export default function RootLayout() {
     colors: {
       ...base.colors,
       primary: c.primary,
-      background: c.background,
-      card: c.background,
+      background: "transparent",
+      card: "transparent",
       text: c.text,
     },
   };
@@ -29,7 +30,8 @@ export default function RootLayout() {
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
-      <View style={{ flex: 1, backgroundColor: c.background }}>
+      <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>
+        <StageView />
         {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
         <AppStoreProvider footer={<AppTabBar />}>
           {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
@@ -37,6 +39,9 @@ export default function RootLayout() {
           <Stack
             screenOptions={({ route }) => ({
               presentation: "card",
+              headerShown: false,
+              contentStyle: { backgroundColor: "transparent" },
+              animation: "fade",
               ...(isTabRoute(route.name) && {
                 animation: "fade",
                 headerBackVisible: false,
@@ -55,7 +60,7 @@ export default function RootLayout() {
             />
           </Stack>
         </AppStoreProvider>
-      </View>
+      </GestureHandlerRootView>
     </ThemeProvider>
   );
 }

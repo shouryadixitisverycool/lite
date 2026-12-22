@@ -5,4 +5,5 @@ export const Haptic = {
   confirm() {},
   success() {},
   phase() {},
+  turn() {},
 };

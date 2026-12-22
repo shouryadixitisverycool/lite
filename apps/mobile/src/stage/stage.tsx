@@ -1,0 +1,266 @@
+import { type ExpoWebGLRenderingContext, GLView } from "expo-gl";
+import { useIsFocused } from "expo-router";
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  AppState,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { GestureDetector, usePanGesture, useSimultaneousGestures, useTapGesture } from "react-native-gesture-handler";
+import { Haptic } from "@/ui/haptic";
+import { type Scene, stage } from "./engine";
+
+export { stage } from "./engine";
+
+/** True while the system asks for less motion. */
+export function useCalm(): boolean {
+  const [calm, setCalm] = useState(stage.calm);
+  useEffect(() => {
+    let on = true;
+    const apply = (v: boolean) => {
+      stage.calm = v;
+      if (on) setCalm(v);
+    };
+    void AccessibilityInfo.isReduceMotionEnabled().then(apply, () => {});
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", apply);
+    return () => {
+      on = false;
+      sub.remove();
+    };
+  }, []);
+  return calm;
+}
+
+/** Without a GL context the room is just its colour, and every control still works. */
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** The 3D view behind every screen. Rendered once, at the root. */
+export function StageView() {
+  useCalm();
+  useEffect(() => {
+    stage.pause(AppState.currentState === "background");
+    const sub = AppState.addEventListener("change", (s) =>
+      stage.pause(s !== "active"),
+    );
+    return () => {
+      sub.remove();
+      stage.detach();
+    };
+  }, []);
+  return (
+    <Quiet>
+      <View
+        style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onLayout={(e) =>
+          stage.resize(e.nativeEvent.layout.width, e.nativeEvent.layout.height)
+        }
+      >
+        <GLView
+          style={StyleSheet.absoluteFill}
+          msaaSamples={4}
+          onContextCreate={(gl: ExpoWebGLRenderingContext) => {
+            try {
+              stage.attach(gl);
+            } catch (e) {
+              // An old GPU without what the shaders need: no bodies, all controls.
+              if (__DEV__) console.warn("stage", e);
+            }
+          }}
+        />
+      </View>
+    </Quiet>
+  );
+}
+
+/** Puts a scene on the stage while this screen is focused. Memoize it; a new object re-aims. */
+export function useScene(scene: Scene | null) {
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused && scene) stage.setScene(scene);
+  }, [focused, scene]);
+}
+
+/** Children that follow a figure's head or feet. Hidden from touches unless `touchable`. */
+export function Follow({
+  id,
+  point,
+  dx = 0,
+  dy = 0,
+  width = 140,
+  touchable = false,
+  children,
+}: {
+  id: string;
+  point: "head" | "feet";
+  dx?: number;
+  dy?: number;
+  width?: number;
+  touchable?: boolean;
+  children: ReactNode;
+}) {
+  const at = useRef(new Animated.ValueXY({ x: -999, y: -999 })).current;
+  const last = useRef({ x: -999, y: -999 });
+  useEffect(() => {
+    const move = () => {
+      const p = stage.where(id, point);
+      if (!p) return;
+      if (Math.abs(p.x - last.current.x) + Math.abs(p.y - last.current.y) < 0.3)
+        return;
+      last.current = p;
+      at.setValue(p);
+    };
+    move();
+    return stage.onFrame(move);
+  }, [at, id, point]);
+  return (
+    <Animated.View
+      style={[
+        styles.follow,
+        {
+          width,
+          marginLeft: -width / 2 + dx,
+          marginTop: dy,
+          pointerEvents: touchable ? "box-none" : "none",
+          transform: at.getTranslateTransform(),
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
+ * The touch area over a body. Drag sideways to turn it, tap a muscle or a
+ * person. Vertical drags are left to whatever scrolls around it.
+ */
+export function BodyTouch({
+  id,
+  onMuscle,
+  onPerson,
+  onSwipe,
+  onSide,
+  style,
+  children,
+  label,
+  onStep,
+  valueText,
+}: {
+  /** The figure that turns under the finger. Null for a room, where drags are swipes. */
+  id: string | null;
+  onMuscle?: (muscle: number, id: string) => void;
+  onPerson?: (id: string) => void;
+  /** A sideways flick, when there is no figure to turn. -1 is a flick to the left. */
+  onSwipe?: (direction: -1 | 1) => void;
+  onSide?: (side: "front" | "back") => void;
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+  label?: string;
+  /** Screen readers step through muscles or people with this instead of dragging. */
+  onStep?: (direction: -1 | 1) => void;
+  valueText?: string;
+}) {
+  const box = useRef<View>(null);
+  const offset = useRef({ x: 0, y: 0 });
+  const measure = useCallback(() => {
+    box.current?.measureInWindow((x, y) => {
+      offset.current = { x: x || 0, y: y || 0 };
+    });
+  }, []);
+  const side = useRef<"front" | "back">("front");
+  const lastX = useRef(0);
+  const pan = usePanGesture({
+    runOnJS: true,
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-22, 22],
+    onActivate: () => {
+      lastX.current = 0;
+      stage.wake();
+    },
+    onUpdate: (e) => {
+      if (!id) return;
+      stage.spinBy(id, (e.translationX - lastX.current) * 0.0125);
+      lastX.current = e.translationX;
+    },
+    onDeactivate: (e) => {
+      if (id) {
+        const now = stage.release(id, e.velocityX * 0.0125);
+        if (now !== side.current) {
+          side.current = now;
+          Haptic.turn();
+          onSide?.(now);
+        }
+      } else if (Math.abs(e.translationX) > 36 || Math.abs(e.velocityX) > 400)
+        onSwipe?.(e.translationX < 0 ? -1 : 1);
+    },
+  });
+  const tap = useTapGesture({
+    runOnJS: true,
+    maxDuration: 400,
+    onDeactivate: (e) => {
+      const hit = stage.pick(
+        e.x + offset.current.x,
+        e.y + offset.current.y,
+        id && !onPerson ? id : undefined,
+      );
+      if (!hit) return;
+      if (onMuscle && hit.muscle !== null && (id === null || hit.id === id))
+        onMuscle(hit.muscle, hit.id);
+      else onPerson?.(hit.id);
+    },
+  });
+  const gesture = useSimultaneousGestures(pan, tap);
+  const actions = useMemo(
+    () => (onStep ? [{ name: "increment" }, { name: "decrement" }] : undefined),
+    [onStep],
+  );
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        ref={box}
+        onLayout={measure}
+        style={style}
+        collapsable={false}
+        {...(label && {
+          accessible: true,
+          accessibilityLabel: label,
+          accessibilityRole: onStep ? ("adjustable" as const) : ("image" as const),
+          ...(valueText && { accessibilityValue: { text: valueText } }),
+          ...(actions && {
+            accessibilityActions: actions,
+            onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) =>
+              onStep?.(e.nativeEvent.actionName === "increment" ? 1 : -1),
+          }),
+        })}
+      >
+        {children}
+      </View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  follow: { position: "absolute", left: 0, top: 0, alignItems: "center" },
+});

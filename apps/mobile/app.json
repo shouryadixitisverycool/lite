@@ -36,7 +36,8 @@
       ],
       "expo-sqlite",
       "expo-secure-store",
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
