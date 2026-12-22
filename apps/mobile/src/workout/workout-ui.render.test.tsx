@@ -387,6 +387,7 @@ describe("active workout", () => {
   let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
+  let appStateSpy: jest.SpiedFunction<typeof AppState.addEventListener>;
 
   beforeEach(() => {
     mockSecureStore.clear();
@@ -408,6 +409,8 @@ describe("active workout", () => {
     net = installFakeServer();
     appStateBefore = AppState.currentState;
     (AppState as { currentState: unknown }).currentState = "active";
+    appStateSpy = jest.spyOn(AppState, "addEventListener");
+    appStateSpy.mockClear();
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
@@ -440,6 +443,15 @@ describe("active workout", () => {
     if (unhandled.length > 0)
       throw new Error(`Unhandled fetches:\n${unhandled.join("\n")}`);
   });
+
+  /** Sends the app to the back or the front, as Android does. */
+  const appState = async (state: "active" | "background") => {
+    (AppState as { currentState: unknown }).currentState = state;
+    await act(async () => {
+      for (const [event, handler] of appStateSpy.mock.calls)
+        if (event === "change") handler(state);
+    });
+  };
 
   async function open() {
     jest.useFakeTimers({ now: NOW });
@@ -1053,21 +1065,10 @@ describe("active workout", () => {
           ...over,
         }),
       );
-    /** Sends the app to the back or the front, as Android does. */
-    const appState = async (state: "active" | "background") => {
-      (AppState as { currentState: unknown }).currentState = state;
-      await act(async () => {
-        for (const [event, handler] of appStateSpy.mock.calls)
-          if (event === "change") handler(state);
-      });
-    };
-    let appStateSpy: jest.SpiedFunction<typeof AppState.addEventListener>;
-
     beforeEach(() => {
       mockRestNotification.show.mockClear();
       mockRestNotification.hide.mockClear();
       haptics().mockClear();
-      appStateSpy = jest.spyOn(AppState, "addEventListener");
     });
 
     it("moves the alarm with −15, +15 and a preset, and cancels it on Skip", async () => {
@@ -1485,8 +1486,10 @@ describe("active workout", () => {
       await press("Start");
       expect(setStartAlarm.mock.calls).toEqual([[startsAt]]);
       expect(cancelStartAlarm).not.toHaveBeenCalled();
-      // Android runs no timer while paused, so the first one back is late and the alarm has vibrated.
-      jest.setSystemTime(Date.now() + 20_000);
+      // Android runs no timer while paused. Unlocked right after the alarm vibrated, the late one stays quiet.
+      await appState("background");
+      jest.setSystemTime(startsAt + 300);
+      await appState("active");
       await tick(5_000);
       expect(vibrate).not.toHaveBeenCalled();
       expect(setStartAlarm).toHaveBeenCalledTimes(1);

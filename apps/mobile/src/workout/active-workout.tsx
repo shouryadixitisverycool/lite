@@ -270,24 +270,40 @@ export function useStopwatchState(
   return stopwatch && stopwatchState(stopwatch, Date.now());
 }
 
+/** When the app last came to the front. An alert due before that came from its alarm. */
+function useInFrontSince() {
+  const inFrontSince = useRef(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    const track = (s: typeof AppState.currentState) => {
+      inFrontSince.current =
+        s === "active" ? Date.now() : Number.POSITIVE_INFINITY;
+    };
+    track(AppState.currentState);
+    const sub = AppState.addEventListener("change", track);
+    return () => sub.remove();
+  }, []);
+  return inFrontSince;
+}
+
 /**
  * Vibrates once when the countdown ends, on any screen. Android pauses the
  * timer in the background, so there the alarm vibrates and a late timer says nothing.
  */
 function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
+  const inFrontSince = useInFrontSince();
   useEffect(() => {
     if (!stopwatch) return;
     const wait = stopwatch.startedAt - Date.now();
     if (wait <= 0) return;
     const id = setTimeout(() => {
-      if (Date.now() - stopwatch.startedAt < 1000) Haptic.start();
+      if (stopwatch.startedAt >= inFrontSince.current) Haptic.start();
     }, wait);
     setStartAlarm(stopwatch.startedAt);
     return () => {
       clearTimeout(id);
       cancelStartAlarm();
     };
-  }, [stopwatch]);
+  }, [stopwatch, inFrontSince]);
   return null;
 }
 
@@ -316,17 +332,7 @@ function RestAlerts({
   }, [timer]);
   const phase = timer ? restState(timer, Date.now()).phase : undefined;
 
-  // When the app last came to the front. A phase that changed before that had its alert from the alarm.
-  const inFrontSince = useRef(Number.POSITIVE_INFINITY);
-  useEffect(() => {
-    const track = (s: typeof AppState.currentState) => {
-      inFrontSince.current =
-        s === "active" ? Date.now() : Number.POSITIVE_INFINITY;
-    };
-    track(AppState.currentState);
-    const sub = AppState.addEventListener("change", track);
-    return () => sub.remove();
-  }, []);
+  const inFrontSince = useInFrontSince();
 
   // Undefined until the first run, which also clears what an ended rest left on the lock screen.
   const shown = useRef<
@@ -349,6 +355,6 @@ function RestAlerts({
     if (phaseChanged && changedAt >= inFrontSince.current) Haptic.phase();
     shown.current = { timer, phase, direction };
     showRestNotification(timer, direction);
-  }, [timer, phase, direction]);
+  }, [timer, phase, direction, inFrontSince]);
   return null;
 }
