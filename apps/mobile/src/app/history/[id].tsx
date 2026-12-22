@@ -42,6 +42,7 @@ import {
 } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -105,6 +106,13 @@ export default function SelfWorkoutScreen() {
   const [deleting, setDeleting] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
+  useVisibleWorkout(id);
+  const awaiting = useAwaitingWorkout(data === null && !left.current, refresh);
+  // A reaction to the workout you're doing: it has its own screen.
+  const training = data?.workout.finishedAt === null;
+  useEffect(() => {
+    if (training) router.dismissTo("/workout");
+  }, [training, router]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -124,7 +132,15 @@ export default function SelfWorkoutScreen() {
   const header = (
     <Stack.Screen options={{ title: "", headerShown: !afterFinish }} />
   );
-  if (data === undefined || left.current) return header;
+  if (data === undefined || left.current || training) return header;
+
+  if (awaiting)
+    return (
+      <View style={styles.message}>
+        {header}
+        <Text role="small">Loading workout…</Text>
+      </View>
+    );
 
   if (data === null) {
     return (
@@ -140,25 +156,6 @@ export default function SelfWorkoutScreen() {
   }
 
   const { workout } = data;
-  if (workout.finishedAt === null) {
-    return (
-      <View style={styles.message}>
-        {header}
-        <Text role="heading">You're still training</Text>
-        <Text role="small">
-          This workout is open. Finish it to see its summary here.
-        </Text>
-        <View style={styles.messageAction}>
-          <Button
-            label="Go to workout"
-            kind="primary"
-            onPress={() => router.dismissTo("/workout")}
-          />
-        </View>
-      </View>
-    );
-  }
-
   const unit = app.weightUnit;
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.

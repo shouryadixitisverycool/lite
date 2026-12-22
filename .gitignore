@@ -9,6 +9,13 @@
 .env.*
 !.env.example
 
+# Firebase files for push notifications (docs/push-notifications.md)
+google-services.json
+service-account.json
+*firebase-adminsdk*.json
+/firebase/
+/deploy/firebase/
+
 # Node / Expo
 node_modules/
 .expo/

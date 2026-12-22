@@ -36,6 +36,7 @@ func TestLoadAll(t *testing.T) {
 		"LITE_TRUSTED_PROXIES":    "127.0.0.1, 172.16.0.0/12,::1",
 		"LITE_PUBLIC_URL":         "HTTPS://lite.example.com/",
 		"LITE_LIVE_PING_INTERVAL": "2s",
+		"LITE_FIREBASE_DIR":       "/firebase",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,8 @@ func TestLoadAll(t *testing.T) {
 	if c.HTTPAddr != "127.0.0.1:9000" || c.AdminAddr != "127.0.0.1:6060" || c.LogLevel != slog.LevelDebug ||
 		c.LogFormat != "text" || c.ShutdownTimeout != 3*time.Second ||
 		fmt.Sprint(c.TrustedProxies) != "[127.0.0.1/32 172.16.0.0/12 ::1/128]" ||
-		c.PublicURL != "https://lite.example.com" || c.LivePingInterval != 2*time.Second {
+		c.PublicURL != "https://lite.example.com" || c.LivePingInterval != 2*time.Second ||
+		c.FirebaseDir != "/firebase" {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }

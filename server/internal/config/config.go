@@ -41,6 +41,9 @@ type Config struct {
 	// LivePingInterval is how often /v1/live pings each socket. Zero uses the
 	// protocol default of 30s. Tests shorten it so silent drops show up fast.
 	LivePingInterval time.Duration
+	// FirebaseDir holds the two Firebase files that turn on push
+	// notifications. Empty, or a folder without them, leaves push off.
+	FirebaseDir string
 }
 
 // Defaults for optional variables.
@@ -151,6 +154,8 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
 	}
+
+	c.FirebaseDir = strings.TrimSpace(getenv("LITE_FIREBASE_DIR"))
 
 	if v := strings.TrimSpace(getenv("LITE_PUBLIC_URL")); v != "" {
 		u, err := url.Parse(v)

@@ -1,0 +1,155 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import type { PushCategory, PushSettings } from "@/account/client";
+import { useAppStore } from "@/data/app-store";
+import { accountApi } from "@/settings/account-api";
+import { notify } from "@/settings/confirm";
+import { useMounted } from "@/settings/hooks";
+import { PushNative } from "./native";
+
+// Marks the screen in front. A screen opened on top mounts before the one below
+// loses focus, so only the current owner may clear the visible workout.
+let owner: symbol | null = null;
+
+/** Keeps alerts about this workout quiet, and clears shown ones, while its screen is in front. */
+export function useVisibleWorkout(id: string | null) {
+  useFocusEffect(
+    useCallback(() => {
+      if (id === null) return;
+      const mine = Symbol(id);
+      owner = mine;
+      const update = (state: unknown) => {
+        if (owner === mine)
+          PushNative.setVisibleWorkout(state === "active" ? id : null);
+      };
+      update(AppState.currentState);
+      const sub = AppState.addEventListener("change", update);
+      return () => {
+        sub.remove();
+        if (owner !== mine) return;
+        owner = null;
+        PushNative.setVisibleWorkout(null);
+      };
+    }, [id]),
+  );
+}
+
+// Long enough for a slow connection, short enough that "gone" still shows up.
+const ARRIVAL_TIMEOUT_MS = 10_000;
+
+/**
+ * A tapped alert can open a workout this phone hasn't pulled yet. While
+ * `missing`, asks for a sync and returns true until one succeeds, so the screen
+ * can wait before saying the workout is gone. Offline it gives up after a while.
+ */
+export function useAwaitingWorkout(
+  missing: boolean,
+  refresh: () => Promise<void>,
+): boolean {
+  const { engine } = useAppStore().sync;
+  // Which read was waited for, so another workout on the same screen waits too.
+  const [waitedFor, setWaitedFor] = useState<unknown>(null);
+  const waited = waitedFor === refresh;
+  useEffect(() => {
+    if (!missing || waited) return;
+    let active = true;
+    const done = () => {
+      if (active) setWaitedFor(() => refresh);
+    };
+    const timer = setTimeout(done, ARRIVAL_TIMEOUT_MS);
+    const unsubscribe = engine.subscribe((e) => {
+      if (e.type === "cycle_succeeded") void refresh().then(done);
+    });
+    engine.trigger("manual_refresh");
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [engine, missing, waited, refresh]);
+  return missing && !waited;
+}
+
+export type PushState =
+  | { kind: "loading" }
+  /** This phone, or this server, has no push. */
+  | { kind: "unavailable"; reason: "platform" | "server" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; allowed: boolean; categories: PushSettings["categories"] };
+
+/** What the notification settings show and do. */
+export function usePushSettings() {
+  const app = useAppStore();
+  const mounted = useMounted();
+  const [state, setState] = useState<PushState>(() =>
+    PushNative.supported
+      ? { kind: "loading" }
+      : { kind: "unavailable", reason: "platform" },
+  );
+
+  const load = useCallback(() => {
+    if (!PushNative.supported) return;
+    void accountApi(app.session)
+      .getPushSettings()
+      .then((r) => {
+        if (!mounted.current) return;
+        if (!r.ok) {
+          return setState(
+            r.kind === "not_found"
+              ? { kind: "unavailable", reason: "server" }
+              : { kind: "error", message: r.message },
+          );
+        }
+        setState(
+          r.settings.enabled
+            ? {
+                kind: "ready",
+                allowed: PushNative.isAllowed(),
+                categories: r.settings.categories,
+              }
+            : { kind: "unavailable", reason: "server" },
+        );
+      });
+  }, [app.session, mounted]);
+
+  // Coming back from Android's settings may have changed the permission.
+  useEffect(() => {
+    load();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active")
+        setState((p) =>
+          p.kind === "ready" ? { ...p, allowed: PushNative.isAllowed() } : p,
+        );
+    });
+    return () => sub.remove();
+  }, [load]);
+
+  const allow = async () => {
+    const allowed = await PushNative.ask();
+    if (mounted.current)
+      setState((p) => (p.kind === "ready" ? { ...p, allowed } : p));
+    if (allowed) await app.push.refresh(true);
+  };
+
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  /** Switches at once, and shows what the server has if it refuses. */
+  const setCategory = (category: PushCategory, on: boolean) => {
+    setState((p) =>
+      p.kind === "ready"
+        ? { ...p, categories: { ...p.categories, [category]: on } }
+        : p,
+    );
+    // One at a time, so the last tap is also the last one saved.
+    saving.current = saving.current.then(async () => {
+      const r = await accountApi(app.session).setPushCategory(category, on);
+      if (r.ok || !mounted.current) return;
+      // After the saves already waiting, or it could read the server before them.
+      void saving.current.then(load);
+      notify("Couldn't change notifications", r.message);
+    });
+    return saving.current;
+  };
+
+  return { state, reload: load, allow, setCategory };
+}

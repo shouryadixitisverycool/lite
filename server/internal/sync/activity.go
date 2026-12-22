@@ -1,0 +1,138 @@
+package sync
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ActivityKind names something a push did that a friend may want to hear
+// about. The values are also the notification categories on the wire and the
+// Android channel IDs, so never rename one.
+type ActivityKind string
+
+// The activities Push reports. A new one needs a case in activityLog.add, a
+// rule and a query in internal/push, and a channel and text in the app's
+// push-notifications module.
+const (
+	ActivityStarted  ActivityKind = "friendStarted"
+	ActivityFinished ActivityKind = "friendFinished"
+	ActivityPR       ActivityKind = "friendPr"
+	ActivityReaction ActivityKind = "reaction"
+)
+
+// Activity is one thing that happened, taken from an applied operation.
+type Activity struct {
+	Kind       ActivityKind
+	ActorID    uuid.UUID
+	WorkoutID  uuid.UUID
+	OccurredAt time.Time // the phone's clock
+}
+
+// ActivitySink receives what a push did, after its transaction commits. It
+// runs on the request goroutine, so it must return at once and can't fail.
+type ActivitySink interface {
+	RecordActivity([]Activity)
+}
+
+// activityLog collects activities while Push applies operations. It reads the
+// operations rather than the resulting rows, because only the operation tells
+// a PR set just now from one a recompute or a Hevy import found: completing a
+// set sends completedAt and prKinds together, correcting one sends the new
+// numbers with prKinds, and a recompute sends prKinds alone.
+type activityLog struct {
+	known map[uuid.UUID]struct{} // workouts that existed before this push
+	list  []Activity
+}
+
+func newActivityLog(state *pushState) *activityLog {
+	l := &activityLog{known: make(map[uuid.UUID]struct{}, len(state.workouts))}
+	for id := range state.workouts {
+		l.known[id] = struct{}{}
+	}
+	return l
+}
+
+// add looks at one applied operation. A nil log records nothing.
+func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now time.Time) {
+	if l == nil || op.kind != KindUpsert {
+		return
+	}
+	record := func(kind ActivityKind, workoutID uuid.UUID, at time.Time) {
+		l.list = append(l.list, Activity{Kind: kind, ActorID: userID, WorkoutID: workoutID, OccurredAt: at})
+	}
+	switch op.entity {
+	case EntityWorkout:
+		w := state.workouts[op.id]
+		if w == nil || w.source != "app" {
+			return
+		}
+		if at, ok := timeField(op, "finishedAt"); ok {
+			record(ActivityFinished, op.id, at)
+			return
+		}
+		if _, existed := l.known[op.id]; existed {
+			return // an edit
+		}
+		if at, ok := timeField(op, "startedAt"); ok {
+			record(ActivityStarted, op.id, at)
+		}
+	case EntitySet:
+		prs, ok := parsePRKinds(op.fields["prKinds"])
+		if !ok || len(prs) == 0 {
+			return
+		}
+		set := state.sets[op.id]
+		if set == nil {
+			return
+		}
+		at, ok := timeField(op, "completedAt")
+		if !ok {
+			if set.completedAt == nil || !changesSet(op) {
+				return
+			}
+			at = *set.completedAt
+		}
+		if w := state.workouts[set.workoutID]; w == nil || w.source != "app" {
+			return
+		}
+		record(ActivityPR, set.workoutID, at)
+	case EntityReaction:
+		r := state.reactions[op.id]
+		if r == nil || r.removed {
+			return
+		}
+		// Reactions carry no time of their own. The operation ID does.
+		at := now
+		if op.raw.OpID.Version() == 7 {
+			sec, nsec := op.raw.OpID.Time().UnixTime()
+			at = time.Unix(sec, nsec)
+		}
+		record(ActivityReaction, r.workoutID, at)
+	}
+}
+
+// changesSet reports whether a set operation changes what was lifted, or turns
+// a warm-up into a set that counts.
+func changesSet(op *parsedOp) bool {
+	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM"} {
+		if _, ok := op.fields[f]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// timeField returns a timestamp the operation sets, and false if it leaves the
+// field alone or clears it.
+func timeField(op *parsedOp, name string) (time.Time, bool) {
+	raw, ok := op.fields[name]
+	if !ok {
+		return time.Time{}, false
+	}
+	t, ok := parseNullableTimestamp(raw)
+	if !ok || t == nil {
+		return time.Time{}, false
+	}
+	return *t, true
+}

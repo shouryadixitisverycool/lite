@@ -19,7 +19,7 @@ import {
 } from "react";
 import { AppState, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Session } from "@/account/client";
+import { getPushSettings, type Session, setPushToken } from "@/account/client";
 import {
   clearSession,
   loadSession,
@@ -28,6 +28,12 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { Onboarding } from "@/onboarding/onboarding";
+import { PushNative } from "@/push/native";
+import {
+  createPushRegistration,
+  type PushRegistration,
+} from "@/push/registration";
+import { usePushRegistration } from "@/push/use-registration";
 import {
   cycleChangedRows,
   type SyncLoop,
@@ -58,6 +64,8 @@ export interface AppStore extends LocalDb {
   /** The profile's unit for showing and entering weights. Weights stay grams in the store. */
   weightUnit: WeightUnit;
   sync: SyncLoop;
+  /** Keeps this phone's push token registered with the server. */
+  push: PushRegistration;
   /**
    * Signs out on purpose. Runs `revoke` (the server sign-out, which may ask the
    * user), then stops sync, forgets the session and shows onboarding. While
@@ -71,7 +79,10 @@ export interface AppStore extends LocalDb {
 }
 
 interface AppStoreHooks {
-  signOut(sync: SyncLoop, revoke?: () => Promise<boolean>): Promise<boolean>;
+  signOut(
+    app: Pick<AppStore, "sync" | "push">,
+    revoke?: () => Promise<boolean>,
+  ): Promise<boolean>;
   refreshProfile(): Promise<void>;
 }
 
@@ -105,6 +116,13 @@ async function openAppStore(
         generateId: local.newId,
         createSocket: createLiveSocket,
       });
+  const auth = { serverUrl: session.serverUrl, token: session.token };
+  const push = createPushRegistration({
+    native: PushNative,
+    deviceId: session.deviceId,
+    getSettings: () => getPushSettings(auth),
+    sendToken: (pushToken) => setPushToken({ ...auth, pushToken }),
+  });
   return {
     ...local,
     session,
@@ -113,7 +131,8 @@ async function openAppStore(
     ownerId,
     weightUnit,
     sync,
-    signOut: (revoke) => hooks.signOut(sync, revoke),
+    push,
+    signOut: (revoke) => hooks.signOut({ sync, push }, revoke),
     refreshProfile: hooks.refreshProfile,
   };
 }
@@ -176,6 +195,9 @@ export function AppStoreProvider({
       .then(
         ({ l, s, pendingFor, createSync }) => {
           if (!active) return;
+          // Signed out, or the keystore couldn't read the session. Push keeps
+          // its own copy, so without this the last account's alerts go on.
+          if (!s) void PushNative.forgetSaved();
           setLocal(l);
           setSession(s);
           setPreviewSync(() => createSync);
@@ -197,7 +219,7 @@ export function AppStoreProvider({
   useEffect(() => {
     if (!local || !session || resumeProfile) return;
     const hooks: AppStoreHooks = {
-      signOut: async (sync, revoke) => {
+      signOut: async ({ sync, push }, revoke) => {
         signingOut.current = true;
         const go = !revoke || (await revoke().catch(() => false));
         if (!go) {
@@ -208,6 +230,8 @@ export function AppStoreProvider({
           return false;
         }
         sync.stop();
+        // Not awaited: offline, dropping the token can take a while.
+        void push.signOut();
         signingOut.current = false;
         await clearSession().catch(() => {});
         setApp(null);
@@ -244,6 +268,7 @@ export function AppStoreProvider({
     // sign-in. Local rows and the outbox stay, and the same account keeps
     // them; they push once it signs in again.
     const signInAgain = () => {
+      void app.push.signOut();
       void clearSession().catch(() => {});
       setSignedOut(true);
       setApp(null);
@@ -271,6 +296,7 @@ export function AppStoreProvider({
       app.sync.stop();
     };
   }, [app]);
+  usePushRegistration(app);
   // Same object unless the unit changed, so a cycle doesn't re-render every screen.
   const value = useMemo(
     () =>

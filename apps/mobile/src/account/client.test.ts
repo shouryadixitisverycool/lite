@@ -2,8 +2,11 @@ import { PROTOCOL_VERSION } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   createServerInvite,
+  getPushSettings,
   listDevices,
   revokeDevice,
+  setPushCategory,
+  setPushToken,
   signIn,
   signOut,
   signUp,
@@ -637,5 +640,69 @@ describe("createServerInvite", () => {
         "Couldn't reach the server. Check your connection and try again.",
     });
     expect(badUrl.calls).toHaveLength(0);
+  });
+});
+
+describe("push notifications", () => {
+  const firebase = {
+    projectId: "lite-demo",
+    appId: "1:1:android:a",
+    apiKey: "key",
+    senderId: "1",
+  };
+  const get = (reply: Reply) =>
+    getPushSettings({
+      ...AUTH_BASE,
+      fetch: fakeServer({ "/v1/push": reply }).fetch,
+    });
+
+  it("reads the setup, on or off", async () => {
+    const categories = { friendStarted: true, reaction: false };
+    expect(
+      await get({ status: 200, body: { enabled: true, firebase, categories } }),
+    ).toEqual({ ok: true, settings: { enabled: true, firebase, categories } });
+    expect(
+      await get({
+        status: 200,
+        body: { enabled: false, firebase: null, categories },
+      }),
+    ).toEqual({
+      ok: true,
+      settings: { enabled: false, firebase: null, categories },
+    });
+  });
+
+  it("tells a server without push from a broken reply", async () => {
+    expect(await get({ status: 404 })).toMatchObject({ kind: "not_found" });
+    expect(
+      await get({
+        status: 200,
+        body: { enabled: true, firebase: { projectId: "x" }, categories: {} },
+      }),
+    ).toMatchObject({ kind: "server_error" });
+  });
+
+  it("sends the token and one category as JSON", async () => {
+    const { fetch, calls } = fakeServer({
+      "/v1/push/token": { status: 204 },
+      "/v1/push/categories": { status: 200, body: {} },
+    });
+    const auth = { ...AUTH_BASE, fetch };
+    expect(await setPushToken({ ...auth, pushToken: "abc" })).toEqual({
+      ok: true,
+    });
+    expect(
+      await setPushCategory({ ...auth, category: "friendPr", on: false }),
+    ).toEqual({ ok: true });
+    expect(
+      calls.map(({ method, body, headers }) => [
+        method,
+        body,
+        headers["Content-Type"],
+      ]),
+    ).toEqual([
+      ["PUT", { token: "abc" }, "application/json"],
+      ["PATCH", { friendPr: false }, "application/json"],
+    ]);
   });
 });

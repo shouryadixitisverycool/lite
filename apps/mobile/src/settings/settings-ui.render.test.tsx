@@ -16,6 +16,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router } from "expo-router";
 import {
   act,
   cleanup,
@@ -59,6 +60,28 @@ jest.mock("@lite/core", () => {
           if (mockImportGate) await mockImportGate;
         },
       }),
+  };
+});
+
+const mockPush = {
+  allowed: true,
+  isAllowed: () => mockPush.allowed,
+  register: jest.fn(async (..._args: string[]) => "push-token"),
+  unregister: jest.fn(async (_deviceId: string) => {}),
+  unregisterSaved: jest.fn(async () => {}),
+  setFriends: jest.fn(),
+  setVisibleWorkout: jest.fn(),
+  openSettings: jest.fn(),
+};
+
+jest.mock("expo", () => {
+  const actual = jest.requireActual<typeof import("expo")>("expo");
+  return {
+    ...actual,
+    requireOptionalNativeModule: (name: string) =>
+      name === "PushNotifications"
+        ? mockPush
+        : actual.requireOptionalNativeModule(name),
   };
 });
 
@@ -232,6 +255,19 @@ function installFakeServer() {
     logoutStatus: 204 as 204 | 401,
     /** Logout revokes the token, then the connection drops before the reply. */
     revokeThenFail: false,
+    /** 404 is a server from before push. */
+    push: {
+      status: 200,
+      enabled: true,
+      failPatch: false,
+      categories: {
+        friendStarted: true,
+        friendFinished: true,
+        friendPr: true,
+        reaction: true,
+        fromTheFuture: true,
+      } as Record<string, boolean>,
+    },
     devices: [
       {
         id: DEVICE_ID,
@@ -254,6 +290,7 @@ function installFakeServer() {
   const unhandled: string[] = [];
   const calls: string[] = [];
   const pushedEntities: string[] = [];
+  const pushTokens: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
   const json = (status: number, body: unknown) => ({
@@ -330,6 +367,28 @@ function installFakeServer() {
           code: "LIFT-2026",
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
+      if (url.pathname === "/v1/push" && method === "GET")
+        return json(server.push.status, {
+          enabled: server.push.enabled,
+          firebase: server.push.enabled
+            ? {
+                projectId: "lite-demo",
+                appId: "1:1:android:a",
+                apiKey: "key",
+                senderId: "1",
+              }
+            : null,
+          categories: server.push.categories,
+        });
+      if (url.pathname === "/v1/push/token" && method === "PUT") {
+        pushTokens.push(JSON.parse(init?.body ?? "{}").token);
+        return json(204, null);
+      }
+      if (url.pathname === "/v1/push/categories" && method === "PATCH") {
+        if (server.push.failPatch) return json(503, { error: "unavailable" });
+        Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
+        return json(200, {});
+      }
       if (url.pathname === "/v1/logout" && method === "POST") {
         if (server.revokeThenFail) {
           // The token is gone, but the reply never arrives.
@@ -357,6 +416,7 @@ function installFakeServer() {
     server,
     calls,
     pushedEntities,
+    pushTokens,
     unhandled,
     restore() {
       globalThis.fetch = originalFetch;
@@ -381,6 +441,10 @@ describe("settings and Hevy import", () => {
     mockKvStore.set("splashSeen", "1");
     mockPicked = { canceled: true };
     mockImportGate = null;
+    mockPush.allowed = true;
+    mockPush.register.mockClear();
+    mockPush.unregister.mockClear();
+    mockPush.unregisterSaved.mockClear();
     mockSecureStore.set(
       "session",
       JSON.stringify({
@@ -701,6 +765,125 @@ describe("settings and Hevy import", () => {
       await answerAlert("Couldn't reach lite.example.test", "Cancel");
       expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
       expect(mockSecureStore.has("session")).toBe(true);
+    });
+  });
+
+  describe("notifications", () => {
+    const toggle = (name: string) => screen.getByRole("switch", { name });
+
+    it("drops the last account's alerts when launch finds no session", async () => {
+      mockSecureStore.delete("session");
+      await open("/settings");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await waitFor(() =>
+        expect(mockPush.unregisterSaved).toHaveBeenCalledTimes(1),
+      );
+      expect(mockPush.setFriends).toHaveBeenLastCalledWith("{}");
+      expect(mockPush.register).not.toHaveBeenCalled();
+    });
+
+    it("registers this phone and signs it out of push", async () => {
+      await open("/settings");
+      expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
+      expect(mockPush.register).toHaveBeenCalledWith(
+        "lite-demo",
+        "1:1:android:a",
+        "key",
+        "1",
+        DEVICE_ID,
+      );
+      expect(net.pushTokens).toEqual(["push-token"]);
+      expect(mockPush.setFriends).toHaveBeenCalledWith("{}");
+      expect(mockPush.unregister).not.toHaveBeenCalled();
+      expect(mockPush.unregisterSaved).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answerAlert("Sign out?", "Sign out");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
+    });
+
+    it("switches a category, and back when the server refuses", async () => {
+      await open("/settings");
+      expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
+      await fireEvent.press(toggle("A friend hits a PR"));
+      await waitFor(() =>
+        expect(net.server.push.categories.friendPr).toBe(false),
+      );
+      expect(toggle("A friend hits a PR")).not.toBeChecked();
+
+      net.server.push.failPatch = true;
+      await fireEvent.press(toggle("A friend starts training"));
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't change notifications",
+        ),
+      );
+      expect(toggle("A friend starts training")).toBeChecked();
+    });
+
+    it("asks for the permission from settings, and gets no token before", async () => {
+      mockPush.allowed = false;
+      await open("/settings");
+      const button = await screen.findByRole("button", {
+        name: "Turn on notifications",
+      });
+      expect(mockPush.register).not.toHaveBeenCalled();
+      // Android won't ask again here, so lite opens its settings. The user allows it there.
+      mockPush.openSettings.mockImplementation(() => {
+        mockPush.allowed = true;
+      });
+      await fireEvent.press(button);
+      await waitFor(() => expect(net.pushTokens).toEqual(["push-token"]));
+      expect(
+        screen.queryByRole("button", { name: "Turn on notifications" }),
+      ).toBeNull();
+    });
+
+    it.each([
+      ["has push off", { enabled: false }],
+      ["is from before push", { status: 404 }],
+    ])("says so when the server %s", async (_, push) => {
+      Object.assign(net.server.push, push);
+      await open("/settings");
+      expect(
+        await screen.findByText(/This server doesn't send notifications/),
+      ).toBeTruthy();
+      expect(mockPush.register).not.toHaveBeenCalled();
+    });
+
+    it("keeps the workout on screen quiet", async () => {
+      await open(`/history/${LITE_WORKOUT}`);
+      expect(await screen.findByText("Save as routine")).toBeTruthy();
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(LITE_WORKOUT);
+      await cleanup();
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith("");
+    });
+
+    it("goes on tracking the workout opened on top of another", async () => {
+      const other = LITE_WORKOUT.replace(/b1$/, "b2");
+      net.server.workouts.push({ ...liteWorkout(), id: other });
+      const screenRouter = await open(`/history/${LITE_WORKOUT}`);
+      expect(await screen.findByText("Save as routine")).toBeTruthy();
+      await act(async () => router.push(`/history/${other}`));
+      await waitFor(() => expect(screenRouter.getPathname()).toContain(other));
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(other);
+      await act(async () => router.back());
+      expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(LITE_WORKOUT);
+    });
+
+    it("opens the running workout from an alert about it", async () => {
+      net.server.workouts.push({
+        ...liteWorkout(),
+        id: LITE_WORKOUT.replace(/b1$/, "b3"),
+        finishedAt: null,
+      });
+      const id = LITE_WORKOUT.replace(/b1$/, "b3");
+      const result = await open(`/history/${id}`);
+      await waitFor(() => expect(result.getPathname()).toBe("/workout"));
+      await waitFor(() =>
+        expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(id),
+      );
     });
   });
 

@@ -53,12 +53,16 @@ type Notifier interface {
 type Service struct {
 	pool     *pgxpool.Pool
 	notifier Notifier
+	activity ActivitySink
 	now      func() time.Time
 }
 
 // Options configures optional hooks on Service.
 type Options struct {
 	Notifier Notifier
+	// Activity hears what each push did, for push notifications. Nil when
+	// they're off.
+	Activity ActivitySink
 	Now      func() time.Time
 }
 
@@ -71,6 +75,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	return &Service{
 		pool:     pool,
 		notifier: opts.Notifier,
+		activity: opts.Activity,
 		now:      nowFn,
 	}
 }

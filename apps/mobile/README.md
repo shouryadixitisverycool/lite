@@ -52,6 +52,10 @@ cmake.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk\\cmake\\3.31.6
 
 Windows also needs long paths turned on (`LongPathsEnabled` set to 1 under `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`).
 
+## Push notifications
+
+The build needs no Firebase config, and there is none to add. The app gets it from the user's server at runtime, so one APK works with every lite server. The native part is the local module `modules/push-notifications`, the rest is in `src/push`. [docs/push-notifications.md](../../docs/push-notifications.md) explains how it works.
+
 ## Web preview (PR screenshots)
 
 For fast phone-viewport (`390x844`) light and dark PR screenshots without booting an emulator, run the Expo Web dev server:

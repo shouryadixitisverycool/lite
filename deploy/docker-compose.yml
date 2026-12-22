@@ -55,6 +55,10 @@ services:
       LITE_SHUTDOWN_TIMEOUT: ${LITE_SHUTDOWN_TIMEOUT:-}
       LITE_LIVE_PING_INTERVAL: ${LITE_LIVE_PING_INTERVAL:-}
       LITE_ADMIN_ADDR: ${LITE_ADMIN_ADDR:-}
+      LITE_FIREBASE_DIR: /firebase
+    volumes:
+      # Push notifications. Empty until you follow "Notifications" in README.md.
+      - ./firebase:/firebase:ro
     ports:
       # Only this machine can reach port 8080 by default. Phones come in
       # through HTTPS (the caddy service below). LITE_PUBLISH=8080 opens

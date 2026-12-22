@@ -10,6 +10,7 @@ import {
 import { Divider, Note, Row, Section } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
+import { NotificationsSection } from "@/settings/notifications-section";
 import { seedSettingsPreview } from "@/settings/preview";
 import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
@@ -76,6 +77,7 @@ export default function SettingsScreen() {
             refresh={refresh}
             openErrors={errors === "1"}
           />
+          <NotificationsSection />
           <Section title="Data">
             <Row
               title="Import from Hevy (CSV)"

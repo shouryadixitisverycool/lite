@@ -140,6 +140,7 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 
 	var resp PushResponse
 	var anyApplied bool
+	var activity *activityLog
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		// Round trip 1: statement_timeout, sync_state ensure + FOR UPDATE lock,
@@ -149,6 +150,10 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 		state, currentRev, err := loadPushState(ctx, tx, userID, parsed)
 		if err != nil {
 			return err
+		}
+
+		if s.activity != nil {
+			activity = newActivityLog(state)
 		}
 
 		now := s.now().UTC().Truncate(time.Millisecond)
@@ -198,6 +203,7 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 			// 3.5 Record in applied_ops and in-memory map for intra-batch duplicate detection.
 			if res.Status == "applied" {
 				anyApplied = true
+				activity.add(userID, op, state, now)
 				state.applied[op.raw.OpID] = appliedRecord{status: "applied"}
 				writeBatch.Queue(
 					`INSERT INTO applied_ops (user_id, op_id, status, rev) VALUES ($1, $2, 'applied', $3) ON CONFLICT (user_id, op_id) DO NOTHING`,
@@ -270,6 +276,9 @@ func (s *Service) Push(ctx context.Context, userID, deviceID uuid.UUID, rawOps [
 
 	if anyApplied && s.notifier != nil {
 		s.notifier.NotifyPush(userID, deviceID)
+	}
+	if activity != nil && len(activity.list) > 0 {
+		s.activity.RecordActivity(activity.list)
 	}
 	return resp, nil
 }

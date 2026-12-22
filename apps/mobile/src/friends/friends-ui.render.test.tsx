@@ -1020,6 +1020,28 @@ describe("friends and live follow-along", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
 
+  it("waits for a workout an alert opened before it synced", async () => {
+    const late = net.server.workouts.find((w) => w.ownerId === JUN);
+    if (!late) throw new Error("no workout to withhold");
+    const all = net.server.workouts;
+    net.server.workouts = all.filter((w) => w !== late);
+    net.server.failPulls = true;
+    await open(`/friend-workout/${late.id}`);
+    expect(await screen.findByText("Loading workout…")).toBeTruthy();
+    net.server.workouts = all;
+    net.server.failPulls = false;
+    await net.changed(JUN);
+    await waitFor(() =>
+      expect(screen.queryByText("Loading workout…")).toBeNull(),
+    );
+    expect(
+      screen.queryByText("This workout is no longer available."),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Save as routine" }),
+    ).toBeTruthy();
+  });
+
   it("adds a friend: creates invites to share and accepts a pasted link", async () => {
     const router = await open("/friends");
     await fireEvent.press(

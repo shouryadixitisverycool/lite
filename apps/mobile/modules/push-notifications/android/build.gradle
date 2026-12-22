@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.lite'
+version = '0.1.0'
+
+expoModule {
+  v2 true
+}
+
+android {
+  namespace "app.lite.pushnotifications"
+}
+
+dependencies {
+  // Only the library. The google-services Gradle plugin would need a Firebase config file at build
+  // time; FirebaseSetup.kt starts Firebase with values from the user's own server instead.
+  implementation 'com.google.firebase:firebase-messaging:26.0.3'
+}

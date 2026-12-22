@@ -35,6 +35,31 @@ export interface AccountDevice {
   current: boolean;
 }
 
+/** The alerts a user can turn off, in the order Settings lists them. */
+export const PUSH_CATEGORIES = [
+  "friendStarted",
+  "friendFinished",
+  "friendPr",
+  "reaction",
+] as const;
+export type PushCategory = (typeof PUSH_CATEGORIES)[number];
+
+/** The public half of the server owner's Firebase project. */
+export interface FirebaseClientConfig {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  senderId: string;
+}
+
+export interface PushSettings {
+  /** False when whoever runs the server hasn't set up push. */
+  enabled: boolean;
+  firebase: FirebaseClientConfig | null;
+  /** On or off per category. A newer server may list more than this app knows. */
+  categories: Partial<Record<PushCategory, boolean>>;
+}
+
 export type AccountApiErrorKind =
   | "unauthorized"
   | "protocol_too_old"
@@ -193,6 +218,61 @@ export async function createServerInvite(
   return mapAuthenticatedError(res.reply);
 }
 
+/**
+ * Push setup and this user's categories (`GET /v1/push`). `not_found` means
+ * the server is from before push notifications.
+ */
+export async function getPushSettings(
+  params: AuthenticatedAccountParams,
+): Promise<AccountApiResult<{ settings: PushSettings }>> {
+  const res = await sendAuthenticated(params, "GET", "/v1/push");
+  if (!res.ok) return res;
+  if (res.reply.status >= 200 && res.reply.status < 300) {
+    const { json } = res.reply;
+    if (
+      isRecord(json) &&
+      typeof json.enabled === "boolean" &&
+      isRecord(json.categories) &&
+      (json.enabled ? isFirebaseConfig(json.firebase) : true)
+    )
+      return {
+        ok: true,
+        settings: {
+          enabled: json.enabled,
+          firebase: isFirebaseConfig(json.firebase) ? json.firebase : null,
+          categories: json.categories,
+        },
+      };
+    return { ok: false, kind: "server_error", message: SERVER_ERROR };
+  }
+  return mapAuthenticatedError(res.reply, { notFoundMessage: NO_PUSH });
+}
+
+/** Turns one category on or off for all the user's devices (`PATCH /v1/push/categories`). */
+export async function setPushCategory(
+  params: AuthenticatedAccountParams & { category: PushCategory; on: boolean },
+): Promise<AccountApiResult> {
+  const res = await sendAuthenticated(params, "PATCH", "/v1/push/categories", {
+    [params.category]: params.on,
+  });
+  if (!res.ok) return res;
+  if (res.reply.status >= 200 && res.reply.status < 300) return { ok: true };
+  return mapAuthenticatedError(res.reply);
+}
+
+/** Tells the server where to reach this device (`PUT /v1/push/token`). */
+export async function setPushToken(
+  params: AuthenticatedAccountParams & { pushToken: string },
+): Promise<AccountApiResult> {
+  const res = await sendAuthenticated(params, "PUT", "/v1/push/token", {
+    token: params.pushToken,
+  });
+  if (!res.ok) return res;
+  if (res.reply.status >= 200 && res.reply.status < 300) return { ok: true };
+  return mapAuthenticatedError(res.reply);
+}
+
+const NO_PUSH = "This server doesn't send notifications.";
 const BAD_URL = "Enter the server URL, like https://lite.example.com.";
 const APP_TOO_OLD =
   "This server needs a newer version of lite. Update the app.";
@@ -336,8 +416,9 @@ async function request(
 
 async function sendAuthenticated(
   params: AuthenticatedAccountParams,
-  method: "GET" | "POST" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
+  body?: unknown,
 ): Promise<
   | { ok: true; reply: Reply }
   | { ok: false; kind: AccountApiErrorKind; message: string }
@@ -364,7 +445,9 @@ async function sendAuthenticated(
     headers: {
       Authorization: `Bearer ${token}`,
       [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
+      ...(body !== undefined && { "Content-Type": "application/json" }),
     },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
   if (!reply) {
     return {
@@ -457,6 +540,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isFirebaseConfig(value: unknown): value is FirebaseClientConfig {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.projectId) &&
+    isNonEmptyString(value.appId) &&
+    isNonEmptyString(value.apiKey) &&
+    isNonEmptyString(value.senderId)
+  );
 }
 
 function isAccountDevice(value: unknown): value is AccountDevice {

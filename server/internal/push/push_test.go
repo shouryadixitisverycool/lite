@@ -1,0 +1,594 @@
+package push
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
+	"github.com/shouryadixitisverycool/lite/server/internal/db"
+	"github.com/shouryadixitisverycool/lite/server/internal/dbtest"
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
+)
+
+type fakeSender struct {
+	mu   sync.Mutex
+	sent []Message
+	fail map[string]error // by token
+}
+
+func (f *fakeSender) ClientConfig() ClientConfig { return ClientConfig{ProjectID: "lite-demo"} }
+
+func (f *fakeSender) Send(_ context.Context, m Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail[m.Token]; err != nil {
+		return err
+	}
+	f.sent = append(f.sent, m)
+	return nil
+}
+
+type user struct {
+	id, device uuid.UUID
+	token      string
+}
+
+type world struct {
+	t                 *testing.T
+	pool              *pgxpool.Pool
+	acc               *accounts.Service
+	sync              *syncsvc.Service
+	push              *Service
+	sender            *fakeSender
+	now               time.Time
+	alice, bob, carol user // alice is friends with both, who aren't friends with each other
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	t.Parallel()
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	pool, err := db.Open(ctx, dbtest.NewDatabase(t), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.Migrate(ctx, pool, log); err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, pool: pool, now: time.Now().UTC().Truncate(time.Millisecond), sender: &fakeSender{fail: map[string]error{}}}
+	if w.acc, err = accounts.New(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	w.alice, w.bob, w.carol = w.user("alice"), w.user("bob"), w.user("carol")
+	w.befriend(w.alice, w.bob)
+	w.befriend(w.alice, w.carol)
+	return w
+}
+
+func (w *world) check(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// restart replaces the push and sync services, as a server restart does.
+func (w *world) restart() {
+	clock := func() time.Time { return w.now }
+	w.push = New(w.pool, slog.New(slog.DiscardHandler), Options{Sender: w.sender, Now: clock})
+	w.sync = syncsvc.New(w.pool, syncsvc.Options{Activity: w.push, Now: clock})
+}
+
+func (w *world) user(name string) user {
+	w.t.Helper()
+	ctx := context.Background()
+	code, _, err := w.acc.CreateInvite(ctx, nil)
+	w.check(err)
+	s, _, err := w.acc.Register(ctx, code, name, "correct horse battery", accounts.DeviceInfo{Name: "Phone", Platform: "android"})
+	w.check(err)
+	u := user{id: s.User.ID, device: s.DeviceID, token: "token-" + name}
+	w.check(w.push.SetToken(ctx, u.device, u.token))
+	return u
+}
+
+func (w *world) befriend(a, b user) {
+	w.t.Helper()
+	inv, err := w.sync.CreateInvite(context.Background(), a.id, "https://example.test")
+	w.check(err)
+	_, err = w.sync.AcceptInvite(context.Background(), b.id, inv.Token)
+	w.check(err)
+}
+
+type fields map[string]any
+
+func op(entity string, id uuid.UUID, f fields) syncsvc.RawOp {
+	quote := func(s string) json.RawMessage { return json.RawMessage(`"` + s + `"`) }
+	o := syncsvc.RawOp{OpID: uuid.Must(uuid.NewV7()), Entity: quote(entity), ID: quote(id.String()), Kind: quote("delete")}
+	if f != nil {
+		o.Kind, o.HasFld = quote("upsert"), true
+		o.Fields, _ = json.Marshal(f)
+	}
+	return o
+}
+
+func (w *world) do(u user, ops ...syncsvc.RawOp) {
+	w.t.Helper()
+	res, err := w.sync.Push(context.Background(), u.id, u.device, ops)
+	w.check(err)
+	for _, r := range res.Results {
+		if r.Status != "applied" {
+			w.t.Fatalf("op %s: %s %s", r.Status, r.Code, r.Message)
+		}
+	}
+}
+
+func (w *world) ago(d time.Duration) string { return w.now.Add(-d).Format(time.RFC3339Nano) }
+
+// workout is a started workout with one exercise.
+type workout struct{ id, entry uuid.UUID }
+
+func (w *world) start(u user, extra fields) (workout, []syncsvc.RawOp) {
+	x := workout{id: uuid.New(), entry: uuid.New()}
+	f := fields{"title": "Push day", "startedAt": w.ago(0)}
+	maps.Copy(f, extra)
+	return x, []syncsvc.RawOp{
+		op("workout", x.id, f),
+		op("exerciseEntry", x.entry, fields{"workoutId": x.id, "exerciseId": uuid.New(), "position": 0}),
+	}
+}
+
+func (x workout) set(id uuid.UUID, completedAt string, prKinds ...string) syncsvc.RawOp {
+	if prKinds == nil {
+		prKinds = []string{}
+	}
+	return op("set", id, fields{"workoutId": x.id, "entryId": x.entry, "position": 0,
+		"weightG": 100000, "reps": 5, "completedAt": completedAt, "prKinds": prKinds})
+}
+
+func reactionOp(x workout, set uuid.UUID, id uuid.UUID, removed bool) syncsvc.RawOp {
+	return op("reaction", id, fields{"workoutId": x.id, "setId": set, "removed": removed})
+}
+
+// after moves the clock, runs the worker and returns what it sent as sorted
+// "user kind" strings, with "+pr" when the message mentions one.
+func (w *world) after(d time.Duration) []string {
+	w.t.Helper()
+	w.push.saveInbox()
+	w.now = w.now.Add(d)
+	w.push.sendDue(context.Background())
+	out := []string{}
+	for _, m := range w.sender.sent {
+		s := strings.TrimPrefix(m.Token, "token-") + " " + m.Data["k"]
+		if m.Data["pr"] != "" {
+			s += "+pr"
+		}
+		out = append(out, s)
+	}
+	w.sender.sent = nil
+	slices.Sort(out)
+	return out
+}
+
+func (w *world) want(what string, got []string, want ...string) {
+	w.t.Helper()
+	if !slices.Equal(got, want) {
+		w.t.Fatalf("%s: sent %q, want %q", what, got, want)
+	}
+}
+
+func TestStartedAndFinished(t *testing.T) {
+	w := newWorld(t)
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.want("right away", w.after(30*time.Second))
+	w.push.saveInbox()
+	w.now = w.now.Add(31 * time.Second)
+	w.push.sendDue(context.Background())
+	if len(w.sender.sent) != 2 {
+		t.Fatalf("sent %d messages, want one each to bob and carol", len(w.sender.sent))
+	}
+	for _, m := range w.sender.sent {
+		dev := w.bob.device
+		if m.Token == w.carol.token {
+			dev = w.carol.device
+		}
+		// Everything Google sees. Adding a field here means updating docs/push-notifications.md.
+		want := map[string]string{"k": "friendStarted", "a": w.alice.id.String(), "w": x.id.String(), "d": dev.String()}
+		if !maps.Equal(m.Data, want) || m.TTL != 30*time.Minute {
+			t.Errorf("message %v, TTL %s; want %v", m.Data, m.TTL, want)
+		}
+	}
+	w.sender.sent = nil
+
+	w.do(w.alice, x.set(uuid.New(), w.ago(0)))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("finished", w.after(0), "bob friendFinished", "carol friendFinished")
+
+	// Reopening, finishing again and editing stay quiet.
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0), "title": "Legs"}))
+	w.want("finished again", w.after(time.Hour/2))
+}
+
+func TestNotWorthAnAlert(t *testing.T) {
+	w := newWorld(t)
+
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.do(w.alice, op("workout", x.id, nil))
+	w.want("discarded within the minute", w.after(2*time.Minute))
+
+	x, ops = w.start(w.alice, fields{"startedAt": w.ago(4 * time.Hour)})
+	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(3*time.Hour), "weight"),
+		op("workout", x.id, fields{"finishedAt": w.ago(2 * time.Hour)}))...)
+	w.want("trained offline, synced hours later", w.after(10*time.Minute))
+
+	x, ops = w.start(w.alice, fields{"source": "hevy", "finishedAt": w.ago(0)})
+	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0), "weight"))...)
+	w.want("Hevy import", w.after(10*time.Minute))
+
+	x, ops = w.start(w.alice, nil)
+	w.do(w.alice, append(ops, op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
+	w.want("finished with no sets", w.after(10*time.Minute))
+
+	_, ops = w.start(w.alice, fields{"startedAt": w.now.Add(time.Hour).Format(time.RFC3339Nano)})
+	w.do(w.alice, ops...)
+	w.want("clock an hour ahead", w.after(10*time.Minute))
+
+	// Last week's workout: a recompute, then a set added in the history editor.
+	x, ops = w.start(w.alice, fields{"startedAt": w.ago(7 * 24 * time.Hour)})
+	set := uuid.New()
+	w.do(w.alice, append(ops, x.set(set, w.ago(7*24*time.Hour)), op("workout", x.id, fields{"finishedAt": w.ago(6 * 24 * time.Hour)}))...)
+	w.do(w.alice, op("set", set, fields{"prKinds": []string{"weight"}}))
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.want("edits to an old workout", w.after(10*time.Minute))
+}
+
+func TestPRs(t *testing.T) {
+	w := newWorld(t)
+	quietStart := func() workout {
+		x, ops := w.start(w.alice, nil)
+		w.do(w.alice, ops...)
+		w.after(2 * time.Minute)
+		return x
+	}
+
+	x := quietStart()
+	for range 4 {
+		w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight", "oneRm"))
+		w.now = w.now.Add(time.Minute)
+	}
+	w.want("four PRs", w.after(5*time.Minute), "bob friendPr", "carol friendPr")
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "reps"))
+	w.want("a later PR in the same workout", w.after(10*time.Minute))
+
+	x = quietStart()
+	typo := uuid.New()
+	w.do(w.alice, x.set(typo, w.ago(0), "weight"))
+	w.do(w.alice, op("set", typo, fields{"completedAt": nil, "prKinds": []string{}}))
+	w.want("mistyped PR, undone", w.after(6*time.Minute))
+	w.do(w.alice, x.set(typo, w.ago(0), "weight"))
+	w.want("a real one after it", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// A recompute during a live workout sends prKinds alone.
+	x = quietStart()
+	set := uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.do(w.alice, op("set", set, fields{"prKinds": []string{"weight"}}))
+	w.want("recompute", w.after(6*time.Minute))
+
+	// Ticked first, then corrected to what was really lifted.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.do(w.alice, op("set", set, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
+	w.want("corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// The held PR is undone, and a set ticked before it is corrected into one.
+	x = quietStart()
+	early, late := uuid.New(), uuid.New()
+	w.do(w.alice, x.set(early, w.ago(time.Minute)), x.set(late, w.ago(0), "weight"))
+	w.push.saveInbox()
+	w.do(w.alice, op("set", late, fields{"completedAt": nil, "prKinds": []string{}}))
+	w.do(w.alice, op("set", early, fields{"type": "drop", "prKinds": []string{"weight"}}))
+	w.want("an earlier set is the PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// Undoing a PR and correcting an old set into one doesn't make the old one new.
+	x = quietStart()
+	early, late = uuid.New(), uuid.New()
+	w.do(w.alice, x.set(early, w.ago(58*time.Minute)), x.set(late, w.ago(0), "weight"))
+	w.push.saveInbox()
+	w.do(w.alice, op("set", late, fields{"completedAt": nil, "prKinds": []string{}}))
+	w.do(w.alice, op("set", early, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
+	w.want("too old by the time it's due", w.after(6*time.Minute))
+
+	// An old PR and a new one, synced together after a spell without signal.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(57*time.Minute), "weight"), x.set(uuid.New(), w.ago(5*time.Minute), "reps"))
+	w.want("the newer PR counts", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// A PR that synced too late doesn't silence the next one.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(57*time.Minute), "weight"))
+	w.want("expired while held", w.after(6*time.Minute))
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "reps"))
+	w.want("a fresh PR after it", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// Carol hears of the PR, bob's send fails, and the finish takes the PR over.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.want("carol gets the PR", w.after(5*time.Minute), "carol friendPr")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("only bob still needs it", w.after(0), "bob friendFinished+pr", "carol friendFinished")
+
+	// The finish and its PR come due together, as after a short outage.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("both due at once", w.after(6*time.Minute), "bob friendFinished+pr", "carol friendFinished+pr")
+
+	// The finish fails and the workout is reopened before the retry.
+	outage := &RetryError{Err: errors.New("503")}
+	x = quietStart()
+	w.sender.fail[w.bob.token], w.sender.fail[w.carol.token] = outage, outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("outage", w.after(0))
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("the PR still goes out", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// Same, but carol already got the finish: finishing again tells nobody twice.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0)))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("bob's send fails", w.after(0), "carol friendFinished")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("reopened", w.after(time.Minute))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("finished again", w.after(time.Minute))
+
+	// Same with a PR in the finish: bob still hears of the PR, carol already has.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = outage
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("bob's send fails again", w.after(0), "carol friendFinished+pr")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": nil}))
+	w.want("bob's PR", w.after(6*time.Minute), "bob friendPr")
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("finished for good", w.after(10*time.Minute))
+
+	// A PR on the last set: one buzz, following each friend's choices.
+	ctx := context.Background()
+	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityFinished: false}))
+	last := func() {
+		x := quietStart()
+		w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+		w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	}
+	last()
+	w.want("PR then finish", w.after(0), "bob friendFinished+pr", "carol friendPr")
+	w.want("the held PR alert", w.after(10*time.Minute))
+	w.check(w.push.SetCategories(ctx, w.bob.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityPR: false}))
+	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityPR: false}))
+	last()
+	w.want("PRs muted", w.after(0), "bob friendFinished")
+}
+
+func TestReactions(t *testing.T) {
+	w := newWorld(t)
+	x, ops := w.start(w.alice, nil)
+	s1, s2 := uuid.New(), uuid.New()
+	w.do(w.alice, append(ops, x.set(s1, w.ago(0), "weight"), x.set(s2, w.ago(0), "reps"))...)
+	w.after(10 * time.Minute)
+
+	r1, r2 := uuid.New(), uuid.New()
+	w.do(w.bob, reactionOp(x, s1, r1, false))
+	w.do(w.bob, reactionOp(x, s1, r1, true))
+	w.want("tapped by mistake", w.after(time.Minute))
+	w.do(w.bob, reactionOp(x, s1, r1, false), reactionOp(x, s2, r2, false))
+	w.want("two taps", w.after(time.Minute), "alice reaction")
+	w.do(w.bob, reactionOp(x, s1, r1, true))
+	w.do(w.bob, reactionOp(x, s1, r1, false))
+	w.want("off and on again", w.after(time.Minute))
+	w.do(w.carol, reactionOp(x, s1, uuid.New(), false))
+	w.want("another friend", w.after(time.Minute), "alice reaction")
+}
+
+func TestVisibilityAndSessions(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	begin := func() workout {
+		x, ops := w.start(w.alice, nil)
+		w.do(w.alice, ops...)
+		return x
+	}
+
+	begin()
+	w.check(w.sync.Unfriend(ctx, w.carol.id, w.alice.id))
+	w.want("unfriended while held", w.after(2*time.Minute), "bob friendStarted")
+
+	x := begin()
+	set := uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0), "weight"))
+	w.do(w.bob, reactionOp(x, set, uuid.New(), false))
+	w.check(w.sync.Unfriend(ctx, w.bob.id, w.alice.id))
+	w.want("no friends left", w.after(6*time.Minute))
+	w.befriend(w.alice, w.bob)
+
+	// Between a failed attempt and its retry counts too.
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	x = begin()
+	w.want("first attempt fails", w.after(time.Minute))
+	delete(w.sender.fail, w.bob.token)
+	w.do(w.alice, op("workout", x.id, nil))
+	w.want("deleted before the retry", w.after(time.Minute))
+
+	// A phone passed to another account moves its token.
+	w.check(w.push.SetToken(ctx, w.carol.device, w.bob.token))
+	begin()
+	w.want("token now on a stranger's session", w.after(2*time.Minute))
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token))
+
+	begin()
+	w.check(w.acc.RevokeDevice(ctx, w.bob.id, w.bob.device))
+	w.want("signed out while held", w.after(2*time.Minute))
+	if err := w.push.SetToken(ctx, w.bob.device, w.bob.token); !errors.Is(err, ErrDeviceGone) {
+		t.Errorf("token for a revoked device: %v", err)
+	}
+	for _, bad := range []string{"", "a b", "é", strings.Repeat("x", 5000)} {
+		if err := w.push.SetToken(ctx, w.alice.device, bad); !errors.Is(err, ErrBadToken) {
+			t.Errorf("token %.10q: %v", bad, err)
+		}
+	}
+}
+
+func TestRetriesAndDeadTokens(t *testing.T) {
+	w := newWorld(t)
+	begin := func() {
+		_, ops := w.start(w.alice, nil)
+		w.do(w.alice, ops...)
+	}
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	begin()
+	w.want("bob's send fails", w.after(time.Minute), "carol friendStarted")
+	w.want("too soon to retry", w.after(20*time.Second))
+	delete(w.sender.fail, w.bob.token)
+	w.want("only bob is retried", w.after(11*time.Second), "bob friendStarted")
+
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	begin()
+	w.after(time.Minute)
+	for range maxAttempts {
+		w.after(9 * time.Minute)
+	}
+	delete(w.sender.fail, w.bob.token)
+	w.want("gave up", w.after(10*time.Minute))
+
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("429"), After: 10 * time.Minute}
+	begin()
+	w.after(time.Minute)
+	delete(w.sender.fail, w.bob.token)
+	w.want("Retry-After holds it back", w.after(9*time.Minute))
+	w.want("then it goes", w.after(time.Minute), "bob friendStarted")
+
+	w.sender.fail[w.bob.token] = &DeadTokenError{Err: errors.New("UNREGISTERED")}
+	begin()
+	w.want("dead token", w.after(time.Minute), "carol friendStarted")
+	var n int
+	w.check(w.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_tokens WHERE token = $1`, w.bob.token).Scan(&n))
+	if n != 0 {
+		t.Error("the dead token is still there")
+	}
+}
+
+// TestDatabaseReadOnly covers a database that can be read but not written. An
+// alert sent then could not be recorded, and would go out again and again.
+func TestDatabaseReadOnly(t *testing.T) {
+	w := newWorld(t)
+	_, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.push.saveInbox()
+	exec := func(sql string) {
+		_, err := w.pool.Exec(context.Background(), sql)
+		w.check(err)
+	}
+	exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'read-only'; END $$`)
+	exec(`CREATE TRIGGER refuse BEFORE UPDATE ON push_events EXECUTE FUNCTION refuse()`)
+	w.want("no writes", w.after(time.Minute))
+	exec(`DROP TRIGGER refuse ON push_events`)
+	w.want("writes work again", w.after(time.Minute), "bob friendStarted", "carol friendStarted")
+	w.want("only once", w.after(time.Minute))
+}
+
+func TestRestart(t *testing.T) {
+	w := newWorld(t)
+	_, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.push.saveInbox()
+	w.restart()
+	w.want("held across a quick restart", w.after(time.Minute), "bob friendStarted", "carol friendStarted")
+	w.restart()
+	w.want("not sent twice", w.after(time.Minute))
+
+	for i := range 5 {
+		x, ops := w.start(w.alice, fields{"title": fmt.Sprint("Workout ", i)})
+		w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0), "weight"), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
+	}
+	w.push.saveInbox()
+	w.restart()
+	w.want("back after two hours", w.after(2*time.Hour))
+}
+
+// TestRun covers the real loop: an alert goes out without anyone polling, and
+// what arrives during shutdown is saved.
+func TestRun(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.push.Run(ctx); close(done) }()
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0)), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		w.sender.mu.Lock()
+		n := len(w.sender.sent)
+		w.sender.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sent %d of 2", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	for range 20 {
+		_, ops = w.start(w.alice, nil)
+		w.do(w.alice, ops...)
+		w.push.Run(ctx) // already cancelled: saves and returns
+	}
+	var n int
+	w.check(w.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_events WHERE kind = 'friendStarted' AND done_at IS NULL`).Scan(&n))
+	if n != 21 { // and the first workout's, still held
+		t.Errorf("%d alerts saved at shutdown, want 21", n)
+	}
+}
+
+func TestBusyWorkerDoesNotBlockSync(t *testing.T) {
+	s := New(nil, slog.New(slog.DiscardHandler), Options{Sender: &fakeSender{}})
+	done := make(chan struct{})
+	go func() {
+		for range inboxSize + 10 {
+			s.RecordActivity([]syncsvc.Activity{{Kind: syncsvc.ActivityStarted}})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RecordActivity blocked")
+	}
+}
