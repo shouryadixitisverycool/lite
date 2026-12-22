@@ -45,14 +45,18 @@ class RestTest {
   }
 
   @Test
-  fun `presses before JS wakes add up to one change from the end JS knows`() {
+  fun `presses that JS has not saved add up to one change`() {
     val once = rest.plusMinute(50_000)
     val first = RestChange.of(null, rest, once)
-    assertEquals(RestChange(1_000, 91_000, 151_000), first)
+    assertEquals(RestChange(1_000, listOf(91_000), 151_000), first)
     val twice = once.plusMinute(51_000)
     val second = RestChange.of(first, once, twice)
-    assertEquals(RestChange(1_000, 91_000, 211_000), second)
-    assertEquals(RestChange(1_000, 91_000, null), RestChange.of(second, twice, null))
+    assertEquals(RestChange(1_000, listOf(91_000, 151_000), 211_000), second)
+    // JS may have applied the first press by now, or neither.
+    assertEquals(listOf(true, true), listOf(second.replaces(rest), second.replaces(once)))
+    val stop = RestChange.of(second, twice, null)
+    assertEquals(RestChange(1_000, listOf(91_000, 151_000, 211_000), null), stop)
+    assertEquals(true, stop.replaces(twice))
   }
 
   @Test
@@ -70,7 +74,7 @@ class RestTest {
 
   @Test
   fun `a change left from another rest is not carried over`() {
-    val old = RestChange(500, 700, 91_000)
-    assertEquals(RestChange(1_000, 91_000, null), RestChange.of(old, rest, null))
+    val old = RestChange(500, listOf(700), 91_000)
+    assertEquals(RestChange(1_000, listOf(91_000), null), RestChange.of(old, rest, null))
   }
 }

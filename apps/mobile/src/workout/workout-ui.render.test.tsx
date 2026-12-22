@@ -1162,7 +1162,7 @@ describe("active workout", () => {
         mockRestNotification.acknowledge.mockImplementation(() => {});
         const json = await press({
           startedAt,
-          fromEndsAt: endsAt,
+          knownEnds: [endsAt],
           endsAt: endsAt + MIN,
         });
         await waitFor(() =>
@@ -1174,11 +1174,32 @@ describe("active workout", () => {
         expect(screen.getByLabelText(/^Resting 2:/)).toBeTruthy();
       });
 
+      it("takes a second press that comes before the first is saved", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        const once = endsAt + MIN;
+        await act(async () => {
+          // The render, and so the app's own rest, moves on between the two.
+          void press({ startedAt, knownEnds: [endsAt], endsAt: once });
+        });
+        const json = await press({
+          startedAt,
+          knownEnds: [endsAt, once],
+          endsAt: once + MIN,
+        });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+        );
+        expect(shown().endsAt).toBe(once + MIN);
+        expect(saved().timer.endsAt).toBe(once + MIN);
+      });
+
       it("ends the rest on Stop", async () => {
         await open();
         await logSet2();
         const { startedAt, endsAt } = shown();
-        await press({ startedAt, fromEndsAt: endsAt, endsAt: null });
+        await press({ startedAt, knownEnds: [endsAt], endsAt: null });
         await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
         expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
       });
@@ -1189,7 +1210,7 @@ describe("active workout", () => {
         const { startedAt, endsAt } = shown();
         await press({
           startedAt: startedAt - 60_000,
-          fromEndsAt: endsAt,
+          knownEnds: [endsAt],
           endsAt: null,
         });
         await waitFor(() =>
@@ -1207,7 +1228,7 @@ describe("active workout", () => {
         async (_, endsAt) => {
           save({});
           await press(
-            { startedAt: NOW - 20_000, fromEndsAt: NOW + 70_000, endsAt },
+            { startedAt: NOW - 20_000, knownEnds: [NOW + 70_000], endsAt },
             false,
           );
           jest.useFakeTimers({ now: NOW });

@@ -24,7 +24,7 @@ internal class RestStore(context: Context) {
     get() = read("change") {
       RestChange(
         it.getLong("startedAt"),
-        it.getLong("fromEndsAt"),
+        it.getJSONArray("knownEnds").let { ends -> List(ends.length(), ends::getLong) },
         if (it.isNull("endsAt")) null else it.getLong("endsAt")
       )
     }
@@ -44,7 +44,7 @@ internal class RestStore(context: Context) {
       .putString("change", change?.let {
         JSONObject()
           .put("startedAt", it.startedAt)
-          .put("fromEndsAt", it.fromEndsAt)
+          .put("knownEnds", JSONArray(it.knownEnds))
           .put("endsAt", it.endsAt ?: JSONObject.NULL)
           .toString()
       })

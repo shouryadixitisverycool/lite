@@ -92,30 +92,45 @@ describe("saved rest", () => {
 });
 
 describe("a press on the notification", () => {
-  const { startedAt, endsAt: fromEndsAt } = rest.timer;
+  const { startedAt, endsAt } = rest.timer;
+  const knownEnds = [endsAt];
 
   it("ends the rest, or moves its end and keeps the rest of it", () => {
     expect(
-      applyRestChange(rest, { startedAt, fromEndsAt, endsAt: null }),
+      applyRestChange(rest, { startedAt, knownEnds, endsAt: null }),
     ).toBeNull();
     expect(
       applyRestChange(rest, {
         startedAt,
-        fromEndsAt,
-        endsAt: fromEndsAt + MIN,
+        knownEnds,
+        endsAt: endsAt + MIN,
       }),
     ).toEqual({
       ...rest,
-      timer: { ...rest.timer, endsAt: fromEndsAt + MIN },
+      timer: { ...rest.timer, endsAt: endsAt + MIN },
     });
   });
 
+  it("applies a second press whether or not the first one was", () => {
+    const more = {
+      ...rest,
+      timer: { ...rest.timer, endsAt: endsAt + MIN },
+    };
+    const stop = {
+      startedAt,
+      knownEnds: [endsAt, endsAt + MIN],
+      endsAt: null,
+    };
+    expect(applyRestChange(rest, stop)).toBeNull();
+    expect(applyRestChange(more, stop)).toBeNull();
+  });
+
   it("leaves a newer rest, a changed one and no rest alone", () => {
-    const stop = { startedAt, fromEndsAt, endsAt: null };
+    const stop = { startedAt, knownEnds, endsAt: null };
     expect(applyRestChange(rest, { ...stop, startedAt: startedAt - MIN })).toBe(
       rest,
     );
-    expect(applyRestChange(rest, { ...stop, fromEndsAt: 1 })).toBe(rest);
+    expect(applyRestChange(rest, { ...stop, knownEnds: [1] })).toBe(rest);
     expect(applyRestChange(null, stop)).toBeNull();
   });
 });

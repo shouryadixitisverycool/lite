@@ -58,11 +58,11 @@ function parseRest(json: string | null, nowMs: number): SavedRest | null {
 /** The rest after Stop (null) or "+1 min" on the notification. The same rest if the change is about another one. */
 export function applyRestChange(
   rest: SavedRest | null,
-  change: { startedAt: number; fromEndsAt: number; endsAt: number | null },
+  change: { startedAt: number; knownEnds: number[]; endsAt: number | null },
 ): SavedRest | null {
   if (
     rest?.timer.startedAt !== change.startedAt ||
-    rest.timer.endsAt !== change.fromEndsAt
+    !change.knownEnds.includes(rest.timer.endsAt)
   )
     return rest;
   return change.endsAt === null

@@ -40,27 +40,27 @@ internal data class Rest(
 
 /**
  * What the notification's buttons did to a rest that JS set, kept until JS has saved it.
- * `startedAt` and `fromEndsAt` name the rest as JS knows it, so it can't touch a newer one.
+ * `startedAt` and `knownEnds` name the rest as JS may still have it, so it can't touch a newer one.
  */
 internal data class RestChange(
   val startedAt: Long,
-  val fromEndsAt: Long,
+  /** The end before each press. JS may have applied some of them, but not the last. */
+  val knownEnds: List<Long>,
   /** The new end, or null when Stop ended the rest. */
   val endsAt: Long?
 ) {
-  /** JS still has the rest from before the press. */
-  fun replaces(rest: Rest) = rest.startedAt == startedAt && rest.endsAt == fromEndsAt
+  /** JS still has a rest from before the last press. */
+  fun replaces(rest: Rest) = rest.startedAt == startedAt && rest.endsAt in knownEnds
 
   /** JS has what the press made, no rest (null) after Stop. It may still be saving it. */
   fun madeOf(rest: Rest?) =
     if (rest == null) endsAt == null else rest.startedAt == startedAt && rest.endsAt == endsAt
 
   companion object {
-    /** `after` is null for Stop. A second press keeps the end that JS knows. */
+    /** `after` is null for Stop. A second press adds to the first until JS has saved that one. */
     fun of(earlier: RestChange?, before: Rest, after: Rest?) = RestChange(
       before.startedAt,
-      earlier?.takeIf { it.madeOf(before) }?.fromEndsAt
-        ?: before.endsAt,
+      earlier?.takeIf { it.madeOf(before) }?.knownEnds.orEmpty() + before.endsAt,
       after?.endsAt
     )
   }

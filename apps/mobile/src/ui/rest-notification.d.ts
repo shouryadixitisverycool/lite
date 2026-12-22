@@ -19,9 +19,9 @@ export function cancelStartAlarm(): void;
 /** What Stop or "+1 min" on the notification did to a rest, all presses since the last one read. */
 export interface RestChange {
   id: string;
-  /** With `fromEndsAt`, the rest as it was saved here before the presses. */
   startedAt: number;
-  fromEndsAt: number;
+  /** The end before each press. The change is about a rest with this start and one of these ends. */
+  knownEnds: number[];
   /** The new end, or null after Stop. */
   endsAt: number | null;
 }
