@@ -1387,6 +1387,32 @@ describe("active workout", () => {
           await waitFor(() => expect(length()).toBe(60_000));
         });
 
+        it("keeps both of two quick picks when the first save is slow", async () => {
+          await open();
+          const storage = require("expo-sqlite/kv-store").default as {
+            setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+          };
+          const save = storage.setItem.getMockImplementation();
+          if (!save) throw new Error("no setItem");
+          let land = () => {};
+          const held = new Promise<void>((resolve) => {
+            land = resolve;
+          });
+          let saves = 0;
+          storage.setItem.mockImplementation(async (key, value) => {
+            if (key === "restSettings" && ++saves === 1) await held;
+            await save(key, value);
+          });
+          await menu();
+          await press("1:00");
+          await menu();
+          await press("2:00");
+          await act(async () => land());
+          storage.setItem.mockImplementation(save);
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          expect(saves).toBe(2);
+        });
+
         it("starts no rest after an exercise set to Off", async () => {
           set({ exercises: { [BENCH]: 0 } });
           await open();
@@ -1445,9 +1471,10 @@ describe("active workout", () => {
           expect(
             screen.queryByRole("button", { name: /^Rest by exercise/ }),
           ).toBeNull();
-          expect(
-            JSON.parse(mockKvStore.get("restSettings") ?? ""),
-          ).toMatchObject({ sound: true, exercises: {} });
+          expect(rests()).toEqual({});
+          expect(JSON.parse(mockKvStore.get("restSettings") ?? "").sound).toBe(
+            true,
+          );
         });
       });
 

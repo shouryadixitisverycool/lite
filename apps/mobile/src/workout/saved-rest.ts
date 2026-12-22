@@ -17,14 +17,18 @@ export const REST_STALE_MS = 30 * 60 * 1000;
 // On this phone only, like the direction. It holds end times, so it's right however long the app was closed.
 const KEY = "rest";
 
-// One at a time, so a slow write can't land after a newer one and a read sees the last write.
-let last: Promise<unknown> = Promise.resolve();
-/** Queues a read or write of the key-value store behind the ones before it. */
-export const inOrder = <T>(run: () => Promise<T>): Promise<T> => {
-  const next = last.then(run);
-  last = next.catch(() => {});
-  return next;
+/** Runs reads and writes one at a time, so a slow write can't land after a newer one and a read sees the last write. */
+export const makeQueue = () => {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const next = last.then(run);
+    last = next.catch(() => {});
+    return next;
+  };
 };
+
+/** Queues a read or write of the key-value store behind the ones before it. */
+export const inOrder = makeQueue();
 
 export const saveRest = (rest: SavedRest | null): Promise<unknown> =>
   inOrder(() =>

@@ -685,10 +685,9 @@ describe("settings and Hevy import", () => {
       expect(sockets.some((x) => x.closed)).toBe(true);
       expect(mockSecureStore.has("session")).toBe(false);
       // The rests of this account's exercises go. How the phone alerts stays.
-      expect(JSON.parse(mockKvStore.get("restSettings") ?? "")).toMatchObject({
-        sound: true,
-        exercises: {},
-      });
+      const kept = () => JSON.parse(mockKvStore.get("restSettings") ?? "");
+      await waitFor(() => expect(kept().exercises).toEqual({}));
+      expect(kept().sound).toBe(true);
       // Workouts stay.
       expect(
         sql("SELECT id FROM workouts WHERE id = ?", LITE_WORKOUT),
@@ -761,11 +760,15 @@ describe("settings and Hevy import", () => {
     it("asks to sign in again when you cancel after the server already revoked the token", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
+      const rests = JSON.stringify({ exercises: { [LITE_WORKOUT]: 60 } });
+      mockKvStore.set("restSettings", rests);
       net.server.revokeThenFail = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
       await answerAlert("Couldn't reach lite.example.test", "Cancel");
       expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      // The same person signs in again, so their rests stay.
+      expect(mockKvStore.get("restSettings")).toBe(rests);
       expect(mockSecureStore.has("session")).toBe(false);
     });
 

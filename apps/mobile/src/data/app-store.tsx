@@ -245,10 +245,10 @@ export function AppStoreProvider({
         void push.signOut();
         signingOut.current = false;
         await clearSession().catch(() => {});
-        // Only here: an expired sign-in keeps them.
-        await forgetExerciseRests().catch(() => {});
         setApp(null);
         setSession(null);
+        // Only here: an expired sign-in keeps them. Last, so it goes behind every save of this account.
+        forgetExerciseRests().catch(() => {});
         return true;
       },
       refreshProfile: () => refreshUnit.current(),

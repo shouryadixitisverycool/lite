@@ -1,5 +1,6 @@
 import { DEFAULT_REST_SECONDS, type Uuid } from "@lite/core";
 import Storage from "expo-sqlite/kv-store";
+import { makeQueue } from "./saved-rest";
 
 /** How rests behave, from Settings. On this phone only: the profile that syncs has no fields for them. */
 export interface RestSettings {
@@ -35,18 +36,24 @@ export const REST_SETTINGS: RestSettings = {
 export const MAX_REST_S = 3600;
 
 const KEY = "restSettings";
+const inOrder = makeQueue();
 
-export const loadRestSettings = async (): Promise<RestSettings> => ({
+const read = async (): Promise<RestSettings> => ({
   ...REST_SETTINGS,
   ...JSON.parse((await Storage.getItem(KEY)) ?? "{}"),
 });
-
-export const saveRestSettings = (settings: RestSettings) =>
+const write = (settings: RestSettings) =>
   Storage.setItem(KEY, JSON.stringify(settings));
 
+export const loadRestSettings = () => inOrder(read);
+
+export const saveRestSettings = (settings: RestSettings) =>
+  inOrder(() => write(settings));
+
 /** For signing out: the next account starts without them. The other settings belong to the phone. */
-export async function forgetExerciseRests(): Promise<void> {
-  const settings = await loadRestSettings();
-  if (Object.keys(settings.exercises).length > 0)
-    await saveRestSettings({ ...settings, exercises: {} });
-}
+export const forgetExerciseRests = () =>
+  inOrder(async () => {
+    const settings = await read();
+    if (Object.keys(settings.exercises).length > 0)
+      await write({ ...settings, exercises: {} });
+  });
