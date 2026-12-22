@@ -30,6 +30,9 @@ const WorkoutContext = createContext<WorkoutStore>({
 
 export const useWorkout = () => use(WorkoutContext);
 
+/** Whether this run of the app has shown the running workout yet. Home opens it once. */
+export const sent = { toWorkout: false };
+
 export function WorkoutProvider({ children }: { children: ReactNode }) {
   const app = useAppStore();
   const path = usePathname();

@@ -22,7 +22,7 @@ import { Place } from "@/crew/place";
 import { useRest } from "@/crew/rest";
 import { BodyRow } from "@/crew/rows";
 import { markReactionsSeen, reactionsSeenAt } from "@/crew/seen";
-import { useWorkout } from "@/crew/workout-store";
+import { sent, useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { useToggleReaction } from "@/friends/actions";
@@ -80,8 +80,6 @@ function openRecord(f: FriendOverview, selfId: Uuid) {
   return from && pr ? { ...pr, workoutId: from.workoutId } : null;
 }
 
-let sentToWorkout = false;
-
 /**
  * The crew: everyone in one place, wearing their week. Swipe to walk from one
  * person to the next, touch someone to go to them, touch the empty spot to
@@ -104,8 +102,8 @@ export default function CrewScreen() {
   // Opening the app mid-workout goes straight back to it. Once: after that, being here is a choice.
   useFocusEffect(
     useCallback(() => {
-      if (view === undefined || sentToWorkout) return;
-      sentToWorkout = true;
+      if (view === undefined || sent.toWorkout) return;
+      sent.toWorkout = true;
       if (view) router.push("/workout" as Href);
     }, [view, router]),
   );

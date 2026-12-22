@@ -509,6 +509,7 @@ export class Renderer {
     const { gl, look } = this;
     if (this.current === p || !look) return;
     this.current = p;
+    // biome-ignore lint/correctness/useHookAtTopLevel: a WebGL call, not a hook.
     gl.useProgram(p);
     const u = p === this.figure ? this.fu : this.su;
     gl.uniformMatrix4fv(u.uVP as WebGLUniformLocation, false, look.vp);

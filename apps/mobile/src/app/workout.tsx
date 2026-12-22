@@ -26,7 +26,7 @@ import { Floor } from "@/crew/floor";
 import { heatForExercise, muscleIndex } from "@/crew/heat";
 import { MiniBody } from "@/crew/mini";
 import { rest, useRest } from "@/crew/rest";
-import { useWorkout } from "@/crew/workout-store";
+import { sent, useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { setValueLabel } from "@/friends/logic";
@@ -81,6 +81,10 @@ export default function WorkoutRoute() {
   const navigation = useNavigation();
   const leaving = useRef(false);
   useEffect(() => {
+    // Opened from a link or the rest notification: leaving must not bounce back.
+    sent.toWorkout = true;
+  }, []);
+  useEffect(() => {
     // Finished or discarded somewhere else while this was open.
     if (view === null && !leaving.current && navigation.isFocused())
       router.dismissTo("/");
@@ -106,6 +110,7 @@ function Training({
 }) {
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const crew = useCrew();
   const catalog = useExerciseCatalog();
   const { refresh } = useWorkout();
@@ -293,7 +298,7 @@ function Training({
     drafts.drop();
     leaving.current = true;
     void write((tx) => edits.discard(tx, view.id)).then((saved) => {
-      if (saved) return router.dismissTo("/");
+      if (saved) return navigation.isFocused() && router.dismissTo("/");
       leaving.current = false;
       drafts.keep();
     });
@@ -320,6 +325,8 @@ function Training({
           leaving.current = false;
           return;
         }
+        // You may have opened something else while it saved.
+        if (!navigation.isFocused()) return;
         router.replace({
           pathname: "/history/[id]",
           params: { id: view.id, fresh: "1" },

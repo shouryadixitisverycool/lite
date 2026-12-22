@@ -1,7 +1,7 @@
 /** @type {import("jest").Config} */
 module.exports = {
   // Targets Android so the smoke test exercises Android-specific modules
-  // (rest-notification.android.ts, haptic.android.ts, number-stepper.android.tsx).
+  // (rest-notification.android.ts, haptic.android.ts).
   preset: "jest-expo/android",
   testMatch: ["<rootDir>/src/**/*.render.test.tsx"],
   // jest-expo sets passWithNoTests: true; override so a broken glob fails CI.
