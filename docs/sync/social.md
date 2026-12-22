@@ -55,7 +55,7 @@ The server recomputes the ID when a reaction is created and rejects any other wi
 
 Picking another emoji patches the same row. Rows from before this change read as 👏. You can't react to your own workout or set.
 
-The server only accepts the six emoji, so a reaction can't carry free text. A later server may accept more. An app that gets an emoji it doesn't know shows it as it is if it looks like one emoji: at most 16 UTF-16 units, no letters, digits, spaces or control characters. Anything else shows as 👏.
+The server only accepts the six emoji, so a reaction can't carry free text. A later server may accept more. An app that gets an emoji it doesn't know shows it as it is if it's at most 16 UTF-16 units and made only of characters from the main emoji and symbol blocks, listed in `packages/core/src/protocol/reactions.ts`. Anything else shows as 👏, so a reaction can never put text on screen.
 
 ## Comments
 
