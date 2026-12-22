@@ -105,10 +105,10 @@ Each friend costs about ten index lookups: by `owner_id` and last update time fo
 | Open the friends screen from cache (4 friends, 2 live) | < 100 ms | 2.1 to 2.2 ms p95 |
 | Apply a pull page with one changed friend workout (18 sets) | < 20 ms | 2.9 to 3.1 ms p95 |
 | Live set tapped every 25 ms during a 10,000-set Hevy import (`import.node.bench.ts`) | < 20 ms p95 | 15.5 to 18.4 ms p95, 29.5 to 41.7 ms max, 53.7 to 54.1 MiB WAL peak (vs 37.2 to 40.5 ms p95 with auto-checkpoint; 79.8 to 108.6 ms max with `TRUNCATE` cap) |
-| Read every achievement, find what a finish earned, or read boosts (whole history) | < 200 ms | 108 to 185 ms p95 on a busy machine |
-| Month recap | < 25 ms | 9.8 ms p95, same run |
-| Year recap | < 100 ms | 54.8 ms p95, same run |
-| Year recap for 5 people | < 500 ms | 266 ms p95, same run |
+| Read every achievement, find what a finish earned, or read boosts (whole history) | < 200 ms | 34.2 to 64.2 ms p95 |
+| Month recap | < 25 ms | 3.7 to 4.1 ms p95 |
+| Year recap | < 100 ms | 22.9 to 23.1 ms p95 |
+| Year recap for 5 people | < 500 ms | 105 to 111 ms p95 |
 | Long session WAL size (500 sets across 20 workouts with idle PASSIVE checkpoints) | bounded | 1.2 MiB peak, 0 B after `onBackground()` |
 
 These numbers come from Node 24 `node:sqlite` on an AWS Graviton dev box (Linux arm64), on a file in the OS temp directory. A phone will be slower, and expo-sqlite adds a native bridge hop per statement. Measure on the slowest phone before reading these as phone numbers.
