@@ -129,7 +129,6 @@ function SyncErrors({
               key={e.id}
               left={{
                 glyph: "trash",
-                label: "Dismiss",
                 onGo: () => dismiss(e),
               }}
             >
@@ -138,7 +137,7 @@ function SyncErrors({
                   <Text style={styles.entity}>
                     {entityLabel(e.entity)}
                     <Text style={styles.muted}>
-                      {"  "}
+                      {"\u2003"}
                       {agoLabel(e.createdAt, Date.now())}
                     </Text>
                   </Text>

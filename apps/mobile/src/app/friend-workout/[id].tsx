@@ -258,7 +258,14 @@ export default function FriendWorkoutScreen() {
           />
           <View style={styles.row}>
             {training && <LiveDot />}
-            <Text style={styles.muted}>{when}</Text>
+            <Text
+              style={styles.muted}
+              accessibilityLabel={
+                training ? `Training now, ${when ?? ""}` : (when ?? undefined)
+              }
+            >
+              {when}
+            </Text>
             {/* Only the set count is announced: elapsed time changes every minute. */}
             <Text style={styles.muted} accessibilityLiveRegion="polite">
               {countLabel(detail.completedSetCount, "set")}
@@ -294,8 +301,12 @@ export default function FriendWorkoutScreen() {
               <View
                 key={`superset-${group.items[0]?.entry.id}`}
                 style={styles.superset}
-                accessibilityLabel="Superset"
               >
+                <View
+                  style={styles.brace}
+                  accessible
+                  accessibilityLabel="Superset"
+                />
                 {cards}
               </View>
             );
@@ -386,11 +397,14 @@ const useStyles = themedStyles((c) => ({
   entry: { gap: 8 },
   name: { fontSize: 24, lineHeight: 27 },
   sets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  superset: {
-    borderLeftWidth: 5,
-    borderLeftColor: c.text,
-    paddingLeft: 12,
-    gap: 12,
+  superset: { paddingLeft: 17, gap: 12 },
+  brace: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 5,
+    backgroundColor: c.text,
   },
   bar: { paddingHorizontal: 14, paddingTop: 8 },
 }));

@@ -126,11 +126,10 @@ export function Missing({
     if (focused) stage.set(nodes);
   });
   return (
-    <View
-      style={[styles.missing, { minHeight: height * 0.72 }]}
-      accessibilityRole="alert"
-    >
-      <Text style={styles.title}>{title}</Text>
+    <View style={[styles.missing, { minHeight: height * 0.72 }]}>
+      <Text style={styles.title} accessibilityRole="alert">
+        {title}
+      </Text>
       {detail ? <Text style={styles.detail}>{detail}</Text> : null}
       {action && onAction && (
         <Pad kind="iron" tall label={action} onPress={onAction} />

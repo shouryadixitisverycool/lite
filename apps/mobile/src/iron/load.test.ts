@@ -39,6 +39,14 @@ describe("loading a bar", () => {
         expect(barTotal(loadBelt(w, unit), 1)).toBe(w);
     }
   });
+  it("counts the bar once there's a plate on it", () => {
+    const empty = loadBar(0, KG, "kg");
+    expect(empty.bar).toBe(20);
+    expect(barTotal(empty, 2)).toBe(0);
+    expect(barTotal(addPlate(empty, 20), 2)).toBe(60);
+    // Under the lightest bar: 5 kg stored, then 10 a side on the 10 kg bar.
+    expect(barTotal(addPlate(loadBar(5, KG, "kg"), 10), 2)).toBe(30);
+  });
   it("keeps the biggest plates inside, and takes off the one you pulled", () => {
     const load = addPlate(loadBar(70, KG, "kg"), 10);
     expect(load.plates).toEqual([25, 10]);

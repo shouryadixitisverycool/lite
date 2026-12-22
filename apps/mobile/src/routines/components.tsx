@@ -40,8 +40,8 @@ export function RoutineRow({
   const c = useColors();
   return (
     <Slide
-      right={{ glyph: "bar", label: `Start ${routine.name}`, onGo: onStart }}
-      left={{ glyph: "more", label: `More for ${routine.name}`, onGo: onMore }}
+      right={{ glyph: "bar", onGo: onStart }}
+      left={{ glyph: "more", onGo: onMore }}
     >
       <View style={styles.row}>
         <Pressable

@@ -223,6 +223,13 @@ export default function SelfWorkoutScreen() {
             ]
               .filter(Boolean)
               .join("\u2003")}
+            say={[
+              `${compactVolume(data.totalVolumeG, unit)} lifted`,
+              shortDateLabel(Date.parse(workout.startedAt), nowMs),
+              durationLabel(data.durationMs),
+            ]
+              .filter(Boolean)
+              .join(", ")}
             size={60}
           />
         </View>
@@ -304,8 +311,12 @@ export default function SelfWorkoutScreen() {
             <View
               key={`superset-${group.items[0]?.id}`}
               style={styles.superset}
-              accessibilityLabel="Superset"
             >
+              <View
+                style={styles.brace}
+                accessible
+                accessibilityLabel="Superset"
+              />
               {cards}
             </View>
           );
@@ -421,10 +432,13 @@ const useStyles = themedStyles((c) => ({
   sets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   rung: { flexDirection: "row", alignItems: "center", gap: 6 },
   rungText: { fontSize: 18, color: c.brass },
-  superset: {
-    borderLeftWidth: 5,
-    borderLeftColor: c.text,
-    paddingLeft: 12,
-    gap: 8,
+  superset: { paddingLeft: 17, gap: 8 },
+  brace: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 5,
+    backgroundColor: c.text,
   },
 }));

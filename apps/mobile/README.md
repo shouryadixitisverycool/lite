@@ -76,6 +76,15 @@ Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so
 
 Web preview is strictly for UI inspection and screenshots. Real server sync, native modules (haptics, lock-screen rest notifications, keystore, native SQLite), and interactive device testing still require the Android emulator or a physical device.
 
+## The stage
+
+Every screen sits on one 3D view (`src/iron/stage-view.tsx`), drawn with WebGL through `expo-gl`. A screen passes `useStage` a list of objects with ids, models, positions and sizes. When the list changes, or you move to another screen, objects with the same id move to their new place, new ones come in and the others leave. The loop stops when nothing moves, and with reduced motion on, objects go straight to their place.
+
+- `src/iron/models.ts` builds the meshes and `src/iron/renderer.ts` draws them. There are no model or texture files.
+- `src/iron/load.ts` works out which plates, dumbbells or stack pin make a weight. It has no drawing code, so test it with `pnpm test`.
+- The canvas is hidden from screen readers. Anything an object shows needs a label or an `adjustable` control on the React Native side.
+- `src/ui/haptic-patterns.ts` lists the haptic patterns. On Android, `modules/iron-haptics` plays them. Where the phone can't, `expo-haptics` plays the closest effect.
+
 ## Credits
 
 - The rest timer's phases (`packages/core/src/rest-timer.ts`) and the lock-screen notification settings in `modules/rest-notification` follow [LiftLog](https://github.com/LiamMorrow/LiftLog) (AGPL-3.0): `rest-timer.tsx`, `Rest.medium` and the `workout-worker` module's `WorkoutNotificationManager.kt`. No code is copied.

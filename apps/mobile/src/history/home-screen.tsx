@@ -1,4 +1,4 @@
-import { readSelfHome, type SqlDatabase } from "@lite/core";
+import { formatWeight, readSelfHome, type SqlDatabase } from "@lite/core";
 import { type Href, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
@@ -359,7 +359,13 @@ export function HomeScreen({
               });
             }}
             accessibilityRole="button"
-            accessibilityLabel={`${namesLabel(names)} rang the bell for your ${first.exerciseName ?? "lift"}`}
+            accessibilityLabel={`${namesLabel(names)} rang the bell for your ${[
+              first.exerciseName ?? "lift",
+              first.weightG !== null && formatWeight(first.weightG, unit),
+              first.reps !== null && countLabel(first.reps, "rep"),
+            ]
+              .filter(Boolean)
+              .join(", ")}`}
             style={styles.rung}
           >
             <Glyph name="bell" size={28} color={c.brass} />

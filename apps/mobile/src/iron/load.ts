@@ -94,7 +94,9 @@ export function loadBar(
   bars: readonly number[],
   unit: WeightUnit,
 ): BarLoad {
-  const bar = bars.find((b) => b <= total) ?? bars.at(-1) ?? 0;
+  // Nothing planned yet starts from the usual bar.
+  const bar =
+    bars.find((b) => b <= total) ?? (total > 0 ? bars.at(-1) : bars[0]) ?? 0;
   // Lighter than the lightest bar: show that bar with nothing on it.
   let left = Math.max(0, (total - bar) / 2);
   const plates: number[] = [];
@@ -128,7 +130,8 @@ export function addPlate(load: BarLoad, value: number): BarLoad {
   const at = load.plates.findIndex((p) => p < value);
   const plates = [...load.plates];
   plates.splice(at < 0 ? plates.length : at, 0, value);
-  return { ...load, plates };
+  // A weight under the bar's own isn't real. With plates on, the bar counts.
+  return { ...load, plates, odd: Math.max(0, load.odd) };
 }
 
 export function removePlate(load: BarLoad, index: number): BarLoad {

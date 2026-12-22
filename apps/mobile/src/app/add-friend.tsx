@@ -15,6 +15,7 @@ import { expiresLabel } from "@/friends/logic";
 import { Detents, Fault, Field, Pad, Screen } from "@/iron/kit";
 import { tagNode } from "@/iron/tag-hero";
 import { useStage } from "@/iron/use-stage";
+import { useMounted } from "@/settings/hooks";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -48,6 +49,7 @@ export default function AddFriendScreen() {
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
+  const mounted = useMounted();
   const [fault, setFault] = useState<string | null>(null);
   const host = serverHost(app.session.serverUrl);
   const tag = Math.min(width - 56, 340);
@@ -105,6 +107,8 @@ export default function AddFriendScreen() {
     setBusy(true);
     void acceptInvite(app, parsed.token).then((r) => {
       sending.current = false;
+      // They went somewhere else while it was sending. Leave them there.
+      if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setFault(r.message);
       setInput("");

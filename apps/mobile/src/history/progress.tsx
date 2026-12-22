@@ -75,6 +75,12 @@ export function Progress({
   // Start the columns a little under the lowest, so change shows without lying about which is higher.
   const base = Math.max(0, lo - (hi - lo) * 0.6 - hi * 0.04);
   const last = useRef(-1);
+  // Another range has other columns, so the picked one is gone.
+  const unpick = () => {
+    last.current = -1;
+    setAt(null);
+    onScrub(null);
+  };
   const show = (i: number) => {
     const n = Math.min(cols.length - 1, Math.max(0, i));
     if (n === last.current) return;
@@ -88,13 +94,9 @@ export function Progress({
   const pan = usePan({
     axis: "x",
     onMove: ({ x }) => show(indexAt(x)),
-    onEnd: () => {
-      last.current = -1;
-      setAt(null);
-      onScrub(null);
-    },
+    onEnd: unpick,
   });
-  const here = cols[at ?? cols.length - 1];
+  const here = cols[at ?? cols.length - 1] ?? cols.at(-1);
   const step = width / Math.max(1, cols.length);
   return (
     <View style={styles.wrap}>
@@ -176,7 +178,10 @@ export function Progress({
         label="Time range"
         options={RANGES}
         value={range}
-        onChange={onRange}
+        onChange={(r) => {
+          unpick();
+          onRange(r);
+        }}
       />
       {metrics.length > 1 && metric && (
         <Detents

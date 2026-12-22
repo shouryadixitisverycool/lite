@@ -88,7 +88,6 @@ export const ExerciseRow = memo(function ExerciseRow({
     <Slide
       right={{
         glyph: "info",
-        label: `Details for ${item.name}`,
         onGo: () => onInfo(item),
       }}
     >

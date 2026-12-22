@@ -74,6 +74,8 @@ interface Rank {
   /** What the column's height shows. */
   score: number;
   value: string;
+  /** The value the way a screen reader says it. */
+  said: string;
   detail: string;
   /** The weight behind the score, for the column's colour. */
   grams: number | null;
@@ -168,6 +170,7 @@ export default function LeaderboardsScreen() {
           ...base(e),
           score: e.workoutCount,
           value: String(e.workoutCount),
+          said: countLabel(e.workoutCount, "workout"),
           detail: [
             countLabel(e.totalSets, "set"),
             compactVolume(e.totalVolumeG, unit),
@@ -188,6 +191,7 @@ export default function LeaderboardsScreen() {
           : e.bestSet
             ? setValueLabel(e.bestSet, unit)
             : "–",
+      said: e.bestSet ? setValueLabel(e.bestSet, unit) : "no sets",
       detail: [
         oneRmLabel(e.bestOneRmG, unit),
         countLabel(e.completedSetCount, "set"),
@@ -345,7 +349,7 @@ export default function LeaderboardsScreen() {
             key={r.id}
             style={[styles.rank, r.self && styles.self]}
             accessible
-            accessibilityLabel={`Rank ${r.rank}, ${r.name}, ${r.value}${board === "activity" ? (r.score === 1 ? " workout" : " workouts") : ""}, ${r.detail}`}
+            accessibilityLabel={`Rank ${r.rank}, ${r.name}, ${r.said}, ${r.detail.replaceAll("\u2003", ", ")}`}
           >
             <Text
               style={[

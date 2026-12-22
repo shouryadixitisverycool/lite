@@ -3,7 +3,7 @@ import {
   MAX_ROUTINE_SETS_PER_EXERCISE,
   type WeightUnit,
 } from "@lite/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Fault, IconButton, Pad } from "@/iron/kit";
@@ -81,12 +81,14 @@ export function PlannedSets({
                 onSetType(s.key);
               }}
               accessibilityRole="button"
-              accessibilityLabel={`${name} set ${i + 1}, ${setTypeName(s.type)}, ${[
-                s.weight ? `${s.weight} ${unit}` : null,
-                s.reps ? `${s.reps} reps` : null,
+              accessibilityLabel={[
+                `${name} set ${i + 1}`,
+                setTypeName(s.type),
+                s.weight && `${s.weight} ${unit}`,
+                s.reps && `${s.reps} reps`,
               ]
                 .filter(Boolean)
-                .join(", ")}`}
+                .join(", ")}
               accessibilityHint="Loads it. Hold for its type or to remove it"
               accessibilityActions={[
                 { name: "longpress", label: "Set options" },
@@ -171,23 +173,29 @@ export function SetLoader({
     () => ({ width, top: headTop + 78, tray }),
     [width, headTop, tray],
   );
-  const patch = (p: Partial<DraftSet>) => {
+  // The loader can save a weight and a rep count in one go, before a render.
+  // Each has to build on the other, not on what was last drawn.
+  const latest = useRef(exercise);
+  latest.current = exercise;
+  const patch = (p: (s: DraftSet) => Partial<DraftSet>) => {
+    const exercise = latest.current;
+    const set = exercise.sets[index];
     if (!set) return;
+    const change = p(set);
     const same = (s: DraftSet) =>
       s.weight === set.weight && s.reps === set.reps;
-    onChange({
+    latest.current = {
       ...exercise,
       sets: exercise.sets.map((s, i) =>
         s.key === set.key || (i > index && same(s) && s.type === set.type)
-          ? { ...s, ...p }
+          ? { ...s, ...change }
           : s,
       ),
-    });
+    };
+    onChange(latest.current);
   };
   const weight = Number(set?.weight.replace(",", ".") || 0);
   const reps = Number(set?.reps || 0);
-  // Local, so a drag that hasn't been saved yet isn't lost to a quick Done.
-  const [grams] = useState(() => new Map<string, number>());
   const stored =
     set?.loadedWeight && set.loadedWeight.text === set.weight
       ? set.loadedWeight.grams
@@ -196,13 +204,14 @@ export function SetLoader({
     id: setKey,
     equipment: kind === "repsOnly" ? "bodyweight" : equipment,
     unit,
-    grams: grams.get(setKey) ?? stored,
+    grams: stored,
     reps: Number.isInteger(reps) ? reps : 0,
     lastGrams: null,
     mode: "front",
     box,
-    onWeight: (g) => patch({ weight: String(gramsToUnit(g, unit)) }),
-    onReps: (d) => patch({ reps: String(Math.max(0, reps + d)) }),
+    onWeight: (g) => patch(() => ({ weight: String(gramsToUnit(g, unit)) })),
+    onReps: (d) =>
+      patch((s) => ({ reps: String(Math.max(0, Number(s.reps || 0) + d)) })),
   });
   useStage(loader.nodes);
   const done = () => {

@@ -158,7 +158,7 @@ export default function CompareScreen() {
         <Missing
           bare="tag"
           title="You're no longer friends"
-          action="Back"
+          action="Friends"
           onAction={() => router.dismissTo("/friends")}
         />
       </Screen>

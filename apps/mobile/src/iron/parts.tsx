@@ -16,16 +16,19 @@ export function Num({
   label,
   size = 40,
   brass = false,
+  say = `${label}: ${value}`,
 }: {
   value: string;
   label: string;
+  /** What a screen reader says, when "label: value" doesn't read well. */
+  say?: string;
   size?: number;
   brass?: boolean;
 }) {
   const styles = useStyles();
   const c = useColors();
   return (
-    <View accessible accessibilityLabel={`${label}: ${value}`}>
+    <View accessible accessibilityLabel={say}>
       <Text
         style={{
           fontSize: size,
@@ -239,6 +242,7 @@ export function WorkoutRow({
 /** How many PRs, as brass discs. */
 export function Brass({ count }: { count: number }) {
   const styles = useStyles();
+  if (count === 0) return null;
   return (
     <View
       style={styles.brassRow}

@@ -43,3 +43,9 @@ export function notify(title: string, message = ""): void {
   if (canShowDialogs()) tell(title, message);
   else Alert.alert(title, message);
 }
+
+/** Tells the user something worked, when nothing on screen shows it. */
+export function notifyDone(title: string, message = ""): void {
+  if (canShowDialogs()) tell(title, message, true);
+  else Alert.alert(title, message);
+}

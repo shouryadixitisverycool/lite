@@ -105,7 +105,6 @@ export function Overview({
             <Slide
               left={{
                 glyph: "trash",
-                label: `Remove ${name}`,
                 onGo: () => onRemove(entry),
               }}
             >
@@ -113,6 +112,10 @@ export function Overview({
                 onPress={() => onPick(entry)}
                 accessibilityRole="button"
                 accessibilityLabel={`${name}, ${entry.sets.length - left} of ${entry.sets.length} sets done`}
+                accessibilityActions={[
+                  { name: "remove", label: `Remove ${name}` },
+                ]}
+                onAccessibilityAction={() => onRemove(entry)}
                 style={styles.row}
               >
                 <Glyph

@@ -197,7 +197,7 @@ function StepView({
           style={styles.step}
           accessible
           accessibilityRole="progressbar"
-          accessibilityLabel={phaseLabel(step.progress.phase)}
+          accessibilityLabel={`${phaseLabel(step.progress.phase)}, ${step.progress.workoutsDone} of ${plural(step.progress.workoutsTotal, "workout")}`}
           accessibilityValue={{
             min: 0,
             max: 100,
@@ -494,6 +494,7 @@ function PreviewStep({
         size={96}
         value={groupDigits(n)}
         label={`of ${plural(counts.workoutsInFile, "workout")}`}
+        say={`${n} of ${plural(counts.workoutsInFile, "workout")} to import`}
       />
       <View style={styles.row}>
         {skipped.map((s) => (
@@ -552,6 +553,7 @@ function Done({ result }: { result: HevyImportResult }) {
         size={96}
         value={groupDigits(result.workoutsImported)}
         label={result.workoutsImported === 1 ? "workout in" : "workouts in"}
+        say={`${plural(result.workoutsImported, "workout")} imported`}
       />
       <View style={styles.row}>
         <Num size={30} value={groupDigits(result.setsImported)} label="sets" />

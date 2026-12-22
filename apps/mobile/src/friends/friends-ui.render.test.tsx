@@ -35,12 +35,12 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   Animated,
   AppState,
   Share,
   StyleSheet,
 } from "react-native";
+import { setSession } from "@/workout/session";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -418,9 +418,9 @@ function installFakeServer() {
   };
 }
 
-/** The opacity of the closest ancestor of `text` that sets one. */
-function opacityAround(text: string): unknown {
-  let node = screen.getByText(text).parent;
+/** The opacity of the closest ancestor of the set labelled `label` that sets one. */
+function opacityAround(label: string): unknown {
+  let node = screen.getByLabelText(label).parent;
   while (node) {
     const style = StyleSheet.flatten(node.props.style) as
       | { opacity?: unknown }
@@ -430,6 +430,12 @@ function opacityAround(text: string): unknown {
   }
   return undefined;
 }
+
+const MIRA_CARD = "Mira is training now, Legs. Barbell Squat, 2 sets done";
+const JUN_CARD = /^Jun, last workout Push/;
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const noButton = (name: string | RegExp) =>
+  expect(screen.queryByRole("button", { name })).toBeNull();
 
 const reactionRow = (setId: Uuid) =>
   mockSqliteDb
@@ -445,6 +451,8 @@ describe("friends and live follow-along", () => {
 
   beforeEach(() => {
     mockOverviewGate = null;
+    // The running workout lives in a module, so it outlives a test.
+    setSession({ parked: false, rest: null, running: null });
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -512,6 +520,35 @@ describe("friends and live follow-along", () => {
     ).toBeTruthy();
   }
 
+  /** From a friend's profile, asks to remove them and waits for the question. */
+  async function askToRemove(name: string) {
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Remove friend" }),
+    );
+    expect(
+      await screen.findByRole("header", { name: `Remove ${name}?` }),
+    ).toBeTruthy();
+  }
+
+  /** Holds the "Remove" answer down, which is what it takes to confirm. */
+  async function holdRemove() {
+    await fireEvent(button("Remove"), "longPress");
+  }
+
+  /** Nothing went wrong and nothing is being asked. */
+  function expectNoDialog() {
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalled();
+  }
+
+  /** On the add-friend screen, switches to the invite you were sent. */
+  async function haveInvite() {
+    await fireEvent.press(
+      await screen.findByRole("radio", { name: "Have an invite?" }),
+    );
+    return screen.findByLabelText("Invite link or code");
+  }
+
   // renderRouter fakes timers from the current clock, and the first pull and
   // read finish inside its render, so the clock is set before it starts.
   async function open(url: string) {
@@ -520,86 +557,72 @@ describe("friends and live follow-along", () => {
   }
 
   it("shows a live friend, a finished friend with a custom exercise, and toggles a PR reaction", async () => {
+    // A PR on Jun's own exercise, so its name has to come from custom_exercises.
+    const zercher = net.server.workouts[1]?.entries[1]?.sets[0];
+    if (!zercher) throw new Error("fixture");
+    zercher.prKinds = ["weight"];
     await open("/friends");
 
     // Live friend.
-    expect(await screen.findByText("Barbell Squat, 2 sets done")).toBeTruthy();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: MIRA_CARD })).toBeTruthy();
     expect(screen.getByText("20 min")).toBeTruthy();
-    expect(screen.getByText("Follow along ›")).toBeTruthy();
+    expect(screen.getByText("80×5")).toBeTruthy();
 
-    // Finished friend, with the custom exercise name from custom_exercises.
-    expect(screen.getByText("3 sets Incline Dumbbell Press")).toBeTruthy();
-    expect(screen.getByText("1 set Zercher carry")).toBeTruthy();
-    // The PR pill keeps the numbers apart, so a long name truncates first.
-    expect(screen.getByText("Incline Dumbbell Press")).toBeTruthy();
-    expect(screen.getByText("65 kg × 5")).toBeTruthy();
-    // Totals in the viewer's unit, and the muscles worked.
-    expect(screen.getByText("1,220 kg · 4 sets")).toBeTruthy();
-    expect(screen.getByText("Chest")).toBeTruthy();
-    expect(screen.getByText("This week")).toBeTruthy();
-
-    // The chip isn't inside the card's button. On iOS an accessible element
-    // merges its children, so a nested chip would be unreachable by VoiceOver.
+    // Finished friend, with the days they trained this week.
+    expect(button("Jun, last workout Push, Yesterday")).toBeTruthy();
     expect(
-      within(
-        screen.getByRole("button", { name: /^Jun, last workout/ }),
-      ).queryAllByRole("button"),
-    ).toHaveLength(0);
-
-    // One tap reacts: written to SQLite, queued for push, shown at once.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
-    expect(
-      await screen.findByRole("button", {
-        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
+      within(button("Jun's profile")).getByLabelText(
+        "Trained 1 of the last 7 days",
+      ),
     ).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy();
+    expect(
+      screen.getByLabelText("PR: Incline Dumbbell Press 65 kg × 5"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("PR: Zercher carry 40 kg × 1")).toBeTruthy();
+
+    // The bell isn't inside the card's button. On iOS an accessible element
+    // merges its children, so a nested bell would be unreachable by VoiceOver.
+    expect(within(button(JUN_CARD)).queryAllByRole("button")).toHaveLength(0);
+
+    // One tap rings: written to SQLite, queued for push, shown at once.
+    const ring = "Ring the bell for Jun's Incline Dumbbell Press 65 kg × 5";
+    const takeBack =
+      "Take back your bell for Jun's Incline Dumbbell Press 65 kg × 5";
+    expect(button(ring)).not.toBeSelected();
+    await fireEvent.press(button(ring));
+    expect(
+      await screen.findByRole("button", { name: takeBack }),
+    ).toBeSelected();
+    expect(within(button(takeBack)).getByText("1")).toBeTruthy();
     expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
     await waitFor(() => expect(net.pushedEntities).toContain("reaction"));
 
     // A second tap takes it back.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Remove your reaction to Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
-    expect(
-      await screen.findByRole("button", {
-        name: "React to Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    ).toBeTruthy();
+    await fireEvent.press(button(takeBack));
+    expect(await screen.findByRole("button", { name: ring })).toBeTruthy();
     expect(screen.queryByText("1")).toBeNull();
     expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 1 });
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
   });
 
   it("follows a live friend: new sets appear as they sync, then the workout finishes", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", {
-        name: "Mira is training now, Legs. Barbell Squat, 2 sets done",
-      }),
+      await screen.findByRole("button", { name: MIRA_CARD }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
     );
-    expect(await screen.findByText("2 sets")).toBeTruthy();
-    expect(screen.getByText("20 min")).toBeTruthy();
+    const count = await screen.findByText("2 sets");
     // Only the set count is a live region; elapsed time ticks every minute.
-    expect(screen.getByText("2 sets").props.accessibilityLiveRegion).toBe(
-      "polite",
-    );
+    expect(count.props.accessibilityLiveRegion).toBe("polite");
     expect(
       screen.getByText("20 min").props.accessibilityLiveRegion,
     ).toBeUndefined();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Mira" })).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
-    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
+    expect(screen.getByLabelText("Set 1, 80 kg, 5 reps")).toBeTruthy();
+    expect(screen.getByLabelText("Set 2, 80 kg, 5 reps")).toBeTruthy();
 
     // Mira logs a set. The server nudges over /v1/live and the app pulls.
     const live = net.server.workouts[0];
@@ -609,18 +632,20 @@ describe("friends and live follow-along", () => {
     );
     live.updatedAt = ago(0);
     await net.changed(MIRA);
-    expect(await screen.findByText("85 kg × 3")).toBeTruthy();
-    expect(screen.getByText("Weight PR")).toBeTruthy();
+    expect(
+      await screen.findByLabelText("Set 3, 85 kg, 3 reps, PR, Weight"),
+    ).toBeTruthy();
     expect(screen.getByText("3 sets")).toBeTruthy();
 
-    // Mira finishes. The banner turns into the finished summary.
+    // Mira finishes. The running time turns into the day and how long it took.
     live.finishedAt = ago(0);
     live.updatedAt = ago(0);
     await net.changed(MIRA);
-    expect(await screen.findByText("Legs")).toBeTruthy();
-    expect(screen.queryByText("Training now")).toBeNull();
-    expect(screen.getByText(/20 min · 3 sets$/)).toBeTruthy();
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText(/^Today\s20 min$/)).toBeTruthy();
+    expect(screen.queryByText("20 min")).toBeNull();
+    expect(screen.getByLabelText(/^Legs: /)).toBeTruthy();
+    expect(screen.getByText("3 sets")).toBeTruthy();
+    expectNoDialog();
   });
 
   it.each([
@@ -635,7 +660,7 @@ describe("friends and live follow-along", () => {
       await open(`/friend-workout/${MIRA_WORKOUT}`);
       expect(await screen.findByText("2 sets")).toBeTruthy();
       // Sets there on the first read never fade.
-      expect(opacityAround("Barbell Squat")).toBeUndefined();
+      expect(opacityAround("Set 1, 80 kg, 5 reps")).toBe(1);
 
       const live = net.server.workouts[0];
       if (!live) throw new Error("fixture");
@@ -645,8 +670,8 @@ describe("friends and live follow-along", () => {
       live.updatedAt = ago(0);
       const timing = jest.spyOn(Animated, "timing");
       await net.changed(MIRA);
-      expect(await screen.findByText("85 kg × 3")).toBeTruthy();
-      expect(opacityAround("85 kg × 3")).toBe(start);
+      expect(await screen.findByLabelText("Set 3, 85 kg, 3 reps")).toBeTruthy();
+      expect(opacityAround("Set 3, 85 kg, 3 reps")).toBe(start);
       // The preset mocks the native driver, so the value never moves in
       // tests. Check that the fade started instead.
       const fades = timing.mock.calls.filter(
@@ -665,26 +690,20 @@ describe("friends and live follow-along", () => {
       friendsSince: null,
     });
     const router = await open("/friends");
-    expect(await screen.findByText("No workouts yet")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Noa's profile" }),
+    ).toBeTruthy();
+    // There's no workout of theirs to open.
+    noButton(/^Noa(,| is)/);
     await openProfile("Noa");
-    expect(await screen.findByText("No finished workouts yet.")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Remove friend" }),
-    );
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-    const [title, , buttons] = alertSpy.mock.calls[0] ?? [];
-    expect(title).toBe("Remove Noa?");
-    const remove = (buttons as AlertButton[]).find(
-      (b) => b.style === "destructive",
-    );
-    await act(async () => remove?.onPress?.());
+    expect(await screen.findByLabelText("workouts: 0")).toBeTruthy();
+    await askToRemove("Noa");
+    await holdRemove();
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    await waitFor(() =>
-      expect(screen.queryByText("No workouts yet")).toBeNull(),
-    );
+    await waitFor(() => noButton("Noa's profile"));
     expect(screen.queryAllByText("Noa")).toHaveLength(0);
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    expect(button(MIRA_CARD)).toBeTruthy();
   });
 
   // Removes Noa from their profile while every pull fails, so the local
@@ -699,20 +718,13 @@ describe("friends and live follow-along", () => {
     };
     net.server.owners.push(noa);
     const router = await open("/friends");
-    expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    await askToRemove("Noa");
     net.server.failPulls = true;
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await holdRemove();
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await waitFor(() => expect(button(MIRA_CARD)).toBeTruthy());
     await waitFor(() => expect(screen.queryAllByText("Noa")).toHaveLength(0));
     expect(screen.queryByRole("button", { name: "Noa's profile" })).toBeNull();
     return { router, noa };
@@ -739,12 +751,8 @@ describe("friends and live follow-along", () => {
       friendsSince: null,
     });
     const router = await open("/friends");
-    expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    await askToRemove("Noa");
     // Hold every friends read from here: the pull that drops Noa succeeds and
     // ends the hide, but the screen still shows its earlier read, which lists Noa.
     let release = () => {};
@@ -752,14 +760,11 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     const pullsBefore = net.pulls();
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await holdRemove();
     await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await act(async () => {});
+    expect(button(MIRA_CARD)).toBeTruthy();
     expect(screen.queryAllByText("Noa")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Noa's profile" })).toBeNull();
     mockOverviewGate = null;
@@ -772,15 +777,18 @@ describe("friends and live follow-along", () => {
     net.server.inviter = { userId: noa.userId, displayName: "Noa" };
     await fireEvent.press(screen.getByRole("button", { name: "Add friend" }));
     await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
-    const input = await screen.findByLabelText("Invite link or code");
-    await fireEvent.changeText(input, `${SERVER_URL}/i/${INVITE_TOKEN}`);
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Accept invite" }),
+    await fireEvent.changeText(
+      await haveInvite(),
+      `${SERVER_URL}/i/${INVITE_TOKEN}`,
     );
-    expect(await screen.findByText("You and Noa are now friends")).toBeTruthy();
-    // Pulls still fail, and the stale local list has Noa: show them.
-    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await fireEvent.press(button("Accept invite"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(
+      await screen.findByRole("button", {
+        name: "You and Noa are now friends",
+      }),
+    ).toBeTruthy();
+    // Pulls still fail, and the stale local list has Noa: show them.
     expect(
       await screen.findByRole("button", { name: "Noa's profile" }),
     ).toBeTruthy();
@@ -789,72 +797,51 @@ describe("friends and live follow-along", () => {
   it("hides a friend removed from their profile on the friends list, even when the pull fails", async () => {
     const router = await open("/friends");
     await openProfile("Jun");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
+    await askToRemove("Jun");
     net.server.failPulls = true;
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await holdRemove();
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+      expect(screen.queryByRole("button", { name: JUN_CARD })).toBeNull(),
     );
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
+    expect(button(MIRA_CARD)).toBeTruthy();
   });
 
   it("treats a friend already removed elsewhere as removed, without an error", async () => {
     const router = await open("/friends");
     await openProfile("Jun");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
+    await askToRemove("Jun");
     // Jun unfriended us from their phone before we confirmed.
     net.server.owners = net.server.owners.filter((o) => o.userId !== JUN);
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await holdRemove();
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     // It went through: back on friends, with Jun gone.
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+      expect(screen.queryByRole("button", { name: JUN_CARD })).toBeNull(),
     );
-    // Only the confirmation: no "Couldn't remove friend".
-    expect(alertSpy).toHaveBeenCalledTimes(1);
+    // No "Couldn't remove friend".
+    expectNoDialog();
   });
 
   it("leaves the profile as soon as the unfriend succeeds, before the pull", async () => {
     const router = await open("/friends");
     await openProfile("Jun");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
+    await askToRemove("Jun");
     // Hold the pull that drops Jun: the screen must not wait for it, or it
     // would repaint as "no longer friends" first.
     let release = () => {};
     net.server.holdPull = new Promise((r) => {
       release = r;
     });
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await holdRemove();
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(screen.queryByText("You're no longer friends.")).toBeNull();
+    expect(screen.queryByText("You're no longer friends")).toBeNull();
     net.server.holdPull = null;
     await act(async () => release());
     await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+      expect(screen.queryByRole("button", { name: JUN_CARD })).toBeNull(),
     );
   });
 
@@ -865,15 +852,8 @@ describe("friends and live follow-along", () => {
     });
     const router = await open("/friends");
     await openProfile("Jun");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await askToRemove("Jun");
+    await holdRemove();
     await act(async () => appRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     // The remove starts a pull right after its navigation decision, so wait
@@ -883,7 +863,7 @@ describe("friends and live follow-along", () => {
     await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
     await act(async () => {});
     await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
+      expect(screen.queryByRole("button", { name: JUN_CARD })).toBeNull(),
     );
     expect(router.getPathname()).toBe("/friends");
   });
@@ -894,7 +874,7 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     const router = await open("/friends");
-    await screen.findByText("Barbell Squat, 2 sets done");
+    await screen.findByRole("button", { name: MIRA_CARD });
     await act(async () =>
       appRouter.push(
         `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
@@ -904,9 +884,7 @@ describe("friends and live follow-along", () => {
       await screen.findByRole("button", { name: "Accept invite" }),
     );
     // "Not now" waits while the accept is in flight.
-    expect(
-      screen.getByRole("button", { name: "Not now" }).props.accessibilityState,
-    ).toMatchObject({ disabled: true });
+    expect(button("Not now")).toBeDisabled();
     await act(async () => appRouter.back());
     await fireEvent.press(
       await screen.findByRole("button", { name: /^Mira is training now/ }),
@@ -923,6 +901,34 @@ describe("friends and live follow-along", () => {
     expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`);
   });
 
+  it("doesn't navigate when a pasted invite is accepted after you left the add-friend screen", async () => {
+    let release = () => {};
+    net.server.holdAccept = new Promise((r) => {
+      release = r;
+    });
+    const router = await open("/friends");
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add friend" }),
+    );
+    await fireEvent.changeText(
+      await haveInvite(),
+      `${SERVER_URL}/i/${INVITE_TOKEN}`,
+    );
+    await fireEvent.press(button("Accept invite"));
+    await act(async () => appRouter.back());
+    await fireEvent.press(
+      await screen.findByRole("button", { name: MIRA_CARD }),
+    );
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
+    );
+    const pullsBefore = net.pulls();
+    await act(async () => release());
+    await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
+    await act(async () => {});
+    expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`);
+  });
+
   it("says a workout went quiet without finishing, rather than looking finished", async () => {
     const live = net.server.workouts[0];
     if (!live) throw new Error("fixture");
@@ -930,8 +936,10 @@ describe("friends and live follow-along", () => {
     live.startedAt = ago(4 * 60 + 20);
     live.updatedAt = ago(4 * 60);
     await open(`/friend-workout/${MIRA_WORKOUT}`);
-    expect(await screen.findByText(/Not finished · 2 sets$/)).toBeTruthy();
-    expect(screen.queryByText("Training now")).toBeNull();
+    expect(await screen.findByText(/\sNot finished$/)).toBeTruthy();
+    expect(screen.getByText("2 sets")).toBeTruthy();
+    // The running time only shows while they train.
+    expect(screen.queryByText("4 h 20 min")).toBeNull();
   });
 
   it("shows 'Just started' once on a live card in the first minute", async () => {
@@ -941,7 +949,11 @@ describe("friends and live follow-along", () => {
     live.startedAt = ago(0);
     live.updatedAt = ago(0);
     await open("/friends");
-    expect(await screen.findByText("Training now")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: "Mira is training now, Legs. Just started",
+      }),
+    ).toBeTruthy();
     expect(screen.getAllByText("Just started")).toHaveLength(1);
   });
 
@@ -950,71 +962,91 @@ describe("friends and live follow-along", () => {
     if (!live) throw new Error("fixture");
     live.entries = [];
     await open(`/friend-workout/${MIRA_WORKOUT}`);
-    expect(
-      await screen.findByText(
-        "Just started. Sets will appear here as they log them.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(await screen.findByText("0 sets")).toBeTruthy();
+    expect(screen.getByText("20 min")).toBeTruthy();
+    // There's nothing to copy yet.
+    noButton("Copy Mira's workout and start it");
+    noButton("Save as routine");
   });
 
   it("opens a finished workout from the friends screen and reacts there", async () => {
     const router = await open("/friends");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Jun, last workout/ }),
+      await screen.findByRole("button", { name: JUN_CARD }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/friend-workout/${JUN_WORKOUT}`),
     );
-    expect(await screen.findByText("Push")).toBeTruthy();
+    expect(await screen.findByLabelText("Push: 1,220 kg")).toBeTruthy();
     expect(screen.getByText("Zercher carry")).toBeTruthy();
-    expect(screen.getByText("Weight PR")).toBeTruthy();
+    expect(
+      screen.getByLabelText("Set 3, 65 kg, 5 reps, PR, Weight"),
+    ).toBeTruthy();
     await fireEvent.press(
-      screen.getByRole("button", {
-        name: "React to Incline Dumbbell Press 65 kg × 5 PR",
-      }),
+      button("Ring the bell for Incline Dumbbell Press 65 kg × 5"),
     );
     expect(
       await screen.findByRole("button", {
-        name: "Remove your reaction to Incline Dumbbell Press 65 kg × 5 PR",
+        name: "Take back your bell for Incline Dumbbell Press 65 kg × 5",
       }),
     ).toBeTruthy();
     expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
   });
 
-  it("removes a friend after confirming", async () => {
+  it("removes a friend only after you hold the answer down", async () => {
     const router = await open("/friends");
     await openProfile("Jun");
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Remove friend" }),
-    );
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-    const [title, , buttons] = alertSpy.mock.calls[0] ?? [];
-    expect(title).toBe("Remove Jun?");
-    const remove = (buttons as AlertButton[]).find(
-      (b) => b.style === "destructive",
-    );
-    await act(async () => remove?.onPress?.());
 
+    // Keeping them asks the server nothing.
+    await askToRemove("Jun");
+    await fireEvent.press(button("Keep"));
+    noButton("Remove");
+
+    // Neither does a tap on "Remove".
+    await askToRemove("Jun");
+    await fireEvent.press(button("Remove"));
+    expect(screen.getByText("Hold")).toBeTruthy();
+    expect(net.calls).not.toContain(`DELETE /v1/friends/${JUN}`);
+    expect(router.getPathname()).toBe(`/friend/${JUN}`);
+
+    await holdRemove();
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(
+      net.calls.filter((c) => c === `DELETE /v1/friends/${JUN}`),
+    ).toHaveLength(1);
+    await waitFor(() => noButton(JUN_CARD));
+    expect(button(MIRA_CARD)).toBeTruthy();
+  });
+
+  it("removes a friend with a plain press when a screen reader is on", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+      .mockResolvedValue(true);
+    const router = await open("/friends");
+    await openProfile("Jun");
+    await askToRemove("Jun");
+    await fireEvent.press(button("Remove"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
-    await waitFor(() =>
-      expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
-    );
-    expect(screen.getByText("Barbell Squat, 2 sets done")).toBeTruthy();
   });
 
-  it("shows a missing workout without crashing", async () => {
-    const router = await open(
-      "/friend-workout/0193c8a1-0000-7000-8000-0000000000ff",
-    );
-    expect(
-      await screen.findByText("This workout is no longer available."),
-    ).toBeTruthy();
-    // Home sits under a screen opened from a link, so Back lands there.
-    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
-    await waitFor(() => expect(router.getPathname()).toBe("/"));
-  });
+  it.each([
+    ["the arrow", 0],
+    ["the button under the message", 1],
+  ])(
+    "shows a missing workout without crashing, and goes home with %s",
+    async (_, index) => {
+      const router = await open(
+        "/friend-workout/0193c8a1-0000-7000-8000-0000000000ff",
+      );
+      expect(await screen.findByText("This workout is gone")).toBeTruthy();
+      // Home sits under a screen opened from a link, so Back lands there.
+      const back = screen.getAllByRole("button", { name: "Back" });
+      expect(back).toHaveLength(2);
+      await fireEvent.press(back[index] as never);
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+    },
+  );
 
   it("adds a friend: creates invites to share and accepts a pasted link", async () => {
     const router = await open("/friends");
@@ -1028,9 +1060,12 @@ describe("friends and live follow-along", () => {
       await screen.findByRole("button", { name: "Create invite link" }),
     );
     const link = `${SERVER_URL}/i/${INVITE_TOKEN}`;
-    expect(await screen.findByText(link)).toBeTruthy();
+    // The tag shows the server and the end of the link. Sharing sends all of it.
+    expect(await screen.findByLabelText("Invite link")).toHaveTextContent(
+      `lite.example.test · ${INVITE_TOKEN.slice(-4)}`,
+    );
     expect(screen.getByText("Expires in 7 days")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Share link" }));
+    await fireEvent.press(button("Share link"));
     expect(shareSpy).toHaveBeenCalledWith({
       message: `Add me as a friend on lite: ${link}`,
       url: link,
@@ -1038,47 +1073,50 @@ describe("friends and live follow-along", () => {
 
     // Server sign-up code.
     await fireEvent.press(
-      screen.getByRole("button", { name: "Create sign-up code" }),
+      screen.getByRole("radio", { name: "Invite someone new" }),
     );
+    await fireEvent.press(button("Create sign-up code"));
     expect(await screen.findByText("LIFT-2026")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Share code" }));
+    await fireEvent.press(button("Share code"));
     expect(shareSpy).toHaveBeenLastCalledWith({
       message: expect.stringContaining("LIFT-2026"),
     });
 
     // Accepting: garbage, then another server, then the real link.
-    const input = screen.getByLabelText("Invite link or code");
-    const acceptButton = () =>
-      screen.getByRole("button", { name: "Accept invite" });
+    const input = await haveInvite();
     await fireEvent.changeText(input, "not an invite");
-    await fireEvent.press(acceptButton());
+    await fireEvent.press(button("Accept invite"));
     expect(
-      await screen.findByText(
-        "That doesn't look like a valid invite link or code.",
-      ),
+      await screen.findByRole("alert", {
+        name: "That doesn't look like a valid invite link or code.",
+      }),
     ).toBeTruthy();
     await fireEvent.changeText(
       input,
       `https://other.example/i/${INVITE_TOKEN}`,
     );
-    await fireEvent.press(acceptButton());
+    await fireEvent.press(button("Accept invite"));
     expect(
-      await screen.findByText(
-        "This invite is for https://other.example, not your current server.",
-      ),
+      await screen.findByRole("alert", {
+        name: "This invite is for https://other.example, not your current server.",
+      }),
     ).toBeTruthy();
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
 
     await fireEvent.changeText(input, link);
-    await fireEvent.press(acceptButton());
-    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
-    expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
-
-    // Done goes back, and the pull after accepting lists Sam.
-    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await fireEvent.press(button("Accept invite"));
+    // Accepting goes back to friends, and the pull after it lists Sam.
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect((await screen.findAllByText("Sam")).length).toBeGreaterThan(0);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", {
+        name: "You and Sam are now friends",
+      }),
+    ).toBeTruthy();
+    expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
+    expect(
+      await screen.findByRole("button", { name: "Sam's profile" }),
+    ).toBeTruthy();
+    expectNoDialog();
   });
 
   it("accepts an invite from a lite://invite deep link", async () => {
@@ -1089,7 +1127,11 @@ describe("friends and live follow-along", () => {
       await screen.findByRole("button", { name: "Accept invite" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: "You and Sam are now friends",
+      }),
+    ).toBeTruthy();
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
   });
 
@@ -1097,11 +1139,13 @@ describe("friends and live follow-along", () => {
     await open(
       `/invite?server=${encodeURIComponent("https://other.example")}&token=${INVITE_TOKEN}`,
     );
-    expect(await screen.findByText("Invite for another server")).toBeTruthy();
     expect(
-      screen.getByText(
-        "This invite is for https://other.example, not your current server.",
-      ),
+      await screen.findByRole("header", { name: "Another server" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("alert", {
+        name: "This invite is for https://other.example, not your current server.",
+      }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept invite" })).toBeNull();
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
@@ -1113,12 +1157,16 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     await open("/add-friend");
-    const input = await screen.findByLabelText("Invite link or code");
+    const input = await haveInvite();
     await fireEvent.changeText(input, `${SERVER_URL}/i/${INVITE_TOKEN}`);
     await fireEvent(input, "submitEditing");
     await fireEvent(input, "submitEditing");
     await act(async () => release());
-    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: "You and Sam are now friends",
+      }),
+    ).toBeTruthy();
     expect(net.calls.filter((c) => c.endsWith("/accept"))).toHaveLength(1);
   });
 
@@ -1137,7 +1185,7 @@ describe("friends and live follow-along", () => {
     await open("/friends");
     expect(
       await screen.findByRole("button", {
-        name: `Jun, last workout Push, ${byServer} · 1 h`,
+        name: `Jun, last workout Push, ${byServer}`,
       }),
     ).toBeTruthy();
   });
@@ -1157,7 +1205,11 @@ describe("friends and live follow-along", () => {
       await screen.findByRole("button", { name: "Accept invite" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: "You and Sam are now friends",
+      }),
+    ).toBeTruthy();
     // Home, then the one friends screen: the sheet and the invite are gone.
     // The stack sits inside expo-router's "__root" route.
     const stack = router.getRouterState()?.routes[0]?.state as
@@ -1169,7 +1221,7 @@ describe("friends and live follow-along", () => {
   it("shows an empty state with a way to add a friend", async () => {
     net.server.owners = net.server.owners.filter((o) => o.self);
     const router = await open("/friends");
-    expect(await screen.findByText("No friends yet")).toBeTruthy();
+    expect(await screen.findByText("Nobody here yet")).toBeTruthy();
     const ctas = screen.getAllByRole("button", { name: "Add friend" });
     await fireEvent.press(ctas[ctas.length - 1] as never);
     await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
@@ -1208,12 +1260,47 @@ describe("friends and live follow-along", () => {
       };
     }
 
-    it("shows the live title and PRs, incoming reactions and the activity tab", async () => {
+    it("shows the live title and PRs, and lists finished workouts under Workouts", async () => {
       const live = net.server.workouts[0];
       const liveSet = live?.entries[0]?.sets[1];
       if (!live || !liveSet) throw new Error("fixture");
       liveSet.prKinds = ["weight"];
-      // Your own PR, which Mira and Jun clapped for.
+      net.server.workouts.push(
+        finished(JUN, "Pull", 4, [[exerciseId("Barbell Squat"), 50, 6]]),
+      );
+
+      await open("/friends");
+      // The live row names the workout and offers a one-tap reaction on its PR.
+      expect(
+        await screen.findByRole("button", { name: MIRA_CARD }),
+      ).toBeTruthy();
+      await fireEvent.press(
+        button("Ring the bell for Mira's Barbell Squat 80 kg × 5"),
+      );
+      expect(
+        await screen.findByRole("button", {
+          name: "Take back your bell for Mira's Barbell Squat 80 kg × 5",
+        }),
+      ).toBeTruthy();
+      expect(reactionRow(liveSet.id)).toEqual({ removed: 0 });
+
+      // The other tab lists finished workouts, newest first.
+      await fireEvent.press(screen.getByRole("radio", { name: "Workouts" }));
+      expect(
+        await screen.findByRole("button", { name: /^Jun, Push, Yesterday/ }),
+      ).toBeTruthy();
+      expect(
+        screen
+          .getAllByRole("button", { name: /^(Jun|Mira), / })
+          .map((row) => row.props.accessibilityLabel),
+      ).toEqual([
+        "Jun, Push, Yesterday, 4 sets, 1,220 kg, 1 PR",
+        "Jun, Pull, 4 days ago, 1 set, 300 kg",
+      ]);
+      noButton("Jun's profile");
+    });
+
+    it("tells you at home who rang the bell for your PRs", async () => {
       const mine = finished(USER_ID, "Upper", 2, [
         [exerciseId("Incline Dumbbell Press"), 50, 6],
       ]);
@@ -1230,41 +1317,21 @@ describe("friends and live follow-along", () => {
         setId: mySet.id,
         removed: false,
       }));
-
-      await open("/friends");
-      // The live row names the workout and offers a one-tap reaction on its PR.
-      expect(
-        await screen.findByRole("button", {
-          name: "Mira is training now, Legs. Barbell Squat, 2 sets done",
-        }),
-      ).toBeTruthy();
+      await open("/");
       await fireEvent.press(
-        screen.getByRole("button", {
-          name: "React to Mira's Barbell Squat 80 kg × 5 PR",
+        await screen.findByRole("button", {
+          name: "Your bell was rung for 1 PR",
         }),
       );
+      // Both bells on your set make one row.
       expect(
         await screen.findByRole("button", {
-          name: "Remove your reaction to Mira's Barbell Squat 80 kg × 5 PR",
+          name: "Jun and Mira rang the bell for your Incline Dumbbell Press, 50 kg, 6 reps",
         }),
       ).toBeTruthy();
-      expect(reactionRow(liveSet.id)).toEqual({ removed: 0 });
-
-      // Both claps on your set make one row.
-      expect(screen.getByText("Reactions to your PRs")).toBeTruthy();
       expect(
-        screen.getByLabelText(
-          "Jun and Mira reacted to your Incline Dumbbell Press 50 kg × 6 Weight PR",
-        ),
-      ).toBeTruthy();
-
-      // The activity tab lists finished workouts, newest first.
-      await fireEvent.press(screen.getByRole("tab", { name: "Activity · 1" }));
-      expect(
-        await screen.findByRole("button", { name: /^Jun, Push, Yesterday/ }),
-      ).toBeTruthy();
-      expect(screen.queryByText("Reactions to your PRs")).toBeNull();
-      expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
+        screen.getAllByRole("button", { name: /rang the bell for your/ }),
+      ).toHaveLength(1);
     });
 
     it("shows notes, supersets, RPE and totals on a friend's workout", async () => {
@@ -1282,10 +1349,17 @@ describe("friends and live follow-along", () => {
       await open(`/friend-workout/${JUN_WORKOUT}`);
       expect(await screen.findByText("Felt strong today")).toBeTruthy();
       expect(screen.getByText("Slow negatives")).toBeTruthy();
-      expect(screen.getByText("Superset")).toBeTruthy();
-      expect(screen.getByText("RPE 8.5")).toBeTruthy();
-      expect(screen.getByLabelText("Volume: 1,220 kg")).toBeTruthy();
-      expect(screen.getByLabelText("Sets: 4")).toBeTruthy();
+      // The brace runs down the side of the exercises it joins.
+      const joined = screen.getByLabelText("Superset").parent;
+      if (!joined) throw new Error("The brace has nothing beside it");
+      const superset = within(joined);
+      expect(superset.getByText("Incline Dumbbell Press")).toBeTruthy();
+      expect(superset.getByText("Zercher carry")).toBeTruthy();
+      expect(
+        screen.getByLabelText("Set 1, 60 kg, 8 reps, RPE 8.5"),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Push: 1,220 kg")).toBeTruthy();
+      expect(screen.getByText("4 sets")).toBeTruthy();
       expect(screen.getByText("Chest")).toBeTruthy();
       // Removing a friend lives on their profile now.
       expect(
@@ -1312,7 +1386,10 @@ describe("friends and live follow-along", () => {
       expect(active).toHaveLength(1);
       expect(active[0]?.title).toBe("Push");
       // The copy's sets start planned, so the workout screen shows them to log.
-      expect(await screen.findByText("0/4 sets")).toBeTruthy();
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Workout options" }),
+      );
+      expect(await screen.findByLabelText("0 of 4 sets done")).toBeTruthy();
       // Jun's custom exercise is cloned into yours, so the copy survives an unfriend.
       const custom = mockSqliteDb
         ?.prepare("SELECT name FROM custom_exercises WHERE owner_id = ?")
@@ -1320,7 +1397,7 @@ describe("friends and live follow-along", () => {
       expect(custom.map((c) => c.name)).toEqual(["Zercher carry"]);
       await waitFor(() => expect(net.pushedEntities).toContain("workout"));
       expect(net.pushedEntities).toContain("customExercise");
-      expect(alertSpy).not.toHaveBeenCalled();
+      expectNoDialog();
     });
 
     it("explains instead of copying when you're already in a workout", async () => {
@@ -1336,10 +1413,11 @@ describe("friends and live follow-along", () => {
           name: "Copy Jun's workout and start it",
         }),
       );
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
-      const [title, message, buttons] = alertSpy.mock.calls[0] ?? [];
-      expect(title).toBe("You're already in a workout");
-      expect(message).toMatch(/Finish your current workout/);
+      expect(
+        await screen.findByRole("header", {
+          name: "You're already in a workout",
+        }),
+      ).toBeTruthy();
       const count = mockSqliteDb
         ?.prepare(
           "SELECT COUNT(*) AS n FROM workouts WHERE owner_id = ? AND finished_at IS NULL",
@@ -1347,11 +1425,7 @@ describe("friends and live follow-along", () => {
         .get(USER_ID) as { n: number };
       expect(count.n).toBe(1);
       // "Go to workout" takes you to the one you're in.
-      await act(async () =>
-        (buttons as AlertButton[])
-          .find((b) => b.text === "Go to workout")
-          ?.onPress?.(),
-      );
+      await fireEvent.press(button("Go to workout"));
       await waitFor(() => expect(router.getPathname()).toBe("/"));
     });
 
@@ -1360,17 +1434,16 @@ describe("friends and live follow-along", () => {
       await fireEvent.press(
         await screen.findByRole("button", { name: "Save as routine" }),
       );
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
-      const [title, message] = alertSpy.mock.calls[0] ?? [];
-      expect(title).toBe("Saved as routine");
-      expect(message).toBe(
-        '"Push" is in your routines with 2 exercises and 4 sets.\n\n1 custom exercise was added to your exercises.',
-      );
+      const said = await screen.findByRole("alert", {
+        name: 'Saved as routine. "Push" is in your routines with 2 exercises and 4 sets.\n\n1 custom exercise was added to your exercises.',
+      });
       const routines = mockSqliteDb
         ?.prepare("SELECT name FROM routines WHERE owner_id = ?")
         .all(USER_ID) as { name: string }[];
       expect(routines.map((r) => r.name)).toEqual(["Push"]);
       await waitFor(() => expect(net.pushedEntities).toContain("routine"));
+      await fireEvent.press(said);
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("opens a friend's profile with streak, calendar, best lifts and paged history", async () => {
@@ -1386,13 +1459,20 @@ describe("friends and live follow-along", () => {
       );
       await waitFor(() => expect(router.getPathname()).toBe(`/friend/${JUN}`));
       expect(
-        await screen.findByLabelText(/^Current streak: \d+ weeks? in a row$/),
+        await screen.findByLabelText(
+          /^Current streak: \d+ weeks?\. Longest: \d+ weeks?$/,
+        ),
       ).toBeTruthy();
       expect(
         screen.getByLabelText(/^Trained on \d+ days of the last 90$/),
       ).toBeTruthy();
-      expect(screen.getByLabelText("Workouts: 26")).toBeTruthy();
-      expect(screen.getByText("Best lifts")).toBeTruthy();
+      expect(screen.getByLabelText("workouts: 26")).toBeTruthy();
+      // Their best lifts.
+      expect(
+        screen.getByLabelText(
+          /^Barbell Bench Press - Medium Grip, 84 kg × 5, e1RM 98 kg$/,
+        ),
+      ).toBeTruthy();
       // The newest page of 20, then the rest on request.
       expect(
         screen.getByRole("button", { name: /^Push, Yesterday/ }),
@@ -1431,15 +1511,18 @@ describe("friends and live follow-along", () => {
       expect(
         await screen.findByLabelText("Workouts: you 1, Jun 1"),
       ).toBeTruthy();
-      expect(screen.getByText("Exercises you both do")).toBeTruthy();
-      expect(screen.getByText("Muscles trained")).toBeTruthy();
+      // The exercise you both do, and the muscles you each trained.
+      expect(screen.getByText("Incline Dumbbell Press")).toBeTruthy();
+      expect(
+        screen.getByLabelText(/^Chest: you \d+%, Jun \d+% of sets$/),
+      ).toBeTruthy();
       // Best set is by estimated max: Jun's 60 kg × 8 beats their 65 kg × 5,
       // and your 55 kg × 5, in the last 30 days.
       expect(
         screen.getByLabelText("Jun: best 60 kg × 8, e1RM 76 kg, 3 sets, ahead"),
       ).toBeTruthy();
 
-      await fireEvent.press(screen.getByRole("tab", { name: "All time" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "All time" }));
       expect(
         await screen.findByLabelText("Workouts: you 2, Jun 1"),
       ).toBeTruthy();
@@ -1469,9 +1552,9 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText(/^Rank 2, Jun, 1 workout,/)).toBeTruthy();
       expect(screen.getByLabelText(/^Rank 3, Mira, 0 workouts,/)).toBeTruthy();
 
-      await fireEvent.press(screen.getByRole("tab", { name: "Exercise" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Exercise" }));
       await fireEvent.press(
-        await screen.findByRole("button", { name: "Change exercise" }),
+        await screen.findByRole("button", { name: /^Exercise: / }),
       );
       await fireEvent.changeText(
         screen.getByLabelText("Search exercises"),
@@ -1485,16 +1568,18 @@ describe("friends and live follow-along", () => {
       // live sets don't count until she finishes.
       expect(
         await screen.findByLabelText(
-          /^Rank 1, You, 100 kg × 5 e1RM [\d.]+ kg, 2 sets$/,
+          /^Rank 1, You, 100 kg × 5, e1RM [\d.]+ kg, 2 sets$/,
         ),
       ).toBeTruthy();
       expect(screen.queryByLabelText(/^Rank 2,/)).toBeNull();
     });
 
-    it("opens the live workout when tapping Follow along on the live card", async () => {
-      const router = await open("/friends");
+    it("opens the live workout from a friend's profile", async () => {
+      const router = await open(`/friend/${MIRA}`);
       await fireEvent.press(
-        await screen.findByRole("button", { name: "Follow Mira live" }),
+        await screen.findByRole("button", {
+          name: "Training now. Barbell Squat, 2 sets done",
+        }),
       );
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
@@ -1536,31 +1621,23 @@ describe("friends and live follow-along", () => {
       const bench = exerciseId("Incline Dumbbell Press");
       net.server.workouts.push(finished(USER_ID, "Upper", 3, [[bench, 50, 5]]));
       const router = await open(`/friend/${JUN}`);
-      expect(
-        await screen.findByRole("button", { name: "Remove friend" }),
-      ).toBeTruthy();
+      await askToRemove("Jun");
       // Removing succeeds on the server, then pulls fail so Jun stays in local owners.
       net.server.failPulls = true;
-      await fireEvent.press(
-        screen.getByRole("button", { name: "Remove friend" }),
-      );
-      const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-      await act(async () =>
-        buttons.find((b) => b.text === "Remove")?.onPress?.(),
-      );
+      await holdRemove();
       await waitFor(() => expect(router.getPathname()).toBe("/friends"));
 
       // Leaderboards subtitle on Friends drops Jun from the denominator (You + Mira = 2).
       expect(
         await screen.findByRole("button", {
-          name: "Leaderboards. You're 1st of 2 in the last 30 days",
+          name: "Leaderboards. You're 1st of 2",
         }),
       ).toBeTruthy();
 
       // Leaderboards screen hides Jun and recomputes ranks cleanly.
       await fireEvent.press(
         screen.getByRole("button", {
-          name: "Leaderboards. You're 1st of 2 in the last 30 days",
+          name: "Leaderboards. You're 1st of 2",
         }),
       );
       expect(
@@ -1571,26 +1648,30 @@ describe("friends and live follow-along", () => {
 
       // Navigating directly to Jun's compare, profile or workout treats them as no longer friends.
       await act(async () => appRouter.push(`/compare/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
       await act(async () => appRouter.push(`/friend/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
-      await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
+      // Compare is still mounted underneath, hidden, and says it too.
       expect(
-        await screen.findByText("This workout is no longer available."),
-      ).toBeTruthy();
+        screen.getAllByText("You're no longer friends", {
+          includeHiddenElements: true,
+        }),
+      ).toHaveLength(2);
+      await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
+      expect(await screen.findByText("This workout is gone")).toBeTruthy();
     });
 
-    it("shows the compare empty state when neither lifter trained in the selected range", async () => {
+    it("compares zeros when neither lifter trained in the selected range", async () => {
       // Remove Jun's recent workout so neither lifter has a workout in the last 30 days.
       net.server.workouts = net.server.workouts.filter(
         (w) => w.id !== JUN_WORKOUT,
       );
       await open(`/compare/${JUN}`);
       expect(
-        await screen.findByText(
-          "Neither of you finished a workout in this range. Try a longer one.",
-        ),
+        await screen.findByRole("button", { name: "Workouts: you 0, Jun 0" }),
       ).toBeTruthy();
+      expect(button("Lifted: you 0 kg, Jun 0 kg")).toBeTruthy();
+      expect(screen.queryByLabelText(/: best /)).toBeNull();
     });
 
     it("discards a stale loadMore page when a sync changes the first-page boundary mid-flight", async () => {

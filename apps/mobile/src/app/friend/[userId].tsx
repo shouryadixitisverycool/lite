@@ -208,7 +208,7 @@ export default function FriendProfileScreen() {
         <Missing
           bare="tag"
           title="You're no longer friends"
-          action="Back"
+          action="Friends"
           onAction={goToFriends}
         />
       </Screen>
@@ -416,6 +416,7 @@ export default function FriendProfileScreen() {
               when,
               countLabel(w.completedSetCount, "set"),
               volumeLabel(w.totalVolumeG, unit),
+              w.prSets.length > 0 && countLabel(w.prSets.length, "PR"),
             ]
               .filter(Boolean)
               .join(", ")}

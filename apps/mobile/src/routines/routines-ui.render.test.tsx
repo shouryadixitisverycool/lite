@@ -29,12 +29,8 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  type AlertButton,
-  AppState,
-} from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
+import { getSession, setSession } from "@/workout/session";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -403,8 +399,11 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const findButton = (name: string | RegExp) =>
   screen.findByRole("button", { name });
 const tab = (name: string) => screen.getByRole("tab", { name });
+const TABS = ["Workout", "Routines", "Friends", "Settings"];
 /** The bar's container isn't an accessibility element, so look for its tabs. */
-const tabBarShown = () => screen.queryAllByRole("tab").length === 4;
+const barTabs = () =>
+  TABS.filter((name) => screen.queryByRole("tab", { name }) !== null);
+const tabBarShown = () => barTabs().length === TABS.length;
 const tabSelected = (name: string) =>
   tab(name).props.accessibilityState?.selected === true;
 /** A picker row: its label starts with the name, then muscles and equipment. */
@@ -420,6 +419,48 @@ const doubleTap = (element: ReturnType<typeof button>) =>
     click({ nativeEvent: {} });
     click({ nativeEvent: {} });
   });
+/** Destructive answers are held, not tapped. */
+const hold = (name: string) => fireEvent(button(name), "longPress");
+/**
+ * What a screen reader sends for an action the element offers. Called on the
+ * element itself, because fireEvent drops every event on a view that also
+ * takes drags.
+ */
+const a11yAction = (
+  element: ReturnType<typeof button>,
+  name: "increment" | "decrement" | "longpress",
+) =>
+  act(async () => {
+    expect(element.props.accessibilityActions).toContainEqual(
+      expect.objectContaining({ name }),
+    );
+    element.props.onAccessibilityAction({ nativeEvent: { actionName: name } });
+  });
+/** The empty rack has its own New routine button under the one in the header. */
+const pressNewRoutine = async () => {
+  const [first] = await screen.findAllByRole("button", { name: "New routine" });
+  await fireEvent.press(first as ReturnType<typeof button>);
+};
+/** The backdrop above a sheet. The query hides it, since the sheet is modal. */
+const closeSheet = () =>
+  fireEvent.press(
+    screen.getByRole("button", { name: "Close", includeHiddenElements: true }),
+  );
+/** A planned set's tag in the editor, by everything it reads out. */
+const setTag = (exercise: string, n: number, rest: string) =>
+  button(`${exercise} set ${n}, ${rest}`);
+/** Types a weight with the app's own number pad, on the set being loaded. */
+const typeWeight = async (digits: string) => {
+  await fireEvent.press(button(/^[\d.]+ kg$/));
+  for (const key of digits)
+    await fireEvent.press(button(key === "." ? "Point" : key));
+  await fireEvent.press(button("OK"));
+};
+const pressTimes = async (name: string, times: number) => {
+  for (let i = 0; i < times; i++) await fireEvent.press(button(name));
+};
+/** Lets the loaded bar save what's on it. */
+const barSettles = () => act(() => jest.advanceTimersByTimeAsync(500));
 /** Lets queued sync pushes and pulls run. */
 const settle = () => act(() => jest.advanceTimersByTimeAsync(2_000));
 
@@ -429,16 +470,18 @@ describe("routines, folders and the tab bar", () => {
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
 
-  /** Presses a button on the last alert. */
-  const pressAlert = async (text: string) => {
-    const buttons = (alertSpy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-    const b = buttons.find((x) => x.text === text);
-    if (!b) throw new Error(`no alert button ${text}`);
-    await act(async () => b.onPress?.());
+  /** Nothing interrupted: no system alert, and none of the app's own notices or questions. */
+  const expectNoDialog = (inline: string[] = []) => {
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(screen.queryAllByRole("alert").map((a) => a.props.children)).toEqual(
+      inline,
+    );
+    expect(screen.queryByRole("header", { name: /\?$|already/ })).toBeNull();
   };
 
   beforeEach(() => {
     mockFailRoutineReads = false;
+    setSession({ parked: false, rest: null, running: null });
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -500,7 +543,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     if (seeded) await findButton(/^Push, /);
-    else await screen.findByText("Plan your first routine");
+    else await screen.findByText("Empty rack");
     return router;
   }
 
@@ -515,14 +558,14 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(tabSelected("Routines")).toBe(true);
-    expect(await screen.findByText("Plan your first routine")).toBeTruthy();
+    expect(await screen.findByText("Empty rack")).toBeTruthy();
     // Home stays underneath, so back goes there.
     expect(expoRouter.canGoBack()).toBe(true);
 
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(tabSelected("Friends")).toBe(true);
-    expect(await screen.findByText("No friends yet")).toBeTruthy();
+    expect(await screen.findByText("Nobody here yet")).toBeTruthy();
     // Friends replaced Routines rather than stacking on it: back is home.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
@@ -541,15 +584,15 @@ describe("routines, folders and the tab bar", () => {
     // A pushed screen hides the bar; going back shows it again.
     await act(() => expoRouter.push("/exercises"));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(barTabs()).toEqual([]);
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(tabBarShown()).toBe(true);
 
     await fireEvent.press(tab("Routines"));
-    await fireEvent.press(await findButton("New routine"));
+    await pressNewRoutine();
     await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(barTabs()).toEqual([]);
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(tabBarShown()).toBe(true);
@@ -563,20 +606,18 @@ describe("routines, folders and the tab bar", () => {
     expect(replace).toHaveBeenCalledWith("/settings");
   });
 
-  it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {
+  it("lists pulled folders and routines with their counts, and folds a folder away", async () => {
     await openRoutines();
-    // Folder headers with their counts, then unfiled routines.
     expect(button("PPL folder, 2 routines")).toBeTruthy();
     expect(button("Accessories folder, 0 routines")).toBeTruthy();
-    expect(screen.getByText("My routines · 1")).toBeTruthy();
     expect(button("Push, 2 exercises · 5 sets")).toBeTruthy();
-    expect(screen.getByText(`${BENCH}, ${DB_BENCH}`)).toBeTruthy();
-    // Only the first line of notes previews.
-    expect(screen.getByText("Heavy first.")).toBeTruthy();
     expect(button("Pull, 1 exercise · 1 set")).toBeTruthy();
     expect(button("Travel, 1 exercise · 1 set")).toBeTruthy();
     expect(button("New routine in Accessories")).toBeTruthy();
 
+    expect(
+      button("PPL folder, 2 routines").props.accessibilityState?.expanded,
+    ).toBe(true);
     await fireEvent.press(button("PPL folder, 2 routines"));
     expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
     expect(
@@ -601,9 +642,9 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("New folder"));
     const name = await screen.findByLabelText("Folder name");
-    expect(button("Create").props.accessibilityState?.disabled).toBe(true);
+    expect(button("Save").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(name, "  Arms  ");
-    await fireEvent.press(button("Create"));
+    await fireEvent.press(button("Save"));
     expect(await findButton("Arms folder, 0 routines")).toBeTruthy();
     expect(folderRows().map((f) => f.name)).toEqual([
       "PPL",
@@ -612,7 +653,7 @@ describe("routines, folders and the tab bar", () => {
     ]);
 
     await fireEvent.press(button("More for Arms folder"));
-    await fireEvent.press(button("Rename folder"));
+    await fireEvent.press(button("Rename"));
     const rename = await screen.findByLabelText("Folder name");
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
@@ -621,18 +662,20 @@ describe("routines, folders and the tab bar", () => {
     expect(folderRows().map((f) => f.name)).toContain("Arms & abs");
 
     await fireEvent.press(button("More for PPL folder"));
-    await fireEvent.press(button("Delete folder"));
+    await fireEvent.press(button("Delete"));
     expect(
-      screen.getByText(
-        "Its 2 routines won't be deleted. They move to My routines.",
-      ),
+      await screen.findByRole("header", { name: "Delete PPL?" }),
     ).toBeTruthy();
-    await fireEvent.press(button("Delete folder"));
+    expect(screen.getByText("Its routines stay.")).toBeTruthy();
+    // A tap isn't enough to delete.
+    await fireEvent.press(button("Delete"));
+    expect(folderRows().map((f) => f.name)).toContain("PPL");
+    await hold("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^PPL folder/ })).toBeNull(),
     );
-    expect(screen.getByText("My routines · 3")).toBeTruthy();
-    expect(button(/^Push, /)).toBeTruthy();
+    for (const name of [/^Push, /, /^Pull, /, /^Travel, /])
+      expect(button(name)).toBeTruthy();
     expect(routineRows().map((r) => [r.name, r.folder_id])).toEqual(
       expect.arrayContaining([
         ["Push", null],
@@ -650,34 +693,31 @@ describe("routines, folders and the tab bar", () => {
         .filter((op) => op.entity === "routineFolder")
         .map((op) => op.kind),
     ).toEqual(["upsert", "upsert", "delete"]);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
   });
 
   it("creates a routine with picked exercises, set types, rest, notes and a new folder", async () => {
     const router = await openRoutines({ seeded: false });
-    await fireEvent.press(button("New routine"));
+    await pressNewRoutine();
     await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
 
     // Nothing saves without a name.
     await fireEvent.press(button("Create routine"));
     expect(await screen.findByText("Give it a name.")).toBeTruthy();
-    expect(screen.getByText("Fix the marked fields to save.")).toBeTruthy();
     expect(routineRows()).toEqual([]);
     await fireEvent.changeText(screen.getByLabelText("Routine name"), "Push");
     expect(screen.queryByText("Give it a name.")).toBeNull();
 
     // A folder made here is picked for the routine.
+    await fireEvent.press(button("Folder: none"));
+    expect(button("No folder").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("Create folder"));
     await fireEvent.changeText(
       await screen.findByLabelText("Folder name"),
       "PPL",
     );
-    await fireEvent.press(button("Create"));
-    await waitFor(() =>
-      expect(button("Folder PPL").props.accessibilityState?.selected).toBe(
-        true,
-      ),
-    );
+    await fireEvent.press(button("Save"));
+    expect(await findButton("Folder: PPL")).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByLabelText("Routine notes"),
@@ -699,43 +739,62 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton(pickerRow(DB_BENCH)));
     await fireEvent.press(button("Add 2 exercises"));
 
-    expect(await screen.findByText("Exercises · 2")).toBeTruthy();
-    expect(screen.getByText(BENCH)).toBeTruthy();
+    expect(await findButton(`${BENCH} options`)).toBeTruthy();
+    expect(button(`${DB_BENCH} options`)).toBeTruthy();
 
-    // A typo is caught before saving and marked on its exercise.
-    const weight = (n: number) =>
-      screen.getByLabelText(`${BENCH} set ${n} weight in kg`);
-    const reps = (n: number) => screen.getByLabelText(`${BENCH} set ${n} reps`);
-    await fireEvent.changeText(weight(1), "4o");
-    await fireEvent.press(button("Save"));
-    expect(await screen.findByText("Weight must be a number.")).toBeTruthy();
-    await fireEvent.changeText(weight(1), "40");
-    await fireEvent.changeText(reps(1), "10");
-    await fireEvent.changeText(weight(2), "62,5");
-    await fireEvent.changeText(reps(2), "6");
+    // Loading set 1 plans the sets after it too, until they differ.
+    await fireEvent.press(button(new RegExp(`^${BENCH} set 1, Normal`)));
+    await typeWeight("40");
+    await barSettles();
+    await pressTimes("One rep more", 10);
+    await barSettles();
+    await fireEvent.press(tab("Set 2"));
+    await typeWeight("62.5");
+    await barSettles();
+    await pressTimes("One rep less", 4);
+    await fireEvent.press(button("Done"));
+    expect(setTag(BENCH, 1, "Normal, 40 kg, 10 reps")).toBeTruthy();
+    expect(setTag(BENCH, 2, "Normal, 62.5 kg, 6 reps")).toBeTruthy();
+    expect(setTag(BENCH, 3, "Normal, 62.5 kg, 6 reps")).toBeTruthy();
 
     // Set 1 is a warm-up, set 3 goes, and the barbell rests 2 minutes.
-    await fireEvent.press(button(`${BENCH} set 1, Normal`));
+    await fireEvent(setTag(BENCH, 1, "Normal, 40 kg, 10 reps"), "longPress");
     await fireEvent.press(await findButton("Warm-up"));
-    await waitFor(() => expect(button(`${BENCH} set 1, Warm-up`)).toBeTruthy());
-    await fireEvent.press(button(`Remove ${BENCH} set 3`));
-    const benchBlock = screen.getByLabelText(`Notes for ${BENCH}`);
-    await fireEvent.changeText(benchBlock, "Pause the last rep");
-    const rests = screen.getAllByRole("button", { name: "Rest 2:00" });
-    await fireEvent.press(rests[0] as ReturnType<typeof button>);
+    await findButton(`${BENCH} set 1, Warm-up, 40 kg, 10 reps`);
+    await a11yAction(setTag(BENCH, 3, "Normal, 62.5 kg, 6 reps"), "longpress");
+    await fireEvent.press(await findButton("Remove set"));
+    expect(
+      screen.queryByRole("button", { name: new RegExp(`^${BENCH} set 3`) }),
+    ).toBeNull();
+    await fireEvent.press(button(`${BENCH} options`));
+    await fireEvent.changeText(
+      await screen.findByLabelText(`Notes for ${BENCH}`),
+      "Pause the last rep",
+    );
+    await fireEvent.press(screen.getByRole("radio", { name: "2:00" }));
+    expect(screen.getByRole("radio", { name: "2:00" })).toBeChecked();
+    await closeSheet();
 
     // Dumbbells first, then the barbell.
-    await fireEvent.press(button(`Move ${DB_BENCH} up`));
+    await fireEvent.press(button("Move exercises"));
+    const grip = () =>
+      screen.getByRole("adjustable", { name: `Move ${DB_BENCH}` });
+    expect(grip().props.accessibilityValue).toEqual({ text: "2 of 2" });
+    await a11yAction(grip(), "decrement");
+    expect(grip().props.accessibilityValue).toEqual({ text: "1 of 2" });
+    // It's at the top, so down is the only way left.
     expect(
-      button(`Move ${DB_BENCH} up`).props.accessibilityState?.disabled,
-    ).toBe(true);
-    // A new set copies the last one.
-    await fireEvent.press(button(`Add set to ${DB_BENCH}`));
-    expect(
-      screen.getByLabelText(`${DB_BENCH} set 4 weight in kg`).props.value,
-    ).toBe("");
+      grip().props.accessibilityActions.map((a: { name: string }) => a.name),
+    ).toEqual(["increment"]);
+    await fireEvent.press(button("Done moving"));
 
-    await fireEvent.press(button("Save"));
+    // A new set copies the last one.
+    await fireEvent.press(button(`Add set to ${BENCH}`));
+    await fireEvent(setTag(BENCH, 3, "Normal, 62.5 kg, 6 reps"), "longPress");
+    await fireEvent.press(await findButton("Remove set"));
+    await fireEvent.press(button(`Add set to ${DB_BENCH}`));
+
+    await fireEvent.press(button("Create routine"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(await findButton("Push, 2 exercises · 6 sets")).toBeTruthy();
     expect(button("PPL folder, 1 routine")).toBeTruthy();
@@ -769,10 +828,17 @@ describe("routines, folders and the tab bar", () => {
         },
       ],
     });
-    expect(row.exercises[0]?.sets).toHaveLength(4);
+    expect(row.exercises[0]?.sets).toEqual(
+      planned(DB_BENCH, [
+        [null, null],
+        [null, null],
+        [null, null],
+        [null, null],
+      ]).sets,
+    );
     await settle();
     expect(net.pushed.some((op) => op.entity === "routine")).toBe(true);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
   });
 
   it("edits a routine, asks before dropping changes, and saves the new order", async () => {
@@ -781,15 +847,13 @@ describe("routines, folders and the tab bar", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
     const name = await screen.findByLabelText("Routine name");
     expect(name.props.value).toBe("Push");
-    expect(
-      screen.getByLabelText(`${BENCH} set 1 weight in kg`).props.value,
-    ).toBe("60");
-    expect(button("Folder PPL").props.accessibilityState?.selected).toBe(true);
+    expect(setTag(BENCH, 1, "Normal, 60 kg, 8 reps")).toBeTruthy();
+    expect(button("Folder: PPL")).toBeTruthy();
 
     // Leaving untouched asks nothing.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
 
     await fireEvent.press(button(/^Push, /));
     await fireEvent.changeText(
@@ -797,21 +861,34 @@ describe("routines, folders and the tab bar", () => {
       "Push A",
     );
     await act(() => expoRouter.back());
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard your changes?",
-      expect.any(String),
-      expect.any(Array),
-    );
-    await pressAlert("Keep editing");
+    expect(
+      await screen.findByRole("header", { name: "Discard your changes?" }),
+    ).toBeTruthy();
+    // A tap isn't enough to discard.
+    await fireEvent.press(button("Discard"));
     expect(router.getPathname()).toBe("/routines/edit");
+    await fireEvent.press(button("Keep"));
+    expect(router.getPathname()).toBe("/routines/edit");
+    expect(screen.getByLabelText("Routine name").props.value).toBe("Push A");
 
-    await fireEvent.press(button(`Move ${BENCH} down`));
-    await fireEvent.press(button(`Remove ${DB_BENCH} set 2`));
+    await fireEvent.press(button("Move exercises"));
+    await a11yAction(
+      screen.getByRole("adjustable", { name: `Move ${BENCH}` }),
+      "increment",
+    );
+    await fireEvent.press(button("Done moving"));
+    await fireEvent(
+      setTag(DB_BENCH, 2, "Normal, 22.5 kg, 10 reps"),
+      "longPress",
+    );
+    await fireEvent.press(await findButton("Remove set"));
+    await fireEvent.press(button("Folder: PPL"));
+    expect(button("PPL").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("No folder"));
     await fireEvent.press(button("Save routine"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(await findButton("Push A, 2 exercises · 4 sets")).toBeTruthy();
-    expect(screen.getByText("My routines · 2")).toBeTruthy();
+    expect(button("PPL folder, 1 routine")).toBeTruthy();
     const row = routineRow("Push A");
     expect(row.folder_id).toBeNull();
     expect(row.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([
@@ -826,9 +903,12 @@ describe("routines, folders and the tab bar", () => {
       "Nope",
     );
     await act(() => expoRouter.back());
-    await pressAlert("Discard");
+    await screen.findByRole("header", { name: "Discard your changes?" });
+    await hold("Discard");
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Push A")).toBeTruthy();
+    expect(routineRows().map((r) => r.name)).not.toContain("Nope");
+    expectNoDialog();
   });
 
   it("duplicates, moves and deletes routines from the card menu", async () => {
@@ -845,28 +925,32 @@ describe("routines, folders and the tab bar", () => {
     );
 
     await fireEvent.press(button("More for Push (Copy)"));
-    await fireEvent.press(button("Move to folder"));
+    await fireEvent.press(button("Move"));
     expect(button("PPL").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("Accessories"));
     expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
     expect(routineRow("Push (Copy)").folder_id).toBe(EMPTY_FOLDER);
 
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
-    expect(screen.getByText("Delete Travel?")).toBeTruthy();
     await fireEvent.press(button("Delete"));
+    expect(
+      await screen.findByRole("header", { name: "Delete Travel?" }),
+    ).toBeTruthy();
+    // A tap isn't enough to delete.
+    await fireEvent.press(button("Delete"));
+    expect(routineRows().map((r) => r.name)).toContain("Travel");
+    await hold("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
     );
     expect(routineRows().map((r) => r.name)).not.toContain("Travel");
-    expect(screen.queryByText(/^My routines/)).toBeNull();
     await settle();
     expect(
       net.pushed.filter(
         (op) => op.entity === "routine" && op.kind === "delete",
       ),
     ).toHaveLength(1);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
   });
 
   it("starts a workout from a routine, and offers the running one instead of a second", async () => {
@@ -874,8 +958,8 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("Start Push"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/5 sets")).toBeTruthy();
-    expect(screen.getByText(BENCH)).toBeTruthy();
+    expect(await findButton(BENCH)).toBeTruthy();
+    expect(button("Set 1, Normal, 60 kg × 8")).toBeTruthy();
     const [workout] = openWorkouts();
     expect(workout).toMatchObject({ title: "Push", routine_id: PUSH });
     expect(
@@ -891,30 +975,38 @@ describe("routines, folders and the tab bar", () => {
       ]),
     );
 
+    await fireEvent.press(button("Leave the workout running"));
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("Start Pull"));
-    await waitFor(() =>
-      expect(alertSpy).toHaveBeenLastCalledWith(
-        "You're already in a workout",
-        "Finish or discard it before starting Pull.",
-        expect.any(Array),
-      ),
-    );
+    expect(
+      await screen.findByRole("header", {
+        name: "You're already in a workout",
+      }),
+    ).toBeTruthy();
     expect(openWorkouts()).toHaveLength(1);
-    await pressAlert("Go to workout");
+    // Not now stays here and starts nothing.
+    await fireEvent.press(button("Not now"));
+    expect(router.getPathname()).toBe("/routines");
+    expect(openWorkouts()).toHaveLength(1);
+
+    await fireEvent.press(button("Start Pull"));
+    await fireEvent.press(await findButton("Go to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("0/5 sets")).toBeTruthy();
+    expect(await findButton(BENCH)).toBeTruthy();
+    expect(openWorkouts()).toEqual([workout]);
   });
 
   it("ignores a double tap on Start and on Save", async () => {
     const router = await openRoutines();
     await doubleTap(button("Start Travel"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await findButton(SQUAT);
     expect(openWorkouts()).toHaveLength(1);
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
 
+    await fireEvent.press(button("Leave the workout running"));
     await fireEvent.press(tab("Routines"));
-    await fireEvent.press(await findButton("New routine"));
+    await pressNewRoutine();
     await fireEvent.changeText(
       await screen.findByLabelText("Routine name"),
       "Once",
@@ -924,6 +1016,7 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRows().filter((r) => r.name === "Once")).toHaveLength(1);
     expect(tabBarShown()).toBe(true);
   });
+
   it("shows a failed list read with a retry, and a failed routine load with a way back", async () => {
     Object.assign(net.state, seededRows());
     jest.useFakeTimers({ now: NOW });
@@ -934,7 +1027,7 @@ describe("routines, folders and the tab bar", () => {
     expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
     expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
     // The inline error says it; no alert on top.
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog(["Couldn't load routines"]);
     mockFailRoutineReads = false;
     await fireEvent.press(button("Try again"));
     expect(await findButton(/^Push, /)).toBeTruthy();
@@ -945,7 +1038,9 @@ describe("routines, folders and the tab bar", () => {
     );
     expect(await screen.findByText("Couldn't load the routine")).toBeTruthy();
     mockFailRoutineReads = false;
-    await fireEvent.press(button("Back to routines"));
+    // The arrow in the header and the button under the message are both called Back.
+    const backs = screen.getAllByRole("button", { name: "Back" });
+    await fireEvent.press(backs.at(-1) as ReturnType<typeof button>);
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
   });
 
@@ -986,12 +1081,12 @@ describe("routines, folders and the tab bar", () => {
     ).toBeTruthy();
     expect(routineRow("Pull").name).toBe("Pull");
 
-    await fireEvent.press(button(`${ROW} set 1, Set`));
+    await fireEvent(setTag(ROW, 1, "Set, 60 kg, 3 reps"), "longPress");
     await fireEvent.press(await findButton("Normal"));
     await fireEvent.press(button("Save routine"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Pull B").exercises[0]?.sets[0]?.type).toBe("normal");
-    expect(alertSpy).not.toHaveBeenCalled();
+    expectNoDialog();
   });
 
   it("hides a refused folder name's error once the name changes", async () => {
@@ -1000,24 +1095,24 @@ describe("routines, folders and the tab bar", () => {
     const name = await screen.findByLabelText("Folder name");
     // Core refuses a NUL byte in a name.
     await fireEvent.changeText(name, "Arms\u0000");
-    await fireEvent.press(button("Create"));
+    await fireEvent.press(button("Save"));
     expect(
       await screen.findByText("Remove the unusual characters."),
     ).toBeTruthy();
     // Sending the same refused name again shows the error again.
-    await fireEvent.press(button("Create"));
+    await fireEvent.press(button("Save"));
     expect(
       await screen.findByText("Remove the unusual characters."),
     ).toBeTruthy();
     await fireEvent.changeText(name, "Arms");
     expect(screen.queryByText("Remove the unusual characters.")).toBeNull();
-    await fireEvent.press(button("Create"));
+    await fireEvent.press(button("Save"));
     expect(await findButton("Arms folder, 0 routines")).toBeTruthy();
   });
 
   it("adds picked exercises once even when Add is tapped twice", async () => {
     await openRoutines({ seeded: false });
-    await fireEvent.press(button("New routine"));
+    await pressNewRoutine();
     await fireEvent.changeText(
       await screen.findByLabelText("Routine name"),
       "Quick",
@@ -1029,27 +1124,37 @@ describe("routines, folders and the tab bar", () => {
     );
     await fireEvent.press(await findButton(pickerRow(SQUAT)));
     await doubleTap(button("Add 1 exercise"));
-    expect(await screen.findByText("Exercises · 1")).toBeTruthy();
+    await findButton(`${SQUAT} options`);
+    expect(
+      screen.getAllByRole("button", { name: `${SQUAT} options` }),
+    ).toHaveLength(1);
   });
+
   it("keeps a running rest timer when switching tabs and back", async () => {
     const router = await openRoutines();
     await fireEvent.press(button("Start Push"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    const [firstSet] = await screen.findAllByRole("checkbox", {
-      name: "Set 1 done",
-    });
-    await fireEvent.press(firstSet as ReturnType<typeof button>);
+    await fireEvent.press(await findButton("Set 1 done"));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
     expect(await findButton("Skip rest")).toBeTruthy();
+    const { rest } = getSession();
+    expect(rest).not.toBeNull();
 
+    await fireEvent.press(button("Leave the workout running"));
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(tab("Workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    // The workout screen stayed mounted under the tabs, so the timer is still running.
-    expect(button("Skip rest")).toBeTruthy();
+    await fireEvent.press(
+      button(new RegExp(`^Back to your workout\\. ${BENCH}, 1/5 sets, rest `)),
+    );
+    expect(await findButton("Skip rest")).toBeTruthy();
+    // The same timer, not a new one.
+    expect(getSession().rest).toBe(rest);
   });
+
   it("saves only what changed, keeping a field another device edited meanwhile", async () => {
     const router = await openRoutines();
     await fireEvent.press(button(/^Push, /));
@@ -1076,5 +1181,22 @@ describe("routines, folders and the tab bar", () => {
     const row = routineRow("Push A");
     expect(row.notes).toBe("Changed on the tablet");
     expect(row.exercises).toHaveLength(2);
+  });
+
+  it("keeps a weight and a rep change made in one go", async () => {
+    const router = await openRoutines();
+    await fireEvent.press(button(/^Pull, /));
+    await fireEvent.press(
+      await findButton(`${ROW} set 1, Normal, 60 kg, 8 reps`),
+    );
+    // Both land before the bar settles, then Done saves them together.
+    await fireEvent.press(button("Add 2.5 kg each side"));
+    await fireEvent.press(button("One rep more"));
+    await fireEvent.press(button("Done"));
+    await fireEvent.press(await findButton("Save routine"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(routineRow("Pull").exercises[0]?.sets).toEqual(
+      planned(ROW, [[65, 9]]).sets,
+    );
   });
 });

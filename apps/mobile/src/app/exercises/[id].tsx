@@ -223,7 +223,7 @@ export default function ExerciseDetailsScreen() {
           {muscles !== "" && (
             <Text
               style={styles.muscles}
-              accessibilityLabel={`Primary muscles: ${muscles}`}
+              accessibilityLabel={`Primary muscles: ${muscles.replaceAll("\u2003", ", ")}`}
             >
               {muscles}
             </Text>
@@ -231,7 +231,7 @@ export default function ExerciseDetailsScreen() {
           {also !== "" && (
             <Text
               style={styles.also}
-              accessibilityLabel={`Secondary muscles: ${also}`}
+              accessibilityLabel={`Secondary muscles: ${also.replaceAll("\u2003", ", ")}`}
             >
               {also}
             </Text>

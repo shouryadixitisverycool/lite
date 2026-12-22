@@ -10,7 +10,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { confirmAction, notify } from "@/settings/confirm";
+import { confirmAction, notify, notifyDone } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
 import { setSession } from "@/workout/session";
 import { routineSavedMessage } from "./stats";
@@ -134,7 +134,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
       ).then((r) => {
         if (!r || !mounted.current) return;
         Haptic.confirm();
-        notify("Saved as routine", routineSavedMessage(name, r.value));
+        notifyDone("Saved as routine", routineSavedMessage(name, r.value));
       }),
     [app, run, workoutId],
   );

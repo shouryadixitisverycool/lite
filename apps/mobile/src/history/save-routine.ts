@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { routineSavedMessage } from "@/friends/stats";
-import { notify } from "@/settings/confirm";
+import { notify, notifyDone } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
 
 /**
@@ -47,7 +47,7 @@ export function useSaveAsRoutine(workoutId: Uuid) {
           (result) => {
             if (!mounted.current) return;
             Haptic.confirm();
-            notify("Saved as routine", routineSavedMessage(name, result));
+            notifyDone("Saved as routine", routineSavedMessage(name, result));
           },
           (e: unknown) => {
             if (!mounted.current) return;

@@ -16,6 +16,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { userEvent } from "@testing-library/react-native";
 import {
   act,
   cleanup,
@@ -23,14 +24,9 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  type AlertButton,
-  AppState,
-  Share,
-} from "react-native";
+import { AccessibilityInfo, Alert, AppState, Share } from "react-native";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -42,6 +38,22 @@ let mockPicked:
 
 // While set, the importer waits on it between chunks, so a test can see the running state.
 let mockImportGate: Promise<void> | null = null;
+
+// The title of every question the app asked, in order.
+const mockAsked: string[] = [];
+
+// The real dialogs, with a note of each question.
+jest.mock("@/iron/sheet", () => {
+  const actual =
+    jest.requireActual<typeof import("@/iron/sheet")>("@/iron/sheet");
+  return {
+    ...actual,
+    askQuestion: (question: Parameters<typeof actual.askQuestion>[0]) => {
+      mockAsked.push(question.title);
+      return actual.askQuestion(question);
+    },
+  };
+});
 
 jest.mock("@lite/core", () => {
   const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
@@ -381,6 +393,7 @@ describe("settings and Hevy import", () => {
     mockKvStore.set("splashSeen", "1");
     mockPicked = { canceled: true };
     mockImportGate = null;
+    mockAsked.length = 0;
     mockSecureStore.set(
       "session",
       JSON.stringify({
@@ -414,6 +427,7 @@ describe("settings and Hevy import", () => {
   afterEach(async () => {
     let errors: string[] = [];
     let unhandled: string[] = [];
+    let systemAlerts: unknown[][] = [];
     try {
       await cleanup();
       await Promise.resolve();
@@ -421,6 +435,7 @@ describe("settings and Hevy import", () => {
     } finally {
       errors = [...consoleErrors];
       unhandled = [...net.unhandled];
+      systemAlerts = [...alertSpy.mock.calls];
       jest.restoreAllMocks();
       net.restore();
       (AppState as { currentState: unknown }).currentState = appStateBefore;
@@ -432,6 +447,8 @@ describe("settings and Hevy import", () => {
       throw new Error(`Unexpected console.error:\n${errors.join("\n")}`);
     if (unhandled.length > 0)
       throw new Error(`Unhandled fetches:\n${unhandled.join("\n")}`);
+    // The app asks and tells in its own dialogs.
+    expect(systemAlerts).toEqual([]);
   });
 
   async function open(url: string) {
@@ -439,15 +456,38 @@ describe("settings and Hevy import", () => {
     return renderRouter("./src/app", { initialUrl: url });
   }
 
-  /** Presses `button` on the newest alert, which must be titled `title`. */
-  async function answerAlert(title: string, button: string) {
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    const [shown, , buttons] = alertSpy.mock.calls.at(-1) ?? [];
-    expect(shown).toBe(title);
-    const choice = (buttons as AlertButton[]).find((b) => b.text === button);
-    if (!choice) throw new Error(`no ${button} button on ${title}`);
-    await act(async () => choice.onPress?.());
+  /** The open question titled `title`. Its answers can share a name with a button on the page behind. */
+  async function findQuestion(title: string) {
+    let node = await screen.findByRole("header", { name: title });
+    while (!within(node).queryByRole("button", { name: "Keep" })) {
+      if (!node.parent) throw new Error(`no answers under ${title}`);
+      node = node.parent;
+    }
+    return within(node);
   }
+
+  /** Answers the open question. "Keep" takes a tap, anything else has to be held. */
+  async function answer(title: string, button: string) {
+    expect(mockAsked.at(-1)).toBe(title);
+    const choice = (await findQuestion(title)).getByRole("button", {
+      name: button,
+    });
+    if (button === "Keep") await fireEvent.press(choice);
+    else await userEvent.longPress(choice, { duration: 700 });
+  }
+
+  /** Android's back button. It goes to the window the question is in. */
+  async function pressPhoneBack(title: string) {
+    let node = await screen.findByRole("header", { name: title });
+    while (!node.props.onRequestClose) {
+      if (!node.parent) throw new Error(`${title} isn't in a window`);
+      node = node.parent;
+    }
+    await fireEvent(node, "requestClose");
+  }
+
+  /** Signed out on purpose: the page opens on a new account, not on "Sign in". */
+  const findSignUp = () => screen.findByRole("header", { name: "Join" });
 
   describe("settings", () => {
     it("saves the display name and switches kg and lb", async () => {
@@ -455,31 +495,40 @@ describe("settings and Hevy import", () => {
       const field = await screen.findByLabelText("Display name");
       expect(field.props.value).toBe("alex");
 
+      // The keyboard's Done key saves it.
       await fireEvent.changeText(field, "  Alex B ");
-      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
-      expect(
-        await screen.findByText("Saved. Friends see it after the next sync."),
-      ).toBeTruthy();
-      expect(
+      await fireEvent(field, "submitEditing");
+      const savedName = () =>
         sql<{ display_name: string }>(
           "SELECT display_name FROM profiles WHERE id = ?",
           USER_ID,
-        )[0]?.display_name,
-      ).toBe("Alex B");
-      expect(screen.getByText("Alex B")).toBeTruthy();
+        )[0]?.display_name;
+      await waitFor(() => expect(savedName()).toBe("Alex B"));
+      await waitFor(() =>
+        expect(screen.getByLabelText("Display name").props.value).toBe(
+          "Alex B",
+        ),
+      );
 
-      // An empty name doesn't save.
+      // So does leaving the field, but an empty name doesn't save.
       await fireEvent.changeText(screen.getByLabelText("Display name"), "  ");
-      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await fireEvent(screen.getByLabelText("Display name"), "blur");
       expect(
         await screen.findByText("Enter a name your friends see."),
       ).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      expect(savedName()).toBe("Alex B");
+      await fireEvent.changeText(
+        screen.getByLabelText("Display name"),
+        "Alex C",
+      );
+      expect(screen.queryByText("Enter a name your friends see.")).toBeNull();
+      await fireEvent(screen.getByLabelText("Display name"), "blur");
+      await waitFor(() => expect(savedName()).toBe("Alex C"));
 
-      const pounds = screen.getByRole("button", { name: "Pounds" });
-      expect(pounds.props.accessibilityState.selected).toBe(false);
-      await fireEvent.press(pounds);
-      // The chip stays on lb after the write lands, so app.weightUnit followed it.
+      await fireEvent.press(
+        screen.getByRole("radio", { name: "lb", checked: false }),
+      );
+      // The switch stays on lb after the write lands, so app.weightUnit followed it.
       await waitFor(() =>
         expect(
           sql<{ weight_unit: string }>(
@@ -490,10 +539,12 @@ describe("settings and Hevy import", () => {
       );
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Pounds" }).props
-            .accessibilityState.selected,
-        ).toBe(true),
+          screen.getByRole("radio", { name: "lb", checked: true }),
+        ).toBeTruthy(),
       );
+      expect(
+        screen.getByRole("radio", { name: "kg", checked: false }),
+      ).toBeTruthy();
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
     });
 
@@ -533,13 +584,14 @@ describe("settings and Hevy import", () => {
         name: "2 changes couldn't sync",
       });
       expect(
-        screen.getByText("3 workouts skipped because you deleted them"),
+        screen.getByRole("button", {
+          name: "Import from Hevy. 3 workouts skipped, you deleted them",
+        }),
       ).toBeTruthy();
 
       await fireEvent.press(header);
       expect(screen.getByText("reps must be between 0 and 1000")).toBeTruthy();
       expect(screen.getByText("The workout was deleted")).toBeTruthy();
-      expect(screen.getByText("invalid_field")).toBeTruthy();
 
       await fireEvent.press(
         screen.getByRole("button", {
@@ -552,22 +604,31 @@ describe("settings and Hevy import", () => {
       expect(screen.queryByText("reps must be between 0 and 1000")).toBeNull();
 
       await fireEvent.press(screen.getByRole("button", { name: "Clear all" }));
-      await answerAlert("Clear all sync errors?", "Clear all");
+      await answer("Clear all sync errors?", "Clear all");
       await waitFor(() =>
         expect(screen.queryByText(/couldn't sync/)).toBeNull(),
       );
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
 
-    it("generates a server invite code and shares it", async () => {
-      await open("/settings");
-      expect(await screen.findByText(SERVER_URL)).toBeTruthy();
-      expect(screen.getByText("@alex")).toBeTruthy();
+    it("makes a server invite code from the server line and shares it", async () => {
+      const router = await open("/settings");
       await fireEvent.press(
-        screen.getByRole("button", { name: "Generate server invite code" }),
+        await screen.findByRole("button", {
+          name: "Server lite.example.test, signed in as alex. Invite someone",
+        }),
       );
-      expect(await screen.findByText("LIFT-2026")).toBeTruthy();
-      expect(screen.getByText("Expires in 7 days · Works once")).toBeTruthy();
+      await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
+      await fireEvent.press(
+        await screen.findByRole("radio", { name: "Invite someone new" }),
+      );
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Create sign-up code" }),
+      );
+      expect(
+        await screen.findByLabelText("Sign-up code LIFT-2026"),
+      ).toBeTruthy();
+      expect(screen.getByText("Expires in 7 days")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Share code" }));
       expect(shareSpy).toHaveBeenCalledTimes(1);
       const message = shareSpy.mock.calls[0]?.[0].message ?? "";
@@ -587,7 +648,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
 
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
-      expect(screen.getByText("This device")).toBeTruthy();
+      expect(screen.getByText("This one")).toBeTruthy();
       expect(screen.getByText("iOS · 3 days ago")).toBeTruthy();
       // No revoke button on this device.
       expect(
@@ -597,7 +658,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(
         screen.getByRole("button", { name: "Revoke iPad Air" }),
       );
-      await answerAlert("Revoke iPad Air?", "Revoke");
+      await answer("Revoke iPad Air?", "Revoke");
       await waitFor(() => expect(screen.queryByText("iPad Air")).toBeNull());
       expect(net.calls).toContain(`DELETE /v1/devices/${IPAD_ID}`);
     });
@@ -606,9 +667,17 @@ describe("settings and Hevy import", () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
+      // A quick tap on the answer isn't enough.
+      await userEvent.press(
+        (await findQuestion("Sign out?")).getByRole("button", {
+          name: "Sign out",
+        }),
+      );
+      expect(net.calls).not.toContain("POST /v1/logout");
+      expect(mockSecureStore.has("session")).toBe(true);
+      await answer("Sign out?", "Sign out");
 
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      expect(await findSignUp()).toBeTruthy();
       expect(net.calls).toContain("POST /v1/logout");
       expect(sockets.some((x) => x.closed)).toBe(true);
       expect(mockSecureStore.has("session")).toBe(false);
@@ -632,9 +701,9 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Sign out anyway");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await answer("Sign out?", "Sign out");
+      await answer("Couldn't reach lite.example.test", "Sign out anyway");
+      expect(await findSignUp()).toBeTruthy();
       expect(mockSecureStore.has("session")).toBe(false);
     });
 
@@ -643,9 +712,9 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.logoutStatus = 401;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
-      expect(alertSpy).toHaveBeenCalledTimes(1);
+      await answer("Sign out?", "Sign out");
+      expect(await findSignUp()).toBeTruthy();
+      expect(mockAsked).toEqual(["Sign out?"]);
       expect(screen.queryByText(/sign-in expired/)).toBeNull();
     });
 
@@ -654,10 +723,25 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.revokeThenFail = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Cancel");
+      await answer("Sign out?", "Sign out");
+      await answer("Couldn't reach lite.example.test", "Keep");
       expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
       expect(mockSecureStore.has("session")).toBe(false);
+    });
+
+    it("stays signed in when you say keep or go back on the question", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answer("Sign out?", "Keep");
+      expect(screen.queryByRole("header", { name: "Sign out?" })).toBeNull();
+
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await pressPhoneBack("Sign out?");
+      expect(screen.queryByRole("header", { name: "Sign out?" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
+      expect(net.calls).not.toContain("POST /v1/logout");
+      expect(mockSecureStore.has("session")).toBe(true);
     });
 
     it("stays signed in when you cancel an offline sign-out", async () => {
@@ -665,9 +749,11 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Cancel");
-      expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+      await answer("Sign out?", "Sign out");
+      await answer("Couldn't reach lite.example.test", "Keep");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled(),
+      );
       expect(mockSecureStore.has("session")).toBe(true);
     });
   });
@@ -676,7 +762,7 @@ describe("settings and Hevy import", () => {
     it("asks for the first sync before importing", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");
-      expect(await screen.findByText("Finish your first sync")).toBeTruthy();
+      expect(await screen.findByText("Sync first")).toBeTruthy();
       expect(
         screen.queryByRole("button", { name: "Choose CSV file" }),
       ).toBeNull();
@@ -691,7 +777,7 @@ describe("settings and Hevy import", () => {
     it("moves on by itself when the first sync lands", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");
-      expect(await screen.findByText("Finish your first sync")).toBeTruthy();
+      expect(await screen.findByText("Sync first")).toBeTruthy();
       net.server.failPulls = false;
       // The engine's own retry after the failed pull, no tap.
       await act(() => jest.advanceTimersByTimeAsync(120_000));
@@ -711,9 +797,10 @@ describe("settings and Hevy import", () => {
         await screen.findByRole("button", { name: "Choose CSV file" }),
       );
       expect(
-        await screen.findByText("This doesn't look like a Hevy export"),
+        await screen.findByRole("alert", {
+          name: "This doesn't look like a Hevy export",
+        }),
       ).toBeTruthy();
-      expect(screen.getByText("strong.csv")).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: "Choose another file" }),
       );
@@ -735,28 +822,29 @@ describe("settings and Hevy import", () => {
         await screen.findByRole("button", { name: "Choose CSV file" }),
       );
 
-      expect(await screen.findByText("workouts.csv")).toBeTruthy();
-      expect(screen.getByLabelText("Workouts in file: 3")).toBeTruthy();
-      expect(screen.getByLabelText("Ready to import: 2")).toBeTruthy();
-      expect(screen.getByLabelText("After you started lite: 1")).toBeTruthy();
+      // Two of the three are from before the first lite workout.
       expect(
-        screen.getByRole("button", { name: "Will import 2 workouts" }),
+        await screen.findByLabelText("2 of 3 workouts to import"),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Import 2 workouts" }),
       ).toBeTruthy();
 
       const toggle = screen.getByRole("switch", {
         name: "Also import 1 workout from after you started using lite",
       });
-      expect(toggle.props.accessibilityState.checked).toBe(false);
+      expect(toggle).not.toBeChecked();
       await fireEvent.press(toggle);
-      const go = screen.getByRole("button", { name: "Will import 3 workouts" });
+      expect(toggle).toBeChecked();
+      expect(screen.getByLabelText("3 of 3 workouts to import")).toBeTruthy();
+      const go = screen.getByRole("button", { name: "Import 3 workouts" });
       await fireEvent.press(go);
       // A second tap while it runs does nothing.
       await fireEvent.press(go);
 
-      expect(await screen.findByText("Imported 3 workouts")).toBeTruthy();
-      expect(screen.getByLabelText("Workouts: 3")).toBeTruthy();
-      expect(screen.getByLabelText("Sets: 5")).toBeTruthy();
-      expect(screen.getByLabelText("Custom exercises created: 1")).toBeTruthy();
+      expect(await screen.findByLabelText("3 workouts imported")).toBeTruthy();
+      expect(screen.getByLabelText("sets: 5")).toBeTruthy();
+      expect(screen.getByLabelText("new custom: 1")).toBeTruthy();
       expect(sql("SELECT id FROM workouts WHERE source = 'hevy'")).toHaveLength(
         3,
       );
@@ -782,21 +870,24 @@ describe("settings and Hevy import", () => {
         release = r;
       });
       await fireEvent.press(
-        await screen.findByRole("button", { name: "Will import 2 workouts" }),
+        await screen.findByRole("button", { name: "Import 2 workouts" }),
       );
-      expect(await screen.findByRole("progressbar")).toBeTruthy();
-      expect(screen.getByText("Writing workouts…")).toBeTruthy();
-      expect(screen.getByText(/of 2 workouts/)).toBeTruthy();
-      // Back is hidden while it runs.
-      expect(screen.queryByText("Choose another file")).toBeNull();
+      const bar = await screen.findByRole("progressbar", {
+        name: /^Writing workouts…, \d of 2 workouts$/,
+      });
+      expect(within(bar).getByLabelText(/^of 2 workouts: /)).toBeTruthy();
+      // There's no way out while it runs.
+      expect(
+        screen.queryByRole("button", { name: "Choose another file" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
       mockImportGate = null;
       await act(async () => release());
-      expect(await screen.findByText("Imported 2 workouts")).toBeTruthy();
-      expect(screen.getByLabelText("After you started lite: 1")).toBeTruthy();
+      expect(await screen.findByLabelText("2 workouts imported")).toBeTruthy();
+      // The one from after you started lite.
+      expect(screen.getByLabelText("skipped: 1")).toBeTruthy();
 
-      await fireEvent.press(
-        screen.getByRole("button", { name: "Back to Settings" }),
-      );
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
       // Opened straight on the import, so back lands on home; reopen the import.
       await act(async () => {
         const { router } = require("expo-router");
@@ -805,12 +896,12 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(
         await screen.findByRole("button", { name: "Choose CSV file" }),
       );
-      expect(await screen.findByLabelText("Already imported: 2")).toBeTruthy();
+      expect(await screen.findByLabelText("here already: 2")).toBeTruthy();
       // Nothing new, but the PR pass can still run, for an import that died before it.
       await fireEvent.press(
         screen.getByRole("button", { name: "Recheck PRs" }),
       );
-      expect(await screen.findByText("Nothing new to import")).toBeTruthy();
+      expect(await screen.findByLabelText("0 workouts imported")).toBeTruthy();
       expect(sql("SELECT id FROM workouts WHERE source = 'hevy'")).toHaveLength(
         2,
       );

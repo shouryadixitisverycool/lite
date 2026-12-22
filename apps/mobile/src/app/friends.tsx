@@ -324,6 +324,8 @@ export default function FriendsScreen() {
                   when,
                   countLabel(summary.completedSetCount, "set"),
                   volumeLabel(summary.totalVolumeG, app.weightUnit),
+                  summary.prSets.length > 0 &&
+                    countLabel(summary.prSets.length, "PR"),
                 ]
                   .filter(Boolean)
                   .join(", ")}
@@ -397,6 +399,9 @@ function Lifter({
         onPress={onProfile}
         accessibilityRole="button"
         accessibilityLabel={`${name}'s profile`}
+        accessibilityValue={{
+          text: `Trained ${friend.trainedDays.filter(Boolean).length} of the last ${friend.trainedDays.length} days`,
+        }}
         style={styles.nameRow}
       >
         <Text style={styles.name} numberOfLines={1}>
@@ -448,12 +453,15 @@ function Lifter({
             </Text>
             <View style={styles.when}>
               {now && <LiveDot />}
-              <Text style={styles.meta}>{when}</Text>
+              {/* In the first minute the title says it already. */}
+              {when !== status && <Text style={styles.meta}>{when}</Text>}
             </View>
           </View>
         </Pressable>
       ) : (
-        <Text style={styles.meta}>–</Text>
+        <Text style={styles.meta} accessibilityLabel="No workouts yet">
+          –
+        </Text>
       )}
       {workoutId &&
         prs.map((pr) => (

@@ -210,6 +210,7 @@ export function Pad({
       }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={hold && !reader ? "Hold to confirm" : undefined}
       accessibilityState={{ disabled: off, busy }}
       style={({ pressed }) => [
         styles.pad,
@@ -343,7 +344,7 @@ export function Detents<T extends string>({
     <View
       style={styles.rail}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      accessibilityRole="tablist"
+      accessibilityRole="radiogroup"
       accessibilityLabel={label}
       {...pan}
     >
@@ -370,9 +371,9 @@ export function Detents<T extends string>({
               Haptic.click();
               onChange(o.value);
             }}
-            accessibilityRole="tab"
+            accessibilityRole="radio"
             accessibilityLabel={o.label}
-            accessibilityState={{ selected: on }}
+            accessibilityState={{ checked: on }}
             style={styles.stop}
           >
             {o.glyph ? (
@@ -434,7 +435,8 @@ export function Fault({ children }: { children: string }) {
 /**
  * A row you can throw. Right does the good thing, left takes it away. The
  * shape under each edge shows through as it moves, and a small lip shows
- * there's something there to pull.
+ * there's something there to pull. A screen reader can't throw it, so the row
+ * needs a button or an action that does the same.
  */
 export function Slide({
   children,
@@ -443,9 +445,9 @@ export function Slide({
 }: {
   children: ReactNode;
   /** Pulled to the right. */
-  right?: { glyph: GlyphName; onGo: () => void; label: string } | undefined;
+  right?: { glyph: GlyphName; onGo: () => void } | undefined;
   /** Pulled to the left. */
-  left?: { glyph: GlyphName; onGo: () => void; label: string } | undefined;
+  left?: { glyph: GlyphName; onGo: () => void } | undefined;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -485,19 +487,8 @@ export function Slide({
       if (go < 0) left?.onGo();
     },
   });
-  const actions = [
-    ...(right ? [{ name: "right", label: right.label }] : []),
-    ...(left ? [{ name: "left", label: left.label }] : []),
-  ];
   return (
-    <View
-      accessibilityActions={actions}
-      onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === "right") right?.onGo();
-        if (e.nativeEvent.actionName === "left") left?.onGo();
-      }}
-      {...pan}
-    >
+    <View {...pan}>
       <View style={styles.under} pointerEvents="none">
         {right && <Glyph name={right.glyph} size={26} color={c.text} />}
         <View style={styles.flex} />
@@ -538,9 +529,11 @@ export function Dead({
   const c = useColors();
   const styles = useStyles();
   return (
-    <View style={styles.dead} accessibilityRole="alert">
+    <View style={styles.dead}>
       <Glyph name={glyph} size={64} color={c.muted} weight={1.8} />
-      <Text style={styles.deadTitle}>{title}</Text>
+      <Text style={styles.deadTitle} accessibilityRole="alert">
+        {title}
+      </Text>
       {detail ? <Text style={styles.deadDetail}>{detail}</Text> : null}
       {action && onAction && (
         <Pad kind="iron" label={action} onPress={onAction} />

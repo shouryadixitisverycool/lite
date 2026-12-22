@@ -159,8 +159,10 @@ function Grip({
       accessibilityLabel={`Move ${name}`}
       accessibilityValue={{ text: `${index + 1} of ${count}` }}
       accessibilityActions={[
-        { name: "decrement", label: `Move ${name} up` },
-        { name: "increment", label: `Move ${name} down` },
+        ...(index > 0 ? [{ name: "decrement", label: `Move ${name} up` }] : []),
+        ...(index < count - 1
+          ? [{ name: "increment", label: `Move ${name} down` }]
+          : []),
       ]}
       onAccessibilityAction={(e) => {
         const by = e.nativeEvent.actionName === "increment" ? 1 : -1;

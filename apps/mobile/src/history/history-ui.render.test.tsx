@@ -20,6 +20,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { userEvent } from "@testing-library/react-native";
 import { router as expoRouter } from "expo-router";
 import {
   act,
@@ -28,13 +29,9 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  type AlertButton,
-  AppState,
-} from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -273,17 +270,21 @@ const db = () => {
   return mockSqliteDb;
 };
 
-/** Presses the button styled `style` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
+/** The open question titled `title`: its words and its answers. */
+async function findQuestion(title: string) {
+  let node = await screen.findByRole("header", { name: title });
+  while (!within(node).queryByRole("button", { name: "Keep" })) {
+    if (!node.parent) throw new Error(`no answers under ${title}`);
+    node = node.parent;
+  }
+  return within(node);
+}
+
+/** Holds the answer that goes ahead until it fires. */
+async function holdAnswer(title: string, button: string): Promise<void> {
+  const question = await findQuestion(title);
+  await userEvent.longPress(question.getByRole("button", { name: button }), {
+    duration: 700,
   });
 }
 
@@ -326,6 +327,7 @@ describe("home, history and progress", () => {
   afterEach(async () => {
     let errors: string[] = [];
     let unhandled: string[] = [];
+    let systemAlerts: unknown[][] = [];
     try {
       await cleanup();
       await Promise.resolve();
@@ -333,6 +335,7 @@ describe("home, history and progress", () => {
     } finally {
       errors = [...consoleErrors];
       unhandled = [...net.unhandled];
+      systemAlerts = [...alertSpy.mock.calls];
       jest.restoreAllMocks();
       net.restore();
       (AppState as { currentState: unknown }).currentState = appStateBefore;
@@ -344,6 +347,8 @@ describe("home, history and progress", () => {
       throw new Error(`Unexpected console.error:\n${errors.join("\n")}`);
     if (unhandled.length > 0)
       throw new Error(`Unhandled fetches:\n${unhandled.join("\n")}`);
+    // The app asks and tells in its own dialogs.
+    expect(systemAlerts).toEqual([]);
   });
 
   async function open(url: string) {
@@ -375,72 +380,83 @@ describe("home, history and progress", () => {
     return { push, pull, legs, old, benchSet };
   }
 
-  it("shows this week, totals, reactions and the last three workouts on Home", async () => {
+  it("shows this week, your streak, rung bells and the last six workouts on Home", async () => {
     const { push } = seedHistory();
+    for (const d of [50, 60, 70])
+      net.server.workouts.push(finished(`Older ${d}`, d, [[SQUAT, 80, 5]]));
     const router = await open("/");
 
-    expect(await screen.findByText("This week")).toBeTruthy();
-    expect(await screen.findByLabelText("Workouts: 4")).toBeTruthy();
-    expect(screen.getByLabelText("Last 30 days: 3")).toBeTruthy();
-    expect(screen.getByLabelText(/^Total volume: /)).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Weekly streak: [1-9]\d* weeks?\. Best: /),
+      await screen.findByLabelText(
+        /^Weekly streak: [1-9]\d* weeks?\. Best: [1-9]/,
+      ),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Trained [1-9] days? this week/),
+      screen.getByLabelText(/^Trained [1-9] days? this week: .*Tuesday/),
     ).toBeTruthy();
 
-    // The old dev link is gone, the three actions are there.
-    expect(screen.queryByText("Try the NumberStepper")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
 
-    // Three recent workouts, newest first; the oldest one waits in History.
-    expect(screen.getByRole("button", { name: /^Push, / })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Pull, / })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Old bench, / })).toBeNull();
+    // Six recent workouts, newest first; the oldest one waits in History.
+    expect(
+      screen
+        .getAllByRole("button", { name: /, \d+ sets?\b/ })
+        .map((b) => String(b.props.accessibilityLabel).split(",")[0]),
+    ).toEqual(["Push", "Pull", "Legs", "Old bench", "Older 50", "Older 60"]);
 
-    // Both claps on one set make one row, and it opens that workout.
-    const reaction = screen.getByRole("button", {
-      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
+    // Both bells on one set make one row, and it opens that workout.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Your bell was rung for 1 PR" }),
+    );
+    const rung = await screen.findByRole("button", {
+      name: `Jun and Mira rang the bell for your ${BENCH_NAME}, 100 kg, 5 reps`,
     });
-    await fireEvent.press(reaction);
+    expect(within(rung).getByText("100×5")).toBeTruthy();
+    await fireEvent.press(rung);
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     expect(await screen.findByLabelText("Workout title")).toBeTruthy();
-    // Oldest clap first on the set itself.
-    expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
-    ).toBeTruthy();
+    // Oldest first in the workout itself.
+    expect(screen.getByLabelText("Mira and Jun rang the bell")).toBeTruthy();
   });
+
+  /** The workouts listed in History, top to bottom. */
+  const rowTitles = () =>
+    screen
+      .getAllByRole("button", { name: /, \d+ sets?, .*\bkg\b/ })
+      .map((b) => String(b.props.accessibilityLabel).split(",")[0]);
 
   it("opens all history from Home", async () => {
     seedHistory();
     const router = await open("/");
     await fireEvent.press(
-      await screen.findByRole("button", { name: "See all history" }),
+      await screen.findByRole("button", { name: "History" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
       await screen.findByRole("button", { name: /^Old bench, / }),
     ).toBeTruthy();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(rowTitles()).toEqual(["Push", "Pull", "Legs", "Old bench"]);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
     expect(
-      await screen.findByText("Your first workout goes here"),
+      await screen.findByLabelText("Weekly streak: 0 weeks. Best: 0 weeks."),
     ).toBeTruthy();
-    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
+    expect(screen.getByLabelText("Trained 0 days this week")).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "See all history" }),
+      screen.getByRole("button", { name: "Start empty workout" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /, \d+ sets?\b/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Your bell was rung/ }),
     ).toBeNull();
   });
 
@@ -454,11 +470,25 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: /^Session 1, / }),
     ).toBeTruthy();
-    expect(screen.queryByText(/That's all of them/)).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
-    expect(
-      await screen.findByText("26 workouts. That's all of them."),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Load more" })).toBeNull(),
+    );
+    // The list only draws rows near its window, so make the window tall.
+    const row = screen.getByRole("button", { name: /^Session 1, / });
+    const tall = { width: 400, height: 10_000 };
+    await fireEvent(row, "contentSizeChange", tall.width, tall.height);
+    await fireEvent.scroll(row, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 0 },
+        contentSize: tall,
+        layoutMeasurement: tall,
+      },
+    });
+    await waitFor(() => expect(rowTitles()).toHaveLength(26));
+    expect(rowTitles()).toEqual(
+      Array.from({ length: 26 }, (_, i) => `Session ${i + 1}`),
+    );
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
@@ -484,16 +514,17 @@ describe("home, history and progress", () => {
       ).toEqual({ notes: "Felt strong" }),
     );
 
-    expect(screen.getByText("vs last time")).toBeTruthy();
-    expect(screen.getByLabelText(/^Sets [+−±]\d+$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Volume [+−±]/)).toBeTruthy();
-    expect(screen.getByText("100 kg × 5")).toBeTruthy();
     expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
+      screen.getByLabelText(
+        "Against Pull: Sets +1, Reps +7, Volume +240 kg, Change +43%",
+      ),
     ).toBeTruthy();
+    expect(screen.getByLabelText("Mira and Jun rang the bell")).toBeTruthy();
     // Bench beat the old 90 kg session, so its set holds PRs.
-    expect(screen.getAllByText(/ PR$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^\d+ PRs?$/)).toBeTruthy();
+    expect(
+      screen.getByLabelText(/^Set 1, 100 kg, 5 reps, PR, .*Weight/),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("PR: 1")).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {
@@ -507,14 +538,11 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Save as routine" }),
     );
-    await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith(
-        "Saved as routine",
-        expect.stringContaining(
-          '"Push A" is in your routines with 2 exercises',
-        ),
-      ),
-    );
+    expect(
+      await screen.findByRole("alert", {
+        name: /^Saved as routine\. "Push A" is in your routines with 2 exercises/,
+      }),
+    ).toBeTruthy();
     expect(
       db().prepare("SELECT name FROM routines WHERE owner_id = ?").all(USER_ID),
     ).toEqual([{ name: "Push A" }]);
@@ -535,13 +563,14 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Delete workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete workout?",
-      expect.stringContaining('"Push" and its 2 sets will be deleted'),
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
+    const question = await findQuestion("Delete workout?");
+    expect(question.getByText("Push, 2 sets")).toBeTruthy();
+    // A quick tap on the answer isn't enough.
+    await userEvent.press(question.getByRole("button", { name: "Delete" }));
+    expect(
+      db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
+    ).toEqual({ id: push.id });
+    await holdAnswer("Delete workout?", "Delete");
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
       db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -549,7 +578,7 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
-    expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+    expect(rowTitles()).toEqual(["Pull", "Legs", "Old bench"]);
   });
 
   it("shows the gone card after a delete that landed while another screen was open", async () => {
@@ -558,6 +587,7 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Delete workout" }),
     );
+    await findQuestion("Delete workout?");
     // The user opens an exercise before the delete lands.
     await act(async () => {
       expoRouter.push(`/exercises/${BENCH}`);
@@ -565,7 +595,7 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
     );
-    await pressAlert(alertSpy, "Delete");
+    await holdAnswer("Delete workout?", "Delete");
     await waitFor(() =>
       expect(
         db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -576,44 +606,64 @@ describe("home, history and progress", () => {
       expoRouter.back();
     });
     expect(await screen.findByText("This workout is gone")).toBeTruthy();
+    expect(screen.queryByLabelText("Workout title")).toBeNull();
   });
 
   it("charts an exercise's progress with all-time bests and range tabs", async () => {
     seedHistory();
     await open(`/exercises/${BENCH}`);
 
-    expect(await screen.findByText("Progress")).toBeTruthy();
-    expect(screen.getByLabelText("Best e1RM: 116.5 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Best weight: 100 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Best set volume: 500 kg")).toBeTruthy();
-    expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
+    expect(await screen.findByLabelText("e1RM: 116.5 kg")).toBeTruthy();
+    expect(screen.getByLabelText("best: 100 kg")).toBeTruthy();
+    expect(screen.getByLabelText("best set: 500 kg")).toBeTruthy();
+    expect(screen.getByLabelText("sessions: 2")).toBeTruthy();
 
-    // Six months holds both bench sessions.
-    expect(screen.getByRole("tab", { name: "6M" })).toBeTruthy();
+    // Six months holds both bench sessions, and it opens on the latest.
     expect(
-      screen.getByLabelText("e1RM chart, 2 sessions, from 105 kg to 116.5 kg"),
+      screen.getByRole("radio", { name: "6M", checked: true }),
     ).toBeTruthy();
+    const chart = () => screen.getByRole("adjustable");
+    expect(chart()).toHaveAccessibleName("e1RM over 2 sessions, best 116.5 kg");
+    expect(chart()).toHaveAccessibilityValue({ text: "116.5 kg, 16 Jun" });
+    await userEvent.accessibilityAction(chart(), "decrement");
+    expect(chart()).toHaveAccessibilityValue({ text: "105 kg, 8 May" });
 
-    await fireEvent.press(screen.getByRole("button", { name: "Weight" }));
-    expect(
-      await screen.findByLabelText(
-        "Weight chart, 2 sessions, from 90 kg to 100 kg",
-      ),
-    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Weight" }));
+    expect(chart()).toHaveAccessibleName("Weight over 2 sessions, best 100 kg");
+    expect(chart()).toHaveAccessibilityValue({ text: "90 kg, 8 May" });
 
-    await fireEvent.press(screen.getByRole("tab", { name: "All" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "All" }));
     expect(
-      await screen.findByLabelText(/^Weight chart, 2 sessions/),
+      await screen.findByRole("radio", { name: "All", checked: true }),
     ).toBeTruthy();
+    expect(chart()).toHaveAccessibleName(/^Weight over 2 sessions/);
   });
 
-  it("shows an empty progress card for an exercise you haven't logged", async () => {
+  it("shows the latest session again when a shorter range drops the picked one", async () => {
+    seedHistory();
+    await open(`/exercises/${BENCH}`);
+    await screen.findByLabelText("sessions: 2");
+    const chart = () => screen.getByRole("adjustable");
+    await userEvent.accessibilityAction(chart(), "decrement");
+    expect(chart()).toHaveAccessibilityValue({ text: "105 kg, 8 May" });
+    await fireEvent.press(screen.getByRole("radio", { name: "3M" }));
+    expect(chart()).toHaveAccessibilityValue({ text: "116.5 kg, 16 Jun" });
+  });
+
+  it("shows no bests or chart for an exercise you haven't logged", async () => {
     seedHistory();
     const unlogged = LIBRARY_EXERCISES.find(
       (e) => ![BENCH, ROW, SQUAT, CURL].includes(e.id),
     );
     if (!unlogged) throw new Error("fixture");
     await open(`/exercises/${unlogged.id}`);
-    expect(await screen.findByText("No sessions yet")).toBeTruthy();
+    expect(
+      await screen.findByRole("header", { name: unlogged.name }),
+    ).toBeTruthy();
+    // Long enough for the history read to land.
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(screen.queryByRole("adjustable")).toBeNull();
+    expect(screen.queryByLabelText(/^sessions?: /)).toBeNull();
+    expect(screen.queryByLabelText(/^best: /)).toBeNull();
   });
 });

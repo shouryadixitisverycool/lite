@@ -64,7 +64,7 @@ export function Sheet({
           accessibilityLabel="Close"
         />
         <Animated.View
-          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
           style={[
             styles.sheet,
             { paddingBottom: 16 + bottom, transform: [{ translateY: y }] },
@@ -158,7 +158,7 @@ export interface Question {
 
 type Shown =
   | { kind: "ask"; question: Question; answer: (yes: boolean) => void }
-  | { kind: "tell"; title: string; message: string }
+  | { kind: "tell"; title: string; message: string; good: boolean }
   | null;
 
 let shown: Shown = null;
@@ -179,9 +179,10 @@ export const askQuestion = (question: Question): Promise<boolean> =>
     show({ kind: "ask", question, answer: resolve });
   });
 
-export const tell = (title: string, message: string) => {
-  Haptic.stop();
-  show({ kind: "tell", title, message });
+/** A note at the top. `good` news doesn't buzz or turn red. */
+export const tell = (title: string, message: string, good = false) => {
+  if (!good) Haptic.stop();
+  show({ kind: "tell", title, message, good });
 };
 
 const TELL_MS = 6000;
@@ -245,13 +246,17 @@ export function DialogHost() {
       </Sheet>
       {now?.kind === "tell" && (
         <Pressable
-          style={[styles.tell, { top: top + 8 }]}
+          style={[styles.tell, now.good && styles.good, { top: top + 8 }]}
           onPress={() => show(null)}
           accessibilityRole="alert"
           accessibilityLiveRegion="assertive"
           accessibilityLabel={`${now.title}. ${now.message}`}
         >
-          <Glyph name="alert" size={26} color={c.error} />
+          <Glyph
+            name={now.good ? "check" : "alert"}
+            size={26}
+            color={now.good ? c.text : c.error}
+          />
           <View style={styles.flex}>
             <Text style={styles.tellTitle}>{now.title}</Text>
             {now.message ? (
@@ -319,6 +324,7 @@ const useStyles = themedStyles((c) => ({
     borderLeftWidth: 6,
     borderLeftColor: c.error,
   },
+  good: { borderLeftColor: c.text },
   tellTitle: { fontSize: 21, fontWeight: "800" },
   tellText: { fontSize: 17, color: c.muted },
 }));

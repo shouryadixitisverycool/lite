@@ -475,12 +475,14 @@ export function WorkoutScreen({
               </Pressable>
             );
           })}
-          <IconButton
-            glyph="plus"
-            label="Add exercise"
-            tone="muted"
-            onPress={add}
-          />
+          {entry && (
+            <IconButton
+              glyph="plus"
+              label="Add exercise"
+              tone="muted"
+              onPress={add}
+            />
+          )}
         </ScrollView>
         {rest && restNow && !resting && (
           <Pressable
@@ -549,6 +551,7 @@ export function WorkoutScreen({
           accessibilityRole="alert"
           accessibilityLiveRegion="assertive"
           accessibilityLabel={`PR: ${pr.kinds.map(prPillLabel).join(", ")}`}
+          accessibilityHint="Rings the bell. Long press to put it away"
           style={[styles.pr, { top: box.top, height: tray - box.top }]}
         >
           <Text style={styles.prKinds} numberOfLines={1} adjustsFontSizeToFit>
