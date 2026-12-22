@@ -66,6 +66,13 @@ internal object PushAlerts {
     if (!manager.areNotificationsEnabled()) return
     createChannels(context)
 
+    // One slot per friend's workout, so "finished" replaces "started". Reactions get one per friend.
+    val tag = if (kind == Kind.REACTION) "$workout/${data["a"]}" else workout
+    // Google can deliver out of order: a late "started" must not replace "finished".
+    val newer = context.getSystemService(NotificationManager::class.java)?.activeNotifications
+      ?.any { it.id == NOTIFICATION_ID && it.tag == tag && it.notification.`when` > sentAt }
+    if (sentAt > 0 && newer == true) return
+
     val name = state.friendName(data["a"]) ?: context.getString(R.string.push_someone)
     val text = if (kind == Kind.FINISHED && data["pr"] == "1") R.string.push_friend_finished_pr else kind.text
     // expo-router opens the link, whether or not the app is running.
@@ -83,8 +90,6 @@ internal object PushAlerts {
         PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
       )
       .build()
-    // One slot per friend's workout, so "finished" replaces "started". Reactions get one per friend.
-    val tag = if (kind == Kind.REACTION) "$workout/${data["a"]}" else workout
     try {
       manager.notify(tag, NOTIFICATION_ID, notification)
     } catch (_: SecurityException) {

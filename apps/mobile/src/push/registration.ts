@@ -34,12 +34,17 @@ export function createPushRegistration(options: {
   const { native, deviceId, getSettings, sendToken } = options;
   const now = options.now ?? Date.now;
   let checkedAt: number | null = null;
-  let running: Promise<void> | null = null;
   let stopped = false;
   let dropped = false;
+  let registering = false;
+  // One task at a time, so a removal can't overtake a registration or the reverse.
+  let queue: Promise<void> = Promise.resolve();
+  const enqueue = (task: () => Promise<void>) => {
+    queue = queue.then(task).catch(() => {});
+    return queue;
+  };
 
-  const run = async () => {
-    dropped = false;
+  const check = async () => {
     const r = await getSettings();
     if (stopped) return;
     if (!r.ok) {
@@ -48,34 +53,44 @@ export function createPushRegistration(options: {
       return;
     }
     if (r.settings.firebase) {
-      const token = await native.register(r.settings.firebase, deviceId);
-      if (stopped || !(await sendToken(token)).ok) return;
+      registering = true;
+      const token = await native
+        .register(r.settings.firebase, deviceId)
+        .finally(() => {
+          registering = false;
+        });
+      if (stopped || !native.isAllowed()) return;
+      if (!(await sendToken(token)).ok) return;
     }
     checkedAt = now();
   };
 
   return {
-    refresh(force = false) {
-      if (stopped || !native.supported) return Promise.resolve();
-      if (!native.isAllowed()) {
-        // No permission, no token. Also when it was taken away later.
+    refresh: (force = false) =>
+      enqueue(async () => {
+        if (stopped || !native.supported) return;
+        if (!native.isAllowed()) {
+          // No permission, no token. Also when it was taken away later.
+          checkedAt = null;
+          if (dropped) return;
+          dropped = true;
+          return native.unregister(deviceId);
+        }
+        if (!force && checkedAt !== null && now() - checkedAt < RECHECK_MS)
+          return;
+        dropped = false;
         checkedAt = null;
-        if (dropped) return Promise.resolve();
-        dropped = true;
-        return native.unregister(deviceId);
-      }
-      if (!force && checkedAt !== null && now() - checkedAt < RECHECK_MS)
-        return Promise.resolve();
-      running ??= run()
-        .catch(() => {})
-        .finally(() => {
-          running = null;
-        });
-      return running;
-    },
+        await check();
+      }),
     async signOut() {
       stopped = true;
       native.setFriends({});
+      const late = registering;
+      // At once, so alerts stop even if a registration is stuck on the network.
+      await native.unregister(deviceId);
+      if (!late) return;
+      // That registration may have written the session back.
+      await queue;
       await native.unregister(deviceId);
     },
   };

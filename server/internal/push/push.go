@@ -274,7 +274,8 @@ func (s *Service) saveInbox() {
 }
 
 // save writes fresh activities to push_events. The unique key drops the ones
-// this workout already alerted for.
+// this workout already alerted for. While an alert is held, an earlier time wins:
+// a set ticked before the held PR can be corrected into one.
 func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 	// Shutdown must not cut this short: the alerts exist nowhere else yet.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
@@ -295,7 +296,9 @@ func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 		}
 		_, err := s.pool.Exec(ctx,
 			`INSERT INTO push_events (kind, actor_id, workout_id, subject_id, occurred_at, due_at, expires_at)
-			 VALUES ($1, $2, $3, $3, $4, $5, $6) ON CONFLICT (kind, actor_id, subject_id) DO NOTHING`,
+			 VALUES ($1, $2, $3, $3, $4, $5, $6) 
+			 ON CONFLICT (kind, actor_id, subject_id) DO UPDATE SET occurred_at = EXCLUDED.occurred_at
+			 WHERE push_events.done_at IS NULL AND EXCLUDED.occurred_at < push_events.occurred_at`,
 			string(a.Kind), a.ActorID, a.WorkoutID, at, now.Add(r.hold), expires)
 		if err != nil {
 			s.log.Warn("push: could not save an alert", "kind", a.Kind, "err", err)

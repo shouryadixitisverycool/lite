@@ -193,7 +193,7 @@ func TestFCMSend(t *testing.T) {
 	srv.Close()
 	f.tokens = nil
 	_, first := f.accessToken(context.Background())
-	if _, again := f.accessToken(context.Background()); first == nil || again != first {
+	if _, again := f.accessToken(context.Background()); first == nil || !errors.Is(again, first) {
 		t.Errorf("sign-in during an outage: %v then %v, want one attempt", first, again)
 	}
 	if _, ok := errors.AsType[*RetryError](send()); !ok {

@@ -299,6 +299,15 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
 	w.want("corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// The held PR is undone, and a set ticked before it is corrected into one.
+	x = quietStart()
+	early, late := uuid.New(), uuid.New()
+	w.do(w.alice, x.set(early, w.ago(time.Minute)), x.set(late, w.ago(0), "weight"))
+	w.push.saveInbox()
+	w.do(w.alice, op("set", late, fields{"completedAt": nil, "prKinds": []string{}}))
+	w.do(w.alice, op("set", early, fields{"type": "drop", "prKinds": []string{"weight"}}))
+	w.want("an earlier set is the PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
 	// The finish and its PR come due together, as after a short outage.
 	x = quietStart()
 	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))

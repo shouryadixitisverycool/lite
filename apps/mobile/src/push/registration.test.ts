@@ -20,6 +20,8 @@ function setup() {
     supported: true,
     allowed: true,
     token: "token-1" as string | Error,
+    /** Runs while native.register is under way. */
+    during: () => {},
     settings: on as SettingsReply,
     send: { ok: true } as AccountApiResult,
     now: 0,
@@ -33,6 +35,8 @@ function setup() {
       isAllowed: () => world.allowed,
       register: async (config, deviceId) => {
         world.log.push(`register ${config.projectId} ${deviceId}`);
+        world.during();
+        await Promise.resolve();
         if (world.token instanceof Error) throw world.token;
         return world.token;
       },
@@ -146,13 +150,49 @@ describe("push registration", () => {
 
   it("runs one check at a time", async () => {
     const { world, reg } = setup();
-    await Promise.all([reg.refresh(), reg.refresh(true)]);
+    await Promise.all([reg.refresh(), reg.refresh()]);
     expect(world.log).toEqual(FULL);
+  });
+
+  it("drops a token whose permission went away while it registered", async () => {
+    const { world, reg, took } = setup();
+    let dropped: Promise<void> | undefined;
+    world.during = () => {
+      world.allowed = false;
+      dropped = reg.refresh();
+    };
+    await took();
+    await dropped;
+    expect(world.log).toEqual([
+      "settings",
+      "register lite-demo dev",
+      "unregister dev",
+    ]);
+    world.during = () => {};
+    world.allowed = true;
+    expect(await took()).toEqual(FULL);
+  });
+
+  it("clears the session again after signing out mid-registration", async () => {
+    const { world, reg } = setup();
+    let out: Promise<void> | undefined;
+    world.during = () => {
+      out = reg.signOut();
+    };
+    await reg.refresh();
+    await out;
+    expect(world.log.filter((l) => l !== "names {}")).toEqual([
+      "settings",
+      "register lite-demo dev",
+      "unregister dev",
+      "unregister dev",
+    ]);
   });
 
   it("sends nothing after signing out, even mid-check", async () => {
     const { world, reg, took } = setup();
     const running = reg.refresh();
+    await Promise.resolve(); // the check starts
     await reg.signOut();
     await running;
     expect(world.log).toEqual(["settings", "names {}", "unregister dev"]);

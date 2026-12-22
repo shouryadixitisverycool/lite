@@ -8,26 +8,27 @@ import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
 import { PushNative } from "./native";
 
-// The workout whose screen is in front. A screen opened on top mounts before the
-// one below loses focus, so only the current owner may clear it.
-let visible: string | null = null;
+// Marks the screen in front. A screen opened on top mounts before the one below
+// loses focus, so only the current owner may clear the visible workout.
+let owner: symbol | null = null;
 
 /** Keeps alerts about this workout quiet, and clears shown ones, while its screen is in front. */
 export function useVisibleWorkout(id: string | null) {
   useFocusEffect(
     useCallback(() => {
       if (id === null) return;
-      visible = id;
+      const mine = Symbol(id);
+      owner = mine;
       const update = (state: unknown) => {
-        if (visible === id)
+        if (owner === mine)
           PushNative.setVisibleWorkout(state === "active" ? id : null);
       };
       update(AppState.currentState);
       const sub = AppState.addEventListener("change", update);
       return () => {
         sub.remove();
-        if (visible !== id) return;
-        visible = null;
+        if (owner !== mine) return;
+        owner = null;
         PushNative.setVisibleWorkout(null);
       };
     }, [id]),
@@ -47,12 +48,14 @@ export function useAwaitingWorkout(
   refresh: () => Promise<void>,
 ): boolean {
   const { engine } = useAppStore().sync;
-  const [waited, setWaited] = useState(false);
+  // Which read was waited for, so another workout on the same screen waits too.
+  const [waitedFor, setWaitedFor] = useState<unknown>(null);
+  const waited = waitedFor === refresh;
   useEffect(() => {
     if (!missing || waited) return;
     let active = true;
     const done = () => {
-      if (active) setWaited(true);
+      if (active) setWaitedFor(() => refresh);
     };
     const timer = setTimeout(done, ARRIVAL_TIMEOUT_MS);
     const unsubscribe = engine.subscribe((e) => {
@@ -138,14 +141,14 @@ export function usePushSettings() {
         : p,
     );
     // One at a time, so the last tap is also the last one saved.
-    saving.current = saving.current.then(() => save(category, on));
+    saving.current = saving.current.then(async () => {
+      const r = await accountApi(app.session).setPushCategory(category, on);
+      if (r.ok || !mounted.current) return;
+      // After the saves already waiting, or it could read the server before them.
+      void saving.current.then(load);
+      notify("Couldn't change notifications", r.message);
+    });
     return saving.current;
-  };
-  const save = async (category: PushCategory, on: boolean) => {
-    const r = await accountApi(app.session).setPushCategory(category, on);
-    if (r.ok || !mounted.current) return;
-    load();
-    notify("Couldn't change notifications", r.message);
   };
 
   return { state, reload: load, allow, setCategory };
