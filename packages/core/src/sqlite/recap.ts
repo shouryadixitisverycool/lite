@@ -120,7 +120,10 @@ export interface Recap {
   isEmpty: boolean;
   /** The first workout ever is in this period. False until `historyComplete`. */
   isFirst: boolean;
-  /** False until the first sync is done, while older workouts may still be missing. */
+  /**
+   * False until the first sync is done, while older workouts may still be
+   * missing. It doesn't notice a new friend's history still arriving.
+   */
   historyComplete: boolean;
   totals: RecapTotals;
   /** `null` when there is no training before this period to compare with. */

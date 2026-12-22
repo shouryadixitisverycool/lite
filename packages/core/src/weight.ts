@@ -74,15 +74,18 @@ export function platesPerSide(total: number, unit: WeightUnit = "kg"): number {
  * keeps grams only, and friends never see each other's `weightUnit`, so this
  * reads it off the weight. Multiples of 0.25 kg are kilograms. Otherwise a
  * weight within 0.025 lb of a half pound is pounds, which also covers Hevy
- * exports that round 135 lb to 61.23 kg. A multiple of 0.1 kg has to land on 5 lb
- * to be pounds: 120.2 kg is Hevy's 265 lb, but 100.7 kg is nobody's 222 lb.
+ * exports that round 135 lb to 61.23 kg.
+ *
+ * Some weights could be either, because Hevy exports 222 lb as 100.7 kg. A
+ * multiple of 0.1 kg is pounds only on a 2.5 lb step, which ordinary plates can
+ * load: 120.2 kg is 265 lb and 60.1 kg is 132.5 lb, but 100.7 kg stays kilos.
  */
 export function loadedWeight(grams: number): {
   value: number;
   unit: WeightUnit;
 } {
   if (grams % 250 !== 0) {
-    const step = grams % 100 === 0 ? 5 : 0.5;
+    const step = grams % 100 === 0 ? 2.5 : 0.5;
     const pounds = grams / GRAMS_PER_LB;
     const nearest = Math.round(pounds / step) * step;
     if (Math.abs(pounds - nearest) <= 0.025) {

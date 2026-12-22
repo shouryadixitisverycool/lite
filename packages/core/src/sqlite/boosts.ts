@@ -30,7 +30,10 @@ const RECENT_LIFT_MS = 28 * DAY_MS;
 const NEAR_RECORD_RATIO = 0.97;
 const RECENT_CHEERS_MS = 7 * DAY_MS;
 const MIN_WEEKS_FOR_BEST = 8;
-/** Of those weeks, so the first workout after a layoff isn't a "best week". */
+/**
+ * Of those weeks, how many need volume. Otherwise one light set after a layoff
+ * or a run of bodyweight weeks would be a "best week".
+ */
 const MIN_TRAINED_WEEKS_FOR_BEST = 4;
 const MIN_STREAK_WEEKS = 4;
 /** Workouts averaged to tell whether one more would cross a volume tier. */
@@ -258,7 +261,7 @@ function bestWeek(
     volumeG: week.volumeG,
   }));
   const trainedLately = earlier.filter(
-    (week) => week.weeksAgo <= MIN_WEEKS_FOR_BEST,
+    (week) => week.weeksAgo <= MIN_WEEKS_FOR_BEST && week.volumeG > 0,
   );
   if (trainedLately.length < MIN_TRAINED_WEEKS_FOR_BEST) return null;
   // Oldest first, so the last match is the most recent.
@@ -369,7 +372,11 @@ export async function readBoosts(
 
   return [
     bestWeek(workouts, nowMs),
-    milestoneNear(evaluateAchievements(facts, { nowMs }), workouts, nowMs),
+    milestoneNear(
+      evaluateAchievements({ ...facts, workouts }, { nowMs }),
+      workouts,
+      nowMs,
+    ),
     namedRecord,
     await friendsTrainedToday(db, friends, nowMs),
     recentCheers(facts.social?.cheersReceived ?? [], ownerNames, nowMs),

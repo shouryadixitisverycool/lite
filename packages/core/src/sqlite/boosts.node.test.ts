@@ -124,6 +124,26 @@ describe("readBoosts", () => {
     });
   });
 
+  it("doesn't call a light week the best after weeks without volume", async () => {
+    const h = await open();
+    await h.add({ at: ago(70), exercises: bench(100_000, 5) });
+    await h.addAll(
+      Array.from({ length: 6 }, (_, i) => ({
+        at: ago(7 + i * 7),
+        exercises: bench(0, 10),
+      })),
+    );
+    await h.add({ at: ago(1), exercises: bench(5_000, 5) });
+    expect(await h.find("best_week")).toBeUndefined();
+  });
+
+  it("doesn't count a workout dated next week toward a milestone", async () => {
+    const h = await open();
+    await h.addAll(Array.from({ length: 8 }, (_, i) => ({ at: ago(30 + i) })));
+    await h.add({ at: ago(-6) });
+    expect(await h.find("milestone_near")).toBeUndefined();
+  });
+
   it("doesn't call a streak the longest when an earlier one tied it", async () => {
     const h = await open();
     await h.addAll([0, 7, 14, 21, 28].map((d) => ({ at: ago(d) })));

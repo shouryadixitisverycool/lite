@@ -90,7 +90,18 @@ describe("loadedWeight", () => {
     // Hevy exports two decimals of a kilo.
     expect(loadedWeight(61_230)).toEqual({ value: 135, unit: "lb" });
     expect(loadedWeight(120_200)).toEqual({ value: 265, unit: "lb" });
+    expect(loadedWeight(60_100)).toEqual({ value: 132.5, unit: "lb" });
+    expect(loadedWeight(123_600)).toEqual({ value: 272.5, unit: "lb" });
+  });
+
+  it("reads a weight that could be either as kilos off a 2.5 lb step", () => {
     expect(loadedWeight(100_700)).toEqual({ value: 100.7, unit: "kg" });
+    expect(loadedWeight(unitToGrams(181, "lb"))).toEqual({
+      value: 82.1,
+      unit: "kg",
+    });
+    // Hevy's 312.5 lb is also a plain kilo load.
+    expect(loadedWeight(141_750)).toEqual({ value: 141.75, unit: "kg" });
   });
 });
 
