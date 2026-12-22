@@ -46,7 +46,7 @@ The kit stays small:
 - `Sheet`
 - `Switch`
 - `Surface` (glass on iOS, tonal surface on Android)
-- `Icon` (SF Symbols on iOS, a Material icon set on Android)
+- `Icon` (Material Symbols from a small bundled font, the same on every platform)
 - `NumberStepper` (weight and reps input, the most-used control in the app)
 - `Haptic`
 

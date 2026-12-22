@@ -1,4 +1,5 @@
-// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon.
+// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon,
+// and the header's back arrow from the icon font.
 // Run from apps/mobile: pnpm icons
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,7 @@ const assets = new URL("../assets/", import.meta.url);
 const font = {
   fontFiles: [
     fileURLToPath(new URL("fonts/ArchivoExtraCondensed-Bold.ttf", assets)),
+    fileURLToPath(new URL("fonts/LiteSymbols.ttf", assets)),
   ],
   loadSystemFonts: false,
 };
@@ -53,6 +55,11 @@ write(
   512,
 );
 write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
+
+// Native headers take an image, not a component. Each platform tints it.
+const back = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24">&#xe5c4;</text></svg>`;
+for (const scale of [1, 2, 3, 4])
+  write(`images/back${scale === 1 ? "" : `@${scale}x`}.png`, back, 24 * scale);
 
 // All directions side by side as round launcher icons, for the PR and SPEC.
 const tiles = DIRECTIONS.map(

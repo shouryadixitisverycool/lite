@@ -80,7 +80,14 @@ Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so
 
 Web preview is strictly for UI inspection and screenshots. Real server sync, native modules (haptics, lock-screen rest notifications, keystore, native SQLite), and interactive device testing still require the Android emulator or a physical device.
 
+## Icons
+
+Every icon is a [Material Symbol](https://fonts.google.com/icons) drawn by `Icon` or `IconButton` in `src/ui/`. The app bundles only the ones it uses, in `assets/fonts/LiteSymbols.ttf`. To add one, put its name and code point in `src/ui/icon-glyphs.ts` and run `scripts/build-icon-font.py`. The script's first lines say how to set it up. A test fails if the list and the font differ.
+
+If two branches both add icons, the font conflicts. Merge the list, then run the script again.
+
 ## Credits
 
+- The icons in `assets/fonts/LiteSymbols.ttf` and `assets/images/back*.png` come from Google's [Material Symbols](https://github.com/google/material-design-icons), Apache-2.0 ([licence](assets/fonts/LiteSymbols-LICENSE.txt)). The font is a subset at one weight and size, with new line metrics and a new name.
 - The rest timer's phases (`packages/core/src/rest-timer.ts`) and the lock-screen notification settings in `modules/rest-notification` follow [LiftLog](https://github.com/LiamMorrow/LiftLog) (AGPL-3.0): `rest-timer.tsx`, `Rest.medium` and the `workout-worker` module's `WorkoutNotificationManager.kt`. No code is copied.
 - `src/ui/haptic.android.ts` picks its Android effects and API-level fallbacks the way [Ischys](https://github.com/ischys-app/Ischys)'s `frontend/src/lib/haptics.ts` (MIT) does. No code is copied.
