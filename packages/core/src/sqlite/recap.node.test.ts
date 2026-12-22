@@ -260,6 +260,13 @@ describe("readRecap", () => {
       { ownerId: DEV, displayName: "Dev", count: 1 },
     ]);
     expect((await h.recap(month(2026, 11), now, RIA)).cheers).toBeNull();
+    await h.react({ from: DEV, to: SAM, workout: a, at, whole: true });
+    await h.react({ from: DEV, to: SAM, workout: b, at, whole: true });
+    expect((await h.recap(month(2026, 11), now)).cheers?.[0]).toEqual({
+      ownerId: DEV,
+      displayName: "Dev",
+      count: 3,
+    });
   });
 });
 
@@ -286,5 +293,29 @@ describe("readGroupRecap", () => {
     expect(top.records).toEqual([RIA]);
     const empty = await h.group(month(2026, 9), "2026-12-16T12:00:00Z");
     expect(empty).toMatchObject({ isEmpty: true, highlights: [] });
+  });
+
+  it("leaves out your private workouts, which friends' phones can't count", async () => {
+    const h = await open();
+    await h.add({ at: "2026-10-10T10:00:00+05:30", private: true });
+    await h.add({ at: "2026-11-10T10:00:00+05:30" });
+    await h.add({ at: "2026-11-11T10:00:00+05:30", private: true });
+    await h.add({ at: "2026-11-12T10:00:00+05:30", private: true });
+    await h.add({ owner: RIA, at: "2026-11-11T19:00:00+05:30" });
+    await h.add({ owner: RIA, at: "2026-11-20T19:00:00+05:30" });
+    const now = "2026-12-16T12:00:00Z";
+    const group = await h.group(month(2026, 11), now);
+    expect(group.totals.workouts).toBe(3);
+    expect(group.sharedDays).toEqual([]);
+    expect(
+      group.highlights.find((x) => x.kind === "workouts")?.ownerIds,
+    ).toEqual([RIA]);
+    expect(group.members[0]?.recap).toMatchObject({
+      previous: null,
+      isFirst: true,
+    });
+    const own = await h.recap(month(2026, 11), now);
+    expect(own.totals.workouts).toBe(3);
+    expect(own.previous?.totals.workouts).toBe(1);
   });
 });

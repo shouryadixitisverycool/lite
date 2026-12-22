@@ -60,7 +60,7 @@ END)`;
 
 // One row per workout with its exercises as JSON. Correlated subqueries walk
 // the indexes in order, where GROUP BY would sort every set by UUID first.
-const WORKOUTS_SQL = `
+const workoutsSql = (sharedOnly: boolean) => `
 SELECT w.id, w.started_at, w.started_at_ms, w.finished_at, (
   SELECT json_group_array(json_array(e.exercise_id, json((
     SELECT json_array(
@@ -90,7 +90,7 @@ SELECT w.id, w.started_at, w.started_at_ms, w.finished_at, (
     AND +e.owner_id = w.owner_id
 ) AS exercises_json
 FROM workouts w INDEXED BY workouts_owner_finished
-WHERE ${FINISHED_IN_RANGE}
+WHERE ${FINISHED_IN_RANGE}${sharedOnly ? "\n  AND w.private = 0" : ""}
 ORDER BY w.started_at_ms, w.id`;
 
 type EntryJson = [
@@ -109,21 +109,20 @@ type EntryJson = [
   ],
 ];
 
-// A reaction counts while its set is still done and its workout finished
-// (data-model.md, "reaction"). `side` picks the index and the owner column.
+// A reaction counts while its workout is finished and, if it's to a set, that
+// set is still done (data-model.md, "reaction"). `side` picks the index and the owner column.
 function cheersSql(side: "received" | "given"): string {
   return `
 SELECT r.workout_id, r.owner_id AS from_id, r.updated_at, r.updated_at_ms, w.started_at, w.started_at_ms
 FROM reactions r INDEXED BY ${side === "received" ? "reactions_target_active" : "reactions_owner"}
 JOIN workouts w ON w.id = r.workout_id
-JOIN sets s ON s.id = r.set_id
+LEFT JOIN sets s ON s.id = r.set_id AND +s.workout_id = r.workout_id
 WHERE ${side === "received" ? "r.target_owner_id" : "r.owner_id"} = ?
   AND r.removed = 0
   AND LOWER(r.owner_id) != LOWER(w.owner_id)
   AND ${side === "received" ? "+w.owner_id = ?" : "+w.owner_id != ?"}
   AND w.finished_at IS NOT NULL
-  AND +s.workout_id = w.id
-  AND s.completed_at IS NOT NULL
+  AND (r.set_id IS NULL OR s.completed_at IS NOT NULL)
 ORDER BY r.updated_at_ms, r.id`;
 }
 const CHEERS_RECEIVED_SQL = cheersSql("received");
@@ -197,17 +196,18 @@ function maxOrNull(a: number | null, b: number | null): number | null {
 /**
  * Finished workouts that started in `[startMs, endMs)`, oldest first. Leaves
  * out workouts with no completed set: an empty workout earns nothing and
- * isn't training. Also leaves out any whose `startedAt` doesn't parse.
+ * isn't training. Also leaves out any whose `startedAt` doesn't parse, and with
+ * `sharedOnly` the private ones, which only your own phone has.
  */
 export async function readTrainingWorkouts(
   db: SqlDatabase,
   ownerId: Uuid,
-  range: { startMs: number; endMs: number } = {
+  range: { startMs: number; endMs: number; sharedOnly?: boolean } = {
     startMs: MIN_MS,
     endMs: MAX_MS,
   },
 ): Promise<TrainingWorkout[]> {
-  const rows = await db.all(WORKOUTS_SQL, [
+  const rows = await db.all(workoutsSql(range.sharedOnly ?? false), [
     ownerId,
     range.startMs,
     range.endMs,

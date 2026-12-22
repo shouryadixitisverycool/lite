@@ -97,7 +97,7 @@ While a workout is private, the server:
 
 A private workout counts in your history, streaks, stats and PRs like any other. Marking it private doesn't change `prKinds`. So a friend may see no PR badge on a lift that beats everything they can see, because a private one beat it. Deleting that private workout can give the visible lift its badge. We accept that hint.
 
-**Leaderboards and comparisons leave out private workouts, on your own phone too.** Every phone works out the board from its own rows, so friends can't count your private workouts. If your phone did, you'd each see a different ranking.
+**Leaderboards and comparisons leave out private workouts, on your own phone too.** Every phone works out the board from its own rows, so friends can't count your private workouts. If your phone did, you'd each see a different ranking. The [group recap](../achievements.md#recaps) follows the same rule. Your own recap and achievements count them.
 
 ### Offline
 

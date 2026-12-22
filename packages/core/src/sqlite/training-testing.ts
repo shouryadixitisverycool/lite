@@ -1,4 +1,5 @@
 import { libraryExerciseId } from "../protocol/ids.ts";
+import { DEFAULT_REACTION_EMOJI } from "../protocol/reactions.ts";
 import type { PullOwner, SetType, Sides, Uuid } from "../protocol/types.ts";
 import {
   createLocalWriter,
@@ -53,6 +54,7 @@ export interface TestWorkout {
   at: string;
   /** Defaults to 60. `null` leaves the workout open. */
   minutes?: number | null;
+  private?: boolean;
   exercises?:
     | ReadonlyArray<readonly [exerciseId: Uuid, sets: TestSet[], sides?: Sides]>
     | undefined;
@@ -86,6 +88,7 @@ export async function openTrainingStore(
     const setIds: Uuid[] = [];
     await writer.createWorkout(tx, id, {
       title: "Workout",
+      private: workout.private ?? false,
       startedAt: new Date(startedMs).toISOString(),
       finishedAt:
         minutes === null
@@ -141,6 +144,8 @@ export async function openTrainingStore(
       workout: { id: Uuid; setIds: Uuid[] };
       at: string;
       removed?: boolean;
+      /** To the workout itself instead of its first set. */
+      whole?: boolean;
     }) =>
       store.transaction((tx) =>
         tx.upsertReaction({
@@ -149,7 +154,8 @@ export async function openTrainingStore(
           targetOwnerId: options.to,
           updatedAt: options.at,
           workoutId: options.workout.id,
-          setId: options.workout.setIds[0] as Uuid,
+          setId: options.whole ? null : (options.workout.setIds[0] as Uuid),
+          emoji: DEFAULT_REACTION_EMOJI,
           removed: options.removed ?? false,
           syncError: false,
         }),
