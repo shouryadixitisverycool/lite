@@ -152,6 +152,8 @@ export class Stage {
         // A different parent means different coordinates, so it can't glide there.
         const moved = old.spec.parent !== spec.parent;
         if (old.leaving) old.seated = true;
+        // A plate carried by hand lands too, the first time a screen gives it a seat.
+        if (spec.onSeat && !old.spec.onSeat) old.seated = false;
         if (!spec.drive || !old.spec.drive) old.driveT = 0;
         old.spec = spec;
         old.leaving = false;

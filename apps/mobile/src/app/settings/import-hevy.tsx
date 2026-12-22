@@ -95,7 +95,7 @@ export default function ImportHevyScreen() {
         id: "crate",
         model: { kind: "crate" },
         pos: [x, y, 0],
-        rot: [0.5, -0.5, 0],
+        rot: [-0.55, -0.5, 0],
         size,
         heft: 0.6,
         from: { pos: [x, y - 600, 0] },
@@ -429,13 +429,15 @@ function NotReady({ onReady }: { onReady: () => void }) {
   );
 }
 
+const UNREACHABLE = "Still can't reach the server.";
+
 function NotReadyText({ waiting }: { waiting: boolean }) {
   const styles = useStyles();
   return (
     <>
       <Text style={styles.h1}>Sync first</Text>
       <Text style={styles.muted}>So nothing on the server gets doubled.</Text>
-      {waiting && <Fault>{"Still can't reach the server."}</Fault>}
+      {waiting && <Fault>{UNREACHABLE}</Fault>}
     </>
   );
 }

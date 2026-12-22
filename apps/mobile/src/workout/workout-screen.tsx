@@ -166,13 +166,10 @@ export function WorkoutScreen({
     lastGrams: hint?.weightG ?? null,
     mode,
     box,
-    onWeight: (grams) => {
-      if (set) void write((tx) => app.actions.setWeight(tx, set.id, grams));
-    },
-    onReps: (delta) => {
-      if (set)
-        void write((tx) => app.actions.addReps(tx, set.id, delta, start.reps));
-    },
+    onWeight: (grams) =>
+      set && write((tx) => app.actions.setWeight(tx, set.id, grams)),
+    onReps: (delta) =>
+      set && write((tx) => app.actions.addReps(tx, set.id, delta, start.reps)),
     onTouch: () => setMode((m) => (m === "back" ? "front" : m)),
   });
 

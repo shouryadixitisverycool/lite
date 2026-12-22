@@ -1,4 +1,7 @@
 import {
+  createLocalWriter,
+  createRoutine,
+  createRoutineFolder,
   LIBRARY_EXERCISES,
   SyncEngine,
   type SyncStoreTx,
@@ -211,6 +214,98 @@ async function seedPreviewActiveWorkout(
   }
 }
 
+/** A folder and three routines, so the rack has something on it. */
+async function seedPreviewRoutines(
+  local: LocalDb,
+  ownerId: Uuid,
+): Promise<void> {
+  const writer = createLocalWriter({ ownerId, generateId: local.newId });
+  const folderId = local.newId();
+  const plan = (name: string, sets: [number, number][]) => ({
+    exerciseId: exerciseId(name),
+    supersetGroup: null,
+    restSeconds: null,
+    notes: null,
+    sets: sets.map(([kg, reps]) => ({
+      type: "normal" as const,
+      weightG: kg * 1000,
+      reps,
+      durationS: null,
+      distanceM: null,
+    })),
+  });
+  const routines = [
+    {
+      name: "Push",
+      folderId: null,
+      exercises: [
+        plan("Barbell Bench Press - Medium Grip", [
+          [60, 8],
+          [80, 5],
+          [80, 5],
+        ]),
+        plan("Standing Military Press", [
+          [45, 8],
+          [45, 8],
+        ]),
+        plan("Side Lateral Raise", [
+          [12, 15],
+          [12, 15],
+        ]),
+        plan("Triceps Pushdown", [
+          [40, 12],
+          [40, 12],
+        ]),
+      ],
+    },
+    {
+      name: "Pull",
+      folderId: null,
+      exercises: [
+        plan("Barbell Deadlift", [
+          [120, 5],
+          [140, 3],
+        ]),
+        plan("Bent Over Barbell Row", [
+          [65, 8],
+          [65, 8],
+          [65, 8],
+        ]),
+        plan("Barbell Curl", [[30, 12]]),
+      ],
+    },
+    {
+      name: "Legs",
+      folderId,
+      exercises: [
+        plan("Barbell Squat", [
+          [80, 8],
+          [100, 5],
+          [110, 3],
+        ]),
+        plan("Romanian Deadlift", [
+          [80, 10],
+          [80, 10],
+        ]),
+      ],
+    },
+  ];
+  await local.store.transaction(async (tx) => {
+    await createRoutineFolder(tx, writer, local.db, {
+      ownerId,
+      folderId,
+      name: "Winter block",
+    });
+    for (const r of routines)
+      await createRoutine(tx, writer, local.db, {
+        ownerId,
+        routineId: local.newId(),
+        notes: null,
+        ...r,
+      });
+  });
+}
+
 const offlineTransport: SyncTransport = {
   async getMeta() {
     throw new Error("web preview is offline");
@@ -274,11 +369,16 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    // `&empty` shows every screen before anything has happened.
+    if (!new URLSearchParams(window.location.search).has("empty"))
+      await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
     }
   });
+
+  if (!new URLSearchParams(window.location.search).has("empty"))
+    await seedPreviewRoutines(local, PREVIEW_USER_ID);
 
   return {
     session,

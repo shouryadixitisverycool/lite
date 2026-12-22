@@ -39,6 +39,8 @@ export function usePan(options: {
   w.current = width;
   return useMemo(() => {
     let started = false;
+    /** Took the touch on the way down (for taps), so it isn't a drag yet. */
+    let pressed = false;
     const wants = (dx: number, dy: number, x0: number) => {
       const { axis } = latest.current;
       const ax = Math.abs(dx);
@@ -52,14 +54,19 @@ export function usePan(options: {
     const claims = (x: number, y: number) =>
       latest.current.claim?.(x, y) !== false;
     return PanResponder.create({
-      onStartShouldSetPanResponder: (e) =>
-        latest.current.onTap !== undefined &&
-        claims(e.nativeEvent.pageX, e.nativeEvent.pageY),
+      onStartShouldSetPanResponder: (e) => {
+        pressed =
+          latest.current.onTap !== undefined &&
+          claims(e.nativeEvent.pageX, e.nativeEvent.pageY);
+        return pressed;
+      },
       onMoveShouldSetPanResponder: (_e, g) =>
         wants(g.dx, g.dy, g.x0 || g.moveX) &&
         claims(g.x0 || g.moveX, g.y0 || g.moveY),
-      onPanResponderGrant: () => {
-        started = false;
+      onPanResponderGrant: (_e, g) => {
+        // Granted mid-drag, it's already past the slop.
+        started = !pressed;
+        if (started) latest.current.onStart?.({ ...g, x: g.x0, y: g.y0 });
       },
       onPanResponderMove: (_e, g) => {
         const m = { ...g, x: g.moveX, y: g.moveY };
@@ -76,14 +83,18 @@ export function usePan(options: {
         else if (Math.max(Math.abs(g.dx), Math.abs(g.dy)) < SLOP * 1.5)
           latest.current.onTap?.(g.x0, g.y0);
         started = false;
+        pressed = false;
       },
       onPanResponderTerminate: (_e, g) => {
         if (started)
           latest.current.onEnd?.({ ...g, x: g.moveX, y: g.moveY }, true);
         started = false;
+        pressed = false;
       },
-      // A list may take a touch back until the drag is really ours.
-      onPanResponderTerminationRequest: () => !started,
+      // Until it's a drag, a sideways control gives way to an up-and-down one
+      // behind it. Anything that drags vertically itself keeps the touch.
+      onPanResponderTerminationRequest: () =>
+        !started && latest.current.axis === "x",
     }).panHandlers;
   }, []);
 }

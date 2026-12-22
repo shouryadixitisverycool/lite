@@ -35,7 +35,9 @@ export function Record({
         <Text style={styles.recordName} numberOfLines={1}>
           {exercise}
         </Text>
-        <Text style={styles.recordValue}>{value}</Text>
+        <Text style={styles.recordValue} numberOfLines={1}>
+          {value}
+        </Text>
       </View>
       <Bell
         on
@@ -63,5 +65,10 @@ const useStyles = themedStyles((c) => ({
     paddingLeft: 14,
   },
   recordName: { flexShrink: 1, fontSize: 20, color: c.onBrass },
-  recordValue: { fontSize: 22, fontWeight: "800", color: c.onBrass },
+  recordValue: {
+    flexShrink: 0,
+    fontSize: 22,
+    fontWeight: "800",
+    color: c.onBrass,
+  },
 }));

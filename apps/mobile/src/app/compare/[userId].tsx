@@ -37,6 +37,7 @@ import { bare } from "@/iron/load";
 import { BarSide } from "@/iron/pegs";
 import type { NodeSpec } from "@/iron/stage";
 import { useStage } from "@/iron/use-stage";
+import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -87,6 +88,7 @@ export default function CompareScreen() {
       current.friend.totalCompletedSets,
     ] as const,
   };
+  const dark = useColorScheme() === "dark";
   const [a, b] = totals ? totals[metric] : [0, 0];
   const nodes = useMemo((): NodeSpec[] => {
     const [mine] = a + b > 0 ? shares(a, b) : [0.5];
@@ -104,7 +106,7 @@ export default function CompareScreen() {
           id: `pan${dir}`,
           model: { kind: "peg", height: 2.4 },
           pos: [x, floor, 10],
-          rot: [0.24, 0, 0],
+          rot: [-0.3, 0, 0],
           size: size * 1.02,
           heft: 0.7,
         },
@@ -139,10 +141,10 @@ export default function CompareScreen() {
         size,
         shadow: { y: y + size * 1.4, w: width * 0.36 },
       },
-      ...side(-1, mine, "#2A2D31"),
-      ...side(1, 1 - mine, "#A9AFB5"),
+      ...side(-1, mine, dark ? "#E9E7E1" : "#24272B"),
+      ...side(1, 1 - mine, dark ? "#6B737A" : "#8D969D"),
     ];
-  }, [a, b, width, top]);
+  }, [a, b, width, top, dark]);
   const gone =
     hidden ||
     (data !== undefined &&
@@ -384,7 +386,7 @@ const useStyles = themedStyles((c) => ({
     alignSelf: "flex-end",
     backgroundColor: c.text,
   },
-  theirs: { height: 16, borderRadius: 2, backgroundColor: c.secondary },
+  theirs: { height: 16, borderRadius: 2, backgroundColor: c.muted },
   shared: { gap: 6, paddingTop: 10 },
   exercise: { fontSize: 21 },
   pair: { flexDirection: "row", justifyContent: "space-between" },

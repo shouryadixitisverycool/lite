@@ -4,7 +4,7 @@ import type {
   WeightUnit,
 } from "@lite/core";
 import { useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { countLabel } from "@/friends/stats";
 import { Detents } from "@/iron/kit";
 import { loadColor } from "@/iron/load";
@@ -87,7 +87,6 @@ export function Progress({
     Math.floor(((x - GUTTER) / Math.max(1, width)) * cols.length);
   const pan = usePan({
     axis: "x",
-    onTap: (x) => show(indexAt(x)),
     onMove: ({ x }) => show(indexAt(x)),
     onEnd: () => {
       last.current = -1;
@@ -135,8 +134,10 @@ export function Progress({
                 hi > base ? ((v - base) / (hi - base)) * (HEIGHT - 8) : 40;
               const on = i === (at ?? cols.length - 1);
               return (
-                <View
+                <Pressable
                   key={p.workoutId}
+                  accessible={false}
+                  onPress={() => show(i)}
                   style={{
                     width: step,
                     alignItems: "center",
@@ -158,7 +159,7 @@ export function Progress({
                             : c.text,
                     }}
                   />
-                </View>
+                </Pressable>
               );
             })}
             <View style={styles.floor} />

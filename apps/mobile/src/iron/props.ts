@@ -115,7 +115,7 @@ export function pegNodes(o: {
       id: o.id,
       model: { kind: "peg", height: Math.round((tall + 0.35) * 10) / 10 },
       pos: o.pos,
-      rot: [0.3, o.turn ?? 0, 0],
+      rot: [-0.34, o.turn ?? 0, 0],
       size: o.size,
       from: { pos: [o.pos[0], o.pos[1] + 500, o.pos[2]] },
       exit: { pos: [o.pos[0], o.pos[1] + 600, o.pos[2]], fade: 0 },

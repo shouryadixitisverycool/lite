@@ -76,9 +76,10 @@ export interface LoaderProps {
   lastGrams: number | null;
   mode: LoaderMode;
   box: LoaderBox;
-  onWeight: (grams: number) => void;
+  /** May return its save. Until that lands, the store's old value is ignored. */
+  onWeight: (grams: number) => unknown;
   /** The change in reps since the last call. */
-  onReps: (delta: number) => void;
+  onReps: (delta: number) => unknown;
   /** Touching anything while it's in the back brings it forward. */
   onTouch?: () => void;
 }
@@ -111,42 +112,61 @@ export function useLoader(p: LoaderProps) {
   now.current = { grams, reps, p };
   const saved = useRef({ grams: p.grams, reps: p.reps });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef(0);
+  const track = (save: unknown) => {
+    if (!(save instanceof Promise)) return;
+    saving.current++;
+    void save.finally(() => saving.current--);
+  };
   const flush = useRef(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const { grams, reps, p } = now.current;
     if (grams !== saved.current.grams) {
       saved.current.grams = grams;
-      p.onWeight(grams);
+      track(p.onWeight(grams));
     }
     if (reps !== saved.current.reps) {
       const delta = reps - saved.current.reps;
       saved.current.reps = reps;
-      p.onReps(delta);
+      track(p.onReps(delta));
     }
   }).current;
   const later = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(flush, SETTLE_MS);
   };
-  // Another set, or the saved value moved under us with nothing of ours pending.
-  const seen = useRef({ id: p.id, equipment, unit });
-  if (
+  // Follow the store only when it changes itself. Between our save and the
+  // re-read it still shows the old value, and going by that would undo the
+  // plate you just put on.
+  const seen = useRef({
+    id: p.id,
+    equipment,
+    unit,
+    grams: p.grams,
+    reps: p.reps,
+  });
+  const swapped =
     seen.current.id !== p.id ||
     seen.current.equipment !== equipment ||
-    seen.current.unit !== unit ||
-    (timer.current === null &&
-      (saved.current.grams !== p.grams || saved.current.reps !== p.reps))
-  ) {
-    const same =
-      toUnit(p.grams, unit) === total &&
-      seen.current.equipment === equipment &&
-      seen.current.unit === unit;
-    seen.current = { id: p.id, equipment, unit };
-    saved.current = { grams: p.grams, reps: p.reps };
-    // The same load for the next set stays on the bar, as it would in the gym.
-    if (!same) setLoaded(make(p.grams));
-    if (reps !== p.reps) setReps(p.reps);
+    seen.current.unit !== unit;
+  const moved = seen.current.grams !== p.grams || seen.current.reps !== p.reps;
+  if (swapped || moved) {
+    const rigSame =
+      seen.current.equipment === equipment && seen.current.unit === unit;
+    seen.current = { id: p.id, equipment, unit, grams: p.grams, reps: p.reps };
+    // Our own save coming back, or a drag still going, leaves the bar alone.
+    const ours =
+      !swapped &&
+      (timer.current !== null ||
+        saving.current > 0 ||
+        (p.grams === saved.current.grams && p.reps === saved.current.reps));
+    if (!ours) {
+      saved.current = { grams: p.grams, reps: p.reps };
+      // The same load for the next set stays on the bar, as it would in the gym.
+      if (!rigSame || toUnit(p.grams, unit) !== total) setLoaded(make(p.grams));
+      if (reps !== p.reps) setReps(p.reps);
+    }
   }
   useEffect(() => flush, [flush]);
 
@@ -377,7 +397,7 @@ function buildNodes({
       model: { kind: "belt" },
       pos: shift([l.cx, l.cy + s * 0.55, 0]),
       size: s,
-      rot: [0.16, 0, 0],
+      rot: [-0.16, 0, 0],
       from: { pos: away },
       exit: { pos: away, fade: 0 },
     });
@@ -411,7 +431,8 @@ function buildNodes({
           l.cy - (near ? 0 : 26),
           -Math.abs(d) * 420,
         ]),
-        rot: rig.shape === "dumbbell" ? [0.22, -0.72, 0.04] : [0.12, -0.25, 0],
+        rot:
+          rig.shape === "dumbbell" ? [-0.24, -0.72, 0.04] : [-0.14, -0.25, 0],
         size: l.size * (rig.shape === "dumbbell" ? 0.86 : 0.98),
         roll: near && rig.shape === "dumbbell" ? roll : 0,
         fade: Math.abs(d) === 2 ? 0 : 1,
@@ -529,7 +550,7 @@ function stackNodes(
   away: V3,
 ): NodeSpec[] {
   const v = stackView(l, unit, total);
-  const rot: V3 = [0.12, -0.42, 0];
+  const rot: V3 = [-0.16, -0.42, 0];
   const nodes: NodeSpec[] = [-0.62, 0.62].map((dx, i) => ({
     id: `rod-${i}`,
     model: { kind: "rod" as const, length: 5 },

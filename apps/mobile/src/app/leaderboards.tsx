@@ -226,7 +226,7 @@ export default function LeaderboardsScreen() {
           id: `podium-${r.id}`,
           model: { kind: "peg" as const, height: discs * 0.24 + 0.4 },
           pos: [x, floor, 0] as const,
-          rot: [0.28, 0, 0] as const,
+          rot: [-0.34, 0, 0] as const,
           size: step * 0.44,
           from: { pos: [x, floor + 400, 0] as const },
           exit: { pos: [x, floor + 400, 0] as const, fade: 0 },
