@@ -35,6 +35,7 @@ import {
   type AlertButton,
   AppState,
 } from "react-native";
+import * as readWorkout from "@/workout/read-workout";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -853,6 +854,85 @@ describe("active workout", () => {
     expect(router.getPathname()).toBe("/friends");
   });
 
+  /** Another phone finishes today's workout, and maybe starts the next one. */
+  async function finishElsewhere(next?: PullWorkout) {
+    const updatedAt = new Date(NOW + 1000).toISOString();
+    net.server.next = [
+      { ...active(), updatedAt, finishedAt: updatedAt },
+      ...(next ? [next] : []),
+    ];
+    await net.changed();
+  }
+
+  it("keeps the screen you're on when the workout ends on another phone", async () => {
+    const router = await open();
+    await act(async () => expoRouter.push("/friends"));
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    await finishElsewhere();
+    expect(router.getPathname()).toBe("/friends");
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
+    // The ended workout underneath leaves by itself when you get back to it.
+    await act(async () => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  it("goes home when the workout ends on another phone while you're on it", async () => {
+    const router = await open();
+    await finishElsewhere();
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  it("still leaves an ended workout after a Finish that couldn't save", async () => {
+    const router = await open();
+    db().exec(
+      "CREATE TRIGGER full BEFORE UPDATE OF finished_at ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    await fireEvent.press(
+      within(screen.getByTestId("finish-sheet")).getByRole("button", {
+        name: "Finish",
+      }),
+    );
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+    );
+    expect(router.getPathname()).toBe("/workout");
+    db().exec("DROP TRIGGER full");
+    await finishElsewhere();
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  it("doesn't call a set unsaved when only the re-read after it failed", async () => {
+    await open();
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockRejectedValueOnce(new Error("disk I/O error"));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    expect(alertSpy.mock.calls.map((c) => c[0])).toEqual([
+      "Couldn't load your workout",
+    ]);
+  });
+
+  it("drops the rest when another phone finishes this workout and starts the next", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    expect(
+      await screen.findByRole("button", { name: "Skip rest" }),
+    ).toBeTruthy();
+    const next = active();
+    await finishElsewhere({
+      ...next,
+      id: "0193c8a1-0000-7000-8000-0000000000c0",
+      title: "Lower",
+      startedAt: new Date(NOW + 1000).toISOString(),
+      updatedAt: new Date(NOW + 1000).toISOString(),
+      entries: [],
+    });
+    expect(await screen.findByDisplayValue("Lower")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+  });
+
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
     // A note typed with the keyboard still up, never blurred, still saves.
@@ -910,6 +990,10 @@ describe("active workout", () => {
     );
     await act(() => jest.advanceTimersByTimeAsync(100));
     expect(router.getPathname()).toBe("/exercises");
+    expect(screen.queryByTestId("workout-bar")).toBeNull();
+    // Back skips the finished workout.
+    await act(async () => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
 
   it("discards the workout after confirming and goes back to Home", async () => {

@@ -115,14 +115,14 @@ export function WorkoutScreen({
   view,
   refresh,
   catalog,
-  onEnd,
+  onEnding,
   onLeave,
 }: {
   view: WorkoutView;
   refresh: () => Promise<void>;
   catalog: Pick<ExerciseCatalog, "customById">;
-  /** Called before Finish or Discard writes, so the route doesn't treat the ended workout as gone elsewhere. */
-  onEnd: () => void;
+  /** True while Finish or Discard saves, so the route doesn't leave too. False hands leaving back to the route. */
+  onEnding: (ending: boolean) => void;
   /** Back to the screen underneath. The workout keeps running. */
   onLeave: () => void;
 }) {
@@ -200,13 +200,15 @@ export function WorkoutScreen({
   const discardNow = () => {
     // The title and note edits go with the workout.
     drafts.drop();
-    onEnd();
+    onEnding(true);
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
+      if (saved) {
+        setRest(null);
+        setPr(null);
+      }
       // Still here, so later edits save as usual.
-      if (!saved) return drafts.keep();
-      setRest(null);
-      setPr(null);
-      onLeave();
+      else drafts.keep();
+      onEnding(false);
     });
   };
   // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
@@ -230,12 +232,12 @@ export function WorkoutScreen({
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
     void pad.current?.save();
-    onEnd();
+    onEnding(true);
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
         if (!saved) {
           finishing.current = false;
-          return;
+          return onEnding(false);
         }
         setRest(null);
         setPr(null);
@@ -247,6 +249,7 @@ export function WorkoutScreen({
             pathname: "/history/[id]",
             params: { id: workoutId, done: "1" },
           });
+        else onEnding(false);
       },
     );
   };

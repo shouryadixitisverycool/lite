@@ -1,9 +1,9 @@
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { cycleChangedRows } from "@/sync/sync-loop";
-import { useActiveWorkout } from "@/workout/active-workout";
+import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
 import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
 import { WorkoutScreen } from "@/workout/workout-screen";
 
@@ -11,8 +11,9 @@ import { WorkoutScreen } from "@/workout/workout-screen";
 export default function WorkoutRoute() {
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const catalog = useExerciseCatalog();
-  const { screenOnStack } = useActiveWorkout();
+  const { screenOnStack, refresh: refreshActive } = useActiveWorkout();
   useEffect(() => {
     screenOnStack.current = true;
     return () => {
@@ -20,7 +21,8 @@ export default function WorkoutRoute() {
     };
   }, [screenOnStack]);
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
-  // Set when Finish or Discard starts here, so the read that finds no workout doesn't navigate too.
+  // True while Finish or Discard saves, and once this screen is leaving, so
+  // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);
 
   const read = useCallback(
@@ -36,17 +38,21 @@ export default function WorkoutRoute() {
     () =>
       read().then((v) => {
         if (v) setView(v);
-      }),
+      }, notifyLoadError),
     [read],
   );
-  // Focus and sync re-read too. No workout means it ended elsewhere, so go back.
+  // Focus and sync re-read too. No workout means it ended, so go back. Under
+  // another screen this waits for focus, since back would close that screen.
   const check = useCallback(
     () =>
       read().then((v) => {
-        if (v) setView(v);
-        else if (!ending.current) leave();
-      }),
-    [read, leave],
+        if (v) return setView(v);
+        void refreshActive();
+        if (ending.current || !navigation.isFocused()) return;
+        ending.current = true;
+        leave();
+      }, notifyLoadError),
+    [read, leave, navigation, refreshActive],
   );
   useFocusEffect(
     useCallback(() => {
@@ -72,8 +78,9 @@ export default function WorkoutRoute() {
       view={view}
       refresh={refresh}
       catalog={catalog}
-      onEnd={() => {
-        ending.current = true;
+      onEnding={(on) => {
+        ending.current = on;
+        if (!on) void check();
       }}
       onLeave={leave}
     />
