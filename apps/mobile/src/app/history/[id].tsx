@@ -1,47 +1,33 @@
 import {
   readSelfWorkoutDetail,
-  type SelfWorkoutDetailEntry,
+  resolveExercise,
   type SqlDatabase,
-  type WeightUnit,
 } from "@lite/core";
-import {
-  Stack,
-  useLocalSearchParams,
-  useNavigation,
-  useRouter,
-} from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { Note, PrBadge, StatRow, Tag } from "@/friends/components";
-import { durationLabel, setValueLabel } from "@/friends/logic";
+import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { durationLabel } from "@/friends/logic";
 import {
   countLabel,
   groupDigits,
-  groupSupersets,
-  muscleTags,
   noteText,
-  rpeLabel,
   volumeLabel,
 } from "@/friends/stats";
-import { DeltaStrip } from "@/history/components";
-import {
-  longDateLabel,
-  prBadgeLabel,
-  reactorNames,
-  shortDateLabel,
-  vsLastTimeItems,
-} from "@/history/logic";
+import { reactorNames, shortDateLabel, vsLastTimeItems } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
-import { confirmAction, notify } from "@/settings/confirm";
-import { Button } from "@/ui/button";
-import { Haptic } from "@/ui/haptic";
+import { type BodyEntry, WorkoutBody } from "@/scene/workout-body";
+import { notify } from "@/settings/confirm";
+import { Hold } from "@/space/hold";
+import { Key } from "@/space/key";
+import { muscleGroup } from "@/space/muscles";
+import { Blank, Facts, Page } from "@/space/page";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
-import { setLabels } from "@/workout/logic";
 
 /**
  * One of your finished workouts: totals, "vs last time", every set with its
@@ -53,7 +39,8 @@ export default function SelfWorkoutScreen() {
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
+  const catalog = useExerciseCatalog();
   const read = useCallback(
     (db: SqlDatabase) =>
       readSelfWorkoutDetail(db, { ownerId: app.ownerId, workoutId: id }),
@@ -76,48 +63,31 @@ export default function SelfWorkoutScreen() {
   const titleDraft = useRef<string | null>(null);
 
   const goBack = () =>
-    router.canGoBack() ? router.back() : router.replace("/history");
-  const header = <Stack.Screen options={{ title: "Workout" }} />;
-  if (data === undefined || left.current) return header;
-
-  if (data === null) {
+    router.canGoBack() ? router.back() : router.replace("/");
+  if (data === undefined || left.current) return <Page />;
+  if (data === null)
     return (
-      <View style={styles.screen}>
-        {header}
-        <View style={styles.card}>
-          <Text style={styles.goneTitle}>This workout is gone</Text>
-          <Text style={styles.muted}>
-            It was deleted, maybe on another device.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button label="Back" kind="primary" onPress={goBack} />
-          </View>
-        </View>
-      </View>
+      <Page>
+        <Blank glyph="trash" text="This workout was deleted" />
+      </Page>
     );
-  }
 
   const { workout } = data;
-  if (workout.finishedAt === null) {
+  if (workout.finishedAt === null)
     return (
-      <View style={styles.screen}>
-        {header}
-        <View style={styles.card}>
-          <Text style={styles.goneTitle}>You're still training</Text>
-          <Text style={styles.muted}>
-            This workout is open. Finish it to see its summary here.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button
-              label="Go to workout"
-              kind="primary"
-              onPress={() => router.dismissTo("/")}
-            />
-          </View>
-        </View>
-      </View>
+      <Page>
+        <Blank text="Still open">
+          <Key
+            glyph="play"
+            tone="ink"
+            size={72}
+            style={{ width: 128 }}
+            onPress={() => router.dismissTo("/")}
+            a11y="Go to your workout"
+          />
+        </Blank>
+      </Page>
     );
-  }
 
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.
@@ -144,7 +114,6 @@ export default function SelfWorkoutScreen() {
     setDeleting(true);
     void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
       () => {
-        Haptic.confirm();
         // Already left by a back swipe, or another screen is on top: popping now
         // would leave the wrong screen, so coming back shows the "gone" card instead.
         if (!mounted.current || !navigation.isFocused()) return;
@@ -160,25 +129,33 @@ export default function SelfWorkoutScreen() {
       },
     );
   };
-  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
-  const remove = () =>
-    void confirmAction({
-      title: "Delete workout?",
-      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
-      confirm: "Delete",
-      destructive: true,
-    }).then((ok) => ok && deleteNow());
-
   const vs = data.vsLastTime;
-  const notes = workout.notes ?? "";
+  const entries: BodyEntry[] = data.entries.map((e) => ({
+    id: e.id,
+    name:
+      e.exerciseName ??
+      data.customExerciseNames[e.exerciseId] ??
+      "Unknown exercise",
+    group: muscleGroup(
+      resolveExercise(e.exerciseId, catalog.customById)?.primaryMuscles,
+    ),
+    notes: noteText(e.notes),
+    supersetGroup: e.supersetGroup,
+    sets: e.sets.map((s) => ({
+      ...s,
+      rpe: s.rpe ?? null,
+      claps: {
+        count: s.reactions.length,
+        names: reactorNames(s.reactions),
+        mine: false,
+      },
+    })),
+  }));
+  const exerciseIds = new Map(data.entries.map((e) => [e.id, e.exerciseId]));
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-    >
-      {header}
-      <View style={styles.head}>
+    <Page>
+      <View>
         <TitleInput
           value={workout.title}
           drafts={drafts}
@@ -190,219 +167,77 @@ export default function SelfWorkoutScreen() {
           }
         />
         <Text style={styles.meta}>
-          {[
-            longDateLabel(Date.parse(workout.startedAt)),
-            durationLabel(data.durationMs),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {shortDateLabel(Date.parse(workout.startedAt), nowMs)}
         </Text>
       </View>
-
-      <View style={styles.card}>
-        <StatRow
-          stats={[
-            {
-              label: "Volume",
-              value: volumeLabel(data.totalVolumeG, app.weightUnit),
-            },
-            { label: "Sets", value: groupDigits(data.completedSetCount) },
-            { label: "Reps", value: groupDigits(data.totalCompletedReps) },
-          ]}
-        />
-        <View style={styles.tags}>
-          {data.prCount > 0 && (
-            <Tag label={countLabel(data.prCount, "PR")} tone="pr" />
-          )}
-          {muscleTags(data.primaryMuscles, 4).map((m) => (
-            <Tag key={m} label={m} />
-          ))}
-        </View>
-      </View>
-
+      <Facts
+        items={[
+          { label: "Time", value: durationLabel(data.durationMs) },
+          {
+            label: "Volume",
+            value: volumeLabel(data.totalVolumeG, app.weightUnit),
+          },
+          { label: "Sets", value: groupDigits(data.completedSetCount) },
+          { label: "Reps", value: groupDigits(data.totalCompletedReps) },
+        ]}
+      />
       {vs && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle} accessibilityRole="header">
-            vs last time
+        <View>
+          <Text style={styles.meta}>
+            vs {vs.previousTitle.trim() || "Workout"}{" "}
+            {shortDateLabel(Date.parse(vs.previousStartedAt), nowMs)}
           </Text>
-          <Text style={styles.muted}>
-            {[
-              vs.matchedBy === "routine" ? "Same routine" : "Previous workout",
-              vs.previousTitle.trim() || "Workout",
-              shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-          <DeltaStrip items={vsLastTimeItems(vs, app.weightUnit)} />
+          <Facts items={vsLastTimeItems(vs, app.weightUnit)} />
         </View>
       )}
-
+      <WorkoutBody
+        entries={entries}
+        unit={app.weightUnit}
+        build={fresh === "1"}
+        onExercise={(e) =>
+          router.push({
+            pathname: "/exercises/[id]",
+            params: { id: exerciseIds.get(e.id) ?? "" },
+          })
+        }
+      />
       <NotesInput
-        value={notes}
-        placeholder="Add notes about this workout"
+        value={workout.notes ?? ""}
+        placeholder="Notes"
         label="Workout notes"
         drafts={drafts}
         onCommit={(text) =>
           write((tx) => edits.meta(tx, workout.id, { notes: cleanNotes(text) }))
         }
       />
-
-      {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
-        const cards = group.items.map((entry) => (
-          <EntryCard
-            key={entry.id}
-            entry={entry}
-            name={
-              entry.exerciseName ??
-              data.customExerciseNames[entry.exerciseId] ??
-              "Unknown exercise"
-            }
-            unit={app.weightUnit}
-            onOpen={() =>
-              router.push({
-                pathname: "/exercises/[id]",
-                params: { id: entry.exerciseId },
-              })
-            }
-          />
-        ));
-        if (group.supersetGroup === null) return cards;
-        return (
-          <View key={`superset-${group.items[0]?.id}`} style={styles.superset}>
-            <Tag label="Superset" tone="accent" />
-            {cards}
-          </View>
-        );
-      })}
-
       <View style={styles.actions}>
-        <Button
-          label="Save as routine"
+        <Key
+          wide
+          glyph="copy"
+          label="Routine"
+          a11y="Save as routine"
           busy={saving}
           disabled={deleting || data.completedSetCount === 0}
           onPress={saveAsRoutine}
         />
-        <Button
-          label="Delete workout"
-          kind="danger"
-          disabled={deleting || saving}
-          onPress={remove}
-        />
       </View>
-    </ScrollView>
-  );
-}
-
-function EntryCard({
-  entry,
-  name,
-  unit,
-  onOpen,
-}: {
-  entry: SelfWorkoutDetailEntry;
-  name: string;
-  unit: WeightUnit;
-  onOpen: () => void;
-}) {
-  const styles = useStyles();
-  const labels = setLabels(entry.sets.map((s) => s.type));
-  const notes = noteText(entry.notes);
-  return (
-    <View style={styles.card}>
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={name}
-        accessibilityHint="Shows this exercise's progress"
-        style={({ pressed }) => pressed && styles.pressed}
-      >
-        <Text style={styles.exercise}>{name}</Text>
-      </Pressable>
-      {notes && <Note text={notes} />}
-      {entry.sets.map((set, i) => {
-        const value = setValueLabel(set, unit);
-        const rpe = rpeLabel(set.rpe);
-        const who = reactorNames(set.reactions);
-        return (
-          <View key={set.id} style={styles.setBlock}>
-            <View style={styles.setRow}>
-              <View style={styles.setLabel}>
-                <Text style={styles.setLabelText} numberOfLines={1}>
-                  {labels[i] ?? "Set"}
-                </Text>
-              </View>
-              <View style={styles.setBody}>
-                <Text style={styles.setValue}>{value || "Done"}</Text>
-                {rpe && <Text style={styles.rpe}>{rpe}</Text>}
-                {set.prKinds.map((k) => (
-                  <PrBadge key={k}>{prBadgeLabel(k)}</PrBadge>
-                ))}
-              </View>
-            </View>
-            {set.reactions.length > 0 && (
-              <Text
-                style={styles.reactions}
-                accessibilityLabel={`${who} reacted to this set`}
-              >
-                👏 {who}
-              </Text>
-            )}
-          </View>
-        );
-      })}
-    </View>
+      <Hold
+        glyph="trash"
+        label="Delete"
+        a11y="Delete workout"
+        disabled={deleting || saving}
+        onDone={deleteNow}
+        ask={{
+          title: `Delete ${title}?`,
+          message: `${countLabel(data.completedSetCount, "set")}. No undo.`,
+          confirm: "Delete",
+        }}
+      />
+    </Page>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 40 },
-  pressed: { opacity: 0.6 },
-  muted: { fontSize: 14, color: c.muted },
-  head: { gap: 4, paddingHorizontal: 4 },
-  meta: { fontSize: 14, color: c.muted },
-  card: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-    backgroundColor: c.surface,
-  },
-  cardTitle: { fontSize: 17, fontWeight: "700" },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  goneTitle: { fontSize: 18, fontWeight: "700" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  exercise: { fontSize: 17, fontWeight: "700", color: c.primary },
-  setBlock: { gap: 2 },
-  setRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 36,
-  },
-  setLabel: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  setLabelText: { fontSize: 13, fontWeight: "700" },
-  setBody: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
-  },
-  setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
-  rpe: { fontSize: 13, fontWeight: "600", color: c.muted },
-  reactions: { fontSize: 13, color: c.muted, marginLeft: 40 },
-  superset: {
-    gap: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: c.primary,
-    paddingLeft: 10,
-  },
-  actions: { gap: 6, marginTop: 8 },
+  meta: { fontSize: 20, fontWeight: "600", color: c.muted },
+  actions: { flexDirection: "row", marginTop: 8 },
 }));

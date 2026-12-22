@@ -24,7 +24,6 @@ import Animated, {
   makeMutable,
   type SharedValue,
   useAnimatedStyle,
-  useDerivedValue,
   useSharedValue,
   withSpring,
   withTiming,
