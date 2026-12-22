@@ -23,6 +23,8 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Alert,
+  Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
@@ -82,8 +84,8 @@ type Loaded =
 
 const FOLDER_GONE =
   "That folder was deleted on another device. Pick another, or save without one.";
-/** Under this height, the buttons at the bottom leave too little room above the keyboard. */
-const SHORT_WINDOW = 700;
+/** On a screen under this height (the whole screen, since Android may shrink the window for the keyboard), the buttons at the bottom leave too little room above the keyboard. */
+const SHORT_SCREEN = 700;
 const NO_MESSAGES: readonly string[] = [];
 const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
@@ -108,7 +110,8 @@ export default function RoutineEditorScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const { bottom } = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  // Large text leaves Save no room beside Add exercises.
+  const stacked = useWindowDimensions().fontScale > 1.3;
   const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const routineId = params.id;
   const catalog = useExerciseCatalog();
@@ -138,6 +141,7 @@ export default function RoutineEditorScreen() {
     null,
   );
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
+  const lastTarget = useRef<DraftExercise | undefined>(undefined);
   const sheetSeq = useRef(0);
   const openSheet = useCallback((s: EditorSheet) => {
     sheetSeq.current += 1;
@@ -150,6 +154,14 @@ export default function RoutineEditorScreen() {
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
   const note = useNote(draft.notes);
+  const closeNote = useRef(note.close);
+  // The picker replaces the list, so the list comes back at the top, and a
+  // focused note is gone without a blur event.
+  useEffect(() => {
+    if (!picking) return;
+    closeNote.current();
+    keyboard.reset();
+  }, [picking, keyboard.reset]);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const savingRef = useRef(false);
@@ -280,6 +292,7 @@ export default function RoutineEditorScreen() {
         messages: string[];
         badSets: Map<string, Set<SetColumn>>;
         badNotes: boolean;
+        badRest: boolean;
       }
     >();
     for (const p of problems) {
@@ -292,7 +305,12 @@ export default function RoutineEditorScreen() {
       if (key === null) continue;
       let entry = map.get(key);
       if (!entry) {
-        entry = { messages: [], badSets: new Map(), badNotes: false };
+        entry = {
+          messages: [],
+          badSets: new Map(),
+          badNotes: false,
+          badRest: false,
+        };
         map.set(key, entry);
       }
       if (!entry.messages.includes(p.message)) entry.messages.push(p.message);
@@ -302,13 +320,24 @@ export default function RoutineEditorScreen() {
         entry.badSets.set(p.field.setKey, cols);
       } else if (p.field.kind === "exercise" && p.field.part === "notes")
         entry.badNotes = true;
+      else if (p.field.kind === "exercise" && p.field.part === "rest")
+        entry.badRest = true;
     }
     return map;
   }, [problems]);
 
-  // The marked field may be far down the screen, so bring its card up.
-  const showProblem = ({ field }: DraftProblem) => {
-    if (field.kind === "exercises") return scroll.current?.scrollToEnd();
+  // Marks the problems and brings the first one up. It may be far down the
+  // screen, and the keyboard would pull the list back to the field in use.
+  const report = (found: readonly DraftProblem[]) => {
+    Haptic.reject();
+    setProblems(found);
+    const first = found[0];
+    if (!first) return;
+    AccessibilityInfo.announceForAccessibility(first.message);
+    Keyboard.dismiss();
+    const { field } = first;
+    // The bar at the bottom shows these.
+    if (field.kind === "exercises") return;
     const key =
       field.kind === "exercise"
         ? field.key
@@ -322,16 +351,7 @@ export default function RoutineEditorScreen() {
   const save = async () => {
     if (savingRef.current || loaded.status !== "ready") return;
     const check = checkDraft(draft, unit);
-    if (!check.ok) {
-      Haptic.reject();
-      setProblems(check.problems);
-      const first = check.problems[0];
-      if (first) {
-        AccessibilityInfo.announceForAccessibility(first.message);
-        showProblem(first);
-      }
-      return;
-    }
+    if (!check.ok) return report(check.problems);
     const changed = changedFields(loaded.initial, draft);
     if (routineId && !Object.values(changed).some(Boolean)) {
       // Nothing to write; just leave.
@@ -375,19 +395,11 @@ export default function RoutineEditorScreen() {
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof RoutineValidationError) {
-        const problem = validationMessage(e.reason);
-        setProblems([problem]);
-        AccessibilityInfo.announceForAccessibility(problem.message);
+        report([validationMessage(e.reason)]);
       } else if (e instanceof RoutineFolderNotFoundError) {
         setDraft((d) => ({ ...d, folderId: null }));
         void refreshList();
-        setProblems([
-          {
-            field: { kind: "folder" },
-            message: FOLDER_GONE,
-          },
-        ]);
-        AccessibilityInfo.announceForAccessibility(FOLDER_GONE);
+        report([{ field: { kind: "folder" }, message: FOLDER_GONE }]);
       } else if (e instanceof RoutineNotFoundError) {
         Alert.alert(
           "Routine not found",
@@ -464,15 +476,23 @@ export default function RoutineEditorScreen() {
     problems.filter((p) => p.field.kind === kind).map((p) => p.message);
   const nameProblems = problemsFor("name");
   const folders = list?.folders ?? [];
-  const folder = folders.find((f) => f.id === draft.folderId);
+  // The list may still be loading, so a folder it doesn't have reads "Folder".
+  const folderName =
+    draft.folderId === null
+      ? null
+      : (folders.find((f) => f.id === draft.folderId)?.name ?? "Folder");
   const empty = draft.exercises.length === 0;
   const closeSheet = () => setSheet(null);
   const shownSheet = sheet ?? lastSheet.current;
-  // What an exercise's sheet is about. It's gone once the exercise is removed.
+  // What an exercise's sheet is about. A closing sheet keeps what it showed,
+  // because the exercise or set may have just been removed.
   const target =
     shownSheet && "exerciseKey" in shownSheet
-      ? draft.exercises.find((e) => e.key === shownSheet.exerciseKey)
+      ? sheet
+        ? draft.exercises.find((e) => e.key === shownSheet.exerciseKey)
+        : lastTarget.current
       : undefined;
+  if (sheet) lastTarget.current = target;
 
   return (
     <KeyboardAvoidingView
@@ -483,7 +503,8 @@ export default function RoutineEditorScreen() {
       <Stack.Screen options={{ title }} />
       <View
         ref={keyboard.frame}
-        onLayout={keyboard.onLayout}
+        onLayout={keyboard.reveal}
+        onFocus={keyboard.reveal}
         collapsable={false}
         style={styles.flex}
       >
@@ -502,7 +523,7 @@ export default function RoutineEditorScreen() {
             placeholder="Routine name"
             accessibilityLabel="Routine name"
             maxLength={MAX_TITLE_LENGTH}
-            autoFocus={!routineId}
+            autoFocus={!routineId && draft.name === ""}
             returnKeyType="done"
           />
           {nameProblems.map((m) => (
@@ -510,13 +531,16 @@ export default function RoutineEditorScreen() {
           ))}
 
           <View style={styles.chips}>
-            <Chip
-              label={folder?.name ?? "No folder"}
-              accessibilityLabel={`Folder, ${folder?.name ?? "none"}`}
-              trailingIcon="keyboard_arrow_down"
-              haptic="tap"
-              onPress={() => openSheet({ kind: "folder" })}
-            />
+            {/* Cuts a long folder name short at the screen's edge. */}
+            <View style={styles.folder}>
+              <Chip
+                label={folderName ?? "No folder"}
+                accessibilityLabel={`Folder, ${folderName ?? "none"}`}
+                trailingIcon="keyboard_arrow_down"
+                haptic="tap"
+                onPress={() => openSheet({ kind: "folder" })}
+              />
+            </View>
             {!note.shown && (
               <Chip
                 icon="add"
@@ -533,7 +557,6 @@ export default function RoutineEditorScreen() {
           {note.shown && (
             <NotesField
               {...note.field}
-              compact
               value={draft.notes}
               onChangeText={(notes) => change((d) => ({ ...d, notes }))}
               placeholder="Note"
@@ -564,6 +587,7 @@ export default function RoutineEditorScreen() {
                   messages={mine?.messages ?? NO_MESSAGES}
                   badSets={mine?.badSets ?? NO_BAD_SETS}
                   badNotes={mine?.badNotes ?? false}
+                  badRest={mine?.badRest ?? false}
                   onChange={changeExercise}
                   onMenu={openMenu}
                   onRest={openRest}
@@ -573,12 +597,9 @@ export default function RoutineEditorScreen() {
             );
           })}
           {empty && <Text style={styles.empty}>No exercises yet</Text>}
-          {problemsFor("exercises").map((m) => (
-            <FieldError key={m} message={m} />
-          ))}
         </ScrollView>
       </View>
-      {!(keyboard.open && height < SHORT_WINDOW) && (
+      {!(keyboard.open && Dimensions.get("screen").height < SHORT_SCREEN) && (
         <View
           style={[
             styles.footer,
@@ -587,10 +608,14 @@ export default function RoutineEditorScreen() {
           ]}
         >
           {problems.length > 0 && (
-            <FieldError message="Fix the marked fields to save." />
+            <FieldError
+              message={
+                problemsFor("exercises")[0] ?? "Fix the marked fields to save."
+              }
+            />
           )}
-          <View style={styles.footerButtons}>
-            <View style={empty ? styles.grow : styles.shrink}>
+          <View style={[styles.footerButtons, stacked && styles.stacked]}>
+            <View style={!stacked && (empty ? styles.grow : styles.shrink)}>
               <Button
                 haptic="none"
                 label="Add exercises"
@@ -599,7 +624,7 @@ export default function RoutineEditorScreen() {
                 onPress={() => setPicking(true)}
               />
             </View>
-            <View style={empty ? styles.shrink : styles.grow}>
+            <View style={!stacked && (empty ? styles.shrink : styles.grow)}>
               <Button
                 haptic="none"
                 label="Save"
@@ -669,6 +694,7 @@ export default function RoutineEditorScreen() {
               closeSheet();
               changeExercise({ ...target, restSeconds });
             }}
+            onClose={closeSheet}
           />
         )}
         {shownSheet?.kind === "setType" && target && (
@@ -734,6 +760,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.background,
   },
   footerButtons: { flexDirection: "row", alignItems: "center", gap: 8 },
+  stacked: { flexDirection: "column", alignItems: "stretch" },
+  folder: { maxWidth: "100%" },
   grow: { flex: 1 },
   shrink: { flexShrink: 1 },
   missing: { flex: 1, padding: 24, gap: 12 },

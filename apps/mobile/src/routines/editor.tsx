@@ -37,6 +37,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   messages,
   badSets,
   badNotes,
+  badRest,
   onChange,
   onMenu,
   onRest,
@@ -53,6 +54,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badSets: ReadonlyMap<string, ReadonlySet<SetColumn>>;
   /** The exercise's notes are what's wrong. */
   badNotes: boolean;
+  /** Its rest is out of range (only a pulled routine can do that). */
+  badRest: boolean;
   onChange: (next: DraftExercise) => void;
   onMenu: (key: string) => void;
   onRest: (key: string) => void;
@@ -110,6 +113,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           }
           accessibilityLabel={`Rest for ${name}, ${restLabel(exercise.restSeconds)}`}
           trailingIcon="keyboard_arrow_down"
+          invalid={badRest}
           haptic="tap"
           onPress={() => onRest(exercise.key)}
         />
@@ -278,6 +282,7 @@ export function useNote(text: string) {
   return {
     shown: editing || text.length > 0,
     open: () => setEditing(true),
+    close: () => setEditing(false),
     field: {
       autoFocus: editing,
       onFocus: () => setEditing(true),

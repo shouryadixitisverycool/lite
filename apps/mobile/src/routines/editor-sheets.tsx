@@ -61,9 +61,11 @@ export function FolderActions({
 export function RestForm({
   exercise,
   onPick,
+  onClose,
 }: {
   exercise: DraftExercise;
   onPick: (seconds: number | null) => void;
+  onClose: () => void;
 }) {
   const styles = useStyles();
   return (
@@ -84,6 +86,7 @@ export function RestForm({
           />
         ))}
       </View>
+      <Button label="Cancel" kind="plain" onPress={onClose} />
     </View>
   );
 }
@@ -226,7 +229,7 @@ const useStyles = themedStyles((c) => ({
   form: { paddingHorizontal: 8, gap: 12 },
   title: { fontSize: 17, fontWeight: "700", padding: 4 },
   // 12 apart, so the chips' 48 touch areas don't overlap.
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12, paddingBottom: 12 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   row: {
     flexDirection: "row",
     alignItems: "center",

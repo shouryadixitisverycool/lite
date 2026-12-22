@@ -35,14 +35,14 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 ## Editing a routine
 
-- Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a window under 700 tall, the bar hides so the sets keep the room.
+- Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a screen under 700 tall, the bar hides so the sets keep the room. Large text stacks its two buttons.
 - Folder and rest are one chip each, showing the current value. The chip opens a sheet with every choice on screen.
 - A note is a "Note" chip until it has text. Then its field shows.
 - An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
 - Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
 - The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
-- The keyboard's next key goes from weight to reps, then to the next set. The list scrolls so the keyboard never covers the focused field.
-- When Save finds a problem, it plays the reject haptic, marks the field and scrolls to that exercise.
+- On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus and when the keyboard opens.
+- A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 
 ## Entering weight and reps: `NumberStepper`
 

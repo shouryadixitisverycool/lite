@@ -31,16 +31,33 @@ const setup = async (field: HostInstance | null) => {
   result.current.onScroll({
     nativeEvent: { contentOffset: { x: 0, y: 500 } },
   } as never);
-  result.current.onLayout();
-  return scrollTo;
+  return { room: result.current, scrollTo };
 };
 
 it("scrolls a field the keyboard covers to just above it", async () => {
+  const { room, scrollTo } = await setup(box(400, 48));
+  room.reveal();
   // The field ends at 448, which is 68 under the edge. 16 more is the margin.
-  expect(await setup(box(400, 48))).toHaveBeenCalledWith({ y: 584 });
+  expect(scrollTo).toHaveBeenCalledWith({ y: 584 });
+});
+
+it("scrolls back up to a field above the list's top edge", async () => {
+  const { room, scrollTo } = await setup(box(60, 48));
+  room.reveal();
+  expect(scrollTo).toHaveBeenCalledWith({ y: 464 });
+});
+
+it("forgets the old position when the list mounts again", async () => {
+  const { room, scrollTo } = await setup(box(400, 48));
+  room.reset();
+  room.reveal();
+  expect(scrollTo).toHaveBeenCalledWith({ y: 84 });
 });
 
 it("leaves the list alone when the field shows, or when none has focus", async () => {
-  expect(await setup(box(200, 48))).not.toHaveBeenCalled();
-  expect(await setup(null)).not.toHaveBeenCalled();
+  for (const field of [box(200, 48), null]) {
+    const { room, scrollTo } = await setup(field);
+    room.reveal();
+    expect(scrollTo).not.toHaveBeenCalled();
+  }
 });

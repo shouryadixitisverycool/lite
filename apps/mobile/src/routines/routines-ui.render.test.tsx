@@ -36,6 +36,9 @@ import {
   AppState,
   type AppStateStatus,
   StyleSheet,
+  Dimensions,
+  Keyboard,
+  TextInput,
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { scrollTo } from "react-native-reanimated";
@@ -916,6 +919,69 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRow("Push").exercises.map((e) => e.exerciseId)).toEqual([
       exerciseId(BENCH),
     ]);
+  });
+
+  it("moves the keyboard's next key across a row, then down, and ends on the last field", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const field = (n: number, column: string) =>
+      screen.getByLabelText(`${BENCH} set ${n} ${column}`);
+    // Jest's TextInput has one mock `focus` for every field.
+    const focus = (TextInput as unknown as { prototype: { focus: jest.Mock } })
+      .prototype.focus;
+    const focused = () =>
+      (
+        focus.mock.contexts.at(-1) as
+          | { props: { accessibilityLabel?: string } }
+          | undefined
+      )?.props.accessibilityLabel;
+    await fireEvent(field(1, "weight in kg"), "submitEditing");
+    expect(focused()).toBe(`${BENCH} set 1 reps`);
+    await fireEvent(field(1, "reps"), "submitEditing");
+    expect(focused()).toBe(`${BENCH} set 2 weight in kg`);
+    expect(field(1, "reps").props.returnKeyType).toBe("next");
+    expect(field(3, "reps").props.returnKeyType).toBe("done");
+  });
+
+  it("hides the bottom bar while the keyboard is up on a short screen only", async () => {
+    // KeyboardAvoidingView listens too, so keep every listener.
+    const listeners = new Set<{ event: string; fn: (e: unknown) => void }>();
+    const emit = (event: string) =>
+      act(async () => {
+        for (const l of [...listeners])
+          if (l.event === event)
+            l.fn({ endCoordinates: { screenY: 400, height: 240 } });
+      });
+    const add = jest
+      .spyOn(Keyboard, "addListener")
+      .mockImplementation((event, fn) => {
+        const entry = { event, fn: fn as (e: unknown) => void };
+        listeners.add(entry);
+        return { remove: () => listeners.delete(entry) } as never;
+      });
+    const real = Dimensions.get;
+    let height = 640;
+    const get = jest
+      .spyOn(Dimensions, "get")
+      .mockImplementation((of) => ({ ...real.call(Dimensions, of), height }));
+    try {
+      await openRoutines();
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      const save = () => screen.queryByRole("button", { name: "Save" });
+      expect(save()).toBeTruthy();
+      await emit("keyboardDidShow");
+      expect(save()).toBeNull();
+      await emit("keyboardDidHide");
+      expect(save()).toBeTruthy();
+      height = 900;
+      await emit("keyboardDidShow");
+      expect(save()).toBeTruthy();
+    } finally {
+      add.mockRestore();
+      get.mockRestore();
+    }
   });
 
   it("duplicates, moves and deletes routines from the card menu", async () => {
