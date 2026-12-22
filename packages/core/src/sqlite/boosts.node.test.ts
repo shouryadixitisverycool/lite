@@ -144,6 +144,16 @@ describe("readBoosts", () => {
     expect(await h.find("milestone_near")).toBeUndefined();
   });
 
+  it("doesn't count a friend's workout dated later today", async () => {
+    const h = await open();
+    await h.add({ owner: RIA, at: new Date(NOW_MS + 3_600_000).toISOString() });
+    expect(await h.find("friends_trained_today")).toBeUndefined();
+    await h.add({ owner: RIA, at: new Date(NOW_MS).toISOString() });
+    expect(await h.find("friends_trained_today")).toMatchObject({
+      friends: [{ ownerId: RIA }],
+    });
+  });
+
   it("doesn't call a streak the longest when an earlier one tied it", async () => {
     const h = await open();
     await h.addAll([0, 7, 14, 21, 28].map((d) => ({ at: ago(d) })));

@@ -323,11 +323,8 @@ async function friendsTrainedToday(
       now.getMonth(),
       now.getDate(),
     ).getTime(),
-    endMs: new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + 1,
-    ).getTime(),
+    // Up to now, so a friend whose clock is ahead doesn't count early.
+    endMs: nowMs + 1,
   };
   const trained: FriendsTrainedTodayBoost["friends"] = [];
   for (const { userId, displayName } of friends) {
