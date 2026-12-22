@@ -1,4 +1,5 @@
 import { MAX_PUSH_OPS, TARGET_PUSH_BYTES } from "../protocol/constants.ts";
+import { normalizeSides } from "../protocol/sides.ts";
 import type {
   DeletableEntity,
   PullBodyWeight,
@@ -314,6 +315,12 @@ export async function applyWorkoutReplacement(
         "restSeconds",
       ),
       notes: pickField(existingEntry, entry.notes, entryFields, "notes"),
+      sides: pickField(
+        existingEntry,
+        normalizeSides(entry.sides),
+        entryFields,
+        "sides",
+      ),
       syncError: existingEntry?.syncError ?? false,
     };
     await tx.upsertEntry(nextEntry);
@@ -441,6 +448,7 @@ export async function applyCustomExerciseRow(
       "secondaryMuscles",
     ),
     archived: pickField(existing, row.archived, fields, "archived"),
+    sides: pickField(existing, normalizeSides(row.sides) ?? 1, fields, "sides"),
     syncError: existing?.syncError ?? false,
   };
   await tx.upsertCustomExercise(next);

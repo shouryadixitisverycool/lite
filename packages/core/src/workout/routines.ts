@@ -16,6 +16,7 @@ import type {
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
+import { readLastEntrySides } from "../sqlite/volume.ts";
 import type {
   LocalWriter,
   StoredRoutineFolder,
@@ -914,7 +915,8 @@ export async function deleteRoutineFolder(
  *
  * Creates the workout (`title: routine.name`, `routineId`, `startedAt`),
  * each `exercise_entry` (preserving `exerciseId`, `supersetGroup`,
- * `restSeconds`, `notes`, `position`), and all planned sets (`completedAt: null`,
+ * `restSeconds`, `notes`, `position`, plus the `sides` override of the owner's
+ * latest entry for the exercise), and all planned sets (`completedAt: null`,
  * `rpe: null`, `prKinds: []`). Uses the injected `nextId` so it is RN-safe.
  *
  * Must run inside a `SyncStore.transaction` so any error rolls back atomically.
@@ -963,6 +965,10 @@ export async function startWorkoutFromRoutine(
   for (let entryPos = 0; entryPos < routine.exercises.length; entryPos++) {
     const exercise = routine.exercises[entryPos];
     if (!exercise) continue;
+    const sides = await readLastEntrySides(db, {
+      ownerId,
+      exerciseId: exercise.exerciseId,
+    });
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -971,6 +977,7 @@ export async function startWorkoutFromRoutine(
       supersetGroup: exercise.supersetGroup,
       restSeconds: exercise.restSeconds,
       notes: exercise.notes,
+      ...(sides !== null ? { sides } : {}),
     });
 
     for (let setPos = 0; setPos < exercise.sets.length; setPos++) {

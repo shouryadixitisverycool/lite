@@ -8,6 +8,13 @@ import type {
   Uuid,
 } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
+import {
+  groupVolumeG,
+  readDefaultSides,
+  readFinishedSetTotals,
+  VOLUME_COLUMNS_SQL,
+  type VolumeColumns,
+} from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LOOKUP_CHUNK_SIZE = 500;
@@ -54,7 +61,7 @@ export interface FriendCompareSide {
   /** Total duration across finished workouts with valid non-negative spans, in ms. */
   durationMs: number;
   /**
-   * Total completed volume (`sum(weightG * reps)` for all completed sets with
+   * Total completed volume (`sum(weightG * reps * sides)` for all completed sets with
    * positive weight and reps, including warmups), in grams.
    */
   totalVolumeG: number;
@@ -146,7 +153,7 @@ export interface GroupActivityLeaderboardEntry {
   workoutCount: number;
   /** Total completed sets across finished workouts in range (including warmups). */
   totalSets: number;
-  /** Total completed volume (`sum(weightG * reps)` for sets with positive weight and reps, including warmups), in grams. */
+  /** Total completed volume (`sum(weightG * reps * sides)` for sets with positive weight and reps, including warmups), in grams. */
   totalVolumeG: number;
   durationMs: number;
 }
@@ -170,10 +177,9 @@ interface WorkoutSpanRow extends SqlRow {
   finished_at: string | null;
 }
 
-interface OwnerExerciseAggRow extends SqlRow {
+interface OwnerExerciseAggRow extends SqlRow, VolumeColumns {
   exercise_id: string;
   completed_set_count: number;
-  total_volume_g: number;
   best_weight_g: number | null;
   best_scaled_one_rm: number | null;
   best_set_key: string | null;
@@ -485,10 +491,7 @@ const COMPARE_EXERCISE_AGG_SELECT = `
 SELECT
   e.exercise_id,
   COUNT(*) AS completed_set_count,
-  COALESCE(
-    SUM(CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END),
-    0
-  ) AS total_volume_g,
+  ${VOLUME_COLUMNS_SQL},
   MAX(CASE WHEN s.type != 'warmup' AND s.weight_g > 0 THEN s.weight_g END) AS best_weight_g,
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
@@ -559,6 +562,10 @@ async function readOwnerCompareData(
           ownerId,
         ]);
 
+  const defaultSidesOf = await readDefaultSides(
+    db,
+    aggRows.map((row) => String(row.exercise_id)),
+  );
   let totalVolumeG = 0;
   let totalCompletedSets = 0;
   const byExercise: OwnerCompareData["byExercise"] = new Map();
@@ -568,7 +575,7 @@ async function readOwnerCompareData(
     const completedSetCount = Number(row.completed_set_count);
     const lastPerformedMs = numOrNull(row.last_performed_ms);
     totalCompletedSets += completedSetCount;
-    totalVolumeG += Number(row.total_volume_g);
+    totalVolumeG += groupVolumeG(row, defaultSidesOf(exerciseId));
     byExercise.set(exerciseId, {
       completedSetCount,
       bestWeightG: numOrNull(row.best_weight_g),
@@ -941,26 +948,6 @@ export async function readGroupExerciseLeaderboard(
   };
 }
 
-// Joins through `exercise_entries` (matching `readFriendCompare`) so orphan
-// sets whose parent entry is missing are never counted inconsistently.
-const ACTIVITY_SETS_SQL = `
-SELECT
-  COUNT(*) AS total_sets,
-  COALESCE(
-    SUM(CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END),
-    0
-  ) AS total_volume_g
-FROM workouts w INDEXED BY workouts_owner_finished
-JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
-JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
-WHERE w.owner_id = ?
-  AND w.finished_at IS NOT NULL
-  AND w.started_at_ms >= ?
-  AND w.started_at_ms <= ?
-  AND +e.owner_id = ?
-  AND +s.owner_id = ?
-  AND s.completed_at IS NOT NULL`;
-
 /**
  * Ranks all owners (self + friends) over finished workouts in the last `days`
  * days (default 30, respecting `serverClockOffsetMs`), ordered by workout count
@@ -1003,22 +990,16 @@ export async function readGroupActivityLeaderboard(
       continue;
     }
 
-    const setAgg = await db.get<{
-      total_sets: number;
-      total_volume_g: number;
-    }>(ACTIVITY_SETS_SQL, [
-      owner.userId,
+    const totals = await readFinishedSetTotals(db, owner.userId, {
       sinceMs,
-      adjustedNowMs,
-      owner.userId,
-      owner.userId,
-    ]);
+      untilMs: adjustedNowMs,
+    });
 
     rawEntries.push({
       owner,
       workoutCount: workoutRows.length,
-      totalSets: Number(setAgg?.total_sets ?? 0),
-      totalVolumeG: Number(setAgg?.total_volume_g ?? 0),
+      totalSets: totals.completedSets,
+      totalVolumeG: totals.volumeG,
       durationMs: sumWorkoutDurationsMs(workoutRows),
     });
   }

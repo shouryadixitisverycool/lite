@@ -11,6 +11,7 @@ import {
   type LiveSocketConnectRequest,
   type LiveTerminalReason,
   PROTOCOL_HEADER,
+  PROTOCOL_VERSION,
   type SyncScheduler,
   WS_CLOSE_PROTOCOL_TOO_NEW,
   WS_CLOSE_PROTOCOL_TOO_OLD,
@@ -129,7 +130,9 @@ describe("LiveClient", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe("wss://lite.example.com/v1/live");
     expect(requests[0]?.headers.Authorization).toBe("Bearer tok-123");
-    expect(requests[0]?.headers[PROTOCOL_HEADER]).toBe("1");
+    expect(requests[0]?.headers[PROTOCOL_HEADER]).toBe(
+      String(PROTOCOL_VERSION),
+    );
 
     const ws = sockets[0];
     expect(ws).toBeDefined();

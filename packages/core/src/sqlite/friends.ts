@@ -18,6 +18,8 @@ import {
   computePrimaryMuscles,
   computeTotalVolumeG,
   decodeOwnerRow,
+  type EntrySides,
+  entrySides,
   loadLiveWorkoutDetails,
   loadWorkoutDetails,
   type OwnerRow,
@@ -64,10 +66,14 @@ export interface FriendWorkoutSummary {
    * Completed sets per entry, in entry order, skipping entries with none. For
    * "3 sets Bench Press". An exercise can appear twice, so key rows by `entryId`.
    */
-  exercises: { entryId: Uuid; exerciseId: Uuid; completedSetCount: number }[];
+  exercises: (EntrySides & {
+    entryId: Uuid;
+    exerciseId: Uuid;
+    completedSetCount: number;
+  })[];
   completedSetCount: number;
   /**
-   * Sum of `weightG * reps` across completed sets where `weightG > 0` and
+   * Sum of `weightG * reps * sides` across completed sets where `weightG > 0` and
    * `reps > 0` (integer gram-reps).
    */
   totalVolumeG: number;
@@ -121,7 +127,7 @@ export interface FriendWorkoutDetailSet {
   reactions: StoredReaction[];
 }
 
-export interface FriendWorkoutDetailEntry {
+export interface FriendWorkoutDetailEntry extends EntrySides {
   entry: StoredExerciseEntry;
   customExerciseName: string | null;
   sets: FriendWorkoutDetailSet[];
@@ -136,8 +142,8 @@ export interface FriendWorkoutDetail {
   durationMs: number | null;
   completedSetCount: number;
   /**
-   * Sum of `weightG * reps` across visible completed sets where `weightG > 0`
-   * and `reps > 0` (integer gram-reps).
+   * Sum of `weightG * reps * sides` across visible completed sets where
+   * `weightG > 0` and `reps > 0` (integer gram-reps).
    */
   totalVolumeG: number;
   /**
@@ -341,7 +347,7 @@ export async function readFriendsOverview(
       ? buildSummaryFromParts(
           draft.lastDetails,
           draft.lastReactionsBySet,
-          customInfo.primaryMuscles,
+          customInfo,
         )
       : null,
     trainedDays: draft.trainedDays,
@@ -420,13 +426,12 @@ export async function readFriendWorkoutDetail(
   const customExerciseNames = customInfo.names;
 
   let completedSetCount = 0;
-  let totalVolumeG = 0;
   const entries: FriendWorkoutDetailEntry[] = visibleEntries.map((entry) => {
     const entrySets = setsByEntry.get(entry.id) ?? [];
     completedSetCount += entrySets.length;
-    totalVolumeG += computeTotalVolumeG(entrySets);
     return {
       entry,
+      ...entrySides(entry, customInfo),
       customExerciseName: customExerciseNames[entry.exerciseId] ?? null,
       sets: entrySets.map((set) => ({
         set,
@@ -435,6 +440,11 @@ export async function readFriendWorkoutDetail(
     };
   });
 
+  const totalVolumeG = computeTotalVolumeG(
+    visibleEntries,
+    Array.from(setsByEntry.values()).flat(),
+    customInfo,
+  );
   const primaryMuscles = computePrimaryMuscles(
     visibleEntries.map((entry) => entry.exerciseId),
     customInfo.primaryMuscles,

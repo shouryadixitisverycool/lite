@@ -1,5 +1,5 @@
 {
-  "libraryVersion": 1,
+  "libraryVersion": 2,
   "exercises": [
     {
       "id": "e5f16e99-bdcd-5866-9025-c6e90e25f105",
@@ -142,7 +142,8 @@
         "Slowly begin to bring the dumbbells back to starting position as your breathe in.",
         "Repeat the movement with the left hand. This equals one repetition.",
         "Continue alternating in this manner for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6f75756e-af06-5e9c-a058-08daedb0e022",
@@ -172,7 +173,8 @@
         "Slowly begin to bring the dumbbell back to starting position as your breathe in.",
         "Repeat the movement with the left hand. This equals one repetition.",
         "Continue alternating in this manner for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "fcbe514d-cd20-5d2f-a3a2-ffd453ac6c7a",
@@ -206,7 +208,8 @@
         "Grasp the cables and hold them at shoulder height, palms facing forward. This will be your starting position.",
         "Keeping your head and chest up, extend through the elbow to press one side directly over head.",
         "After pausing at the top, return to the starting position and repeat on the opposite side."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "62fa503f-fa61-5853-bd45-c0b390bc8dac",
@@ -221,7 +224,8 @@
         "Return the weights to your side.",
         "On the next repetition, raise the weights laterally, raising them out to your side to about shoulder height.",
         "Return the weights to the starting position and continue alternating to the front and side."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d00a053f-6ad0-59ee-a76d-3469cefb9b11",
@@ -235,7 +239,8 @@
         "Position one in place on your chest and then the other, gripping the kettlebells on the handle with the palms facing forward.",
         "Extend both arms, so that the kettlebells are being held above your chest. Lower one kettlebell, bringing it to your chest and turn the wrist in the direction of the locked out kettlebell.",
         "Raise the kettlebell and repeat on the opposite side."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "60be9371-f503-554c-80c1-fe79196880d7",
@@ -255,7 +260,8 @@
         "Place two kettlebells between your feet. To get in the starting position, push your butt back and look straight ahead.",
         "Clean one kettlebell to your shoulder and hold on to the other kettlebell in a hanging position. Clean the kettlebell to your shoulder by extending through the legs and hips as you pull the kettlebell towards your shoulders. Rotate your wrist as you do so.",
         "Lower the cleaned kettlebell to a hanging position and clean the alternate kettlebell. Repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a9cea89a-d208-53ef-8e0c-99c4774baf6e",
@@ -282,7 +288,8 @@
         "Clean two kettlebells to your shoulders. Clean the kettlebells to your shoulders by extending through the legs and hips as you pull the kettlebells towards your shoulders. Rotate your wrists as you do so.",
         "Press one directly overhead by extending through the elbow, turning it so the palm faces forward while holding the other kettlebell stationary .",
         "Lower the pressed kettlebell to the starting position and immediately press with your other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a6e014b5-2550-503e-904b-6b52ceed6bea",
@@ -295,7 +302,8 @@
         "Place two kettlebells in front of your feet. Bend your knees slightly and push your butt out as much as possible. As you bend over to get into the starting position grab both kettlebells by the handles.",
         "Pull one kettlebell off of the floor while holding on to the other kettlebell. Retract the shoulder blade of the working side, as you flex the elbow, drawing the kettlebell towards your stomach or rib cage.",
         "Lower the kettlebell in the working arm and repeat with your other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d10cf7a0-abba-5947-8289-c92b5c746584",
@@ -308,7 +316,8 @@
         "Place two kettlebells on the floor about shoulder width apart. Position yourself on your toes and your hands as though you were doing a pushup, with the body straight and extended. Use the handles of the kettlebells to support your upper body. You may need to position your feet wide for support.",
         "Push one kettlebell into the floor and row the other kettlebell, retracting the shoulder blade of the working side as you flex the elbow, pulling it to your side.",
         "Then lower the kettlebell to the floor and begin the kettlebell in the opposite hand. Repeat for several reps."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b0c51589-2b04-5cc6-ae93-2a1e497d38b8",
@@ -413,7 +422,8 @@
         "Continue lifting the dumbbells until your arms are extended above you in straight arm position. Breathe out as you perform this portion of the movement.",
         "After a second pause at the top, begin to lower the dumbbells to the original position by rotating the palms of your hands towards you. Tip: The left arm will be rotated in a counter clockwise manner while the right one will be rotated clockwise. Breathe in as you perform this portion of the movement.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "5899b602-788c-51fe-9e52-30b0ae3b345e",
@@ -426,7 +436,8 @@
         "Lay down on a flat bench holding a dumbbell in each hand with the palms of the hands facing towards the ceiling. Tip: Your arms should be parallel to the floor and next to your thighs. To avoid injury, make sure that you keep your elbows slightly bent. This will be your starting position.",
         "Now move the dumbbells by creating a semi-circle as you displace them from the initial position to over the head. All of the movement should happen with the arms parallel to the floor at all times. Breathe in as you perform this portion of the movement.",
         "Reverse the movement to return the weight to the starting position as you exhale."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "999f039e-d1af-5c60-a5f9-5a94e64633b6",
@@ -1206,7 +1217,8 @@
         "Keeping your torso forward and stationary, and the arms straight with a slight bend at the elbows, lift the dumbbells straight to the side until both arms are parallel to the floor. Exhale as you lift the weights. Caution: avoid swinging the torso or bringing the arms back as opposed to the side.",
         "After a one second contraction at the top, slowly lower the dumbbells back to the starting position.",
         "Repeat the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1f5bade2-e5ba-569a-8546-8c9602b7c1c2",
@@ -1221,7 +1233,8 @@
         "Raise your right arm, elbow slightly bent, to the side until the arm is parallel to the floor and in line with your right ear. Breathe out as you perform this step.",
         "Slowly lower the weight back to the starting position as you breathe in.",
         "Repeat for the recommended amount of repetitions and repeat the movement with the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d5b736ff-f7f8-5a4e-ade2-b8982f6b1db9",
@@ -1237,7 +1250,8 @@
         "Pull the bar straight up with your elbow in (to maximize back stimulation) until the plates touch your lower chest. Squeeze the back muscles as you lift the weight up and hold for a second at the top of the movement. Breathe out as you lift the weight. Tip: Do not allow for any swinging of the torso. Only the arm should move.",
         "Slowly lower the bar to the starting position getting a nice stretch on the lats. Tip: Do not let the plates touch the floor. To ensure the best range of motion, I recommend using small plates (25-lb ones) as opposed to larger plates (like 35-45lb ones).",
         "Repeat for the recommended amount of repetitions and switch arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "7cb0c80c-8da5-5546-8d7e-86f6c51364a3",
@@ -1267,7 +1281,8 @@
         "While keeping the torso stationary, lift the dumbbells to your side (as you breathe out), keeping the elbows close to the body (do not exert any force with the forearm other than holding the weights). On the top contracted position, squeeze the back muscles and hold for a second.",
         "Slowly lower the weight again to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "66ace471-8af4-5abf-b782-d947d0ddb344",
@@ -1281,7 +1296,8 @@
         "While keeping the torso stationary, lift the dumbbells to your side as you breathe out, squeezing your shoulder blades together. On the top contracted position, squeeze the back muscles and hold for a second.",
         "Slowly lower the weight again to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "51c3d724-e707-580d-b110-7e50fbe3863f",
@@ -1301,7 +1317,8 @@
         "Clean a kettlebell to your shoulder. Clean the kettlebell to your shoulders by extending through the legs and hips as you raise the kettlebell towards your shoulder. The wrist should rotate as you do so. This will be your starting position.",
         "Begin my leaning to the side opposite the kettlebell, continuing until you are able to touch the ground with your free hand, keeping your eyes on the kettlebell. As you do so, press the weight vertically be extending through the elbow, keeping your arm perpendicular to the ground.",
         "Return to an upright position, with the kettlebell above your head. Return the kettlebell to the shoulder and repeat for the desired number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1acbb3ef-31a9-55eb-b6ba-d8f566920652",
@@ -1488,7 +1505,8 @@
         "Repeat the same series of movements to failure.",
         "Once you reach failure, keep your abs tight and raise your torso into plank position so your back is elevated off the Bosu Ball.",
         "Lower your arms down to your side; keep them straight. Start doing alternating side bends; reach for your heels! This finishing movement will focus on your obliques."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "4caa1ae6-3555-555a-9a62-17f6ca22b2b4",
@@ -1513,7 +1531,8 @@
       "instructions": [
         "Initiate the exercise by standing upright with a kettlebell in one hand.",
         "Swing the kettlebell back forcefully and then reverse the motion forcefully. Crush the kettlebell handle as hard as possible and raise the kettlebell to your shoulder."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "025f38f5-0ce6-5d8f-b67e-3078f9c2e8d7",
@@ -1748,7 +1767,8 @@
         "With a slight bend on your elbows in order to prevent stress at the biceps tendon, extend your arms to the side (straight out at both sides) in a wide arc until you feel a stretch on your chest. Breathe in as you perform this portion of the movement. Tip: Keep in mind that throughout the movement, the arms and torso should remain stationary; the movement should only occur at the shoulder joint.",
         "Return your arms back to the starting position as you breathe out. Make sure to use the same arc of motion used to lower the weights.",
         "Hold for a second at the starting position and repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a6e6b4db-fb29-5b30-a9e1-7040e2658f5c",
@@ -1778,7 +1798,8 @@
         "To begin, squat down be flexing your hips and knees until you can reach the handles.",
         "After grasping them, begin your ascent. Driving through your heels extend your hips and knees keeping your hands hanging at your side. Keep your head and chest up throughout the movement.",
         "After reaching a full standing position, Return to the starting position and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d68ea9e4-c7f2-5ee8-b71d-14176fdf3287",
@@ -1811,7 +1832,8 @@
         "Move the cuffed leg across the front of the standing leg by drawing it toward the body's midline with the inner thigh muscles. Breathe out during this movement.",
         "Slowly return to the starting position as you breathe in.",
         "Repeat for the recommended amount of repetitions and then repeat the same movement with the opposite leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "cde27d71-62d0-59f3-af51-6f612f3c49b3",
@@ -1856,7 +1878,8 @@
         "Pull the single hand cable attachment toward your body by internally rotating your shoulder until your forearm is across your abs. You will be creating an imaginary semi-circle. Tip: The forearm should be perpendicular to your torso at all times.",
         "Slowly go back to the initial position.",
         "Repeat for the recommended amount of repetitions and then repeat the movement with the next arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9d6ca58d-88bd-5c2a-8a75-d23f2948c12f",
@@ -1871,7 +1894,8 @@
         "Keeping the elbows extended, pull your arms straight to your sides.",
         "Return your arms back to the starting position after a pause at the peak contraction.",
         "Continue the movement for the prescribed number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b7d1f433-469f-5b45-870f-6065a2cf33d6",
@@ -1917,7 +1941,8 @@
         "Squeeze the triceps and hold for a second in this contracted position.",
         "Slowly return the handle to the starting position.",
         "Repeat for the recommended amount of repetitions and then perform the same movement with the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6898f9cd-d97a-5e9e-b6d1-a5bec480cf8f",
@@ -1948,7 +1973,8 @@
         "Grab the left pulley with your right hand and the right pulley with your left hand, crossing them in front of you. This will be your starting position.",
         "Initiate the movement by moving your arms back and outward, keeping your arms straight as you execute the movement.",
         "Pause at the end of the motion before returning the handles to the start position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "23c1a872-dea5-5286-9e9c-9a44eb6750ec",
@@ -2044,7 +2070,8 @@
         "While keeping the arms stationary, raise the upper arms to the sides until they are parallel to the floor and at shoulder height. Exhale during the execution of this movement and hold the contraction for a second.",
         "Slowly lower your arms to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions. Tip: Maintain upper arms perpendicular to torso and a fixed elbow position (10 degree to 30 degree angle) throughout exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6c3ca4b9-438b-5c6b-99e9-033e5a03c7f4",
@@ -2058,7 +2085,8 @@
         "Stand directly in between the uprights. Grasp the cables and hold them at shoulder height, palms facing forward. This will be your starting position.",
         "Keeping your head and chest up, extend through the elbow to press the handles directly over head.",
         "After pausing at the top, return to the starting position and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "394ff549-e7ac-52bc-b3f2-d8982a21669a",
@@ -2832,7 +2860,8 @@
         "Keep your upper arm against your inner thigh and curl the dumbbell toward your shoulder without swinging your torso. Pause briefly at the top.",
         "Lower the dumbbell with control to the starting position.",
         "Repeat for the recommended amount of repetitions. Then repeat the movement with the left arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ab5eb50f-7800-52cd-b8bd-0ea95ea0b83b",
@@ -2846,7 +2875,8 @@
         "While keeping your palms facing in and without twisting your arm, curl the dumbbell of the right arm up towards your left shoulder as you exhale. Touch the top of the dumbbell to your shoulder and hold the contraction for a second.",
         "Slowly lower the dumbbell along the same path as you inhale and then repeat the same movement for the left arm.",
         "Continue alternating in this fashion until the recommended amount of repetitions is performed for each arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "f8fe1ff9-22e0-5b35-baaa-5c278ea51faa",
@@ -2952,7 +2982,8 @@
         "Now press the dumbbells by extending at the elbows, straightening your arms overhead.",
         "Return to the starting position as you breathe in by reversing the steps.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "09b4d794-e2c3-5381-8aee-52eb6e6a16d1",
@@ -3075,7 +3106,8 @@
         "Bring down the weights slowly to your side as you breathe out. Keep full control of the dumbbells at all times. Tip: Throughout the motion, the forearms should always be perpendicular to the floor.",
         "As you breathe out, push the dumbbells up using your pectoral muscles. Lock your arms in the contracted position, squeeze your chest, hold for a second and then start coming down slowly. Tip: It should take at least twice as long to go down than to come up..",
         "Repeat the movement for the prescribed amount of repetitions of your training program."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6a0a3b74-dfa3-5ada-997e-f872be97881a",
@@ -3090,7 +3122,8 @@
         "With a slight bend on your elbows in order to prevent stress at the biceps tendon, lower your arms out at both sides in a wide arc until you feel a stretch on your chest. Breathe in as you perform this portion of the movement. Tip: Keep in mind that throughout the movement, the arms should remain stationary; the movement should only occur at the shoulder joint.",
         "Return your arms back to the starting position as you squeeze your chest muscles and breathe out. Tip: Make sure to use the same arc of motion used to lower the weights.",
         "Hold for a second at the contracted position and repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "45f8ee31-973a-5fab-9a17-5d634c793e25",
@@ -3105,7 +3138,8 @@
         "As you breathe in and you keep the upper arms stationary (and elbows in), bring the dumbbells down slowly by moving your forearms in a semicircular motion towards you until your thumbs are next to your ears. Breathe in as you perform this portion of the movement.",
         "Lift the dumbbells back to the starting position by contracting the triceps and exhaling.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "de8f7719-bab3-5275-afce-d42288b1814c",
@@ -3299,7 +3333,8 @@
         "Place two kettlebells between your feet. To get in the starting position, push your butt back and look straight ahead.",
         "Clean one kettlebell to your shoulder and hold on to the other kettlebell.",
         "With a fluid motion, lower the top kettlebell while driving the bottom kettlebell up."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "7783a2b3-8c71-54ee-b6fd-62046af51ad1",
@@ -3316,7 +3351,8 @@
         "As you do so, press the kettlebells overhead to lockout by extending the arms, using your body's momentum to move the weights.",
         "Return your feet to the ground in a split fashion, with one foot forward and one foot back.",
         "Keeping the weights overhead, return to a standing position, bringing your feet together. Lower the weights to perform the next repetition."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e591baf1-d9c6-5277-9274-9c2c2da931f1",
@@ -3329,7 +3365,8 @@
         "Clean two kettlebells to your shoulders.",
         "Squat down a few inches and reverse the motion rapidly. Use the momentum from the legs to drive the kettlebells overhead.",
         "Once the kettlebells are locked out, lower the kettlebells to your shoulders and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3cc404d4-4144-5439-a438-46393995cda7",
@@ -3342,7 +3379,8 @@
         "Place two kettlebells behind your feet. Bend your knees and sit back to pick up the kettlebells.",
         "Swing the kettlebells between your legs forcefully and reverse the direction.",
         "Drive through with your hips and lock the kettlebells overhead in one uninterrupted motion."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "202ecbc6-17fb-5ae7-a3cf-77f0c262e050",
@@ -3356,7 +3394,8 @@
         "Keeping the kettlebell locked out at all times, push your butt out in the direction of the locked out kettlebell. Turn your feet out at a forty-five degree angle from the arm with the locked out kettlebell.",
         "Bending at the hip to one side, sticking your butt out, slowly lean until you can retrieve the kettlebell from the floor. Keep your eyes on the kettlebell that you hold over your head at all times.",
         "Pause for a second after retrieving the kettlebell from the ground and reverse the motion back to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c9c28e79-27a4-5e9c-a7b4-bf63fd3a8089",
@@ -3430,7 +3469,8 @@
         "Slowly begin to bring the dumbbell back to the starting position as your breathe in. Tip: Remember to twist the palms back to the starting position (facing your thighs) as you come down.",
         "Repeat the movement with the left hand. This equals one repetition.",
         "Continue alternating in this manner for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9cf950c7-0237-59c0-b34e-452c61f41128",
@@ -3445,7 +3485,8 @@
         "Once at shoulder width, rotate your wrists forward so that the palms of your hands are facing away from you. The dumbbells should be just to the sides of your chest, with your upper arm and forearm creating a 90 degree angle. Be sure to maintain full control of the dumbbells at all times. This will be your starting position.",
         "Then, as you breathe out, use your chest to push the dumbbells up. Lock your arms at the top of the lift and squeeze your chest, hold for a second and then begin coming down slowly. Tip: Ideally, lowering the weight should take about twice as long as raising it.",
         "Repeat the movement for the prescribed amount of repetitions of your training program."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3f79a6c3-2121-521e-8973-eb8148d48f83",
@@ -3459,7 +3500,8 @@
         "Maintaining a neutral grip, palms facing each other, begin with your arms extended directly above you, perpendicular to the floor. This will be your starting position.",
         "Begin the movement by flexing the elbow, lowering the upper arms to the side. Descend until the dumbbells are to your torso.",
         "Pause, then extend the elbow and return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "03082274-26d7-551f-9c5a-c02f7ec532eb",
@@ -3473,7 +3515,8 @@
         "Now, keeping the upper arms stationary, exhale and curl the weights while contracting your biceps. Continue to raise the weights until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a brief pause as you squeeze your biceps.",
         "Then, inhale and slowly begin to lower the dumbbells back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "8720ee29-d949-56a0-be33-0e20575da527",
@@ -3496,7 +3539,8 @@
         "To initiate the movement, violently jump upward by extending the hips, knees, and ankles to accelerate the weights upward. Maintaining a neutral grip on the dumbbells, keep the arms straight until full extension is reached.",
         "After full extension, rebend the hips and knees to receive the weight in a squat position. Allow the arms to bend, guiding the dumbbells to your shoulders.",
         "Upon receiving the weight in the squat position, extend the hips and knees to finish in a standing position with the weights on your shoulders."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "98e1cbf7-dc20-5863-9b46-fbc1f2e4e10c",
@@ -3509,7 +3553,8 @@
         "Lay on the floor holding dumbbells in your hands. Your knees can be bent. Begin with the weights fully extended above you.",
         "Lower the weights until your upper arm comes in contact with the floor. You can tuck your elbows to emphasize triceps size and strength, or to focus on your chest angle your arms to the side.",
         "Pause at the bottom, and then bring the weight together at the top by extending through the elbows."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a02b1e87-9dbf-554f-a34a-b1d85a4f6b61",
@@ -3524,7 +3569,8 @@
         "With a slight bend on your elbows in order to prevent stress at the biceps tendon, lower your arms out at both sides in a wide arc until you feel a stretch on your chest. Breathe in as you perform this portion of the movement. Tip: Keep in mind that throughout the movement, the arms should remain stationary; the movement should only occur at the shoulder joint.",
         "Return your arms back to the starting position as you squeeze your chest muscles and breathe out. Tip: Make sure to use the same arc of motion used to lower the weights.",
         "Hold for a second at the contracted position and repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "bdac5215-af9a-5a84-9284-15eab3ac0c91",
@@ -3538,7 +3584,8 @@
         "Take a dumbbell in each hand with a neutral grip, beginning with the arms straight. This will be your starting position.",
         "Retract the shoulder blades and flex the elbows to row the dumbbells to your side.",
         "Pause at the top of the motion, and then return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "609da691-da03-5cd5-a10c-a91673221508",
@@ -3553,7 +3600,8 @@
         "While keeping the arms straight and locked, lift the dumbbells by raising the shoulders from the bench as you breathe out.",
         "Bring back the dumbbells to the starting position as you breathe in.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "28835da3-ebef-5683-ba78-bff131077ea9",
@@ -3567,7 +3615,8 @@
         "Step forward with your right leg around 2 feet or so from the foot being left stationary behind and lower your upper body down, while keeping the torso upright and maintaining balance. Inhale as you go down. Note: As in the other exercises, do not allow your knee to go forward beyond your toes as you come down, as this will put undue stress on the knee joint. Make sure that you keep your front shin perpendicular to the ground.",
         "Using mainly the heel of your foot, push up and go back to the starting position as you exhale.",
         "Repeat the movement for the recommended amount of repetitions and then perform with the left leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b24b3a7a-f889-5deb-ade3-d3616f4bb661",
@@ -3582,7 +3631,8 @@
         "Now raise the arm with the dumbbell to the side until your elbow is at shoulder height and your arm is roughly parallel to the floor as you exhale. Tip: Maintain your arm perpendicular to the torso while keeping your arm extended throughout the movement. Also, keep the contraction at the top for a second.",
         "Slowly lower the dumbbell to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ae57f423-9674-5244-b9b3-0ec50c9e484c",
@@ -3598,7 +3648,8 @@
         "As you breathe out, externally rotate your forearm so that the dumbbell is lifted forward as you maintain the 90 degree angle bend between the upper arms and the forearm. You will continue this external rotation until the forearm is parallel to the floor. At this point you will hold the contraction for a second.",
         "As you breathe in, slowly go back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3238bf03-37f4-5c81-97bb-c5b1b876e30d",
@@ -3613,7 +3664,8 @@
         "Now raise the arms to the side until your elbows are at shoulder height and your arms are roughly parallel to the floor as you exhale. Tip: Maintain your arms perpendicular to the torso while keeping them extended throughout the movement. Also, keep the contraction at the top for a second.",
         "Slowly lower the dumbbells to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions and then switch to the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "df791c0b-fc1b-5013-bf39-14be45c2c3d1",
@@ -3629,7 +3681,8 @@
         "As you breathe out, externally rotate your forearm so that the dumbbell is lifted up in a semicircle motion as you maintain the 90 degree angle bend between the upper arms and the forearm. You will continue this external rotation until the forearm is perpendicular to the floor and the torso pointing towards the ceiling. At this point you will hold the contraction for a second.",
         "As you breathe in, slowly go back to the starting position.",
         "Repeat for the recommended amount of repetitions and then switch to the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1cd7f095-01f1-59a8-8a5c-158ca58c6dc5",
@@ -3645,7 +3698,8 @@
         "As you exhale, push the dumbbell up until your arm is fully extended.",
         "After a second pause, slowly come down back to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions and then switch arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "2d1f9858-2b0e-582e-9eeb-799a09de61f6",
@@ -3661,7 +3715,8 @@
         "Slowly lower the dumbbell behind your head as you hold the upper arm stationary. Inhale as you perform this movement and pause when your triceps are fully stretched.",
         "Return to the starting position by flexing your triceps as you breathe out. Tip: It is imperative that only the forearm moves. The upper arm should remain at all times stationary next to your head.",
         "Repeat for the recommended amount of repetitions and switch arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "4deac115-ec03-57a3-b750-c4b256586869",
@@ -3676,7 +3731,8 @@
         "Use your side shoulders to lift the dumbbell as you exhale. The dumbbell should be close to the body as you move it up. Continue to lift it until the dumbbell is nearly in line with your chin. Tip: Your elbows should drive the motion. As you lift the dumbbell, your elbow should always be higher than your forearm. Also, keep your torso stationary and pause for a second at the top of the movement.",
         "Lower the dumbbell back down slowly to the starting position. Inhale as you perform this portion of the movement.",
         "Repeat for the recommended amount of repetitions and switch arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "74f99bb4-4f07-5803-91c7-b464a2e26e99",
@@ -3692,7 +3748,8 @@
         "Raise the dumbbells by contracting the biceps until your arms are fully flexed. Exhale as you perform this portion of the movement and ensure that only the forearms move. The upper arms should remain stationary at all times.",
         "Lower the dumbbells until your arms are fully extended.",
         "Repeat for the recommended amount of times."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "cf7db1c4-7c3c-5039-bec4-81c169d502d0",
@@ -3706,7 +3763,8 @@
         "Use your side shoulders to lift the dumbbells as you exhale. The dumbbells should be to the side of the body as you move them up. Continue to lift it until the dumbbells are nearly in line with your chin. Tip: Your elbows should drive the motion. As you lift the dumbbell, your elbow should always be higher than your forearm. Also, keep your torso stationary and pause for a second at the top of the movement.",
         "Lower the dumbbells back down slowly to the starting position. Inhale as you perform this portion of the movement.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "51c557a4-0404-569f-9c94-118b94b1e71e",
@@ -3720,7 +3778,8 @@
         "Step backward with your right leg around two feet or so from the left foot and lower your upper body down, while keeping the torso upright and maintaining balance. Inhale as you go down. Tip: As in the other exercises, do not allow your knee to go forward beyond your toes as you come down, as this will put undue stress on the knee joint. Make sure that you keep your front shin perpendicular to the ground. Keep the torso upright during the lunge; flexible hip flexors are important. A long lunge emphasizes the Gluteus Maximus; a short lunge emphasizes Quadriceps.",
         "Push up and go back to the starting position as you exhale. Tip: Use the ball of your feet to push in order to accentuate the quadriceps. To focus on the glutes, press with your heels.",
         "Now repeat with the opposite leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1493521f-49ca-5017-8602-3305500c91a0",
@@ -3733,7 +3792,8 @@
         "This corrective exercise strengthens the muscles that stabilize your shoulder blade. Hold a light weight in each hand, hanging at your sides. Your thumbs should pointing up.",
         "Begin the movement raising your arms out in front of you, about 30 degrees off center. Your arms should be fully extended as you perform the movement.",
         "Continue until your arms are parallel to the ground, and then return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "42d95b32-7921-5172-86c3-1473eae98817",
@@ -3763,7 +3823,8 @@
         "Raise your toes up as high as possible as you exhale and you contract your calf muscle. Hold the contraction for a second.",
         "Slowly return to the starting position, stretching as far down as possible.",
         "Repeat for your prescribed number of repetitions and then repeat with the right leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "03a1c2da-fa9a-5c66-a2fc-60f231f8e8e1",
@@ -3779,7 +3840,8 @@
         "Now, exhale and push the dumbbells upward until they touch at the top.",
         "Then, after a brief pause at the top contracted position, slowly lower the weights back down to the starting position while inhaling.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "551fae2e-2ba0-5fa0-8105-d03f2fa96b64",
@@ -3793,7 +3855,8 @@
         "Lift the dumbbells by elevating the shoulders as high as possible while you exhale. Hold the contraction at the top for a second. Tip: The arms should remain extended at all times. Refrain from using the biceps to help lift the dumbbells. Only the shoulders should be moving up and down.",
         "Lower the dumbbells back to the original position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "06c55430-c444-5a25-88a8-caeb2ab6d675",
@@ -3822,7 +3885,8 @@
         "Begin to slowly lower your torso by bending the knees as you maintain a straight posture with the head up. Continue down until your thighs are parallel to the floor. Tip: If you performed the exercise correctly, the front of the knees should make an imaginary straight line with the toes that is perpendicular to the front. If your knees are past that imaginary line (if they are past your toes) then you are placing undue stress on the knee and the exercise has been performed incorrectly.",
         "Begin to raise your torso as you exhale by pushing the floor with the heel of your foot mainly as you straighten the legs again and go back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a0f379c6-d5ab-5cdf-b526-1276d4023546",
@@ -3837,7 +3901,8 @@
         "Begin to slowly lower your torso by bending the knees as you maintain a straight posture with the head up. Continue down until you slightly touch the bench behind you. Inhale as you perform this portion of the movement. Tip: If you performed the exercise correctly, the front of the knees should make an imaginary straight line with the toes that is perpendicular to the front. If your knees are past that imaginary line (if they are past your toes) then you are placing undue stress on the knee and the exercise has been performed incorrectly.",
         "Begin to raise the bar as you exhale by pushing the floor with the heel of your foot mainly as you straighten the legs again and go back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1888e6ce-32ff-5875-9342-b71867843abd",
@@ -3851,7 +3916,8 @@
         "Place the right foot on the elevated platform. Step on the platform by extending the hip and the knee of your right leg. Use the heel mainly to lift the rest of your body up and place the foot of the left leg on the platform as well. Breathe out as you execute the force required to come up.",
         "Step down with the left leg by flexing the hip and knee of the right leg as you inhale. Return to the original standing position by placing the right foot of to next to the left foot on the initial position.",
         "Repeat with the right leg for the recommended amount of repetitions and then perform with the left leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "5f40b40e-b298-53f8-b115-2d5eb5b5131a",
@@ -3865,7 +3931,8 @@
         "The palms of your hands should be facing forward, and your elbows should be tucked in. This will be your starting position.",
         "Now, inhale and slowly lower the dumbbells until they are near your ears. Be sure to keep your upper arms stationary and your elbows tucked in.",
         "Then, exhale and use your triceps to return the weight to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1dfcc500-dc2e-5ae6-b35a-1ffd042194b8",
@@ -4013,7 +4080,8 @@
       "instructions": [
         "Lie on the floor and position a kettlebell for one arm to press. The kettlebell should be held by the handle. The leg on the same side that you are pressing should be bent, with the knee crossing over the midline of the body.",
         "Press the kettlebell by extending the elbow and adducting the arm, pressing it above your body. Return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "fb38ba00-d381-5c97-8292-c9ed0189bba5",
@@ -4029,7 +4097,8 @@
         "As you breathe out, externally rotate your forearm so that the dumbbell is lifted up in a semicircle motion as you maintain the 90 degree angle bend between the upper arms and the forearm. You will continue this external rotation until the forearm is perpendicular to the floor and the torso pointing towards the ceiling. At this point you will hold the contraction for a second.",
         "As you breathe in, slowly go back to the starting position.",
         "Repeat for the recommended amount of repetitions and then switch to the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "73c7fc2d-a6e4-53d6-b9bc-56243d5929ce",
@@ -4058,7 +4127,8 @@
         "Grasp the handle with your right hand, and keep your elbow pressed firmly to your side. We recommend you hold a pad or foam roll in place with your elbow to keep it firmly in position.",
         "With your upper arm in position, your elbow should be flexed to 90 degrees with your hand reaching across the front of your torso. This will be your starting position.",
         "Execute the movement by rotating your arm in a backhand motion, keeping your elbow in place."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "22069975-7b87-5d4b-8602-2286c9019f12",
@@ -4181,7 +4251,8 @@
         "Now start lifting the arms in a semi-circle motion directly in front of you by pulling the cables together until both hands meet at the top of the movement. Squeeze your chest as you perform this motion and breathe out during this movement. Also, hold the contraction for a second at the top. Tip: When performed correctly, at the top position of this movement, your arms should be perpendicular to your torso and the floor touching above your chest.",
         "Slowly come back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "95f4a322-0f72-544d-9223-f9d0be26ce7e",
@@ -4226,7 +4297,8 @@
         "Curl up the two dumbbells at the same time until your biceps are fully contracted and exhale. Tip: Do not swing the arms or use momentum. Keep a controlled motion at all times. Hold the contracted position for a second at the top.",
         "As you inhale, slowly go back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3d559329-68de-58aa-aea3-3548a337730a",
@@ -4439,7 +4511,8 @@
         "While maintaining the torso stationary (no swinging), lift the left arm to the front with a slight bend on the elbow and the palms of the hand always faces down. Continue to go up until you arm is slightly above parallel to the floor. Exhale as you execute this portion of the movement and pause for a second at the top.",
         "Now as you inhale lower the arm back down slowly to the starting position.",
         "Once all of the recommended amount of repetitions have been performed for this arm, switch arms and perform the exercise with the right one."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a3d7afe2-f807-56bd-a3a0-a29d94380b6b",
@@ -4474,7 +4547,8 @@
         "While maintaining the torso stationary (no swinging), lift the left dumbbell to the front with a slight bend on the elbow and the palms of the hands always facing down. Continue to go up until you arm is slightly above parallel to the floor. Exhale as you execute this portion of the movement and pause for a second at the top. Inhale after the second pause.",
         "Now lower the dumbbell back down slowly to the starting position as you simultaneously lift the right dumbbell.",
         "Continue alternating in this fashion until all of the recommended amount of repetitions have been performed for each arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6fef85d1-7fb9-5517-90e4-5923349975df",
@@ -4489,7 +4563,8 @@
         "Slowly raise the dumbbells straight up until they are slightly above your shoulders, while keeping your elbows locked. Squeeze at the top for a second and make sure you breathe out during this portion of the movement. Tip: Keep your head resting down against the bench and your legs on the floor at all times.",
         "Lower the arms back to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e3e22b2b-c06a-5312-85df-378c5cc7b7ac",
@@ -4557,7 +4632,8 @@
         "Clean two kettlebells to your shoulders. Clean the kettlebells to your shoulders by extending through the legs and hips as you pull the kettlebells towards your shoulders. Rotate your wrists as you do so.",
         "Looking straight ahead at all times, squat as low as you can and pause at the bottom. As you squat down, push your knees out. You should squat between your legs, keeping an upright torso, with your head and chest up.",
         "Rise back up by driving through your heels and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "662cf39a-982a-588e-8dc7-744e7c1d1aef",
@@ -4571,7 +4647,8 @@
         "While maintaining the torso stationary (no swinging), lift the dumbbells to the front with a slight bend on the elbow and the palms of the hands always facing down. Continue to go up until you arms are slightly above parallel to the floor. Exhale as you execute this portion of the movement and pause for a second at the top.",
         "As you inhale, lower the dumbbells back down slowly to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ee40482a-dc29-5ff6-a19e-4d617a2a91b9",
@@ -4583,7 +4660,8 @@
       "instructions": [
         "Either standing or seated on a high bench, grasp two stirrup cables that are attached to the high pulleys. Grab with the opposing hand so your arms are crisscrossed about you and your palms are facing forward.",
         "Keeping your chest up and maintaining a slight arch in your lower back, pull the handles down as if you were doing a regular pulldown. The range of motion will be more of an arc. During the movement, rotate your hands so that in the bottom position your palms face each other rather than forward. Return slowly to the starting position and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "984cdcc5-a73c-507b-ac22-de6e3695f7f9",
@@ -4737,7 +4815,8 @@
         "Now, while holding your upper arm stationary, exhale and curl the weight forward while contracting the biceps. Continue to raise the weight until the biceps are fully contracted and the dumbbell is at shoulder level. Hold the contracted position for a brief moment as you squeeze the biceps. Tip: Focus on keeping the elbow stationary and only moving your forearm.",
         "After the brief pause, inhale and slowly begin the lower the dumbbells back down to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3eb5fff1-d945-5b9b-9ae2-1ce527e477b2",
@@ -4754,7 +4833,8 @@
         "As you breathe out, push the dumbbells up using your pectoral muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly. Tip: It should take at least twice as long to go down than to come up.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "When you are done, place the dumbbells back in your thighs and then on the floor. This is the safest manner to dispose of the dumbbells."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e7715ecb-f632-5a2d-b0a6-0f87a76a153e",
@@ -4974,7 +5054,8 @@
         "Curl the handles towards you until they are next to your ears. Make sure that as you do so you flex your biceps and exhale. The upper arms should remain stationary and only the forearms should move. Hold for a second in the contracted position as you squeeze the biceps.",
         "Slowly bring back the arms to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c2f3e926-89ff-511d-a163-6be54c085932",
@@ -5200,7 +5281,8 @@
         "As you breathe out, start to pull the dumbbells up as if you are doing a reverse bench press. You will do this by bending at the elbows and bringing the upper arms up as you let the forearms hang. Continue this motion until the upper arms are at the same level as your back. Tip: The elbows will come out to the side and your upper arms and torso should make the letter \"T\" at the top of the movement. Hold the contraction at the top for a second.",
         "Slowly go back down to the starting position as you breathe in.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ab194900-6f6f-549c-9d14-52d55d68547a",
@@ -5229,7 +5311,8 @@
         "With a slight bend of your elbows (in order to prevent stress at the biceps tendon), lower your arms out at both sides in a wide arc until you feel a stretch on your chest. Breathe in as you perform this portion of the movement. Tip: Keep in mind that throughout the movement, the arms should remain stationary. The movement should only occur at the shoulder joint.",
         "Return your arms back to the starting position as you squeeze your chest muscles and exhale. Hold the contracted position for a second. Tip: Make sure to use the same arc of motion used to lower the weights.",
         "Repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d93589fd-3303-5d02-8797-9b87ad49bd64",
@@ -5246,7 +5329,8 @@
         "As you breathe out, push the dumbbells up using your pectoral muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly. Tip: It should take at least twice as long to go down than to come up.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "When you are done, place the dumbbells back in your thighs and then on the floor. This is the safest manner to dispose of the dumbbells."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "5dfa5e71-b1c0-51f9-8463-6355c38c6922",
@@ -5260,7 +5344,8 @@
         "While holding the upper arm stationary, curl the weights forward while contracting the biceps as you breathe out. Only the forearms should move. Continue the movement until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a second.",
         "Slowly begin to bring the dumbbells back to starting position as your breathe in.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "89b16172-c85d-5e3a-83b2-5a332649c023",
@@ -5276,7 +5361,8 @@
         "As you breathe in, start to slowly lower the arms to the side while keeping the arms extended and while rotating the wrists until the palms of the hand are facing each other. Tip: At the end of the movement the arms will be by your side with the palms facing the ceiling.",
         "As you exhale start to bring the dumbbells back up to the starting position by reversing the motion and rotating the hands so that the pinky fingers are next to each other again. Tip: Keep in mind that the movement will only happen at the shoulder joint and at the wrist. There is no motion that happens at the elbow joint.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "73f02cf7-a9d5-5d34-8633-fc8692667301",
@@ -5292,7 +5378,8 @@
         "As you breathe in, start to slowly lower the arms to the side while keeping the arms extended and while rotating the wrists until the palms of the hand are facing each other. Tip: At the end of the movement the arms will be by your side with the palms facing the ceiling.",
         "As you exhale start to bring the dumbbells back up to the starting position by reversing the motion and rotating the hands so that the pinky fingers are next to each other again. Tip: Keep in mind that the movement will only happen at the shoulder joint and at the wrist. There is no motion that happens at the elbow joint.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a0554c67-8753-54cc-be1d-d63bfbdb1ae1",
@@ -5309,7 +5396,8 @@
         "Lock your arms at the top, hold for a second, and then start slowly lowering the weight. Tip Ideally, lowering the weights should take about twice as long as raising them.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "When you are done, place the dumbbells back on your thighs and then on the floor. This is the safest manner to release the dumbbells."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "8ceb8ed7-c44d-5e59-8ed6-4306c219313f",
@@ -5322,7 +5410,8 @@
         "Seat yourself on an incline bench with a dumbbell in each hand. You should pressed firmly against he back with your feet together. Allow the dumbbells to hang straight down at your side, holding them with a neutral grip. This will be your starting position.",
         "Initiate the movement by flexing at the elbow, attempting to keep the upper arm stationary.",
         "Continue to the top of the movement and pause, then slowly return to the start position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a6eca365-da3c-5139-89e5-84362822e3ce",
@@ -5337,7 +5426,8 @@
         "Now as you exhale curl the weight outward and up while keeping your forearms in line with your side deltoids. Continue the curl until the dumbbells are at shoulder height and to the sides of your deltoids. Tip: The end of the movement should look similar to a double biceps pose.",
         "After a second contraction at the top of the movement, start to inhale and slowly lower the weights back to the starting position using the same path used to bring them up.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "011e756a-7a24-527e-ab54-d711238bf63a",
@@ -5508,7 +5598,8 @@
         "quadriceps",
         "traps"
       ],
-      "instructions": []
+      "instructions": [],
+      "sides": 2
     },
     {
       "id": "e09982a2-9458-55e5-a88b-41d0fcbbfef1",
@@ -5746,7 +5837,8 @@
         "Clean a kettlebell to your shoulder. Clean the kettlebell to your shoulder by extending through the legs and hips as you raise the kettlebell towards your shoulder. The palm should be facing inward.",
         "Looking straight ahead, press the kettlebell out and overhead, rotating your wrist so that your palm faces forward at the top of the motion.",
         "Return the kettlebell to the starting position, with the palm facing in."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b44e359f-c705-56ce-850f-06fd6b79e202",
@@ -5765,7 +5857,8 @@
         "Place kettlebell between your feet. To get in the starting position, push your butt back and look straight ahead.",
         "Clean the kettlebell to your shoulder. Clean the kettlebell to your shoulders by extending through the legs and hips as you raise the kettlebell towards your shoulder. The wrist should rotate as you do so.",
         "Lower the kettlebell, keeping the hamstrings loaded by keeping your back straight and your butt out."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "843063c1-9462-579f-91b6-447e069c3505",
@@ -5827,7 +5920,8 @@
         "Place kettlebell between your feet. To get in the starting position, push your butt back and look straight ahead.",
         "Clean kettlebell to your shoulder. Clean the kettlebell to your shoulders by extending through the legs and hips as you raise the kettlebell towards your shoulder. The wrist should rotate as you do so.",
         "Lower kettlebell to a hanging position between your legs while keeping the hamstrings loaded. Keep your head up at all times."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3b8285f2-87a2-56e0-a1bc-2a86407d0c59",
@@ -5840,7 +5934,8 @@
         "Hold a kettlebell by the handle in one hand. Stand on one leg, on the same side that you hold the kettlebell.",
         "Keeping that knee slightly bent, perform a stiff legged deadlift by bending at the hip, extending your free leg behind you for balance.",
         "Continue lowering the kettlebell until you are parallel to the ground, and then return to the upright position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c461852f-f69b-5b65-ac42-112643da2e4d",
@@ -5908,7 +6003,8 @@
         "Sit on the floor and spread your legs out comfortably.",
         "Clean one kettlebell to your shoulder.",
         "Press the kettlebell up and out until it is locked out overhead. Return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9e818f01-d303-544b-bd7c-91bf9ea92d6c",
@@ -5921,7 +6017,8 @@
         "Clean two kettlebells two your shoulders.",
         "Press one kettlebell.",
         "Lower the kettlebell and immediately press the other kettlebell. Make sure to do the same amount of reps on both sides."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e2249371-ede2-5e81-bbe8-1f0385b1b397",
@@ -5953,7 +6050,8 @@
         "Begin to squat by flexing your hips and knees, lowering your hips between your legs. Maintain an upright, straight back as you descend as low as you can.",
         "At the bottom, reverse direction and squat by extending your knees and hips, driving through your heels. As you do so, press both kettlebells overhead by extending your arms straight up, using the momentum from the squat to help drive the weights upward.",
         "As you begin the next repetition, return the weights to the shoulders."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "57eba723-1b27-5a46-a095-e8a7e9cc29c8",
@@ -6208,7 +6306,8 @@
         "Kneel in front of the cable tower, taking the cable with one hand with your arm extended. This will be your starting position.",
         "Starting with your palm facing forward, pull the weight down to your torso by flexing the elbow and retract the shoulder blade. As you do so, rotate the wrist so that at the completion of the movement, your palm is now facing you.",
         "After a brief pause, return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "dab38e01-b593-5898-b0a2-8f42e40da8c9",
@@ -6417,7 +6516,8 @@
         "Lie on the floor with one kettlebell in place on your chest, holding it by the handle. Extend leg on working side over leg on non-working side.Your free arm can be extended out to your side for support.",
         "Press the kettlebell into a locked out position.",
         "Lower the weight until the elbow touches the ground, keeping the kettlebell above the elbow. Repeat for the desired number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ca74f0e8-0bbb-56ff-8d86-f338cf8f675b",
@@ -6642,7 +6742,8 @@
         "Step forward, gaining tension in the pulleys. Your palms should be facing forward, hands below the waist, and your arms straight. This will be your starting position.",
         "With a slight bend in your arms, draw your hands upward and toward the midline of your body. Your hands should come together in front of your chest, palms facing up.",
         "Return your arms back to the starting position after a brief pause."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "8f5d4d92-24b0-5f6c-97b9-a976e002e1c1",
@@ -6844,7 +6945,8 @@
         "As you breathe in and you keep the upper arms stationary with the elbows in, slowly lower the weight until the dumbbells are near your ears.",
         "At that point, while keeping the elbows in and the upper arms stationary, use the triceps to bring the weight back up to the starting position as you breathe out.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "860e2ddf-2ef8-5ec9-aa8d-3a9b5190937d",
@@ -6958,7 +7060,8 @@
         "Now raise the arm with the dumbbell to the side until your elbow is at shoulder height and your arm is roughly parallel to the floor as you exhale. Tip: Maintain your arm perpendicular to the torso while keeping your arm extended throughout the movement. Also, keep the contraction at the top for a second.",
         "Slowly lower the dumbbell to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "942d5f9f-cd4f-5aa1-903b-47725252234b",
@@ -6987,7 +7090,8 @@
         "Now raise the arms to the side until your elbows are at shoulder height and your arms are roughly parallel to the floor as you exhale. Tip: Maintain your arms perpendicular to the torso while keeping them extended throughout the movement. Also, keep the contraction at the top for a second.",
         "Slowly lower the dumbbells to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions and then switch to the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c78c4aaa-5571-593c-888d-3eda4f0e4549",
@@ -7002,7 +7106,8 @@
         "While keeping the arms close to your torso and elbows in, slowly lower your arms (as you keep them extended with a slight bend at the elbows) as far down towards the floor as you can go. Once you cannot go down any further, lock your upper arms in that position and that will be your starting position.",
         "As you breathe out, slowly begin to curl the weights up as you simultaneously rotate your wrists so that the palms of the hands face up. Continue curling the weight until your biceps are fully contracted and squeeze hard at the top position for a second. Tip: Only the forearms should move. Upper arms should remain stationary and elbows should stay in throughout the movement.",
         "Return back to the starting position very slowly."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6ff06f38-ddc6-5c95-9eb6-cfcde75fc20f",
@@ -7164,7 +7269,8 @@
         "As you exhale, squeeze your shoulder blades together and hold the contraction for a full second. Tip: This movement is just like the reverse action of a hug, or trying to perform rear laterals as if you had no arms.",
         "As you inhale go back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "feeaa7ba-89a4-569f-90f6-e31a8703365e",
@@ -7476,7 +7582,8 @@
         "As you breathe out, push the dumbbells up using your pectoral muscles. Lock your arms in the contracted position, squeeze your chest, hold for a second and then start coming down slowly. Tip: It should take at least twice as long to go down than to come up.",
         "Repeat the movement for the prescribed amount of repetitions of your training program.",
         "Switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "66f3b5d2-3bd7-5019-a907-d1ad1c2950b2",
@@ -7491,7 +7598,8 @@
         "As you exhale, use the biceps to curl the weight up until your biceps is fully contracted and the dumbbell is at shoulder height. Again, remember that to ensure full contraction you need to bring that small finger higher than the thumb.",
         "Squeeze the biceps hard for a second at the contracted position and repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6f0a13cc-d7da-50e2-b02b-e4b873a3bfa1",
@@ -7508,7 +7616,8 @@
         "Then start lifting the barbell back up to the original starting position. Remember to breathe out during the concentric (lifting part of the exercise).",
         "Repeat until you have performed your recommended repetitions.",
         "Switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b01df5cb-078a-5e20-a7c8-475fc92b9010",
@@ -7522,7 +7631,8 @@
         "Pull the handle down, squeezing your elbow to your side as you flex the elbow.",
         "Pause at the bottom of the motion, and then slowly return the handle to the starting position.",
         "For multiple repetitions, avoid completely returning the weight to keep tension on the muscles being worked."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9d881ff8-f6c0-5fa3-a69a-c4ba6efcfd36",
@@ -7538,7 +7648,8 @@
         "Then, begin lifting the dumbbell upward as you contract the triceps. Remember to breathe out during the concentric (lifting part of the exercise).",
         "Repeat until you have performed your set repetitions.",
         "Switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "32d5ef88-97a6-53e1-9d60-b3b263911d2e",
@@ -7555,7 +7666,8 @@
         "Repeat until you have performed your set repetitions.",
         "Switch arms and repeat the movement.",
         "Switch arms again and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "6331b245-370e-53f8-855d-6c30e664faed",
@@ -7628,7 +7740,8 @@
         "Lower the resistance straight down to the starting position. Breathe in as you perform this step.",
         "Repeat the movement for the specified amount of repetitions.",
         "Switch sides and repeat again with the other arm."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a938fabd-0263-56e4-b78b-5e285df7667b",
@@ -7644,7 +7757,8 @@
         "Return your lifting arm back to the starting position as you squeeze your chest muscles and breathe out. Tip: Make sure to use the same arc of motion used to lower the weights.",
         "Hold for a second at the contracted position and repeat the movement for the prescribed amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "4f70600b-5d9c-51c8-b026-69dd0384f6ee",
@@ -7678,7 +7792,8 @@
         "While inhaling lower the weight across your body back into the starting position.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "Switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "0c0254eb-6009-5a3e-82af-035870509977",
@@ -7691,7 +7806,8 @@
         "Place a kettlebell between your feet. As you bend down to grab the kettlebell, push your butt back and keep your eyes looking forward.",
         "Clean the kettlebell to your shoulders by extending through the legs and hips as you raise the kettlebell towards your shoulder. The wrist should rotate as you do so.",
         "Return the weight to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "19019c02-80fb-5a3e-945b-b020d5fc731b",
@@ -7707,7 +7823,8 @@
         "Immediately reverse direction, driving through the heels, in essence jumping to create momentum. As you do so, press the kettlebell overhead to lockout by extending the arms, using your body's momentum to move the weight.",
         "Receive the weight overhead by returning to a squat position underneath the weight.",
         "Keeping the weight overhead, return to a standing position. Lower the weight to the floor to perform the next repetition."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "04fc3138-fc72-5910-9271-1229029be930",
@@ -7720,7 +7837,8 @@
         "Lie on the floor holding a kettlebell with one hand, with your upper arm supported by the floor. The palm should be facing in.",
         "Press the kettlebell straight up toward the ceiling, rotating your wrist.",
         "Lower the kettlebell back to the starting position and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1b534bd6-e567-5f56-8ff4-ca1305f777b4",
@@ -7734,7 +7852,8 @@
         "Dip your body by bending the knees, keeping your torso upright.",
         "Immediately reverse direction, driving through the heels, in essence jumping to create momentum. As you do so, press the kettlebell overhead to lockout by extending the arms, using your body's momentum to move the weight. Receive the weight overhead by returning to a squat position underneath the weight. Keeping the weight overhead, return to a standing position.",
         "Lower the weight to perform the next repetition."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e1e72d4d-a3e7-5e3a-96a3-0ca4abc00546",
@@ -7747,7 +7866,8 @@
         "Clean a kettlebell to your shoulder. Clean the kettlebell to your shoulder by extending through the legs and hips as you pull the kettlebell towards your shoulder. Rotate your wrist as you do so, so that the palm faces inward. This will be your starting position.",
         "Look at the kettlebell and press it up and out until it is locked out overhead.",
         "Lower the kettlebell back to your shoulder under control and repeat. Make sure to contract your lat, butt, and stomach forcefully for added stability and strength."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1295565b-b7b4-599b-9819-e62d0dbb54b2",
@@ -7760,7 +7880,8 @@
         "Clean a kettlebell to your shoulder. Clean the kettlebell to your shoulder by extending through the legs and hips as you pull the kettlebell towards your shoulder. Rotate your wrist as you do so, so that the palm faces forward. This will be your starting position.",
         "Hold the kettlebell with the elbow out to the side, and press it up and out until it is locked out overhead.",
         "Lower the kettlebell back to your shoulder under control and repeat. Make sure to contract your lat, butt, and stomach forcefully for added stability and strength."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "257bf39c-48fd-5dab-b509-0d41404c69a2",
@@ -7773,7 +7894,8 @@
         "Hold a kettlebell by the handle. Clean the kettlebell to your shoulder by extending through the legs and hips as you pull the kettlebell towards your shoulder. Rotate your wrist as you do so, so that the palm faces forward. This will be your starting position.",
         "Dip your body by bending the knees, keeping your torso upright.",
         "Immediately reverse direction, driving through the heels, in essence jumping to create momentum. As you do so, press the kettlebell overhead to lockout by extending the arms, using your body's momentum to move the weight. Lower the weight to perform the next repetition."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "dbc0cbb1-4514-554c-944b-4e40b5ca434a",
@@ -7784,7 +7906,8 @@
       "secondaryMuscles": ["biceps", "lats"],
       "instructions": [
         "Place a kettlebell in front of your feet. Bend your knees slightly and then push your butt out as much as possible as you bend over to get in the starting position. Grab the kettlebell and pull it to your stomach, retracting your shoulder blade and flexing the elbow. Keep your back straight. Lower and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "723b1d46-d597-5e17-9791-51a75e31e905",
@@ -7804,7 +7927,8 @@
         "Place a kettlebell between your feet. Bend your knees and push your butt back to get in the proper starting position.",
         "Look straight ahead and swing the kettlebell back between your legs.",
         "Immediately reverse the direction and drive through with your hips and knees, accelerating the kettlebell upward. As the kettlebell rises to your shoulder rotate your hand and punch straight up, using momentum to receive the weight locked out overhead."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "28863f9d-21c3-54e8-a0d5-e7b4e1834604",
@@ -7819,7 +7943,8 @@
         "Immediately reverse direction, driving through the heels, in essence jumping to create momentum. As you do so, press the kettlebell overhead to lockout by extending the arms, using your body's momentum to move the weight.",
         "Receive the weight overhead by returning to a squat position underneath the weight, positioning one leg in front of you and one leg behind you.",
         "Keeping the weight overhead, return to a standing position and bring your feet together. Lower the weight to perform the next repetition."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "cf998a75-d077-5b03-825b-9efda6176683",
@@ -7833,7 +7958,8 @@
         "Squat towards the floor, and then reverse the motion, extending the hips, knees, and finally the ankles, to raise the kettlebell overhead.",
         "After fully extending the body, descend into a lunge position to receive the weights overhead, one leg forward and one leg back. Ensure you drive through with your hips and lock the kettlebells overhead in one uninterrupted motion.",
         "Return to a standing position, holding the weight overhead, and bring the feet together. Lower the weight to return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "7df604dc-77cd-59ba-91cf-b35f7e362f5c",
@@ -7846,7 +7972,8 @@
         "Stand with feet about shoulder-width apart and place a kettlebell on the floor slightly ahead of you. Hinge at the hips, keep your back neutral, and grasp the handle with one hand.",
         "Hike the kettlebell back between your legs, then drive through your feet and extend your hips to send it forward. Keep the working arm long and let the bell rise to about chest height without lifting it with your shoulder.",
         "As the bell falls, hinge at the hips and guide it back between your legs. Repeat with control, then switch hands after the set."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "96d63318-7944-55e0-8660-bc93878b4d5f",
@@ -7861,7 +7988,8 @@
         "Assume a bent-knee stance with your hips back and your chest up. Your arm should be extended. This will be your starting position.",
         "Pull the weight to your side by retracting the shoulder and flexing the elbow. Do not jerk the weight or cheat during the movement.",
         "After a brief pause, return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "956dec1b-9561-5b95-84dd-38c523413f47",
@@ -7875,7 +8003,8 @@
         "Begin by winding the arm, raising the medicine ball above your head. As you do so, extend through the hips, knees, and ankles to load up for the slam.",
         "At peak extension, flex the shoulders, spine, and hips to throw the ball hard into the ground directly in front of you.",
         "Catch the ball on the bounce and continue for the desired number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9b20204f-89f7-51b4-a855-e0617be7de2e",
@@ -7895,7 +8024,8 @@
         "Grab the handle with one hand and raise the kettlebell rapidly, let it flip so that the ball of the kettlebell lands in the palm of your hand.",
         "Throw the kettlebell out in front of you and catch the handle with one hand.",
         "Take the kettlebell to the floor and repeat. Make sure to work both arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "7684515c-7322-5268-96a6-aac701703994",
@@ -7947,7 +8077,8 @@
         "Lower the dumbbell back down slowly to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "03a796b7-1d8d-597a-9b55-b15bbe48dce3",
@@ -7963,7 +8094,8 @@
         "Now slowly bring your working leg forward, resisting the pull of the cable until you reach the starting position.",
         "Repeat for the recommended amount of repetitions.",
         "Switch legs and repeat the movement for the other side."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ac9546f8-103b-57a6-a965-7dc11db67986",
@@ -8006,7 +8138,8 @@
         "While exhaling, slowly squeeze the biceps on each side until your forearms and biceps touch.",
         "While inhaling, move your forearms back to the starting position. Note: Your entire body is stationary during this exercise except for the forearms.",
         "Repeat for the recommended amount of repetitions prescribed in your program."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a79a4ae1-5ba7-50e7-b20d-d94a73f01634",
@@ -8134,7 +8267,8 @@
         "Slowly lower your wrists back down to the starting position while inhaling.",
         "Your forearms should be stationary as your wrist is the only movement needed to perform this exercise.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c5039545-ea43-5183-9819-375c494df36d",
@@ -8185,7 +8319,8 @@
         "Slowly lower your wrists back down to the starting position while inhaling. Make sure to inhale during this part of the exercise.",
         "Your forearms should be stationary as your wrist is the only movement needed to perform this exercise.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "2a4f9b53-892c-50e2-a08f-a980decdd62b",
@@ -8491,7 +8626,8 @@
         "Keeping your arms straight and the torso stationary, lift the weights out to your sides until they are about shoulder level height while exhaling.",
         "Feel the contraction for a second and begin to lower the weights back down to the starting position while inhaling. Tip: Keep the palms facing down with the little finger slightly higher while lifting and lowering the weights as it will concentrate the stress on your shoulders mainly.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "cbe7b46b-e28d-5bd3-a83f-98f4092a3f4d",
@@ -8589,7 +8725,8 @@
         "As you breathe in, slowly lower the dumbbells until your upper arm is extended and the biceps is fully stretched.",
         "As you exhale, use the biceps to curl the weight up until your biceps is fully contracted and the dumbbells are at shoulder height.",
         "Squeeze the biceps hard for a second at the contracted position and repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "3df3a192-8468-5ee0-b881-91142455eb91",
@@ -9107,7 +9244,8 @@
         "The arms should be elevated until they are parallel to the floor.",
         "Feel the contraction and slowly lower the weights back down to the starting position while inhaling.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "874c66e8-9e65-51db-ab61-3bfa99a40f0d",
@@ -9124,7 +9262,8 @@
         "The arms should be elevated until they are level with the head.",
         "Feel the contraction and slowly lower the weights back down to the starting position while inhaling.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b42ee026-2ec7-5830-99a0-29d05b2635cb",
@@ -9669,7 +9808,8 @@
         "After a second contraction at the top, slowly lower the dumbbell back to the starting position as you inhale.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9e9710bc-1564-54c1-bd74-1160ca0be51a",
@@ -9685,7 +9825,8 @@
         "Keeping your torso forward and stationary, and the arms slightly bent at the elbows, lift the dumbbells straight to the side until both arms are parallel to the floor. Exhale as you lift the weights. (Note: avoid swinging the torso or bringing the arms back as opposed to the side.)",
         "After a one second contraction at the top, slowly lower the dumbbells back to the starting position.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "249fd265-ff65-55d1-9bda-4c94b1260a7e",
@@ -9701,7 +9842,8 @@
         "Keeping the upper arms stationary, use the triceps to lift the weight as you exhale until the forearms are parallel to the floor and the whole arm is extended. Like many other arm exercises, only the forearm moves.",
         "After a second contraction at the top, slowly lower the dumbbells back to the starting position as you inhale.",
         "Repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "fa3d4988-f961-5745-b18a-9dcc014df959",
@@ -9803,7 +9945,8 @@
         "While holding the upper arm stationary, curl the weights and start twisting the wrists once the dumbbells pass your thighs so that the palms of your hands face forward at the end of the movement. Make sure that you contract the biceps as you breathe out and make sure that only the forearms move. Continue the movement until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a second as you squeeze the biceps.",
         "Slowly begin to bring the dumbbells back to the starting position as your breathe in and as you rotate the wrists back to a neutral grip.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b3ab01f6-8bcf-5138-89b7-aa7a1e4ebe36",
@@ -9819,7 +9962,8 @@
         "Only the forearms should move. Continue the movement until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a second as you squeeze the biceps.",
         "Slowly begin to bring the dumbbells back to the starting position as your breathe in. Remember to rotate your arms as you lower the dumbbells so that you can switch back to a neutral grip.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "f5c5da97-6197-54e3-89c5-e299bd5c1ffc",
@@ -9836,7 +9980,8 @@
         "Slowly lower your wrists back down to the starting position while inhaling. Make sure to inhale during this part of the exercise. Tip: Your forearms should be stationary as your wrist is the only movement needed to perform this exercise.",
         "Repeat for the recommended amount of repetitions.",
         "When finished, simply lower the dumbbells to the floor."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e07fec22-753c-5716-9676-4bc8a3e218ae",
@@ -9853,7 +9998,8 @@
         "Slowly lower your wrists back down to the starting position while inhaling. Make sure to inhale during this part of the exercise. Tip: Your forearms should be stationary as your wrist is the only movement needed to perform this exercise.",
         "Repeat for the recommended amount of repetitions.",
         "When finished, simply lower the dumbbells to the floor."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e0ee9c33-98ea-5c0e-bfb1-7358e06201d4",
@@ -9869,7 +10015,8 @@
         "As you exhale, push the dumbbells up until they touch at the top.",
         "After a second pause, slowly come down back to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "184c59d2-34cb-56d2-b350-5bbb72b86f0a",
@@ -10021,7 +10168,8 @@
         "Keeping the torso stationary, pull the handles back towards your torso while keeping the arms close to it as you rotate the wrist, so that by the time your hand is by your abdominals it is in a neutral position (palms facing the torso). Breathe out as you perform that movement. At that point you should be squeezing your back muscles hard.",
         "Hold that contraction for a second and slowly go back to the original position while breathing in. Tip: Remember to rotate the wrist as you go back to the starting position so that the palms are facing down again.",
         "Repeat for the recommended amount of repetitions and then perform the same movement with the right hand."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c7c4c600-ac8c-5668-9fb2-61dbd6776377",
@@ -10037,7 +10185,8 @@
         "Lower the dumbbell as far as possible as you keep a tight grip on the dumbbell. Inhale as you perform this movement.",
         "Now curl the dumbbell as high as possible as you contract the forearms and as you exhale. Keep the contraction for a second before you lower again. Tip: The only movement should happen at the wrist.",
         "Perform for the recommended amount of repetitions, switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "543bda37-84c8-5532-b2ee-89604f38697c",
@@ -10053,7 +10202,8 @@
         "Lower the dumbbell as far as possible as you keep a tight grip on the dumbbell. Inhale as you perform this movement.",
         "Now curl the dumbbell as high as possible as you contract the forearms and as you exhale. Keep the contraction for a second before you lower again. Tip: The only movement should happen at the wrist.",
         "Perform for the recommended amount of repetitions, switch arms and repeat the movement."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d3923d6c-06d2-50a5-a2f7-73f14394ccca",
@@ -10111,7 +10261,8 @@
         "While maintaining the torso stationary (no swinging), lift the dumbbells to your side with a slight bend on the elbow and the hands slightly tilted forward as if pouring water in a glass. Continue to go up until you arms are parallel to the floor. Exhale as you execute this movement and pause for a second at the top.",
         "Lower the dumbbells back down slowly to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "93452bda-628a-5ad5-8734-bf4ae2a71a35",
@@ -10173,7 +10324,8 @@
         "Now start extending your left arm overhead as you rotate the wrist so that the palm of your hand faces forward as you go up. Your elbows should come out also as you lift the weight. Simultaneously, you will also be bending from your hip to your opposite side. Tip: If you perform the exercise correctly, is should look as if you are trying to reach for something overhead on the right hand side of your body, but with your left arm. Breathe out as you perform this movement.",
         "Once you reach the top position breathe in. Then, with the weight fully extended overhead and you bent over to your right hand side, begin the movement to the left side.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c0a3d3f4-096c-59b4-83cd-5114f09908f9",
@@ -10200,7 +10352,8 @@
         "After selecting the correct weight, stand a couple feet back with a wide-split stance. Your arm should be extended and your shoulder forward. This will be your starting position.",
         "Perform the movement by retracting the shoulder and flexing the elbow. As you pull, supinate the wrist, turning the palm upward as you go.",
         "After a brief pause, return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a925b8d3-d647-5f8a-a2a7-6193fc126f63",
@@ -10310,7 +10463,8 @@
         "While maintaining the torso in a stationary position (no swinging), lift the dumbbells to your side with a slight bend on the elbow and the hands slightly tilted forward as if pouring water in a glass. Continue to go up until you arms are parallel to the floor. Exhale as you execute this movement and pause for a second at the top.",
         "Lower the dumbbells back down slowly to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "1c8f3bee-88b7-54af-afe2-aa29bf4ebb1d",
@@ -10326,7 +10480,8 @@
         "Lower the weights with a controlled motion.",
         "On the next repetition, raise the weights in front of you to shoulder height before moving the weights laterally to your sides.",
         "Lower the weights to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "780a4936-337f-5bd8-bdb2-50c3d82df6ad",
@@ -10500,7 +10655,8 @@
         "Keeping your left arm in place, allow your right arm to extend out to the side, maintaining a slight bend at the elbow. The right arm should be perpendicular to the body at approximately shoulder level.",
         "Return your arm back to the starting position by pulling your hand back to the midline of the body.",
         "Hold for a second at the starting position and repeat the movement on the opposite side. Continue alternating back and forth for the prescribed number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "70fff05c-a806-5613-8581-d454e85d0c1b",
@@ -10514,7 +10670,8 @@
         "Raise the bar from the floor, taking it to your shoulders with one or both hands. Adopt a wide stance. This will be your starting position.",
         "Perform the movement by extending the elbow, pressing the weight up. Move explosively, extending the hips and knees fully to produce maximal force.",
         "Return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a96e4eb8-e6d2-500a-bf56-2907de4136d1",
@@ -10596,7 +10753,8 @@
         "Maintaining good posture, fully extend one leg, pausing at the top of the motion.",
         "Return to the starting position without letting the weight stop, keeping tension on the muscle.",
         "Repeat for the desired number of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "c09892d9-0727-5fdc-a918-6e40c1c8c52f",
@@ -10946,7 +11104,8 @@
         "Begin the movement by flexing the elbow, raising the upper arm with the elbow pointed out. Continue until your upper arm is parallel to the floor.",
         "After a brief pause, return the weight to the starting position.",
         "Repeat for the desired number of repetitions before engaging the hooks to rack the weight."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a242163f-3fd4-5cae-a699-489efe26bc1c",
@@ -11234,7 +11393,8 @@
         "Begin the movement by pulling both of the dumbbells to one side next to your hip, rotating your torso.",
         "Keeping your arms straight and the dumbbells parallel to the ground, rotate your torso to swing the weights to your opposite side.",
         "Continue alternating, rotating from one side to the other until the set is complete."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "4b73a8f8-30c1-5330-95be-e07caa8a337a",
@@ -11370,7 +11530,8 @@
         "Hold a dumbbell in each hand, letting them hang at the sides. This will be your starting position.",
         "Begin by descending, flexing your knee and hip to lower your body down. Maintain good posture throughout the movement. Keep the front knee in line with the foot as you perform the exercise.",
         "At the bottom of the movement, drive through the heel to extend the knee and hip to return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "87aba00f-ccf3-5656-a0f4-7496b80c7021",
@@ -11508,7 +11669,8 @@
         "Extend one arm to press the dumbbell straight up, keeping your off hand in place. Do not lean or jerk the weight during the movement.",
         "After a brief pause, return the weight to the starting position.",
         "Repeat for the opposite side, continuing to alternate between arms."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e1b118b1-1cdc-5152-9d9d-a9f191eb72a1",
@@ -11556,7 +11718,8 @@
         "After a second contraction at the top, slowly lower the dumbbell back to the starting position as you inhale.",
         "Repeat the movement for the prescribed amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "12ab820e-2e02-58e6-ac39-e05dbae69edf",
@@ -11570,7 +11733,8 @@
         "Keeping the upper arms stationary, use the triceps to lift the weights as you exhale until the forearms are parallel to the floor and the whole arms are extended. Like many other arm exercises, only the forearm moves.",
         "After a second contraction at the top, slowly lower the dumbbells back to their starting position as you inhale.",
         "Repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a7f2071f-2626-5c26-bd98-d92fbe7b981a",
@@ -11626,7 +11790,8 @@
         "Position the upper arm at a 90 degree angle with the shoulder blades together. This will be your starting position.",
         "Keeping the rest of the body stationary, extend through the elbows to press the handles forward, drawing them together in front of you.",
         "Pause at the top of the motion, and return to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "0f7b0806-97ff-5526-8322-b5d3cdac6645",
@@ -11691,7 +11856,8 @@
         "Flex the elbow to curl the weight, keeping the upper arm stationary. At the top of the repetition, flex the biceps and pause.",
         "Lower the dumbbell back to the starting position.",
         "Repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "83a91276-4f00-5c69-9188-a42e62836302",
@@ -11705,7 +11871,8 @@
         "With the toes pointing either straight (to hit all parts equally), inwards (for emphasis on the outer head) or outwards (for emphasis on the inner head), raise the heels off the floor as you exhale by contracting the calves. Hold the top contraction for a second.",
         "As you inhale, go back to the starting position by slowly lowering the heels.",
         "Repeat for the recommended amount of times."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "bacd7fe4-b5b6-5538-865b-84869d264ef9",
@@ -11718,7 +11885,8 @@
         "Standing with your feet shoulder width apart, take a dumbbell in each hand. Raise the dumbbells to head height, the elbows out and about 90 degrees. This will be your starting position.",
         "Maintaining strict technique with no leg drive or leaning back, extend through the elbow to raise the weights together directly above your head.",
         "Pause, and slowly return the weight to the starting position."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a9b90588-886a-5765-b4f4-53dce8b61d2b",
@@ -11732,7 +11900,8 @@
         "While holding the upper arms stationary, curl the weights while contracting the biceps as you breathe out. Only the forearms should move. Continue the movement until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a second as you squeeze the muscle.",
         "Slowly begin to bring the dumbbells back to starting position as your breathe in.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "dde6318b-3cea-5503-815c-bc3b343a83ed",
@@ -11747,7 +11916,8 @@
         "Raise the dumbbells in a semicircular motion to arm's length overhead as you exhale.",
         "Slowly return to the starting position using the same path as you inhale.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "b92343cc-ad43-5fe5-a5ff-30592dc0613f",
@@ -11776,7 +11946,8 @@
         "Use your side shoulders to lift the dumbbells as you exhale. The dumbbells should be close to the body as you move it up and the elbows should drive the motion. Continue to lift them until they nearly touch your chin. Tip: Your elbows should drive the motion. As you lift the dumbbells, your elbows should always be higher than your forearms. Also, keep your torso stationary and pause for a second at the top of the movement.",
         "Lower the dumbbells back down slowly to the starting position. Inhale as you perform this portion of the movement.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "0ea22153-ef51-5552-89c9-f68239d4d3c0",
@@ -11873,7 +12044,8 @@
         "Hold the contracted position for a second as you squeeze the biceps.",
         "Slowly begin to bring the dumbbells back to the starting position as your breathe in. Remember to rotate the wrists as you lower the weight in order to switch back to a neutral grip.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "2738b4fd-88b2-5b9f-9351-232a1fe065de",
@@ -11902,7 +12074,8 @@
         "As you exhale, curl your right leg up as far as possible without lifting the upper leg from the pad. Once you hit the fully contracted position, hold it for a second.",
         "As you inhale, bring the legs back to the initial position. Repeat for the recommended amount of repetitions.",
         "Perform the same exercise now for the left leg."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "83f77a42-624b-5bbf-a657-2a2f03919c9b",
@@ -11932,7 +12105,8 @@
         "Feel the contraction at the top for a second and begin to slowly lower the handle back down to the original starting position while inhaling.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e9705e63-df0f-563b-a688-d843800c649a",
@@ -11947,7 +12121,8 @@
         "Go back to the starting position by using the triceps to raise the single handle. Breathe out as you perform this step.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "9131992b-99fd-58bd-af68-e50c9d0ee6d9",
@@ -11993,7 +12168,8 @@
         "Hold the contraction position as you squeeze the bicep and then lower the single handle back down to the starting position as you inhale.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms while performing this exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "394eb319-b3ea-5be4-8cfa-6aaebb2a1fef",
@@ -12009,7 +12185,8 @@
         "Slowly begin to bring the dumbbells back to starting position as your breathe in.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms while performing this exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "e5e0e0bd-b214-5aaf-af78-499a31911247",
@@ -12025,7 +12202,8 @@
         "Go back to the starting position by using the triceps to raise the dumbbell. Breathe out as you perform this step.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a5d4fc48-41a2-5626-9c01-d558c0968905",
@@ -12057,7 +12235,8 @@
         "Feel the contraction for a second and then lift the weight back up towards the starting position while exhaling. Remember to hold on to the incline bench and keep your feet positioned to keep balance during the exercise.",
         "Repeat for the recommended amount of repetitions.",
         "Switch arms and repeat the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "94dced41-ec04-53a5-b43c-51966b0119db",
@@ -12071,7 +12250,8 @@
         "Continue to maintain a neutral grip throughout the entire exercise. Slowly lift the dumbbells up until your arms are fully extended.",
         "While inhaling lower the weights down until your arm is at a 90 degree angle again.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "88a39a21-3090-54d8-b278-f3356584abda",
@@ -12249,7 +12429,8 @@
         "Keeping the knees stationary, lower the dumbbells to over the top of your feet by bending at the waist while keeping your back straight. Keep moving forward as if you were going to pick something from the floor until you feel a stretch on the hamstrings. Exhale as you perform this movement",
         "Start bringing your torso up straight again by extending your hips and waist until you are back at the starting position. Inhale as you perform this movement.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "5961fe8d-19b2-56a1-8117-f0d7498a90a6",
@@ -12446,7 +12627,8 @@
         "Lay on the ground on your back with your knees bent. Hold the ball with one hand, extending the arm fully behind your head. This will be your starting position.",
         "Initiate the movement at the shoulder, throwing the ball directly forward of you as you sit up, attempting to go for maximum distance.",
         "The ball can be thrown to a partner or bounced off of a wall."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "689720ce-7f97-5677-98df-8b331d966a7d",
@@ -12632,7 +12814,8 @@
         "Keeping the upper arms stationary, slowly move the dumbbells in and down in a semi circular motion until they touch the upper chest while inhaling. Keep full control of the dumbbells at all times and do not move the upper arms nor rest the dumbbells on the chest.",
         "As you breathe out, move the dumbbells up using your triceps and the same semi-circular motion but in reverse. Attempt to keep the dumbbells together as they move up. Lock your arms in the contracted position, hold for a second and then start coming down again slowly again. Tip: It should take at least twice as long to go down than to come up.",
         "Repeat the movement for the prescribed amount of repetitions of your training program."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "50478189-bdf4-5fe0-b862-72be1f78e022",
@@ -12763,7 +12946,8 @@
         "Now, while keeping your upper arms stationary, exhale and use your triceps to lift the weights until the arm is fully extended. Focus on moving the forearm.",
         "After a brief pause at the top contraction, inhale and slowly lower the dumbbells back down to the starting position.",
         "Repeat the movement for the prescribed amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "59d59445-3395-51ac-9b4a-137989be7942",
@@ -12874,7 +13058,8 @@
         "As you breathe in, slowly lower the dumbbells until your upper arm is extended and the biceps is fully stretched.",
         "As you exhale, use the biceps to curl the weights up until your biceps is fully contracted and the dumbbells are at shoulder height.",
         "Squeeze the biceps hard for a second at the contracted position and repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "04b133bf-a93e-5bd9-8192-a4e5b15b4ddb",
@@ -12893,7 +13078,8 @@
         "Place two kettlebells between your feet. To get in the starting position, push your butt back and look straight ahead.",
         "Clean the kettlebells to your shoulders by extending through the legs and hips as you raise the kettlebells towards your shoulders. Rotate your wrists as you do so.",
         "Lower the kettlebells back to the starting position and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "ad62b12d-a7ce-51da-b345-e47832b4b809",
@@ -12904,7 +13090,8 @@
       "secondaryMuscles": ["calves", "quadriceps", "triceps"],
       "instructions": [
         "Clean two kettlebells to your shoulders. Clean the kettlebells to your shoulders by extending through the legs and hips as you swing the kettlebells towards your shoulders. Rotate your wrists as you do so, so that the palms face forward. Squat down a few inches and reverse the motion rapidly driving both kettlebells overhead. Immediately after the initial push, squat down again and get under the kettlebells. Once the kettlebells are locked out, stand upright to complete the exercise."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "a9fc2319-cedb-56ef-9ad3-697978a720f8",
@@ -12916,7 +13103,8 @@
       "instructions": [
         "Clean two kettlebells to your shoulders. Clean the kettlebells to your shoulders by extending through the legs and hips as you swing the kettlebells towards your shoulders. Rotate your wrists as you do so, so that the palms face forward.",
         "Press the kettlebells up and out. As the kettlebells pass your head, lean into the weights so that the kettlebells are racked behind your head. Make sure to contract your lats, butt, and stomach for added stability."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "45d8bc8b-e56e-5e74-8e04-ea4f67b12487",
@@ -12928,7 +13116,8 @@
       "instructions": [
         "Place two kettlebells in front of your feet. Bend your knees slightly and then push your butt out as much as possible as you bend over to get in the starting position.",
         "Grab both kettlebells and pull them to your stomach, retracting your shoulder blades and flexing the elbows. Keep your back straight. Lower and repeat."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "d27942a1-056d-5397-a738-02d09328b19a",
@@ -13479,7 +13668,8 @@
         "Slowly begin to bring the dumbbells back down using the pronated grip.",
         "As the dumbbells close your thighs, start rotating the wrist so that you go back to a neutral (palms facing your body) grip.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     },
     {
       "id": "027f9aa7-d2ea-5058-9e18-f95f933ad5d6",
@@ -13495,7 +13685,8 @@
         "As you exhale, use your biceps to curl the weights up until they are fully contracted and the dumbbells are at shoulder height. Again, remember that to ensure full contraction you need to bring that small finger higher than the thumb.",
         "Squeeze the biceps hard for a second at the contracted position and rotate your wrists so that the palms are facing down again.",
         "Repeat for the recommended amount of repetitions."
-      ]
+      ],
+      "sides": 2
     }
   ]
 }

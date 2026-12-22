@@ -1,8 +1,11 @@
+import { resolveEffectiveSides } from "../library/sides.ts";
 import type {
+  CustomExercisePatch,
   ExerciseEntryPatch,
   PrKind,
   SetPatch,
   SetType,
+  Sides,
   Timestamp,
   Uuid,
   WorkoutPatch,
@@ -19,6 +22,7 @@ import {
   type LoadPriorExercisePrBests,
   PR_KIND_ORDER,
   patchSetAndRecomputeExercisePrs,
+  recomputeExercisePrs,
   recomputeExercisePrsAfterDeletion,
   recomputeExercisePrsFromWorkout,
   recomputeWorkoutExercisePrs,
@@ -374,23 +378,36 @@ export interface UpdateExerciseEntryMetaOptions {
   notes?: string | null | undefined;
   restSeconds?: number | null | undefined;
   supersetGroup?: number | null | undefined;
+  /** 1 or 2 to override the exercise's default for this entry, null to go back to it. */
+  sides?: Sides | null | undefined;
+  /**
+   * SQLite connection backing `tx`, so the PR recompute after a `sides` change
+   * reads history through indexes. Without it the recompute walks `tx`.
+   */
+  db?: SqlDatabase | null | undefined;
 }
 
 export interface UpdateExerciseEntryMetaResult {
   updated: boolean;
+  /** Sets whose `prKinds` changed because `sides` did. */
+  patchedPrSetCount: number;
 }
 
 /**
- * Updates editable metadata (`notes`, `restSeconds`, `supersetGroup`) on an
- * exercise entry owned by `ownerId`. Only changed fields are sent in the outbox
- * patch; a no-op call writes nothing.
+ * Updates editable metadata (`notes`, `restSeconds`, `supersetGroup`, `sides`)
+ * on an exercise entry owned by `ownerId`. Only changed fields are sent in the
+ * outbox patch; a no-op call writes nothing.
+ *
+ * When `sides` changes what the entry's completed sets count for, recomputes
+ * PRs for the exercise in this workout and every later one.
  */
 export async function updateExerciseEntryMeta(
   tx: SyncStoreTx,
   writer: LocalWriter,
   options: UpdateExerciseEntryMetaOptions,
 ): Promise<UpdateExerciseEntryMetaResult> {
-  const { ownerId, entryId, notes, restSeconds, supersetGroup } = options;
+  const { ownerId, entryId, notes, restSeconds, supersetGroup, sides, db } =
+    options;
   const entry = await tx.getEntry(entryId);
   if (!entry) {
     throw new Error(`ExerciseEntry ${entryId} not found locally`);
@@ -407,12 +424,109 @@ export async function updateExerciseEntryMeta(
   if (supersetGroup !== undefined && supersetGroup !== entry.supersetGroup) {
     patch.supersetGroup = supersetGroup;
   }
+  if (sides !== undefined && sides !== entry.sides) {
+    patch.sides = sides;
+  }
   if (Object.keys(patch).length === 0) {
-    return { updated: false };
+    return { updated: false, patchedPrSetCount: 0 };
   }
 
   await writer.patchEntry(tx, entryId, patch);
-  return { updated: true };
+
+  let patchedPrSetCount = 0;
+  if (patch.sides !== undefined) {
+    const custom = await tx.getCustomExercise(entry.exerciseId);
+    const customExercises = custom ? [custom] : [];
+    const before = resolveEffectiveSides(entry, customExercises);
+    const after = resolveEffectiveSides(
+      { ...entry, sides: patch.sides },
+      customExercises,
+    );
+    if (before !== after) {
+      patchedPrSetCount = await recomputeExercisePrsFromWorkout(tx, writer, {
+        ownerId,
+        workoutId: entry.workoutId,
+        exerciseId: entry.exerciseId,
+        ...createPrLoaders(db),
+      });
+    }
+  }
+  return { updated: true, patchedPrSetCount };
+}
+
+export interface UpdateCustomExerciseOptions {
+  ownerId: Uuid;
+  exerciseId: Uuid;
+  /** `kind` can't change after creation, so it isn't here. */
+  patch: Omit<CustomExercisePatch, "kind">;
+}
+
+export interface UpdateCustomExerciseResult {
+  updated: boolean;
+  /** Sets whose `prKinds` changed because `sides` did. */
+  patchedPrSetCount: number;
+}
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+/**
+ * Updates a custom exercise owned by `ownerId`. Only changed fields are sent in
+ * the outbox patch; a no-op call writes nothing.
+ *
+ * Use this rather than `writer.patchCustomExercise` when `sides` may change:
+ * it recomputes the exercise's PRs across the owner's whole history, because
+ * entries that override `sides` now compare differently with those that don't.
+ */
+export async function updateCustomExercise(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: UpdateCustomExerciseOptions,
+): Promise<UpdateCustomExerciseResult> {
+  const { ownerId, exerciseId } = options;
+  const { name, equipment, primaryMuscles, secondaryMuscles, archived, sides } =
+    options.patch;
+  const existing = await tx.getCustomExercise(exerciseId);
+  if (!existing) {
+    throw new Error(`CustomExercise ${exerciseId} not found locally`);
+  }
+  assertOwned("customExercise", existing.ownerId, ownerId);
+
+  const patch: CustomExercisePatch = {
+    ...(name !== undefined && name !== existing.name ? { name } : {}),
+    ...(equipment !== undefined && equipment !== existing.equipment
+      ? { equipment }
+      : {}),
+    ...(primaryMuscles !== undefined &&
+    !sameStrings(primaryMuscles, existing.primaryMuscles)
+      ? { primaryMuscles }
+      : {}),
+    ...(secondaryMuscles !== undefined &&
+    !sameStrings(secondaryMuscles, existing.secondaryMuscles)
+      ? { secondaryMuscles }
+      : {}),
+    ...(archived !== undefined && archived !== existing.archived
+      ? { archived }
+      : {}),
+    ...(sides !== undefined && sides !== existing.sides ? { sides } : {}),
+  };
+  if (Object.keys(patch).length === 0) {
+    return { updated: false, patchedPrSetCount: 0 };
+  }
+
+  await writer.patchCustomExercise(tx, exerciseId, patch);
+  const { loadExerciseWorkoutsFrom } = createPrLoaders(db);
+  const patchedPrSetCount =
+    patch.sides === undefined
+      ? 0
+      : await recomputeExercisePrs(tx, writer, {
+          ownerId,
+          exerciseId,
+          ...(loadExerciseWorkoutsFrom ? { loadExerciseWorkoutsFrom } : {}),
+        });
+  return { updated: true, patchedPrSetCount };
 }
 
 export interface DeleteSetOptions {

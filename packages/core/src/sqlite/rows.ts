@@ -1,3 +1,4 @@
+import { normalizeSides } from "../protocol/sides.ts";
 import type { SyncEntity, Uuid } from "../protocol/types.ts";
 import type {
   OutboxEntry,
@@ -33,7 +34,7 @@ function num(row: SqlRow, column: string): number {
   return Number(row[column]);
 }
 
-function numOrNull(row: SqlRow, column: string): number | null {
+export function numOrNull(row: SqlRow, column: string): number | null {
   const value = row[column];
   return value === null || value === undefined ? null : Number(value);
 }
@@ -141,6 +142,7 @@ export const entryCodec: TableCodec<StoredExerciseEntry> = {
     "superset_group",
     "rest_seconds",
     "notes",
+    "sides",
     "sync_error",
   ],
   encode: (r) => [
@@ -152,6 +154,7 @@ export const entryCodec: TableCodec<StoredExerciseEntry> = {
     r.supersetGroup,
     r.restSeconds,
     r.notes,
+    r.sides,
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -163,6 +166,7 @@ export const entryCodec: TableCodec<StoredExerciseEntry> = {
     supersetGroup: numOrNull(r, "superset_group"),
     restSeconds: numOrNull(r, "rest_seconds"),
     notes: textOrNull(r, "notes"),
+    sides: normalizeSides(numOrNull(r, "sides")),
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
@@ -235,6 +239,7 @@ export const customExerciseCodec: TableCodec<StoredCustomExercise> = {
     "primary_muscles_json",
     "secondary_muscles_json",
     "archived",
+    "sides",
     "sync_error",
   ],
   encode: (r) => [
@@ -247,6 +252,7 @@ export const customExerciseCodec: TableCodec<StoredCustomExercise> = {
     JSON.stringify(r.primaryMuscles),
     JSON.stringify(r.secondaryMuscles),
     flag(r.archived),
+    r.sides,
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -259,6 +265,7 @@ export const customExerciseCodec: TableCodec<StoredCustomExercise> = {
     primaryMuscles: json(r, "primary_muscles_json"),
     secondaryMuscles: json(r, "secondary_muscles_json"),
     archived: bool(r, "archived"),
+    sides: normalizeSides(numOrNull(r, "sides")) ?? 1,
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,

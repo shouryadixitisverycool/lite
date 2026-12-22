@@ -79,6 +79,12 @@ The data tables have no foreign keys. The sync rules keep children whose parent 
 
 Workouts also store `started_at_ms` and `updated_at_ms`, sets store `completed_at_ms`, and reactions store `updated_at_ms`. Range queries and ordering use these integers, because wire timestamps don't all have the same number of fraction digits and so don't sort as strings.
 
+## Volume and per-side lifts
+
+A set's volume is weight x reps x `sides`. `exercise_entries.sides` is the entry's override and is usually null, which means "use the exercise's default": the library's, or `custom_exercises.sides`. Nothing writes the default onto a row, so a corrected default also corrects old workouts.
+
+SQL never sees the library's defaults. Queries that total volume use `VOLUME_COLUMNS_SQL` from `volume.ts` and group by exercise. SQL applies the overrides, and `groupVolumeG` applies each exercise's default in JS. There is no copy of the library in the database to go stale. Code that has the rows in memory calls `resolveEffectiveSides` and `setVolumeG`.
+
 ## Friends screen
 
 `store.getFriendsOverview({ nowMs })` returns, for each friend in the last pull's `owners` order:

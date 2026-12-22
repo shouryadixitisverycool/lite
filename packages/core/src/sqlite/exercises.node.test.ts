@@ -211,6 +211,7 @@ describe("SQLite exercise read helpers", () => {
         supersetGroup: null,
         restSeconds: null,
         notes: null,
+        sides: null,
         syncError: false,
       });
     });

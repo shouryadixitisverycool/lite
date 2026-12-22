@@ -15,6 +15,7 @@ import {
   type MetaResponse,
   PROTOCOL_VERSION,
   type PullResponse,
+  resolveEffectiveSides,
   type PushRequest,
   type PushResponse,
   reactionId,
@@ -793,6 +794,74 @@ describe("lite-server x @lite/core contract", {
       plannedSetId,
     ]);
     assert.equal(setRow.rows[0].reps, 7);
+  });
+
+  test("a sides override reaches a second device and a friend, and clears to null", async () => {
+    const workoutId = uuidv7();
+    const entryId = uuidv7();
+    const customId = uuidv7();
+    await alicePhone.write(async (tx, w) => {
+      await w.createCustomExercise(tx, customId, {
+        name: "Meadows Row",
+        kind: "weightReps",
+        sides: 2,
+      });
+      await w.createWorkout(tx, workoutId, {
+        title: "Rows",
+        startedAt: "2026-12-14T17:00:00.000Z",
+        finishedAt: "2026-12-14T18:00:00.000Z",
+      });
+      await w.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId: customId,
+        position: 0,
+      });
+      await w.createSet(tx, uuidv7(), {
+        workoutId,
+        entryId,
+        position: 0,
+        weightG: 30_000,
+        reps: 10,
+        completedAt: "2026-12-14T17:10:00.000Z",
+      });
+    });
+
+    const expectSides = async (
+      entrySides: 1 | null,
+      customSides: 1 | 2,
+      effective: 1 | 2,
+    ) => {
+      await alicePhone.sync();
+      await aliceTablet.sync();
+      await bobPhone.settle();
+      assert.deepEqual(alicePhone.store.getSyncErrors(), []);
+      for (const d of [alicePhone, aliceTablet, bobPhone]) {
+        const entry = d.store
+          .listEntries(workoutId)
+          .find((e) => e.id === entryId);
+        assert.ok(entry, `${d.name} has the entry`);
+        assert.equal(entry.sides, entrySides, `${d.name} entry sides`);
+        const customs = d.store.listCustomExercises(alicePhone.userId);
+        assert.equal(
+          customs.find((c) => c.id === customId)?.sides,
+          customSides,
+          `${d.name} custom sides`,
+        );
+        assert.equal(resolveEffectiveSides(entry, customs), effective, d.name);
+      }
+    };
+
+    await expectSides(null, 2, 2);
+    await alicePhone.write((tx, w) => w.patchEntry(tx, entryId, { sides: 1 }));
+    await expectSides(1, 2, 1);
+    await alicePhone.write((tx, w) =>
+      w.patchEntry(tx, entryId, { sides: null }),
+    );
+    await expectSides(null, 2, 2);
+    await alicePhone.write((tx, w) =>
+      w.patchCustomExercise(tx, customId, { sides: 1 }),
+    );
+    await expectSides(null, 1, 1);
   });
 
   test("a delete on one device beats an offline set on another", async () => {

@@ -15,3 +15,4 @@ export {
   type SqliteSyncStoreOptions,
 } from "./sqlite-store.ts";
 export * from "./sync-diagnostics.ts";
+export { readLastEntrySides } from "./volume.ts";

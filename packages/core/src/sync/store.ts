@@ -7,6 +7,7 @@ import {
   MAX_TITLE_LENGTH,
 } from "../protocol/constants.ts";
 import { createUuidv7Generator, reactionId } from "../protocol/ids.ts";
+import { normalizeSides } from "../protocol/sides.ts";
 import type {
   BodyWeightCreateFields,
   CustomExerciseCreateFields,
@@ -24,6 +25,7 @@ import type {
   RoutineFolderCreateFields,
   SetCreateFields,
   SetType,
+  Sides,
   SyncEntity,
   Timestamp,
   Uuid,
@@ -63,6 +65,11 @@ export interface StoredExerciseEntry {
   supersetGroup: number | null;
   restSeconds: number | null;
   notes: string | null;
+  /**
+   * The user's override for this entry, or null for the exercise's default.
+   * Use `resolveEffectiveSides` for the number that multiplies volume.
+   */
+  sides: Sides | null;
   syncError: boolean;
 }
 
@@ -93,6 +100,8 @@ export interface StoredCustomExercise {
   primaryMuscles: string[];
   secondaryMuscles: string[];
   archived: boolean;
+  /** The default for entries that don't override it. */
+  sides: Sides;
   syncError: boolean;
 }
 
@@ -480,6 +489,12 @@ function assertOptionalInteger(
   }
 }
 
+function assertOptionalSides(value: number | null | undefined): void {
+  if (value !== undefined && value !== null && normalizeSides(value) === null) {
+    throw new Error(`sides must be 1 or 2 (got ${value})`);
+  }
+}
+
 function assertOwned(entity: string, rowOwnerId: Uuid, ownerId: Uuid): void {
   if (rowOwnerId !== ownerId) {
     throw new Error(`Cannot modify ${entity} owned by another user`);
@@ -527,6 +542,7 @@ const ENTRY_FIELDS = [
   "supersetGroup",
   "restSeconds",
   "notes",
+  "sides",
 ] as const;
 const SET_FIELDS = [
   "workoutId",
@@ -549,6 +565,7 @@ const CUSTOM_EXERCISE_FIELDS = [
   "primaryMuscles",
   "secondaryMuscles",
   "archived",
+  "sides",
 ] as const;
 const ROUTINE_FOLDER_FIELDS = ["name", "position"] as const;
 const ROUTINE_FIELDS = [
@@ -678,6 +695,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertOptionalInteger("supersetGroup", fields.supersetGroup);
       assertOptionalIntRange("restSeconds", fields.restSeconds, 0, 3_600);
       assertOptionalNotes(fields.notes);
+      assertOptionalSides(fields.sides);
       await tx.upsertEntry({
         id,
         ownerId,
@@ -687,6 +705,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         supersetGroup: fields.supersetGroup ?? null,
         restSeconds: fields.restSeconds ?? null,
         notes: fields.notes ?? null,
+        sides: fields.sides ?? null,
         syncError: false,
       });
       return enqueueUpsert(tx, "exerciseEntry", id, sanitized, {
@@ -714,6 +733,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertOptionalInteger("supersetGroup", fields.supersetGroup);
       assertOptionalIntRange("restSeconds", fields.restSeconds, 0, 3_600);
       assertOptionalNotes(fields.notes);
+      assertOptionalSides(fields.sides);
       await tx.upsertEntry({
         ...existing,
         ...(fields.workoutId !== undefined
@@ -730,6 +750,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? { restSeconds: fields.restSeconds }
           : {}),
         ...(fields.notes !== undefined ? { notes: fields.notes } : {}),
+        ...(fields.sides !== undefined ? { sides: fields.sides } : {}),
       });
       return enqueueUpsert(tx, "exerciseEntry", id, sanitized, {
         parentWorkoutId: existing.workoutId,
@@ -873,6 +894,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         );
       }
       assertStringLength("name", fields.name, 1, MAX_TITLE_LENGTH);
+      assertOptionalSides(fields.sides);
       await tx.upsertCustomExercise({
         id,
         ownerId,
@@ -885,6 +907,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? [...fields.secondaryMuscles]
           : [],
         archived: fields.archived ?? false,
+        sides: fields.sides ?? 1,
         syncError: false,
       });
       return enqueueUpsert(tx, "customExercise", id, sanitized);
@@ -904,6 +927,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       if (fields.kind !== undefined && fields.kind !== existing.kind) {
         throw new Error("customExercise.kind is immutable");
       }
+      assertOptionalSides(fields.sides);
       await tx.upsertCustomExercise({
         ...existing,
         ...(fields.name !== undefined ? { name: fields.name } : {}),
@@ -918,6 +942,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? { secondaryMuscles: [...fields.secondaryMuscles] }
           : {}),
         ...(fields.archived !== undefined ? { archived: fields.archived } : {}),
+        ...(fields.sides !== undefined ? { sides: fields.sides } : {}),
       });
       return enqueueUpsert(tx, "customExercise", id, sanitized);
     },

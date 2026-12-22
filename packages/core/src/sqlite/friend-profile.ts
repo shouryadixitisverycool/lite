@@ -32,6 +32,7 @@ import {
   summarizeWorkoutsBatch,
 } from "./friends-internal.ts";
 import { selectSql, workoutCodec } from "./rows.ts";
+import { readFinishedSetTotals } from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // 1970-01-05 (UTC day index 4) was a Monday, so subtracting 4 aligns every
@@ -86,7 +87,7 @@ export interface FriendProfileStats {
   totalWorkouts: number;
   /** Finished workouts started in `[adjustedNowMs - 30d, adjustedNowMs]`. */
   workoutsLast30Days: number;
-  /** Sum of `weightG * reps` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
+  /** Sum of `weightG * reps * sides` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
   /** Count of completed sets across finished workouts. */
   totalCompletedSets: number;
@@ -363,12 +364,6 @@ export async function readFriendWorkouts(
   return readFriendWorkoutsUnchecked(db, options);
 }
 
-interface AggregateStatsRow {
-  total_completed_sets: number;
-  total_volume_g: number;
-  [column: string]: unknown;
-}
-
 interface TopExercisePrRow {
   exercise_id: string;
   set_id: string;
@@ -475,26 +470,12 @@ export async function readFriendProfile(
   );
 
   // 3. Aggregate volume & completed set count across finished workouts.
-  const aggRow = await db.get<AggregateStatsRow>(
-    `SELECT
-       COUNT(*) AS total_completed_sets,
-       COALESCE(
-         SUM(CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END),
-         0
-       ) AS total_volume_g
-     FROM workouts w INDEXED BY workouts_owner_finished
-     JOIN sets s INDEXED BY sets_workout ON s.workout_id = w.id
-     WHERE w.owner_id = ?
-       AND w.finished_at IS NOT NULL
-       AND +s.owner_id = ?
-       AND s.completed_at IS NOT NULL`,
-    [friendId, friendId],
-  );
+  const totals = await readFinishedSetTotals(db, friendId);
   const stats: FriendProfileStats = {
     totalWorkouts,
     workoutsLast30Days,
-    totalVolumeG: Number(aggRow?.total_volume_g ?? 0),
-    totalCompletedSets: Number(aggRow?.total_completed_sets ?? 0),
+    totalVolumeG: totals.volumeG,
+    totalCompletedSets: totals.completedSets,
   };
 
   // 4. Top exercise PRs: best non-warmup weighted set per exercise ranked by

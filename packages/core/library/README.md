@@ -29,3 +29,22 @@ From [`docs/sync/data-model.md`](../../../docs/sync/data-model.md#seeded-exercis
 2. **Never remove an entry.** To hide an exercise from pickers without breaking old workouts, add its upstream `free-exercise-db` source ID to `HIDDEN_SOURCE_IDS` in [`scripts/build-exercise-library.mjs`](../../../scripts/build-exercise-library.mjs), bump `LIBRARY_VERSION`, and regenerate (`node scripts/build-exercise-library.mjs && pnpm format`).
 3. **Bump `LIBRARY_VERSION`** in `scripts/build-exercise-library.mjs` (top-level `libraryVersion` integer) whenever `exercises.json` changes.
 4. Names, muscles, equipment, and instructions may be corrected in place without changing `id`.
+
+## Per-side exercises
+
+`"sides": 2` marks an exercise whose weight and reps you log per side, so volume counts each set twice. The key is there only when it is 2. Without it, an exercise counts once. An entry can override its exercise (see [per-side lifts](../../../docs/sync/data-model.md#per-side-lifts)).
+
+`TWO_SIDED_SOURCE_IDS` in the generator lists all 191 of them by upstream source ID, out of 552 `weightReps` exercises. Read the instructions before you add one, because names mislead. `Incline_Bench_Pull` is filed under barbell but uses a dumbbell in each hand, and `Seated_Triceps_Press` is one dumbbell held in both.
+
+| Counts twice | Counts once |
+|---|---|
+| A dumbbell or kettlebell in each hand, lunges and squats included | One weight in both hands: goblet squat, pullover, two-handed overhead extension |
+| One arm or leg lifting its own load, then the other: one-arm rows, single-leg extensions, one-arm landmine presses | Barbell, EZ bar and machine lifts done with both arms or both legs, and barbell lunges and split squats |
+| A separate cable in each hand, such as crossovers | One cable or attachment pulled with both hands |
+
+It is never 4, so dumbbell lunges are 2. When the instructions leave it unclear, leave the exercise off. These are off for that reason:
+
+- Side bends, single-kettlebell windmills, Turkish get-ups, one-arm overhead squats and the one-arm side deadlift. The torso or the whole body does the work around one weight.
+- `Cable_Chest_Press`, `Incline_Cable_Chest_Press` and `Seated_Cable_Shoulder_Press`. The instructions don't say whether the two handles share a stack.
+
+Changing the list changes the volume of every past set of that exercise that has no override, for the user and their friends, as soon as they update the app.

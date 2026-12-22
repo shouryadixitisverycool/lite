@@ -148,7 +148,7 @@ describe("updateWorkoutMeta & updateExerciseEntryMeta", () => {
         supersetGroup: 2,
       }),
     );
-    expect(res1).toEqual({ updated: true });
+    expect(res1).toEqual({ updated: true, patchedPrSetCount: 0 });
     expect(inspect.getOutbox()).toHaveLength(beforeCount + 1);
     expect(inspect.listEntries(wId)[0]).toMatchObject({
       notes: "Pause 1s on chest",
@@ -165,7 +165,7 @@ describe("updateWorkoutMeta & updateExerciseEntryMeta", () => {
         supersetGroup: null,
       }),
     );
-    expect(res2).toEqual({ updated: true });
+    expect(res2).toEqual({ updated: true, patchedPrSetCount: 0 });
     expect(inspect.getOutbox().at(-1)?.fields).toEqual({
       restSeconds: null,
       supersetGroup: null,
@@ -184,7 +184,7 @@ describe("updateWorkoutMeta & updateExerciseEntryMeta", () => {
         notes: "Pause 1s on chest",
       }),
     );
-    expect(noop).toEqual({ updated: false });
+    expect(noop).toEqual({ updated: false, patchedPrSetCount: 0 });
     expect(inspect.getOutbox()).toHaveLength(beforeCount + 2);
   });
 });

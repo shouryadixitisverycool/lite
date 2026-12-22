@@ -17,7 +17,7 @@ export const FREE_EXERCISE_DB_REPO = "yuhonas/free-exercise-db";
 export const FREE_EXERCISE_DB_COMMIT =
   "a304abf2afcf2d2e89db658431f2a1ae52b5ebf1";
 export const FREE_EXERCISE_DB_URL = `https://raw.githubusercontent.com/${FREE_EXERCISE_DB_REPO}/${FREE_EXERCISE_DB_COMMIT}/dist/exercises.json`;
-export const LIBRARY_VERSION = 1;
+export const LIBRARY_VERSION = 2;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -44,6 +44,224 @@ const REQUIRED_SOURCE_IDS = [
  * catalog — add their source ID here, bump `LIBRARY_VERSION`, and regenerate.
  */
 export const HIDDEN_SOURCE_IDS = new Set([]);
+
+/**
+ * Upstream source IDs whose logged weight and reps are per side, so volume
+ * counts them twice (`"sides": 2`). Classified by reading each exercise's
+ * instructions, because names mislead: `Incline_Bench_Pull` is filed under
+ * barbell and uses two dumbbells, `Seated_Triceps_Press` is one dumbbell in
+ * both hands.
+ *
+ * On the list: a weight in each hand, a cable in each hand, or one arm or leg
+ * lifting its own load before the other takes a turn. Never 4, so dumbbell
+ * lunges are here once.
+ *
+ * Left off: one weight held in both hands, and any bar, machine or single cable
+ * moved with both arms or both legs, barbell lunges and split squats included.
+ * Also left off as unclear: lifts where the torso or the whole body does the
+ * work around one weight (side bends, single-kettlebell windmills, Turkish
+ * get-ups, one-arm overhead squats, the one-arm side deadlift), and seated
+ * cable presses that don't say whether the handles share a stack.
+ *
+ * After a change, bump `LIBRARY_VERSION` and regenerate.
+ */
+export const TWO_SIDED_SOURCE_IDS = new Set([
+  // Dumbbells
+  "Alternate_Hammer_Curl",
+  "Alternate_Incline_Dumbbell_Curl",
+  "Alternating_Deltoid_Raise",
+  "Arnold_Dumbbell_Press",
+  "Around_The_Worlds",
+  "Bent_Over_Dumbbell_Rear_Delt_Raise_With_Head_On_Bench",
+  "Bent_Over_Two-Dumbbell_Row",
+  "Bent_Over_Two-Dumbbell_Row_With_Palms_In",
+  "Concentration_Curls",
+  "Cross_Body_Hammer_Curl",
+  "Cuban_Press",
+  "Decline_Dumbbell_Bench_Press",
+  "Decline_Dumbbell_Flyes",
+  "Decline_Dumbbell_Triceps_Extension",
+  "Dumbbell_Alternate_Bicep_Curl",
+  "Dumbbell_Bench_Press",
+  "Dumbbell_Bench_Press_with_Neutral_Grip",
+  "Dumbbell_Bicep_Curl",
+  "Dumbbell_Clean",
+  "Dumbbell_Floor_Press",
+  "Dumbbell_Flyes",
+  "Dumbbell_Incline_Row",
+  "Dumbbell_Incline_Shoulder_Raise",
+  "Dumbbell_Lunges",
+  "Dumbbell_Lying_One-Arm_Rear_Lateral_Raise",
+  "Dumbbell_Lying_Pronation",
+  "Dumbbell_Lying_Rear_Lateral_Raise",
+  "Dumbbell_Lying_Supination",
+  "Dumbbell_One-Arm_Shoulder_Press",
+  "Dumbbell_One-Arm_Triceps_Extension",
+  "Dumbbell_One-Arm_Upright_Row",
+  "Dumbbell_Prone_Incline_Curl",
+  "Dumbbell_Raise",
+  "Dumbbell_Rear_Lunge",
+  "Dumbbell_Scaption",
+  "Dumbbell_Seated_One-Leg_Calf_Raise",
+  "Dumbbell_Shoulder_Press",
+  "Dumbbell_Shrug",
+  "Dumbbell_Squat",
+  "Dumbbell_Squat_To_A_Bench",
+  "Dumbbell_Step_Ups",
+  "Dumbbell_Tricep_Extension_-Pronated_Grip",
+  "External_Rotation",
+  "Flexor_Incline_Dumbbell_Curls",
+  "Front_Dumbbell_Raise",
+  "Front_Incline_Dumbbell_Raise",
+  "Front_Two-Dumbbell_Raise",
+  "Hammer_Curls",
+  "Hammer_Grip_Incline_DB_Bench_Press",
+  "Incline_Dumbbell_Bench_With_Palms_Facing_In",
+  "Incline_Dumbbell_Curl",
+  "Incline_Dumbbell_Flyes",
+  "Incline_Dumbbell_Flyes_-_With_A_Twist",
+  "Incline_Dumbbell_Press",
+  "Incline_Hammer_Curls",
+  "Incline_Inner_Biceps_Curl",
+  "Iron_Cross",
+  "Lying_Dumbbell_Tricep_Extension",
+  "Lying_One-Arm_Lateral_Raise",
+  "Lying_Rear_Delt_Raise",
+  "Lying_Supine_Dumbbell_Curl",
+  "Middle_Back_Shrug",
+  "One-Arm_Dumbbell_Row",
+  "One-Arm_Flat_Bench_Dumbbell_Flye",
+  "One-Arm_Incline_Lateral_Raise",
+  "One-Arm_Side_Laterals",
+  "One_Arm_Dumbbell_Bench_Press",
+  "One_Arm_Dumbbell_Preacher_Curl",
+  "One_Arm_Pronated_Dumbbell_Triceps_Extension",
+  "One_Arm_Supinated_Dumbbell_Triceps_Extension",
+  "Palms-Down_Dumbbell_Wrist_Curl_Over_A_Bench",
+  "Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench",
+  "Power_Partials",
+  "Preacher_Hammer_Dumbbell_Curl",
+  "Reverse_Flyes",
+  "Reverse_Flyes_With_External_Rotation",
+  "Seated_Bent-Over_One-Arm_Dumbbell_Triceps_Extension",
+  "Seated_Bent-Over_Rear_Delt_Raise",
+  "Seated_Bent-Over_Two-Arm_Dumbbell_Triceps_Extension",
+  "Seated_Dumbbell_Curl",
+  "Seated_Dumbbell_Inner_Biceps_Curl",
+  "Seated_Dumbbell_Palms-Down_Wrist_Curl",
+  "Seated_Dumbbell_Palms-Up_Wrist_Curl",
+  "Seated_Dumbbell_Press",
+  "Seated_One-Arm_Dumbbell_Palms-Down_Wrist_Curl",
+  "Seated_One-Arm_Dumbbell_Palms-Up_Wrist_Curl",
+  "Seated_Side_Lateral_Raise",
+  "See-Saw_Press_Alternating_Side_Press",
+  "Side_Lateral_Raise",
+  "Side_Laterals_to_Front_Raise",
+  "Spell_Caster",
+  "Split_Squat_with_Dumbbells",
+  "Standing_Alternating_Dumbbell_Press",
+  "Standing_Bent-Over_One-Arm_Dumbbell_Triceps_Extension",
+  "Standing_Bent-Over_Two-Arm_Dumbbell_Triceps_Extension",
+  "Standing_Concentration_Curl",
+  "Standing_Dumbbell_Calf_Raise",
+  "Standing_Dumbbell_Press",
+  "Standing_Dumbbell_Reverse_Curl",
+  "Standing_Dumbbell_Straight-Arm_Front_Delt_Raise_Above_Head",
+  "Standing_Dumbbell_Upright_Row",
+  "Standing_Inner-Biceps_Curl",
+  "Standing_One-Arm_Dumbbell_Curl_Over_Incline_Bench",
+  "Standing_One-Arm_Dumbbell_Triceps_Extension",
+  "Standing_Palm-In_One-Arm_Dumbbell_Press",
+  "Standing_Palms-In_Dumbbell_Press",
+  "Stiff-Legged_Dumbbell_Deadlift",
+  "Tate_Press",
+  "Tricep_Dumbbell_Kickback",
+  "Two-Arm_Dumbbell_Preacher_Curl",
+  "Zottman_Curl",
+  "Zottman_Preacher_Curl",
+  // Kettlebells
+  "Alternating_Floor_Press",
+  "Alternating_Hang_Clean",
+  "Alternating_Kettlebell_Press",
+  "Alternating_Kettlebell_Row",
+  "Alternating_Renegade_Row",
+  "Bent_Press",
+  "Bottoms-Up_Clean_From_The_Hang_Position",
+  "Double_Kettlebell_Alternating_Hang_Clean",
+  "Double_Kettlebell_Jerk",
+  "Double_Kettlebell_Push_Press",
+  "Double_Kettlebell_Snatch",
+  "Double_Kettlebell_Windmill",
+  "Extended_Range_One-Arm_Kettlebell_Floor_Press",
+  "Front_Squats_With_Two_Kettlebells",
+  "Kettlebell_Arnold_Press",
+  "Kettlebell_Dead_Clean",
+  "Kettlebell_Hang_Clean",
+  "Kettlebell_One-Legged_Deadlift",
+  "Kettlebell_Seated_Press",
+  "Kettlebell_Seesaw_Press",
+  "Kettlebell_Thruster",
+  "Leg-Over_Floor_Press",
+  "One-Arm_Kettlebell_Clean",
+  "One-Arm_Kettlebell_Clean_and_Jerk",
+  "One-Arm_Kettlebell_Floor_Press",
+  "One-Arm_Kettlebell_Jerk",
+  "One-Arm_Kettlebell_Military_Press_To_The_Side",
+  "One-Arm_Kettlebell_Para_Press",
+  "One-Arm_Kettlebell_Push_Press",
+  "One-Arm_Kettlebell_Row",
+  "One-Arm_Kettlebell_Snatch",
+  "One-Arm_Kettlebell_Split_Jerk",
+  "One-Arm_Kettlebell_Split_Snatch",
+  "One-Arm_Kettlebell_Swings",
+  "One-Arm_Open_Palm_Kettlebell_Clean",
+  "Two-Arm_Kettlebell_Clean",
+  "Two-Arm_Kettlebell_Jerk",
+  "Two-Arm_Kettlebell_Military_Press",
+  "Two-Arm_Kettlebell_Row",
+  // Cables
+  "Alternating_Cable_Shoulder_Press",
+  "Bent_Over_Low-Pulley_Side_Lateral",
+  "Bosu_Ball_Cable_Crunch_With_Side_Bends",
+  "Cable_Crossover",
+  "Cable_Deadlifts",
+  "Cable_Hip_Adduction",
+  "Cable_Internal_Rotation",
+  "Cable_Iron_Cross",
+  "Cable_One_Arm_Tricep_Extension",
+  "Cable_Rear_Delt_Fly",
+  "Cable_Seated_Lateral_Raise",
+  "Cable_Shoulder_Press",
+  "External_Rotation_with_Cable",
+  "Flat_Bench_Cable_Flyes",
+  "Front_Cable_Raise",
+  "Full_Range-Of-Motion_Lat_Pulldown",
+  "High_Cable_Curls",
+  "Incline_Cable_Flye",
+  "Kneeling_Single-Arm_High_Pulley_Row",
+  "Low_Cable_Crossover",
+  "One-Legged_Cable_Kickback",
+  "One_Arm_Lat_Pulldown",
+  "Overhead_Cable_Curl",
+  "Seated_One-arm_Cable_Pulley_Rows",
+  "Shotgun_Row",
+  "Single-Arm_Cable_Crossover",
+  "Standing_Cable_Chest_Press",
+  "Standing_Low-Pulley_Deltoid_Raise",
+  "Standing_Low-Pulley_One-Arm_Triceps_Extension",
+  "Standing_One-Arm_Cable_Curl",
+  // Barbell, machine and medicine ball
+  "Bent_Over_One-Arm_Long_Bar_Row",
+  "Incline_Bench_Pull",
+  "One-Arm_Long_Bar_Row",
+  "One-Arm_Medicine_Ball_Slam",
+  "One_Arm_Floor_Press",
+  "Single-Arm_Linear_Jammer",
+  "Single-Leg_Leg_Extension",
+  "Smith_Machine_One-Arm_Upright_Row",
+  "Standing_Leg_Curl",
+  "Supine_One-Arm_Overhead_Throw",
+]);
 
 const MUSCLE_MAP = {
   abdominals: "abdominals",
@@ -297,13 +515,17 @@ function normalizeInstructions(rawInstructions, sourceId) {
 
 export function buildExerciseLibrary(
   rawEntries,
-  { hiddenSourceIds = HIDDEN_SOURCE_IDS } = {},
+  {
+    hiddenSourceIds = HIDDEN_SOURCE_IDS,
+    twoSidedSourceIds = TWO_SIDED_SOURCE_IDS,
+  } = {},
 ) {
   if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
     throw new Error("Expected non-empty array of free-exercise-db entries");
   }
 
   const hiddenSet = new Set(hiddenSourceIds);
+  const twoSidedSet = new Set(twoSidedSourceIds);
   const seenSourceIds = new Set();
   const seenUuids = new Set();
   const exercises = [];
@@ -355,6 +577,14 @@ export function buildExerciseLibrary(
     if (hiddenSet.has(sourceId)) {
       entry.hidden = true;
     }
+    if (twoSidedSet.has(sourceId)) {
+      if (kind !== "weightReps") {
+        throw new Error(
+          `TWO_SIDED_SOURCE_IDS contains "${sourceId}", which is ${kind}, not weightReps`,
+        );
+      }
+      entry.sides = 2;
+    }
     exercises.push(entry);
   }
 
@@ -375,6 +605,14 @@ export function buildExerciseLibrary(
     if (!seenSourceIds.has(hiddenId)) {
       throw new Error(
         `HIDDEN_SOURCE_IDS contains unknown exercise source ID "${hiddenId}"`,
+      );
+    }
+  }
+
+  for (const twoSidedId of twoSidedSet) {
+    if (!seenSourceIds.has(twoSidedId)) {
+      throw new Error(
+        `TWO_SIDED_SOURCE_IDS contains unknown exercise source ID "${twoSidedId}"`,
       );
     }
   }

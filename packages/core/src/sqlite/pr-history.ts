@@ -1,3 +1,4 @@
+import { getLibraryExercise } from "../library/catalog.ts";
 import type { StoredWorkout } from "../sync/store.ts";
 import {
   createPrDetector,
@@ -19,6 +20,10 @@ type PriorPrBestsRow = {
   max_distance_m: number | null;
 };
 
+// The first two parameters are the library default (null when the exercise isn't
+// in the library) and the exercise ID. The custom_exercises subquery doesn't
+// depend on the outer row, so SQLite runs it at most once per statement.
+//
 // Unary `+` on `w.owner_id` and `s.owner_id` keeps the defensive owner check
 // while preventing SQLite's planner (without ANALYZE) from picking `sets_owner`
 // or `workouts_owner_*` over `exercise_entries_owner_exercise` -> PK -> `sets_entry`.
@@ -33,7 +38,13 @@ SELECT
   ) AS max_scaled_one_rm,
   MAX(
     CASE
-      WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps
+      WHEN s.weight_g > 0 AND s.reps > 0 THEN
+        s.weight_g * s.reps * COALESCE(
+          e.sides,
+          ?,
+          (SELECT c.sides FROM custom_exercises c WHERE c.id = ?),
+          1
+        )
     END
   ) AS max_volume,
   MAX(CASE WHEN s.reps > 0 THEN s.reps END) AS max_reps,
@@ -92,8 +103,12 @@ export async function readPriorExercisePrBests(
   query: PriorExercisePrQuery,
 ): Promise<ExercisePrBests> {
   const beforeMs = Date.parse(query.beforeStartedAt);
+  const library = getLibraryExercise(query.exerciseId);
+  const librarySides = library === null ? null : (library.sides ?? 1);
   const row = Number.isFinite(beforeMs)
     ? await db.get<PriorPrBestsRow>(PRIOR_BY_MS_SQL, [
+        librarySides,
+        query.exerciseId,
         query.ownerId,
         query.exerciseId,
         query.ownerId,
@@ -102,6 +117,8 @@ export async function readPriorExercisePrBests(
         query.ownerId,
       ])
     : await db.get<PriorPrBestsRow>(PRIOR_BY_FALLBACK_SQL, [
+        librarySides,
+        query.exerciseId,
         query.ownerId,
         query.exerciseId,
         query.ownerId,

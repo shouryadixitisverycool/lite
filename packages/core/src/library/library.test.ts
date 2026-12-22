@@ -50,6 +50,7 @@ function makeCustom(
     primaryMuscles: ["chest"],
     secondaryMuscles: [],
     archived: false,
+    sides: 1,
     syncError: false,
     ...overrides,
   };
@@ -102,7 +103,7 @@ describe("taxonomy", () => {
 
 describe("seeded exercise library", () => {
   it("has valid schema, unique UUIDs, and canonical taxonomy across all entries", () => {
-    expect(EXERCISE_LIBRARY_VERSION).toBe(1);
+    expect(EXERCISE_LIBRARY_VERSION).toBe(2);
     expect(ALL_LIBRARY_EXERCISES.length).toBeGreaterThanOrEqual(880);
     expect(LIBRARY_EXERCISES.length).toBe(ALL_LIBRARY_EXERCISES.length);
 
@@ -322,6 +323,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000205",
@@ -334,6 +336,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000204",
@@ -346,6 +349,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000203",
@@ -358,6 +362,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000202",
@@ -370,6 +375,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000201",
@@ -382,6 +388,7 @@ describe("searchExercises", () => {
         source: "custom",
         archived: false,
         hidden: false,
+        sides: 1,
       },
     ];
 
@@ -472,6 +479,7 @@ describe("searchExercises", () => {
       source: "custom",
       archived: false,
       hidden: false,
+      sides: 1,
     };
 
     expect(searchExercises([ezBackExercise], { query: "ezbar" })).toEqual([
@@ -529,6 +537,7 @@ describe("searchExercises", () => {
         source: "library",
         archived: false,
         hidden: true,
+        sides: 1,
       },
     ];
 

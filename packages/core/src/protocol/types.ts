@@ -16,6 +16,11 @@ export type ExerciseKind =
   | "duration"
   | "weightDuration"
   | "distanceDuration";
+/**
+ * How many times a set's weight x reps counts toward volume. 2 means the user
+ * logs one side (one dumbbell, one arm) and lifts two.
+ */
+export type Sides = 1 | 2;
 
 export type SyncEntity =
   | "profile"
@@ -92,6 +97,8 @@ export interface PullExerciseEntry {
   supersetGroup: number | null;
   restSeconds: number | null;
   notes: string | null;
+  /** Overrides the exercise's default. Null or missing means "use the default". */
+  sides?: Sides | null;
   sets: PullWorkoutSet[];
 }
 
@@ -118,6 +125,8 @@ export interface PullCustomExercise {
   primaryMuscles: string[];
   secondaryMuscles: string[];
   archived: boolean;
+  /** Missing on servers older than protocol 2, which means 1. */
+  sides?: Sides;
 }
 
 export interface PullRoutineFolder {
@@ -207,6 +216,7 @@ export interface ExerciseEntryCreateFields {
   supersetGroup?: number | null;
   restSeconds?: number | null;
   notes?: string | null;
+  sides?: Sides | null;
 }
 
 export interface ExerciseEntryPatch {
@@ -216,6 +226,7 @@ export interface ExerciseEntryPatch {
   supersetGroup?: number | null;
   restSeconds?: number | null;
   notes?: string | null;
+  sides?: Sides | null;
 }
 
 export interface SetCreateFields {
@@ -253,6 +264,7 @@ export interface CustomExerciseCreateFields {
   primaryMuscles?: string[];
   secondaryMuscles?: string[];
   archived?: boolean;
+  sides?: Sides;
 }
 
 export interface CustomExercisePatch {
@@ -262,6 +274,7 @@ export interface CustomExercisePatch {
   primaryMuscles?: string[];
   secondaryMuscles?: string[];
   archived?: boolean;
+  sides?: Sides;
 }
 
 export interface RoutineFolderCreateFields {

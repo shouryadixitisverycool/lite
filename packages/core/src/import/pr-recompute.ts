@@ -1,6 +1,9 @@
-import type { PrKind, Timestamp, Uuid } from "../protocol/types.ts";
+import { setVolumeG } from "../library/sides.ts";
+import { normalizeSides } from "../protocol/sides.ts";
+import type { PrKind, Sides, Timestamp, Uuid } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow } from "../sqlite/driver.ts";
 import { readPriorExercisePrBests } from "../sqlite/pr-history.ts";
+import { readDefaultSides } from "../sqlite/volume.ts";
 import type {
   StoredWorkoutSet,
   SyncStore,
@@ -35,6 +38,7 @@ interface SetHistoryRow extends SqlRow {
   entry_id: string;
   exercise_id: string;
   entry_position: number;
+  entry_sides: number | null;
   set_id: string;
   set_position: number;
   set_type: string;
@@ -52,6 +56,8 @@ interface ParsedSetHistoryItem {
   entryId: Uuid;
   exerciseId: Uuid;
   entryPosition: number;
+  /** The entry's override, or null for the exercise's default. */
+  entrySides: Sides | null;
   setId: Uuid;
   setPosition: number;
   type: string;
@@ -70,6 +76,7 @@ SELECT
   e.id AS entry_id,
   e.exercise_id AS exercise_id,
   e.position AS entry_position,
+  e.sides AS entry_sides,
   s.id AS set_id,
   s.position AS set_position,
   s.type AS set_type,
@@ -118,15 +125,18 @@ function scaledEpley1RM(weightG: number, reps: number): number {
   return reps === 1 ? weightG * 30 : weightG * (30 + reps);
 }
 
-function extractMetrics(set: {
-  weightG: number | null;
-  reps: number | null;
-  durationS: number | null;
-  distanceM: number | null;
-}): ExercisePrBests {
+function extractMetrics(
+  set: {
+    weightG: number | null;
+    reps: number | null;
+    durationS: number | null;
+    distanceM: number | null;
+  },
+  sides: Sides,
+): ExercisePrBests {
   const weight = set.weightG !== null && set.weightG > 0 ? set.weightG : null;
   const reps = set.reps !== null && set.reps > 0 ? set.reps : null;
-  const volume = weight !== null && reps !== null ? weight * reps : null;
+  const volume = setVolumeG(set, sides) || null;
   const oneRm =
     weight !== null && reps !== null ? scaledEpley1RM(weight, reps) : null;
   const duration =
@@ -214,6 +224,7 @@ function decodeHistoryRow(row: SetHistoryRow): ParsedSetHistoryItem {
     entryId: String(row.entry_id),
     exerciseId: String(row.exercise_id),
     entryPosition: Number(row.entry_position),
+    entrySides: normalizeSides(numOrNull(row.entry_sides)),
     setId: String(row.set_id),
     setPosition: Number(row.set_position),
     type: String(row.set_type),
@@ -252,7 +263,7 @@ export function createSqliteHevyPrCompute(
     set: ImportedSetForPr,
   ): Promise<readonly PrKind[]> => {
     if (set.type === "warmup") return [];
-    if (!hasAnyPositiveMetric(extractMetrics(set))) return [];
+    if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
 
     let cache = txCache.get(tx);
     if (!cache) {
@@ -391,8 +402,10 @@ export function createSqliteHevyPrRecompute(
     }
 
     const updates: PrKindsUpdate[] = [];
+    const defaultSidesOf = await readDefaultSides(db, byExercise.keys());
 
     for (const [exerciseId, workoutsById] of byExercise) {
+      const defaultSides = defaultSidesOf(exerciseId);
       const workouts = Array.from(workoutsById.values());
       workouts.sort(
         (a, b) =>
@@ -437,7 +450,7 @@ export function createSqliteHevyPrRecompute(
           const runningBest: ExercisePrBests = { ...committedBest };
 
           for (const set of workout.eligible) {
-            const metrics = extractMetrics(set);
+            const metrics = extractMetrics(set, set.entrySides ?? defaultSides);
             const expected = computePrKindsFromMetrics(metrics, runningBest);
             mergeMetricsIntoBest(runningBest, metrics);
             mergeMetricsIntoBest(groupBest, metrics);

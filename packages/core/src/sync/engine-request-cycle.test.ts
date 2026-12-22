@@ -5,6 +5,7 @@ import {
   type LiveSocket,
   MemorySyncStore,
   type MetaResponse,
+  PROTOCOL_VERSION,
   type PullResponse,
   SyncEngine,
   type SyncEngineOptions,
@@ -90,7 +91,7 @@ function makeDefaultMeta(): MetaResponse {
   return {
     version: "0.1.0",
     commit: "deadbeef",
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     minProtocolVersion: 1,
   };
 }
@@ -654,7 +655,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     let pulls = 0;
     const engine = new SyncEngine({
       store,
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       selfUserId: null,
       scheduler,
       now: () => scheduler.nowMs,
@@ -692,7 +693,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
       await tx.setMetadata({
         firstSyncDone: true,
         cursor: "c-0",
-        lastProtocolVersion: 1,
+        lastProtocolVersion: PROTOCOL_VERSION,
       });
       await tx.appendOutbox({
         opId: "0193c8a1-0000-7000-8000-000000000001",
@@ -719,7 +720,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
       await tx.setMetadata({
         firstSyncDone: true,
         cursor: "c-0",
-        lastProtocolVersion: 1,
+        lastProtocolVersion: PROTOCOL_VERSION,
       });
       await tx.appendOutbox({
         opId: "0193c8a1-0000-7000-8000-000000000003",
@@ -847,7 +848,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     let failPush = false;
     const engine = new SyncEngine({
       store,
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       selfUserId: null,
       scheduler,
       now: () => scheduler.nowMs,
@@ -888,7 +889,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
       await tx.setMetadata({
         firstSyncDone: true,
         cursor: "c-0",
-        lastProtocolVersion: 1,
+        lastProtocolVersion: PROTOCOL_VERSION,
       });
       await tx.appendOutbox({
         opId: "0193c8a1-0000-7000-8000-000000000011",

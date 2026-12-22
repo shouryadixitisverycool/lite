@@ -82,6 +82,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         primaryMuscles: [],
         secondaryMuscles: [],
         archived: false,
+        sides: 1,
         syncError: false,
       });
       await tx.upsertRoutineFolder({
