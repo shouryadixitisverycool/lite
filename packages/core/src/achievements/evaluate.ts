@@ -14,7 +14,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 /** A gap this long before a workout earns "Welcome back". */
 const COMEBACK_GAP_MS = 28 * DAY_MS;
-const RECORD_DAY_EXERCISES = 3;
+const TRIPLE_RECORD_EXERCISES = 3;
 const SHARED_WORKOUT_MIN_MS = 10 * MINUTE_MS;
 /** Longer than this and someone forgot to press finish. */
 const SHARED_WORKOUT_MAX_SPAN_MS = 6 * HOUR_MS;
@@ -336,7 +336,8 @@ export function evaluateAchievements(
     track("volume").add(volumeG, by);
     track("distance").add(distanceM, by);
     track("records").add(recordSets, by);
-    if (recordExercises >= RECORD_DAY_EXERCISES) track("record_day").add(1, by);
+    if (recordExercises >= TRIPLE_RECORD_EXERCISES)
+      track("triple_record").add(1, by);
     if (!hadWholeBody && areas.size === BODY_AREA_COUNT) {
       track("whole_body_week").add(1, by);
     }

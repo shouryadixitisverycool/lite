@@ -33,10 +33,23 @@ const FINISHED_IN_RANGE = `w.owner_id = ?
   AND w.started_at_ms >= ?
   AND w.started_at_ms < ?`;
 
+/** For a query over `workouts w`: the same workouts `readTrainingWorkouts` keeps. */
+export const HAS_COMPLETED_SET_SQL = `EXISTS (
+  SELECT 1
+  FROM exercise_entries e INDEXED BY exercise_entries_workout
+  JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
+  WHERE e.workout_id = w.id
+    AND +e.owner_id = w.owner_id
+    AND +s.owner_id = w.owner_id
+    AND +s.workout_id = w.id
+    AND s.completed_at IS NOT NULL
+)`;
+
 const SPANS_SQL = `
 SELECT w.started_at_ms, w.finished_at
 FROM workouts w INDEXED BY workouts_owner_finished
-WHERE ${FINISHED_IN_RANGE}`;
+WHERE ${FINISHED_IN_RANGE}
+  AND ${HAS_COMPLETED_SET_SQL}`;
 
 const IS_WORKING = "s.type != 'warmup'";
 // Scaled Epley 1RM (see `ExercisePrBests`), then weight, in one integer. SQL
@@ -273,14 +286,20 @@ function decodeCheers(rows: readonly Record<string, unknown>[]): Cheer[] {
   return cheers.sort((a, b) => a.atMs - b.atMs);
 }
 
+/** Anyone who isn't a friend is you: `owners` is empty until the first pull. */
 export async function readOwner(
   db: SqlDatabase,
   ownerId: Uuid,
-): Promise<{ isSelf: boolean; friends: PullOwner[] }> {
-  const { allOwners, friends } = await readAllOwners(db);
+): Promise<{
+  isSelf: boolean;
+  friends: PullOwner[];
+  ownerNames: Record<Uuid, string>;
+}> {
+  const { friends, ownerNames } = await readAllOwners(db);
   return {
-    isSelf: allOwners.some((o) => o.self && o.userId === ownerId),
+    isSelf: !friends.some((f) => f.userId === ownerId),
     friends,
+    ownerNames,
   };
 }
 

@@ -37,8 +37,8 @@ export async function readAchievements(
 
 /**
  * What a finished workout newly earned. Call it once, right after a finish
- * that `WatchRelay.finishWorkout` or `SetActions` made.
- * `finishWorkoutReturningAchievements` does both in one transaction.
+ * that `WatchRelay.finishWorkout` or `SetActions` made. Without a watch,
+ * `finishWorkoutReturningAchievements` does both.
  *
  * Empty until the first sync is done: with half the history still on the
  * server, a hundredth workout would look like a first one.

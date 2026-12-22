@@ -1,7 +1,7 @@
 import type { NewAchievement } from "../achievements/index.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { readAchievementsEarnedByWorkout } from "../sqlite/achievements.ts";
-import type { SqlDatabase } from "../sqlite/driver.ts";
+import type { SqliteSyncStore } from "../sqlite/sqlite-store.ts";
 import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
 
 /**
@@ -30,6 +30,8 @@ export interface FinishWorkoutOptions {
   finishedAt: Timestamp;
   /** Device clock in ms. */
   nowMs: number;
+  /** Told when the workout is finished but reading its achievements failed. */
+  onAchievementsError?: ((error: unknown) => void) | undefined;
 }
 
 export interface FinishWorkoutResult {
@@ -40,26 +42,30 @@ export interface FinishWorkoutResult {
 
 /**
  * Finishes a workout and returns what it newly earned, for the finish screen
- * to celebrate. This is the only call that reports an achievement as new.
+ * to celebrate. The finish commits first, so a failed read can't undo it.
  *
- * `db` must be the connection behind `tx`, so the read sees the finish.
+ * With a watch, call `WatchRelay.finishWorkout` and then
+ * `readAchievementsEarnedByWorkout` instead.
  */
 export async function finishWorkoutReturningAchievements(
-  tx: SyncStoreTx,
+  store: SqliteSyncStore,
   writer: LocalWriter,
-  db: SqlDatabase,
   options: FinishWorkoutOptions,
 ): Promise<FinishWorkoutResult> {
-  const { ownerId, workoutId, finishedAt, nowMs } = options;
-  if (!(await finishWorkout(tx, writer, workoutId, finishedAt))) {
-    return { finished: false, newAchievements: [] };
+  const { workoutId, finishedAt } = options;
+  const finished = await store.transaction((tx) =>
+    finishWorkout(tx, writer, workoutId, finishedAt),
+  );
+  if (!finished) return { finished, newAchievements: [] };
+  try {
+    return {
+      finished,
+      newAchievements: await store.read((db) =>
+        readAchievementsEarnedByWorkout(db, options),
+      ),
+    };
+  } catch (error) {
+    options.onAchievementsError?.(error);
+    return { finished, newAchievements: [] };
   }
-  return {
-    finished: true,
-    newAchievements: await readAchievementsEarnedByWorkout(db, {
-      ownerId,
-      workoutId,
-      nowMs,
-    }),
-  };
 }

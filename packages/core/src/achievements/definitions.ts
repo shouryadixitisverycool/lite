@@ -160,9 +160,9 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
     [1, 10, 25, 50, 100, 250],
   ),
   counted(
-    "record_day",
+    "triple_record",
     "records",
-    "Three records in a day",
+    "Three records in one workout",
     "times",
     [1, 5, 10],
   ),

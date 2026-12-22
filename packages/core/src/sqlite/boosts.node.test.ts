@@ -105,6 +105,34 @@ describe("readBoosts", () => {
     });
   });
 
+  it("ignores a workout dated next week, and a first week back", async () => {
+    const h = await open();
+    await h.add({ at: ago(70), exercises: bench(100_000, 5) });
+    await h.add({ at: ago(1), exercises: bench(80_000, 5) });
+    expect(await h.find("best_week")).toBeUndefined();
+    await h.addAll(
+      Array.from({ length: 4 }, (_, i) => ({
+        at: ago(7 + i * 7),
+        exercises: bench(50_000, 5),
+      })),
+    );
+    await h.add({ at: ago(-6), exercises: bench(200_000, 10) });
+    expect(await h.find("best_week")).toMatchObject({
+      volumeG: 400_000,
+      workouts: 1,
+      sinceWeeks: 10,
+    });
+  });
+
+  it("doesn't call a streak the longest when an earlier one tied it", async () => {
+    const h = await open();
+    await h.addAll([0, 7, 14, 21, 28].map((d) => ({ at: ago(d) })));
+    await h.addAll([56, 63, 70, 77, 84].map((d) => ({ at: ago(d) })));
+    expect(await h.find("longest_streak")).toBeUndefined();
+    await h.add({ at: ago(35) });
+    expect(await h.find("longest_streak")).toMatchObject({ weeks: 6 });
+  });
+
   it("notices the longest streak, friends training today and new cheers", async () => {
     const h = await open();
     const mine = await h.addAll(
@@ -131,7 +159,7 @@ describe("readBoosts", () => {
     expect(await h.find("recent_cheers")).toEqual({
       kind: "recent_cheers",
       count: 1,
-      fromIds: [RIA],
+      from: [{ ownerId: RIA, displayName: "Ria" }],
       latestWorkoutId: workout.id,
     });
     expect(await h.boosts(2)).toHaveLength(2);

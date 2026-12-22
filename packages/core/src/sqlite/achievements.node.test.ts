@@ -89,6 +89,8 @@ describe("loadedWeight", () => {
     });
     // Hevy exports two decimals of a kilo.
     expect(loadedWeight(61_230)).toEqual({ value: 135, unit: "lb" });
+    expect(loadedWeight(120_200)).toEqual({ value: 265, unit: "lb" });
+    expect(loadedWeight(100_700)).toEqual({ value: 100.7, unit: "kg" });
   });
 });
 
@@ -261,7 +263,7 @@ describe("readAchievements", () => {
     expect((await h.get("volume")).value).toBe(1_000_000);
     expect((await h.get("distance")).tiersEarned).toBe(1);
     expect((await h.get("records")).value).toBe(3);
-    expect((await h.get("record_day")).value).toBe(1);
+    expect((await h.get("triple_record")).value).toBe(1);
     expect((await h.get("exercises_tried")).value).toBe(5);
   });
 
@@ -274,6 +276,9 @@ describe("readAchievements", () => {
     await h.add({ owner: RIA, at: "2026-12-09T10:55:00Z" });
     await h.add({ at: "2026-12-10T10:00:00Z" });
     await h.add({ owner: RIA, at: "2026-12-10T08:00:00Z", minutes: 12 * 60 });
+    // A friend's workout with nothing done in it isn't training together.
+    await h.add({ at: "2026-12-11T10:00:00Z" });
+    await h.add({ owner: RIA, at: "2026-12-11T10:00:00Z", exercises: [] });
     const at = "2026-12-11T09:00:00.000Z";
     await h.react({ from: RIA, to: SAM, workout: mine, at });
     await h.react({ from: RIA, to: SAM, workout: mine, at, removed: true });
@@ -331,14 +336,12 @@ describe("finishing a workout", () => {
     h: Awaited<ReturnType<typeof open>>,
     workoutId: string,
   ) {
-    return h.store.transaction((tx) =>
-      finishWorkoutReturningAchievements(tx, h.writerFor(SAM), h.db, {
-        ownerId: SAM,
-        workoutId,
-        finishedAt,
-        nowMs: NOW_MS,
-      }),
-    );
+    return finishWorkoutReturningAchievements(h.store, h.writerFor(SAM), {
+      ownerId: SAM,
+      workoutId,
+      finishedAt,
+      nowMs: NOW_MS,
+    });
   }
 
   it("returns what that workout added, one item per achievement, once", async () => {
@@ -388,6 +391,32 @@ describe("finishing a workout", () => {
       finished: true,
       newAchievements: [],
     });
+  });
+
+  it("keeps the finish when reading achievements fails", async () => {
+    const h = await open();
+    const today = await h.add({ at: "2026-12-16T10:00:00Z", minutes: null });
+    const boom = new Error("disk");
+    const errors: unknown[] = [];
+    h.store.read = () => Promise.reject(boom);
+    const result = await finishWorkoutReturningAchievements(
+      h.store,
+      h.writerFor(SAM),
+      {
+        ownerId: SAM,
+        workoutId: today.id,
+        finishedAt,
+        nowMs: NOW_MS,
+        onAchievementsError: (error) => errors.push(error),
+      },
+    );
+    expect(result).toEqual({ finished: true, newAchievements: [] });
+    expect(errors).toEqual([boom]);
+    const row = await h.db.get(
+      "SELECT finished_at FROM workouts WHERE id = ?",
+      [today.id],
+    );
+    expect(row?.finished_at).toBe(finishedAt);
   });
 
   it("works after a finish made through SetActions", async () => {

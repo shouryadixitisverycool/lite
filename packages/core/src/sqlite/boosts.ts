@@ -30,11 +30,13 @@ const RECENT_LIFT_MS = 28 * DAY_MS;
 const NEAR_RECORD_RATIO = 0.97;
 const RECENT_CHEERS_MS = 7 * DAY_MS;
 const MIN_WEEKS_FOR_BEST = 8;
+/** Of those weeks, so the first workout after a layoff isn't a "best week". */
+const MIN_TRAINED_WEEKS_FOR_BEST = 4;
 const MIN_STREAK_WEEKS = 4;
 /** Workouts averaged to tell whether one more would cross a volume tier. */
 const TYPICAL_WORKOUTS = 10;
 
-/** One workout away from an achievement tier, or as good as. */
+/** One more of what the achievement counts reaches its next tier. */
 export interface MilestoneNearBoost {
   kind: "milestone_near";
   achievementId: string;
@@ -74,13 +76,13 @@ export interface BestWeekBoost {
   isBestEver: boolean;
 }
 
-/** The current run of weeks is the longest one yet. */
+/** The current run of weeks is longer than every earlier one. */
 export interface LongestStreakBoost {
   kind: "longest_streak";
   weeks: number;
 }
 
-/** Friends who already finished a workout today. */
+/** Friends with a finished workout that started today. */
 export interface FriendsTrainedTodayBoost {
   kind: "friends_trained_today";
   friends: Array<{ ownerId: Uuid; displayName: string }>;
@@ -91,7 +93,7 @@ export interface RecentCheersBoost {
   kind: "recent_cheers";
   count: number;
   /** Most recent first, without repeats. */
-  fromIds: Uuid[];
+  from: Array<{ ownerId: Uuid; displayName: string | null }>;
   /** The workout with the newest reaction. */
   latestWorkoutId: Uuid;
 }
@@ -137,7 +139,8 @@ function milestoneNear(
   const recentStrength = new Set<string>();
   for (const { startedAtMs, exercises } of workouts) {
     if (startedAtMs < nowMs - RECENT_LIFT_MS) continue;
-    for (const { exerciseId } of exercises) {
+    for (const { exerciseId, workingSets } of exercises) {
+      if (workingSets === 0) continue;
       const id = STRENGTH_EXERCISE_IDS.get(exerciseId);
       if (id !== undefined) recentStrength.add(id);
     }
@@ -236,58 +239,59 @@ function bestWeek(
   workouts: readonly TrainingWorkout[],
   nowMs: number,
 ): BestWeekBoost | null {
-  let i = workouts.length - 1;
-  const takeWeek = (startMs: number) => {
-    let volumeG = 0;
-    let count = 0;
-    for (; i >= 0; i--) {
-      const workout = workouts[i] as TrainingWorkout;
-      if (workout.startedAtMs < startMs) break;
-      volumeG += volumeOf(workout);
-      count++;
-    }
-    return { volumeG, count };
-  };
-
-  const current = takeWeek(localMonday(nowMs));
-  if (current.volumeG <= 0) return null;
-  for (let sinceWeeks = 1; ; sinceWeeks++) {
-    const isBestEver = i < 0;
-    if (
-      isBestEver ||
-      takeWeek(localMonday(nowMs, sinceWeeks)).volumeG >= current.volumeG
-    ) {
-      // Running out of history means the week before held the first workout.
-      const weeks = isBestEver ? sinceWeeks - 1 : sinceWeeks;
-      return weeks < MIN_WEEKS_FOR_BEST
-        ? null
-        : {
-            kind: "best_week",
-            volumeG: current.volumeG,
-            workouts: current.count,
-            sinceWeeks: weeks,
-            isBestEver,
-          };
-    }
+  const byMonday = new Map<number, { volumeG: number; workouts: number }>();
+  for (const workout of workouts) {
+    const monday = localMonday(workout.startedAtMs);
+    const week = byMonday.get(monday) ?? { volumeG: 0, workouts: 0 };
+    byMonday.set(monday, week);
+    week.volumeG += volumeOf(workout);
+    week.workouts++;
   }
+  const thisMonday = localMonday(nowMs);
+  const current = byMonday.get(thisMonday);
+  if (!current || current.volumeG <= 0) return null;
+  byMonday.delete(thisMonday);
+
+  // Rounded, because a week with a clock change isn't exactly 7 days.
+  const earlier = Array.from(byMonday, ([monday, week]) => ({
+    weeksAgo: Math.round((thisMonday - monday) / (7 * DAY_MS)),
+    volumeG: week.volumeG,
+  }));
+  const trainedLately = earlier.filter(
+    (week) => week.weeksAgo <= MIN_WEEKS_FOR_BEST,
+  );
+  if (trainedLately.length < MIN_TRAINED_WEEKS_FOR_BEST) return null;
+  // Oldest first, so the last match is the most recent.
+  const asGood = earlier.findLast((week) => week.volumeG >= current.volumeG);
+  const sinceWeeks = (asGood ?? earlier[0])?.weeksAgo ?? 0;
+  if (sinceWeeks < MIN_WEEKS_FOR_BEST) return null;
+  return {
+    kind: "best_week",
+    ...current,
+    sinceWeeks,
+    isBestEver: asGood === undefined,
+  };
 }
 
 function longestStreak(
   workouts: readonly TrainingWorkout[],
   nowMs: number,
 ): LongestStreakBoost | null {
-  const { currentStreakWeeks, longestStreakWeeks } = computeWeeklyStreak(
-    workouts.map((w) => w.startedAtMs),
+  const starts = workouts.map((w) => w.startedAtMs);
+  const weeks = computeWeeklyStreak(starts, nowMs).currentStreakWeeks;
+  if (weeks < MIN_STREAK_WEEKS) return null;
+  const trainedThisWeek = (starts.at(-1) ?? 0) >= localMonday(nowMs);
+  const runStart = localMonday(nowMs, trainedThisWeek ? weeks - 1 : weeks);
+  const before = computeWeeklyStreak(
+    starts.filter((ms) => ms < runStart),
     nowMs,
-  );
-  return currentStreakWeeks >= MIN_STREAK_WEEKS &&
-    currentStreakWeeks === longestStreakWeeks
-    ? { kind: "longest_streak", weeks: currentStreakWeeks }
-    : null;
+  ).longestStreakWeeks;
+  return weeks > before ? { kind: "longest_streak", weeks } : null;
 }
 
 function recentCheers(
   cheers: readonly Cheer[],
+  ownerNames: Readonly<Record<Uuid, string>>,
   nowMs: number,
 ): RecentCheersBoost | null {
   const recent = cheers.filter((c) => c.atMs >= nowMs - RECENT_CHEERS_MS);
@@ -296,7 +300,10 @@ function recentCheers(
   return {
     kind: "recent_cheers",
     count: recent.length,
-    fromIds: Array.from(new Set(recent.map((c) => c.fromId).reverse())),
+    from: Array.from(
+      new Set(recent.map((c) => c.fromId).reverse()),
+      (ownerId) => ({ ownerId, displayName: ownerNames[ownerId] ?? null }),
+    ),
     latestWorkoutId: latest.workoutId,
   };
 }
@@ -346,8 +353,9 @@ export async function readBoosts(
   const { ownerId } = options;
   const nowMs = options.nowMs + (await readServerClockOffsetMs(db));
   const facts = await readAchievementFacts(db, ownerId);
-  const { workouts } = facts;
-  const { friends } = await readOwner(db, ownerId);
+  // A clock that was wrong can date a workout in the future.
+  const workouts = facts.workouts.filter((w) => w.startedAtMs <= nowMs);
+  const { friends, ownerNames } = await readOwner(db, ownerId);
 
   const nearRecord = liftNearRecord(workouts, nowMs);
   let namedRecord: LiftNearRecordBoost | null = null;
@@ -364,7 +372,7 @@ export async function readBoosts(
     milestoneNear(evaluateAchievements(facts, { nowMs }), workouts, nowMs),
     namedRecord,
     await friendsTrainedToday(db, friends, nowMs),
-    recentCheers(facts.social?.cheersReceived ?? [], nowMs),
+    recentCheers(facts.social?.cheersReceived ?? [], ownerNames, nowMs),
     longestStreak(workouts, nowMs),
   ]
     .filter((boost) => boost !== null)

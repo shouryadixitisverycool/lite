@@ -5,10 +5,13 @@ import type { SqlDatabase } from "./driver.ts";
 import { computeWeeklyStreak } from "./friend-profile.ts";
 import { readAllOwners, readServerClockOffsetMs } from "./friends-internal.ts";
 import {
+  HAS_COMPLETED_SET_SQL,
   oneRmG,
   primaryMusclesFrom,
   readCheersReceived,
   readExerciseInfo,
+  readFirstSyncDone,
+  readOwner,
   readTrainingWorkouts,
 } from "./training-facts.ts";
 
@@ -115,8 +118,10 @@ export interface Recap {
   status: "upcoming" | "partial" | "complete";
   /** No workouts in the period. Totals are 0 and lists are empty. */
   isEmpty: boolean;
-  /** The first workout ever is in this period. */
+  /** The first workout ever is in this period. False until `historyComplete`. */
   isFirst: boolean;
+  /** False until the first sync is done, while older workouts may still be missing. */
+  historyComplete: boolean;
   totals: RecapTotals;
   /** `null` when there is no training before this period to compare with. */
   previous: RecapComparison | null;
@@ -189,7 +194,10 @@ function localDate(ms: number): string {
   return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function assertPeriod(period: RecapPeriod): void {
+function assertOptions({ period, nowMs }: ReadGroupRecapOptions): void {
+  if (!Number.isFinite(nowMs)) {
+    throw new RangeError(`nowMs must be a finite number (got ${nowMs})`);
+  }
   const { year } = period;
   if (!Number.isInteger(year) || year < 1970 || year > 9999) {
     throw new RangeError(`year must be 1970 to 9999 (got ${year})`);
@@ -231,14 +239,20 @@ function periodStatus(
   return nowMs < endMs ? "partial" : "complete";
 }
 
-/** The moment in the previous period that matches `nowMs`, by calendar and clock. */
+/**
+ * The moment in the previous period that matches `nowMs`, by calendar and
+ * clock. A day that month doesn't have (February 30, or February 29 a year
+ * earlier) becomes the end of the month.
+ */
 function sameMomentBefore(nowMs: number, period: RecapPeriod): number {
-  const now = new Date(nowMs);
-  // February has no 30th, so March 30 lands in March again. The caller cuts
-  // that back to the end of February.
-  if (period.kind === "year") now.setFullYear(now.getFullYear() - 1);
-  else now.setMonth(now.getMonth() - 1);
-  return now.getTime();
+  const moment = new Date(nowMs);
+  const year = moment.getFullYear();
+  const month = moment.getMonth() - (period.kind === "year" ? 12 : 1);
+  const nextMonth = new Date(year, month + 1, 1);
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  if (moment.getDate() > lastDay) return nextMonth.getTime();
+  moment.setMonth(month);
+  return moment.getTime();
 }
 
 function sumTotals(workouts: readonly TrainingWorkout[]): RecapTotals {
@@ -283,10 +297,7 @@ async function trainedBefore(
      WHERE w.owner_id = ?
        AND w.finished_at IS NOT NULL
        AND w.started_at_ms < ?
-       AND EXISTS (
-         SELECT 1 FROM sets s INDEXED BY sets_workout
-         WHERE s.workout_id = w.id AND s.completed_at IS NOT NULL
-       )
+       AND ${HAS_COMPLETED_SET_SQL}
      LIMIT 1`,
     [ownerId, beforeMs],
   );
@@ -328,12 +339,7 @@ export async function readRecap(
   options: ReadRecapOptions,
 ): Promise<Recap> {
   const { ownerId, period } = options;
-  assertPeriod(period);
-  if (!Number.isFinite(options.nowMs)) {
-    throw new RangeError(
-      `nowMs must be a finite number (got ${options.nowMs})`,
-    );
-  }
+  assertOptions(options);
   const limit = Math.max(0, options.limit ?? DEFAULT_RECAP_LIST_LIMIT);
   const nowMs = options.nowMs + (await readServerClockOffsetMs(db));
   const { startMs, endMs } = periodBounds(period);
@@ -342,6 +348,7 @@ export async function readRecap(
   const workouts = await readTrainingWorkouts(db, ownerId, { startMs, endMs });
   const totals = sumTotals(workouts);
   const hasHistory = await trainedBefore(db, ownerId, startMs);
+  const historyComplete = await readFirstSyncDone(db);
 
   let previous: RecapComparison | null = null;
   if (hasHistory && status !== "upcoming") {
@@ -434,8 +441,7 @@ export async function readRecap(
     (a, b) =>
       b.workouts - a.workouts || ((a.weekday + 6) % 7) - ((b.weekday + 6) % 7),
   );
-  const { allOwners, ownerNames } = await readAllOwners(db);
-  const isSelf = allOwners.some((o) => o.self && o.userId === ownerId);
+  const { isSelf, ownerNames } = await readOwner(db, ownerId);
 
   return {
     ownerId,
@@ -444,7 +450,8 @@ export async function readRecap(
     endMs,
     status,
     isEmpty: workouts.length === 0,
-    isFirst: workouts.length > 0 && !hasHistory,
+    isFirst: historyComplete && workouts.length > 0 && !hasHistory,
+    historyComplete,
     totals,
     previous,
     bestLifts: Array.from(lifts.values())
@@ -489,7 +496,7 @@ export async function readGroupRecap(
   db: SqlDatabase,
   options: ReadGroupRecapOptions,
 ): Promise<GroupRecap> {
-  assertPeriod(options.period);
+  assertOptions(options);
   const { allOwners } = await readAllOwners(db);
   const members: GroupRecap["members"] = [];
   for (const owner of allOwners) {

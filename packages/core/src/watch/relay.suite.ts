@@ -1013,7 +1013,8 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       // The tap reached the phone's Data Layer, but no event has fired yet.
       const cmd = h.watch.done(fx.workoutId, s, T(30));
       h.transport.put(cmd);
-      await h.relay.finishWorkout(fx.workoutId, T(31));
+      expect(await h.relay.finishWorkout(fx.workoutId, T(31))).toBe(true);
+      expect(await h.relay.finishWorkout(fx.workoutId, T(32))).toBe(false);
 
       expect(setRow(h, s)?.completedAt).toBe(T(30));
       expect(h.store.listSets(fx.workoutId).map((r) => r.id)).toEqual([s]);

@@ -187,6 +187,20 @@ describe("readRecap", () => {
     await h.add({ at: "2026-01-05T10:00:00+05:30" });
     const again = await h.recap(month(2026, 3), "2026-03-30T12:00:00+05:30");
     expect(again.previous?.endMs).toBe(again.startMs);
+    // 2023 had no February 29, so the stretch ends with February 28.
+    const leap = await h.recap(
+      { kind: "year", year: 2024 },
+      "2024-02-29T18:00:00+05:30",
+    );
+    expect(leap.previous).toBeNull();
+    await h.add({ at: "2022-06-01T10:00:00+05:30" });
+    const leapAgain = await h.recap(
+      { kind: "year", year: 2024 },
+      "2024-02-29T18:00:00+05:30",
+    );
+    expect(leapAgain.previous?.endMs).toBe(
+      Date.parse("2023-03-01T00:00:00+05:30"),
+    );
   });
 
   it("handles the first ever, an empty and an upcoming period", async () => {
@@ -207,6 +221,12 @@ describe("readRecap", () => {
     await h.add({ at: "2026-11-10T10:00:00+05:30" });
     const first = await h.recap(month(2026, 11), now);
     expect(first).toMatchObject({ isFirst: true, previous: null });
+    await h.setMeta({ firstSyncDone: false });
+    expect(await h.recap(month(2026, 11), now)).toMatchObject({
+      isFirst: false,
+      historyComplete: false,
+    });
+    await h.setMeta({ firstSyncDone: true });
     const quiet = await h.recap(month(2026, 12), now);
     expect(quiet).toMatchObject({ isEmpty: true, isFirst: false });
     expect(quiet.previous?.change.workouts).toEqual({
