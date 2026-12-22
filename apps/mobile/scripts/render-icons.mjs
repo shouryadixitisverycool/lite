@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
+import { glyphs } from "../src/ui/icon-glyphs.ts";
 
 // The chosen direction (SPEC call 98). The others are "barbell" and "cell".
 const MARK = "wordmark";
@@ -56,11 +57,15 @@ write(
 );
 write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
 
-// Native headers take an image, not a component. Each platform tints it.
-const back = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24">&#xe5c4;</text></svg>`;
-for (const scale of [1, 2, 3, 4])
-  write(`images/back${scale === 1 ? "" : `@${scale}x`}.png`, back, 24 * scale);
-write("images/back-web.png", back, 96);
+// Native headers take an image, not a component. Android doesn't tint it, so dark mode has its own.
+const back = (ink) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24" fill="${ink}">&#${glyphs.arrow_back};</text></svg>`;
+for (const scale of [1, 2, 3, 4]) {
+  const suffix = scale === 1 ? "" : `@${scale}x`;
+  write(`images/back${suffix}.png`, back(INK), 24 * scale);
+  write(`images/back-dark${suffix}.png`, back(INK_DARK), 24 * scale);
+}
+write("images/back-web.png", back(INK), 96);
 
 // All directions side by side as round launcher icons, for the PR and SPEC.
 const tiles = DIRECTIONS.map(

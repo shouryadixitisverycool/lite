@@ -1,5 +1,14 @@
-/** The header's back arrow. Native headers take an image, not a component, and tint it. */
+/**
+ * The header's back arrow, which native headers take as an image. Android draws
+ * it as it is, so each mode has its own in the text colour. iOS tints it.
+ */
 export const backIcon = {
-  type: "image",
-  source: require("../../assets/images/back.png"),
+  light: {
+    type: "image",
+    source: require("../../assets/images/back.png"),
+  },
+  dark: {
+    type: "image",
+    source: require("../../assets/images/back-dark.png"),
+  },
 } as const;

@@ -54,7 +54,7 @@ export default function RootLayout() {
               <Stack
                 screenOptions={({ route }) => ({
                   presentation: "card",
-                  headerBackIcon: backIcon,
+                  headerBackIcon: backIcon[scheme],
                   ...(isTabRoute(route.name) && {
                     animation: "fade",
                     headerBackVisible: false,

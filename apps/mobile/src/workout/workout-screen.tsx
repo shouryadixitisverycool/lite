@@ -1779,7 +1779,7 @@ const useStyles = themedStyles((c, dark) => ({
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
-  syncTrouble: { color: c.error },
+  syncTrouble: { flexShrink: 1, color: c.error },
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },

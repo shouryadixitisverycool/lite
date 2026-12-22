@@ -10,6 +10,6 @@ export function useAppFonts(): boolean {
     [fonts.condensed]: require("../../assets/fonts/ArchivoExtraCondensed-Bold.ttf"),
     [ICON_FONT]: require("../../assets/fonts/LiteSymbols.ttf"),
   });
-  // A font that fails to load falls back to the browser's, which still reads.
+  // If a font fails to load, the app still opens. Text falls back to the browser's font and icons show as boxes.
   return loaded || error !== null;
 }
