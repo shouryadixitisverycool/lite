@@ -324,6 +324,7 @@ describe("SqliteSyncStore on disk", () => {
         supersetGroup: null,
         restSeconds: null,
         notes: null,
+        sides: null,
         syncError: false,
       });
       await tx.upsertSet(
@@ -364,6 +365,7 @@ describe("SqliteSyncStore on disk", () => {
         supersetGroup: null,
         restSeconds: null,
         notes: null,
+        sides: null,
         syncError: false,
       });
       await tx.upsertSet(set(u(0x112), u(0x110), u(0x111), RIA, 0, hours(3.3)));
@@ -399,7 +401,13 @@ describe("SqliteSyncStore on disk", () => {
     expect(ria?.lastWorkout?.completedSetCount).toBe(2);
     expect(ria?.lastWorkout?.exerciseIds).toEqual([BENCH]);
     expect(ria?.lastWorkout?.exercises).toEqual([
-      { entryId: u(0x101), exerciseId: BENCH, completedSetCount: 2 },
+      {
+        entryId: u(0x101),
+        exerciseId: BENCH,
+        sides: null,
+        effectiveSides: 1,
+        completedSetCount: 2,
+      },
     ]);
     expect(ria?.lastWorkout?.prSets).toHaveLength(1);
     expect(ria?.lastWorkout?.prSets[0]?.exerciseId).toBe(BENCH);
@@ -570,6 +578,7 @@ describe("SqliteSyncStore on disk", () => {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
       }

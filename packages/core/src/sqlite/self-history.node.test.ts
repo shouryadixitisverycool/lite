@@ -111,6 +111,7 @@ function makeEntry(
     supersetGroup: null,
     restSeconds: 120,
     notes: null,
+    sides: null,
     syncError: false,
     ...overrides,
   };
@@ -148,6 +149,7 @@ function makeCustomExercise(
     primaryMuscles: ["quadriceps"],
     secondaryMuscles: [],
     archived: false,
+    sides: 1,
     syncError: false,
     ...overrides,
   };
@@ -662,12 +664,16 @@ describe("readSelfWorkouts (keyset pagination)", () => {
           entryId: u(0x211),
           exerciseId: LIB_BENCH,
           exerciseName: "Barbell Bench Press - Medium Grip",
+          sides: null,
+          effectiveSides: 1,
           completedSetCount: 2,
         },
         {
           entryId: u(0x212),
           exerciseId: CUSTOM_ZERCHER,
           exerciseName: "Zercher Squat",
+          sides: null,
+          effectiveSides: 1,
           completedSetCount: 1,
         },
       ],

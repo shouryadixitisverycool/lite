@@ -3,6 +3,7 @@ import {
   createLocalWriter,
   type FetchLike,
   type LiveSocket,
+  PROTOCOL_VERSION,
   SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
@@ -32,7 +33,7 @@ const json = (body: unknown) => ({
 const meta = {
   version: "t",
   commit: "t",
-  protocolVersion: 1,
+  protocolVersion: PROTOCOL_VERSION,
   minProtocolVersion: 1,
 };
 

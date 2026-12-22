@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROTOCOL_VERSION } from "../protocol/constants.ts";
 import { hevyCustomExerciseId } from "../protocol/ids.ts";
 import type { PrKind, Uuid } from "../protocol/types.ts";
 import {
@@ -36,7 +37,7 @@ async function makeReadyStore(
   await store.transaction(async (tx) => {
     await tx.setMetadata({
       firstSyncDone: true,
-      lastProtocolVersion: 1,
+      lastProtocolVersion: PROTOCOL_VERSION,
       cursor: "c",
       owners: [
         { userId: SAM, self: true, displayName: "Sam", friendsSince: null },
@@ -709,6 +710,7 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
           primaryMuscles: [],
           secondaryMuscles: [],
           archived: true,
+          sides: 1,
           syncError: false,
         }),
       );

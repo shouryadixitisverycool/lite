@@ -1,5 +1,10 @@
 import rawLibrary from "../../library/exercises.json" with { type: "json" };
-import type { ExerciseKind, OpenString, Uuid } from "../protocol/types.ts";
+import type {
+  ExerciseKind,
+  OpenString,
+  Sides,
+  Uuid,
+} from "../protocol/types.ts";
 import type { StoredCustomExercise } from "../sync/store.ts";
 import type { Equipment, Muscle } from "./taxonomy.ts";
 
@@ -12,6 +17,8 @@ export interface LibraryExercise {
   readonly secondaryMuscles: readonly Muscle[];
   readonly instructions: readonly string[];
   readonly hidden?: boolean;
+  /** Present only when it is 2. Missing means 1. */
+  readonly sides?: 2;
 }
 
 export interface ExerciseLibraryFile {
@@ -36,6 +43,8 @@ export interface ExerciseItem {
   readonly source: ExerciseSource;
   readonly archived: boolean;
   readonly hidden: boolean;
+  /** The exercise's default. An entry can override it. */
+  readonly sides: Sides;
 }
 
 /** Alias for {@link ExerciseItem}. */
@@ -130,6 +139,7 @@ export function libraryExerciseToItem(exercise: LibraryExercise): ExerciseItem {
     source: "library",
     archived: false,
     hidden: exercise.hidden === true,
+    sides: exercise.sides ?? 1,
   };
 }
 
@@ -147,6 +157,7 @@ export function customExerciseToItem(
     source: "custom",
     archived: exercise.archived,
     hidden: false,
+    sides: exercise.sides,
   };
 }
 
@@ -192,7 +203,7 @@ function isCustomExerciseMap(
   return value instanceof Map;
 }
 
-function findCustomExercise(
+export function findCustomExercise(
   id: Uuid,
   customExercises: CustomExerciseLookup | undefined,
 ): StoredCustomExercise | null {

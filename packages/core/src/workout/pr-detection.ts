@@ -1,4 +1,12 @@
-import type { PrKind, SetPatch, Timestamp, Uuid } from "../protocol/types.ts";
+import { getLibraryExercise } from "../library/catalog.ts";
+import { defaultSidesFrom, setVolumeG } from "../library/sides.ts";
+import type {
+  PrKind,
+  SetPatch,
+  Sides,
+  Timestamp,
+  Uuid,
+} from "../protocol/types.ts";
 import type {
   LocalWriter,
   StoredExerciseEntry,
@@ -146,10 +154,26 @@ function cloneBestMetrics(best: ExercisePrBests | undefined): ExercisePrBests {
   return best ? { ...best } : emptyExercisePrBests();
 }
 
-function extractMetrics(set: SetMetricInput): ExercisePrBests {
+/**
+ * The default sides of `exerciseId`, for entries that don't override it. Reads
+ * a row only for custom exercises. Load it once per recompute and pass it down.
+ */
+async function loadDefaultSides(
+  tx: SyncStoreTx,
+  exerciseId: Uuid,
+): Promise<Sides> {
+  const custom =
+    getLibraryExercise(exerciseId) === null
+      ? await tx.getCustomExercise(exerciseId)
+      : null;
+  return defaultSidesFrom(exerciseId, custom?.sides);
+}
+
+/** Only volume uses `sides`. Weight, reps and e1RM compare as entered. */
+function extractMetrics(set: SetMetricInput, sides: Sides): ExercisePrBests {
   const weight = set.weightG !== null && set.weightG > 0 ? set.weightG : null;
   const reps = set.reps !== null && set.reps > 0 ? set.reps : null;
-  const volume = weight !== null && reps !== null ? weight * reps : null;
+  const volume = setVolumeG(set, sides) || null;
   const oneRm =
     weight !== null && reps !== null ? scaledEpley1RM(weight, reps) : null;
   const duration =
@@ -270,6 +294,7 @@ async function loadPriorExercisePrBestsFromTx(
   query: PriorExercisePrQuery,
 ): Promise<ExercisePrBests> {
   const workouts = await tx.listWorkouts(query.ownerId);
+  const defaultSides = await loadDefaultSides(tx, query.exerciseId);
   const bestPrior = emptyExercisePrBests();
 
   for (const otherWorkout of workouts) {
@@ -289,7 +314,10 @@ async function loadPriorExercisePrBestsFromTx(
       for (const candidate of sets) {
         if (candidate.ownerId !== query.ownerId) continue;
         if (!isPrEligible(candidate)) continue;
-        mergeMetricsIntoBest(bestPrior, extractMetrics(candidate));
+        mergeMetricsIntoBest(
+          bestPrior,
+          extractMetrics(candidate, matchingEntry.sides ?? defaultSides),
+        );
       }
     }
   }
@@ -363,6 +391,7 @@ async function recomputeLaterExerciseWorkouts(
   writer: LocalWriter,
   ownerId: Uuid,
   exerciseId: Uuid,
+  defaultSides: Sides,
   committedBest: ExercisePrBests,
   sameStartSiblings: readonly StoredWorkout[],
   laterWorkouts: StoredWorkout[],
@@ -378,8 +407,11 @@ async function recomputeLaterExerciseWorkouts(
       sibling.id,
       exerciseId,
     );
-    for (const { set } of eligible) {
-      mergeMetricsIntoBest(committedBest, extractMetrics(set));
+    for (const { set, entry } of eligible) {
+      mergeMetricsIntoBest(
+        committedBest,
+        extractMetrics(set, entry.sides ?? defaultSides),
+      );
     }
   }
 
@@ -422,8 +454,8 @@ async function recomputeLaterExerciseWorkouts(
         compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
       );
       const runningBest = cloneBestMetrics(committedBest);
-      for (const { set } of eligible) {
-        const metrics = extractMetrics(set);
+      for (const { set, entry } of eligible) {
+        const metrics = extractMetrics(set, entry.sides ?? defaultSides);
         const expected = computePrKindsFromMetrics(metrics, runningBest);
         mergeMetricsIntoBest(runningBest, metrics);
         mergeMetricsIntoBest(groupBest, metrics);
@@ -451,11 +483,12 @@ export async function detectPrKindsWithPriorBest(
   priorWorkoutBest: ExercisePrBests,
 ): Promise<PrKind[]> {
   if (!isPrEligible(set)) return [];
-  const targetMetrics = extractMetrics(set);
-  if (!hasAnyPositiveMetric(targetMetrics)) return [];
+  if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
 
   const entry = await tx.getEntry(set.entryId);
   if (!entry) return [];
+  const defaultSides = await loadDefaultSides(tx, entry.exerciseId);
+  const targetMetrics = extractMetrics(set, entry.sides ?? defaultSides);
 
   const bestPrior = cloneBestMetrics(priorWorkoutBest);
   const workoutEntries = await tx.listEntriesByWorkout(set.workoutId);
@@ -472,7 +505,10 @@ export async function detectPrKindsWithPriorBest(
       if (compareSameWorkoutSets(candidate, matchingEntry, set, entry) >= 0) {
         continue;
       }
-      mergeMetricsIntoBest(bestPrior, extractMetrics(candidate));
+      mergeMetricsIntoBest(
+        bestPrior,
+        extractMetrics(candidate, matchingEntry.sides ?? defaultSides),
+      );
     }
   }
 
@@ -491,8 +527,7 @@ export function createPrDetector(
 
   return async (tx: SyncStoreTx, set: StoredWorkoutSet): Promise<PrKind[]> => {
     if (!isPrEligible(set)) return [];
-    const targetMetrics = extractMetrics(set);
-    if (!hasAnyPositiveMetric(targetMetrics)) return [];
+    if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
 
     const [entry, workout] = await Promise.all([
       tx.getEntry(set.entryId),
@@ -520,7 +555,7 @@ export function createPrDetector(
  * - A metric is evaluated only when its required field(s) are strictly `> 0`:
  *   - `"weight"`: `weightG`
  *   - `"oneRm"`: Epley estimated 1RM from `weightG` and `reps`
- *   - `"volume"`: `weightG * reps`
+ *   - `"volume"`: `weightG * reps * sides` (see `resolveEffectiveSides`)
  *   - `"reps"`: `reps`
  *   - `"duration"`: `durationS`
  *   - `"distance"`: `distanceM`
@@ -573,6 +608,7 @@ export async function recomputeWorkoutExercisePrs(
 
   if (eligible.length === 0) return patched;
 
+  const defaultSides = await loadDefaultSides(tx, exerciseId);
   const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
   const priorBest =
     options.priorBest !== undefined
@@ -588,8 +624,8 @@ export async function recomputeWorkoutExercisePrs(
     compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
   );
 
-  for (const { set } of eligible) {
-    const metrics = extractMetrics(set);
+  for (const { set, entry } of eligible) {
+    const metrics = extractMetrics(set, entry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, priorBest);
     mergeMetricsIntoBest(priorBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
@@ -649,6 +685,7 @@ export async function recomputeExercisePrsFromWorkout(
 
   if (eligible.length === 0 && laterWorkouts.length === 0) return patched;
 
+  const defaultSides = await loadDefaultSides(tx, exerciseId);
   const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
   const runningBest =
     options.priorBest !== undefined
@@ -663,8 +700,8 @@ export async function recomputeExercisePrsFromWorkout(
   eligible.sort((a, b) =>
     compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
   );
-  for (const { set } of eligible) {
-    const metrics = extractMetrics(set);
+  for (const { set, entry } of eligible) {
+    const metrics = extractMetrics(set, entry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, runningBest);
     mergeMetricsIntoBest(runningBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
@@ -678,6 +715,7 @@ export async function recomputeExercisePrsFromWorkout(
     writer,
     ownerId,
     exerciseId,
+    defaultSides,
     runningBest,
     sameStartSiblings,
     laterWorkouts,
@@ -717,6 +755,7 @@ export async function recomputeExercisePrsAfterDeletion(
 
   if (laterWorkouts.length === 0) return 0;
 
+  const defaultSides = await loadDefaultSides(tx, exerciseId);
   const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
   const runningBest = await loadPriorBest(tx, {
     ownerId,
@@ -730,9 +769,51 @@ export async function recomputeExercisePrsAfterDeletion(
     writer,
     ownerId,
     exerciseId,
+    defaultSides,
     runningBest,
     sameStartSiblings,
     laterWorkouts,
+  );
+}
+
+export interface RecomputeExercisePrsOptions {
+  ownerId: Uuid;
+  exerciseId: Uuid;
+  loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+}
+
+/** The earliest instant a `Date` can hold, so a range from here is all history. */
+const EARLIEST_TIMESTAMP: Timestamp = new Date(-8.64e15).toISOString();
+
+/**
+ * Recomputes `prKinds` for `exerciseId` across all of `ownerId`'s workouts, for
+ * a change that touches every one of them, such as a custom exercise's `sides`.
+ *
+ * Returns the number of sets patched.
+ */
+export async function recomputeExercisePrs(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  options: RecomputeExercisePrsOptions,
+): Promise<number> {
+  const { ownerId, exerciseId } = options;
+  const loadFrom =
+    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
+  const workouts = await loadFrom(tx, {
+    ownerId,
+    exerciseId,
+    fromStartedAt: EARLIEST_TIMESTAMP,
+    excludeWorkoutId: "",
+  });
+  return recomputeLaterExerciseWorkouts(
+    tx,
+    writer,
+    ownerId,
+    exerciseId,
+    await loadDefaultSides(tx, exerciseId),
+    emptyExercisePrBests(),
+    [],
+    workouts,
   );
 }
 
@@ -833,6 +914,7 @@ export async function patchSetAndRecomputeExercisePrs(
     return [];
   }
 
+  const defaultSides = await loadDefaultSides(tx, entry.exerciseId);
   const loadPriorBest = options.loadPriorBest ?? loadPriorExercisePrBestsFromTx;
   const runningBest = await loadPriorBest(tx, {
     ownerId: set.ownerId,
@@ -854,8 +936,8 @@ export async function patchSetAndRecomputeExercisePrs(
     }
   }
 
-  for (const { set: current } of eligible) {
-    const metrics = extractMetrics(current);
+  for (const { set: current, entry: currentEntry } of eligible) {
+    const metrics = extractMetrics(current, currentEntry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, runningBest);
     mergeMetricsIntoBest(runningBest, metrics);
     if (current.id === set.id) {
@@ -881,6 +963,7 @@ export async function patchSetAndRecomputeExercisePrs(
     writer,
     set.ownerId,
     entry.exerciseId,
+    defaultSides,
     runningBest,
     sameStartSiblings,
     laterWorkouts,
@@ -910,6 +993,7 @@ export async function recomputeAllPrs(
 
   // Best metrics across all workouts with a strictly earlier `startedAt`.
   const committedBestByExercise = new Map<Uuid, ExercisePrBests>();
+  const defaultSidesByExercise = new Map<Uuid, Sides>();
   let patched = 0;
 
   let index = 0;
@@ -962,6 +1046,11 @@ export async function recomputeAllPrs(
       }
 
       for (const [exerciseId, items] of eligibleByExercise) {
+        let defaultSides = defaultSidesByExercise.get(exerciseId);
+        if (defaultSides === undefined) {
+          defaultSides = await loadDefaultSides(tx, exerciseId);
+          defaultSidesByExercise.set(exerciseId, defaultSides);
+        }
         items.sort((a, b) =>
           compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
         );
@@ -974,8 +1063,8 @@ export async function recomputeAllPrs(
           groupBestByExercise.set(exerciseId, groupBest);
         }
 
-        for (const { set } of items) {
-          const metrics = extractMetrics(set);
+        for (const { set, entry } of items) {
+          const metrics = extractMetrics(set, entry.sides ?? defaultSides);
           const expected = computePrKindsFromMetrics(metrics, runningBest);
           mergeMetricsIntoBest(runningBest, metrics);
           mergeMetricsIntoBest(groupBest, metrics);

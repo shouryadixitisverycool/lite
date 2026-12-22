@@ -112,6 +112,7 @@ function makeEntry(
     supersetGroup: null,
     restSeconds: 120,
     notes: null,
+    sides: null,
     syncError: false,
     ...overrides,
   };
@@ -149,6 +150,7 @@ function makeCustomExercise(
     primaryMuscles: ["quadriceps"],
     secondaryMuscles: [],
     archived: false,
+    sides: 1,
     syncError: false,
     ...overrides,
   };

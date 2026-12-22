@@ -1,5 +1,7 @@
 import { resolveExerciseName } from "../library/catalog.ts";
+import { setVolumeG } from "../library/sides.ts";
 import { epley1RM } from "../one-rep-max.ts";
+import { normalizeSides } from "../protocol/sides.ts";
 import type {
   OpenString,
   PrKind,
@@ -24,6 +26,8 @@ import { localDayBoundaries } from "./friends.ts";
 import {
   computePrimaryMuscles,
   computeTotalVolumeG,
+  type EntrySides,
+  entrySides,
   LOOKUP_CHUNK_SIZE,
   readActiveReactionsBySet,
   readAllOwners,
@@ -31,6 +35,11 @@ import {
   readServerClockOffsetMs,
 } from "./friends-internal.ts";
 import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
+import {
+  readDefaultSides,
+  readFinishedSetTotals,
+  readWorkoutSetTotals,
+} from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_SELF_WORKOUTS_LIMIT = 20;
@@ -66,13 +75,13 @@ export interface SelfHomeStats {
   totalWorkouts: number;
   /** Finished workouts started in `[adjustedNowMs - 30d, adjustedNowMs]`. */
   workoutsLast30Days: number;
-  /** Sum of `weightG * reps` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
+  /** Sum of `weightG * reps * sides` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
   /** Count of completed sets across finished workouts. */
   totalCompletedSets: number;
 }
 
-export interface SelfWorkoutExercisePreview {
+export interface SelfWorkoutExercisePreview extends EntrySides {
   entryId: Uuid;
   exerciseId: Uuid;
   exerciseName: string | null;
@@ -90,7 +99,7 @@ export interface SelfWorkoutSummary {
   routineId: Uuid | null;
   /** Count of completed sets in this workout. */
   totalSets: number;
-  /** Sum of `weightG * reps` across completed sets where `weightG > 0 && reps > 0`. */
+  /** Sum of `weightG * reps * sides` across completed sets where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
   /** Count of completed sets with at least one PR (`prKinds.length > 0`). */
   prCount: number;
@@ -179,7 +188,7 @@ export interface SelfWorkoutDetailSet {
   reactions: SelfWorkoutDetailReaction[];
 }
 
-export interface SelfWorkoutDetailEntry {
+export interface SelfWorkoutDetailEntry extends EntrySides {
   id: Uuid;
   workoutId: Uuid;
   exerciseId: Uuid;
@@ -238,7 +247,7 @@ export interface ExerciseProgressPoint {
   bestWeightG: number | null;
   /** Best non-warmup Epley estimated 1RM in grams (`Math.round(epley1RM(weightG, reps))`), or `null`. */
   bestOneRmG: number | null;
-  /** Total completed volume (`sum(weightG * reps)` where `weightG > 0 && reps > 0`) for this exercise in this session. */
+  /** Total completed volume (`sum(weightG * reps * sides)` where `weightG > 0 && reps > 0`) for this exercise in this session. */
   totalVolumeG: number;
   /** Best non-warmup positive reps for this session, or `null`. */
   bestReps: number | null;
@@ -253,7 +262,7 @@ export interface ExerciseAllTimeSummary {
   bestWeightG: number | null;
   /** All-time best non-warmup Epley e1RM in grams across finished sessions, or `null`. */
   bestOneRmG: number | null;
-  /** All-time best single non-warmup set volume (`weightG * reps`) in grams across finished sessions, or `null`. */
+  /** All-time best single non-warmup set volume (`weightG * reps * sides`) in grams across finished sessions, or `null`. */
   bestSetVolumeG: number | null;
   /** Total number of finished workouts where `ownerId` completed at least one set of `exerciseId`. */
   totalSessions: number;
@@ -335,12 +344,6 @@ interface ActiveSetCountRow {
   [column: string]: unknown;
 }
 
-interface AggregateStatsRow {
-  total_completed_sets: number;
-  total_volume_g: number;
-  [column: string]: unknown;
-}
-
 interface ActiveReactionCountRow {
   workout_id: string;
   set_id: string;
@@ -355,17 +358,11 @@ interface PreviousWorkoutRow {
   [column: string]: unknown;
 }
 
-interface PreviousWorkoutTotalsRow {
-  total_sets: number;
-  total_reps: number;
-  total_volume_g: number;
-  [column: string]: unknown;
-}
-
 interface ExerciseProgressSetRow {
   workout_id: string;
   started_at: string;
   started_at_ms: number | null;
+  entry_sides: number | null;
   set_type: string;
   weight_g: number | null;
   reps: number | null;
@@ -527,6 +524,7 @@ async function summarizeSelfWorkoutsBatch(
 
     return {
       workout,
+      entries,
       completed,
       completedEntries,
       prCount,
@@ -536,7 +534,14 @@ async function summarizeSelfWorkoutsBatch(
 
   const customInfo = await readCustomExerciseInfo(db, referencedExerciseIds);
   const summaries: SelfWorkoutSummary[] = prepared.map(
-    ({ workout, completed, completedEntries, prCount, reactionCount }) => ({
+    ({
+      workout,
+      entries,
+      completed,
+      completedEntries,
+      prCount,
+      reactionCount,
+    }) => ({
       id: workout.id,
       title: workout.title,
       notes: workout.notes,
@@ -545,7 +550,7 @@ async function summarizeSelfWorkoutsBatch(
       durationMs: computeDurationMs(workout.startedAt, workout.finishedAt),
       routineId: workout.routineId,
       totalSets: completed.length,
-      totalVolumeG: computeTotalVolumeG(completed),
+      totalVolumeG: computeTotalVolumeG(entries, completed, customInfo),
       prCount,
       primaryMuscles: computePrimaryMuscles(
         completedEntries.map(({ entry }) => entry.exerciseId),
@@ -556,6 +561,7 @@ async function summarizeSelfWorkoutsBatch(
           entryId: entry.id,
           exerciseId: entry.exerciseId,
           exerciseName: resolveExerciseName(entry.exerciseId, customInfo.names),
+          ...entrySides(entry, customInfo),
           completedSetCount,
         }),
       ),
@@ -742,26 +748,12 @@ export async function readSelfHome(
   const trainedDays = Array.from(trainedDaySet).sort(compareBinaryAsc);
 
   // 3. Aggregate completed sets & volume across finished workouts.
-  const aggRow = await db.get<AggregateStatsRow>(
-    `SELECT
-       COUNT(*) AS total_completed_sets,
-       COALESCE(
-         SUM(CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END),
-         0
-       ) AS total_volume_g
-     FROM workouts w INDEXED BY workouts_owner_finished
-     JOIN sets s INDEXED BY sets_workout ON s.workout_id = w.id
-     WHERE w.owner_id = ?
-       AND w.finished_at IS NOT NULL
-       AND +s.owner_id = ?
-       AND s.completed_at IS NOT NULL`,
-    [ownerId, ownerId],
-  );
+  const totals = await readFinishedSetTotals(db, ownerId);
   const stats: SelfHomeStats = {
     totalWorkouts,
     workoutsLast30Days,
-    totalVolumeG: Number(aggRow?.total_volume_g ?? 0),
-    totalCompletedSets: Number(aggRow?.total_completed_sets ?? 0),
+    totalVolumeG: totals.volumeG,
+    totalCompletedSets: totals.completedSets,
   };
 
   // 4. Recent finished workouts & incoming reactions.
@@ -835,24 +827,11 @@ async function computeVsLastTime(
   if (!prevRow) return null;
 
   const previousWorkoutId = String(prevRow.id);
-  const totals = await db.get<PreviousWorkoutTotalsRow>(
-    `SELECT
-       COUNT(*) AS total_sets,
-       COALESCE(SUM(CASE WHEN reps > 0 THEN reps ELSE 0 END), 0) AS total_reps,
-       COALESCE(
-         SUM(CASE WHEN weight_g > 0 AND reps > 0 THEN weight_g * reps ELSE 0 END),
-         0
-       ) AS total_volume_g
-     FROM sets INDEXED BY sets_workout
-     WHERE workout_id = ?
-       AND +owner_id = ?
-       AND completed_at IS NOT NULL`,
-    [previousWorkoutId, ownerId],
-  );
-
-  const previousSets = Number(totals?.total_sets ?? 0);
-  const previousReps = Number(totals?.total_reps ?? 0);
-  const previousVolumeG = Number(totals?.total_volume_g ?? 0);
+  const {
+    completedSets: previousSets,
+    reps: previousReps,
+    volumeG: previousVolumeG,
+  } = await readWorkoutSetTotals(db, ownerId, previousWorkoutId);
   const volumeDeltaG = currentVolumeG - previousVolumeG;
 
   return {
@@ -951,6 +930,7 @@ export async function readSelfWorkoutDetail(
       supersetGroup: entry.supersetGroup,
       restSeconds: entry.restSeconds,
       notes: entry.notes,
+      ...entrySides(entry, customInfo),
       syncError: entry.syncError,
       sets: entrySets.map((set) => {
         // Per docs/sync/data-model.md: reactions are shown only on completed sets.
@@ -986,7 +966,11 @@ export async function readSelfWorkoutDetail(
     };
   });
 
-  const totalVolumeG = computeTotalVolumeG(allCompletedSets);
+  const totalVolumeG = computeTotalVolumeG(
+    rawEntries,
+    allCompletedSets,
+    customInfo,
+  );
   const primaryMuscles = computePrimaryMuscles(
     completedEntryExerciseIds,
     customInfo.primaryMuscles,
@@ -1038,7 +1022,7 @@ interface SessionAccumulator {
  * - Only finished workouts with at least one completed set of `exerciseId`
  *   count as sessions (`summary.totalSessions` and `points`). A warmup-only
  *   session still appears as a session with `null` non-warmup `best*` metrics.
- * - `totalVolumeG` sums `weightG * reps` across all completed positive sets
+ * - `totalVolumeG` sums `weightG * reps * sides` across all completed positive sets
  *   (matching `computeTotalVolumeG`), while `best*` metrics exclude warmups.
  * - Bounded ranges (`"3m"`, `"6m"`, `"1y"`) include sessions with parseable
  *   `startedAt` in `[adjustedNowMs - rangeDays, adjustedNowMs]`; `"all"` and
@@ -1067,6 +1051,7 @@ export async function readExerciseProgress(
        w.id AS workout_id,
        w.started_at AS started_at,
        w.started_at_ms AS started_at_ms,
+       e.sides AS entry_sides,
        s.type AS set_type,
        s.weight_g AS weight_g,
        s.reps AS reps,
@@ -1085,6 +1070,7 @@ export async function readExerciseProgress(
     [ownerId, exerciseId, ownerId, ownerId],
   );
 
+  const defaultSides = (await readDefaultSides(db, [exerciseId]))(exerciseId);
   const sessions = new Map<Uuid, SessionAccumulator>();
   let allTimeBestWeightG: number | null = null;
   let allTimeBestOneRmScaled: number | null = null;
@@ -1128,9 +1114,11 @@ export async function readExerciseProgress(
         ? null
         : Number(row.distance_m);
 
-    if (weightG !== null && weightG > 0 && reps !== null && reps > 0) {
-      session.totalVolumeG += weightG * reps;
-    }
+    const setVolume = setVolumeG(
+      { weightG, reps },
+      normalizeSides(row.entry_sides) ?? defaultSides,
+    );
+    session.totalVolumeG += setVolume;
 
     if (String(row.set_type) === "warmup") {
       continue;
@@ -1158,12 +1146,8 @@ export async function readExerciseProgress(
         allTimeBestOneRmScaled = scaled;
         allTimeBestOneRmG = Math.round(epley1RM(weightG, reps));
       }
-      const setVolumeG = weightG * reps;
-      if (
-        allTimeBestSetVolumeG === null ||
-        setVolumeG > allTimeBestSetVolumeG
-      ) {
-        allTimeBestSetVolumeG = setVolumeG;
+      if (allTimeBestSetVolumeG === null || setVolume > allTimeBestSetVolumeG) {
+        allTimeBestSetVolumeG = setVolume;
       }
     }
 

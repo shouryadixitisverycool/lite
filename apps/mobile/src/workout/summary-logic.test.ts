@@ -53,11 +53,14 @@ describe("labels", () => {
 describe("records", () => {
   it("computes bests the way core's detector does", () => {
     expect(
-      bestsOf([
-        { weightG: 80_000, reps: 8 },
-        { weightG: 85_000, reps: 1 },
-        { weightG: null, reps: 12 },
-      ]),
+      bestsOf(
+        [
+          { weightG: 80_000, reps: 8 },
+          { weightG: 85_000, reps: 1 },
+          { weightG: null, reps: 12 },
+        ],
+        1,
+      ),
     ).toEqual({
       weight: 85_000,
       oneRm: 80_000 * 38,
@@ -68,13 +71,20 @@ describe("records", () => {
     });
   });
 
+  it("counts both sides in volume only", () => {
+    const sets = [{ weightG: 20_000, reps: 10 }];
+    const one = bestsOf(sets, 1);
+    expect(one.volume).toBe(200_000);
+    expect(bestsOf(sets, 2)).toEqual({ ...one, volume: 400_000 });
+  });
+
   it("gives one before/after row per record kind, in core's order", () => {
     const before = {
       ...emptyExercisePrBests(),
       weight: 77_500,
       oneRm: 77_500 * 38,
     };
-    const after = bestsOf([{ weightG: 80_000, reps: 8 }]);
+    const after = bestsOf([{ weightG: 80_000, reps: 8 }], 1);
     expect(recordRows(["oneRm", "weight"], before, after, "kg")).toEqual([
       {
         kind: "weight",

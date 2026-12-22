@@ -99,6 +99,7 @@ function makeEntry(
     supersetGroup: null,
     restSeconds: 120,
     notes: null,
+    sides: null,
     syncError: false,
     ...overrides,
   };
@@ -136,6 +137,7 @@ function makeCustomExercise(
     primaryMuscles: ["quads"],
     secondaryMuscles: [],
     archived: false,
+    sides: 1,
     syncError: false,
     ...overrides,
   };
@@ -890,7 +892,7 @@ describe("readFriendsOverview enhancements", () => {
       );
 
       // Volume sets:
-      // 1) 20_000 * 10 = 200_000 (included)
+      // 1) 20_000 * 10 * 2 = 400_000 (included, a dumbbell curl counts both arms)
       // 2) -10_000 * 10 (assisted negative weight -> excluded)
       // 3) 0 * 10 (zero weight -> excluded)
       // 4) 100_000 * 0 (zero reps -> excluded)
@@ -898,7 +900,7 @@ describe("readFriendsOverview enhancements", () => {
       // 6) 100_000 * 5 = 500_000 (included)
       // 7) 80_000 * 8 = 640_000 (included)
       // 8) incomplete 200_000 * 5 (excluded)
-      // Total volume = 1_340_000 gram-reps.
+      // Total volume = 1_540_000 gram-reps.
       await tx.upsertSet(
         makeSet({
           id: u(0x820),
@@ -1008,7 +1010,7 @@ describe("readFriendsOverview enhancements", () => {
     expect(kai?.livePrSets).toEqual([]);
 
     // Finished summary volume & primaryMuscles: chest (2), biceps (1, first), shoulders (1, second).
-    expect(ria?.lastWorkout?.totalVolumeG).toBe(1_340_000);
+    expect(ria?.lastWorkout?.totalVolumeG).toBe(1_540_000);
     expect(ria?.lastWorkout?.primaryMuscles).toEqual([
       "chest",
       "biceps",
@@ -1020,7 +1022,7 @@ describe("readFriendsOverview enhancements", () => {
       workoutId: finishedWorkoutId,
       nowMs: NOW_MS,
     });
-    expect(detail?.totalVolumeG).toBe(1_340_000);
+    expect(detail?.totalVolumeG).toBe(1_540_000);
     expect(detail?.primaryMuscles).toEqual(["chest", "biceps", "shoulders"]);
   });
 });

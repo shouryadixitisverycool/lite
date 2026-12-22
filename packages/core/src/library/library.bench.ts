@@ -28,6 +28,7 @@ const customExercises: StoredCustomExercise[] = Array.from(
     primaryMuscles: [i % 2 === 0 ? "chest" : "lats"],
     secondaryMuscles: ["triceps"],
     archived: false,
+    sides: 1,
     syncError: false,
   }),
 );

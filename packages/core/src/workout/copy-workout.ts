@@ -16,6 +16,7 @@ import type {
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import { readCustomExercises } from "../sqlite/exercises.ts";
+import { readLastEntrySides } from "../sqlite/volume.ts";
 import type {
   LocalWriter,
   StoredCustomExercise,
@@ -333,6 +334,7 @@ function createCustomExerciseResolver(
       primaryMuscles: [...sourceCustom.primaryMuscles],
       secondaryMuscles: [...sourceCustom.secondaryMuscles],
       archived: false,
+      sides: sourceCustom.sides,
     });
     const written = await tx.getCustomExercise(clonedId);
     if (written && written.ownerId !== ownerId) {
@@ -351,6 +353,7 @@ function createCustomExerciseResolver(
       primaryMuscles: [...sourceCustom.primaryMuscles],
       secondaryMuscles: [...sourceCustom.secondaryMuscles],
       archived: false,
+      sides: sourceCustom.sides,
       syncError: false,
     };
     ownerIndex.set(lookupKey, clonedRow);
@@ -386,6 +389,8 @@ function createCustomExerciseResolver(
  * (`completedAt: null`, `prKinds: []`). Any foreign custom exercises are cloned
  * (or matched to an existing unarchived custom exercise with identical
  * normalized name + kind) under `ownerId` so the workout survives an unfriend.
+ * Entries take the `sides` override of `ownerId`'s latest entry for the
+ * exercise, not the source's.
  */
 export async function copyFriendWorkoutToActiveWorkout(
   tx: SyncStoreTx,
@@ -443,6 +448,12 @@ export async function copyFriendWorkoutToActiveWorkout(
   for (let entryPos = 0; entryPos < resolvedExercises.length; entryPos++) {
     const item = resolvedExercises[entryPos];
     if (!item) continue;
+    // The owner's own habit, never the friend's: `sides` says how the person
+    // logging counts their sets.
+    const sides = await readLastEntrySides(db, {
+      ownerId,
+      exerciseId: item.exerciseId,
+    });
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -451,6 +462,7 @@ export async function copyFriendWorkoutToActiveWorkout(
       supersetGroup: item.source.entry.supersetGroup,
       restSeconds: item.source.entry.restSeconds,
       notes: null,
+      ...(sides !== null ? { sides } : {}),
     });
 
     for (let setPos = 0; setPos < item.source.sets.length; setPos++) {

@@ -1,5 +1,7 @@
 import { getLibraryExercise } from "../library/catalog.ts";
-import type { PullOwner, Uuid } from "../protocol/types.ts";
+import { defaultSidesFrom, setVolumeG } from "../library/sides.ts";
+import { normalizeSides } from "../protocol/sides.ts";
+import type { PullOwner, Sides, Uuid } from "../protocol/types.ts";
 import {
   type FriendWorkoutWithDetails,
   isTrainingNow,
@@ -35,24 +37,49 @@ export interface OwnerRow {
 export interface CustomExerciseInfo {
   names: Record<Uuid, string>;
   primaryMuscles: Map<Uuid, string[]>;
+  sides: Map<Uuid, Sides>;
+}
+
+/** The `sides` fields every entry shape carries, next to each other. */
+export interface EntrySides {
+  /** The entry's own override, or null when it uses the exercise's default. */
+  sides: Sides | null;
+  /** How many times each set counts toward volume: the override, else the default. */
+  effectiveSides: Sides;
+}
+
+export function entrySides(
+  entry: StoredExerciseEntry,
+  customInfo: Pick<CustomExerciseInfo, "sides">,
+): EntrySides {
+  return {
+    sides: entry.sides,
+    effectiveSides:
+      entry.sides ??
+      defaultSidesFrom(
+        entry.exerciseId,
+        customInfo.sides.get(entry.exerciseId),
+      ),
+  };
 }
 
 /**
- * Sum of `weightG * reps` across completed sets with strictly positive weight
- * and reps. Returns an integer gram-reps total.
+ * Sum of `weightG * reps * sides` across completed sets with strictly positive
+ * weight and reps, as an integer gram-reps total. Sets whose entry isn't in
+ * `entries` count once.
  */
-export function computeTotalVolumeG(sets: readonly StoredWorkoutSet[]): number {
+export function computeTotalVolumeG(
+  entries: readonly StoredExerciseEntry[],
+  sets: readonly StoredWorkoutSet[],
+  customInfo: Pick<CustomExerciseInfo, "sides">,
+): number {
+  const sidesByEntry = new Map(
+    entries.map((e) => [e.id, entrySides(e, customInfo).effectiveSides]),
+  );
   let total = 0;
   for (const set of sets) {
-    if (
-      set.completedAt !== null &&
-      set.weightG !== null &&
-      set.weightG > 0 &&
-      set.reps !== null &&
-      set.reps > 0
-    ) {
-      total += set.weightG * set.reps;
-    }
+    if (set.completedAt === null) continue;
+    total += setVolumeG(set, sidesByEntry.get(set.entryId) ?? 1);
   }
   return total;
 }
@@ -123,6 +150,7 @@ export async function readCustomExerciseInfo(
   const uniqueIds = Array.from(new Set(exerciseIds));
   const names: Record<Uuid, string> = {};
   const primaryMuscles = new Map<Uuid, string[]>();
+  const sides = new Map<Uuid, Sides>();
   for (let i = 0; i < uniqueIds.length; i += LOOKUP_CHUNK_SIZE) {
     const chunk = uniqueIds.slice(i, i + LOOKUP_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");
@@ -130,17 +158,19 @@ export async function readCustomExerciseInfo(
       id: string;
       name: string;
       primary_muscles_json: string;
+      sides: number;
     }>(
-      `SELECT id, name, primary_muscles_json FROM custom_exercises WHERE id IN (${placeholders})`,
+      `SELECT id, name, primary_muscles_json, sides FROM custom_exercises WHERE id IN (${placeholders})`,
       chunk,
     );
     for (const row of rows) {
       const id = String(row.id);
       names[id] = String(row.name);
       primaryMuscles.set(id, parsePrimaryMusclesJson(row.primary_muscles_json));
+      sides.set(id, normalizeSides(Number(row.sides)) ?? 1);
     }
   }
-  return { names, primaryMuscles };
+  return { names, primaryMuscles, sides };
 }
 
 export async function readServerClockOffsetMs(
@@ -348,7 +378,7 @@ export async function readPrSetsForDetails(
 export function buildSummaryFromParts(
   details: FriendWorkoutWithDetails,
   reactionsBySet: ReadonlyMap<Uuid, StoredReaction[]>,
-  customMusclesById: ReadonlyMap<Uuid, readonly string[]>,
+  customInfo: Pick<CustomExerciseInfo, "primaryMuscles" | "sides">,
 ): FriendWorkoutSummary {
   const { workout, entries, sets } = details;
   const exerciseByEntry = new Map(entries.map((e) => [e.id, e.exerciseId]));
@@ -365,6 +395,7 @@ export function buildSummaryFromParts(
     .map((e) => ({
       entryId: e.id,
       exerciseId: e.exerciseId,
+      ...entrySides(e, customInfo),
       completedSetCount: completedCountByEntry.get(e.id) ?? 0,
     }))
     .filter((e) => e.completedSetCount > 0);
@@ -381,10 +412,10 @@ export function buildSummaryFromParts(
     exerciseIds: entries.map((e) => e.exerciseId),
     exercises,
     completedSetCount: completed.length,
-    totalVolumeG: computeTotalVolumeG(completed),
+    totalVolumeG: computeTotalVolumeG(entries, completed, customInfo),
     primaryMuscles: computePrimaryMuscles(
       exercises.map((e) => e.exerciseId),
-      customMusclesById,
+      customInfo.primaryMuscles,
     ),
     prSets: prSets.map((set) => ({
       set,
@@ -487,7 +518,7 @@ export async function summarizeWorkoutsBatch(
 
   const customInfo = await readCustomExerciseInfo(db, referencedExerciseIds);
   const summaries = detailsList.map((details) =>
-    buildSummaryFromParts(details, reactionsBySet, customInfo.primaryMuscles),
+    buildSummaryFromParts(details, reactionsBySet, customInfo),
   );
 
   return {

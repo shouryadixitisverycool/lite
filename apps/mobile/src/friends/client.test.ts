@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "@lite/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acceptFriendInvite,
@@ -93,7 +94,7 @@ describe("createFriendInvite", () => {
       method: "POST",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -146,7 +147,7 @@ describe("getFriendInvite", () => {
       method: "GET",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -212,7 +213,7 @@ describe("acceptFriendInvite", () => {
       method: "POST",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -338,7 +339,7 @@ describe("unfriendUser", () => {
       method: "DELETE",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -408,7 +409,7 @@ describe("createServerInvite", () => {
       method: "POST",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });

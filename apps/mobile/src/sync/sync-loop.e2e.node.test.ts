@@ -5,6 +5,7 @@ import {
   type FetchLike,
   type LiveSocketFactory,
   libraryExerciseId,
+  PROTOCOL_VERSION,
   readFriendsOverview,
   SqliteSyncStore,
 } from "@lite/core";
@@ -70,7 +71,10 @@ async function account(inviteCode: string, username: string) {
 async function api(path: string, token: string) {
   const res = await fetch(`${url}${path}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "X-Lite-Protocol": "1" },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "X-Lite-Protocol": String(PROTOCOL_VERSION),
+    },
   });
   return res.json() as Promise<{ token: string }>;
 }

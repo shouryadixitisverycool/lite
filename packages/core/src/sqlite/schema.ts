@@ -246,6 +246,15 @@ CREATE INDEX reactions_target_active ON reactions (target_owner_id, updated_at_m
   WHERE removed = 0;
 `,
   },
+  {
+    version: 5,
+    // Per-side lifts. A null entry `sides` means "use the exercise's default",
+    // resolved at read time (library/sides.ts), so old rows need no backfill.
+    sql: `
+ALTER TABLE exercise_entries ADD COLUMN sides INTEGER;
+ALTER TABLE custom_exercises ADD COLUMN sides INTEGER NOT NULL DEFAULT 1;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

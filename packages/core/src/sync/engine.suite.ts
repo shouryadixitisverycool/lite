@@ -5,6 +5,7 @@ import {
   type HttpResult,
   type MetaResponse,
   type OutboxEntry,
+  PROTOCOL_VERSION,
   type PullOwner,
   type PullReaction,
   type PullRequestParams,
@@ -35,6 +36,7 @@ import {
   WS_CLOSE_PROTOCOL_TOO_OLD,
   WS_CLOSE_UNAUTHORIZED,
 } from "../index.ts";
+import { applyPullPageInTx } from "./apply.ts";
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";
@@ -123,7 +125,7 @@ function makeDefaultMeta(overrides: Partial<MetaResponse> = {}): MetaResponse {
   return {
     version: "0.1.0",
     commit: "deadbeef",
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     minProtocolVersion: 1,
     ...overrides,
   };
@@ -167,7 +169,7 @@ async function makeSyncedStore(
   await store.transaction(async (tx) => {
     await tx.setMetadata({
       firstSyncDone: true,
-      lastProtocolVersion: 1,
+      lastProtocolVersion: PROTOCOL_VERSION,
       cursor: "initial-cursor",
     });
   });
@@ -360,6 +362,7 @@ export class SimulatedSyncServer {
                   position: op.fields.position ?? 0,
                   supersetGroup: op.fields.supersetGroup ?? null,
                   restSeconds: op.fields.restSeconds ?? null,
+                  sides: op.fields.sides ?? null,
                   notes: op.fields.notes ?? null,
                   sets: [],
                 });
@@ -466,6 +469,7 @@ export class SimulatedSyncServer {
                   existing?.row.secondaryMuscles ??
                   [],
                 archived: op.fields.archived ?? existing?.row.archived ?? false,
+                sides: op.fields.sides ?? existing?.row.sides ?? 1,
               },
             });
             const res: PushOpResult = { opId: op.opId, status: "applied" };
@@ -1243,6 +1247,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: 120,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -1254,6 +1259,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: 120,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -1388,6 +1394,118 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       expect(sets.find((s) => s.id === sLocalNew)?.reps).toBe(8);
     });
 
+    it("reads sides from pull, defaults it when the server omits it, and keeps a pending local change", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      const w1 = "0193c8a1-0000-7000-8000-000000006101";
+      const eOld = "0193c8a1-0000-7000-8000-000000006102";
+      const eTwo = "0193c8a1-0000-7000-8000-000000006103";
+      const ePending = "0193c8a1-0000-7000-8000-000000006104";
+      const eNewer = "0193c8a1-0000-7000-8000-000000006105";
+      const cOld = "0193c8a1-0000-7000-8000-000000006111";
+      const cTwo = "0193c8a1-0000-7000-8000-000000006112";
+      const cPending = "0193c8a1-0000-7000-8000-000000006113";
+
+      await store.transaction(async (tx) => {
+        await writer.createWorkout(tx, w1, {
+          title: "Arms",
+          startedAt: "2026-12-15T09:00:00.000Z",
+        });
+        await writer.createEntry(tx, ePending, {
+          workoutId: w1,
+          exerciseId: BENCH,
+          position: 2,
+        });
+        await writer.createCustomExercise(tx, cPending, {
+          name: "Pending",
+          kind: "weightReps",
+        });
+        await tx.deleteOutboxByOpIds(
+          (await tx.listOutbox()).map((op) => op.opId),
+        );
+        await writer.patchEntry(tx, ePending, { sides: 1 });
+        await writer.patchCustomExercise(tx, cPending, { sides: 2 });
+        await expect(
+          writer.patchEntry(tx, ePending, { sides: 3 as 2 }),
+        ).rejects.toThrow("sides must be 1 or 2");
+      });
+      expect(store.getOutbox().map((op) => op.fields)).toEqual([
+        { sides: 1 },
+        { sides: 2 },
+      ]);
+
+      const entry = (id: Uuid, position: number, extra: object) => ({
+        id,
+        exerciseId: BENCH,
+        position,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: [],
+        ...extra,
+      });
+      const custom = (id: Uuid, extra: object) => ({
+        id,
+        ownerId: SAM,
+        updatedAt: "2026-12-15T09:30:00.000Z",
+        name: id,
+        kind: "weightReps",
+        equipment: null,
+        primaryMuscles: [],
+        secondaryMuscles: [],
+        archived: false,
+        ...extra,
+      });
+      const page = makeEmptyPull({
+        workouts: [
+          {
+            id: w1,
+            ownerId: SAM,
+            updatedAt: "2026-12-15T09:30:00.000Z",
+            title: "Arms",
+            notes: null,
+            startedAt: "2026-12-15T09:00:00.000Z",
+            finishedAt: null,
+            routineId: null,
+            source: "app",
+            entries: [
+              entry(eOld, 0, {}),
+              entry(eTwo, 1, { sides: 2 }),
+              entry(ePending, 2, { sides: 2 }),
+              entry(eNewer, 3, { sides: 7 }),
+            ],
+          },
+        ],
+        customExercises: [
+          custom(cOld, {}),
+          custom(cTwo, { sides: 2 }),
+          custom(cPending, { sides: 1 }),
+        ],
+      });
+      await store.transaction((tx) =>
+        applyPullPageInTx(tx, page, {
+          wasNoCursor: false,
+          serverClockOffsetMs: 0,
+        }),
+      );
+
+      expect(store.listEntries(w1).map((e) => [e.id, e.sides])).toEqual([
+        [eOld, null],
+        [eTwo, 2],
+        [ePending, 1],
+        [eNewer, null],
+      ]);
+      expect(
+        new Map(store.listCustomExercises(SAM).map((c) => [c.id, c.sides])),
+      ).toEqual(
+        new Map([
+          [cOld, 1],
+          [cTwo, 2],
+          [cPending, 2],
+        ]),
+      );
+    });
+
     it("handles delete-vs-set race: emits notice for app workout, stays silent and counts skipped Hevy workouts", async () => {
       const store = await makeSyncedStore(harness);
       const writer = createLocalWriter({ ownerId: SAM });
@@ -1421,6 +1539,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await writer.createSet(tx, sApp1, {
@@ -1650,6 +1769,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertEntry({
@@ -1661,6 +1781,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -1903,7 +2024,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       await store.transaction(async (tx) => {
         await tx.setMetadata({
           cursor: "stale-epoch-cursor",
-          lastProtocolVersion: 1,
+          lastProtocolVersion: PROTOCOL_VERSION,
         });
         await tx.upsertWorkout({
           id: wDeleteMe,
@@ -1938,6 +2059,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -2537,6 +2659,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await writer.createSet(tx, sBad1, {
@@ -2709,7 +2832,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       await store.transaction(async (tx) => {
         await tx.setMetadata({
           cursor: "c-old",
-          lastProtocolVersion: 1,
+          lastProtocolVersion: PROTOCOL_VERSION,
           firstSyncDone: true,
         });
         await tx.upsertWorkout({
@@ -2733,6 +2856,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -2838,6 +2962,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -3621,6 +3746,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await tx.upsertSet({
@@ -3799,6 +3925,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           supersetGroup: null,
           restSeconds: null,
           notes: null,
+          sides: null,
           syncError: false,
         });
         await writer.createWorkout(tx, wA, {

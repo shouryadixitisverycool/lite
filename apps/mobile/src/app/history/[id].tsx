@@ -227,7 +227,12 @@ export default function SelfWorkoutScreen() {
       (s) => s.completedAt !== null && s.type !== "warmup",
     );
     const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
-    const rows = recordRows(kinds, before, bestsOf(counted), unit);
+    const rows = recordRows(
+      kinds,
+      before,
+      bestsOf(counted, e.effectiveSides),
+      unit,
+    );
     return rows.length > 0 ? [{ entry: e, rows }] : [];
   });
 

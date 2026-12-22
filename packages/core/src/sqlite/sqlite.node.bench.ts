@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  ALL_LIBRARY_EXERCISES,
   applyPullPageInTx,
   createLocalWriter,
   createNodeSqliteDriver,
@@ -117,7 +118,18 @@ beforeAll(async () => {
       serverClockOffsetMs: 0,
       owners,
     });
-    const exerciseIds = Array.from({ length: 30 }, () => id());
+    // Mostly library exercises, half of them counted per side, plus the first
+    // user's six custom ones.
+    const weighted = ALL_LIBRARY_EXERCISES.filter(
+      (e) => e.kind === "weightReps",
+    );
+    const customExerciseIds = Array.from({ length: 6 }, () => id());
+    const exerciseIds = [
+      ...weighted.filter((e) => e.sides === 2).slice(0, 12),
+      ...weighted.filter((e) => e.sides !== 2).slice(0, 12),
+    ]
+      .map((e) => e.id)
+      .concat(customExerciseIds);
     for (const [ownerIndex, owner] of owners.entries()) {
       const days = YEARS * 365;
       for (let day = days; day >= 1; day -= 2) {
@@ -146,6 +158,7 @@ beforeAll(async () => {
             supersetGroup: null,
             restSeconds: 120,
             notes: null,
+            sides: null,
             syncError: false,
           });
           for (let s = 0; s < SETS_PER_ENTRY; s++) {
@@ -246,6 +259,7 @@ beforeAll(async () => {
         supersetGroup: null,
         restSeconds: null,
         notes: null,
+        sides: null,
         syncError: false,
       });
     }
@@ -275,6 +289,7 @@ beforeAll(async () => {
       supersetGroup: null,
       restSeconds: null,
       notes: null,
+      sides: null,
       syncError: false,
     });
 
@@ -282,7 +297,7 @@ beforeAll(async () => {
     for (const owner of owners) {
       for (let c = 0; c < 30; c++) {
         await tx.upsertCustomExercise({
-          id: id(),
+          id: (owner.userId === SELF && customExerciseIds[c]) || id(),
           ownerId: owner.userId,
           updatedAt: iso(NOW_MS - c * DAY_MS),
           name: `Custom Exercise ${String(c).padStart(2, "0")}`,
@@ -291,6 +306,7 @@ beforeAll(async () => {
           primaryMuscles: ["chest"],
           secondaryMuscles: ["triceps"],
           archived: c >= 25,
+          sides: c % 2 === 0 ? 1 : 2,
           syncError: false,
         });
       }
