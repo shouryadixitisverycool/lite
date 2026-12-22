@@ -1,9 +1,9 @@
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { HomeScreen } from "@/history/home-screen";
+import { notify } from "@/settings/confirm";
 import { useActiveWorkout } from "@/workout/active-workout";
 
 /** Home. A running workout opens on top of it at launch, and the in-progress bar returns to it. */
@@ -37,7 +37,7 @@ export default function IndexScreen() {
     )
       .then(refresh)
       .then(() => router.push("/workout"))
-      .catch((e: unknown) => Alert.alert("Couldn't start workout", String(e)))
+      .catch((e: unknown) => notify("Couldn't start workout", String(e)))
       .finally(() => {
         starting.current = false;
       });

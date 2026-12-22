@@ -70,6 +70,7 @@ One exercise within a workout, holding its sets.
 | `position` | integer ≥ 0 | yes | Order in the workout. Ties sort by `id`. |
 | `supersetGroup` | integer or null | | Entries with the same number in one workout form a superset |
 | `restSeconds` | integer 0–3,600, or null | | Rest timer for this exercise |
+| `sides` | `1`, `2` or null | | Default `null`, which means the exercise's default. How many times each set's weight x reps counts toward volume. See [per-side lifts](#per-side-lifts). |
 | `notes` | string, max 2,000, or null | | |
 
 Deleting an entry deletes its sets.
@@ -104,10 +105,24 @@ PR flags are data, not something the server derives. That keeps PR logic in one 
 | `primaryMuscles` | array of muscle names from `core`'s list | | Default `[]` |
 | `secondaryMuscles` | same | | Default `[]` |
 | `archived` | boolean | | Default `false`. Hides it from the picker. |
+| `sides` | `1` or `2` | | Default `1`. The default for entries of this exercise whose own `sides` is null. Null is `invalid`. See [per-side lifts](#per-side-lifts). |
 
 `kind` is one of `"weightReps"`, `"repsOnly"`, `"weightedBodyweight"`, `"assistedBodyweight"`, `"duration"`, `"weightDuration"`, `"distanceDuration"`. Library exercises use the same list. `core` owns what each kind means for PRs and volume.
 
 Custom exercises can't be deleted, only archived. Old workouts still point at them.
+
+### Per-side lifts
+
+For dumbbell curls you enter one dumbbell's weight and lift two. For one-arm lateral raises you do every set once per arm. In both cases one logged set covers both sides: `weightG` and `reps` are per side, and volume counts them twice.
+
+`sides` is that multiplier. A set's volume is `weightG` x `reps` x `sides`, using the first of these that has a value:
+
+1. The entry's `sides`, if it isn't null. For example, someone who logged each arm as its own set stores `1`, so nothing counts twice.
+2. The exercise's default: `customExercise.sides`, or the value in the app's bundled library for a library exercise.
+
+Only volume uses `sides`. Weight and estimated 1RM stay per side, and reps show as entered.
+
+The server stores `sides` and sends it to the owner's devices and to friends. It doesn't have the library, so it can't resolve a null and never computes volume. Routines have no `sides`: a `sides` key inside a routine's `exercises` is `invalid`.
 
 ### routineFolder
 
@@ -184,7 +199,7 @@ The library is read-only reference data. It doesn't sync.
 
 - It lives in `packages/core/library/exercises.json`, generated from free-exercise-db by a script in the repo, and ships inside the app.
 - The file has a top-level `"libraryVersion": <integer>`. Bump it whenever the file changes.
-- Each exercise has `id`, `name`, `kind`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`. The `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)`, fixed forever.
+- Each exercise has `id`, `name`, `kind`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, and `sides` (`1` or `2`, and `1` if left out), its default for [per-side lifts](#per-side-lifts). The `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)`, fixed forever.
 - Rules for changing it: never change or reuse an ID, never remove an entry. To hide one from the picker, add its upstream source ID to `HIDDEN_SOURCE_IDS` in `scripts/build-exercise-library.mjs` (which emits `"hidden": true`), bump `LIBRARY_VERSION`, and regenerate. Names and muscles can be fixed.
 - The server doesn't hold a copy and doesn't check `exerciseId`. Checking would force a server update for every library change, and a bad ID only hurts the user who sent it.
 - A friend on a newer app may log a library exercise your app doesn't have yet. Your app shows "Unknown exercise" until you update. Sets and PR badges still show.

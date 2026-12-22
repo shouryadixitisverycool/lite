@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { useAppStore } from "@/data/app-store";
+import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import {
@@ -44,6 +45,10 @@ interface ActiveWorkoutState {
 }
 
 const Context = createContext<ActiveWorkoutState | null>(null);
+
+/** Says a read failed. Otherwise a failed re-read after a save would show as "Couldn't save". */
+export const notifyLoadError = (e: unknown) =>
+  notify("Couldn't load your workout", String(e));
 
 export function useActiveWorkout(): ActiveWorkoutState {
   const state = useContext(Context);
@@ -83,8 +88,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     () =>
       app.store
         .read((db) => readActiveWorkout(db, app.ownerId))
-        .then((v) =>
-          setWorkout(v && { id: v.id, title: v.title, startedAt: v.startedAt }),
+        .then(
+          (v) =>
+            setWorkout(
+              v && { id: v.id, title: v.title, startedAt: v.startedAt },
+            ),
+          notifyLoadError,
         ),
     [app],
   );
@@ -99,10 +108,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       }),
     [app, refresh],
   );
-  // A workout that ended, here or on another device, takes its rest with it.
+  // A workout that ended, here or on another device, takes its rest with it,
+  // even when the same sync brought the next one.
+  const workoutId = workout?.id;
   useEffect(() => {
-    if (workout === null) setRest(null);
-  }, [workout]);
+    if (workoutId) return () => setRest(null);
+  }, [workoutId]);
 
   const value = useMemo(
     () => ({ workout, refresh, rest, setRest, screenOnStack }),

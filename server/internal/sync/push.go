@@ -1148,6 +1148,7 @@ func applyEntryUpsert(
 		position      int32
 		supersetGroup *int32
 		restSeconds   *int32
+		sides         *int32
 		notes         *string
 	)
 	var sets []string
@@ -1192,6 +1193,13 @@ func applyEntryUpsert(
 			}
 			restSeconds = n
 			add("rest_seconds", n)
+		case "sides":
+			n, ok := parseNullableInt32(v, 1, 2)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "sides must be 1, 2 or null")
+			}
+			sides = n
+			add("sides", n)
 		case "notes":
 			s, ok := parseNullableText(v, 0, 2000)
 			if !ok {
@@ -1208,9 +1216,9 @@ func applyEntryUpsert(
 	if !exists {
 		state.entries[op.id] = &entryState{id: op.id, ownerID: userID, workoutID: parentWorkoutID}
 		batch.Queue(
-			`INSERT INTO exercise_entries (id, owner_id, workout_id, deleted, updated_at, exercise_id, position, superset_group, rest_seconds, notes)
-			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9)`,
-			op.id, userID, parentWorkoutID, now, exerciseID, position, supersetGroup, restSeconds, notes)
+			`INSERT INTO exercise_entries (id, owner_id, workout_id, deleted, updated_at, exercise_id, position, superset_group, rest_seconds, sides, notes)
+			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
+			op.id, userID, parentWorkoutID, now, exerciseID, position, supersetGroup, restSeconds, sides, notes)
 	} else {
 		add("updated_at", now)
 		args = append(args, op.id)
@@ -1455,6 +1463,7 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 		primaryMuscles   = []string{}
 		secondaryMuscles = []string{}
 		archived         bool
+		sides            = int32(1)
 	)
 	var sets []string
 	var args []any
@@ -1509,6 +1518,13 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 			}
 			archived = b
 			add("archived", b)
+		case "sides":
+			n, ok := parseInt32(v, 1, 2)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "sides must be 1 or 2")
+			}
+			sides = n
+			add("sides", n)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1518,9 +1534,9 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 	if !exists {
 		state.customExercises[op.id] = &customExerciseState{id: op.id, ownerID: userID, kind: kind}
 		batch.Queue(
-			`INSERT INTO custom_exercises (id, owner_id, rev, deleted, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived)
-			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
-			op.id, userID, rev, now, name, kind, equipment, primaryMuscles, secondaryMuscles, archived)
+			`INSERT INTO custom_exercises (id, owner_id, rev, deleted, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides)
+			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			op.id, userID, rev, now, name, kind, equipment, primaryMuscles, secondaryMuscles, archived, sides)
 	} else {
 		add("rev", rev)
 		add("updated_at", now)
@@ -2020,9 +2036,9 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		var ce CustomExercise
 		var updatedAt time.Time
 		err := tx.QueryRow(ctx,
-			`SELECT id, owner_id, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived
+			`SELECT id, owner_id, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
 			 FROM custom_exercises WHERE id = $1 AND owner_id = $2 AND NOT deleted`,
-			id, userID).Scan(&ce.ID, &ce.OwnerID, &updatedAt, &ce.Name, &ce.Kind, &ce.Equipment, &ce.PrimaryMuscles, &ce.SecondaryMuscles, &ce.Archived)
+			id, userID).Scan(&ce.ID, &ce.OwnerID, &updatedAt, &ce.Name, &ce.Kind, &ce.Equipment, &ce.PrimaryMuscles, &ce.SecondaryMuscles, &ce.Archived, &ce.Sides)
 		if errors.Is(err, pgx.ErrNoRows) {
 			cache.rows[key] = nil
 			return nil, nil

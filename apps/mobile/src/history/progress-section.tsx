@@ -138,8 +138,10 @@ export function ExerciseProgress({
       ) : (
         <View>
           <Text role="small">
-            No sessions in {RANGE_NAMES[range]}. Pick a longer range to see all{" "}
-            {countLabel(summary.totalSessions, "session")}.
+            {points.length > 0
+              ? // Sessions in range, but only warm-ups: nothing counts toward a chart.
+                `Only warm-up sets in ${RANGE_NAMES[range]}, so there's nothing to chart yet.`
+              : `No sessions in ${RANGE_NAMES[range]}. Pick a longer range to see all ${countLabel(summary.totalSessions, "session")}.`}
           </Text>
         </View>
       )}
