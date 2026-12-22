@@ -123,6 +123,7 @@ const freshServer = () => ({
   /** Pulls wait for it, so a test can look before they land. */
   holdPull: null as Promise<void> | null,
   holdDelete: null as Promise<void> | null,
+  holdAccept: null as Promise<void> | null,
   logoutStatus: 204 as 204 | 401,
   pushed: [] as PushRequest["ops"],
   calls: [] as string[],
@@ -235,6 +236,9 @@ async function answer(
       };
       // Your own rows come once, so a later pull can't undo what a test did.
       server.workouts = server.workouts.filter((w) => w.ownerId !== ME);
+      server.customExercises = server.customExercises.filter(
+        (x) => x.ownerId !== ME,
+      );
       server.routines = [];
       server.routineFolders = [];
       return reply(200, res);
@@ -248,6 +252,7 @@ async function answer(
     case "POST /v1/server-invites":
       return reply(201, { code: "LIFT-2026", expiresAt });
     case `POST /v1/invites/${INVITE_TOKEN}/accept`:
+      if (server.holdAccept) await server.holdAccept;
       if (!server.owners.some((o) => o.userId === SAM))
         server.owners.push(befriend(SAM, "Sam"));
       return reply(200, { friend: { userId: SAM, displayName: "Sam" } });
@@ -358,6 +363,16 @@ export async function press(
   role: "button" | "radio" | "checkbox" | "tab" | "switch" = "button",
 ) {
   await fireEvent.press(await screen.findByRole(role, { name }));
+}
+
+/** Two taps in one go, before the screen can update. */
+export async function pressTwice(name: string | RegExp) {
+  const target = await screen.findByRole("button", { name });
+  await act(async () => {
+    const click = target.props.onClick as (e: unknown) => void;
+    click({ nativeEvent: {} });
+    click({ nativeEvent: {} });
+  });
 }
 
 export async function type(label: string, text: string, { blur = false } = {}) {

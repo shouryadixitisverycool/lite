@@ -422,7 +422,7 @@ export default function CrewScreen() {
         order={order}
         at={at}
         crew={crew}
-        onPress={visit}
+        onPress={(id) => (id === at ? open(id) : visit(id))}
         labelFor={labelFor}
       />
       {nearFriend ? (
@@ -585,6 +585,13 @@ function Heads({
             style={styles.headCell}
             accessibilityRole="button"
             accessibilityLabel={labelFor(id)}
+            accessibilityHint={
+              id === EMPTY
+                ? undefined
+                : on
+                  ? "Opens the page"
+                  : "Steps up close"
+            }
             accessibilityState={{ selected: on }}
           >
             {id === EMPTY ? (

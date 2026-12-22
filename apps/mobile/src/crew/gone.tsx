@@ -35,6 +35,7 @@ export function Gone({
       figures={figures}
       camera={CAMERA}
       open={0.62}
+      back={action !== "Back"}
       onBack={onBack}
     >
       <View style={{ gap: 14 }}>

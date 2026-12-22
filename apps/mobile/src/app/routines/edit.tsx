@@ -126,6 +126,7 @@ export default function RoutineEditorScreen() {
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const savingRef = useRef(false);
+  const addedRef = useRef<readonly Uuid[] | null>(null);
   const mounted = useRef(true);
   // One id per new routine, so a retry after a refused save reuses it.
   const newId = useRef<Uuid | null>(null);
@@ -163,10 +164,7 @@ export default function RoutineEditorScreen() {
     [catalog.items],
   );
   const nameOf = (id: Uuid) =>
-    (items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise").replace(
-      / - .*$/,
-      "",
-    );
+    items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise";
 
   const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
   const choosing = picked !== null;
@@ -396,6 +394,9 @@ export default function RoutineEditorScreen() {
   if (picked !== null) {
     const limit = MAX_ROUTINE_EXERCISES - draft.exercises.length;
     const add = () => {
+      // Two quick taps land before the first one renders.
+      if (addedRef.current === picked) return;
+      addedRef.current = picked;
       const added = picked.map(newExercise);
       change((d) => ({ ...d, exercises: [...d.exercises, ...added] }));
       setDoing(added.at(-1)?.key ?? null);
@@ -582,7 +583,7 @@ export default function RoutineEditorScreen() {
                 crop
                 size={56}
                 heat={x ? heatForExercise(x) : COLD}
-                title={name}
+                title={name.replace(/ - .*$/, "")}
                 sub={e.notes || null}
                 label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`}
                 hint="Opens its sets, rest and note"

@@ -58,9 +58,11 @@ export function SetChip({
   const target = targetText(set);
   const letter = /^\d+$/.test(label) ? (target ? null : label) : label;
   const ink = selected ? "onSolid" : "ink";
+  // setLabels has a number or a letter for every type this version can edit.
+  const known = label !== "Set";
   return (
     <Press
-      label={`${name}, set ${label}, ${setTypeName(set.type)}${set.weight ? `, ${set.weight} ${unit}` : ""}${set.reps ? `, ${set.reps} reps` : ""}${target ? "" : ", no target"}${bad ? ", needs fixing" : ""}`}
+      label={`${name}, ${known ? `set ${label}, ${setTypeName(set.type)}` : "a set type lite doesn't know"}${set.weight ? `, ${set.weight} ${unit}` : ""}${set.reps ? `, ${set.reps} reps` : ""}${target ? "" : ", no target"}${bad ? ", needs fixing" : ""}`}
       onPress={onPress}
       selected={selected}
       style={[

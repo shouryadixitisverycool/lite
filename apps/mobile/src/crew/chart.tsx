@@ -2,8 +2,9 @@
 // on top follows your finger.
 import type { ExerciseProgressPoint, WeightUnit } from "@lite/core";
 import { useMemo, useRef, useState } from "react";
-import { PanResponder, StyleSheet, View } from "react-native";
+import { Dimensions, PanResponder, StyleSheet, View } from "react-native";
 import Svg, { Circle, Line, Path } from "react-native-svg";
+import { countLabel } from "@/friends/stats";
 import {
   formatMetric,
   layoutChart,
@@ -32,7 +33,8 @@ export function ProgressLine({
   nowMs: number;
 }) {
   const room = useRoom();
-  const [width, setWidth] = useState(0);
+  // A close guess until layout, so the first frame has its number.
+  const [width, setWidth] = useState(() => Dimensions.get("window").width - 36);
   const [at, setAt] = useState<number | null>(null);
   const values = useMemo(
     () =>
@@ -121,7 +123,7 @@ export function ProgressLine({
         style={{ height: HEIGHT }}
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel={`${METRIC_LABELS[metric]} over ${chart.points.length} sessions${best ? `, best ${formatMetric(best.value, metric, unit)}` : ""}`}
+        accessibilityLabel={`${METRIC_LABELS[metric]} over ${countLabel(chart.points.length, "session")}${best ? `, best ${formatMetric(best.value, metric, unit)}` : ""}`}
         accessibilityValue={{
           text: shown
             ? `${formatMetric(shown.value, metric, unit)}, ${when ?? ""}`
