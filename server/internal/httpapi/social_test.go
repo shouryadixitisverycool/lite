@@ -423,6 +423,16 @@ func TestPrivateFromTheStartLeavesNoTrace(t *testing.T) {
 	ben.push(del("workout", secret.id), del("workout", flip.id))
 	quiet("delete")
 
+	// A rejected name change is no news either. Fields are checked in random
+	// order, so try a few times.
+	for range 20 {
+		got := ben.try(
+			op("profile", ben.id.String(), map[string]any{"displayName": "Benny", "weightUnit": "stone"}),
+			op("routineFolder", newUUID(), map[string]any{"name": "Hidden", "position": 0}))
+		equal(t, "bad profile and a folder", got, []string{"invalid", "applied"})
+		quiet("rejected name change")
+	}
+
 	// The next visible change moves the counter by exactly one, so it doesn't
 	// say how much happened in between.
 	ben.push(op("workout", shown.id, map[string]any{"title": "Shown 2"}))

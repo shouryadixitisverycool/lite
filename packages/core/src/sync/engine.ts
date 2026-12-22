@@ -23,6 +23,7 @@ import {
   applyPushResponseInTx,
   buildPushBatch,
   type CommentNotPostedNotice,
+  DELETABLE_ENTITIES,
   type WorkoutDeletedNotice,
 } from "./apply.ts";
 import { computeBackoffDelayMs } from "./backoff.ts";
@@ -194,15 +195,6 @@ class SyncAbortedError extends Error {
     super("Sync cycle aborted");
   }
 }
-
-const DELETABLE_ENTITIES = new Set<string>([
-  "workout",
-  "exerciseEntry",
-  "set",
-  "routine",
-  "routineFolder",
-  "bodyWeight",
-]);
 
 type FailureClassification =
   | {

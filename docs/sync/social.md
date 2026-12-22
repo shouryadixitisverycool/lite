@@ -110,6 +110,8 @@ So when `core` sets `private: true`, in one transaction it:
 
 This is the one exception to "never reorder, merge or edit pending ops". It's safe if an op is already in flight. A retry has the same `opId`, and the patch still follows. If a visible create was already on its way when you marked the workout private, friends may see it until the patch lands, like any workout you hide after sharing. Setting `private: false` is an ordinary patch at the end.
 
+A comment you wrote on your own workout offline, before hiding it, now reaches the server after the patch and is rejected, even if you show the workout again later. The app gives you the text back, as for any comment that wasn't posted.
+
 ## How it travels
 
 Reactions used to travel in the reactor's stream, stamped with the reactor's `rev`. That can't work for a group: Cal has no cursor for Ana.
@@ -186,7 +188,7 @@ Reactions, comments and custom exercises count toward the page's `limit`.
 
 **Custom exercises.** With a friend's workouts, the server sends the owner's custom exercises that the entries in this copy use. It never sends someone else's, even if an entry names one. An edit also has to reach friends who already have the workout, so `custom_exercises` gets a `friend_rev`. An edit made while a visible workout has a completed set of the exercise stamps it. A friend's pull sends exercises above the cursor that are still used that way.
 
-**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all your friends' set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
+**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all your friends' set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. A phone that first syncs while it's hidden gets them only after an app update, or when you react again. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
 
 ### Applying a page
 

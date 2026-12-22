@@ -31,6 +31,17 @@ import type {
 } from "./store.ts";
 import { deleteWorkoutSocialRows } from "./store.ts";
 
+/** Entities with tombstones: the ones a push may delete, and that a `deleted` rejection may name. */
+export const DELETABLE_ENTITIES: ReadonlySet<string> = new Set<string>([
+  "workout",
+  "exerciseEntry",
+  "set",
+  "routine",
+  "routineFolder",
+  "bodyWeight",
+  "comment",
+]);
+
 export interface PendingOpSummary {
   rowIds: Set<Uuid>;
   deleteIds: Set<Uuid>;
@@ -864,16 +875,6 @@ export async function applyPushResponseInTx(
     }
   }
 
-  const deletableEntities = new Set<string>([
-    "workout",
-    "exerciseEntry",
-    "set",
-    "routine",
-    "routineFolder",
-    "bodyWeight",
-    "comment",
-  ]);
-
   const meta = await tx.getMetadata();
   const selfUserId =
     options.selfUserId ??
@@ -884,7 +885,7 @@ export async function applyPushResponseInTx(
   // any local rows or outbox entries. A malformed server response rolls back instead of corrupting data.
   for (const { sentOp, result } of rejectedPairs) {
     if (result.code === "deleted") {
-      if (sentOp.kind === "delete" || !deletableEntities.has(sentOp.entity)) {
+      if (sentOp.kind === "delete" || !DELETABLE_ENTITIES.has(sentOp.entity)) {
         throw new Error(
           `Invalid deleted rejection for op ${sentOp.opId}: ${sentOp.kind} on ${sentOp.entity} cannot receive deleted`,
         );
@@ -894,7 +895,7 @@ export async function applyPushResponseInTx(
       if (
         typeof targetEntity !== "string" ||
         typeof targetId !== "string" ||
-        !deletableEntities.has(targetEntity)
+        !DELETABLE_ENTITIES.has(targetEntity)
       ) {
         throw new Error(
           `Invalid deleted rejection for op ${sentOp.opId}: invalid deletedEntity or deletedId`,

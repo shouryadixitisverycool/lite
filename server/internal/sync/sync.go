@@ -20,7 +20,7 @@ const (
 	DefaultPullLimit    = 1000
 	MaxPullLimit        = 2000
 	MaxFriends          = 200
-	MaxCursorBytes      = 32 << 10 // >2x worst-case cursor size at MaxFriends + self
+	MaxCursorBytes      = 32 << 10 // a cursor at MaxFriends is about 26 KiB
 	WorkoutChunkSize    = 20
 	EntityChunkSize     = 200
 	StatementTimeoutMS  = 5000

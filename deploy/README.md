@@ -253,7 +253,7 @@ lite.example.com {
 
 Keep `LITE_TRUSTED_PROXIES=172.16.0.0/12` in `.env`, and set `LITE_PUBLIC_URL=https://lite.example.com` if you want to pin the invite origin.
 
-Nginx and Traefik work the same way. Point the proxy at `127.0.0.1:8080`, forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and enable WebSocket upgrades for `/v1/live`. The server sets `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up.
+Nginx and Traefik work the same way. Point the proxy at `127.0.0.1:8080`, forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and enable WebSocket upgrades for `/v1/live`. In nginx, also set `large_client_header_buffers 4 64k;`. The pull cursor is part of the URL and grows with each friend, and nginx's default refuses URLs over 8 KiB, which someone with about 60 friends reaches. The server sets `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up.
 
 ## Remove
 

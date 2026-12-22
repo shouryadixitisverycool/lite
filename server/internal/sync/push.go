@@ -1138,7 +1138,6 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "displayName must be 1 to 50 characters")
 			}
 			add("display_name", s)
-			state.displayNameSet = true
 		case "weightUnit":
 			s, ok := parseJSONString(v)
 			if !ok || !isValidWeightUnit(s) {
@@ -1153,6 +1152,9 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	add("rev", rev)
 	add("updated_at", now)
 	args = append(args, userID)
+	if _, ok := op.fields["displayName"]; ok {
+		state.displayNameSet = true
+	}
 	batch.Queue(fmt.Sprintf("UPDATE profiles SET %s WHERE user_id = $%d", strings.Join(sets, ", "), len(args)), args...)
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }

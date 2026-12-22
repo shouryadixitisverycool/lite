@@ -1941,6 +1941,62 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       );
     });
 
+    it("drops a comment the server says is deleted and keeps syncing", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      const w1 = "0193c8a1-0000-7000-8000-000000008101";
+      const c1 = "0193c8a1-0000-7000-8000-000000008102";
+      await store.transaction(async (tx) => {
+        await writer.createWorkout(tx, w1, {
+          title: "Push",
+          startedAt: "2026-12-15T08:00:00.000Z",
+        });
+        await writer.createComment(tx, c1, { workoutId: w1, text: "Nice" });
+      });
+
+      let pulls = 0;
+      const transport: SyncTransport = {
+        getMeta: async () => ({
+          ok: true,
+          status: 200,
+          data: makeDefaultMeta(),
+        }),
+        push: async (req) => ({
+          ok: true,
+          status: 200,
+          data: {
+            rev: 5,
+            results: req.ops.map((op) =>
+              op.entity === "comment"
+                ? {
+                    opId: op.opId,
+                    status: "rejected" as const,
+                    code: "deleted" as const,
+                    deletedEntity: "comment" as const,
+                    deletedId: c1,
+                    message: "comment is deleted",
+                    current: null,
+                  }
+                : { opId: op.opId, status: "applied" as const },
+            ),
+          },
+        }),
+        pull: async () => {
+          pulls += 1;
+          return { ok: true, status: 200, data: makeEmptyPull() };
+        },
+      };
+      const engine = createTestEngine({ store, transport, selfUserId: SAM });
+
+      expect((await engine.runCycle()).status).toBe("ok");
+      expect(pulls).toBe(1);
+      await store.transaction(async (tx) => {
+        expect(await tx.listOutbox()).toEqual([]);
+        expect(await tx.getComment(c1)).toBeNull();
+      });
+      expect(store.getSyncErrors()).toEqual([]);
+    });
+
     it("batches up to 200 ops / 256 KiB UTF-8, halves on 413 immediately, and drops oversized single op with sync_error", async () => {
       const store = await harness.create();
       const writer = createLocalWriter({ ownerId: SAM });
