@@ -53,25 +53,18 @@ export interface SetActions {
   /**
    * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
    * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
-   * live tap calls this, so a pull or recompute never celebrates.
+   * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
+   * nothing when the set was already done, e.g. a second tap before the screen re-read.
    */
   completeSet(
     tx: SyncStoreTx,
     setId: Uuid,
     completedAt: Timestamp,
-  ): Promise<PrKind[]>;
+  ): Promise<PrKind[] | null>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
-  /**
-   * Adds `delta` to the set's stored reps, or to `emptyReps` when it has none,
-   * clamped to 0..1000. Reads inside the transaction, so quick taps each count.
-   */
-  addReps(
-    tx: SyncStoreTx,
-    setId: Uuid,
-    delta: number,
-    emptyReps: number,
-  ): Promise<void>;
+  /** Saves the chosen count, at most 1000. */
+  setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
@@ -151,7 +144,7 @@ export function createSetActions(options: {
       const set = await openSet(tx, setId);
       // A completed set stays as it is, so a double tap keeps its time and
       // earns nothing twice.
-      if (set.completedAt !== null) return [];
+      if (set.completedAt !== null) return null;
       let fill = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
@@ -195,12 +188,11 @@ export function createSetActions(options: {
       });
     },
 
-    async addReps(tx, setId, delta, emptyReps) {
+    async setReps(tx, setId, reps) {
       const set = await openSet(tx, setId);
-      const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
       if (reps === set.reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { reps },
+        patch: { reps: Math.min(1000, reps) },
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,

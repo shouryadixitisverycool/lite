@@ -27,6 +27,7 @@ const REACTION_GROUPS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
+/** Pushed like the tab bar does from home, so back returns here. Cast like the tab bar's paths. */
 const ROUTINES_HREF = "/routines" as Href;
 
 /**

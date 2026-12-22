@@ -130,6 +130,52 @@ func TestMigrateEmbedded(t *testing.T) {
 	}
 }
 
+// TestMigration0004KeepsOldRowsAndWrites upgrades a database that has rows,
+// then writes to it like the previous release, which doesn't know `sides`.
+func TestMigration0004KeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(ctx, pool, ms[:3], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const user, workout = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, user)
+	exec(`INSERT INTO workouts (id, owner_id, rev, updated_at, title, started_at) VALUES ($1, $2, 1, now(), 'Arms', now())`, workout, user)
+	oldWrites := func() {
+		t.Helper()
+		exec(`INSERT INTO exercise_entries (id, owner_id, workout_id, deleted, updated_at, exercise_id, position, superset_group, rest_seconds, notes)
+			VALUES (gen_random_uuid(), $1, $2, false, now(), gen_random_uuid(), 0, NULL, 90, NULL)`, user, workout)
+		exec(`INSERT INTO custom_exercises (id, owner_id, rev, deleted, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived)
+			VALUES (gen_random_uuid(), $1, 1, false, now(), 'Curl', 'weightReps', NULL, '{}', '{}', false)`, user)
+	}
+
+	oldWrites()
+	if err := apply(ctx, pool, ms[:4], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	oldWrites()
+
+	var entries, customs int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM exercise_entries WHERE sides IS NULL),
+		(SELECT count(*) FROM custom_exercises WHERE sides = 1)`).Scan(&entries, &customs); err != nil {
+		t.Fatal(err)
+	}
+	if entries != 2 || customs != 2 {
+		t.Fatalf("rows with default sides: %d entries, %d custom exercises, want 2 and 2", entries, customs)
+	}
+}
+
 func TestMigrateMultiStatementAndOrder(t *testing.T) {
 	pool := newPool(t)
 	ctx := context.Background()

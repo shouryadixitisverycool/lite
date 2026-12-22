@@ -19,7 +19,7 @@ var (
 // Raise it only when dropping support for old app builds, since phones can
 // lag behind the server by weeks.
 const (
-	ProtocolVersion    = 1
+	ProtocolVersion    = 2
 	MinProtocolVersion = 1
 )
 

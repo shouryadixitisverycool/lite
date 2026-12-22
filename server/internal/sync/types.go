@@ -134,6 +134,7 @@ type ExerciseEntry struct {
 	Position      int32     `json:"position"`
 	SupersetGroup *int32    `json:"supersetGroup"`
 	RestSeconds   *int32    `json:"restSeconds"`
+	Sides         *int32    `json:"sides"`
 	Notes         *string   `json:"notes"`
 	Sets          []Set     `json:"sets"`
 }
@@ -163,6 +164,7 @@ type CustomExercise struct {
 	PrimaryMuscles   []string  `json:"primaryMuscles"`
 	SecondaryMuscles []string  `json:"secondaryMuscles"`
 	Archived         bool      `json:"archived"`
+	Sides            int32     `json:"sides"`
 }
 
 // RoutineSet is one planned set inside a RoutineExercise.
