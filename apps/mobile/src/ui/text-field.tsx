@@ -11,16 +11,25 @@ type TextFieldProps = Omit<
   ref?: Ref<TextInput>;
   /** Shows a clear button while the field has text. */
   onClear?: () => void;
+  /** Marks the field in red after a refused save. */
+  invalid?: boolean;
 };
 
 /** A 56 tall single-line text input. Outlined on `surface` in light, filled in dark, with a 2 px `ink` border on focus. */
-export function TextField({ onClear, ref, ...props }: TextFieldProps) {
+export function TextField({
+  onClear,
+  invalid = false,
+  ref,
+  ...props
+}: TextFieldProps) {
   const styles = useStyles();
   const c = useColors();
   const [focused, setFocused] = useState(false);
   const showClear = onClear !== undefined && (props.value ?? "").length > 0;
   return (
-    <View style={[styles.box, focused && styles.focused]}>
+    <View
+      style={[styles.box, focused && styles.focused, invalid && styles.invalid]}
+    >
       <TextInput
         ref={ref}
         {...props}
@@ -66,6 +75,7 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: dark ? c.secondary : c.surface,
   },
   focused: { borderWidth: 2, borderColor: c.text },
+  invalid: { borderWidth: 2, borderColor: c.error },
   input: {
     flex: 1,
     // React Native Web sizes an input by its text and would push it out of the box.

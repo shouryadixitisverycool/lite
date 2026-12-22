@@ -426,6 +426,7 @@ export function NotesField({
   const styles = useStyles();
   const c = useColors();
   return (
+    // It scrolls inside past its maxHeight, so the line in use stays above the keyboard.
     <TextInput
       multiline
       textAlignVertical="top"
@@ -595,6 +596,7 @@ const useStyles = themedStyles((c) => ({
   },
   notes: {
     minHeight: 72,
+    maxHeight: 160,
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingTop: 12,

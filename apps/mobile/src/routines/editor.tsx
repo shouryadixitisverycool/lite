@@ -139,6 +139,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
         />
       )}
 
+      {/* Above the sets, so a long table doesn't push them off the screen. */}
+      {messages.map((m) => (
+        <FieldError key={m} message={m} />
+      ))}
+
       <View style={styles.table}>
         {exercise.sets.length > 0 && (
           <View
@@ -266,9 +271,6 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           </Pressable>
         </View>
       </View>
-      {messages.map((m) => (
-        <FieldError key={m} message={m} />
-      ))}
     </View>
   );
 });

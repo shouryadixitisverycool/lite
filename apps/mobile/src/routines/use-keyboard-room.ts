@@ -20,11 +20,16 @@ const MARGIN = 16;
 /**
  * Keeps the focused field on screen while the keyboard is up. Put `frame`,
  * `reveal` as `onLayout` and `onFocus` on a View around the ScrollView, and
- * `onScroll` on the ScrollView. A field's focus event bubbles up to the View.
+ * `onScroll` and `reveal` as `onContentSizeChange` on the ScrollView. A field's
+ * focus event bubbles up to the View. A note changes the content's size as it
+ * grows. `paused` is for a sheet with its own field over the list.
  * `open` says whether the keyboard is up. Call `reset` when the ScrollView
  * mounts again, because it starts at the top.
  */
-export function useKeyboardRoom(scroll: RefObject<ScrollViewInstance | null>) {
+export function useKeyboardRoom(
+  scroll: RefObject<ScrollViewInstance | null>,
+  paused = false,
+) {
   const frame = useRef<HostInstance>(null);
   const offset = useRef(0);
   const [open, setOpen] = useState(false);
@@ -36,6 +41,7 @@ export function useKeyboardRoom(scroll: RefObject<ScrollViewInstance | null>) {
     offset.current = 0;
   }, []);
   const reveal = useCallback(() => {
+    if (paused) return;
     // React Native Web has no such call. The browser scrolls to the field itself.
     const field = TextInput.State.currentlyFocusedInput?.();
     if (!field || !frame.current) return;
@@ -48,7 +54,7 @@ export function useKeyboardRoom(scroll: RefObject<ScrollViewInstance | null>) {
           scroll.current?.scrollTo({ y: Math.max(0, offset.current + by) });
       });
     });
-  }, [scroll]);
+  }, [scroll, paused]);
 
   useEffect(() => {
     const subs = [

@@ -944,6 +944,30 @@ describe("routines, folders and the tab bar", () => {
     expect(field(3, "reps").props.returnKeyType).toBe("done");
   });
 
+  it("says where a refused save went wrong, with one reject and no keyboard", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.changeText(
+      screen.getByLabelText(`${BENCH} set 2 weight in kg`),
+      "4o",
+    );
+    const reject = jest.spyOn(Haptic, "reject");
+    const others = (["tap", "tick", "confirm"] as const).map((kind) =>
+      jest.spyOn(Haptic, kind),
+    );
+    const say = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    await fireEvent.press(button("Save"));
+    expect(reject).toHaveBeenCalledTimes(1);
+    for (const other of others) expect(other).not.toHaveBeenCalled();
+    expect(say).toHaveBeenCalledWith(
+      `${BENCH}, set 2, Weight must be a number.`,
+    );
+    expect(dismiss).toHaveBeenCalled();
+    expect(screen.getByText("Weight must be a number.")).toBeTruthy();
+  });
+
   it("hides the bottom bar while the keyboard is up on a short screen only", async () => {
     // KeyboardAvoidingView listens too, so keep every listener.
     const listeners = new Set<{ event: string; fn: (e: unknown) => void }>();
@@ -962,9 +986,11 @@ describe("routines, folders and the tab bar", () => {
       });
     const real = Dimensions.get;
     let height = 640;
-    const get = jest
-      .spyOn(Dimensions, "get")
-      .mockImplementation((of) => ({ ...real.call(Dimensions, of), height }));
+    const get = jest.spyOn(Dimensions, "get").mockImplementation((of) => ({
+      ...real.call(Dimensions, of),
+      // Android may shrink the window for the keyboard. Only the screen counts.
+      height: of === "screen" ? height : 400,
+    }));
     try {
       await openRoutines();
       await fireEvent.press(button(/^Push, /));

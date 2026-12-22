@@ -1,7 +1,8 @@
 import { afterEach, expect, it, jest } from "@jest/globals";
-import { renderHook } from "expo-router/testing-library";
+import { act, renderHook } from "expo-router/testing-library";
 import {
   type HostInstance,
+  Keyboard,
   type ScrollViewInstance,
   TextInput,
 } from "react-native";
@@ -19,13 +20,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const setup = async (field: HostInstance | null) => {
+const setup = async (field: HostInstance | null, paused = false) => {
   jest
     .spyOn(TextInput.State, "currentlyFocusedInput")
     .mockReturnValue(field as never);
   const scrollTo = jest.fn();
   const scroll = { current: { scrollTo } as unknown as ScrollViewInstance };
-  const { result } = await renderHook(() => useKeyboardRoom(scroll));
+  const { result } = await renderHook(() => useKeyboardRoom(scroll, paused));
   // The list shows y 80 to 380 once the keyboard is up, scrolled to 500.
   result.current.frame.current = box(80, 300);
   result.current.onScroll({
@@ -52,6 +53,20 @@ it("forgets the old position when the list mounts again", async () => {
   room.reset();
   room.reveal();
   expect(scrollTo).toHaveBeenCalledWith({ y: 84 });
+});
+
+it("scrolls when the keyboard opens", async () => {
+  const add = jest.spyOn(Keyboard, "addListener");
+  const { scrollTo } = await setup(box(400, 48));
+  const shown = add.mock.calls.find(([event]) => event === "keyboardDidShow");
+  await act(async () => shown?.[1]({} as never));
+  expect(scrollTo).toHaveBeenCalledWith({ y: 584 });
+});
+
+it("leaves the list alone for a field in a sheet over it", async () => {
+  const { room, scrollTo } = await setup(box(400, 48), true);
+  room.reveal();
+  expect(scrollTo).not.toHaveBeenCalled();
 });
 
 it("leaves the list alone when the field shows, or when none has focus", async () => {

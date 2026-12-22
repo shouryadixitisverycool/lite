@@ -150,7 +150,7 @@ export default function RoutineEditorScreen() {
   if (sheet) lastSheet.current = sheet;
   const [folderError, setFolderError] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
-  const keyboard = useKeyboardRoom(scroll);
+  const keyboard = useKeyboardRoom(scroll, sheet !== null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
   const note = useNote(draft.notes);
@@ -326,6 +326,18 @@ export default function RoutineEditorScreen() {
     return map;
   }, [problems]);
 
+  /** The exercise and set a problem is in, for screen readers. */
+  const placeOf = (field: DraftProblem["field"]): string[] => {
+    if (field.kind !== "exercise" && field.kind !== "set") return [];
+    const key = field.kind === "set" ? field.exerciseKey : field.key;
+    const exercise = draft.exercises.find((e) => e.key === key);
+    if (!exercise) return [];
+    const name = exerciseName(exercise.exerciseId);
+    if (field.kind === "exercise") return [name];
+    const set = exercise.sets.findIndex((s) => s.key === field.setKey);
+    return [name, `set ${set + 1}`];
+  };
+
   // Marks the problems and brings the first one up. It may be far down the
   // screen, and the keyboard would pull the list back to the field in use.
   const report = (found: readonly DraftProblem[]) => {
@@ -333,9 +345,11 @@ export default function RoutineEditorScreen() {
     setProblems(found);
     const first = found[0];
     if (!first) return;
-    AccessibilityInfo.announceForAccessibility(first.message);
     Keyboard.dismiss();
     const { field } = first;
+    AccessibilityInfo.announceForAccessibility(
+      [...placeOf(field), first.message].join(", "),
+    );
     // The bar at the bottom shows these.
     if (field.kind === "exercises") return;
     const key =
@@ -401,13 +415,17 @@ export default function RoutineEditorScreen() {
         void refreshList();
         report([{ field: { kind: "folder" }, message: FOLDER_GONE }]);
       } else if (e instanceof RoutineNotFoundError) {
+        Haptic.reject();
         Alert.alert(
           "Routine not found",
           "It was deleted on another device, so these changes can't be saved.",
         );
         leavingNow = true;
         leave();
-      } else Alert.alert("Couldn't save the routine", String(e));
+      } else {
+        Haptic.reject();
+        Alert.alert("Couldn't save the routine", String(e));
+      }
     } finally {
       if (!leavingNow) {
         savingRef.current = false;
@@ -511,6 +529,7 @@ export default function RoutineEditorScreen() {
         <ScrollView
           ref={scroll}
           onScroll={keyboard.onScroll}
+          onContentSizeChange={keyboard.reveal}
           scrollEventThrottle={16}
           contentContainerStyle={styles.screen}
           keyboardShouldPersistTaps="handled"
@@ -522,6 +541,7 @@ export default function RoutineEditorScreen() {
             onClear={() => change((d) => ({ ...d, name: "" }))}
             placeholder="Routine name"
             accessibilityLabel="Routine name"
+            invalid={nameProblems.length > 0}
             maxLength={MAX_TITLE_LENGTH}
             autoFocus={!routineId && draft.name === ""}
             returnKeyType="done"
@@ -537,6 +557,7 @@ export default function RoutineEditorScreen() {
                 label={folderName ?? "No folder"}
                 accessibilityLabel={`Folder, ${folderName ?? "none"}`}
                 trailingIcon="keyboard_arrow_down"
+                invalid={problemsFor("folder").length > 0}
                 haptic="tap"
                 onPress={() => openSheet({ kind: "folder" })}
               />
