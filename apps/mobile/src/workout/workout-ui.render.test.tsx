@@ -1154,6 +1154,41 @@ describe("active workout", () => {
       expect(shown()).toEqual(before);
     });
 
+    it("keeps the next set's rest when the set before is unticked while it saves", async () => {
+      await open();
+      await logSet2();
+      const first = shown();
+      await tick(20_000);
+      // In one act, so the second tap comes after the new rest started and before React drew it.
+      const [next, before] = ["Set 3 done", "Set 2 done"].map((name) =>
+        screen.getByRole("checkbox", { name }),
+      );
+      await act(async () => {
+        next?.props.onClick({});
+        for (
+          let i = 0;
+          i < 200 && saved()?.timer.startedAt === first.startedAt;
+          i++
+        )
+          await Promise.resolve();
+        expect(saved()?.timer.startedAt).not.toBe(first.startedAt);
+        before?.props.onClick({});
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        ).not.toBeChecked(),
+      );
+      expect(
+        screen.getByRole("checkbox", { name: "Set 3 done" }),
+      ).toBeChecked();
+      expect(shown().startedAt).toBeGreaterThanOrEqual(
+        first.startedAt + 20_000,
+      );
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      expect(saved()).not.toBeNull();
+    });
+
     it.each(["Finish", "Discard"])("cancels the alarm on %s", async (way) => {
       await open();
       await logSet2();
