@@ -67,6 +67,7 @@ import {
   type Focus,
   hintFor,
   lastTimeLabel,
+  MAX_REPS,
   progress,
   repWindow,
   setLabels,
@@ -82,7 +83,7 @@ const now = () => new Date().toISOString();
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
 
-/** The deck's number pad, for a check or Finish that comes before its Done. */
+/** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
   setId: Uuid;
   /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
@@ -227,6 +228,12 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
+  // A number still on the pad, saved before the deck moves on. False if it can't be.
+  const savePad = async () => !pad.current || pad.current.save();
+  const pick = async (next: Focus) => {
+    if (await savePad()) setFocus(next);
+  };
+
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
   const finishNow = () => {
     if (finishing.current) return;
@@ -234,7 +241,6 @@ export function WorkoutScreen({
     setConfirming(false);
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
-    void pad.current?.save();
     onEnding(true);
     void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
       (saved) => {
@@ -256,7 +262,7 @@ export function WorkoutScreen({
       },
     );
   };
-  const finish = () => {
+  const finish = async () => {
     if (p.done === 0) {
       void confirmAction({
         title: "Nothing logged yet",
@@ -267,6 +273,8 @@ export function WorkoutScreen({
       }).then((ok) => ok && discardNow());
       return;
     }
+    // A number still on the pad saves first. One that can't be saved stays there to fix.
+    if (!(await savePad())) return;
     setConfirming(true);
   };
 
@@ -472,7 +480,7 @@ export function WorkoutScreen({
             </Pressable>
           )}
         </View>
-        <Button label="Finish" onPress={finish} />
+        <Button label="Finish" onPress={() => void finish()} />
         <Pressable
           onPress={() => setSheet({ kind: "workout" })}
           hitSlop={4}
@@ -557,9 +565,10 @@ export function WorkoutScreen({
                 if (draft.trim() === "")
                   setNoteFor((f) => (f?.entryId === entry.id ? null : f));
               }}
-              onPick={(setId) => setFocus({ entryId: entry.id, setId })}
+              onPick={(setId) => void pick({ entryId: entry.id, setId })}
               onToggle={(set) => void toggle(entry, set, false)}
-              onAddSet={() => {
+              onAddSet={async () => {
+                if (!(await savePad())) return;
                 const setId = app.newId();
                 // The deck moves to the new set once it's saved (spec, "Add set").
                 void write((tx) =>
@@ -576,7 +585,7 @@ export function WorkoutScreen({
               entry={entry}
               exercise={exercise}
               onOpen={() =>
-                setFocus({
+                void pick({
                   entryId: entry.id,
                   setId:
                     entry.sets.find((s) => s.completedAt === null)?.id ??
@@ -1137,8 +1146,11 @@ function Deck(props: {
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
-  const press = (f: Field) => {
+  const press = async (f: Field) => {
     if (pad) {
+      // Tapping the number itself is the way out of one that can't be saved.
+      const drop = f === field && !draftValid;
+      if (!drop && !(await savePad())) return;
       setPad(null);
       setField(f);
     } else if (f === field) {
@@ -1155,7 +1167,7 @@ function Deck(props: {
     pad.draft !== "." &&
     (field === "weight"
       ? draft <= gramsToUnit(MAX_GRAMS, unit)
-      : Number.isInteger(draft) && draft <= 1000);
+      : Number.isInteger(draft) && draft <= MAX_REPS);
 
   async function setWeight(grams: number) {
     const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
@@ -1182,10 +1194,16 @@ function Deck(props: {
     return setWeight(next.grams);
   }
 
-  useImperativeHandle(props.ref, () => ({
-    setId: set.id,
-    save: async () => !typed || (draftValid && confirmPad()),
-  }));
+  async function savePad() {
+    if (!typed) return true;
+    if (draftValid) return confirmPad();
+    notify(
+      "Can't save that number",
+      "Fix it on the number pad, or tap the number to go back to the saved one.",
+    );
+    return false;
+  }
+  useImperativeHandle(props.ref, () => ({ setId: set.id, save: savePad }));
 
   const shown = (f: Field, value: number | null) =>
     pad && field === f
@@ -1217,7 +1235,7 @@ function Deck(props: {
       </View>
       <View style={styles.readout}>
         <Pressable
-          onPress={() => press("weight")}
+          onPress={() => void press("weight")}
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
@@ -1225,14 +1243,19 @@ function Deck(props: {
           }
           style={[styles.field, field === "weight" && styles.fieldOn]}
         >
-          <Text role="readout" style={styles.readoutText}>
+          <Text
+            role="readout"
+            style={styles.readoutText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
             {shown("weight", shownWeight)}
           </Text>
         </Pressable>
         <Text style={styles.unit}>{unit}</Text>
         <Text style={styles.times}>×</Text>
         <Pressable
-          onPress={() => press("reps")}
+          onPress={() => void press("reps")}
           accessibilityRole="button"
           accessibilityLabel={`${shown("reps", reps)} reps`}
           accessibilityHint={
@@ -1240,7 +1263,12 @@ function Deck(props: {
           }
           style={[styles.field, field === "reps" && styles.fieldOn]}
         >
-          <Text role="readout" style={styles.readoutText}>
+          <Text
+            role="readout"
+            style={styles.readoutText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
             {shown("reps", reps)}
           </Text>
         </Pressable>
@@ -1282,7 +1310,7 @@ function Deck(props: {
               unit={unit}
               lastTimeGrams={hint?.weightG ?? null}
               onChange={setLive}
-              onOpenPad={() => press("weight")}
+              onOpenPad={() => void press("weight")}
               onCommit={(g) => void setWeight(g)}
             />
           ) : (
@@ -1472,7 +1500,10 @@ const useStyles = themedStyles((c, dark) => ({
     paddingHorizontal: 16,
     paddingTop: 4,
   },
+  // Long numbers scale down, so the check stays on a narrow screen.
   field: {
+    flexShrink: 1,
+    minWidth: 0,
     paddingBottom: 6,
     borderBottomWidth: 3,
     borderColor: "transparent",

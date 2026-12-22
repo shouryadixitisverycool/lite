@@ -106,9 +106,12 @@ export function platesFor(
   return { plates, rest: left / 100 };
 }
 
-/** The five rep counts on the rep strip: centred on `center`, never below 1, and moved to `current` if it falls outside. */
+/** The most reps a set can have. */
+export const MAX_REPS = 1000;
+
+/** The five rep counts on the rep strip: centred on `center`, from 1 to `MAX_REPS`, and moved to `current` if it falls outside. */
 export function repWindow(center: number, current: number | null): number[] {
-  const startAt = (c: number) => Math.max(1, c - 2);
+  const startAt = (c: number) => Math.min(MAX_REPS - 4, Math.max(1, c - 2));
   let start = startAt(center);
   if (current !== null && (current < start || current > start + 4))
     start = startAt(current);

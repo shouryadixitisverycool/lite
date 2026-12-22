@@ -140,6 +140,11 @@ describe("repWindow", () => {
     expect(repWindow(1, null)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("stops at the most reps a set can have", () => {
+    expect(repWindow(1000, null)).toEqual([996, 997, 998, 999, 1000]);
+    expect(repWindow(8, 999)).toEqual([996, 997, 998, 999, 1000]);
+  });
+
   it("stays put while the value is inside, and follows it outside", () => {
     expect(repWindow(8, 10)).toEqual([6, 7, 8, 9, 10]);
     expect(repWindow(8, 12)).toEqual([10, 11, 12, 13, 14]);

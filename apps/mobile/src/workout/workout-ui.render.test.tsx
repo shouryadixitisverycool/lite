@@ -604,8 +604,66 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await act(() => jest.advanceTimersByTimeAsync(100));
     expect(screen.getByText(/ 1 of 4 sets/)).toBeTruthy();
-    // The draft is still there to fix.
-    expect(screen.getByRole("button", { name: "Weight 9999 kg" })).toBeTruthy();
+    // Finish would drop it just as quietly, so it waits too.
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(screen.queryByTestId("finish-sheet")).toBeNull();
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Can't save that number",
+      expect.anything(),
+    );
+    // Another set waits as well, so the draft is still there to fix.
+    await fireEvent.press(screen.getByRole("button", { name: /^Set 3, \d/ }));
+    expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+    // Or tap the number itself to drop it.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Weight 9999 kg" }),
+    );
+    expect(screen.getByRole("button", { name: "Weight 90 kg" })).toBeTruthy();
+  });
+
+  it.each([
+    ["the reps", /^5 reps$/],
+    ["another set", /^Set 3, \d/],
+    ["Add set", "Add set"],
+  ])("saves the number on the pad when you tap %s", async (_, name) => {
+    await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    for (const key of ["1", "0", "0"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    await fireEvent.press(screen.getByRole("button", { name }));
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+        weight_g: 100_000,
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("saves the number on the pad before Finish, and stops if it can't", async () => {
+    await open();
+    const type100 = async () => {
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Weight 90 kg" }),
+      );
+      for (const key of ["1", "0", "0"])
+        await fireEvent.press(screen.getByRole("button", { name: key }));
+      await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    };
+    db().exec(
+      "CREATE TRIGGER full BEFORE UPDATE OF weight_g ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await type100();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+    );
+    expect(screen.queryByTestId("finish-sheet")).toBeNull();
+
+    db().exec("DROP TRIGGER full");
+    await type100();
+    expect(await screen.findByTestId("finish-sheet")).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 100_000,
+    });
   });
 
   it("closes the number pad when another device changes the weight unit", async () => {
