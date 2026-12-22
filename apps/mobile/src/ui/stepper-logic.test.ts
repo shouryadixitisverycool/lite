@@ -3,11 +3,20 @@ import { describe, expect, it } from "vitest";
 import { padPress, repeatDelayMs, stepHaptic } from "./stepper-logic";
 
 describe("repeatDelayMs", () => {
-  it("starts at 200 ms and speeds up to 100 ms", () => {
-    expect(repeatDelayMs(0)).toBe(200);
-    expect(repeatDelayMs(1)).toBe(180);
-    expect(repeatDelayMs(5)).toBe(100);
-    expect(repeatDelayMs(50)).toBe(100);
+  it("waits 500 ms for the first repeat, then 400", () => {
+    expect(repeatDelayMs(0)).toBe(500);
+    expect(repeatDelayMs(1)).toBe(400);
+  });
+
+  it("never slows down and reaches 100 ms about 2 s into the hold", () => {
+    const delays = Array.from({ length: 50 }, (_, i) => repeatDelayMs(i));
+    expect(delays).toEqual([...delays].sort((a, b) => b - a));
+    const floorAt = delays.indexOf(100);
+    const heldMs = delays.slice(0, floorAt).reduce((a, b) => a + b, 0);
+    expect(heldMs).toBeGreaterThan(1_800);
+    expect(heldMs).toBeLessThan(2_500);
+    expect(Math.min(...delays)).toBe(100);
+    expect(repeatDelayMs(1_000)).toBe(100);
   });
 });
 

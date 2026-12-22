@@ -321,7 +321,7 @@ function SetRow({
 
 const useStyles = themedStyles((c) => ({
   block: {
-    borderRadius: 20,
+    borderRadius: 8,
     padding: 14,
     gap: 12,
     backgroundColor: c.surface,
@@ -330,7 +330,7 @@ const useStyles = themedStyles((c) => ({
   order: {
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
@@ -347,9 +347,7 @@ const useStyles = themedStyles((c) => ({
   table: { gap: 6 },
   tableHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   colLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
+    fontSize: 13,
     color: c.muted,
     textAlign: "center",
   },
@@ -360,12 +358,12 @@ const useStyles = themedStyles((c) => ({
   setRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   badge: {
     height: 36,
-    borderRadius: 10,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.background,
   },
-  badgeWarmup: { backgroundColor: c.warn },
+  badgeWarmup: { backgroundColor: c.secondary },
   badgeDrop: { backgroundColor: c.secondary },
   badgeFailure: {
     backgroundColor: c.background,
@@ -376,7 +374,7 @@ const useStyles = themedStyles((c) => ({
   badgeFailureText: { color: c.error },
   input: {
     height: 40,
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 8,
     fontSize: 16,
     fontWeight: "600",
@@ -392,7 +390,7 @@ const useStyles = themedStyles((c) => ({
   typeName: { fontSize: 14, color: c.muted, textAlign: "center" },
   addSet: {
     minHeight: 40,
-    borderRadius: 12,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.background,

@@ -1,0 +1,7 @@
+<!-- "lite" in Archivo ExtraCondensed Bold over a row of set marks (SPEC call 10). 108 x 108 adaptive grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <text x="54" y="62" text-anchor="middle" font-family="Archivo ExtraCondensed" font-weight="700" font-size="40" fill="#111111">lite</text>
+  <rect x="35" y="68" width="10" height="4" rx="2" fill="#FF6B1A"/>
+  <rect x="49" y="68" width="10" height="4" rx="2" fill="#FF6B1A"/>
+  <rect x="63" y="68" width="10" height="4" rx="2" fill="#111111"/>
+</svg>

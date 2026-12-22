@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { AccessibilityInfo, Animated, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
 
 const LINES = ["Log every set.", "See when friends train.", "That's lite."];
@@ -77,7 +78,7 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
         style={styles.lines}
       >
         {visible.map((text, i) => (
-          <Text key={LINES[i]} style={styles.line}>
+          <Text key={LINES[i]} role="title" style={styles.line}>
             {text}
           </Text>
         ))}
@@ -105,29 +106,19 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
           ],
         }}
       >
-        <Pressable
-          accessibilityRole="button"
+        <Button
+          label="Get started"
+          kind="primary"
           disabled={!done}
           onPress={onGetStarted}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Get started</Text>
-        </Pressable>
+        />
       </Animated.View>
     </SafeAreaView>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { flex: 1, padding: 24, justifyContent: "space-between" },
-  lines: { flex: 1, justifyContent: "center", gap: 8 },
-  line: { fontSize: 32, fontWeight: "600", minHeight: 40 },
-  button: {
-    minHeight: 56,
-    borderRadius: 28,
-    backgroundColor: c.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: { color: c.onPrimary, fontSize: 18, fontWeight: "600" },
+const useStyles = themedStyles(() => ({
+  screen: { flex: 1, padding: 16, justifyContent: "space-between" },
+  lines: { flex: 1, justifyContent: "center", gap: 4 },
+  line: { minHeight: 32 },
 }));

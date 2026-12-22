@@ -1,0 +1,98 @@
+import { emptyExercisePrBests } from "@lite/core";
+import { describe, expect, it } from "vitest";
+import {
+  bestsOf,
+  clockTime,
+  dialCentre,
+  dialLaps,
+  minutesBetween,
+  recordRows,
+  thousands,
+  timeRange,
+} from "./summary-logic";
+
+// Local times, like the screens.
+const at = (y: number, m: number, d: number, h = 0, min = 0) =>
+  new Date(y, m - 1, d, h, min).getTime();
+
+describe("labels", () => {
+  it("formats clock time, thousands and minutes", () => {
+    expect(clockTime(at(2026, 12, 16, 9, 5))).toBe("9:05");
+    expect(thousands(4720)).toBe("4,720");
+    expect(thousands(1_234_567)).toBe("1,234,567");
+    expect(thousands(980)).toBe("980");
+    expect(minutesBetween(at(2026, 12, 16, 19), at(2026, 12, 16, 19, 41))).toBe(
+      41,
+    );
+    expect(minutesBetween(at(2026, 12, 16, 19), at(2026, 12, 16, 18))).toBe(0);
+  });
+
+  it("names the days when a workout runs past midnight", () => {
+    expect(timeRange(at(2026, 12, 16, 19), at(2026, 12, 16, 19, 41))).toBe(
+      "19:00 to 19:41",
+    );
+    // The phone test's workout: opened one evening, finished the next.
+    expect(timeRange(at(2026, 12, 21, 1, 13), at(2026, 12, 22, 1, 30))).toBe(
+      "21 Dec 1:13 to 22 Dec 1:30",
+    );
+  });
+
+  it("lights the outer ring for the first hour and the inner ring for the second", () => {
+    expect(dialLaps(41)).toEqual([41, 0]);
+    expect(dialLaps(72)).toEqual([60, 12]);
+    expect(dialLaps(200)).toEqual([60, 60]);
+  });
+
+  it("shows hours in the dial from an hour up", () => {
+    expect(dialCentre(41)).toEqual({ value: "41", unit: "min" });
+    expect(dialCentre(60)).toEqual({ value: "1:00", unit: "hours" });
+    expect(dialCentre(1458)).toEqual({ value: "24:18", unit: "hours" });
+  });
+});
+
+describe("records", () => {
+  it("computes bests the way core's detector does", () => {
+    expect(
+      bestsOf([
+        { weightG: 80_000, reps: 8 },
+        { weightG: 85_000, reps: 1 },
+        { weightG: null, reps: 12 },
+      ]),
+    ).toEqual({
+      weight: 85_000,
+      oneRm: 80_000 * 38,
+      volume: 640_000,
+      reps: 12,
+      duration: null,
+      distance: null,
+    });
+  });
+
+  it("gives one before/after row per record kind, in core's order", () => {
+    const before = {
+      ...emptyExercisePrBests(),
+      weight: 77_500,
+      oneRm: 77_500 * 38,
+    };
+    const after = bestsOf([{ weightG: 80_000, reps: 8 }]);
+    expect(recordRows(["oneRm", "weight"], before, after, "kg")).toEqual([
+      {
+        kind: "weight",
+        label: "Weight",
+        before: "77.5",
+        after: "80",
+        unit: "kg",
+      },
+      {
+        kind: "oneRm",
+        label: "Estimated max",
+        before: "98",
+        after: "101",
+        unit: "kg",
+      },
+    ]);
+    expect(recordRows(["reps"], before, after, "kg")).toEqual([
+      { kind: "reps", label: "Reps", before: null, after: "8", unit: "reps" },
+    ]);
+  });
+});

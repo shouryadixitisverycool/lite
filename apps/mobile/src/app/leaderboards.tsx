@@ -69,8 +69,6 @@ const STARTERS: readonly Uuid[] = STARTER_NAMES.flatMap((name) => {
 const QUICK_PICKS = 6;
 const SEARCH_RESULTS = 12;
 
-const MEDALS = ["🥇", "🥈", "🥉"];
-
 /** Friendly rankings across you and your friends (readGroup*Leaderboard). */
 export default function LeaderboardsScreen() {
   const styles = useStyles();
@@ -165,7 +163,7 @@ function ActivityBoard({
         onChange={setDays}
         options={ACTIVITY_WINDOWS}
       />
-      <Text style={styles.caption}>
+      <Text role="small" style={styles.caption}>
         Ranked by workouts finished, then volume.
       </Text>
       {entries && (
@@ -177,7 +175,7 @@ function ActivityBoard({
               countLabel(e.totalSets, "set"),
               volumeOrZero(e.totalVolumeG, app.weightUnit),
               totalTimeLabel(e.durationMs),
-            ].join(" · ");
+            ].join(", ");
             return (
               <RankRow
                 key={e.owner.userId}
@@ -279,7 +277,7 @@ function ExerciseBoard({
   return (
     <>
       <Card>
-        <Text style={styles.pickLabel}>Exercise</Text>
+        <Text role="small">Exercise</Text>
         <View style={styles.pickRow}>
           <Text style={styles.pickName} numberOfLines={2}>
             {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
@@ -323,7 +321,7 @@ function ExerciseBoard({
               </Pressable>
             ))}
             {deferred.trim() !== "" && results.length === 0 && (
-              <Text style={styles.muted}>No exercise matches.</Text>
+              <Text role="small">No exercise matches.</Text>
             )}
           </>
         ) : (
@@ -345,18 +343,16 @@ function ExerciseBoard({
         onChange={setRange}
         options={COMPARE_RANGES}
       />
-      <Text style={styles.caption}>
+      <Text role="small" style={styles.caption}>
         Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
       </Text>
       {matching && entries && (
         <>
           <SectionTitle title={nameOf(matching.exerciseId)} />
           {entries.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                Nobody has logged this exercise in this range. Be the first.
-              </Text>
-            </Card>
+            <Text role="small">
+              Nobody has logged this exercise in this range. Be the first.
+            </Text>
           ) : (
             <Card>
               {entries.map((e, i) => {
@@ -404,15 +400,14 @@ function RankRow({
   detail: string;
 }) {
   const styles = useStyles();
-  const medal = MEDALS[rank - 1];
   return (
     <View
       style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
       accessible
       accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
     >
-      <Text style={[styles.rank, medal !== undefined && styles.medal]}>
-        {medal ?? rank}
+      <Text role="date" style={[styles.rank, rank === 1 && styles.top]}>
+        {rank}
       </Text>
       <Avatar name={name} size={36} highlight={self} />
       <View style={styles.rankBody}>
@@ -422,7 +417,7 @@ function RankRow({
         >
           {name}
         </Text>
-        <Text style={styles.rankDetail} numberOfLines={2}>
+        <Text role="small" numberOfLines={2}>
           {detail}
         </Text>
       </View>
@@ -431,7 +426,7 @@ function RankRow({
           {value}
         </Text>
         {valueLabel ? (
-          <Text style={styles.rankValueLabel} numberOfLines={1}>
+          <Text role="small" numberOfLines={1}>
             {valueLabel}
           </Text>
         ) : null}
@@ -441,59 +436,38 @@ function RankRow({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   pressed: { opacity: 0.7 },
-  caption: { color: c.muted, fontSize: 13, marginHorizontal: 4 },
-  pickLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
+  caption: { marginTop: -4 },
   pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pickName: { flex: 1, fontSize: 18, fontWeight: "700" },
+  pickName: { flex: 1, fontSize: 18, fontWeight: "600" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   result: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: "center",
     borderBottomWidth: 1,
-    borderBottomColor: c.secondary,
+    borderBottomColor: c.line,
   },
-  resultText: { fontSize: 15 },
+  resultText: { fontSize: 16 },
   rankRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     paddingVertical: 8,
     paddingHorizontal: 6,
-    borderRadius: 12,
   },
-  divider: { borderTopWidth: 1, borderTopColor: c.secondary },
-  selfRow: { backgroundColor: c.secondary, borderTopColor: "transparent" },
-  rank: {
-    width: 28,
-    textAlign: "center",
-    fontSize: 16,
-    fontWeight: "800",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
+  divider: { borderTopWidth: 1, borderTopColor: c.line },
+  // Your own row, so you find yourself at a glance.
+  selfRow: {
+    backgroundColor: c.secondary,
+    borderRadius: 8,
+    borderTopColor: "transparent",
   },
-  medal: { fontSize: 22 },
+  rank: { width: 28, textAlign: "center", color: c.muted },
+  top: { color: c.text },
   rankBody: { flex: 1, gap: 2 },
-  rankName: { fontSize: 16, fontWeight: "600" },
-  rankDetail: {
-    color: c.muted,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
-  selfName: { fontWeight: "800" },
+  rankName: { fontWeight: "600" },
+  selfName: { fontWeight: "600" },
   rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
-  rankValue: {
-    fontSize: 16,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  rankValueLabel: { fontSize: 12, color: c.muted },
+  rankValue: { fontSize: 20, fontWeight: "600" },
 }));

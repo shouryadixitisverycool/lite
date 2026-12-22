@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { fillFromHint, hintFor, progress, setLabels } from "./logic";
+import {
+  deckTarget,
+  fillFromHint,
+  hintFor,
+  lastTimeLabel,
+  platesFor,
+  progress,
+  repWindow,
+  setLabels,
+} from "./logic";
 
 const done = (weightG: number | null, reps: number | null) => ({
   weightG,
@@ -8,15 +17,28 @@ const done = (weightG: number | null, reps: number | null) => ({
 
 describe("hintFor", () => {
   const lastTime = [done(60_000, 8), done(62_500, 6), done(65_000, 5)];
+  const empty = done(null, null);
 
-  it("hints the set at the same index last time", () => {
-    expect(hintFor(0, lastTime)).toEqual({ weightG: 60_000, reps: 8 });
-    expect(hintFor(2, lastTime)).toEqual({ weightG: 65_000, reps: 5 });
+  it("hints last time's first set for the first set, or nothing", () => {
+    expect(hintFor(0, lastTime, [empty])).toEqual({ weightG: 60_000, reps: 8 });
+    expect(hintFor(0, [], [empty])).toBeNull();
   });
 
-  it("gives no hint past last time's set count, or with no last time", () => {
-    expect(hintFor(3, lastTime)).toBeNull();
-    expect(hintFor(0, [])).toBeNull();
+  it("hints a later set with the set above it, so Add set repeats it", () => {
+    const sets = [done(80_000, 5), empty];
+    expect(hintFor(1, lastTime, sets)).toEqual({ weightG: 80_000, reps: 5 });
+  });
+
+  it("carries the hint down through empty sets and fills one empty field", () => {
+    expect(hintFor(2, lastTime, [empty, empty, empty])).toEqual({
+      weightG: 60_000,
+      reps: 8,
+    });
+    expect(hintFor(1, lastTime, [done(70_000, null), empty])).toEqual({
+      weightG: 70_000,
+      reps: 8,
+    });
+    expect(hintFor(1, [], [empty, empty])).toBeNull();
   });
 });
 
@@ -93,5 +115,92 @@ describe("setLabels", () => {
       "Set",
       "2",
     ]);
+  });
+});
+
+describe("platesFor", () => {
+  it("loads heaviest first", () => {
+    expect(platesFor(30, "kg")).toEqual({ plates: [25, 5], rest: 0 });
+    expect(platesFor(41.25, "kg")).toEqual({
+      plates: [25, 15, 1.25],
+      rest: 0,
+    });
+    expect(platesFor(92.5, "lb")).toEqual({ plates: [45, 45, 2.5], rest: 0 });
+  });
+
+  it("returns what the plates can't make", () => {
+    expect(platesFor(30.5, "kg")).toEqual({ plates: [25, 5], rest: 0.5 });
+    expect(platesFor(0, "kg")).toEqual({ plates: [], rest: 0 });
+  });
+});
+
+describe("repWindow", () => {
+  it("centres on the hint and never goes below 1", () => {
+    expect(repWindow(8, null)).toEqual([6, 7, 8, 9, 10]);
+    expect(repWindow(1, null)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("stops at the most reps a set can have", () => {
+    expect(repWindow(1000, null)).toEqual([996, 997, 998, 999, 1000]);
+    expect(repWindow(8, 999)).toEqual([996, 997, 998, 999, 1000]);
+  });
+
+  it("stays put while the value is inside, and follows it outside", () => {
+    expect(repWindow(8, 10)).toEqual([6, 7, 8, 9, 10]);
+    expect(repWindow(8, 12)).toEqual([10, 11, 12, 13, 14]);
+  });
+});
+
+describe("lastTimeLabel", () => {
+  const wed = new Date(2026, 11, 16, 19, 0).getTime();
+  it("names the weekday inside the past six days", () => {
+    expect(lastTimeLabel(new Date(2026, 11, 12, 18, 0).getTime(), wed)).toBe(
+      "Sat",
+    );
+  });
+  it("gives the date from a week back", () => {
+    expect(lastTimeLabel(new Date(2026, 11, 9, 23, 0).getTime(), wed)).toBe(
+      "9 Dec",
+    );
+  });
+});
+
+describe("deckTarget", () => {
+  const set = (id: string, logged: boolean) => ({
+    id,
+    completedAt: logged ? "t" : null,
+  });
+  const entries = [
+    { id: "a", sets: [set("a1", true), set("a2", false)] },
+    { id: "b", sets: [set("b1", true)] },
+    { id: "c", sets: [] },
+  ];
+
+  it("follows the current set with nothing picked", () => {
+    expect(deckTarget(entries, null, "a2")).toEqual({
+      entryId: "a",
+      setId: "a2",
+    });
+  });
+
+  it("keeps a picked set, even a logged one", () => {
+    expect(deckTarget(entries, { entryId: "b", setId: "b1" }, "a2")).toEqual({
+      entryId: "b",
+      setId: "b1",
+    });
+  });
+
+  it("moves on to the current set once a picked exercise is all logged", () => {
+    expect(deckTarget(entries, { entryId: "b", setId: null }, "a2")).toEqual({
+      entryId: "a",
+      setId: "a2",
+    });
+  });
+
+  it("opens a picked exercise with no sets", () => {
+    expect(deckTarget(entries, { entryId: "c", setId: null }, "a2")).toEqual({
+      entryId: "c",
+      setId: null,
+    });
   });
 });

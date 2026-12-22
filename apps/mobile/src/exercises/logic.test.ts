@@ -194,9 +194,9 @@ describe("exerciseA11yLabel", () => {
 });
 
 describe("exerciseSubtitle", () => {
-  it("joins primary muscles and equipment", () => {
+  it("puts equipment before the primary muscles", () => {
     const squat = CATALOG.find((e) => e.id === SQUAT);
-    expect(squat && exerciseSubtitle(squat)).toBe("Quadriceps · Barbell");
+    expect(squat && exerciseSubtitle(squat)).toBe("Barbell, Quadriceps");
     const bare = mergeExerciseCatalog([
       custom("0193c8a1-0000-7000-8000-0000000000d3", "Thing", {
         equipment: null,

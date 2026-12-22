@@ -35,6 +35,7 @@ import {
   type AlertButton,
   AppState,
 } from "react-native";
+import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -406,7 +407,7 @@ describe("home, history and progress", () => {
 
     // Both claps on one set make one row, and it opens that workout.
     const reaction = screen.getByRole("button", {
-      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
+      name: `Jun and Mira clapped your ${BENCH_NAME} 100 kg × 5`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
@@ -419,11 +420,50 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
+  it("leaves a workout finished with no sets out of Recent", async () => {
+    seedHistory();
+    net.server.workouts.push(finished("Empty", 0, []));
+    await open("/");
+    expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
+    // Push, Pull and Legs still fill the three rows.
+    expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
+  });
+
+  it("leaves a workout finished with no sets out of History", async () => {
+    seedHistory();
+    net.server.workouts.push(finished("Empty", 0, []));
+    await open("/history");
+    expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
+    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+  });
+
+  it("keeps the way to older workouts when the ten newest have no sets", async () => {
+    seedHistory();
+    for (let i = 0; i < 10; i++)
+      net.server.workouts.push(finished(`Empty ${i}`, 0, []));
+    await open("/");
+    expect(
+      await screen.findByText("Nothing logged in your latest workouts"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All workouts" })).toBeTruthy();
+  });
+
+  it("moves Home to the new day at midnight", async () => {
+    const lateMs = new Date(NOW).setHours(23, 59, 0, 0);
+    jest.useFakeTimers({ now: lateMs });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    expect(await screen.findByText(todayTitle(lateMs))).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(61_000));
+    expect(screen.getByText(todayTitle(lateMs + 61_000))).toBeTruthy();
+  });
+
   it("opens all history from Home", async () => {
     seedHistory();
     const router = await open("/");
     await fireEvent.press(
-      await screen.findByRole("button", { name: "See all history" }),
+      await screen.findByRole("button", { name: "All workouts" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
@@ -434,14 +474,10 @@ describe("home, history and progress", () => {
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
-    expect(
-      await screen.findByText("Your first workout goes here"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
     expect(screen.getByText("Nothing logged yet")).toBeTruthy();
     expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "See all history" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
   });
 
   it("pages through history 20 at a time", async () => {
@@ -491,9 +527,12 @@ describe("home, history and progress", () => {
     expect(
       screen.getByLabelText("Mira and Jun reacted to this set"),
     ).toBeTruthy();
-    // Bench beat the old 90 kg session, so its set holds PRs.
-    expect(screen.getAllByText(/ PR$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/^\d+ PRs?$/)).toBeTruthy();
+    // Bench beat the old 90 kg session, so its set holds PRs, shown old to new.
+    expect(
+      screen.getAllByLabelText(/^Set \d+, new best$/).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText("New bests")).toBeTruthy();
+    expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {

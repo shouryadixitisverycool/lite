@@ -158,7 +158,7 @@ const useStyles = themedStyles((c) => ({
   label: { fontSize: 13, color: c.muted },
   input: {
     minHeight: 48,
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 14,
     fontSize: 16,
     color: c.text,
@@ -167,7 +167,7 @@ const useStyles = themedStyles((c) => ({
   title: { fontSize: 16, fontWeight: "500" },
   muted: { fontSize: 13, color: c.muted },
   error: { fontSize: 14, color: c.error },
-  saved: { fontSize: 13, color: c.success },
+  saved: { fontSize: 13, color: c.text },
   actions: { flexDirection: "row", gap: 8, alignItems: "center" },
   unitRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   unitText: { flex: 1, gap: 2 },

@@ -19,6 +19,7 @@ import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { Haptic } from "@/ui/haptic";
+import { useOpenWorkout } from "@/workout/active-workout";
 
 /** What's saving, so its button can show busy. One write at a time. */
 export interface Busy {
@@ -100,6 +101,7 @@ export function useGuardedWrite() {
 export function useRoutineActions(onChanged: () => unknown) {
   const app = useAppStore();
   const router = useRouter();
+  const openWorkout = useOpenWorkout();
   const { write, busy, mounted } = useGuardedWrite();
 
   const failed = useCallback(
@@ -144,8 +146,8 @@ export function useRoutineActions(onChanged: () => unknown) {
       if (r === null || !mounted.current) return;
       if (r.ok) {
         Haptic.confirm();
-        // Home is the workout screen. Go back to it, or swap to it.
-        router.dismissTo("/");
+        // Swap this screen for the new workout, so back and the summary's Done go home (spec call 88).
+        router.replace("/workout");
         return;
       }
       if (r.error instanceof ActiveWorkoutExistsError) {
@@ -154,14 +156,14 @@ export function useRoutineActions(onChanged: () => unknown) {
           `Finish or discard it before starting ${routine.name}.`,
           [
             { text: "Not now", style: "cancel" },
-            { text: "Go to workout", onPress: () => router.dismissTo("/") },
+            { text: "Go to workout", onPress: openWorkout },
           ],
         );
         return;
       }
       failed("Couldn't start the workout", r.error);
     },
-    [app, router, write, failed, mounted],
+    [app, router, openWorkout, write, failed, mounted],
   );
 
   const duplicate = useCallback(

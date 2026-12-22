@@ -428,7 +428,7 @@ const useStyles = themedStyles((c) => ({
   pressed: { opacity: 0.6 },
   emptyFolder: {
     minHeight: 52,
-    borderRadius: 16,
+    borderRadius: 8,
     borderWidth: 1.5,
     borderStyle: "dashed",
     borderColor: c.secondary,
@@ -439,7 +439,7 @@ const useStyles = themedStyles((c) => ({
   emptyFolderText: { fontSize: 14, fontWeight: "600", color: c.muted },
   loading: { marginTop: 48 },
   errorBox: {
-    borderRadius: 20,
+    borderRadius: 8,
     padding: 20,
     gap: 8,
     backgroundColor: c.surface,

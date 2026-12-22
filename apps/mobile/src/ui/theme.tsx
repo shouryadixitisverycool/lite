@@ -1,37 +1,42 @@
-import { Text as RNText, StyleSheet } from "react-native";
+import { Text as RNText, StyleSheet, type TextStyle } from "react-native";
 import { useColorScheme } from "./color-scheme";
+import { roles, type TextRole, withFace } from "./type";
 
-// shortcut: Material 3 baseline colours so text reads in both modes. The redesign (item 12) replaces them.
+export { fonts, type TextRole } from "./type";
+
+// UI v1 colours, one job each. `secondary` is the spec's `raised`, `text` and `primary` are `ink`, `background` is `bg`.
 const light = {
-  background: "#FEF7FF",
-  text: "#1D1B20",
-  muted: "#79747E",
-  surface: "#F3EDF7",
-  secondary: "#E8DEF8",
-  primary: "#6750A4",
-  onPrimary: "#FFFFFF",
-  success: "#2E7D32",
-  done: "#C8E6C9",
-  warn: "#FFE0B2",
-  pr: "#FFE08A",
-  error: "#B3261E",
+  background: "#F2F2F2",
+  surface: "#FFFFFF",
+  secondary: "#E4E4E4",
+  text: "#111111",
+  primary: "#111111",
+  onPrimary: "#F2F2F2",
+  muted: "#5F5F5F",
+  faint: "#9A9A9A",
+  line: "#D4D4D4",
+  // Logged sets and nothing else.
+  done: "#FF6B1A",
+  onDone: "#111111",
+  // Error text only, never a fill.
+  error: "#B42318",
 };
 
 export type Colors = typeof light;
 
 const dark: Colors = {
-  background: "#141218",
-  text: "#E6E0E9",
-  muted: "#938F99",
-  surface: "#211F26",
-  secondary: "#4A4458",
-  primary: "#D0BCFF",
-  onPrimary: "#381E72",
-  success: "#81C784",
-  done: "#1E4620",
-  warn: "#5C3D10",
-  pr: "#5C4A00",
-  error: "#F2B8B5",
+  background: "#000000",
+  surface: "#141414",
+  secondary: "#262626",
+  text: "#EFEFEF",
+  primary: "#EFEFEF",
+  onPrimary: "#000000",
+  muted: "#A3A3A3",
+  faint: "#626262",
+  line: "#2A2A2A",
+  done: "#FF7A2E",
+  onDone: "#000000",
+  error: "#FF8A80",
 };
 
 /** The colours for the system's light or dark setting. */
@@ -39,19 +44,48 @@ export function useColors(): Colors {
   return useColorScheme() === "dark" ? dark : light;
 }
 
-/** Builds a style sheet for each mode once, and returns a hook that picks the current one. */
+/**
+ * Builds a style sheet for each mode once, and returns a hook that picks the current one.
+ * `dark` is there because dark controls are filled with `secondary` where light ones are outlined.
+ */
 export function themedStyles<S extends Parameters<typeof StyleSheet.create>[0]>(
-  make: (c: Colors) => S & Parameters<typeof StyleSheet.create>[0],
+  make: (
+    c: Colors,
+    dark: boolean,
+  ) => S & Parameters<typeof StyleSheet.create>[0],
 ): () => Readonly<S> {
   const sheets = {
-    light: StyleSheet.create(make(light)),
-    dark: StyleSheet.create(make(dark)),
+    light: StyleSheet.create(make(light, false)),
+    dark: StyleSheet.create(make(dark, true)),
   };
   return () => (useColorScheme() === "dark" ? sheets.dark : sheets.light);
 }
 
-/** React Native's Text in the theme's text colour. */
-export function Text(props: React.ComponentProps<typeof RNText>) {
+/**
+ * React Native's Text in Archivo and the theme's text colour. `role` sets the
+ * face and size from the spec, and `style` still wins. Digits are always tabular.
+ * It replaces React Native's ARIA `role` prop, so use `accessibilityRole` for that.
+ */
+export function Text({
+  role = "body",
+  style,
+  ...props
+}: Omit<React.ComponentProps<typeof RNText>, "role"> & { role?: TextRole }) {
   const c = useColors();
-  return <RNText {...props} style={[{ color: c.text }, props.style]} />;
+  const quiet = role === "small" || role === "minimum";
+  const flat = StyleSheet.flatten([
+    roles[role],
+    { color: quiet ? c.muted : c.text, fontVariant: ["tabular-nums"] },
+    style,
+  ]) as TextStyle;
+  return (
+    <RNText
+      // Readouts and the timer cap system font scaling so the deck stays on screen.
+      maxFontSizeMultiplier={
+        role === "readout" || role === "timer" ? 1.2 : undefined
+      }
+      {...props}
+      style={withFace(flat)}
+    />
+  );
 }

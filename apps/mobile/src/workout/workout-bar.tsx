@@ -1,0 +1,173 @@
+import { restState } from "@lite/core";
+import { usePathname } from "expo-router";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useReducer,
+} from "react";
+import { Pressable, View } from "react-native";
+import {
+  SafeAreaInsetsContext,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { durationLabel } from "@/friends/logic";
+import { tabForPath } from "@/ui/tab-paths";
+import { Text, themedStyles } from "@/ui/theme";
+import {
+  type RunningWorkout,
+  useActiveWorkout,
+  useOpenWorkout,
+} from "./active-workout";
+
+/** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
+const NO_BAR = new Set(["/workout", "/add-friend"]);
+
+/** The window's bottom inset, which the frame hides from screens while the bar shows. */
+const WindowBottomInset = createContext<number | null>(null);
+
+/** For a modal sheet, which covers the bar and so needs the real bottom inset. */
+export function useWindowBottomInset(): number {
+  const own = useSafeAreaInsets().bottom;
+  return useContext(WindowBottomInset) ?? own;
+}
+
+/**
+ * Lays the screens out above the in-progress bar while a workout runs off
+ * screen. The bar sits under the screens rather than over them, so pinned
+ * buttons stay clear, and the screens get no bottom inset, since the bar
+ * carries it.
+ */
+export function WorkoutBarFrame({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+  const { workout } = useActiveWorkout();
+  const show = !!workout && !NO_BAR.has(pathname);
+  return (
+    <WindowBottomInset.Provider value={insets.bottom}>
+      <View style={styles.flex}>
+        <SafeAreaInsetsContext.Provider
+          value={show ? { ...insets, bottom: 0 } : insets}
+        >
+          {children}
+        </SafeAreaInsetsContext.Provider>
+      </View>
+      {show && (
+        <WorkoutBar
+          workout={workout}
+          // On a tab screen the tab bar sits under the bar and carries the inset.
+          bottomInset={tabForPath(pathname) === null ? insets.bottom : 0}
+        />
+      )}
+    </WindowBottomInset.Provider>
+  );
+}
+
+/** "Push A, 24 min" with the rest countdown on the right. One tap goes back to the workout. */
+export function WorkoutBar({
+  workout,
+  bottomInset,
+}: {
+  workout: RunningWorkout;
+  bottomInset: number;
+}) {
+  const styles = useStyles();
+  const openWorkout = useOpenWorkout();
+  const { rest } = useActiveWorkout();
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    // Seconds matter only while resting. The elapsed time shows whole minutes.
+    const id = setInterval(tick, rest ? 250 : 15_000);
+    return () => clearInterval(id);
+  }, [rest]);
+
+  const now = Date.now();
+  const title = workout.title.trim() || "Workout";
+  const elapsed =
+    durationLabel(Math.max(0, now - Date.parse(workout.startedAt))) ?? "";
+  const state = rest ? restState(rest, now) : null;
+  // Ready and over invert the bar, as they do the rest strip (spec call 1).
+  const inverted = state !== null && state.phase !== "resting";
+  const restText =
+    state === null ? null : state.phase === "ready" ? "Ready" : state.label;
+  const restSpoken =
+    state === null
+      ? ""
+      : state.phase === "resting"
+        ? `, resting ${state.label}`
+        : state.phase === "ready"
+          ? ", rest ready"
+          : `, rest over ${state.label}`;
+
+  return (
+    <Pressable
+      onPress={openWorkout}
+      accessibilityRole="button"
+      accessibilityLabel={`Workout in progress, ${title}, ${elapsed}${restSpoken}`}
+      accessibilityHint="Opens the workout"
+      testID="workout-bar"
+      style={({ pressed }) => [
+        styles.bar,
+        inverted && styles.inverted,
+        { paddingBottom: bottomInset },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <Text
+            style={[styles.title, inverted && styles.onInk]}
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+          <Text role="small" style={inverted && styles.onInk}>
+            {elapsed}
+          </Text>
+        </View>
+        {restText !== null && (
+          <Text role="value" style={[styles.rest, inverted && styles.onInk]}>
+            {restText}
+          </Text>
+        )}
+        <View style={[styles.chevron, inverted && styles.chevronOnInk]} />
+      </View>
+    </Pressable>
+  );
+}
+
+const useStyles = themedStyles((c, dark) => ({
+  flex: { flex: 1, minWidth: 0 },
+  bar: {
+    backgroundColor: c.surface,
+    // Light mode needs the line to part the bar from a light screen; dark has the surface step.
+    ...(dark ? {} : { borderTopWidth: 1, borderColor: c.line }),
+  },
+  inverted: { backgroundColor: c.primary, borderColor: c.primary },
+  pressed: { opacity: 0.8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    minHeight: 56,
+    paddingLeft: 16,
+    paddingRight: 20,
+    paddingVertical: 8,
+  },
+  title: { fontSize: 16, fontWeight: "600" },
+  rest: { fontVariant: ["tabular-nums"] },
+  onInk: { color: c.onPrimary },
+  // An up chevron: the bar opens the workout back up.
+  chevron: {
+    width: 10,
+    height: 10,
+    marginTop: 4,
+    borderLeftWidth: 2,
+    borderTopWidth: 2,
+    borderColor: c.text,
+    transform: [{ rotate: "45deg" }],
+  },
+  chevronOnInk: { borderColor: c.onPrimary },
+}));

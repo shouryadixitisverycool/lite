@@ -9,10 +9,10 @@ import { Text, themedStyles, useColors } from "./theme";
  * The bottom bar for the four top-level screens. Rendered once under the root
  * Stack, it reads the path and hides itself on every other screen.
  *
- * Home stays mounted at the bottom of the stack, because the workout screen
- * holds the running rest timer. From home a tab is pushed on top, between
- * tabs the current one is replaced, and Workout pops back to home. So the
- * stack is at most home plus one tab, and back on a tab goes home.
+ * Home stays at the bottom of the stack. From home (or the workout above it) a
+ * tab is pushed on top, between tabs the current one is replaced, and Workout
+ * pops back to home, where the in-progress bar leads back to a running
+ * workout. So back on a tab goes to the screen it was opened from.
  */
 export function AppTabBar() {
   const pathname = usePathname();
@@ -188,7 +188,7 @@ const useStyles = themedStyles((c) => ({
     flexDirection: "row",
     backgroundColor: c.surface,
     borderTopWidth: 1,
-    borderTopColor: c.secondary,
+    borderTopColor: c.line,
   },
   tab: {
     flex: 1,
@@ -203,11 +203,11 @@ const useStyles = themedStyles((c) => ({
   pill: {
     width: 56,
     height: 30,
-    borderRadius: 15,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   pillOn: { backgroundColor: c.secondary },
-  label: { fontSize: 12, fontWeight: "500", color: c.muted },
+  label: { fontSize: 13, fontWeight: "500", color: c.muted },
   labelOn: { fontWeight: "700", color: c.text },
 }));

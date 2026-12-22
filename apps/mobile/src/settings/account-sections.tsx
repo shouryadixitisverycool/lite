@@ -4,7 +4,7 @@ import type { AccountDevice } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { expiresLabel } from "@/friends/logic";
 import { Button } from "@/ui/button";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { accountApi } from "./account-api";
 import { Block, Divider, Note, Row, Section } from "./components";
 import { confirmAction, notify } from "./confirm";
@@ -276,7 +276,7 @@ const useStyles = themedStyles((c) => ({
   title: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
   error: { fontSize: 14, color: c.error },
-  ok: { fontSize: 13, color: c.success },
+  ok: { fontSize: 13, color: c.text },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -286,16 +286,15 @@ const useStyles = themedStyles((c) => ({
   codeBox: {
     gap: 8,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 8,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: c.primary,
     backgroundColor: c.background,
   },
   code: {
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: 4,
+    fontFamily: fonts.condensed,
+    fontSize: 30,
     textAlign: "center",
     color: c.primary,
   },
@@ -309,10 +308,10 @@ const useStyles = themedStyles((c) => ({
   thisDevice: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 10,
+    borderRadius: 8,
     backgroundColor: c.secondary,
   },
-  thisDeviceText: { fontSize: 12, fontWeight: "600" },
+  thisDeviceText: { fontSize: 13, fontWeight: "600" },
   signOut: { alignItems: "center", gap: 4, paddingTop: 4 },
   signOutNote: { fontSize: 13, color: c.muted, textAlign: "center" },
 }));
