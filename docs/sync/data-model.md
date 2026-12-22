@@ -7,7 +7,7 @@ Every synced row has these fields on the wire, besides its own:
 | Field | Type | Notes |
 |---|---|---|
 | `id` | UUID | Picked by the creating device. Never changes. |
-| `ownerId` | UUID | The user who created the row. Set by the server from the token on create, never sent in a push. Only the owner can write the row. |
+| `ownerId` | UUID | The user who created the row. Set by the server from the token on create, never sent in a push. Only the owner can write the row, except that a workout's owner can delete [comments](#comment) on it. |
 | `updatedAt` | timestamp | Server time of the last write. Read-only. |
 
 A deleted row becomes a tombstone on the server. Its ID can never be used again: any later write to it is rejected with `deleted`. Deleting is final. The one entity that needs undo, reactions, uses a `removed` field instead.
@@ -25,13 +25,13 @@ A deleted row becomes a tombstone on the server. Its ID can never be used again:
 | Entity | Owner's devices | Friends |
 |---|---|---|
 | `profile` | Yes | `displayName` only, through the pull `owners` list |
-| `workout` | Yes | Yes, with only completed sets. In-progress ones too. See [visibility](push-pull.md#visibility). |
+| `workout` | Yes | Yes, unless it's `private`, with only completed sets. In-progress ones too. See [visibility](push-pull.md#visibility). |
 | `exerciseEntry` | Yes | Only entries with at least one completed set |
 | `set` | Yes | Only sets with `completedAt` set |
-| `customExercise` | Yes | Yes. Needed to show the name in a workout. |
+| `customExercise` | Yes | Only with a visible workout that has a completed set of it. Needed to show the name. |
 | `routine`, `routineFolder` | Yes | No |
 | `bodyWeight` | Yes | No |
-| `reaction` | Yes | Only the owner of the reacted workout. Other friends don't see it. |
+| `reaction`, `comment` | Yes, while they can see the workout | Everyone who can see the workout it's on: the workout's owner and the owner's friends. Whether they're friends with the author doesn't matter. See [social.md](social.md#who-sees-what). |
 
 ## Entities
 
@@ -54,10 +54,11 @@ One per user. `id` is the user ID. The accounts PR creates it at sign-up, so cli
 | `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. |
 | `routineId` | UUID or null | | Routine it was started from. Not checked by the server, since the routine may be deleted. |
 | `source` | `"app"` or `"hevy"` | | Immutable. Default `"app"`. |
+| `private` | boolean | | Default `false`. `true` hides the workout from everyone but its owner. See [private workouts](social.md#private-workouts). |
 
 A user can have more than one in-progress workout (two devices offline). The UI shows the most recently started one as current. The friends screen shows the one with the latest `startedAt` (see [visibility](push-pull.md#visibility)).
 
-Deleting a workout deletes its exercise entries and sets on the server in the same transaction.
+Deleting a workout deletes its exercise entries and sets on the server in the same transaction. Its reactions and comments stay in the database, but pull never sends them again, because they travel inside the workout.
 
 ### exerciseEntry
 
@@ -171,21 +172,33 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 
 ### reaction
 
-A one-tap reaction to a friend's PR set.
+A one-tap reaction to a friend's workout, or to one completed set in it. [social.md](social.md#reactions) has the full rules.
 
 | Field | Type | Req. | Notes |
 |---|---|---|---|
 | `workoutId` | UUID | yes | Immutable. A workout owned by a current friend and visible to the reactor. |
-| `setId` | UUID | yes | Immutable. A completed set in that workout. |
+| `setId` | UUID or null | | Immutable. A completed set in that workout. Missing or `null` means the whole workout. |
+| `emoji` | string | | One of 👏 🔥 💪 ❤️ 😂 🤯. Default 👏. |
 | `removed` | boolean | | Default `false`. `true` hides the reaction. |
 
-The ID is `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, so a second tap from another device hits the same row. Un-reacting sets `removed: true` and reacting again sets it back. Reactions are never deleted, because a tombstoned ID could never be reused.
+The ID is `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, or `uuidv5(NS_REACTION, reactorUserId + ":workout:" + workoutId)` for a whole workout, so a second tap from another device hits the same row. The server rejects a new reaction with any other ID. Un-reacting sets `removed: true` and reacting again sets it back. Reactions are never deleted, because a tombstoned ID could never be reused.
 
-The server also returns `targetOwnerId` (owner of the workout) on reactions in pull. Clients don't send it.
+Pull nests active reactions in their workout. Clients on version 1 or 2 get set reactions in a top-level list instead, with `workoutId`, `targetOwnerId` (owner of the workout) and `removed`.
 
-The server rejects a reaction with `forbidden` if the workout's owner isn't a friend, and `invalid` if the set isn't a live, completed set in that workout. Reacting to your own set is `invalid`.
+The server rejects a reaction with `forbidden` if you can't see the workout, and `invalid` if the set isn't a live, completed set in that workout. Reacting to your own workout or set is `invalid`. A patch with only `removed: true` on your own reaction is always accepted.
 
-A reaction stays in the database when its set is later marked not done or its workout is deleted. Clients show a reaction only if `removed` is false and its set is present locally with `completedAt` set. No server write is needed to hide it.
+A reaction stays in the database when its set is later marked not done or its workout is deleted. Pull leaves it out until the set is done again. Clients show a reaction only if `removed` is false and its target is present locally, and for a set only if `completedAt` is set.
+
+### comment
+
+A short plain-text comment on a workout. [social.md](social.md#comments) has the full rules.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `workoutId` | UUID | yes | Immutable. A workout you can see that isn't private. Your own counts. |
+| `text` | string, 1 to 500 chars | yes | Immutable. Not only whitespace. |
+
+Pull nests comments in their workout and adds `ownerId` (the author) and `createdAt` (server time). The author and the workout's owner can delete a comment. Nobody can edit one.
 
 ## Friendships and invites
 

@@ -120,7 +120,7 @@ The cost is sending the workout again when someone reacts. That's at most a few 
 
 ### Two counters
 
-`sync_state` gets `friend_rev`, a second counter per user. It goes up by one for each push that changes something friends can see. A friend's pull uses it as the tip for that owner, whatever protocol version the friend's app speaks. Your own pull still uses `rev`.
+`sync_state` gets `friend_rev`, a second counter per user. It goes up by one for each push that changes something friends can see (an [unfriending](#unfriending) can take more). A friend's pull uses it as the tip for that owner, whatever protocol version the friend's app speaks. Your own pull still uses `rev`.
 
 It has to be a separate count. If it copied `rev`, a jump from 100 to 126 would tell friends about 25 hidden pushes.
 
@@ -178,7 +178,7 @@ For clients on version 3, each of `workouts[]` has:
 - `reactions`: `{id, ownerId, setId, emoji, updatedAt}` for each active one. A reaction on a set is left out unless the set is done and in this copy.
 - `comments`: `{id, ownerId, text, createdAt}`, by `createdAt`, then `id`.
 
-The page also has `people`: `{userId, displayName}` for each author on it. Clients store it apart from `owners`, use the `owners` name when there is one, and drop people who have no rows left. If a non-friend changes their name, you see it the next time a workout they wrote on is sent.
+The page also has `people`: `{userId, displayName}` for each author on it. Every version 3 page has the key, even when nothing changed, and a client rejects a page without it. Clients store it apart from `owners`, use the `owners` name when there is one, and drop people who have no rows left. If a non-friend changes their name, you see it the next time a workout they wrote on is sent.
 
 The top-level `reactions` list is always empty for version 3.
 

@@ -19,7 +19,7 @@ The client opens the socket when the app comes to the foreground and may close i
 All messages are JSON text frames from server to client. The client sends nothing but pong frames.
 
 ```json
-{ "t": "hello", "v": 2 }
+{ "t": "hello", "v": 3 }
 ```
 
 Sent once after connect. The client pulls when it gets this, because it may have missed changes while disconnected.
@@ -28,12 +28,14 @@ Sent once after connect. The client pulls when it gets this, because it may have
 { "t": "changed", "owner": "b2..." }
 ```
 
-Something `owner` wrote changed, and you might be able to see it. `owner` is yourself (a change from your other device) or a friend. The client pulls. The server sends this after:
+Something of `owner`'s changed, and you can see it. `owner` is yourself (a change from your other device) or a friend. The client pulls. The server sends this after:
 
-- a push from `owner` commits. Sent to all of `owner`'s friends' sockets and `owner`'s own sockets, except the socket of the device that pushed (matched by `deviceId`).
+- a push from `owner` commits. Sent to `owner`'s own sockets, except the socket of the device that pushed (matched by `deviceId`). `owner`'s friends get it only if the push changed something friends can see, or `owner`'s display name.
+- someone reacts to or comments on `owner`'s workout, or takes that back. Sent to `owner`'s sockets, and to `owner`'s friends if the workout is visible to them. `owner` is the workout's owner, and the message never says who wrote it.
+- an unfriending removes reactions or comments from `owner`'s visible workouts. Sent to `owner`'s remaining friends.
 - an invite is accepted, someone registers with your server invite code (see [registering with a server invite](push-pull.md#registering-with-a-server-invite)), or a friendship ends. Sent to both users.
 
-The server doesn't check whether the change is visible to the recipient. A friend editing a routine wakes you for an empty pull, which hits the fast path. Checking would cost a query per recipient on every push.
+A friend who edits a routine or trains in a [private workout](social.md#private-workouts) doesn't wake you, because the message alone would tell you they did something. The push already knows whether it moved `friend_rev`, so this costs no query. All of an owner's friends see the same things, so there is nothing to check per recipient.
 
 The server coalesces per owner per socket. The first `changed` after a quiet second goes out as soon as the push commits, with no delay (about 0.1 ms from commit to the frame on loopback). Further changes for that owner inside the next second are held and sent as one `changed` when the second ends, so the last change is never lost. So: at most one `changed` per owner per socket per second, leading edge first. Clients must not care how many arrive.
 
