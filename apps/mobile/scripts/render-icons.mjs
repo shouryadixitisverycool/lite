@@ -60,6 +60,7 @@ write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
 const back = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24">&#xe5c4;</text></svg>`;
 for (const scale of [1, 2, 3, 4])
   write(`images/back${scale === 1 ? "" : `@${scale}x`}.png`, back, 24 * scale);
+write("images/back-web.png", back, 96);
 
 // All directions side by side as round launcher icons, for the PR and SPEC.
 const tiles = DIRECTIONS.map(

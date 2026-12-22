@@ -40,6 +40,8 @@ export function Chip({
       accessibilityState={{ selected, disabled }}
       style={({ pressed }) => [
         styles.chip,
+        icon && styles.iconBefore,
+        trailingIcon && styles.iconAfter,
         selected && styles.selected,
         disabled && styles.disabled,
         pressed && styles.pressed,
@@ -60,7 +62,7 @@ export function Chip({
 const useStyles = themedStyles((c, dark) => ({
   chip: {
     flexDirection: "row",
-    gap: 4,
+    gap: 2,
     minHeight: 36,
     paddingHorizontal: 14,
     borderRadius: 8,
@@ -71,6 +73,9 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  // The icon's own margin makes up the rest of the padding.
+  iconBefore: { paddingLeft: 8 },
+  iconAfter: { paddingRight: 8 },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.7 },
