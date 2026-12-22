@@ -1,3 +1,4 @@
+export * from "./achievements/index.ts";
 export * from "./import/index.ts";
 export * from "./library/index.ts";
 export { epley1RM } from "./one-rep-max.ts";

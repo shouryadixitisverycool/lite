@@ -1,0 +1,84 @@
+# Achievements, recaps and boosts
+
+How `@lite/core` works these out. The code is in `packages/core/src/achievements/` and `packages/core/src/sqlite/` (`achievements.ts`, `recap.ts`, `boosts.ts`).
+
+All of it is computed from the workouts already in the phone's database, every time a screen asks. Nothing is stored and nothing new syncs. An imported Hevy history earns its past achievements because it is history like any other.
+
+A workout counts once it is finished and has at least one completed set.
+
+## Achievements
+
+| ID | Name | Tiers |
+|---|---|---|
+| `weeks_trained` | Weeks trained | 10, 25, 50, 100, 200 |
+| `week_streak` | Weeks in a row | 4, 8, 12 |
+| `comeback` | Welcome back | Once, for the first workout after 28 days or more away |
+| `workouts` | Workouts | 1, 10, 25, 50, 100, 250, 500, 1000 |
+| `volume` | Total lifted | 12 t (a city bus), 80 t (a loaded Boeing 737), 420 t (the International Space Station), 2,800 t (a fuelled Saturn V), 10,100 t (the Eiffel Tower) |
+| `distance` | Distance covered | 10 km, 42.195 km (a marathon), 100 km, 500 km, 1000 km |
+| `records` | Records | 1, 10, 25, 50, 100, 250 sets with a PR |
+| `record_day` | Three records in a day | 1, 5, 10 workouts with PRs on three exercises |
+| `bench_press` | Bench press | 40, 60, 80, 100, 120, 140 kg, or 95, 135, 185, 225, 275, 315 lb |
+| `squat` | Squat | 60, 100, 140, 180, 220 kg, or 135, 225, 315, 405, 495 lb |
+| `deadlift` | Deadlift | 60, 100, 140, 180, 220, 260 kg, or 135, 225, 315, 405, 495, 585 lb |
+| `overhead_press` | Overhead press | 40, 60, 80, 100 kg, or 95, 135, 185, 225 lb |
+| `pull_ups` | Pull-ups in a set | 1, 5, 10, 15, 20 |
+| `exercises_tried` | Exercises tried | 10, 25, 50, 100 |
+| `whole_body_week` | Whole body in a week | 1, 10, 25, 50 weeks that train chest, back, shoulders, arms and legs |
+| `trained_together` | Trained at the same time as a friend | 1, 10, 25, 50 workouts |
+| `cheers_given` | Cheers given | 1, 10, 50, 100 |
+| `cheers_received` | Cheers received | 1, 10, 50, 100 |
+
+IDs are permanent. Never rename one, and never change what an existing tier asks for. New tiers and new achievements are fine.
+
+Volume is weight x reps x `sides`, like everywhere else in `core` ([data-model.md](sync/data-model.md)), so a pair of dumbbells counts twice. The lift tiers use the weight as entered.
+
+### What we leave out on purpose
+
+Nothing counts days in a row, and nothing uses body weight, so no achievement pays for skipping rest or losing weight. The week streak stops at 12, because a 52-week tier would ask someone to train hurt in week 51. The long-term one is `weeks_trained`, which a week off never resets. `comeback` is there so that returning from an injury or a holiday is worth something.
+
+### Same answer on every phone
+
+- **Weeks are UTC, Monday to Sunday.** Two friends in different time zones would otherwise see different streaks for the same person. The streak on Home uses the phone's own calendar, so the two can differ by a week when someone trains close to midnight on Sunday.
+- **The plates decide the unit.** Friends never see each other's kg or lb setting, so core reads it from the weight. A multiple of 0.25 kg is kilos. Anything else that sits on a half pound is pounds. 100 kg and 225 lb earn the same tier, and 221 lb doesn't, even though it is heavier than 100 kg. Each workout is judged by its heaviest set of the exercise.
+- **Social ones are yours only.** Reactions sync only to the owner of the workout, and your friends' friends aren't on your phone. A friend's list leaves these three out, because any number we showed would be wrong.
+- A friend on a newer app can log a library exercise your app doesn't know. Until you update, its muscles don't count toward their `whole_body_week` on your phone.
+
+### When to celebrate
+
+Only finishing a workout reports something as new. `finishWorkoutReturningAchievements` works out the list with that workout and without it, and returns the difference, the highest new tier per achievement. Imported and pulled history is on both sides, so it can't show up. A second tap on Finish returns nothing. Until the first sync is done it returns nothing at all, because with half the history missing a hundredth workout looks like a first one.
+
+After `WatchRelay.finishWorkout` resolves to `true`, call `readAchievementsEarnedByWorkout` to get the same list.
+
+### Editing and deleting
+
+The list always matches the history that exists now. If you delete or edit the workout that earned a tier, the tier moves to the next workout that reaches it, or goes away if none does. Neither is announced. If a later workout then earns the tier again, finishing that one celebrates it, since it is the workout that got you there.
+
+Unfriending removes that person's workouts and reactions from the phone, so `trained_together` and the two cheers counts can go down.
+
+## Recaps
+
+`readRecap` covers one calendar month or year for you or a friend, cut at local midnight on the phone. A workout belongs to the period it started in.
+
+- A period still going is `partial`, and it is compared with the same stretch of the one before. On 10 March that is 1 to 10 February.
+- `previous` is `null` when there was no training before the period. `isFirst` marks the period with the first workout ever.
+- An empty period has zeros and empty lists, and still has its comparison.
+- `longestStreakWeeks` counts only weeks inside the period.
+- `cheers` is `null` for a friend, for the reason above.
+
+`readGroupRecap` returns the same thing for you and every friend, plus group totals, the days at least two of you trained, and who had the most of each thing. Members come in the owners order and not as a ranking.
+
+## Boosts
+
+`readBoosts` returns up to three true facts for right now, at most one of each kind, in this order:
+
+| Kind | When |
+|---|---|
+| `best_week` | This week's volume beats every week for at least 8 weeks back |
+| `milestone_near` | One more workout, record, exercise, rep or week reaches the next tier, or a typical workout's volume does. For a lift, 5 kg or less to go and trained in the last 28 days |
+| `lift_near_record` | The best set of the last 28 days is within 3% of the all-time best by estimated one-rep max |
+| `friends_trained_today` | A friend finished a workout today |
+| `recent_cheers` | Someone reacted to your workouts in the last 7 days |
+| `longest_streak` | The current run of weeks, 4 or more, is your longest |
+
+They hold values and IDs, never sentences. It reads the whole history, so Home should ask for it after it has drawn.

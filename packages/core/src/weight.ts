@@ -68,3 +68,23 @@ export function platesPerSide(total: number, unit: WeightUnit = "kg"): number {
   );
   return Math.max(0, gramsToUnit(sideG, unit));
 }
+
+/**
+ * The number and unit a stored weight was most likely loaded in. The store
+ * keeps grams only, and friends never see each other's `weightUnit`, so this
+ * reads it off the weight: multiples of 0.25 kg are kilograms, and otherwise
+ * anything within 0.025 lb of a half pound is pounds, which also covers Hevy
+ * exports that round 135 lb to 61.23 kg.
+ */
+export function loadedWeight(grams: number): {
+  value: number;
+  unit: WeightUnit;
+} {
+  if (grams % 250 !== 0) {
+    const halfPounds = (grams / GRAMS_PER_LB) * 2;
+    if (Math.abs(halfPounds - Math.round(halfPounds)) <= 0.05) {
+      return { value: Math.round(halfPounds) / 2, unit: "lb" };
+    }
+  }
+  return { value: grams / 1000, unit: "kg" };
+}

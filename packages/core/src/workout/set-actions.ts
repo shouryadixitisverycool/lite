@@ -10,6 +10,7 @@ import type {
   StoredWorkoutSet,
   SyncStoreTx,
 } from "../sync/store.ts";
+import { finishWorkout } from "./finish-workout.ts";
 import { compareByPosition } from "./order.ts";
 import {
   type CompletionTarget,
@@ -172,16 +173,7 @@ export function createSetActions(options: SetActionsOptions): SetActions {
     },
 
     async finishWorkout(tx, workoutId, finishedAt) {
-      // Finishing twice (a double tap, a retry) changes nothing.
-      const workout = await tx.getWorkout(workoutId);
-      if (workout?.finishedAt) return;
-      const sets = await tx.listSetsByWorkout(workoutId);
-      for (const set of sets) {
-        if (set.completedAt === null) {
-          await writer.deleteRow(tx, "set", set.id);
-        }
-      }
-      await writer.patchWorkout(tx, workoutId, { finishedAt });
+      await finishWorkout(tx, writer, workoutId, finishedAt);
     },
   };
 }
