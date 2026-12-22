@@ -24,7 +24,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   View,
 } from "react-native";
@@ -66,6 +65,7 @@ import {
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -293,6 +293,7 @@ export default function RoutineEditorScreen() {
     if (savingRef.current || loaded.status !== "ready") return;
     const check = checkDraft(draft, unit);
     if (!check.ok) {
+      Haptic.reject();
       setProblems(check.problems);
       // The marked field may be far down the screen; screen readers hear the first problem.
       const first = check.problems[0];
@@ -398,6 +399,7 @@ export default function RoutineEditorScreen() {
             : loaded.message}
         </Text>
         <Button
+          haptic="none"
           label="Back to routines"
           onPress={() =>
             router.canGoBack() ? router.back() : router.replace("/routines")
@@ -489,6 +491,7 @@ export default function RoutineEditorScreen() {
             />
           ))}
           <Chip
+            haptic="tap"
             icon="add"
             label="New folder"
             accessibilityLabel="Create folder"
@@ -555,6 +558,7 @@ export default function RoutineEditorScreen() {
           <FieldError key={m} message={m} />
         ))}
         <Button
+          haptic="none"
           label="Add exercises"
           kind={draft.exercises.length === 0 ? "primary" : "secondary"}
           disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES}
@@ -565,6 +569,7 @@ export default function RoutineEditorScreen() {
             <FieldError message="Fix the marked fields to save." />
           )}
           <Button
+            haptic="none"
             label={routineId ? "Save routine" : "Create routine"}
             kind={draft.exercises.length > 0 ? "primary" : "secondary"}
             busy={saving}

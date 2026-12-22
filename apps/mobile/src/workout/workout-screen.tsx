@@ -27,7 +27,7 @@ import {
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
+  Pressable as NativePressable,
   ScrollView,
   View,
 } from "react-native";
@@ -55,6 +55,7 @@ import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
+import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
@@ -186,6 +187,8 @@ export function WorkoutScreen({
     useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
+  // The last set ticked here, so its check pops. One that another phone ticked doesn't.
+  const [justTicked, setJustTicked] = useState<Uuid | null>(null);
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
   useMinuteTick();
 
@@ -199,6 +202,13 @@ export function WorkoutScreen({
   useEffect(() => {
     if (pr && !prStillDone(pr, view)) setPr(null);
   }, [pr, view]);
+  // The pop too, so a pull that ticks the set again stays still.
+  useEffect(() => {
+    const done = view.entries.some((e) =>
+      e.sets.some((x) => x.id === justTicked && x.completedAt !== null),
+    );
+    if (!done) setJustTicked(null);
+  }, [justTicked, view]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write: Write = (fn) =>
@@ -212,10 +222,12 @@ export function WorkoutScreen({
           // A tap queued behind Finish. The finish already re-read the screen.
           if (e instanceof WorkoutFinishedError) return false;
           if (e instanceof RepsMissingError) {
+            Haptic.reject();
             notify("Add reps first", "Enter the reps, then tick the set.");
             return false;
           }
           if (e instanceof TimeMissingError) {
+            Haptic.reject();
             notify(
               "Add a time first",
               "Tap Start or type the time, then tick the set.",
@@ -325,6 +337,7 @@ export function WorkoutScreen({
 
   const pick = async (next: Focus) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
+    if (next?.setId !== target.setId) Haptic.tick();
     setFocus(next);
   };
   const leave = async () => {
@@ -346,6 +359,7 @@ export function WorkoutScreen({
           finishing.current = false;
           return onEnding(false);
         }
+        Haptic.confirm();
         setRest(workoutId, null);
         setPr(null);
         // The summary, with "vs last time", is the reward for finishing. Skip it
@@ -363,6 +377,7 @@ export function WorkoutScreen({
   const finish = async () => {
     if (!(await stopTiming())) return;
     if (p.done === 0) {
+      Haptic.tap();
       void confirmAction({
         title: "Nothing logged yet",
         message:
@@ -374,6 +389,7 @@ export function WorkoutScreen({
     }
     // A number still on the pad saves first. One that can't be saved stays there to fix.
     if (!(await savePad())) return;
+    Haptic.tap();
     setConfirming(true);
   };
 
@@ -425,7 +441,9 @@ export function WorkoutScreen({
     if (set.completedAt !== null) {
       const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
       // Its rest goes with it. The rest after a later set stays.
-      if (saved) endRestOf(set.id);
+      if (!saved) return;
+      Haptic.tick();
+      endRestOf(set.id);
       return;
     }
     const out: { earned: PrKind[] | null } = { earned: null };
@@ -438,6 +456,7 @@ export function WorkoutScreen({
     // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
     if (earned.length > 0) Haptic.success();
     else Haptic.confirm();
+    setJustTicked(set.id);
     const types = entry.sets.map((x) => x.type);
     const s = restSecondsAfter(
       types,
@@ -498,10 +517,20 @@ export function WorkoutScreen({
         actions: [
           // An empty workout has its own button in the list.
           ...(view.entries.length > 0
-            ? [{ label: "Add exercise", onPress: addExercise }]
+            ? [
+                {
+                  label: "Add exercise",
+                  haptic: "none" as const,
+                  onPress: addExercise,
+                },
+              ]
             : []),
           // The leave control took Friends' header spot. The bar on Friends comes back here.
-          { label: "Friends", onPress: () => router.push("/friends") },
+          {
+            label: "Friends",
+            haptic: "none",
+            onPress: () => router.push("/friends"),
+          },
           {
             label: view.notes === null ? "Add notes" : "Edit notes",
             onPress: () => setNotesFocus((n) => n + 1),
@@ -562,7 +591,7 @@ export function WorkoutScreen({
           accessibilityRole="button"
           accessibilityLabel="Leave workout"
           accessibilityHint="Goes back. The workout keeps running."
-          style={({ pressed }) => [styles.leave, pressed && styles.pressed]}
+          style={styles.leave}
         >
           <Icon name="keyboard_arrow_down" />
         </Pressable>
@@ -585,6 +614,7 @@ export function WorkoutScreen({
           )}
           {trouble === "rejected" && (
             <Pressable
+              feedback="dim"
               onPress={() =>
                 router.push({ pathname: "/settings", params: { errors: "1" } })
               }
@@ -592,10 +622,7 @@ export function WorkoutScreen({
               accessibilityRole="link"
               accessibilityLabel="Sync stopped: the server rejected a change"
               accessibilityHint="Opens Settings with the changes the server refused"
-              style={({ pressed }) => [
-                styles.syncLink,
-                pressed && styles.pressed,
-              ]}
+              style={styles.syncLink}
             >
               <Text role="small" style={styles.syncTrouble}>
                 Sync stopped: the server rejected a change
@@ -604,13 +631,14 @@ export function WorkoutScreen({
             </Pressable>
           )}
         </View>
-        <Button label="Finish" onPress={() => void finish()} />
+        <Button label="Finish" haptic="none" onPress={() => void finish()} />
         <Pressable
+          haptic="tap"
           onPress={() => setSheet({ kind: "workout" })}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Workout options"
-          style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+          style={styles.menu}
         >
           <Icon name="more_horiz" color="muted" />
         </Pressable>
@@ -660,6 +688,7 @@ export function WorkoutScreen({
                 exercise={exercise}
                 deckSetId={target.setId}
                 stopwatch={timing}
+                justTicked={justTicked}
                 onOpenExercise={() =>
                   router.push({
                     pathname: "/exercises/[id]",
@@ -670,11 +699,12 @@ export function WorkoutScreen({
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })
                 }
-                onCycleType={(set) =>
+                onCycleType={(set) => {
+                  Haptic.tick();
                   void write((tx) =>
                     edits.setType(tx, set.id, nextSetType(set.type)),
-                  )
-                }
+                  );
+                }}
                 noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
                 drafts={drafts}
                 onNoteCommit={(text) =>
@@ -695,6 +725,7 @@ export function WorkoutScreen({
                 onToggle={(set) => void toggle(entry, set, false)}
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
+                  Haptic.tap();
                   const setId = app.newId();
                   // The deck moves to the new set once it's saved (spec, "Add set").
                   void write((tx) =>
@@ -724,7 +755,12 @@ export function WorkoutScreen({
           })}
           {view.entries.length === 0 && (
             <View style={styles.addExercise}>
-              <Button label="Add exercise" kind="plain" onPress={addExercise} />
+              <Button
+                label="Add exercise"
+                haptic="none"
+                kind="plain"
+                onPress={addExercise}
+              />
             </View>
           )}
         </ScrollView>
@@ -740,6 +776,7 @@ export function WorkoutScreen({
             hintS={timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)}
             lastS={deckEntry.lastTime[deckIndex]?.durationS || null}
             stopwatch={timing}
+            justTicked={deckSet.id === justTicked}
             timedBefore={timedSets.has(deckSet.id)}
             write={write}
             onStart={() => startTiming(deckSet.id)}
@@ -759,6 +796,7 @@ export function WorkoutScreen({
             hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
+            justTicked={deckSet.id === justTicked}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
             onPadOpen={setPadOpen}
           />
@@ -870,7 +908,7 @@ function FinishSheet(props: {
       statusBarTranslucent
     >
       <View style={styles.sheetRoot}>
-        <Pressable
+        <NativePressable
           style={styles.scrim}
           onPress={props.onCancel}
           accessibilityRole="button"
@@ -889,7 +927,12 @@ function FinishSheet(props: {
             </Text>
           )}
           <View style={styles.sheetButtons}>
-            <Button label="Finish" kind="primary" onPress={props.onFinish} />
+            <Button
+              label="Finish"
+              kind="primary"
+              haptic="none"
+              onPress={props.onFinish}
+            />
             <Button label="Keep going" kind="plain" onPress={props.onCancel} />
           </View>
         </View>
@@ -1052,10 +1095,11 @@ function ClosedEntry(props: {
   const logged = entry.sets.filter((s) => s.completedAt !== null).length;
   return (
     <Pressable
+      feedback="dim"
       onPress={props.onOpen}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${logged} of ${entry.sets.length} sets logged`}
-      style={({ pressed }) => [styles.closed, pressed && styles.pressed]}
+      style={styles.closed}
     >
       <View style={styles.grow}>
         <Text style={styles.strong}>{name}</Text>
@@ -1102,6 +1146,8 @@ function OpenEntry(props: {
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
+  /** The set the user just ticked. */
+  justTicked: Uuid | null;
   onOpenExercise(): void;
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
@@ -1136,21 +1182,23 @@ function OpenEntry(props: {
     <View style={styles.open}>
       <View style={styles.openHead}>
         <Pressable
+          feedback="dim"
           onPress={props.onOpenExercise}
           accessibilityRole="button"
           accessibilityLabel={name}
           accessibilityHint="Shows the exercise's progress, muscles and instructions"
-          style={({ pressed }) => [styles.grow, pressed && styles.pressed]}
+          style={styles.grow}
         >
           <Text role="heading">{name}</Text>
           {subtitle.length > 0 && <Text role="small">{subtitle}</Text>}
         </Pressable>
         <Pressable
+          haptic="tap"
           onPress={props.onMenu}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel={`${name} options`}
-          style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+          style={styles.menu}
         >
           <Icon name="more_horiz" color="muted" />
         </Pressable>
@@ -1187,6 +1235,7 @@ function OpenEntry(props: {
           }
           when={when}
           inDeck={set.id === props.deckSetId}
+          justTicked={set.id === props.justTicked}
           onMenu={() => props.onSetMenu(set.id)}
           onCycleType={() => props.onCycleType(set)}
           onPick={() => props.onPick(set.id)}
@@ -1194,7 +1243,12 @@ function OpenEntry(props: {
         />
       ))}
       <View style={styles.addSet}>
-        <Button label="Add set" kind="plain" onPress={props.onAddSet} />
+        <Button
+          label="Add set"
+          kind="plain"
+          haptic="none"
+          onPress={props.onAddSet}
+        />
       </View>
     </View>
   );
@@ -1212,6 +1266,7 @@ function SetRowView(props: {
   /** When last time was ("Sat"). */
   when: string | null;
   inDeck: boolean;
+  justTicked: boolean;
   onMenu(): void;
   onCycleType(): void;
   onPick(): void;
@@ -1249,12 +1304,13 @@ function SetRowView(props: {
   return (
     <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
       <Pressable
+        haptic="tap"
         onPress={props.onMenu}
         onLongPress={props.onCycleType}
         accessibilityRole="button"
         accessibilityLabel={`Set ${props.label}, ${typeName}`}
         accessibilityHint="Change the set type or delete the set"
-        style={({ pressed }) => [styles.setLabel, pressed && styles.pressed]}
+        style={styles.setLabel}
       >
         <Text
           role="small"
@@ -1264,6 +1320,7 @@ function SetRowView(props: {
         </Text>
       </Pressable>
       <Pressable
+        feedback="dim"
         style={styles.rowMain}
         onPress={props.onPick}
         accessibilityRole="button"
@@ -1280,15 +1337,17 @@ function SetRowView(props: {
           </Text>
         )}
       </Pressable>
-      <Pressable
-        style={[styles.check, done ? styles.checkDone : styles.checkTodo]}
-        onPress={props.onToggle}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: done }}
-        accessibilityLabel={`Set ${props.label} done`}
-      >
-        <Icon name="check" color={done ? "onDone" : "faint"} />
-      </Pressable>
+      <Pop when={done && props.justTicked}>
+        <Pressable
+          style={[styles.check, done ? styles.checkDone : styles.checkTodo]}
+          onPress={props.onToggle}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done }}
+          accessibilityLabel={`Set ${props.label} done`}
+        >
+          <Icon name="check" color={done ? "onDone" : "faint"} />
+        </Pressable>
+      </Pop>
     </View>
   );
 }
@@ -1310,6 +1369,8 @@ function useDeckPad(o: {
   /** What the pad types, for the alert. */
   what: "number" | "time";
   valid(draft: string): boolean;
+  /** The draft puts the weight on last time's. */
+  reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
   onPadOpen(open: boolean): void;
 }) {
@@ -1338,6 +1399,15 @@ function useDeckPad(o: {
     });
     return save;
   };
+  /** For Done and a tap on the number, whose result is the save. A save before a check or Finish leaves the haptic to them. */
+  const padHaptic = () => {
+    if (pad && draftValid && o.reachesLastTime?.(pad.draft)) Haptic.confirm();
+    else Haptic.tap();
+  };
+  const donePad = () => {
+    padHaptic();
+    void confirmPad();
+  };
   /** Saves a typed value that's valid and drops one that isn't: the way out of one that can't be saved. */
   const closePad = () => {
     if (typed && draftValid) void confirmPad();
@@ -1346,11 +1416,13 @@ function useDeckPad(o: {
   // Back closes the pad first, like a tap on the value it edits.
   useAndroidBack(pad ? closePad : null);
 
-  const cantSave = () =>
+  const cantSave = () => {
+    Haptic.reject();
     notify(
       `Can't save that ${o.what}`,
       `Fix it on the number pad, or tap the ${o.what} to go back to the saved one.`,
     );
+  };
   async function savePad() {
     if (!typed) return saving.current ?? true;
     if (draftValid) return confirmPad();
@@ -1359,7 +1431,16 @@ function useDeckPad(o: {
   }
   useImperativeHandle(o.ref, () => ({ setId: o.setId, save: savePad }));
 
-  return { pad, setPad, draftValid, checkOff, confirmPad, closePad, cantSave };
+  return {
+    pad,
+    setPad,
+    draftValid,
+    checkOff,
+    donePad,
+    closePad,
+    padHaptic,
+    cantSave,
+  };
 }
 
 /** One mark per set of the exercise on top of the deck. */
@@ -1389,26 +1470,29 @@ function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
 
 function BigCheck(props: {
   done: boolean;
+  justTicked: boolean;
   disabled: boolean;
   onToggle(): void;
 }) {
   const styles = useStyles();
   const { done, disabled } = props;
   return (
-    <Pressable
-      style={[
-        styles.bigCheck,
-        done && styles.checkDone,
-        disabled && styles.disabled,
-      ]}
-      onPress={props.onToggle}
-      disabled={disabled}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: done, disabled }}
-      accessibilityLabel="This set done"
-    >
-      <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
-    </Pressable>
+    <Pop when={done && props.justTicked}>
+      <Pressable
+        style={[
+          styles.bigCheck,
+          done && styles.checkDone,
+          disabled && styles.disabled,
+        ]}
+        onPress={props.onToggle}
+        disabled={disabled}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: done, disabled }}
+        accessibilityLabel="This set done"
+      >
+        <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
+      </Pressable>
+    </Pop>
   );
 }
 
@@ -1427,6 +1511,7 @@ function Deck(props: {
   hint: WeightReps | null;
   equipment: string | null;
   write: Write;
+  justTicked: boolean;
   onToggle(): void;
   /** Tells the screen to hide the rest strip while the pad is open. */
   onPadOpen(open: boolean): void;
@@ -1456,27 +1541,42 @@ function Deck(props: {
     if (pad) {
       // Tapping the number itself is the way out of one that can't be saved.
       if (checkOff && f !== field) return cantSave();
+      padHaptic();
       closePad();
       setField(f);
     } else if (f === field) {
+      Haptic.tap();
       const start = f === "weight" ? shownWeight : reps;
       setPad({ draft: start === null ? "" : String(start), fresh: true });
-    } else setField(f);
+    } else {
+      Haptic.tick();
+      setField(f);
+    }
   };
 
-  const { pad, setPad, draftValid, checkOff, confirmPad, closePad, cantSave } =
-    useDeckPad({
-      ref: props.ref,
-      setId: set.id,
-      what: "number",
-      valid: (text) =>
-        text !== "." &&
-        (field === "weight"
-          ? Number(text) <= gramsToUnit(MAX_GRAMS, unit)
-          : Number.isInteger(Number(text)) && Number(text) <= MAX_REPS),
-      save: saveDraft,
-      onPadOpen: props.onPadOpen,
-    });
+  const {
+    pad,
+    setPad,
+    draftValid,
+    checkOff,
+    donePad,
+    closePad,
+    padHaptic,
+    cantSave,
+  } = useDeckPad({
+    ref: props.ref,
+    setId: set.id,
+    what: "number",
+    valid: (text) =>
+      text !== "." &&
+      (field === "weight"
+        ? Number(text) <= gramsToUnit(MAX_GRAMS, unit)
+        : Number.isInteger(Number(text)) && Number(text) <= MAX_REPS),
+    reachesLastTime: (text) =>
+      field === "weight" && typed(text)?.confirm === true,
+    save: saveDraft,
+    onPadOpen: props.onPadOpen,
+  });
 
   async function setWeight(grams: number) {
     const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
@@ -1489,18 +1589,18 @@ function Deck(props: {
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n));
 
-  async function saveDraft(text: string) {
-    const draft = Number(text);
-    if (field === "reps") return setReps(draft);
-    const next = typedWeight(
-      unitToGrams(draft, unit),
+  const typed = (text: string) =>
+    typedWeight(
+      unitToGrams(Number(text), unit),
       storedG,
       hint?.weightG ?? null,
       unit,
     );
-    if (!next) return true;
-    if (next.confirm) Haptic.confirm();
-    return setWeight(next.grams);
+
+  async function saveDraft(text: string) {
+    if (field === "reps") return setReps(Number(text));
+    const next = typed(text);
+    return next ? setWeight(next.grams) : true;
   }
 
   const shown = (f: Field, value: number | null) =>
@@ -1515,6 +1615,7 @@ function Deck(props: {
       <SetMarks entry={props.entry} setId={set.id} />
       <View style={styles.readout}>
         <Pressable
+          feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
@@ -1535,6 +1636,7 @@ function Deck(props: {
         <Text style={styles.unit}>{unit}</Text>
         <Text style={styles.times}>×</Text>
         <Pressable
+          feedback="dim"
           onPress={() => press("reps")}
           accessibilityRole="button"
           accessibilityLabel={`${shown("reps", reps)} reps`}
@@ -1553,7 +1655,12 @@ function Deck(props: {
           </Text>
         </Pressable>
         <View style={styles.grow} />
-        <BigCheck done={done} disabled={checkOff} onToggle={props.onToggle} />
+        <BigCheck
+          done={done}
+          justTicked={props.justTicked}
+          disabled={checkOff}
+          onToggle={props.onToggle}
+        />
       </View>
       {props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
@@ -1564,7 +1671,7 @@ function Deck(props: {
             decimals={field === "weight"}
             doneDisabled={!draftValid}
             onKey={(k) => setPad((p) => p && padPress(p, k))}
-            onDone={() => void confirmPad()}
+            onDone={donePad}
           />
         </View>
       ) : (
@@ -1586,10 +1693,8 @@ function Deck(props: {
                 <Pressable
                   key={n}
                   style={[styles.rep, n === reps && styles.repOn]}
-                  onPress={() => {
-                    Haptic.tick();
-                    void setReps(n);
-                  }}
+                  haptic="tick"
+                  onPress={() => void setReps(n)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: n === reps }}
                   accessibilityLabel={`${n} reps`}
@@ -1627,6 +1732,7 @@ function TimedDeck(props: {
   /** The set's time came from the stopwatch, so Start says "Start again". */
   timedBefore: boolean;
   write: Write;
+  justTicked: boolean;
   onStart(): void;
   /** Keeps the time, or cancels the countdown. */
   onStop(): void;
@@ -1640,7 +1746,7 @@ function TimedDeck(props: {
   const done = set.completedAt !== null;
   const own = set.durationS || null;
   const stored = own ?? hintS;
-  const { pad, setPad, draftValid, checkOff, confirmPad, closePad } =
+  const { pad, setPad, draftValid, checkOff, donePad, closePad, padHaptic } =
     useDeckPad({
       ref: props.ref,
       setId: set.id,
@@ -1655,6 +1761,7 @@ function TimedDeck(props: {
     });
 
   const pressTime = () => {
+    padHaptic();
     if (pad) return closePad();
     setPad({
       draft: stored === null ? "" : secondsToDigits(stored),
@@ -1683,6 +1790,7 @@ function TimedDeck(props: {
       <SetMarks entry={props.entry} setId={set.id} />
       <View style={styles.readout}>
         <Pressable
+          feedback="dim"
           // Not `disabled`, or a screen reader calls the running time disabled.
           onPress={running ? undefined : pressTime}
           accessibilityRole={running ? "timer" : "button"}
@@ -1741,6 +1849,7 @@ function TimedDeck(props: {
         </View>
         <BigCheck
           done={done}
+          justTicked={props.justTicked}
           // The countdown and 0:00 aren't a time to log.
           disabled={checkOff || running?.seconds === 0}
           onToggle={props.onToggle}
@@ -1752,7 +1861,7 @@ function TimedDeck(props: {
             decimals={false}
             doneDisabled={!draftValid}
             onKey={(k) => setPad((p) => p && pressTimeKey(p, k))}
-            onDone={() => void confirmPad()}
+            onDone={donePad}
           />
         </View>
       ) : (
@@ -1783,7 +1892,6 @@ const useStyles = themedStyles((c, dark) => ({
   workout: { flex: 1, backgroundColor: c.background },
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
-  pressed: { opacity: 0.6 },
   syncTrouble: { flexShrink: 1, color: c.error },
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },

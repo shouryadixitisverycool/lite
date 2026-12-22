@@ -6,13 +6,14 @@ import {
 } from "@lite/core";
 import { type Href, Stack, useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { StatRow } from "@/friends/components";
 import { prKindLabel, setValueLabel, whenLabel } from "@/friends/logic";
 import { countLabel, groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
 import {
@@ -90,6 +91,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           {todayTitle(serverNow)}
         </Text>
         <Button
+          haptic="none"
           label="Friends"
           kind="plain"
           onPress={() => router.push("/friends")}
@@ -134,12 +136,14 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
         <View style={styles.actionRow}>
           <View style={styles.flex}>
             <Button
+              haptic="none"
               label="Routines"
               onPress={() => router.push(ROUTINES_HREF)}
             />
           </View>
           <View style={styles.flex}>
             <Button
+              haptic="none"
               label="Exercises"
               onPress={() => router.push("/exercises")}
             />
@@ -171,6 +175,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           {home.stats.totalWorkouts > 0 && (
             <View style={styles.flush}>
               <Button
+                haptic="none"
                 label="All workouts"
                 kind="plain"
                 onPress={() => router.push("/history")}
@@ -257,16 +262,13 @@ function Reactions({
     );
     return (
       <Pressable
+        feedback="dim"
         key={setId}
         onPress={() => onPress(first.workoutId)}
         accessibilityRole="button"
         accessibilityLabel={`${who} clapped your ${exercise} ${value}`}
         accessibilityHint="Opens the workout"
-        style={({ pressed }) => [
-          styles.reaction,
-          i > 0 && styles.divider,
-          pressed && styles.pressed,
-        ]}
+        style={[styles.reaction, i > 0 && styles.divider]}
       >
         <Text>
           <Text style={styles.bold}>{who}</Text> clapped your {exercise}
@@ -288,7 +290,6 @@ function Reactions({
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1, minWidth: 0 },
-  pressed: { opacity: 0.7 },
   bold: { fontWeight: "600" },
   header: {
     flexDirection: "row",

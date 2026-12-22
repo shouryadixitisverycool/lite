@@ -1,5 +1,5 @@
-import { Pressable } from "react-native";
 import { Icon, type IconName } from "./icon";
+import { Pressable, type PressHaptic } from "./pressable";
 import { Text, themedStyles } from "./theme";
 
 /**
@@ -12,6 +12,7 @@ export function Chip({
   trailingIcon,
   selected = false,
   disabled = false,
+  haptic = "tick",
   onPress,
   accessibilityLabel,
   accessibilityHint,
@@ -23,6 +24,7 @@ export function Chip({
   trailingIcon?: IconName;
   selected?: boolean;
   disabled?: boolean;
+  haptic?: PressHaptic;
   onPress: () => void;
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -31,6 +33,7 @@ export function Chip({
   const tint = selected ? "onPrimary" : "text";
   return (
     <Pressable
+      haptic={haptic}
       onPress={onPress}
       disabled={disabled}
       hitSlop={6}
@@ -38,13 +41,12 @@ export function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ selected, disabled }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
         icon && styles.iconBefore,
         trailingIcon && styles.iconAfter,
         selected && styles.selected,
         disabled && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       {icon && <Icon name={icon} size="small" color={tint} />}
@@ -78,7 +80,6 @@ const useStyles = themedStyles((c, dark) => ({
   iconAfter: { paddingRight: 8 },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
   disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.7 },
   text: { fontSize: 14, fontWeight: "600" },
   selectedText: { color: c.onPrimary },
 }));

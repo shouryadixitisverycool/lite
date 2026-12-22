@@ -1,5 +1,6 @@
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Icon } from "./icon";
+import { Pressable } from "./pressable";
 import { Text, themedStyles } from "./theme";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
@@ -11,6 +12,7 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
  */
 export function NumberPad(props: {
   onKey(key: string): void;
+  /** Plays its own haptic, since Done can reach last time's weight. */
   onDone(): void;
   doneDisabled: boolean;
   /** Reps take whole numbers, so their pad has no point key. */
@@ -26,7 +28,8 @@ export function NumberPad(props: {
           ) : (
             <View key={key} style={styles.slot}>
               <Pressable
-                style={({ pressed }) => [styles.key, pressed && styles.pressed]}
+                haptic="tap"
+                style={styles.key}
                 onPress={() => props.onKey(key)}
                 accessibilityRole="button"
                 accessibilityLabel={key === "⌫" ? "Delete" : key}
@@ -42,11 +45,7 @@ export function NumberPad(props: {
         )}
       </View>
       <Pressable
-        style={({ pressed }) => [
-          styles.done,
-          props.doneDisabled && styles.disabled,
-          pressed && styles.pressed,
-        ]}
+        style={[styles.done, props.doneDisabled && styles.disabled]}
         disabled={props.doneDisabled}
         onPress={props.onDone}
         accessibilityRole="button"
@@ -79,5 +78,4 @@ const useStyles = themedStyles((c) => ({
   },
   doneText: { fontSize: 16, fontWeight: "600", color: c.onPrimary },
   disabled: { opacity: 0.4 },
-  pressed: { opacity: 0.7 },
 }));

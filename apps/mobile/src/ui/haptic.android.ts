@@ -19,17 +19,29 @@ function play(effect: () => Promise<void>) {
 const android = (type: AndroidHaptics) => () =>
   play(() => performAndroidHapticsAsync(type));
 
+// SEGMENT_TICK and the toggles arrived in Android 14.
+const tick = android(
+  api >= 34 ? AndroidHaptics.Segment_Tick : AndroidHaptics.Clock_Tick,
+);
+const toggleOn = api >= 34 ? android(AndroidHaptics.Toggle_On) : tick;
+const toggleOff = api >= 34 ? android(AndroidHaptics.Toggle_Off) : tick;
+
 export const Haptic = {
-  // SEGMENT_TICK arrived in Android 14.
-  tick: android(
-    api >= 34 ? AndroidHaptics.Segment_Tick : AndroidHaptics.Clock_Tick,
-  ),
+  // Lighter than `click`, and there since Android 6.
+  tap: android(AndroidHaptics.Context_Click),
+  tick,
+  toggle: (on: boolean) => (on ? toggleOn() : toggleOff()),
   click: android(AndroidHaptics.Virtual_Key),
   // CONFIRM arrived in Android 11. Before that, the two-pulse vibrator pattern stands in.
   confirm:
     api >= 30
       ? android(AndroidHaptics.Confirm)
       : () => play(() => notificationAsync(NotificationFeedbackType.Success)),
+  // REJECT arrived with CONFIRM.
+  reject:
+    api >= 30
+      ? android(AndroidHaptics.Reject)
+      : () => play(() => notificationAsync(NotificationFeedbackType.Error)),
   // A PR gets the two-pulse pattern so it feels different from confirm.
   success: () =>
     play(() => notificationAsync(NotificationFeedbackType.Success)),

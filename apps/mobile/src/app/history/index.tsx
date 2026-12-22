@@ -201,6 +201,7 @@ export default function HistoryScreen() {
             <Text role="small">No workouts yet</Text>
             <View style={styles.emptyAction}>
               <Button
+                haptic="none"
                 label="Back to home"
                 kind="primary"
                 onPress={() => router.dismissTo("/")}

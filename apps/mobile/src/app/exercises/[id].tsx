@@ -206,6 +206,7 @@ export default function ExerciseDetailsScreen() {
         <View style={styles.actions}>
           {custom && (
             <Button
+              haptic="none"
               label="Edit"
               disabled={busy}
               onPress={() =>
@@ -238,6 +239,7 @@ export default function ExerciseDetailsScreen() {
       {canAdd && (
         <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
           <Button
+            haptic="none"
             label="Add to workout"
             kind="primary"
             busy={busy}

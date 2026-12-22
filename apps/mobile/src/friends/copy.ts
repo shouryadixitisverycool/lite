@@ -76,7 +76,8 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
             kind === "copy" ? "Couldn't copy workout" : "Couldn't save routine",
             String(e),
           );
-        else
+        else {
+          Haptic.reject();
           Alert.alert(
             refusal.title,
             refusal.message,
@@ -90,6 +91,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
                 ]
               : undefined,
           );
+        }
         return null;
       } finally {
         inFlight.current = false;

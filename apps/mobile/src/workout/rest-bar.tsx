@@ -5,8 +5,9 @@ import {
   startRest,
 } from "@lite/core";
 import { useEffect, useReducer, useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Modal, Pressable as NativePressable, View } from "react-native";
 import { Button } from "@/ui/button";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
 const PRESETS = [60, 120, 180];
@@ -53,6 +54,7 @@ export function RestBar(props: {
             <Button
               label={`${s / 60}:00`}
               accessibilityLabel={presetLabel(s)}
+              haptic="tick"
               onPress={() => pickPreset(s)}
             />
           </View>
@@ -81,7 +83,8 @@ export function RestBar(props: {
           {ready ? "Ready" : "Rest over"}
         </Text>
         <Pressable
-          style={({ pressed }) => [styles.skip, pressed && styles.pressed]}
+          haptic="tap"
+          style={styles.skip}
           onPress={() => onChange(null)}
           accessibilityRole="button"
           accessibilityLabel="Skip rest"
@@ -101,6 +104,8 @@ export function RestBar(props: {
       </View>
       <View style={styles.row}>
         <Pressable
+          haptic="tap"
+          feedback="dim"
           style={styles.grow}
           onPress={() => setPresetsOpen(true)}
           accessibilityRole="button"
@@ -114,11 +119,13 @@ export function RestBar(props: {
         <Button
           label="−15"
           accessibilityLabel="15 seconds less"
+          haptic="tick"
           onPress={() => onChange(shiftRest(timer, -15))}
         />
         <Button
           label="+15"
           accessibilityLabel="15 seconds more"
+          haptic="tick"
           onPress={() => onChange(shiftRest(timer, 15))}
         />
         <Button
@@ -133,7 +140,7 @@ export function RestBar(props: {
         animationType="slide"
         onRequestClose={() => setPresetsOpen(false)}
       >
-        <Pressable
+        <NativePressable
           style={styles.backdrop}
           onPress={() => setPresetsOpen(false)}
           accessibilityLabel="Close"
@@ -146,13 +153,14 @@ export function RestBar(props: {
                   <Button
                     label={`${s / 60}:00`}
                     accessibilityLabel={presetLabel(s)}
+                    haptic="tick"
                     onPress={() => pickPreset(s)}
                   />
                 </View>
               ))}
             </View>
           </View>
-        </Pressable>
+        </NativePressable>
       </Modal>
     </View>
   );
@@ -205,7 +213,6 @@ const useStyles = themedStyles((c, dark) => ({
     fontWeight: "600",
     color: dark ? "#000000" : c.onPrimary,
   },
-  pressed: { opacity: 0.7 },
   backdrop: {
     flex: 1,
     justifyContent: "flex-end",

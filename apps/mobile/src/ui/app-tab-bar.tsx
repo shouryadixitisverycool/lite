@@ -1,8 +1,9 @@
 import { type Href, router, usePathname } from "expo-router";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Haptic } from "./haptic";
 import { Icon, type IconName } from "./icon";
+import { Pressable } from "./pressable";
 import { TABS, type TabKey, tabForPath } from "./tab-paths";
 import { Text, themedStyles } from "./theme";
 
@@ -50,7 +51,7 @@ export function AppTabBar() {
               else if (active === "workout") router.push(href);
               else router.replace(href);
             }}
-            style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
+            style={styles.tab}
           >
             {/* Android drops a view with no background, then builds it from the new background alone, without the radius. */}
             <View
@@ -88,7 +89,6 @@ const useStyles = themedStyles((c) => ({
     paddingBottom: 10,
     minHeight: 64,
   },
-  pressed: { opacity: 0.6 },
   pill: {
     width: 56,
     height: 30,

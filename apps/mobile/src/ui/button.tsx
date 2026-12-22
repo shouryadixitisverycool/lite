@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable } from "react-native";
+import { ActivityIndicator } from "react-native";
+import { Pressable, type PressHaptic } from "./pressable";
 import { Text, themedStyles, useColors } from "./theme";
 
 export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
@@ -10,6 +11,7 @@ export function Button({
   kind = "secondary",
   busy = false,
   disabled = false,
+  haptic = "tap",
   accessibilityLabel,
 }: {
   label: string;
@@ -17,6 +19,8 @@ export function Button({
   kind?: ButtonKind;
   busy?: boolean;
   disabled?: boolean;
+  /** `none` when it only opens a screen, or when its result has its own haptic. */
+  haptic?: PressHaptic;
   accessibilityLabel?: string;
 }) {
   const styles = useStyles();
@@ -24,18 +28,18 @@ export function Button({
   const off = disabled || busy;
   return (
     <Pressable
+      haptic={haptic}
       onPress={onPress}
       disabled={off}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: off, busy }}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         kind === "primary" && styles.primary,
         kind === "secondary" && styles.secondary,
         (kind === "plain" || kind === "danger") && styles.plain,
         off && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       {busy ? (
@@ -71,7 +75,6 @@ const useStyles = themedStyles((c, dark) => ({
     : { borderWidth: 1.5, borderColor: c.text },
   plain: { paddingHorizontal: 12 },
   disabled: { opacity: 0.5 },
-  pressed: { opacity: 0.7 },
   text: { fontSize: 16, fontWeight: "600" },
   primaryText: { color: c.onPrimary },
   plainText: { color: c.primary },
