@@ -12,6 +12,7 @@ export function Chip({
   trailingIcon,
   selected = false,
   disabled = false,
+  invalid = false,
   haptic = "tick",
   onPress,
   accessibilityLabel,
@@ -24,6 +25,8 @@ export function Chip({
   trailingIcon?: IconName;
   selected?: boolean;
   disabled?: boolean;
+  /** Its value is what a refused save complained about. */
+  invalid?: boolean;
   haptic?: PressHaptic;
   onPress: () => void;
   accessibilityLabel?: string;
@@ -46,6 +49,7 @@ export function Chip({
         icon && styles.iconBefore,
         trailingIcon && styles.iconAfter,
         selected && styles.selected,
+        invalid && styles.invalid,
         disabled && styles.disabled,
       ]}
     >
@@ -79,7 +83,8 @@ const useStyles = themedStyles((c, dark) => ({
   iconBefore: { paddingLeft: 8 },
   iconAfter: { paddingRight: 8 },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
+  invalid: { borderColor: c.error },
   disabled: { opacity: 0.45 },
-  text: { fontSize: 14, fontWeight: "600" },
+  text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   selectedText: { color: c.onPrimary },
 }));

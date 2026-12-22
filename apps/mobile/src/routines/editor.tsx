@@ -1,12 +1,14 @@
 import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
-import { memo } from "react";
-import { ScrollView, TextInput, View } from "react-native";
+import { type ComponentProps, memo, type Ref, useRef, useState } from "react";
+import { TextInput, type TextInputInstance, View } from "react-native";
 import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
+import { Icon } from "@/ui/icon";
+import { IconButton } from "@/ui/icon-button";
 import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
-import { FieldError, IconButton, NotesField } from "./components";
+import { FieldError, NotesField } from "./components";
 import {
   addSet,
   type DraftExercise,
@@ -14,7 +16,6 @@ import {
   type FillColumn,
   removeSet,
   restLabel,
-  restOptions,
   type SetColumn,
   setFields,
   setTypeName,
@@ -24,32 +25,28 @@ import {
 const NONE: ReadonlySet<SetColumn> = new Set();
 
 /**
- * One exercise in the routine editor: its name with move and remove buttons,
- * notes, rest, and the planned sets. Weight is typed in the user's unit.
+ * One exercise in the routine editor: its name and menu, rest, notes, and the
+ * planned sets. Weight is typed in the user's unit.
  */
 export const ExerciseBlock = memo(function ExerciseBlock({
   exercise,
   name,
   subtitle,
   kind,
-  index,
-  count,
   unit,
   messages,
   badSets,
   badNotes,
   badRest,
   onChange,
-  onMove,
-  onRemove,
+  onMenu,
+  onRest,
   onSetType,
 }: {
   exercise: DraftExercise;
   name: string;
   subtitle: string;
   kind: string;
-  index: number;
-  count: number;
   unit: WeightUnit;
   /** Problems the last save attempt found in this exercise. */
   messages: readonly string[];
@@ -60,8 +57,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   /** Its rest is out of range (only a pulled routine can do that). */
   badRest: boolean;
   onChange: (next: DraftExercise) => void;
-  onMove: (key: string, by: -1 | 1) => void;
-  onRemove: (key: string) => void;
+  onMenu: (key: string) => void;
+  onRest: (key: string) => void;
   onSetType: (exerciseKey: string, setKey: string) => void;
 }) {
   const styles = useStyles();
@@ -69,15 +66,27 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   const labels = setLabels(exercise.sets.map((s) => s.type));
   const changeSets = (sets: DraftSet[]) => onChange({ ...exercise, sets });
   const full = exercise.sets.length >= MAX_ROUTINE_SETS_PER_EXERCISE;
+  const last = exercise.sets.at(-1);
+  const note = useNote(exercise.notes);
+
+  // The keyboard's Next goes across a row, then down to the next set.
+  const inputs = useRef(new Map<string, TextInputInstance>());
+  const columns: FillColumn[] = [];
+  if (fields.weight) columns.push("weight");
+  if (fields.reps) columns.push("reps");
+  const order = exercise.sets.flatMap((s) =>
+    columns.map((column) => `${s.key} ${column}`),
+  );
 
   return (
     <View style={styles.block}>
       <View style={styles.head}>
-        <View style={styles.order}>
-          <Text style={styles.orderText}>{index + 1}</Text>
-        </View>
         <View style={styles.headText}>
-          <Text style={styles.name} numberOfLines={2}>
+          <Text
+            style={styles.name}
+            numberOfLines={2}
+            accessibilityRole="header"
+          >
             {name}
           </Text>
           {subtitle.length > 0 && (
@@ -86,294 +95,273 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             </Text>
           )}
         </View>
-        <IconButton
-          glyph="↑"
-          small
-          label={`Move ${name} up`}
-          disabled={index === 0}
-          onPress={() => onMove(exercise.key, -1)}
-        />
-        <IconButton
-          glyph="↓"
-          small
-          label={`Move ${name} down`}
-          disabled={index === count - 1}
-          onPress={() => onMove(exercise.key, 1)}
-        />
-        <IconButton
-          glyph="✕"
-          small
-          tone="danger"
-          label={`Remove ${name}`}
-          onPress={() => onRemove(exercise.key)}
-        />
+        <View style={styles.menu}>
+          <IconButton
+            icon="more_horiz"
+            label={`Options for ${name}`}
+            onPress={() => onMenu(exercise.key)}
+          />
+        </View>
       </View>
 
-      <NotesField
-        compact
-        value={exercise.notes}
-        onChangeText={(notes) => onChange({ ...exercise, notes })}
-        placeholder="Notes, like seat height or grip"
-        accessibilityLabel={`Notes for ${name}`}
-        invalid={badNotes}
-      />
-
-      <View style={styles.restRow}>
-        <Text style={[styles.restLabel, badRest && styles.restLabelBad]}>
-          Rest
-        </Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.restChips}
-          keyboardShouldPersistTaps="handled"
-        >
-          {restOptions(exercise.restSeconds).map((r) => (
-            <Chip
-              key={r ?? "default"}
-              label={restLabel(r)}
-              accessibilityLabel={
-                r === null ? "Default rest" : `Rest ${restLabel(r)}`
-              }
-              selected={exercise.restSeconds === r}
-              onPress={() => onChange({ ...exercise, restSeconds: r })}
-            />
-          ))}
-        </ScrollView>
+      <View style={styles.chips}>
+        <Chip
+          label={
+            exercise.restSeconds === null
+              ? "Default rest"
+              : `Rest ${restLabel(exercise.restSeconds)}`
+          }
+          accessibilityLabel={`Rest for ${name}, ${restLabel(exercise.restSeconds)}`}
+          trailingIcon="keyboard_arrow_down"
+          invalid={badRest}
+          haptic="tap"
+          onPress={() => onRest(exercise.key)}
+        />
+        {!note.shown && (
+          <Chip
+            icon="add"
+            label="Note"
+            accessibilityLabel={`Add a note for ${name}`}
+            haptic="tap"
+            onPress={note.open}
+          />
+        )}
       </View>
+      {note.shown && (
+        <NotesField
+          {...note.field}
+          compact
+          value={exercise.notes}
+          onChangeText={(notes) => onChange({ ...exercise, notes })}
+          placeholder="Note"
+          accessibilityLabel={`Notes for ${name}`}
+          invalid={badNotes}
+        />
+      )}
+
+      {/* Above the sets, so a long table doesn't push them off the screen. */}
+      {messages.map((m) => (
+        <FieldError key={m} message={m} />
+      ))}
 
       <View style={styles.table}>
         {exercise.sets.length > 0 && (
           <View
-            style={styles.tableHead}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
+            style={styles.setRow}
+            // The inputs' labels already say the column.
+            importantForAccessibility={
+              columns.length > 0 ? "no-hide-descendants" : "auto"
+            }
+            accessibilityElementsHidden={columns.length > 0}
           >
-            <Text style={[styles.colLabel, styles.colSet]}>SET</Text>
-            {fields.weight && (
+            <Text style={[styles.colLabel, styles.colSet]}>Set</Text>
+            {columns.map((column) => (
+              <Text key={column} style={[styles.colLabel, styles.colField]}>
+                {column === "weight" ? unit : "Reps"}
+              </Text>
+            ))}
+            {columns.length === 0 && (
               <Text style={[styles.colLabel, styles.colField]}>
-                {unit.toUpperCase()}
+                Logged in the workout
               </Text>
             )}
-            {fields.reps && (
-              <Text style={[styles.colLabel, styles.colField]}>REPS</Text>
-            )}
-            {!fields.weight && !fields.reps && (
-              <Text style={[styles.colLabel, styles.colField]}>
-                TIME IS LOGGED IN THE WORKOUT
-              </Text>
-            )}
-            <View style={styles.colRemove} />
           </View>
         )}
-        {exercise.sets.map((s, i) => (
-          <SetRow
-            key={s.key}
-            set={s}
-            label={labels[i] ?? String(i + 1)}
-            position={i + 1}
-            exerciseName={name}
-            unit={unit}
-            showWeight={fields.weight}
-            showReps={fields.reps}
-            invalid={badSets.get(s.key) ?? NONE}
-            onType={() => onSetType(exercise.key, s.key)}
-            onTypeIn={(column, text) =>
-              changeSets(typeInSet(exercise.sets, s.key, column, text))
-            }
-            onRemove={() => changeSets(removeSet(exercise.sets, s.key))}
-          />
-        ))}
-        <Pressable
-          haptic="tap"
-          feedback="dim"
-          onPress={() => changeSets(addSet(exercise.sets))}
-          disabled={full}
-          accessibilityRole="button"
-          accessibilityLabel={`Add set to ${name}`}
-          accessibilityState={{ disabled: full }}
-          style={[styles.addSet, full && styles.disabled]}
-        >
-          <Text style={styles.addSetText}>
-            {full
-              ? `${MAX_ROUTINE_SETS_PER_EXERCISE} sets is the most`
-              : "+ Add set"}
-          </Text>
-        </Pressable>
+        {exercise.sets.map((s, i) => {
+          const what = `${name} set ${i + 1}`;
+          const invalid = badSets.get(s.key) ?? NONE;
+          return (
+            <View key={s.key} style={styles.setRow}>
+              <Pressable
+                haptic="tap"
+                onPress={() => onSetType(exercise.key, s.key)}
+                accessibilityRole="button"
+                accessibilityLabel={`${what}, ${setTypeName(s.type)}`}
+                accessibilityHint="Changes the set type or removes the set"
+                style={[
+                  styles.colSet,
+                  styles.badge,
+                  invalid.has("type") && styles.invalid,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    s.type === "failure" && styles.badgeFailureText,
+                  ]}
+                >
+                  {labels[i] ?? String(i + 1)}
+                </Text>
+              </Pressable>
+              {columns.map((column) => {
+                const id = `${s.key} ${column}`;
+                const next = order[order.indexOf(id) + 1];
+                return (
+                  <NumberCell
+                    key={column}
+                    ref={(input) => {
+                      if (input) inputs.current.set(id, input);
+                      else inputs.current.delete(id);
+                    }}
+                    value={s[column]}
+                    onChangeText={(text) =>
+                      changeSets(typeInSet(exercise.sets, s.key, column, text))
+                    }
+                    keyboardType={
+                      column === "weight" ? "decimal-pad" : "number-pad"
+                    }
+                    maxLength={column === "weight" ? 8 : 4}
+                    returnKeyType={next ? "next" : "done"}
+                    submitBehavior={next ? "submit" : "blurAndSubmit"}
+                    onSubmitEditing={() => {
+                      if (next) inputs.current.get(next)?.focus();
+                    }}
+                    accessibilityLabel={
+                      column === "weight"
+                        ? `${what} weight in ${unit}`
+                        : `${what} reps`
+                    }
+                    invalid={invalid.has(column)}
+                  />
+                );
+              })}
+              {columns.length === 0 && (
+                <Text style={[styles.colField, styles.timed]}>
+                  {s.durationS && s.distanceM === null
+                    ? clockLabel(s.durationS)
+                    : "–"}
+                </Text>
+              )}
+            </View>
+          );
+        })}
+        <View style={styles.setRow}>
+          {last && (
+            <Pressable
+              haptic="tap"
+              onPress={() => changeSets(removeSet(exercise.sets, last.key))}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove the last set from ${name}`}
+              style={[styles.colSet, styles.badge]}
+            >
+              <Icon name="remove" size="small" />
+            </Pressable>
+          )}
+          <Pressable
+            haptic="tap"
+            onPress={() => changeSets(addSet(exercise.sets))}
+            disabled={full}
+            accessibilityRole="button"
+            accessibilityLabel={`Add set to ${name}`}
+            accessibilityState={{ disabled: full }}
+            style={[
+              styles.colField,
+              styles.badge,
+              styles.addSet,
+              full && styles.disabled,
+            ]}
+          >
+            {!full && <Icon name="add" size="small" />}
+            <Text style={styles.addSetText}>
+              {full
+                ? `${MAX_ROUTINE_SETS_PER_EXERCISE} sets is the most`
+                : "Add set"}
+            </Text>
+          </Pressable>
+        </View>
       </View>
-      {messages.map((m) => (
-        <FieldError key={m} message={m} />
-      ))}
     </View>
   );
 });
 
-function SetRow({
-  set,
-  label,
-  position,
-  exerciseName,
-  unit,
-  showWeight,
-  showReps,
+/**
+ * A note stays behind an "Add a note" chip until it has text. While it's
+ * focused it stays open, so clearing it doesn't take the field away.
+ */
+export function useNote(text: string) {
+  const [editing, setEditing] = useState(false);
+  return {
+    shown: editing || text.length > 0,
+    open: () => setEditing(true),
+    close: () => setEditing(false),
+    field: {
+      autoFocus: editing,
+      onFocus: () => setEditing(true),
+      onBlur: () => setEditing(false),
+    },
+  };
+}
+
+function NumberCell({
   invalid,
-  onType,
-  onTypeIn,
-  onRemove,
-}: {
-  set: DraftSet;
-  label: string;
-  position: number;
-  exerciseName: string;
-  unit: WeightUnit;
-  showWeight: boolean;
-  showReps: boolean;
-  invalid: ReadonlySet<SetColumn>;
-  onType: () => void;
-  onTypeIn: (column: FillColumn, text: string) => void;
-  onRemove: () => void;
+  ...props
+}: Omit<ComponentProps<typeof TextInput>, "style"> & {
+  ref: Ref<TextInputInstance>;
+  invalid: boolean;
 }) {
   const styles = useStyles();
   const c = useColors();
-  const what = `${exerciseName} set ${position}`;
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={styles.setRow}>
-      <Pressable
-        haptic="tap"
-        onPress={onType}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel={`${what}, ${setTypeName(set.type)}`}
-        accessibilityHint="Changes the set type"
-        style={[
-          styles.colSet,
-          styles.badge,
-          set.type === "warmup" && styles.badgeWarmup,
-          set.type === "drop" && styles.badgeDrop,
-          set.type === "failure" && styles.badgeFailure,
-          invalid.has("type") && styles.invalid,
-        ]}
-      >
-        <Text
-          style={[
-            styles.badgeText,
-            set.type === "failure" && styles.badgeFailureText,
-          ]}
-        >
-          {label}
-        </Text>
-      </Pressable>
-      {showWeight && (
-        <TextInput
-          value={set.weight}
-          onChangeText={(text) => onTypeIn("weight", text)}
-          keyboardType="decimal-pad"
-          placeholder="–"
-          placeholderTextColor={c.muted}
-          selectionColor={c.selection}
-          cursorColor={c.primary}
-          selectTextOnFocus
-          maxLength={8}
-          accessibilityLabel={`${what} weight in ${unit}`}
-          style={[
-            styles.colField,
-            styles.input,
-            invalid.has("weight") && styles.invalid,
-          ]}
-        />
-      )}
-      {showReps && (
-        <TextInput
-          value={set.reps}
-          onChangeText={(text) => onTypeIn("reps", text)}
-          keyboardType="number-pad"
-          placeholder="–"
-          placeholderTextColor={c.muted}
-          selectionColor={c.selection}
-          cursorColor={c.primary}
-          selectTextOnFocus
-          maxLength={4}
-          accessibilityLabel={`${what} reps`}
-          style={[
-            styles.colField,
-            styles.input,
-            invalid.has("reps") && styles.invalid,
-          ]}
-        />
-      )}
-      {!showWeight && !showReps && (
-        <Text style={[styles.colField, styles.typeName]}>
-          {set.durationS && set.distanceM === null
-            ? clockLabel(set.durationS)
-            : setTypeName(set.type)}
-        </Text>
-      )}
-      <View style={styles.colRemove}>
-        <IconButton glyph="−" label={`Remove ${what}`} onPress={onRemove} />
-      </View>
-    </View>
+    <TextInput
+      {...props}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      placeholder="–"
+      placeholderTextColor={c.muted}
+      selectionColor={c.selection}
+      cursorColor={c.primary}
+      selectTextOnFocus
+      // Past this, a weight like 102.5 no longer fits half a small phone.
+      maxFontSizeMultiplier={1.6}
+      style={[
+        styles.colField,
+        styles.input,
+        focused && styles.focused,
+        invalid && styles.invalid,
+      ]}
+    />
   );
 }
 
 const useStyles = themedStyles((c) => ({
   block: {
     borderRadius: 8,
-    padding: 14,
+    padding: 16,
     gap: 12,
     backgroundColor: c.surface,
   },
-  head: { flexDirection: "row", alignItems: "center", gap: 2 },
-  order: {
-    width: 28,
-    height: 28,
+  head: { flexDirection: "row", alignItems: "flex-start" },
+  // The 48 button reaches into the padding, so its dots line up with the name and the sets.
+  menu: { margin: -12 },
+  headText: { flex: 1, gap: 2, marginRight: 12 },
+  name: { fontSize: 18, fontWeight: "700" },
+  subtitle: { fontSize: 14, color: c.muted },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  table: { gap: 6 },
+  setRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  colLabel: { fontSize: 13, color: c.muted, textAlign: "center" },
+  colSet: { width: 48 },
+  // minWidth 0 lets a TextInput shrink below its intrinsic width (RN Web sizes it by `size`).
+  colField: { flex: 1, minWidth: 0 },
+  badge: {
+    minHeight: 48,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
-    marginRight: 8,
   },
-  orderText: { fontSize: 13, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  headText: { flex: 1, gap: 2 },
-  name: { fontSize: 17, fontWeight: "700" },
-  subtitle: { fontSize: 13, color: c.muted },
-  restRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  restLabelBad: { color: c.error },
-  restLabel: { fontSize: 14, fontWeight: "600", color: c.muted },
-  restChips: { gap: 6, paddingRight: 8 },
-  table: { gap: 6 },
-  tableHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  colLabel: {
-    fontSize: 13,
-    color: c.muted,
-    textAlign: "center",
-  },
-  colSet: { width: 40 },
-  // minWidth 0 lets a TextInput shrink below its intrinsic width (RN Web sizes it by `size`).
-  colField: { flex: 1, minWidth: 0 },
-  colRemove: { width: 44, alignItems: "center" },
-  setRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  badge: {
-    height: 36,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.background,
-  },
-  badgeWarmup: { backgroundColor: c.secondary },
-  badgeDrop: { backgroundColor: c.secondary },
-  badgeFailure: {
-    backgroundColor: c.background,
-    borderWidth: 1.5,
-    borderColor: c.error,
-  },
-  badgeText: { fontSize: 15, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  badgeText: { fontSize: 16, fontWeight: "700" },
   badgeFailureText: { color: c.error },
   input: {
-    height: 40,
+    minHeight: 48,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    // Always there, so focus doesn't change the cell's width.
+    borderWidth: 2,
+    borderColor: c.background,
+    paddingHorizontal: 6,
     fontFamily: fonts.semiBold,
-    fontSize: 16,
+    fontSize: 18,
     textAlign: "center",
     color: c.text,
     backgroundColor: c.background,
@@ -382,16 +370,10 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 0,
     textAlignVertical: "center",
   },
-  invalid: { borderWidth: 1.5, borderColor: c.error },
-  typeName: { fontSize: 14, color: c.muted, textAlign: "center" },
-  addSet: {
-    minHeight: 40,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.background,
-    marginTop: 2,
-  },
-  addSetText: { fontSize: 14, fontWeight: "700", color: c.primary },
+  focused: { borderColor: c.text },
+  invalid: { borderWidth: 2, borderColor: c.error },
+  timed: { fontSize: 18, fontWeight: "600", textAlign: "center" },
+  addSet: { flexDirection: "row", gap: 4 },
+  addSetText: { fontSize: 15, fontWeight: "600" },
   disabled: { opacity: 0.5 },
 }));
