@@ -147,7 +147,7 @@ The server compares the workout before and after the whole push, not after each 
 
 A reaction or comment takes the next `rev` of its author and of the workout's owner, and bumps the workout like a set does. It does not change the workout's `updatedAt`, or a clap on an abandoned workout would show its owner as training now.
 
-The push locks the `sync_state` rows of the author and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. Friendship, `private` and `deleted` are all checked under those locks. Accepting an invite and unfriending lock the same way, so there is no deadlock. A reaction and a "make private" on the same workout can't pass each other.
+The push locks the `sync_state` rows of the author and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. To know whom to lock, it first looks up who owns the workouts that the reaction and comment ops name, including through an existing reaction or comment. Ownership never changes, so that read needs no lock. Friendship, `private` and `deleted` are all checked under the locks. If a workout's owner turns out not to be locked, because the friendship or the workout appeared in between, the push starts over. Accepting an invite and unfriending lock the same way, so there is no deadlock. A reaction and a "make private" on the same workout can't pass each other.
 
 A reaction or comment on a workout you can't see is `forbidden`, with one message. It's the same whether the workout is private, deleted, someone else's, or doesn't exist.
 
@@ -209,7 +209,7 @@ One migration adds the columns and tables. Workout reactions get their own table
 - `friendships.since_rev` starts at 0, so existing friends still get every tombstone they're owed.
 - Existing set reactions become visible to all of the workout owner's friends. They were made when only the owner could see them. We accept that for claps on PR sets.
 
-**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it.
+**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it. It also doesn't move `friend_rev`, so friends miss what was logged in the meantime until those workouts change again.
 
 **Restoring a backup** taken before a workout was made private makes it visible again. Check with the group after a restore.
 
