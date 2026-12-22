@@ -251,8 +251,9 @@ const useStyles = themedStyles((c) => ({
     textAlign: "center",
     color: c.muted,
   },
-  facts: { flexDirection: "row", gap: 16 },
-  fact: { flex: 1 },
+  facts: { flexDirection: "row", gap: 14 },
+  // As wide as its number needs, so a long volume takes room from "13".
+  fact: { flexGrow: 1, flexShrink: 1 },
   factValue: {
     fontSize: 30,
     lineHeight: 33,

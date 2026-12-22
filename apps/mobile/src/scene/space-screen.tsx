@@ -138,6 +138,26 @@ export function SpaceScreen() {
     [still],
   );
   const goTo = useCallback((l: number) => move(level, l), [move, level]);
+  // Raising everyone looks back over the days they trained, with today near the
+  // right edge. Lowering returns to where you were, unless you moved since.
+  const kept = useSharedValue<number | null>(null);
+  const raise = useCallback(
+    (on: boolean) => {
+      "worklet";
+      const go = (to: number) =>
+        still ? withTiming(to, { duration: 0 }) : withSpring(to, SPRING);
+      tilt.value = go(on ? 1 : 0);
+      if (on && kept.value === null) {
+        kept.value = cam.value;
+        const back = (width * 0.3) / pixelsPerDay(level.value, width);
+        cam.value = go(Math.min(cam.value, today - back));
+      } else if (!on && kept.value !== null) {
+        cam.value = go(kept.value);
+        kept.value = null;
+      }
+    },
+    [still, tilt, kept, cam, level, width, today],
+  );
 
   // ---- What's in the space ----
   const hidden = useHiddenFriends();
@@ -198,7 +218,10 @@ export function SpaceScreen() {
     if (!at) return;
     if (at === "set") return training ? goTo(LEVEL.set) : undefined;
     goTo(at === "year" ? LEVEL.year : LEVEL.week);
-    move(tilt, at === "us" ? 1 : 0);
+    kept.value = null;
+    cam.value = today;
+    if (at === "us") return raise(true);
+    move(tilt, 0);
     move(cam, at === "plans" ? planDay(today, 0) : today);
   }, [place]);
 
@@ -221,7 +244,18 @@ export function SpaceScreen() {
     if (before === undefined) level.value = to;
     else move(level, to);
     tilt.value = 0;
-  }, [active.session, workoutId, hasSets, level, cam, tilt, today, move]);
+    kept.value = null;
+  }, [
+    active.session,
+    workoutId,
+    hasSets,
+    level,
+    cam,
+    tilt,
+    kept,
+    today,
+    move,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -233,14 +267,14 @@ export function SpaceScreen() {
   useBack(
     useCallback(() => {
       if (tilt.value > 0.5) {
-        move(tilt, 0);
+        raise(false);
         return true;
       }
       const l = Math.round(level.value);
       if (l >= LEVEL.year) return false;
       goTo(l + 1);
       return true;
-    }, [tilt, level, move, goTo]),
+    }, [tilt, level, raise, goTo]),
   );
 
   // ---- Opening a workout from its tower ----
@@ -368,7 +402,13 @@ export function SpaceScreen() {
           if (axis.value === "x") {
             const ppd = pixelsPerDay(level.value, width);
             const v = -e.velocityX / ppd;
-            const to = nearestStop(stopList, cam.value + v * 0.22);
+            // With everyone up there are other people's days to rest on too.
+            const aim = cam.value + v * 0.22;
+            const to =
+              tilt.value > 0.5
+                ? Math.max(first, Math.min(today, aim))
+                : nearestStop(stopList, aim);
+            if (tilt.value > 0.5) kept.value = nearestStop(stopList, to);
             cam.value = withSpring(to, {
               ...SPRING,
               stiffness: 120,
@@ -376,8 +416,7 @@ export function SpaceScreen() {
               velocity: v,
             });
           } else if (axis.value === "y") {
-            const to = tilt.value + e.velocityY / 1400 > 0.5 ? 1 : 0;
-            tilt.value = withSpring(to, SPRING);
+            raise(tilt.value + e.velocityY / 1400 > 0.5);
           }
         }),
     [
@@ -391,6 +430,9 @@ export function SpaceScreen() {
       first,
       lastStop,
       stopList,
+      raise,
+      kept,
+      today,
     ],
   );
   const min = training ? LEVEL.set : focus ? LEVEL.session : LEVEL.week;
@@ -514,7 +556,7 @@ export function SpaceScreen() {
               refresh={refresh}
               onRaise={() => {
                 Haptic.zoomOut();
-                move(tilt, up ? 0 : 1);
+                raise(!up);
               }}
             />
           )}
