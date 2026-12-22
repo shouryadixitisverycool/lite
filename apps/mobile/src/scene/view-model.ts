@@ -34,8 +34,19 @@ export interface Lane {
   y: number;
   /** Size against the front lane. */
   scale: number;
+  /** Width of a tower against the front lane's. */
+  wide: number;
   /** 1 is solid, lower fades into the air. */
   solid: number;
+}
+
+/** Room at the top of a raised lane for whose it is. */
+export const LANE_HEAD = 36;
+
+/** Height of one raised lane, name and all, with `count` sharing the screen. */
+export function laneGap(count: number, floorY: number, top: number): number {
+  "worklet";
+  return Math.min(140, (floorY - top) / Math.max(1, count));
 }
 
 /**
@@ -54,13 +65,15 @@ export function lanePlace(
   const back = 1 / (1 + 0.42 * i);
   const horizon = floorY - 190;
   const flatY = horizon + (floorY - horizon) * back;
-  const gap = Math.min(132, (floorY - top) / Math.max(1, count - 0.35));
+  const gap = laneGap(count, floorY, top);
   const upY = floorY - gap * i;
-  const upScale = Math.min(0.62, (gap - 26) / 160);
+  // The tallest tower stays under its own lane's name.
+  const upScale = Math.max(0.05, (gap - LANE_HEAD) / (floorY - top - 40));
   const flatScale = i === 0 ? 1 : back * 0.8;
   return {
     y: flatY + (upY - flatY) * tilt,
     scale: flatScale + (upScale - flatScale) * tilt,
+    wide: flatScale ** 0.6 + (0.72 - flatScale ** 0.6) * tilt,
     solid: (i === 0 ? 1 : 0.42 / (1 + 0.5 * (i - 1))) * (1 - tilt) + tilt,
   };
 }

@@ -66,14 +66,17 @@ export function Page({
         )}
         {children}
       </ScrollView>
-      {footer ? (
-        <View
-          style={[styles.footer, { bottom: 14 + bottom }]}
-          pointerEvents="box-none"
-        >
-          {footer}
-        </View>
-      ) : null}
+      {/* The ground. The way out and the main key stand on it, and the page passes behind. */}
+      <View
+        style={[styles.ground, { height: SHRINK_SPACE + bottom }]}
+        pointerEvents={footer ? "box-none" : "none"}
+      >
+        {footer ? (
+          <View style={styles.footer} pointerEvents="box-none">
+            {footer}
+          </View>
+        ) : null}
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -234,10 +237,17 @@ const useStyles = themedStyles((c) => ({
   head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   title: { flex: 1, fontSize: 44, lineHeight: 50, fontWeight: "800" },
   heading: { fontSize: 26, fontWeight: "800", marginTop: 12 },
-  footer: {
+  ground: {
     position: "absolute",
-    left: 84,
-    right: 14,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: c.floor,
+  },
+  footer: {
+    height: 70,
+    marginLeft: 84,
+    marginRight: 14,
     flexDirection: "row",
     gap: 10,
     alignItems: "flex-end",

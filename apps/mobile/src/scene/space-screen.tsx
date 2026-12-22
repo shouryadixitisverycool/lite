@@ -245,17 +245,7 @@ export function SpaceScreen() {
     else move(level, to);
     tilt.value = 0;
     kept.value = null;
-  }, [
-    active.session,
-    workoutId,
-    hasSets,
-    level,
-    cam,
-    tilt,
-    kept,
-    today,
-    move,
-  ]);
+  }, [active.session, workoutId, hasSets, level, cam, tilt, kept, today, move]);
 
   useFocusEffect(
     useCallback(() => {
@@ -283,7 +273,7 @@ export function SpaceScreen() {
       const p = lanePlace(lane, lanes.length, tilt.value, floorY, top);
       const depth = p.scale + (1 - p.scale) * tilt.value;
       const ppd = pixelsPerDay(level.value, width);
-      const w = Math.max(6, ppd * 0.66 * p.scale);
+      const w = Math.max(6, ppd * 0.66 * p.wide);
       const h = t.sets * slabHeight(level.value, slab) * p.scale;
       return {
         x: width / 2 + (t.day - cam.value) * ppd * depth - w / 2,

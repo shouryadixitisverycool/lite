@@ -302,7 +302,7 @@ function drawPiles(
   const reach = width / 2 / (ppd * depth) + 4;
   const from = lowerBound(days, at - reach);
   const to = lowerBound(days, at + reach);
-  const w = full * lane.scale ** 0.6;
+  const w = full * lane.wide;
   const h = slab * lane.scale;
   const deep = w > 3.5;
   const joined = h > 6 && w > 12;
@@ -423,10 +423,10 @@ function drawTicks(
     const t = ticks[i];
     if (!t) continue;
     const x = width / 2 + (t.day - at) * ppd;
-    if (x > width + 20) break;
+    // Nothing past today has a date: plans don't.
+    if (x > width + 20 || t.day > todayStart) break;
     if (t.kind === "day") {
-      // Nothing past tomorrow has a date: plans don't.
-      if (dayFade <= 0 || t.day > todayStart) continue;
+      if (dayFade <= 0) continue;
       const paint = t.day === todayStart ? ink : muted;
       paint.setAlphaf(dayFade);
       const tw = small.measureText(t.text).width;

@@ -22,7 +22,7 @@ import { growFrom } from "@/space/origin";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import type { SpaceData } from "./space-data";
-import { lanePlace } from "./view-model";
+import { laneGap, lanePlace } from "./view-model";
 
 /** A friend's newest record: live first, then their last workout. */
 function topRecord(f: SpaceData["friends"][number]["overview"]) {
@@ -119,11 +119,23 @@ export function Lanes({
             key={f.overview.owner.userId}
             friend={f}
             data={data}
-            y={lanePlace(i + 1, friends.length + 1, 1, floorY, top).y}
+            y={
+              lanePlace(i + 1, friends.length + 1, 1, floorY, top).y -
+              laneGap(friends.length + 1, floorY, top)
+            }
             nowMs={nowMs}
             refresh={refresh}
           />
         ))}
+        <View
+          style={[
+            styles.row,
+            { top: floorY - laneGap(friends.length + 1, floorY, top) + 3 },
+          ]}
+          pointerEvents="none"
+        >
+          <Text style={styles.name}>You</Text>
+        </View>
       </Animated.View>
     </>
   );
