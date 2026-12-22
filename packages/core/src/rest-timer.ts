@@ -9,7 +9,12 @@
 
 export type RestPhase = "resting" | "ready" | "over";
 
+/** Which way the time runs on screen. It changes only the label, never the phases. */
+export type RestDirection = "down" | "up";
+
 export interface RestTimer {
+  /** Epoch ms when the set was logged. Moving `endsAt` leaves it alone. */
+  startedAt: number;
   /** Epoch ms when the rest is up and the timer turns ready. */
   endsAt: number;
   /** How long ready lasts, in ms. Over starts at `endsAt + readyMs`. */
@@ -34,20 +39,34 @@ export function restSecondsAfter(
 }
 
 export function startRest(nowMs: number, restSeconds: number): RestTimer {
-  return { endsAt: nowMs + restSeconds * 1000, readyMs: restSeconds * 1000 };
+  return {
+    startedAt: nowMs,
+    endsAt: nowMs + restSeconds * 1000,
+    readyMs: restSeconds * 1000,
+  };
 }
 
-/** The phase at `nowMs` and the text to show: time left, or "+m:ss" once over. */
+/**
+ * The phase at `nowMs` and the text to show. Counting down, that is the time left, or "+m:ss"
+ * once over. Counting up, it is the time since `startedAt` in every phase.
+ */
 export function restState(
   timer: RestTimer,
   nowMs: number,
+  direction: RestDirection = "down",
 ): { phase: RestPhase; label: string } {
   const overAt = timer.endsAt + timer.readyMs;
-  if (nowMs < timer.endsAt)
-    return { phase: "resting", label: clock(timer.endsAt - nowMs, Math.ceil) };
-  if (nowMs < overAt)
-    return { phase: "ready", label: clock(overAt - nowMs, Math.ceil) };
-  return { phase: "over", label: `+${clock(nowMs - overAt, Math.floor)}` };
+  const phase =
+    nowMs < timer.endsAt ? "resting" : nowMs < overAt ? "ready" : "over";
+  if (direction === "up")
+    return {
+      phase,
+      label: clock(Math.max(0, nowMs - timer.startedAt), Math.floor),
+    };
+  if (phase === "over")
+    return { phase, label: `+${clock(nowMs - overAt, Math.floor)}` };
+  const until = phase === "resting" ? timer.endsAt : overAt;
+  return { phase, label: clock(until - nowMs, Math.ceil) };
 }
 
 // Countdowns round up so "0:00" never shows while time is left. The count-up rounds down.

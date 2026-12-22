@@ -1,4 +1,9 @@
-import { type RestTimer, restState, startRest } from "@lite/core";
+import {
+  type RestDirection,
+  type RestTimer,
+  restState,
+  startRest,
+} from "@lite/core";
 import { useEffect, useReducer, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { Button } from "@/ui/button";
@@ -11,19 +16,22 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
 /**
  * The rest strip at the bottom of the deck (docs/UI.md, "Rest timer"). With no
  * timer it shows the presets, so a rest is always one tap away. While resting
- * it shows the time left, −15, +15 and Skip; tapping the time offers the
- * presets. Ready and over turn the strip solid ink (UI v1 spec, call 1).
+ * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
+ * The time is what's left, or with `direction` "up" the time since the set was
+ * logged. Ready and over turn the strip solid ink (UI v1 spec, call 1).
  *
  * −15 and +15 move only this timer's end. The exercise's rest stays as it was,
  * so the next logged set rests for the usual time again.
  */
 export function RestBar(props: {
   timer: RestTimer | null;
+  direction: RestDirection;
   onChange(timer: RestTimer | null): void;
 }) {
   const styles = useStyles();
-  const { timer, onChange } = props;
-  const state = useRestTick(timer);
+  const { timer, direction, onChange } = props;
+  const up = direction === "up";
+  const state = useRestTick(timer, direction);
   const [presetsOpen, setPresetsOpen] = useState(false);
   // Ready unmounts the sheet, so close it too or the next rest would reopen it.
   const phase = state?.phase;
@@ -32,7 +40,9 @@ export function RestBar(props: {
   }, [phase]);
   const pickPreset = (s: number) => {
     setPresetsOpen(false);
-    onChange(startRest(Date.now(), s));
+    const next = startRest(Date.now(), s);
+    // A preset picked mid-rest moves the end. The set was still logged when it was.
+    onChange(timer ? { ...next, startedAt: timer.startedAt } : next);
   };
 
   if (!timer || !state)
@@ -57,9 +67,15 @@ export function RestBar(props: {
         <Text
           role="timer"
           style={styles.invertedText}
-          accessibilityLabel={ready ? "Ready" : `Rest over ${state.label}`}
+          accessibilityLabel={
+            up
+              ? `${ready ? "Ready" : "Rest over"}, rested for ${state.label}`
+              : ready
+                ? "Ready"
+                : `Rest over ${state.label}`
+          }
         >
-          {ready ? "0:00" : state.label}
+          {ready && !up ? "0:00" : state.label}
         </Text>
         <Text style={[styles.grow, styles.invertedText]}>
           {ready ? "Ready" : "Rest over"}
@@ -88,7 +104,7 @@ export function RestBar(props: {
           style={styles.grow}
           onPress={() => setPresetsOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel={`Resting ${state.label}`}
+          accessibilityLabel={`Resting ${up ? "for " : ""}${state.label}`}
           accessibilityHint="Pick another rest"
         >
           <Text role="timer">{state.label}</Text>
@@ -147,14 +163,14 @@ export const shiftRest = (timer: RestTimer, s: number): RestTimer => ({
 });
 
 /** Re-renders every 250 ms while a timer runs. Haptics and the lock-screen notification live in ActiveWorkoutProvider, so they keep going off this screen. */
-function useRestTick(timer: RestTimer | null) {
+function useRestTick(timer: RestTimer | null, direction: RestDirection) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (!timer) return;
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
   }, [timer]);
-  return timer ? restState(timer, Date.now()) : null;
+  return timer ? restState(timer, Date.now(), direction) : null;
 }
 
 const useStyles = themedStyles((c, dark) => ({

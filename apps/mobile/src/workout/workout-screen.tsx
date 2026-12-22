@@ -155,7 +155,7 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const pad = useRef<PadHandle>(null);
-  const { rest, setRest } = useActiveWorkout();
+  const { rest, setRest, restDirection } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
@@ -629,7 +629,7 @@ export function WorkoutScreen({
         )}
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
         <View style={padOpen && styles.hidden}>
-          <RestBar timer={rest} onChange={setRest} />
+          <RestBar timer={rest} direction={restDirection} onChange={setRest} />
         </View>
       </View>
       {pr && prStillDone(pr, view) && (

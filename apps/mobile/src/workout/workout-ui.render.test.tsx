@@ -37,6 +37,17 @@ import {
 } from "react-native";
 import * as readWorkout from "@/workout/read-workout";
 
+// The Android notification's native module. The app looks it up here on first import.
+const mockRestNotification = {
+  show: jest.fn<
+    (title: string, whenMs: number, down: boolean, timeoutMs: number) => void
+  >(),
+  hide: jest.fn(),
+};
+(
+  globalThis as unknown as { expo: { modules: Record<string, unknown> } }
+).expo.modules.RestNotification = mockRestNotification;
+
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
@@ -810,6 +821,156 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: /^Resting / }),
     ).toBeTruthy();
     expect(screen.queryByText("Rest")).toBeNull();
+  });
+
+  const restTime = (name: RegExp) => screen.getByRole("button", { name });
+  const tick = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  it("counts rest down by default, on an install that never chose", async () => {
+    await open();
+    expect(mockKvStore.has("restDirection")).toBe(false);
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: /^Resting 1:(30|29)$/ });
+    expect(mockRestNotification.show).toHaveBeenLastCalledWith(
+      "Resting",
+      expect.any(Number),
+      true,
+      expect.any(Number),
+    );
+    await tick(95_000);
+    expect(screen.getByLabelText("Ready")).toBeTruthy();
+    await tick(90_000);
+    expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
+  });
+
+  it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
+    mockKvStore.set("restDirection", "up");
+    const haptics = require("expo-haptics") as {
+      performAndroidHapticsAsync: jest.Mock;
+    };
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: /^Resting for 0:0[01]$/ });
+    const [title, start = 0, countDown] =
+      mockRestNotification.show.mock.lastCall ?? [];
+    expect([title, countDown]).toEqual(["Resting", false]);
+    expect(start).toBeGreaterThanOrEqual(NOW);
+
+    await tick(20_000);
+    expect(restTime(/^Resting for 0:2[01]$/)).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "15 seconds more" }),
+    );
+    expect(restTime(/^Resting for 0:2[01]$/)).toBeTruthy();
+    await tick(75_000);
+    // Past 1:30, but +15 moved the end to 1:45.
+    expect(restTime(/^Resting for 1:3[56]$/)).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "15 seconds less" }),
+    );
+    expect(await screen.findByLabelText(/^Ready, rested for 1:3[56]$/)).toBe(
+      screen.getByText(/^1:3[56]$/),
+    );
+    expect(mockRestNotification.show).toHaveBeenLastCalledWith(
+      "Ready",
+      start,
+      false,
+      expect.any(Number),
+    );
+
+    haptics.performAndroidHapticsAsync.mockClear();
+    await tick(90_000);
+    expect(haptics.performAndroidHapticsAsync.mock.calls).toEqual([
+      ["Long_Press"],
+    ]);
+    // Over keeps the same count instead of restarting at "+0:00".
+    expect(screen.getByLabelText(/^Rest over, rested for 3:0[56]$/)).toBe(
+      screen.getByText(/^3:0[56]$/),
+    );
+    expect(mockRestNotification.show).toHaveBeenLastCalledWith(
+      "Rest over",
+      start,
+      false,
+      expect.any(Number),
+    );
+  });
+
+  it("keeps counting up from the set when a preset replaces the rest", async () => {
+    mockKvStore.set("restDirection", "up");
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: /^Resting for / });
+    await tick(20_000);
+    await fireEvent.press(restTime(/^Resting for 0:2[01]$/));
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Rest 2 minutes" }),
+    );
+    await tick(110_000);
+    expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
+    await tick(15_000);
+    expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
+  });
+
+  it("switches a running rest from Settings at once, and remembers it after a restart", async () => {
+    const router = await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: "Skip rest" });
+    await tick(20_000);
+    await act(async () => expoRouter.push("/settings"));
+    const bar = () =>
+      screen.getByTestId("workout-bar").props.accessibilityLabel;
+    const down = await screen.findByRole("button", { name: "Counts down" });
+    expect(down.props.accessibilityState.selected).toBe(true);
+    expect(bar()).toMatch(/, resting 1:(10|09)$/);
+
+    mockRestNotification.show.mockClear();
+    const haptics = require("expo-haptics") as {
+      performAndroidHapticsAsync: jest.Mock;
+    };
+    haptics.performAndroidHapticsAsync.mockClear();
+    await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
+    expect(bar()).toMatch(/, resting for 0:2[01]$/);
+    // One repost with the new direction, and no phase haptic for it.
+    expect(mockRestNotification.show.mock.calls.map((c) => c[2])).toEqual([
+      false,
+    ]);
+    expect(haptics.performAndroidHapticsAsync).not.toHaveBeenCalled();
+
+    await tick(75_000);
+    expect(bar()).toMatch(/, rest ready, rested for 1:3[567]$/);
+    expect(screen.getByText(/^Ready 1:3[567]$/)).toBeTruthy();
+    await tick(90_000);
+    expect(bar()).toMatch(/, rest over, rested for 3:0[567]$/);
+    expect(router.getPathname()).toBe("/settings");
+
+    // A fresh launch reads it back.
+    await cleanup();
+    await renderRouter("./src/app", { initialUrl: "/settings" });
+    const up = await screen.findByRole("button", { name: "Counts up" });
+    await waitFor(() =>
+      expect(up.props.accessibilityState.selected).toBe(true),
+    );
+  });
+
+  it("says so when the rest direction can't be saved, and still uses it", async () => {
+    await open();
+    await act(async () => expoRouter.push("/settings"));
+    const storage = require("expo-sqlite/kv-store").default as {
+      setItem: jest.Mock<() => Promise<void>>;
+    };
+    storage.setItem.mockRejectedValueOnce(new Error("disk full"));
+    const up = await screen.findByRole("button", { name: "Counts up" });
+    await fireEvent.press(up);
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't save the rest timer setting",
+        "Error: disk full",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Counts up" }).props.accessibilityState
+        .selected,
+    ).toBe(true);
   });
 
   it("adds a set that copies the set above and moves the deck to it", async () => {
