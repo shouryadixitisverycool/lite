@@ -627,8 +627,10 @@ export class SyncEngine {
   private backoffAfterNetworkError = false;
   /** Retries that live signals pulled forward in this failure streak. */
   private liveBypassCount = 0;
-  /** When the last of those retries started, or is due to start. */
+  /** When the last of those retries started. */
   private lastLiveBypassAtMs = 0;
+  /** A live hello moved the pending retry timer; it counts once it fires. */
+  private retryTimerPulledForward = false;
   /** True once a pull fails in the current streak; sticky so pushes cannot reset it. */
   private pullFailedInStreak = false;
   /** Good-news signals that arrived while a cycle was already running. */
@@ -918,10 +920,10 @@ export class SyncEngine {
    * If the loop is waiting out a backoff that a network error caused (no HTTP
    * response), the retry runs now. If a cycle is already running, the signal is
    * kept for when that cycle finishes, in case it times out into backoff. This
-   * happens at most once per failure streak, so a link where the socket works
-   * and HTTP doesn't costs one extra attempt, not one per keepalive. A backoff
-   * after an HTTP error stands: the server answered then too, so hearing from
-   * it again proves nothing.
+   * happens at most once per failure streak, and not after a hello cut it short.
+   * A link where the socket works and HTTP doesn't then costs one extra attempt,
+   * not one per keepalive. A backoff after an HTTP error stands: the server
+   * answered then too, so hearing from it again proves nothing.
    */
   noteServerReachable(): void {
     if (this.stopped || this.block !== null) {
@@ -965,13 +967,18 @@ export class SyncEngine {
     if (delayMs > 0 && !this.retryExtendsPast(delayMs)) {
       return false;
     }
-    this.liveBypassCount += 1;
-    this.lastLiveBypassAtMs = nowMs + delayMs;
     if (delayMs > 0) {
       this.scheduleRetryTimer(delayMs);
+      this.retryTimerPulledForward = true;
       return false;
     }
+    this.countLiveBypass();
     return true;
+  }
+
+  private countLiveBypass(): void {
+    this.liveBypassCount += 1;
+    this.lastLiveBypassAtMs = this.now();
   }
 
   private getLiveBypassGapMs(nowMs: number): number {
@@ -990,8 +997,7 @@ export class SyncEngine {
     if (!this.backoffAfterNetworkError || this.liveBypassCount > 0) {
       return false;
     }
-    this.liveBypassCount = 1;
-    this.lastLiveBypassAtMs = this.now();
+    this.countLiveBypass();
     return true;
   }
 
@@ -1078,8 +1084,9 @@ export class SyncEngine {
       // live_hello.
       if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
         this.scheduleRetryTimer(remainingFloor);
-      } else if (reason === "live_hello") {
-        this.takeHelloBypass();
+      } else if (reason === "live_hello" && this.takeHelloBypass()) {
+        // The floor ran out since it was read above.
+        this.scheduleRetryTimer(0);
       }
       this.releaseWaiters();
       return;
@@ -1409,8 +1416,9 @@ export class SyncEngine {
     if (floor > 0) {
       if (this.pendingImmediateBypass) {
         this.scheduleRetryTimer(floor);
-      } else if (this.pendingHelloSignal) {
-        this.takeHelloBypass();
+      } else if (this.pendingHelloSignal && this.takeHelloBypass()) {
+        // The floor ran out since it was read above.
+        this.scheduleRetryTimer(0);
       }
       return false;
     }
@@ -1428,6 +1436,7 @@ export class SyncEngine {
   }
 
   private clearRetryTimer(): void {
+    this.retryTimerPulledForward = false;
     if (this.retryTimer !== null) {
       this.scheduler.clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -1443,7 +1452,12 @@ export class SyncEngine {
     this.retryTimer = this.scheduler.setTimeout(() => {
       this.retryTimer = null;
       this.nextRetryAtMs = null;
+      const pulledForward = this.retryTimerPulledForward;
+      this.retryTimerPulledForward = false;
       if (!this.isAborted(gen)) {
+        if (pulledForward) {
+          this.countLiveBypass();
+        }
         this.dirty = true;
         this.drainDirtyAutomatically = true;
         void this.drainQueue();

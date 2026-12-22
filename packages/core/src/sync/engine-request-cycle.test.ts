@@ -833,6 +833,42 @@ describe("SyncEngine cuts backoff short on good news", () => {
     }
   });
 
+  it("a moved retry counts as a bypass only when it runs", async () => {
+    const { scheduler, t } = await backingOff(HTTP_500);
+    const failOnline = async () => {
+      t.engine.trigger("online");
+      await flushMicrotasks();
+      t.gates.shift()?.(HTTP_500);
+      await flushMicrotasks();
+    };
+    t.engine.trigger("live_hello");
+    await flushMicrotasks();
+    const bypassAt = scheduler.nowMs;
+    t.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+    for (let i = 0; i < 3; i += 1) await failOnline();
+
+    // Each time, a foreground-style retry overtakes the one hello moved. The
+    // gap stays at 2 s instead of doubling.
+    for (let i = 0; i < 3; i += 1) {
+      t.engine.trigger("live_hello");
+      expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 2_000);
+      await failOnline();
+    }
+
+    // The phone sleeps through the moved retry, which then runs 1 s late. The
+    // next gap counts from when it ran.
+    t.engine.trigger("live_hello");
+    const pulls = t.pulls;
+    for (const timer of scheduler.timers.values()) timer.dueAt += 1_000;
+    await scheduler.advanceBy(3_000);
+    expect(t.pulls).toBe(pulls + 1);
+    t.gates.shift()?.(HTTP_500);
+    await flushMicrotasks();
+    t.engine.trigger("live_hello");
+    expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 3_000 + 4_000);
+  });
+
   it("a server that says hello and then fails every request isn't hammered", async () => {
     const hour = 60 * 60_000;
     async function pullTimes(
