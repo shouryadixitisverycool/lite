@@ -5,6 +5,7 @@ import {
   formatWeight,
   gramsToUnit,
   type PrKind,
+  RepsMissingError,
   resolveExercise,
   restSecondsAfter,
   type SetType,
@@ -182,6 +183,10 @@ export function WorkoutScreen({
         (e: unknown) => {
           // A tap queued behind Finish. The finish already re-read the screen.
           if (e instanceof WorkoutFinishedError) return false;
+          if (e instanceof RepsMissingError) {
+            notify("Add reps first", "Enter the reps, then tick the set.");
+            return false;
+          }
           notify("Couldn't save", String(e));
           return false;
         },

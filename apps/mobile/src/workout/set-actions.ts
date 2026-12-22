@@ -1,4 +1,5 @@
 import {
+  assertRepsLogged,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
@@ -12,7 +13,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor, MAX_REPS } from "./logic";
+import { fillFromHint, hintFor, MAX_REPS, type WeightReps } from "./logic";
 
 /**
  * Thrown by a set edit that reached a finished workout, e.g. a tap queued
@@ -52,6 +53,7 @@ export interface SetActions {
   addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
   /**
    * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
+   * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
    * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
    * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
    * nothing when the set was already done, e.g. a second tap before the screen re-read.
@@ -145,7 +147,7 @@ export function createSetActions(options: {
       // A completed set stays as it is, so a double tap keeps its time and
       // earns nothing twice.
       if (set.completedAt !== null) return null;
-      let fill = {};
+      let fill: Partial<WeightReps> = {};
       const entry = await tx.getEntry(set.entryId);
       if ((set.weightG === null || set.reps === null) && entry) {
         const siblings = (await tx.listSetsByEntry(set.entryId)).sort(
@@ -160,6 +162,7 @@ export function createSetActions(options: {
         );
         fill = fillFromHint(set, hintFor(index, lastTime, siblings));
       }
+      await assertRepsLogged(tx, set.entryId, fill.reps ?? set.reps);
       return patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { ...fill, completedAt },
         alwaysIncludePrKinds: true,

@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import {
   createLocalWriter,
+  LIBRARY_EXERCISES,
+  RepsMissingError,
   type SqlDatabase,
   SqliteSyncStore,
   type SyncStoreTx,
@@ -220,7 +222,24 @@ describe("completeSet, which workout is last time", () => {
     expect(await t.getSet(id)).toMatchObject({ weightG: 70_000, reps: 8 });
   });
 
-  it("logs an empty set as empty when the exercise has no history", async () => {
+  it("refuses a set with no reps when a reps exercise has no history", async () => {
+    const t = await setup();
+    const lift = LIBRARY_EXERCISES.find((e) => e.kind === "weightReps");
+    if (!lift) throw new Error("no weightReps exercise in the library");
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [lift.id, [[60_000, null, false]]],
+    ]);
+    const id = today.setIds[0]?.[0] as Uuid;
+
+    await expect(
+      t.run((tx) => t.actions.completeSet(tx, id, NOW)),
+    ).rejects.toBeInstanceOf(RepsMissingError);
+
+    expect(await t.getSet(id)).toMatchObject({ reps: null, completedAt: null });
+  });
+
+  // BENCH is in neither the library nor custom exercises, so its kind is unknown.
+  it("logs an empty set as empty when the exercise is unknown and has no history", async () => {
     const t = await setup();
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
       [BENCH, [[null, null, false]]],

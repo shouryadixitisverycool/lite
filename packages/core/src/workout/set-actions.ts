@@ -1,4 +1,10 @@
-import type { PrKind, Timestamp, Uuid } from "../protocol/types.ts";
+import { getLibraryExercise } from "../library/catalog.ts";
+import type {
+  ExerciseKind,
+  PrKind,
+  Timestamp,
+  Uuid,
+} from "../protocol/types.ts";
 import type {
   LocalWriter,
   StoredWorkoutSet,
@@ -24,6 +30,40 @@ export type DetectPrKinds = (
   set: StoredWorkoutSet,
 ) => Promise<PrKind[]>;
 
+/** Thrown by `completeSet` when a set of an exercise counted in reps still has no reps after the fill. */
+export class RepsMissingError extends Error {
+  constructor() {
+    super("Add reps before marking the set done");
+    this.name = "RepsMissingError";
+  }
+}
+
+const REP_KINDS: ReadonlySet<string> = new Set<ExerciseKind>([
+  "weightReps",
+  "repsOnly",
+  "weightedBodyweight",
+  "assistedBodyweight",
+]);
+
+/**
+ * Throws `RepsMissingError` when `reps` is null and the entry's exercise is counted in reps.
+ * 0 reps passes: it's an entered value. Duration and distance kinds pass, and so does an exercise
+ * or kind this device doesn't know, so a set is never stuck undone.
+ */
+export async function assertRepsLogged(
+  tx: SyncStoreTx,
+  entryId: Uuid,
+  reps: number | null,
+): Promise<void> {
+  if (reps !== null) return;
+  const entry = await tx.getEntry(entryId);
+  if (!entry) return;
+  const kind =
+    getLibraryExercise(entry.exerciseId)?.kind ??
+    (await tx.getCustomExercise(entry.exerciseId))?.kind;
+  if (kind !== undefined && REP_KINDS.has(kind)) throw new RepsMissingError();
+}
+
 export interface SetActionsOptions {
   writer: LocalWriter;
   detectPrKinds: DetectPrKinds;
@@ -40,7 +80,8 @@ export interface SetActions {
   /**
    * "Set done". Writes `completedAt` and `prKinds`. A null `weightG` or `reps` is filled from the
    * set's previous performance (see `LookupPreviousPerformance`), each field on its own; values
-   * the user entered are never changed. PR detection sees the filled values.
+   * the user entered are never changed. PR detection sees the filled values. Throws
+   * `RepsMissingError` and writes nothing when reps are still empty (see `assertRepsLogged`).
    */
   completeSet(
     tx: SyncStoreTx,
@@ -106,6 +147,7 @@ export function createSetActions(options: SetActionsOptions): SetActions {
       const existing = await tx.getSet(setId);
       if (!existing) throw new Error(`Set ${setId} not found locally`);
       const { weightG, reps } = await filled(tx, existing);
+      await assertRepsLogged(tx, existing.entryId, reps);
       const prKinds = await detectPrKinds(tx, {
         ...existing,
         weightG,

@@ -2620,7 +2620,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(full.lookupPreviousPerformance.calls).toBe(0);
     });
 
-    it("a set with no history stays empty, and a tap logs it empty", async () => {
+    it("a set with no history stays empty, and a tap gets reps_missing", async () => {
       const h = await harness();
       const fx = await today(h, [{ sets: 1 }]);
       await h.relay.start();
@@ -2630,18 +2630,17 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         weightFromPrevious: false,
         repsFromPrevious: false,
       });
-      h.transport.deliver(
-        h.transport.put(h.watch.done(fx.workoutId, S(fx, 0, 0), T(9))),
-      );
+      const tap = h.watch.done(fx.workoutId, S(fx, 0, 0), T(9));
+      h.transport.deliver(h.transport.put(tap));
       await h.relay.idle();
+      expect(h.transport.lastState.handled).toEqual([
+        { msgId: tap.msgId, ok: false, reason: "reps_missing" },
+      ]);
       expect(must(setRow(h, S(fx, 0, 0)))).toMatchObject({
         weightG: null,
         reps: null,
-        completedAt: T(9),
+        completedAt: null,
       });
-      expect(nth(opsFor(h, S(fx, 0, 0)), -1).fields).not.toHaveProperty(
-        "weightG",
-      );
     });
   });
 

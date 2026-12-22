@@ -629,6 +629,33 @@ describe("active workout", () => {
     },
   );
 
+  it.each(["This set done", "Set 1 done"])(
+    "asks for reps when %s is ticked on a set that has none",
+    async (check) => {
+      await open();
+      await fireEvent.press(
+        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("checkbox", { name: check }),
+      );
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenLastCalledWith(
+          "Add reps first",
+          "Enter the reps, then tick the set.",
+        ),
+      );
+      expect(
+        row("SELECT completed_at FROM sets WHERE id = ?", SET_ROW),
+      ).toEqual({ completed_at: null });
+
+      await fireEvent.press(screen.getByRole("button", { name: "– reps" }));
+      await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
+      await fireEvent.press(screen.getByRole("checkbox", { name: check }));
+      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+    },
+  );
+
   it("won't tick a set while the pad holds a number it can't save", async () => {
     await open();
     await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));

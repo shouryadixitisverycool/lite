@@ -373,6 +373,17 @@ describe("navigation render smoke test", () => {
     expect(
       screen.getByRole("checkbox", { name: "This set done" }),
     ).toBeTruthy();
+    // A new exercise has no last time, so the set can't be ticked until it has reps.
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Add reps first",
+        "Enter the reps, then tick the set.",
+      ),
+    );
+    expect(screen.getByText(/ 0 of 1 sets/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "– reps" }));
+    await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByText(/ 1 of 1 sets/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
@@ -408,6 +419,7 @@ describe("navigation render smoke test", () => {
     expect(await screen.findByText("Copy workout")).toBeTruthy();
     expect(screen.getByText("Leg day")).toBeTruthy();
     expect(screen.getByText("90 kg × 5")).toBeTruthy();
-    expect(alertSpy).not.toHaveBeenCalled();
+    // Only the "Add reps first" alert from step 4.
+    expect(alertSpy).toHaveBeenCalledTimes(1);
   });
 });
