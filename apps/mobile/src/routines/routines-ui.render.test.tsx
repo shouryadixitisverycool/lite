@@ -34,7 +34,11 @@ import {
   Alert,
   type AlertButton,
   AppState,
+  type AppStateStatus,
+  StyleSheet,
 } from "react-native";
+import { createGestureController } from "react-native-gesture-handler/jest-utils";
+import { scrollTo } from "react-native-reanimated";
 import { Haptic } from "@/ui/haptic";
 
 // When set, the routine reads fail, so a test can see the error states.
@@ -249,6 +253,7 @@ function installFakeServer() {
   sockets.length = 0;
   const unhandled: string[] = [];
   const pushed: PushRequest["ops"] = [];
+  const deleted: PullResponse["deleted"] = [];
   const state = {
     routines: [] as PullRoutine[],
     routineFolders: [] as PullRoutineFolder[],
@@ -325,7 +330,7 @@ function installFakeServer() {
           routineFolders: state.routineFolders,
           bodyWeights: [],
           people: [],
-          deleted: [],
+          deleted,
           cursor: String(++rev),
           hasMore: false,
           reset: false,
@@ -340,6 +345,8 @@ function installFakeServer() {
     FakeWebSocket as unknown as typeof globalThis.WebSocket;
   return {
     pushed,
+    /** Rows another device deleted, for the next pull. */
+    deleted,
     unhandled,
     state,
     /** The server tells the app an owner changed something, as /v1/live does. */
@@ -429,6 +436,7 @@ describe("routines, folders and the tab bar", () => {
   let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
+  const appStateListeners = new Set<(s: AppStateStatus) => void>();
 
   /** Presses a button on the last alert. */
   const pressAlert = async (text: string) => {
@@ -462,6 +470,14 @@ describe("routines, folders and the tab bar", () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
+    appStateListeners.clear();
+    jest.spyOn(AppState, "addEventListener").mockImplementation(((
+      type: string,
+      listener: (s: AppStateStatus) => void,
+    ) => {
+      if (type === "change") appStateListeners.add(listener);
+      return { remove: () => appStateListeners.delete(listener) };
+    }) as unknown as typeof AppState.addEventListener);
     alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
@@ -896,6 +912,306 @@ describe("routines, folders and the tab bar", () => {
         (op) => op.entity === "routine" && op.kind === "delete",
       ),
     ).toHaveLength(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Gives the list a layout, since Jest has none: a 600 pt tall view with PPL
+   * at 70, Accessories at 400 and My routines at 500. Push starts 50 into PPL.
+   */
+  async function layOut() {
+    const box = (id: string, y: number, height: number) =>
+      fireEvent(screen.getByTestId(id), "layout", {
+        nativeEvent: { layout: { x: 0, y, width: 358, height } },
+      });
+    await box("routine-list", 0, 600);
+    await box(`section-${PPL}`, 70, 320);
+    await box(`section-${EMPTY_FOLDER}`, 400, 90);
+    if (screen.queryByTestId("section-unfiled"))
+      await box("section-unfiled", 500, 180);
+    if (screen.queryByTestId(`card-${PUSH}`))
+      await box(`card-${PUSH}`, 50, 120);
+  }
+  const isUp = () =>
+    StyleSheet.flatten(screen.getByTestId(`card-${PUSH}`).props.style)
+      .zIndex === 1;
+  const frames = (ms = 100) => act(() => jest.advanceTimersByTimeAsync(ms));
+  /** Picks up Push with the finger 20 into the card, at 140 in the list. The list starts 100 down the screen. */
+  async function pickUpPush() {
+    const finger = createGestureController(`drag-${PUSH}`);
+    await act(async () => {
+      finger.begin({ y: 20, absoluteY: 240 });
+      finger.activate({ y: 20, absoluteY: 240 });
+    });
+    await frames();
+    expect(isUp()).toBe(true);
+    return {
+      /** Moves the finger to `y` in the visible list. */
+      async to(y: number) {
+        await act(async () => finger.update({ absoluteY: y + 100 }));
+        await frames();
+      },
+      async drop() {
+        await act(async () => finger.end());
+        await frames(400);
+      },
+      async cancel() {
+        await act(async () => finger.cancel());
+        await frames(400);
+      },
+    };
+  }
+  const moves = () =>
+    net.pushed.filter((op) => op.entity === "routine" && op.kind !== "delete");
+
+  it("drags a routine into a folder, and out to My routines", async () => {
+    await openRoutines();
+    await layOut();
+    let finger = await pickUpPush();
+    await finger.to(430);
+    expect(routineRow("Push").folder_id).toBe(PPL);
+    await finger.drop();
+    expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
+    expect(button("PPL folder, 1 routine")).toBeTruthy();
+    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
+
+    // It's in Accessories now, 50 into it. A finger 20 into the card is at 470.
+    await layOut();
+    finger = await pickUpPush();
+    await finger.to(260);
+    await finger.drop();
+    expect(routineRow("Push").folder_id).toBeNull();
+    expect(await screen.findByText("My routines · 2")).toBeTruthy();
+    await settle();
+    expect(moves()).toHaveLength(2);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls the list while the card is held near an edge", async () => {
+    await openRoutines();
+    await layOut();
+    await fireEvent(
+      screen.getByTestId("routine-list"),
+      "contentSizeChange",
+      358,
+      1_000,
+    );
+    const scrolled = jest.mocked(scrollTo);
+    const finger = await pickUpPush();
+    await finger.to(300);
+    scrolled.mockClear();
+    await frames(300);
+    expect(scrolled).not.toHaveBeenCalled();
+    await finger.to(590);
+    expect(screen.getByText("Move to My routines")).toBeTruthy();
+    await frames(300);
+    const offsets = scrolled.mock.calls.map((call) => call[2]);
+    expect(offsets.length).toBeGreaterThan(3);
+    expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
+    // It stops at the end of the content.
+    await frames(2_000);
+    expect(scrolled.mock.calls.at(-1)?.[2]).toBe(400);
+    // The target is what's under the finger now, before any scroll event says so.
+    expect(screen.queryByText(/^Move to/)).toBeNull();
+    // It stays right when the finger leaves the edge: 240 down is 640 in the content.
+    await finger.to(240);
+    expect(screen.getByText("Move to My routines")).toBeTruthy();
+    await finger.cancel();
+    scrolled.mockClear();
+    await frames(300);
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("scrolls the next drag from where the list is, not where the last drag left it", async () => {
+    await openRoutines();
+    await layOut();
+    await fireEvent(
+      screen.getByTestId("routine-list"),
+      "contentSizeChange",
+      358,
+      1_000,
+    );
+    const scrolled = jest.mocked(scrollTo);
+    await fireEvent(screen.getByTestId("section-unfiled"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 500, width: 358, height: 500 } },
+    });
+    let finger = await pickUpPush();
+    await finger.to(590);
+    await frames(2_000);
+    expect(scrolled.mock.calls.at(-1)?.[2]).toBe(400);
+    await finger.drop();
+    expect(routineRow("Push").folder_id).toBeNull();
+
+    // `scrollTo` is a mock, so the list is still at the top.
+    await layOut();
+    scrolled.mockClear();
+    finger = await pickUpPush();
+    await finger.to(590);
+    expect(scrolled.mock.calls[0]?.[2]).toBeLessThan(50);
+    await finger.cancel();
+  });
+
+  it("doesn't pick a card up while the app is in the background", async () => {
+    await openRoutines();
+    await layOut();
+    const appState = (s: "background" | "active") =>
+      act(async () => {
+        for (const listener of appStateListeners) listener(s);
+      });
+    await appState("background");
+    const finger = createGestureController(`drag-${PUSH}`);
+    await act(async () => {
+      finger.begin({ y: 20, absoluteY: 240 });
+      finger.activate({ y: 20, absoluteY: 240 });
+    });
+    await frames(400);
+    expect(isUp()).toBe(false);
+    await act(async () => finger.end());
+    await appState("active");
+    await (await pickUpPush()).cancel();
+    expect(moves()).toHaveLength(0);
+  });
+
+  it("keeps a saved card up until the list shows it moved, for a second at most", async () => {
+    await openRoutines();
+    await layOut();
+    let finger = await pickUpPush();
+    await finger.to(430);
+    // The list can't be read again after the save.
+    mockFailRoutineReads = true;
+    await finger.drop();
+    mockFailRoutineReads = false;
+    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
+    expect(isUp()).toBe(true);
+    await frames(1_000);
+    expect(isUp()).toBe(false);
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+
+    // The next drag works, and a good read puts the card down at once.
+    finger = await pickUpPush();
+    await finger.to(550);
+    await finger.drop();
+    expect(isUp()).toBe(false);
+    expect(routineRow("Push").folder_id).toBeNull();
+  });
+
+  it("drags a routine whose folder is gone", async () => {
+    await openRoutines();
+    net.state.routineFolders = net.state.routineFolders.filter(
+      (f) => f.id !== PPL,
+    );
+    net.deleted.push({ entity: "routineFolder", id: PPL, ownerId: USER_ID });
+    await net.changed(USER_ID);
+    expect(await screen.findByText("My routines · 3")).toBeTruthy();
+    expect(routineRow("Push").folder_id).toBe(PPL);
+    const box = (id: string, y: number, height: number) =>
+      fireEvent(screen.getByTestId(id), "layout", {
+        nativeEvent: { layout: { x: 0, y, width: 358, height } },
+      });
+    await box("routine-list", 0, 600);
+    await box(`section-${EMPTY_FOLDER}`, 70, 90);
+    await box("section-unfiled", 200, 300);
+    await box(`card-${PUSH}`, 50, 120);
+    // The finger is at 270 in the list, so `to` is 130 out. This is 110.
+    const finger = await pickUpPush();
+    await finger.to(-20);
+    await finger.drop();
+    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
+  });
+
+  it("drops on a collapsed folder", async () => {
+    await openRoutines();
+    await fireEvent.press(button("Accessories folder, 0 routines"));
+    await layOut();
+    const finger = await pickUpPush();
+    // The card can hide a folded folder, so it names where it would go.
+    expect(screen.queryByText(/^Move to/)).toBeNull();
+    await finger.to(410);
+    expect(screen.getByText("Move to Accessories")).toBeTruthy();
+    await finger.to(300);
+    expect(screen.queryByText(/^Move to/)).toBeNull();
+    await finger.to(410);
+    await finger.drop();
+    expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
+    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
+  });
+
+  it("shows My routines to drop on when it has none", async () => {
+    await openRoutines();
+    await fireEvent.press(button("More for Travel"));
+    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete"));
+    await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
+
+    await layOut();
+    const finger = await pickUpPush();
+    expect(screen.getByText("My routines · 0")).toBeTruthy();
+    await layOut();
+    await finger.to(550);
+    await finger.drop();
+    expect(routineRow("Push").folder_id).toBeNull();
+    expect(await screen.findByText("My routines · 1")).toBeTruthy();
+  });
+
+  it("puts the card back and writes nothing on its own folder, off the list, or when cancelled", async () => {
+    await openRoutines();
+    await layOut();
+    let finger = await pickUpPush();
+    await finger.to(300);
+    await finger.drop();
+    expect(isUp()).toBe(false);
+    finger = await pickUpPush();
+    await finger.to(640);
+    await finger.drop();
+    finger = await pickUpPush();
+    await finger.to(430);
+    await finger.cancel();
+    // The app goes to the background with the card over another folder. Letting go after does nothing.
+    finger = await pickUpPush();
+    await finger.to(430);
+    await act(async () => {
+      for (const listener of appStateListeners) listener("inactive");
+    });
+    await finger.drop();
+
+    await settle();
+    expect(moves()).toHaveLength(0);
+    expect(routineRow("Push").folder_id).toBe(PPL);
+    // The card is down again, so a tap opens it.
+    await frames(500);
+    await fireEvent.press(button(/^Push, /));
+    expect(await findButton("Save")).toBeTruthy();
+  });
+
+  it("writes nothing when a sync deletes the folder or the routine mid-drag", async () => {
+    await openRoutines();
+    await layOut();
+    let finger = await pickUpPush();
+    await finger.to(430);
+    net.state.routineFolders = net.state.routineFolders.filter(
+      (f) => f.id !== EMPTY_FOLDER,
+    );
+    net.deleted.push({
+      entity: "routineFolder",
+      id: EMPTY_FOLDER,
+      ownerId: USER_ID,
+    });
+    await net.changed(USER_ID);
+    expect(
+      screen.queryByRole("button", { name: /^Accessories folder/ }),
+    ).toBeNull();
+    await finger.drop();
+    expect(routineRow("Push").folder_id).toBe(PPL);
+
+    finger = await pickUpPush();
+    await finger.to(550);
+    net.state.routines = net.state.routines.filter((r) => r.id !== PUSH);
+    net.deleted.push({ entity: "routine", id: PUSH, ownerId: USER_ID });
+    await net.changed(USER_ID);
+    expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
+    await frames(400);
+    await settle();
+    expect(moves()).toHaveLength(0);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 

@@ -6,12 +6,9 @@ import {
 } from "@lite/core";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { ActivityIndicator, RefreshControl, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
@@ -26,6 +23,12 @@ import {
   SheetActions,
 } from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
+import { type SectionKey, UNFILED } from "@/routines/drag";
+import {
+  DraggableCard,
+  DropSection,
+  useRoutineDrag,
+} from "@/routines/drag-list";
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -44,7 +47,8 @@ type SheetState =
 /**
  * The Routines tab: folders with their routines, then unfiled routines. Each
  * card starts a workout in one tap. Folders fold away, and their overflow button renames or
- * deletes them. Deleting a folder keeps its routines, unfiled.
+ * deletes them. Deleting a folder keeps its routines, unfiled. A long press on
+ * a card drags it to another folder or back to My routines.
  */
 export default function RoutinesScreen() {
   const styles = useStyles();
@@ -54,6 +58,7 @@ export default function RoutinesScreen() {
   const { data, error, refresh } = useRoutineList();
   const catalog = useExerciseCatalog();
   const actions = useRoutineActions(refresh);
+  const drag = useRoutineDrag(data, actions.move);
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
 
@@ -128,24 +133,38 @@ export default function RoutinesScreen() {
       </View>
     );
 
-  const card = (r: RoutineSummary) => (
-    <RoutineCard
+  // On the web, letting go of a card also clicks what's under the pointer.
+  const tap = (fn: () => void) => () => {
+    if (!drag.justDragged()) fn();
+  };
+  // `section` is where it's listed. A routine whose folder is gone is under My routines.
+  const card = (section: SectionKey) => (r: RoutineSummary) => (
+    <DraggableCard
       key={r.id}
-      routine={r}
-      preview={exercisePreview(r.exerciseIds, nameOf)}
-      starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
-      startDisabled={actions.busy !== null}
-      onOpen={() => edit(r.id)}
-      onStart={() => void actions.start(r)}
-      onMore={() => open({ kind: "routine", routine: r })}
-    />
+      drag={drag}
+      id={r.id}
+      section={section}
+      // With no folders there's nowhere to take it.
+      enabled={data.folders.length > 0 && actions.busy === null}
+    >
+      <RoutineCard
+        routine={r}
+        preview={exercisePreview(r.exerciseIds, nameOf)}
+        starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
+        startDisabled={actions.busy !== null}
+        onOpen={tap(() => edit(r.id))}
+        onStart={tap(() => void actions.start(r))}
+        onMore={tap(() => open({ kind: "routine", routine: r }))}
+      />
+    </DraggableCard>
   );
   const empty = data.routines.length === 0 && data.folders.length === 0;
 
   return (
-    <>
+    <GestureHandlerRootView>
       {header}
-      <ScrollView
+      <Animated.ScrollView
+        {...drag.scroll}
         contentContainerStyle={styles.screen}
         refreshControl={
           <RefreshControl
@@ -180,7 +199,7 @@ export default function RoutinesScreen() {
             {groups.folders.map(({ folder, routines }) => {
               const isCollapsed = collapsed.has(folder.id);
               return (
-                <View key={folder.id} style={styles.group}>
+                <DropSection key={folder.id} drag={drag} section={folder.id}>
                   <FolderHeader
                     folder={folder}
                     collapsed={isCollapsed}
@@ -189,7 +208,7 @@ export default function RoutinesScreen() {
                   />
                   {!isCollapsed &&
                     (routines.length > 0 ? (
-                      routines.map(card)
+                      routines.map(card(folder.id))
                     ) : (
                       <Pressable
                         onPress={() => newRoutine(folder.id)}
@@ -202,22 +221,31 @@ export default function RoutinesScreen() {
                         </Text>
                       </Pressable>
                     ))}
-                </View>
+                </DropSection>
               );
             })}
-            {groups.unfiled.length > 0 && (
-              <View style={styles.group}>
+            {/* While a card is up, My routines is there to drop on even with none in it. */}
+            {(groups.unfiled.length > 0 || drag.lifted !== null) && (
+              <DropSection drag={drag} section={UNFILED}>
                 {groups.folders.length > 0 && (
                   <SectionLabel
                     title={`My routines · ${groups.unfiled.length}`}
                   />
                 )}
-                {groups.unfiled.map(card)}
-              </View>
+                {groups.unfiled.length > 0 ? (
+                  groups.unfiled.map(card(UNFILED))
+                ) : (
+                  <View style={styles.emptyFolder}>
+                    <Text style={styles.emptyFolderText}>
+                      Drop here to take it out of its folder
+                    </Text>
+                  </View>
+                )}
+              </DropSection>
             )}
           </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
       <Sheet visible={sheet !== null} onClose={close}>
         {shown && (
           <SheetContent
@@ -261,7 +289,7 @@ export default function RoutinesScreen() {
           />
         )}
       </Sheet>
-    </>
+    </GestureHandlerRootView>
   );
 }
 
@@ -432,7 +460,6 @@ const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 10, paddingBottom: 32 },
   topActions: { flexDirection: "row", gap: 8 },
   grow: { flex: 1 },
-  group: { gap: 10 },
   emptyFolder: {
     minHeight: 52,
     borderRadius: 8,
