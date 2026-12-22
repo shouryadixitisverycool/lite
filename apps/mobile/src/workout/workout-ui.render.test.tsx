@@ -771,6 +771,43 @@ describe("active workout", () => {
     });
   });
 
+  it("leaves once, and not from a screen opened while the pad saves", async () => {
+    const router = await open();
+    const leaveSlowly = async (meanwhile: () => void) => {
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Weight \d+ kg/ }),
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "8" }));
+      const finishReads: (() => void)[] = [];
+      const read = readWorkout.readActiveWorkout;
+      const slow = jest
+        .spyOn(readWorkout, "readActiveWorkout")
+        .mockImplementation(async (...args) => {
+          await new Promise<void>((resolve) => finishReads.push(resolve));
+          return read(...args);
+        });
+      const leave = screen.getByRole("button", { name: "Leave workout" });
+      await fireEvent.press(leave);
+      await fireEvent.press(leave);
+      await act(async () => meanwhile());
+      slow.mockRestore();
+      await act(async () => {
+        for (const finish of finishReads) finish();
+      });
+      await act(() => jest.advanceTimersByTimeAsync(100));
+    };
+    await leaveSlowly(() => expoRouter.push("/exercises"));
+    expect(router.getPathname()).toBe("/exercises");
+    await act(async () => {
+      expoRouter.dismissTo("/");
+      expoRouter.push("/history");
+      expoRouter.push("/workout");
+    });
+    await screen.findByRole("button", { name: "Leave workout" });
+    await leaveSlowly(() => {});
+    expect(router.getPathname()).toBe("/history");
+  });
+
   it("keeps the set tapped last when the pad is slow to save", async () => {
     await open();
     await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));

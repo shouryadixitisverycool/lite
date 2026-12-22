@@ -246,7 +246,8 @@ export function WorkoutScreen({
     if (await savePad()) setFocus(next);
   };
   const leave = async () => {
-    if (await savePad()) onLeave();
+    // The save can be slow. By then a second tap or another screen may have taken over.
+    if ((await savePad()) && navigation.isFocused()) onLeave();
   };
 
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
