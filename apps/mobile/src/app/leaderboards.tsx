@@ -157,9 +157,12 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, failure, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
+  const { data, failure, refresh } = useFocusedRead<GroupActivityLeaderboard>(
+    read,
+    {
+      errorTitle: "Couldn't load leaderboard",
+    },
+  );
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
@@ -255,12 +258,10 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, failure, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
-    read,
-    {
+  const { data, failure, refresh } =
+    useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
-    },
-  );
+    });
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {

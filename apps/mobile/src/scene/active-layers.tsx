@@ -21,6 +21,7 @@ import { Key } from "@/space/key";
 import { type Choice, Menu } from "@/space/menu";
 import { type Joint, useNest } from "@/space/nest";
 import { setOrigin } from "@/space/origin";
+import { Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 import type { RestTimer } from "@/workout/rest";
@@ -346,6 +347,10 @@ export function ActiveLayers({
             </Text>
           </Pressable>
           <View style={{ position: "absolute", top: liftTop }}>
+            <Unread
+              failure={lift.failure}
+              onRetry={() => void lift.refresh()}
+            />
             <Lift
               data={lift.data}
               group={current.entry.group}

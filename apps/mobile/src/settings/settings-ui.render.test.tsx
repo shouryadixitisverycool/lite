@@ -24,11 +24,7 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  AppState,
-  Share,
-} from "react-native";
+import { AccessibilityInfo, AppState, Share } from "react-native";
 import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
@@ -559,9 +555,7 @@ describe("settings and Hevy import", () => {
 
     it("generates a server invite code and shares it", async () => {
       await open("/settings");
-      expect(
-        await screen.findByText("@alex lite.example.test"),
-      ).toBeTruthy();
+      expect(await screen.findByText("@alex lite.example.test")).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: "Generate server invite code" }),
       );
@@ -675,7 +669,11 @@ describe("settings and Hevy import", () => {
     it("asks for the first sync before importing", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");
-      expect(await screen.findByText("Sync once first, so nothing is imported twice")).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "Sync once first, so nothing is imported twice",
+        ),
+      ).toBeTruthy();
       expect(
         screen.queryByRole("button", { name: "Choose CSV file" }),
       ).toBeNull();
@@ -690,7 +688,11 @@ describe("settings and Hevy import", () => {
     it("moves on by itself when the first sync lands", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");
-      expect(await screen.findByText("Sync once first, so nothing is imported twice")).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "Sync once first, so nothing is imported twice",
+        ),
+      ).toBeTruthy();
       net.server.failPulls = false;
       // The engine's own retry after the failed pull, no tap.
       await act(() => jest.advanceTimersByTimeAsync(120_000));
@@ -760,7 +762,9 @@ describe("settings and Hevy import", () => {
       );
       await waitFor(() => expect(net.pushedEntities).toContain("workout"));
 
-      await fireEvent.press(screen.getByRole("button", { name: "See your history" }));
+      await fireEvent.press(
+        screen.getByRole("button", { name: "See your history" }),
+      );
       await waitFor(() => expect(router.getPathname()).toBe("/"));
     });
 

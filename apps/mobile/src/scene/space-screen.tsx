@@ -235,12 +235,19 @@ export function SpaceScreen() {
   // A workout that just opened takes you to it. One that ended lets you out.
   const workoutId = session?.view.id ?? null;
   const known = useRef<Uuid | null | undefined>(undefined);
+  const hadSets = useRef(false);
   const hasSets = (session?.total ?? 0) > 0;
   useEffect(() => {
     if (active.session === undefined) return;
     const before = known.current;
     known.current = workoutId;
-    if (before === workoutId) return;
+    const first = hasSets && !hadSets.current;
+    hadSets.current = hasSets;
+    if (before === workoutId) {
+      // The first exercise went into an empty workout: on to its first set.
+      if (first && workoutId !== null) move(level, LEVEL.set);
+      return;
+    }
     if (workoutId === null) {
       // Nothing open at launch: stay where the link pointed.
       if (before === undefined) return;

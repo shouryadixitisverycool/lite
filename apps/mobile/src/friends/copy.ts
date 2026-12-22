@@ -10,6 +10,8 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { toWorkout } from "@/scene/to-workout";
+import { useOnTop } from "@/space/use-on-top";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 import { routineSavedMessage } from "./stats";
@@ -53,6 +55,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
   const router = useRouter();
   const [busy, setBusy] = useState<Busy>(null);
   const inFlight = useRef(false);
+  const onTop = useOnTop();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -85,7 +88,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
                   { text: "Not now", style: "cancel" },
                   {
                     text: "Go to workout",
-                    onPress: () => router.dismissTo("/"),
+                    onPress: () => router.dismissTo(toWorkout()),
                   },
                 ]
               : undefined,
@@ -115,9 +118,9 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
         if (!r) return;
         Haptic.confirm();
         // The workout screen is home. Pop back to it rather than stacking a second one.
-        if (mounted.current) router.dismissTo("/");
+        if (onTop()) router.dismissTo("/");
       }),
-    [app, router, run, workoutId],
+    [app, onTop, router, run, workoutId],
   );
 
   const saveRoutine = useCallback(

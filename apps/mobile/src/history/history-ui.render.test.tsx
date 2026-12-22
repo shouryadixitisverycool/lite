@@ -412,9 +412,7 @@ describe("home, history and progress", () => {
   it("opens /history on the years, with each month added up", async () => {
     seedHistory();
     const router = await open("/history");
-    expect(
-      await screen.findByLabelText(/^June.*, 3 workouts /),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText(/^June.*, 3 workouts /)).toBeTruthy();
     expect(router.getPathname()).toBe("/");
     await step(/^June/, "earlier");
     expect(screen.getByLabelText(/^May.*, 1 workout /)).toBeTruthy();

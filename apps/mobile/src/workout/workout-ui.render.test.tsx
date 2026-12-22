@@ -463,9 +463,7 @@ describe("active workout", () => {
         nativeEvent: { actionName },
       });
     await step("Reps", "increment");
-    await waitFor(() =>
-      expect(savedSet(SET_HEAVY)).toMatchObject({ reps: 6 }),
-    );
+    await waitFor(() => expect(savedSet(SET_HEAVY)).toMatchObject({ reps: 6 }));
     await step("Weight", "decrement");
     await waitFor(() =>
       expect(Number(savedSet(SET_HEAVY)?.weight_g)).toBeLessThan(90_000),

@@ -1,10 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost } from "@/friends/actions";
 import { parseInviteParams } from "@/friends/invite-link";
 import { Key } from "@/space/key";
 import { Blank, Fault, Page } from "@/space/page";
+import { useOnTop } from "@/space/use-on-top";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -27,13 +28,7 @@ export default function InviteScreen() {
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Leaving mid-request must not drag you to friends from wherever you went.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const onTop = useOnTop();
   const host = serverHost(app.session.serverUrl);
   const accept = () => {
     if (!parsed.ok || sending.current) return;
@@ -42,9 +37,9 @@ export default function InviteScreen() {
     setError(null);
     void acceptInvite(app, parsed.token).then((r) => {
       sending.current = false;
-      if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);
+      if (!onTop()) return;
       Haptic.success();
       router.dismissTo({
         pathname: "/",

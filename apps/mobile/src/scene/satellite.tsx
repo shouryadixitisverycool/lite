@@ -7,6 +7,7 @@ import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useRestClock } from "@/workout/rest";
 import { useActive } from "@/workout/session";
+import { toWorkout } from "./to-workout";
 
 /**
  * Your set, still hanging there while you look at something else. It comes
@@ -28,10 +29,7 @@ export function Satellite() {
     <Pressable
       onPress={() => {
         Haptic.zoomIn();
-        router.dismissTo({
-          pathname: "/",
-          params: { at: "set", n: Date.now() },
-        });
+        router.dismissTo(toWorkout());
       }}
       accessibilityRole="button"
       accessibilityLabel={`Back to your workout${clock ? `, rest ${clock.label}` : ""}`}

@@ -9,21 +9,26 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  LIBRARY_EXERCISES,
   type LiveSocket,
   PROTOCOL_VERSION,
   type PullResponse,
+  type PullWorkout,
   type PushRequest,
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as appRouter } from "expo-router";
 import {
+  act,
   cleanup,
   fireEvent,
   renderRouter,
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert } from "react-native";
+import { AccessibilityInfo } from "react-native";
+import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -112,7 +117,55 @@ jest.mock("expo", () => {
 
 const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const DEVICE_ID: Uuid = "0193c8a1-0000-7000-8000-000000000002";
+const MIRA: Uuid = "0193c8a1-0000-7000-8000-0000000000a1";
+const MIRA_WORKOUT: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
 const SERVER_URL = "https://lite.example.test";
+
+const minutesAgo = (n: number) =>
+  new Date(Date.now() - n * 60_000).toISOString();
+
+/** A friend's workout, open since 20 minutes ago. */
+function miraTraining(): PullWorkout {
+  const exerciseId = LIBRARY_EXERCISES.find(
+    (e) => e.name === "Barbell Squat",
+  )?.id;
+  if (!exerciseId) throw new Error("no Barbell Squat in the library");
+  return {
+    id: MIRA_WORKOUT,
+    ownerId: MIRA,
+    updatedAt: minutesAgo(2),
+    title: "Leg day",
+    notes: null,
+    startedAt: minutesAgo(20),
+    finishedAt: null,
+    routineId: null,
+    source: "app",
+    entries: [
+      {
+        id: "0193c8a1-0000-7000-8000-0000000000e1",
+        exerciseId,
+        position: 0,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: [
+          {
+            id: "0193c8a1-0000-7000-8000-0000000000f1",
+            position: 0,
+            type: "normal",
+            weightG: 90_000,
+            reps: 5,
+            durationS: null,
+            distanceM: null,
+            rpe: null,
+            completedAt: minutesAgo(5),
+            prKinds: [],
+          },
+        ],
+      },
+    ],
+  };
+}
 
 interface FakeSocketInstance extends LiveSocket {
   url: string;
@@ -182,9 +235,15 @@ function installFakeNetwork() {
               displayName,
               friendsSince: null,
             },
+            {
+              userId: MIRA,
+              self: false,
+              displayName: "Mira",
+              friendsSince: null,
+            },
           ],
           profile: null,
-          workouts: [],
+          workouts: [miraTraining()],
           customExercises: [],
           routines: [],
           routineFolders: [],
@@ -197,6 +256,8 @@ function installFakeNetwork() {
         };
         return jsonResponse(200, res);
       }
+      if (url.pathname === "/v1/devices")
+        return jsonResponse(200, { devices: [] });
       const message = `Unhandled fetch in render test: ${init?.method ?? "GET"} ${input}`;
       unhandledRequests.push(message);
       throw new Error(message);
@@ -247,7 +308,6 @@ function installFakeNetwork() {
 describe("navigation render smoke test", () => {
   let consoleErrors: string[] = [];
   let consoleErrorSpy: jest.SpiedFunction<typeof console.error> | null = null;
-  let alertSpy: jest.SpiedFunction<typeof Alert.alert> | null = null;
   let network: ReturnType<typeof installFakeNetwork> | null = null;
 
   beforeEach(() => {
@@ -261,7 +321,7 @@ describe("navigation render smoke test", () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
-    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    alertStore.reset();
 
     consoleErrors = [];
     consoleErrorSpy = jest
@@ -286,7 +346,6 @@ describe("navigation render smoke test", () => {
       unhandledFetches = [...(network?.unhandledRequests ?? [])];
       consoleErrorSpy?.mockRestore();
       consoleErrorSpy = null;
-      alertSpy = null;
       jest.restoreAllMocks();
       network?.restore();
       network = null;
@@ -312,16 +371,16 @@ describe("navigation render smoke test", () => {
     // Pin the fake clock installed by renderRouter so relative labels stay deterministic.
     jest.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
 
-    // 1. First launch shows the onboarding splash.
-    const getStarted = await screen.findByRole("button", {
-      name: "Get started",
-    });
-    expect(screen.getByText("Log every set.")).toBeTruthy();
-    await fireEvent.press(getStarted);
+    // 1. First launch shows the splash.
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Get started" }),
+    );
 
-    // 2. Onboarding account creation form.
-    expect(await screen.findByText("Create your account")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Server URL"), SERVER_URL);
+    // 2. The account form.
+    await fireEvent.changeText(
+      await screen.findByLabelText("Server URL"),
+      SERVER_URL,
+    );
     await fireEvent.changeText(
       screen.getByLabelText("Invite code"),
       "INVITE-1",
@@ -335,29 +394,18 @@ describe("navigation render smoke test", () => {
       screen.getByRole("button", { name: "Create account" }),
     );
 
-    // 3. Profile questions finish onboarding and mount the Stack (path that crashed in #36).
-    expect(await screen.findByText("About you")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
-
-    const startWorkout = await screen.findByRole("button", {
-      name: "Start empty workout",
+    // 3. Profile questions end onboarding and mount the navigator (the path that crashed in #36).
+    await fireEvent.press(await screen.findByRole("button", { name: "Done" }));
+    const start = await screen.findByRole("button", {
+      name: "Start an empty workout",
     });
     expect(router.getPathname()).toBe("/");
-    // The tab bar shows on home. "Friends" is also the header link, so ask for the tab.
-    expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
-    expect(screen.getByText("This week")).toBeTruthy();
-    expect(screen.getByText("Your first workout goes here")).toBeTruthy();
 
-    // 4. Starting a workout renders the workout screen with the header Friends link.
-    await fireEvent.press(startWorkout);
-    expect(await screen.findByText("0/0 sets")).toBeTruthy();
-    expect(screen.getByText("Empty workout")).toBeTruthy();
-    expect(screen.getByLabelText("Workout title")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
-
-    // Exercise adding an exercise, opening the stepper editor, and logging a set.
-    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    // 4. A workout: add an exercise, log a set, rest.
+    await fireEvent.press(start);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add exercise" }),
+    );
     await fireEvent.changeText(
       await screen.findByLabelText("Search exercises"),
       "barbell squat",
@@ -367,43 +415,27 @@ describe("navigation render smoke test", () => {
         name: "Barbell Squat, Quadriceps, Barbell",
       }),
     );
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
-    expect(screen.getByText("Barbell Squat")).toBeTruthy();
     await fireEvent.press(
-      screen.getByRole("button", { name: "Edit weight and reps" }),
+      await screen.findByRole("button", { name: "Log set 1" }),
     );
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText("1/1 sets")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
-    expect(mockRestNotification.show).toHaveBeenCalled();
+    expect(await screen.findByLabelText(/^Rest, .*Tap to skip$/)).toBeTruthy();
+    await waitFor(() => expect(mockRestNotification.show).toHaveBeenCalled());
 
-    const friendsLink = screen.getByRole("tab", { name: "Friends" });
-    expect(friendsLink).toBeTruthy();
-
-    // 5. Opening Friends from the tab bar navigates to /friends and renders both empty and populated states.
-    await fireEvent.press(friendsLink);
-    await waitFor(() => {
-      expect(screen.getByText("No friends yet")).toBeTruthy();
-    });
-    expect(router.getPathname()).toBe("/friends");
-
+    // 5. Friends, with one training now. The rest comes along.
+    await act(async () => appRouter.push("/friends"));
+    await screen.findByRole("button", { name: "Leaderboards" });
+    // Presses land once the camera has flown out from the set.
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
     await fireEvent.press(
-      screen.getByRole("button", { name: "Seed fake friends (dev)" }),
+      await screen.findByRole("button", { name: "Follow Mira live" }),
     );
-    expect(await screen.findByText("Training now")).toBeTruthy();
-    expect(screen.getAllByText("Mira").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Jun").length).toBeGreaterThan(0);
-
-    // 6. The live friend's card opens the follow-along screen.
-    await fireEvent.press(
-      screen.getByRole("button", { name: /^Mira is training now/ }),
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
     );
-    await waitFor(() => {
-      expect(router.getPathname()).toMatch(/^\/friend-workout\//);
-    });
-    expect(await screen.findByText("Copy workout")).toBeTruthy();
-    expect(screen.getByText("Leg day")).toBeTruthy();
-    expect(screen.getByText("90 kg × 5")).toBeTruthy();
-    expect(alertSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText("Leg day")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Back to your workout, rest / }),
+    ).toBeTruthy();
+    expect(alertStore.current()).toBeNull();
   });
 });

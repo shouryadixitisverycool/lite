@@ -19,6 +19,7 @@ import {
 import { reactorNames, shortDateLabel, vsLastTimeItems } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { toWorkout } from "@/scene/to-workout";
 import { type BodyEntry, WorkoutBody } from "@/scene/workout-body";
 import { notify } from "@/settings/confirm";
 import { Hold } from "@/space/hold";
@@ -91,7 +92,7 @@ export default function SelfWorkoutScreen() {
             tone="ink"
             size={72}
             style={{ width: 128 }}
-            onPress={() => router.dismissTo("/")}
+            onPress={() => router.dismissTo(toWorkout())}
             a11y="Go to your workout"
           />
         </Blank>

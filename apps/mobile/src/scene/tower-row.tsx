@@ -3,6 +3,7 @@ import type { ComponentRef } from "react";
 import { useRef } from "react";
 import { Pressable, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
+import { countLabel } from "@/friends/stats";
 import { GROUPS, HUES } from "@/space/muscles";
 import { growFrom } from "@/space/origin";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -28,7 +29,7 @@ export function TowerLine({
       ref={ref}
       onPress={() => growFrom(ref, () => onPress(tower.id))}
       accessibilityRole="button"
-      accessibilityLabel={`${tower.title || "Workout"}, ${detail}${tower.prs > 0 ? `, ${tower.prs} records` : ""}`}
+      accessibilityLabel={`${tower.title || "Workout"}, ${detail}${tower.prs > 0 ? `, ${countLabel(tower.prs, "record")}` : ""}`}
       style={({ pressed }) => [styles.root, pressed && { opacity: 0.5 }]}
     >
       <View style={styles.words}>

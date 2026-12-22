@@ -201,7 +201,7 @@ function Account({
         <Key
           wide
           label="New"
-          a11y="Create account"
+          a11y="New account"
           selected={creating}
           onPress={() => setCreating(true)}
         />

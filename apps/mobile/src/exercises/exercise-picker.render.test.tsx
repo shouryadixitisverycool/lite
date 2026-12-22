@@ -32,8 +32,8 @@ import {
   waitFor,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, AppState } from "react-native";
-import { alertStore } from "@/ui/alert";
 import { WORKOUT_FINISHED_TITLE } from "@/exercises/alerts";
+import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -402,8 +402,7 @@ describe("exercise picker and custom exercises", () => {
 
     await fireEvent.press(button("Add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    // Its first set is one press away from the stage.
-    await fireEvent.press(button(/^Set 1, /));
+    // The first exercise goes straight to its first set, ready to log.
     await act(() => jest.advanceTimersByTimeAsync(1_500));
     await fireEvent.press(await findButton("Log set 1"));
     expect(await findButton("Undo set 1")).toBeTruthy();
@@ -425,9 +424,7 @@ describe("exercise picker and custom exercises", () => {
     const search = await openPicker();
 
     await fireEvent.changeText(search, "Nordic curl");
-    expect(
-      await screen.findByText('No "Nordic curl"'),
-    ).toBeTruthy();
+    expect(await screen.findByText('No "Nordic curl"')).toBeTruthy();
     await fireEvent.press(button("Create Nordic curl"));
     expect(router.getPathname()).toBe("/exercises/edit");
     expect(screen.getByLabelText("Exercise name").props.value).toBe(
@@ -461,6 +458,7 @@ describe("exercise picker and custom exercises", () => {
     expect(net.pushed.map((op) => op.entity)).toContain("customExercise");
 
     // Tapping the name in the workout goes to its history, then its details.
+    await zoomTo("Session");
     await fireEvent.press(button("Nordic curl"));
     await act(() => jest.advanceTimersByTimeAsync(1_500));
     await fireEvent.press(button("Nordic curl, details"));

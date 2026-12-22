@@ -17,6 +17,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { toWorkout } from "@/scene/to-workout";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 
@@ -154,7 +155,10 @@ export function useRoutineActions(onChanged: () => unknown) {
           `Finish or discard it before starting ${routine.name}.`,
           [
             { text: "Not now", style: "cancel" },
-            { text: "Go to workout", onPress: () => router.dismissTo("/") },
+            {
+              text: "Go to workout",
+              onPress: () => router.dismissTo(toWorkout()),
+            },
           ],
         );
         return;

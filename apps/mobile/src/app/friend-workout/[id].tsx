@@ -18,10 +18,10 @@ import {
   whenLabel,
 } from "@/friends/logic";
 import { noteText, volumeLabel } from "@/friends/stats";
+import type { ReadFailure } from "@/friends/use-focused-read";
 import { type BodyEntry, WorkoutBody } from "@/scene/workout-body";
 import { Key } from "@/space/key";
 import { muscleGroup } from "@/space/muscles";
-import type { ReadFailure } from "@/friends/use-focused-read";
 import { Blank, Facts, Page, Unread } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { Text, themedStyles } from "@/ui/theme";

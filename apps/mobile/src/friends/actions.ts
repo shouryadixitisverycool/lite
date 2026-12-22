@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import { useOnTop } from "@/space/use-on-top";
 import type { SyncLoop } from "@/sync/sync-loop";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
@@ -170,6 +171,7 @@ export function useRemoveFriend(
   // The request outlives the screen if you leave mid-way. Navigating then
   // would act on whatever screen you're on now.
   const mounted = useRef(true);
+  const onTop = useOnTop();
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -201,10 +203,10 @@ export function useRemoveFriend(
         const synced = app.sync.engine.requestCycle("manual_refresh");
         if (waitForSync) await synced;
         settle(owner.userId);
-        if (mounted.current) await onRemoved();
+        if (onTop()) await onRemoved();
       })();
     },
-    [app, onRemoved, settle, waitForSync],
+    [app, onRemoved, onTop, settle, waitForSync],
   );
   return { removeNow, removing };
 }

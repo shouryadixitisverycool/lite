@@ -75,10 +75,11 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, failure, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
-    errorTitle: "Couldn't load profile",
-    clockMs: CLOCK_MS,
-  });
+  const { data, failure, nowMs, refresh, refreshing, onRefresh } =
+    useFocusedRead(read, {
+      errorTitle: "Couldn't load profile",
+      clockMs: CLOCK_MS,
+    });
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   // Leave as soon as the server agrees. The sync that follows would turn this

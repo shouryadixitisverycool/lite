@@ -48,9 +48,12 @@ export default function CompareScreen() {
       }),
     [app.ownerId, userId, range],
   );
-  const { data, failure, refresh, refreshing, onRefresh } = useFocusedRead(read, {
-    errorTitle: "Couldn't compare",
-  });
+  const { data, failure, refresh, refreshing, onRefresh } = useFocusedRead(
+    read,
+    {
+      errorTitle: "Couldn't compare",
+    },
+  );
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 

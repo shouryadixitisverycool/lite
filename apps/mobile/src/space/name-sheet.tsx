@@ -27,6 +27,12 @@ export function NameSheet({
   const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
   const [name, setName] = useState(initial);
+  // The error is about this name, so it goes once the name changes.
+  const [refused, setRefused] = useState<string | null>(null);
+  const submit = () => {
+    setRefused(name);
+    onSubmit(name);
+  };
   useEffect(() => {
     if (open) setName(initial);
   }, [open, initial]);
@@ -60,15 +66,15 @@ export function NameSheet({
                 autoFocus
                 maxLength={MAX_TITLE_LENGTH}
                 returnKeyType="done"
-                onSubmitEditing={() => onSubmit(name)}
-                error={error}
+                onSubmitEditing={submit}
+                error={name === refused ? error : null}
               />
             </View>
             <Key
               glyph="check"
               tone="ink"
               busy={busy}
-              onPress={() => onSubmit(name)}
+              onPress={submit}
               a11y="Save"
             />
           </View>

@@ -18,6 +18,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { useRoutineActions } from "@/routines/actions";
+import { plural } from "@/routines/logic";
 import { confirmAction } from "@/settings/confirm";
 import { Glyph } from "@/space/glyph";
 import { Hold } from "@/space/hold";
@@ -438,7 +439,7 @@ function Card({
             })
           }
           accessibilityRole="button"
-          accessibilityLabel={`${plan.name}, ${plan.sets} sets`}
+          accessibilityLabel={`${plan.name}, ${plural(plan.sets, "set")}`}
           accessibilityHint="Opens the routine"
           accessibilityActions={[
             { name: "start", label: "Start" },

@@ -10,6 +10,7 @@ import { Field } from "@/space/field";
 import type { GlyphName } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { Fault, Page } from "@/space/page";
+import { useOnTop } from "@/space/use-on-top";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -146,6 +147,8 @@ function Accept() {
   const [error, setError] = useState<string | null>(null);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
+  // Leaving mid-request must not drag you to friends from wherever you went.
+  const onTop = useOnTop();
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
@@ -163,6 +166,7 @@ function Accept() {
         Haptic.wall();
         return setError(r.message);
       }
+      if (!onTop()) return;
       Haptic.success();
       // To the people, where they now have a lane.
       router.dismissTo({

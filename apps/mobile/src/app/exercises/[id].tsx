@@ -18,7 +18,7 @@ import { useLift } from "@/scene/lift-data";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { BLOCK_INK, HUES, muscleGroup } from "@/space/muscles";
-import { Blank, Page } from "@/space/page";
+import { Blank, Page, Unread } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
@@ -133,6 +133,7 @@ export default function ExerciseDetailsScreen() {
         ) : null
       }
     >
+      <Unread failure={lift.failure} onRetry={() => void lift.refresh()} />
       <View style={styles.bleed}>
         <Lift
           data={lift.data}
