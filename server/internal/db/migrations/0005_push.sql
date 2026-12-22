@@ -26,7 +26,6 @@ CREATE TABLE push_events (
   -- What the alert is about. The workout itself for every kind so far. An alert
   -- that can repeat within a workout, like a comment, uses its own row's ID.
   subject_id  uuid NOT NULL,
-  occurred_at timestamptz NOT NULL,
   due_at      timestamptz NOT NULL,               -- held until then, so it can be grouped or dropped
   expires_at  timestamptz NOT NULL,               -- never sent after this
   with_pr     boolean NOT NULL DEFAULT false,     -- a friendFinished that took over a pending friendPr

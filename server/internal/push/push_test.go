@@ -308,6 +308,20 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", early, fields{"type": "drop", "prKinds": []string{"weight"}}))
 	w.want("an earlier set is the PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// Undoing a PR and correcting an old set into one doesn't make the old one new.
+	x = quietStart()
+	early, late = uuid.New(), uuid.New()
+	w.do(w.alice, x.set(early, w.ago(58*time.Minute)), x.set(late, w.ago(0), "weight"))
+	w.push.saveInbox()
+	w.do(w.alice, op("set", late, fields{"completedAt": nil, "prKinds": []string{}}))
+	w.do(w.alice, op("set", early, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
+	w.want("too old by the time it's due", w.after(6*time.Minute))
+
+	// An old PR and a new one, synced together after a spell without signal.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(57*time.Minute), "weight"), x.set(uuid.New(), w.ago(5*time.Minute), "reps"))
+	w.want("the newer PR counts", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
 	// The finish and its PR come due together, as after a short outage.
 	x = quietStart()
 	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
@@ -459,6 +473,25 @@ func TestRetriesAndDeadTokens(t *testing.T) {
 	if n != 0 {
 		t.Error("the dead token is still there")
 	}
+}
+
+// TestDatabaseReadOnly covers a database that can be read but not written. An
+// alert sent then could not be recorded, and would go out again and again.
+func TestDatabaseReadOnly(t *testing.T) {
+	w := newWorld(t)
+	_, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.push.saveInbox()
+	exec := func(sql string) {
+		_, err := w.pool.Exec(context.Background(), sql)
+		w.check(err)
+	}
+	exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'read-only'; END $$`)
+	exec(`CREATE TRIGGER refuse BEFORE UPDATE ON push_events EXECUTE FUNCTION refuse()`)
+	w.want("no writes", w.after(time.Minute))
+	exec(`DROP TRIGGER refuse ON push_events`)
+	w.want("writes work again", w.after(time.Minute), "bob friendStarted", "carol friendStarted")
+	w.want("only once", w.after(time.Minute))
 }
 
 func TestRestart(t *testing.T) {

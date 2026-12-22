@@ -244,9 +244,7 @@ func (s *Service) Run(ctx context.Context) {
 		wait := s.sendDue(ctx)
 		if s.now().Sub(lastPurge) > 24*time.Hour {
 			lastPurge = s.now()
-			if _, err := s.pool.Exec(ctx, `DELETE FROM push_events WHERE created_at < $1`, s.now().Add(-keepEvents)); err != nil && ctx.Err() == nil {
-				s.log.Warn("push: purge failed", "err", err)
-			}
+			s.purge(ctx)
 		}
 		timer := time.NewTimer(wait)
 		select {
@@ -258,6 +256,14 @@ func (s *Service) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		timer.Stop()
+	}
+}
+
+func (s *Service) purge(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if _, err := s.pool.Exec(ctx, `DELETE FROM push_events WHERE created_at < $1`, s.now().Add(-keepEvents)); err != nil {
+		s.log.Warn("push: purge failed", "err", err)
 	}
 }
 
@@ -274,8 +280,7 @@ func (s *Service) saveInbox() {
 }
 
 // save writes fresh activities to push_events. The unique key drops the ones
-// this workout already alerted for. While an alert is held, an earlier time wins:
-// a set ticked before the held PR can be corrected into one.
+// this workout already alerted for. A newer PR keeps a held PR alert fresh.
 func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 	// Shutdown must not cut this short: the alerts exist nowhere else yet.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
@@ -295,11 +300,11 @@ func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 			continue
 		}
 		_, err := s.pool.Exec(ctx,
-			`INSERT INTO push_events (kind, actor_id, workout_id, subject_id, occurred_at, due_at, expires_at)
-			 VALUES ($1, $2, $3, $3, $4, $5, $6) 
-			 ON CONFLICT (kind, actor_id, subject_id) DO UPDATE SET occurred_at = EXCLUDED.occurred_at
-			 WHERE push_events.done_at IS NULL AND EXCLUDED.occurred_at < push_events.occurred_at`,
-			string(a.Kind), a.ActorID, a.WorkoutID, at, now.Add(r.hold), expires)
+			`INSERT INTO push_events (kind, actor_id, workout_id, subject_id, due_at, expires_at)
+			 VALUES ($1, $2, $3, $3, $4, $5)
+			 ON CONFLICT (kind, actor_id, subject_id) DO UPDATE SET expires_at = EXCLUDED.expires_at
+			 WHERE push_events.done_at IS NULL AND EXCLUDED.expires_at > push_events.expires_at`,
+			string(a.Kind), a.ActorID, a.WorkoutID, now.Add(r.hold), expires)
 		if err != nil {
 			s.log.Warn("push: could not save an alert", "kind", a.Kind, "err", err)
 		}
@@ -311,7 +316,6 @@ type event struct {
 	Kind      syncsvc.ActivityKind
 	ActorID   uuid.UUID
 	WorkoutID uuid.UUID
-	At        time.Time
 	Expires   time.Time
 	WithPR    bool
 	Attempts  int
@@ -341,7 +345,9 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 			}
 			s.log.Warn("push: alert failed", "kind", e.Kind, "err", err)
 			// Push it back, or a row that always fails would block the queue.
-			s.retryLater(ctx, e, 0)
+			if err := s.retryLater(ctx, e, 0); err != nil {
+				return idlePoll // the database is in trouble
+			}
 		}
 	}
 	var next *time.Time
@@ -357,7 +363,7 @@ func (s *Service) nextDue(ctx context.Context) (event, error) {
 	defer cancel()
 	// Finished first: it takes over the workout's pending PR alert.
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, kind, actor_id, workout_id, occurred_at, expires_at, with_pr, attempts
+		`SELECT id, kind, actor_id, workout_id, expires_at, with_pr, attempts
 		 FROM push_events WHERE done_at IS NULL AND due_at <= $1
 		 ORDER BY kind = 'friendFinished' DESC, due_at LIMIT 1`, s.now())
 	if err != nil {
@@ -379,7 +385,7 @@ var stillTrue = map[syncsvc.ActivityKind]string{
 		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app' AND w.finished_at IS NOT NULL
 		  AND NOT s.deleted AND s.completed_at IS NOT NULL
 		  AND $3::timestamptz IS NOT NULL)`,
-	// The set must belong to the session: a PR added to last week's workout
+	// $3 is the oldest set that still counts. The set must also belong to the session: a PR added to last week's workout
 	// today was completed after that workout finished.
 	syncsvc.ActivityPR: `SELECT EXISTS (
 		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
@@ -400,12 +406,12 @@ func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e 
 	if !ok {
 		return false, nil // written by a newer server
 	}
-	at := e.At
+	since := s.now().Add(-rules[kind].fresh)
 	if kind != e.Kind {
-		at = time.Unix(0, 0) // a PR folded into a finish: any PR of the session counts
+		since = time.Unix(0, 0) // a PR folded into a finish: any PR of the session counts
 	}
 	var yes bool
-	err := s.pool.QueryRow(ctx, sql, e.WorkoutID, e.ActorID, at).Scan(&yes)
+	err := s.pool.QueryRow(ctx, sql, e.WorkoutID, e.ActorID, since).Scan(&yes)
 	return yes, err
 }
 
@@ -462,13 +468,17 @@ func (s *Service) process(ctx context.Context, e event) error {
 	if err != nil {
 		return err
 	}
+	// Count the attempt before sending. If the database can't be written, this
+	// fails and nothing is sent, instead of sending the same alert again and again.
+	if err := s.retryLater(ctx, e, 0); err != nil {
+		return err
+	}
 	retry, after := s.sendAll(ctx, e, devices)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if retry {
-		s.retryLater(ctx, e, after)
-		return nil
+		return s.retryLater(ctx, e, after)
 	}
 	return s.finish(ctx, e)
 }
@@ -596,8 +606,9 @@ func (s *Service) finish(ctx context.Context, e event) error {
 	return err
 }
 
-// retryLater schedules another attempt, or gives up after maxAttempts.
-func (s *Service) retryLater(ctx context.Context, e event, after time.Duration) {
+// retryLater counts this attempt and schedules the next one. When there is no
+// time or attempt left for a next one, it marks the alert done.
+func (s *Service) retryLater(ctx context.Context, e event, after time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	attempts := e.Attempts + 1
@@ -606,11 +617,9 @@ func (s *Service) retryLater(ctx context.Context, e event, after time.Duration) 
 	var done *time.Time
 	if attempts >= maxAttempts || !due.Before(e.Expires) {
 		done = &now
-		s.log.Warn("push: gave up on an alert", "kind", e.Kind, "attempts", attempts)
 	}
-	if _, err := s.pool.Exec(ctx,
+	_, err := s.pool.Exec(ctx,
 		`UPDATE push_events SET attempts = $2, due_at = $3, done_at = $4 WHERE id = $1`,
-		e.ID, attempts, due, done); err != nil && ctx.Err() == nil {
-		s.log.Warn("push: could not schedule a retry", "err", err)
-	}
+		e.ID, attempts, due, done)
+	return err
 }

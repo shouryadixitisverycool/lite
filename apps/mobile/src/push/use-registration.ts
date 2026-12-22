@@ -12,13 +12,15 @@ export function usePushRegistration(app: AppStore | null) {
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") void app.push.refresh();
     });
+    let active = true;
     let last = "";
     const saveNames = () =>
       app.store
         .read(readFriendNames)
         .then((names) => {
           const json = JSON.stringify(names);
-          if (json === last) return;
+          // A read that ends after signing out must not put the names back.
+          if (!active || json === last) return;
           last = json;
           PushNative.setFriends(names);
         })
@@ -28,6 +30,7 @@ export function usePushRegistration(app: AppStore | null) {
       if (e.type === "cycle_succeeded") void saveNames();
     });
     return () => {
+      active = false;
       sub.remove();
       unsubscribe();
     };
