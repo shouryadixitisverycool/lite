@@ -4,7 +4,7 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import { type Href, Stack, useRouter } from "expo-router";
+import { type Href, Stack, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,6 +14,7 @@ import { prKindLabel, setValueLabel, whenLabel } from "@/friends/logic";
 import { countLabel, groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
 import { Pressable } from "@/ui/pressable";
+import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
 import {
@@ -42,6 +43,8 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
   const app = useAppStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // The tab bar under home keeps clear of the home indicator. It hides under the add-friend sheet.
+  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const read = useCallback(
     async (db: SqlDatabase, nowMs: number) => ({
       home: await readSelfHome(db, {
@@ -205,13 +208,14 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
               unit={app.weightUnit}
               maxExercises={2}
               divider={i > 0}
+              nowMs={serverNow}
               onPress={() => openWorkout(w.id)}
             />
           ))
         )}
       </ScrollView>
       {onStart ? (
-        <View style={[styles.pinned, { paddingBottom: 16 + insets.bottom }]}>
+        <View style={[styles.pinned, { paddingBottom: 16 + bottom }]}>
           <Button
             label="Start empty workout"
             kind="primary"
@@ -220,7 +224,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
         </View>
       ) : (
         // The in-progress bar sits under home instead of Start.
-        <View style={{ height: insets.bottom }} />
+        <View style={{ height: bottom }} />
       )}
     </View>
   );

@@ -8,6 +8,7 @@ import {
   progress,
   repWindow,
   setLabels,
+  shownWeightG,
   timeHint,
 } from "./logic";
 
@@ -40,6 +41,35 @@ describe("hintFor", () => {
       reps: 8,
     });
     expect(hintFor(1, [], [empty, empty])).toBeNull();
+  });
+});
+
+describe("shownWeightG", () => {
+  const warmup = (kg: number | null) => ({
+    ...done(kg === null ? null : kg * 1000, 10),
+    type: "warmup",
+  });
+  const normal = (kg: number | null) => ({
+    ...done(kg === null ? null : kg * 1000, 5),
+    type: "normal",
+  });
+
+  it("is the first working set's, not the warm-up's", () => {
+    expect(shownWeightG([], [warmup(40), warmup(60), normal(100)])).toBe(
+      100_000,
+    );
+    expect(shownWeightG([], [normal(80), normal(90)])).toBe(80_000);
+  });
+
+  it("is what a tick would log when the working set is empty", () => {
+    expect(shownWeightG([done(60_000, 8)], [normal(null)])).toBe(60_000);
+    expect(shownWeightG([], [warmup(40), normal(null)])).toBe(40_000);
+  });
+
+  it("is the warm-up's when there's nothing else, and null without sets", () => {
+    expect(shownWeightG([], [warmup(40), warmup(60)])).toBe(40_000);
+    expect(shownWeightG([], [normal(null)])).toBeNull();
+    expect(shownWeightG([done(60_000, 8)], [])).toBeNull();
   });
 });
 

@@ -146,7 +146,7 @@ export default function ExerciseDetailsScreen() {
               custom && "Custom",
               exercise.archived && "Archived",
               exerciseKindLabel(exercise.kind),
-              equipmentLabel(exercise.equipment),
+              exercise.equipment !== null && equipmentLabel(exercise.equipment),
             ]
               .filter((t): t is string => typeof t === "string")
               .map((t, i) => (

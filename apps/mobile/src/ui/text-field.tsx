@@ -1,4 +1,4 @@
-import { type ComponentProps, type Ref, useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { TextInput, View } from "react-native";
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
@@ -8,7 +8,6 @@ type TextFieldProps = Omit<
   ComponentProps<typeof TextInput>,
   "style" | "placeholderTextColor"
 > & {
-  ref?: Ref<TextInput>;
   /** Shows a clear button while the field has text. */
   onClear?: () => void;
   /** Marks the field in red after a refused save. */

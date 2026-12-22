@@ -22,6 +22,7 @@ import {
   axisDateLabel,
   type DeltaItem,
   longDateLabel,
+  otherMonthLabel,
   shortDateLabel,
   signed,
   type WeekDay,
@@ -120,6 +121,7 @@ export function WorkoutSummaryRow({
   onPress,
   maxExercises = 3,
   divider = true,
+  nowMs,
 }: {
   workout: SelfWorkoutSummary;
   unit: WeightUnit;
@@ -127,11 +129,14 @@ export function WorkoutSummaryRow({
   maxExercises?: number;
   /** A line above the row, off for the first row under a heading. */
   divider?: boolean;
+  /** Adds the month to a day of an earlier one, for a list without month headers. */
+  nowMs?: number;
 }) {
   const styles = useStyles();
   const title = workout.title.trim() || "Workout";
   const startedMs = Date.parse(workout.startedAt);
   const day = new Date(startedMs);
+  const month = nowMs === undefined ? null : otherMonthLabel(startedMs, nowMs);
   const totals = [
     countLabel(workout.totalSets, "set"),
     durationLabel(workout.durationMs),
@@ -165,6 +170,11 @@ export function WorkoutSummaryRow({
         <Text role="minimum">
           {Number.isFinite(startedMs) ? DAYS_SHORT[day.getDay()] : ""}
         </Text>
+        {month && (
+          <Text role="minimum" style={styles.rowMonth}>
+            {month}
+          </Text>
+        )}
       </View>
       <View style={styles.flex}>
         <Text style={styles.rowTitle}>{title}</Text>
@@ -419,6 +429,7 @@ const useStyles = themedStyles((c) => ({
   },
   divider: { borderTopWidth: 1, borderColor: c.line },
   rowDate: { width: 40, alignItems: "center" },
+  rowMonth: { textAlign: "center" },
   rowTitle: { fontWeight: "600" },
   deltas: { flexDirection: "row", gap: 16 },
   delta: { flex: 1, gap: 0 },

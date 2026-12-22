@@ -119,6 +119,16 @@ export function monthTitle(ms: number): string {
   return `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+/** "Nov" for a day in an earlier month than now, with the year when that isn't the current one. Null in this month. */
+export function otherMonthLabel(ms: number, nowMs: number): string | null {
+  if (!Number.isFinite(ms) || monthTitle(ms) === monthTitle(nowMs)) return null;
+  const d = new Date(ms);
+  const month = MONTHS_SHORT[d.getMonth()] ?? "";
+  return d.getFullYear() === new Date(nowMs).getFullYear()
+    ? month
+    : `${month} ${d.getFullYear()}`;
+}
+
 /** "14 Dec" for a chart's x-axis. */
 export function axisDateLabel(ms: number): string {
   const d = new Date(ms);
