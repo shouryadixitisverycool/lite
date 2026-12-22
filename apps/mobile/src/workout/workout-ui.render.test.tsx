@@ -1545,6 +1545,41 @@ describe("active workout", () => {
       expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
     });
 
+    it.each(["logs", "deletes"])(
+      "ends the stopwatch off the workout screen when another phone %s its set",
+      async (does) => {
+        const router = await open();
+        await run(10);
+        await press("Leave workout");
+        await waitFor(() => expect(router.getPathname()).toBe("/"));
+        const today = net.server.workouts[1];
+        const plank = today?.entries[0];
+        if (!today || !plank) throw new Error("no entry");
+        const sets =
+          does === "logs"
+            ? plank.sets.map((s) =>
+                s.id === PLANK_2
+                  ? { ...s, durationS: 30, completedAt: ago(0) }
+                  : s,
+              )
+            : plank.sets.filter((s) => s.id !== PLANK_2);
+        net.server.next = [
+          {
+            ...today,
+            updatedAt: new Date(NOW + 60_000).toISOString(),
+            entries: [{ ...plank, sets }, ...today.entries.slice(1)],
+          },
+        ];
+        await net.changed();
+        await waitFor(() =>
+          expect(
+            screen.getByTestId("workout-bar").props.accessibilityLabel,
+          ).not.toMatch(/stopwatch/),
+        );
+        expect(mockKvStore.has("stopwatch")).toBe(false);
+      },
+    );
+
     it("types a time from the right, in place of the button", async () => {
       await open();
       await press("Time 1 minute 5 seconds");

@@ -41,6 +41,8 @@ export interface RunningWorkout {
   id: Uuid;
   title: string;
   startedAt: string;
+  /** The sets not logged yet, so the stopwatch can tell when its set is gone. */
+  openSetIds: ReadonlySet<Uuid>;
 }
 
 interface ActiveWorkoutState {
@@ -152,7 +154,18 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         .then(
           (v) =>
             setWorkout(
-              v && { id: v.id, title: v.title, startedAt: v.startedAt },
+              v && {
+                id: v.id,
+                title: v.title,
+                startedAt: v.startedAt,
+                openSetIds: new Set(
+                  v.entries.flatMap((e) =>
+                    e.sets
+                      .filter((s) => s.completedAt === null)
+                      .map((s) => s.id),
+                  ),
+                ),
+              },
             ),
           notifyLoadError,
         ),
@@ -177,6 +190,11 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     savedStopwatch && savedStopwatch.workoutId === workout?.id
       ? savedStopwatch
       : null;
+  // Another device logged or deleted the set. The workout screen does this itself from its own, newer read.
+  useEffect(() => {
+    if (screenOnStack.current || !stopwatch || !workout) return;
+    if (!workout.openSetIds.has(stopwatch.setId)) setStopwatch(null);
+  }, [workout, stopwatch, setStopwatch]);
 
   const value = useMemo(
     () => ({
