@@ -4,6 +4,7 @@ import type {
   HevyImportProgress,
   SyncBlockState,
   SyncDiagnostics,
+  SyncEngineState,
   SyncEngineStatus,
 } from "@lite/core";
 import type { AccountDevice } from "@/account/client";
@@ -11,6 +12,21 @@ import type { AccountDevice } from "@/account/client";
 /** "1 workout", "3 workouts". */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Why sync is stuck, for the workout header. Every backoff reads as
+ * unreachable: the engine doesn't say whether a response came back, and a
+ * tunnel in front of a stopped server answers 502 anyway.
+ */
+export type SyncTrouble = "unreachable" | "rejected" | "stopped";
+
+export function syncTrouble(
+  engine: Pick<SyncEngineState, "status" | "block">,
+): SyncTrouble | null {
+  if (engine.status === "backoff") return "unreachable";
+  if (engine.status !== "blocked") return null;
+  return engine.block?.kind === "client_error" ? "rejected" : "stopped";
 }
 
 export type SyncTone = "ok" | "busy" | "waiting" | "error";
@@ -32,18 +48,24 @@ export function syncSummary(
   nextRetryAtMs: number | null = null,
 ): SyncSummary {
   const detail = engineDetail(engine, nowMs, nextRetryAtMs);
+  const pending =
+    diag.pendingOutboxCount > 0
+      ? `${plural(diag.pendingOutboxCount, "change")} waiting.`
+      : null;
   // Stopped until someone updates the app or the server; the counts below can't change.
-  if (engine.status === "blocked") {
-    const pending =
-      diag.pendingOutboxCount > 0
-        ? `${plural(diag.pendingOutboxCount, "change")} waiting.`
-        : null;
+  if (engine.status === "blocked")
     return {
       title: "Sync paused",
       detail: [detail, pending].filter(Boolean).join(" ") || null,
       tone: "error",
     };
-  }
+  // Retrying on its own, but nothing gets through until the server answers.
+  if (engine.status === "backoff")
+    return {
+      title: "Can't reach your server",
+      detail: [detail, pending].filter(Boolean).join(" "),
+      tone: "error",
+    };
   if (!diag.firstSyncDone)
     return {
       title: "Waiting for first sync",
@@ -69,11 +91,11 @@ function engineDetail(
   if (engine.status === "syncing") return "Syncing now…";
   if (engine.status === "backoff") {
     if (nextRetryAtMs === null || nextRetryAtMs <= nowMs)
-      return "Couldn't reach the server. Retrying soon.";
+      return "Retrying soon.";
     const s = Math.ceil((nextRetryAtMs - nowMs) / 1000);
     return s < 60
-      ? `Couldn't reach the server. Retrying in ${s}s.`
-      : `Couldn't reach the server. Retrying in ${Math.ceil(s / 60)} min.`;
+      ? `Retrying in ${s}s.`
+      : `Retrying in ${Math.ceil(s / 60)} min.`;
   }
   if (engine.status === "blocked" && engine.block) {
     switch (engine.block.kind) {

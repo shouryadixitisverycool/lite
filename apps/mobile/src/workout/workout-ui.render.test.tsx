@@ -249,6 +249,8 @@ function installFakeServer() {
     workouts: [lastWeek(), active()] as PullWorkout[],
     /** Rows the next pull after the first one brings, once. */
     next: [] as PullWorkout[],
+    /** How pushes fail: no answer at all, or a 4xx that blocks sync. */
+    pushFails: null as "network" | 422 | null,
   };
   const unhandled: string[] = [];
   const originalFetch = globalThis.fetch;
@@ -269,7 +271,13 @@ function installFakeServer() {
           protocolVersion: PROTOCOL_VERSION,
           minProtocolVersion: PROTOCOL_VERSION,
         });
+      if (url.pathname === "/v1/devices" && method === "GET")
+        return json(200, { devices: [] });
       if (url.pathname === "/v1/sync/push" && method === "POST") {
+        if (server.pushFails === "network")
+          throw new TypeError("Network request failed");
+        if (server.pushFails === 422)
+          return json(422, { error: "invalid_batch", message: "Bad batch" });
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
         rev += 1;
         const res: PushResponse = {
@@ -549,6 +557,41 @@ describe("active workout", () => {
           .get(BENCH_ENTRY),
       ).toEqual({ weightG: 90_000, reps: 5 }),
     );
+  });
+
+  it("says when the server can't be reached, with the count waiting", async () => {
+    await open();
+    net.server.pushFails = "network";
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(
+      await screen.findByText("Can't reach your server, 1 not synced yet"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/sets, \d+ not synced yet/)).toBeNull();
+
+    // The next retry gets through and the line goes away.
+    net.server.pushFails = null;
+    await act(() => jest.advanceTimersByTimeAsync(120_000));
+    await waitFor(() =>
+      expect(screen.queryByText(/Can't reach your server/)).toBeNull(),
+    );
+  });
+
+  it("says when the server rejected a change and opens the refused list", async () => {
+    await open();
+    net.server.pushFails = 422;
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    const link = await screen.findByRole("link", {
+      name: "Sync stopped: the server rejected a change",
+    });
+    expect(screen.queryByText(/not synced yet/)).toBeNull();
+    await fireEvent.press(link);
+    expect(await screen.findByText("Sync paused")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The server refused to sync: Bad batch 1 change waiting.",
+      ),
+    ).toBeTruthy();
   });
 
   it("asks before removing an exercise with logged sets", async () => {

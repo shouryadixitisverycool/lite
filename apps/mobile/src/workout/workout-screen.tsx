@@ -33,6 +33,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { NumberPad } from "@/ui/number-pad";
@@ -129,7 +130,7 @@ export function WorkoutScreen({
   const { rest, setRest } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
-  const offline = useSyncTrouble(app, view.unsynced, refresh);
+  const trouble = useSyncTrouble(app, view.unsynced, refresh);
   useMinuteTick();
 
   useEffect(() => {
@@ -164,7 +165,9 @@ export function WorkoutScreen({
   const target = deckTarget(view.entries, focus, p.currentSetId);
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
-    offline && view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : "";
+    trouble === "stopped" && view.unsynced > 0
+      ? `, ${view.unsynced} not synced yet`
+      : "";
 
   const discardNow = () => {
     onEnd();
@@ -321,6 +324,28 @@ export function WorkoutScreen({
           <Text role="small">
             {elapsed}, {p.done} of {p.total} sets{notSynced}
           </Text>
+          {trouble === "unreachable" && (
+            <Text role="small" style={styles.syncTrouble}>
+              Can't reach your server
+              {view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : ""}
+            </Text>
+          )}
+          {trouble === "rejected" && (
+            <Pressable
+              onPress={() =>
+                router.push({ pathname: "/settings", params: { errors: "1" } })
+              }
+              hitSlop={4}
+              accessibilityRole="link"
+              accessibilityLabel="Sync stopped: the server rejected a change"
+              accessibilityHint="Opens Settings with the changes the server refused"
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <Text role="small" style={styles.syncTrouble}>
+                Sync stopped: the server rejected a change ›
+              </Text>
+            </Pressable>
+          )}
         </View>
         <Button label="Finish" onPress={finish} />
         <Pressable
@@ -546,28 +571,31 @@ export function WorkoutScreen({
 }
 
 /**
- * Whether sync is stuck (backing off or blocked), for the header's "not
- * synced yet". The count only changes when a push lands, which re-reads
+ * Why sync is stuck, for the header. It holds through a retry's own cycle
+ * until one succeeds. The count only changes when a push lands, which re-reads
  * nothing on its own, so while sets wait this re-reads after every cycle.
  */
 function useSyncTrouble(
   app: AppStore,
   unsynced: number,
   refresh: () => Promise<void>,
-): boolean {
+): SyncTrouble | null {
   const [trouble, setTrouble] = useState(() =>
-    ["backoff", "blocked"].includes(app.sync.engine.getState().status),
+    syncTrouble(app.sync.engine.getState()),
   );
   const waiting = useRef(unsynced);
   waiting.current = unsynced;
   useEffect(
     () =>
       app.sync.engine.subscribe((e) => {
-        if (e.type === "cycle_backoff" || e.type === "blocked") {
-          setTrouble(true);
+        if (e.type === "cycle_backoff") {
+          setTrouble("unreachable");
+          void refresh();
+        } else if (e.type === "blocked") {
+          setTrouble(syncTrouble({ status: "blocked", block: e.block }));
           void refresh();
         } else if (e.type === "cycle_succeeded") {
-          setTrouble(false);
+          setTrouble(null);
           if (waiting.current > 0) void refresh();
         }
       }),
@@ -1187,6 +1215,7 @@ const useStyles = themedStyles((c, dark) => ({
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.6 },
+  syncTrouble: { color: c.error },
   strong: { fontWeight: "600" },
   header: {
     flexDirection: "row",

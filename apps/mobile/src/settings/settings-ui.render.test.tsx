@@ -638,6 +638,38 @@ describe("settings and Hevy import", () => {
       expect(mockSecureStore.has("session")).toBe(false);
     });
 
+    it("says when the server can't be reached, then synced once it answers", async () => {
+      net.server.failPulls = true;
+      await open("/settings");
+      expect(await screen.findByText("Can't reach your server")).toBeTruthy();
+      expect(screen.getByText(/^Retrying in \d+s\.$/)).toBeTruthy();
+      net.server.failPulls = false;
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      expect(await screen.findByText("Synced")).toBeTruthy();
+    });
+
+    it("opens with the refused changes shown when the workout header links here", async () => {
+      await open("/settings?errors=1");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      mockSqliteDb
+        ?.prepare(
+          "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "0193c8a1-0000-7000-8000-0000000000e1",
+          "0193c8a1-0000-7000-8000-0000000000f1",
+          "set",
+          "0193c8a1-0000-7000-8000-0000000000c1",
+          "invalid_field",
+          "reps must be between 0 and 1000",
+          NOW,
+        );
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      expect(
+        await screen.findByText("reps must be between 0 and 1000"),
+      ).toBeTruthy();
+    });
+
     it("signs out without asking when the server already forgot the token", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
