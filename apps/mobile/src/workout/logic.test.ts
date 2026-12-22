@@ -8,6 +8,7 @@ import {
   progress,
   repWindow,
   setLabels,
+  timeHint,
 } from "./logic";
 
 const done = (weightG: number | null, reps: number | null) => ({
@@ -39,6 +40,26 @@ describe("hintFor", () => {
       reps: 8,
     });
     expect(hintFor(1, [], [empty, empty])).toBeNull();
+  });
+});
+
+describe("timeHint", () => {
+  const t = (durationS: number | null) => ({ durationS });
+
+  it("takes last time's first set for the first set, or nothing", () => {
+    expect(timeHint(0, [t(60), t(45)], [t(null)])).toBe(60);
+    expect(timeHint(0, [], [t(null)])).toBeNull();
+  });
+
+  it("takes the set above for a later set, through sets with no time", () => {
+    expect(timeHint(1, [t(60), t(45)], [t(65), t(null)])).toBe(65);
+    expect(timeHint(2, [t(60)], [t(65), t(null), t(null)])).toBe(65);
+    expect(timeHint(2, [t(60)], [t(null), t(null), t(null)])).toBe(60);
+  });
+
+  it("never hints zero, which isn't a time that can be logged", () => {
+    expect(timeHint(1, [t(60)], [t(0), t(null)])).toBe(60);
+    expect(timeHint(0, [t(0)], [t(null)])).toBeNull();
   });
 });
 

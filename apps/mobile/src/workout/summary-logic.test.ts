@@ -58,6 +58,8 @@ describe("records", () => {
           { weightG: 80_000, reps: 8 },
           { weightG: 85_000, reps: 1 },
           { weightG: null, reps: 12 },
+          { weightG: null, reps: null, durationS: 72 },
+          { weightG: null, reps: null, durationS: 65 },
         ],
         1,
       ),
@@ -66,7 +68,7 @@ describe("records", () => {
       oneRm: 80_000 * 38,
       volume: 640_000,
       reps: 12,
-      duration: null,
+      duration: 72,
       distance: null,
     });
   });
@@ -103,6 +105,20 @@ describe("records", () => {
     ]);
     expect(recordRows(["reps"], before, after, "kg")).toEqual([
       { kind: "reps", label: "Reps", before: null, after: "8", unit: "reps" },
+    ]);
+  });
+
+  it("shows a time record as clock times with no unit", () => {
+    const before = { ...emptyExercisePrBests(), duration: 45 };
+    const after = bestsOf([{ weightG: null, reps: null, durationS: 72 }], 1);
+    expect(recordRows(["duration"], before, after, "kg")).toEqual([
+      {
+        kind: "duration",
+        label: "Time",
+        before: "0:45",
+        after: "1:12",
+        unit: "",
+      },
     ]);
   });
 });

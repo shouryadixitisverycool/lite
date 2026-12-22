@@ -6,6 +6,7 @@ import {
   notificationAsync,
   selectionAsync,
 } from "expo-haptics";
+import { Vibration } from "react-native";
 
 function play(effect: () => Promise<void>) {
   effect().catch(() => {});
@@ -18,4 +19,5 @@ export const Haptic = {
   success: () =>
     play(() => notificationAsync(NotificationFeedbackType.Success)),
   phase: () => play(() => notificationAsync(NotificationFeedbackType.Warning)),
+  start: () => Vibration.vibrate(),
 };

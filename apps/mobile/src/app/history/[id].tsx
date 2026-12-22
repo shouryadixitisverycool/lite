@@ -302,7 +302,7 @@ export default function SelfWorkoutScreen() {
                       key={r.kind}
                       style={styles.record}
                       accessible
-                      accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`}
+                      accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`.trim()}
                     >
                       <Text role="small" style={styles.grow}>
                         {r.label}
@@ -316,7 +316,7 @@ export default function SelfWorkoutScreen() {
                         </>
                       )}
                       <Text role="date">{r.after}</Text>
-                      <Text role="small">{r.unit}</Text>
+                      {r.unit !== "" && <Text role="small">{r.unit}</Text>}
                     </View>
                   ))}
                 </View>

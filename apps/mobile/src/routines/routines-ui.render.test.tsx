@@ -1000,6 +1000,27 @@ describe("routines, folders and the tab bar", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  it("shows a timed set's planned time in the editor", async () => {
+    const rows = seededRows();
+    const plank = planned("Plank", [
+      [null, null],
+      [null, null],
+    ]);
+    const first = plank.sets[0];
+    if (!first) throw new Error("fixture");
+    first.durationS = 72;
+    rows.routines = rows.routines.map((r) =>
+      r.id === PULL ? { ...r, exercises: [plank] } : r,
+    );
+    Object.assign(net.state, rows);
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/routines" });
+    await fireEvent.press(await findButton(/^Pull, /));
+    expect(await screen.findByText("1:12")).toBeTruthy();
+    // Without one it says the set type, as before.
+    expect(screen.getByText("Normal")).toBeTruthy();
+  });
+
   it("hides a refused folder name's error once the name changes", async () => {
     await openRoutines();
     await fireEvent.press(button("New folder"));

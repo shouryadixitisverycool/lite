@@ -29,12 +29,20 @@ import {
 import { readActiveWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
 import { loadRest, type SavedRest, saveRest } from "./saved-rest";
+import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
+import {
+  type Stopwatch,
+  type StopwatchState,
+  stopwatchState,
+} from "./stopwatch";
 
 /** What the app outside the workout screen needs to know about the open workout. */
 export interface RunningWorkout {
   id: Uuid;
   title: string;
   startedAt: string;
+  /** The sets not logged yet, so the stopwatch can tell when its set is gone. */
+  openSetIds: ReadonlySet<Uuid>;
 }
 
 interface ActiveWorkoutState {
@@ -45,6 +53,10 @@ interface ActiveWorkoutState {
   rest: RestTimer | null;
   /** Starts, moves or ends (null) the rest of `workoutId`. */
   setRest(workoutId: Uuid, timer: RestTimer | null): void;
+  /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
+  stopwatch: Stopwatch | null;
+  /** Starts the stopwatch, or ends it (null). The one that ran before it ends without saving its time. */
+  setStopwatch(stopwatch: Stopwatch | null): void;
   /** Which way every rest time counts, from Settings. */
   restDirection: RestDirection;
   setRestDirection(direction: RestDirection): void;
@@ -95,6 +107,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   );
   const restDirection = savedDirection ?? "down";
   const [restLoaded, setRestLoaded] = useState(false);
+  // Undefined until read. A Start or Stop before the read lands wins over it.
+  const [savedStopwatch, setSavedStopwatch] = useState<
+    Stopwatch | null | undefined
+  >(undefined);
   useEffect(() => {
     void Promise.all([
       loadRestDirection().then(
@@ -106,12 +122,22 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         () => {}, // Unreadable: no rest.
       ),
     ]).then(() => setRestLoaded(true));
+    loadStopwatch().then(
+      (s) =>
+        setSavedStopwatch((current) => (current === undefined ? s : current)),
+      () => {}, // Unreadable: no stopwatch.
+    );
   }, []);
   const setRest = useCallback((workoutId: Uuid, timer: RestTimer | null) => {
     const next = timer && { workoutId, timer };
     setSavedRest(next);
     // Failing only means a restart forgets this rest, not worth an alert mid-set.
     saveRest(next).catch(() => {});
+  }, []);
+  const setStopwatch = useCallback((next: Stopwatch | null) => {
+    setSavedStopwatch(next);
+    // Failing only means a restart forgets this time, not worth an alert mid-set.
+    saveStopwatch(next).catch(() => {});
   }, []);
   const setRestDirection = useCallback((d: RestDirection) => {
     setSavedDirection(d);
@@ -128,7 +154,18 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         .then(
           (v) =>
             setWorkout(
-              v && { id: v.id, title: v.title, startedAt: v.startedAt },
+              v && {
+                id: v.id,
+                title: v.title,
+                startedAt: v.startedAt,
+                openSetIds: new Set(
+                  v.entries.flatMap((e) =>
+                    e.sets
+                      .filter((s) => s.completedAt === null)
+                      .map((s) => s.id),
+                  ),
+                ),
+              },
             ),
           notifyLoadError,
         ),
@@ -149,6 +186,15 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   // even when the same sync brought the next one.
   const rest =
     savedRest && savedRest.workoutId === workout?.id ? savedRest.timer : null;
+  const stopwatch =
+    savedStopwatch && savedStopwatch.workoutId === workout?.id
+      ? savedStopwatch
+      : null;
+  // Another device logged or deleted the set. The workout screen does this itself from its own, newer read.
+  useEffect(() => {
+    if (screenOnStack.current || !stopwatch || !workout) return;
+    if (!workout.openSetIds.has(stopwatch.setId)) setStopwatch(null);
+  }, [workout, stopwatch, setStopwatch]);
 
   const value = useMemo(
     () => ({
@@ -156,11 +202,22 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       refresh,
       rest,
       setRest,
+      stopwatch,
+      setStopwatch,
       restDirection,
       setRestDirection,
       screenOnStack,
     }),
-    [workout, refresh, rest, setRest, restDirection, setRestDirection],
+    [
+      workout,
+      refresh,
+      rest,
+      setRest,
+      stopwatch,
+      setStopwatch,
+      restDirection,
+      setRestDirection,
+    ],
   );
   return (
     <Context.Provider value={value}>
@@ -169,8 +226,39 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       {restLoaded && workout !== undefined && (
         <RestAlerts timer={rest} direction={restDirection} />
       )}
+      <StopwatchStart stopwatch={stopwatch} />
     </Context.Provider>
   );
+}
+
+/** The stopwatch's countdown or time, re-read every 250 ms while there is one. */
+export function useStopwatchState(
+  stopwatch: Stopwatch | null,
+): StopwatchState | null {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!stopwatch) return;
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [stopwatch]);
+  return stopwatch && stopwatchState(stopwatch, Date.now());
+}
+
+/**
+ * Vibrates once when the countdown ends, on any screen. Android pauses the
+ * timer in the background, so one that comes late says nothing.
+ */
+function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
+  useEffect(() => {
+    if (!stopwatch) return;
+    const wait = stopwatch.startedAt - Date.now();
+    if (wait <= 0) return;
+    const id = setTimeout(() => {
+      if (Date.now() - stopwatch.startedAt < 1000) Haptic.start();
+    }, wait);
+    return () => clearTimeout(id);
+  }, [stopwatch]);
+  return null;
 }
 
 /**

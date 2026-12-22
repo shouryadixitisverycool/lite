@@ -1,6 +1,7 @@
 import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
 import { memo } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
@@ -309,7 +310,9 @@ function SetRow({
       )}
       {!showWeight && !showReps && (
         <Text style={[styles.colField, styles.typeName]}>
-          {setTypeName(set.type)}
+          {set.durationS && set.distanceM === null
+            ? clockLabel(set.durationS)
+            : setTypeName(set.type)}
         </Text>
       )}
       <View style={styles.colRemove}>

@@ -15,7 +15,8 @@ Every app in the research shows the same row: last time's values greyed out, and
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
 - If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
 - `completeSet` in `core` fills empty weight and reps from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The phone's check and the watch's `setDone` both call it, so both log the same numbers, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. To show a hint, call `SetActions.planCompletions`, so the row shows exactly what the check logs.
-- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Duration and distance exercises, and an exercise whose kind the device doesn't know, log without reps.
+- An exercise logged as one time (kind `duration`, like Plank) shows and logs that time instead of weight and reps. The hint follows the same rule. See "Timed sets".
+- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way ("Add a time first"), checked by the phone app. Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
@@ -35,6 +36,19 @@ Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is 
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
+## Timed sets
+
+An exercise of kind `duration` logs one time per set. The kinds with a distance, or with weight and time, still use weight and reps.
+
+- The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first".
+- Start counts 5, 4, 3, 2, 1 to get into position, vibrates once, then counts up from 0:00. The five seconds are never part of the time. During the countdown the button is Cancel. If the phone locks during the countdown, the time still starts but nothing vibrates.
+- While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
+- After Stop the deck adds the difference from last time ("12 s longer"), and "Start again" replaces the time. A countdown you cancel keeps the old one. A time that was typed or came from a routine offers Start instead. A logged set has no Start until you untick it.
+- Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
+- There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
+- Store when the time started, never a counter. The stopwatch stays on the phone and doesn't sync. Leaving the workout, locking the phone or closing the app doesn't stop it, and the set being timed is in the deck when you come back. Discarding or finishing the workout, signing out, deleting the set, or logging it on another device ends it.
+- The exercise's screen shows the best time in the picked range, next to its chart.
+
 ## Haptics: `Haptic`
 
 Kenko ticks on every step and does nothing else. lite grades them:
@@ -45,6 +59,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Crossing a plate pair (barbell) | Firmer click |
 | Reaching last time's weight | Confirm |
 | Set done | Confirm |
+| Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front |
 | PR | Success |
 

@@ -58,7 +58,7 @@ import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
 import { fonts, Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { useActiveWorkout } from "./active-workout";
+import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
 import {
   ActionSheet,
@@ -79,17 +79,35 @@ import {
   progress,
   repWindow,
   setLabels,
+  timeHint,
   type WeightReps,
 } from "./logic";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
-import { WorkoutFinishedError } from "./set-actions";
+import { TimeMissingError, WorkoutFinishedError } from "./set-actions";
+import {
+  digitsLabel,
+  digitsToSeconds,
+  MAX_TIME_S,
+  pressTimeKey,
+  type Stopwatch,
+  secondsToDigits,
+  spokenTime,
+  startStopwatch,
+  stopwatchState,
+  timeDifference,
+  timeLabel,
+} from "./stopwatch";
 
 const now = () => new Date().toISOString();
 
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
+
+/** Sets of this exercise log one time instead of weight and reps. */
+const isTimed = (exercise: ExerciseItem | null) =>
+  exercise?.kind === "duration";
 
 /** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
@@ -162,7 +180,8 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const pad = useRef<PadHandle>(null);
-  const { rest, setRest, restDirection } = useActiveWorkout();
+  const { rest, setRest, restDirection, stopwatch, setStopwatch } =
+    useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
@@ -194,6 +213,13 @@ export function WorkoutScreen({
             notify("Add reps first", "Enter the reps, then tick the set.");
             return false;
           }
+          if (e instanceof TimeMissingError) {
+            notify(
+              "Add a time first",
+              "Tap Start or type the time, then tick the set.",
+            );
+            return false;
+          }
           notify("Couldn't save", String(e));
           return false;
         },
@@ -206,7 +232,25 @@ export function WorkoutScreen({
     resolveExercise(exerciseId, catalog.customById);
   const nameOf = (exerciseId: Uuid) =>
     exerciseOf(exerciseId)?.name ?? "Unknown exercise";
-  const target = deckTarget(view.entries, focus, p.currentSetId);
+  // The set being timed. Its set can go or get logged from another device, and that ends the stopwatch.
+  const timingEntry = stopwatch
+    ? view.entries.find((e) =>
+        e.sets.some((s) => s.id === stopwatch.setId && s.completedAt === null),
+      )
+    : undefined;
+  const timing = timingEntry ? stopwatch : null;
+  const orphaned = stopwatch !== null && timing === null;
+  useEffect(() => {
+    if (orphaned) setStopwatch(null);
+  }, [orphaned, setStopwatch]);
+  // The set being timed holds the deck, also after a restart. Any other pick stops it first.
+  const target = deckTarget(
+    view.entries,
+    timing && timingEntry
+      ? { entryId: timingEntry.id, setId: timing.setId }
+      : focus,
+    p.currentSetId,
+  );
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
     trouble === "stopped" && view.unsynced > 0
@@ -220,6 +264,7 @@ export function WorkoutScreen({
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
       if (saved) {
         setRest(workoutId, null);
+        setStopwatch(null);
         setPr(null);
       }
       // Still here, so later edits save as usual.
@@ -242,8 +287,43 @@ export function WorkoutScreen({
 
   // A number still on the pad, saved before the deck moves on. False if it can't be.
   const savePad = async () => !pad.current || pad.current.save();
+
+  // Sets timed since the screen opened. A time from a routine or typed in wasn't, so it offers Start and not "Start again".
+  const [timedSets, setTimedSets] = useState<ReadonlySet<Uuid>>(new Set());
+  // The stop being saved, so a second tap waits for it instead of saving a later time.
+  const stopping = useRef<Promise<boolean> | null>(null);
+  /** Ends the stopwatch and keeps its time on the set, unlogged. A countdown leaves nothing to keep. False if the save failed, and then it runs on. */
+  const stopTiming = (): Promise<boolean> => {
+    if (stopping.current) return stopping.current;
+    if (!timing || !timingEntry) return Promise.resolve(true);
+    const { setId } = timing;
+    const { seconds } = stopwatchState(timing, Date.now());
+    const run = async () => {
+      if (
+        seconds > 0 &&
+        !(await write((tx) => app.actions.setTime(tx, setId, seconds)))
+      )
+        return false;
+      if (seconds > 0) setTimedSets((ids) => new Set(ids).add(setId));
+      setStopwatch(null);
+      setFocus({ entryId: timingEntry.id, setId });
+      return true;
+    };
+    stopping.current = run().finally(() => {
+      stopping.current = null;
+    });
+    return stopping.current;
+  };
+  const startTiming = (setId: Uuid) => {
+    setRest(workoutId, null);
+    setStopwatch(startStopwatch(workoutId, setId, Date.now()));
+  };
+  /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
+  const settleDeck = async () => (await stopTiming()) && (await savePad());
+
   const pick = async (next: Focus) => {
-    if (await savePad()) setFocus(next);
+    if (next?.setId !== timing?.setId && !(await settleDeck())) return;
+    setFocus(next);
   };
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
@@ -279,6 +359,7 @@ export function WorkoutScreen({
     );
   };
   const finish = async () => {
+    if (!(await stopTiming())) return;
     if (p.done === 0) {
       void confirmAction({
         title: "Nothing logged yet",
@@ -324,7 +405,12 @@ export function WorkoutScreen({
     try {
       // The number on the pad is what the user sees, so it's what gets logged.
       if (pad.current?.setId === set.id && !(await pad.current.save())) return;
-      await toggleNow(entry, set, fromDeck);
+      const wasTiming = timing?.setId === set.id;
+      // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
+      if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
+      // Logging another set moves on too, and starts its rest. Unticking one doesn't.
+      if (set.completedAt === null && !(await stopTiming())) return;
+      await toggleNow(entry, set, fromDeck || wasTiming);
     } finally {
       toggling.current.delete(set.id);
     }
@@ -374,6 +460,8 @@ export function WorkoutScreen({
   const deckIndex =
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
+  const deckTimed =
+    deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
 
   const deleteSet = (set: SetRow) => {
     const go = () => {
@@ -551,6 +639,7 @@ export function WorkoutScreen({
                 entry={entry}
                 exercise={exercise}
                 deckSetId={target.setId}
+                stopwatch={timing}
                 onOpenExercise={() =>
                   router.push({
                     pathname: "/exercises/[id]",
@@ -585,7 +674,7 @@ export function WorkoutScreen({
                 onPick={(setId) => void pick({ entryId: entry.id, setId })}
                 onToggle={(set) => void toggle(entry, set, false)}
                 onAddSet={async () => {
-                  if (!(await savePad())) return;
+                  if (!(await settleDeck())) return;
                   const setId = app.newId();
                   // The deck moves to the new set once it's saved (spec, "Add set").
                   void write((tx) =>
@@ -625,7 +714,25 @@ export function WorkoutScreen({
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
-        {deckEntry && deckSet && (
+        {deckEntry && deckSet && deckTimed && (
+          <TimedDeck
+            key={deckSet.id}
+            ref={pad}
+            app={app}
+            entry={deckEntry}
+            set={deckSet}
+            hintS={timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)}
+            lastS={deckEntry.lastTime[deckIndex]?.durationS || null}
+            stopwatch={timing}
+            timedBefore={timedSets.has(deckSet.id)}
+            write={write}
+            onStart={() => startTiming(deckSet.id)}
+            onStop={() => void stopTiming()}
+            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onPadOpen={setPadOpen}
+          />
+        )}
+        {deckEntry && deckSet && !deckTimed && (
           <Deck
             // By unit too, so a number typed in kg can't be saved as lb.
             key={`${deckSet.id} ${app.weightUnit}`}
@@ -641,7 +748,10 @@ export function WorkoutScreen({
           />
         )}
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
-        <View style={padOpen && styles.hidden}>
+        {/* A timed set has its Start there, so the strip shows only while resting. */}
+        <View
+          style={(padOpen || (deckSet && deckTimed && !rest)) && styles.hidden}
+        >
           <RestBar
             timer={rest}
             direction={restDirection}
@@ -880,7 +990,12 @@ function prSubtitle(
     .find((s) => s.id === pr.setId);
   if (!set) return name;
   const value = setValueLabel(
-    { weightG: set.weightG, reps: set.reps, durationS: null, distanceM: null },
+    {
+      weightG: set.weightG,
+      reps: set.reps,
+      durationS: set.durationS,
+      distanceM: null,
+    },
     app.weightUnit,
   );
   const e1rm =
@@ -894,6 +1009,12 @@ function prSubtitle(
 const cellReps = (set: SetRow, hint: WeightReps | null) =>
   set.reps ?? hint?.reps ?? null;
 
+/** The same for a timed set. */
+const cellTime = (set: SetRow, hintS: number | null) => {
+  const seconds = set.durationS || hintS;
+  return seconds === null ? null : timeLabel(seconds);
+};
+
 /** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
 function ClosedEntry(props: {
   app: AppStore;
@@ -905,9 +1026,13 @@ function ClosedEntry(props: {
   const { entry, app } = props;
   const name = props.exercise?.name ?? "Unknown exercise";
   const first = entry.sets[0];
-  const weightG = first
-    ? (first.weightG ?? hintFor(0, entry.lastTime, entry.sets)?.weightG ?? null)
-    : null;
+  const timed = isTimed(props.exercise);
+  const weightG =
+    first && !timed
+      ? (first.weightG ??
+        hintFor(0, entry.lastTime, entry.sets)?.weightG ??
+        null)
+      : null;
   const logged = entry.sets.filter((s) => s.completedAt !== null).length;
   return (
     <Pressable
@@ -928,7 +1053,11 @@ function ClosedEntry(props: {
           return (
             <View
               key={set.id}
-              style={[styles.cell, done ? styles.cellDone : styles.cellTodo]}
+              style={[
+                styles.cell,
+                timed && styles.cellWide,
+                done ? styles.cellDone : styles.cellTodo,
+              ]}
             >
               <Text
                 style={[
@@ -936,7 +1065,10 @@ function ClosedEntry(props: {
                   done ? styles.onDone : styles.faintText,
                 ]}
               >
-                {cellReps(set, hintFor(i, entry.lastTime, entry.sets)) ?? ""}
+                {(timed
+                  ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
+                  : cellReps(set, hintFor(i, entry.lastTime, entry.sets))) ??
+                  ""}
               </Text>
             </View>
           );
@@ -952,6 +1084,8 @@ function OpenEntry(props: {
   entry: EntryView;
   exercise: ExerciseItem | null;
   deckSetId: Uuid | null;
+  /** The running stopwatch, for the row of its set. */
+  stopwatch: Stopwatch | null;
   onOpenExercise(): void;
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
@@ -968,6 +1102,7 @@ function OpenEntry(props: {
   const styles = useStyles();
   const { entry } = props;
   const labels = setLabels(entry.sets.map((s) => s.type));
+  const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
   const subtitle = [
     props.exercise ? exerciseSubtitle(props.exercise) : "",
@@ -1025,6 +1160,15 @@ function OpenEntry(props: {
           label={labels[i] ?? ""}
           hint={hintFor(i, entry.lastTime, entry.sets)}
           last={entry.lastTime[i] ?? null}
+          timed={
+            timed
+              ? {
+                  hintS: timeHint(i, entry.lastTime, entry.sets),
+                  stopwatch:
+                    props.stopwatch?.setId === set.id ? props.stopwatch : null,
+                }
+              : null
+          }
           when={when}
           inDeck={set.id === props.deckSetId}
           onMenu={() => props.onSetMenu(set.id)}
@@ -1046,7 +1190,9 @@ function SetRowView(props: {
   label: string;
   hint: WeightReps | null;
   /** Last time's set at this position, shown beside the row. */
-  last: WeightReps | null;
+  last: EntryView["lastTime"][number] | null;
+  /** For a timed set: its hint, and the stopwatch while it runs on this set. */
+  timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
   /** When last time was ("Sat"). */
   when: string | null;
   inDeck: boolean;
@@ -1056,15 +1202,27 @@ function SetRowView(props: {
   onToggle(): void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, last } = props;
+  const { app, set, hint, last, timed } = props;
+  const running = useStopwatchState(timed?.stopwatch ?? null);
   const done = set.completedAt !== null;
-  const own = set.weightG !== null || set.reps !== null;
-  const value = valueText(
-    set.weightG ?? hint?.weightG ?? null,
-    set.reps ?? hint?.reps ?? null,
-    app,
-  );
-  const lastText = last ? valueText(last.weightG, last.reps, app) : null;
+  const own = timed
+    ? running !== null || !!set.durationS
+    : set.weightG !== null || set.reps !== null;
+  const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
+  const value = timed
+    ? timeLabel(seconds)
+    : valueText(
+        set.weightG ?? hint?.weightG ?? null,
+        set.reps ?? hint?.reps ?? null,
+        app,
+      );
+  const lastText = !last
+    ? null
+    : !timed
+      ? valueText(last.weightG, last.reps, app)
+      : last.durationS
+        ? timeLabel(last.durationS)
+        : null;
   // A planned row whose hint equals last time would say it twice (spec call 13).
   const showLast =
     lastText !== null &&
@@ -1093,7 +1251,7 @@ function SetRowView(props: {
         style={styles.rowMain}
         onPress={props.onPick}
         accessibilityRole="button"
-        accessibilityLabel={`Set ${props.label}, ${value}${pr ? ", new best" : ""}`}
+        accessibilityLabel={`Set ${props.label}, ${timed ? spokenTime(seconds) : value}${pr ? ", new best" : ""}`}
         accessibilityHint="Opens this set below"
       >
         <Text role="value" style={[styles.value, !own && styles.faintValue]}>
@@ -1126,6 +1284,118 @@ function valueText(weightG: number | null, reps: number | null, app: AppStore) {
   return `${w} × ${reps ?? "–"}`;
 }
 
+/**
+ * The deck's number pad: the draft, its save, and the handle the screen uses
+ * before it moves on. The caller says which drafts are valid and saves one.
+ */
+function useDeckPad(o: {
+  ref: Ref<PadHandle>;
+  setId: Uuid;
+  /** What the pad types, for the alert. */
+  what: "number" | "time";
+  valid(draft: string): boolean;
+  save(draft: string): Promise<boolean>;
+  onPadOpen(open: boolean): void;
+}) {
+  const { onPadOpen } = o;
+  const [pad, setPad] = useState<PadState | null>(null);
+  const padShown = pad !== null;
+  useEffect(() => {
+    onPadOpen(padShown);
+    return () => onPadOpen(false);
+  }, [padShown, onPadOpen]);
+
+  const typed = pad !== null && !pad.fresh;
+  const draftValid = pad !== null && pad.draft !== "" && o.valid(pad.draft);
+  const checkOff = typed && !draftValid;
+
+  // The pad's save in flight. It closes the pad at once, so a tap that comes
+  // meanwhile waits for it, and taps take effect in the order they came.
+  const saving = useRef<Promise<boolean> | null>(null);
+  const confirmPad = () => {
+    if (!pad) return Promise.resolve(true);
+    setPad(null);
+    const save = o.save(pad.draft);
+    saving.current = save;
+    void save.then(() => {
+      if (saving.current === save) saving.current = null;
+    });
+    return save;
+  };
+  /** Saves a typed value that's valid and drops one that isn't: the way out of one that can't be saved. */
+  const closePad = () => {
+    if (typed && draftValid) void confirmPad();
+    setPad(null);
+  };
+  // Back closes the pad first, like a tap on the value it edits.
+  useAndroidBack(pad ? closePad : null);
+
+  const cantSave = () =>
+    notify(
+      `Can't save that ${o.what}`,
+      `Fix it on the number pad, or tap the ${o.what} to go back to the saved one.`,
+    );
+  async function savePad() {
+    if (!typed) return saving.current ?? true;
+    if (draftValid) return confirmPad();
+    cantSave();
+    return false;
+  }
+  useImperativeHandle(o.ref, () => ({ setId: o.setId, save: savePad }));
+
+  return { pad, setPad, draftValid, checkOff, confirmPad, closePad, cantSave };
+}
+
+/** One mark per set of the exercise on top of the deck. */
+function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
+  const styles = useStyles();
+  const index = entry.sets.findIndex((s) => s.id === setId);
+  return (
+    <View
+      style={styles.marks}
+      accessible
+      accessibilityLabel={`Set ${index + 1} of ${entry.sets.length}`}
+    >
+      {entry.sets.map((s) => (
+        <View
+          key={s.id}
+          style={[
+            styles.mark,
+            s.id === setId
+              ? styles.markHere
+              : s.completedAt !== null && styles.markDone,
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
+
+function BigCheck(props: {
+  done: boolean;
+  disabled: boolean;
+  onToggle(): void;
+}) {
+  const styles = useStyles();
+  const { done, disabled } = props;
+  return (
+    <Pressable
+      style={[
+        styles.bigCheck,
+        done && styles.checkDone,
+        disabled && styles.disabled,
+      ]}
+      onPress={props.onToggle}
+      disabled={disabled}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done, disabled }}
+      accessibilityLabel="This set done"
+    >
+      <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
+    </Pressable>
+  );
+}
+
 type Field = "weight" | "reps";
 
 /**
@@ -1149,13 +1419,6 @@ function Deck(props: {
   const { app, set, hint, write } = props;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
-  const [pad, setPad] = useState<PadState | null>(null);
-  const { onPadOpen } = props;
-  const padShown = pad !== null;
-  useEffect(() => {
-    onPadOpen(padShown);
-    return () => onPadOpen(false);
-  }, [padShown, onPadOpen]);
   // The stepper's weight while dragging, before it commits.
   const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
@@ -1177,8 +1440,7 @@ function Deck(props: {
     if (pad) {
       // Tapping the number itself is the way out of one that can't be saved.
       if (checkOff && f !== field) return cantSave();
-      if (typed && draftValid) void confirmPad();
-      setPad(null);
+      closePad();
       setField(f);
     } else if (f === field) {
       const start = f === "weight" ? shownWeight : reps;
@@ -1186,20 +1448,19 @@ function Deck(props: {
     } else setField(f);
   };
 
-  // Back closes the pad first, like a tap on the number it edits.
-  useAndroidBack(pad ? () => press(field) : null);
-
-  const draft = pad ? Number(pad.draft) : 0;
-  const typed = pad !== null && !pad.fresh;
-  const draftValid =
-    pad !== null &&
-    pad.draft !== "" &&
-    pad.draft !== "." &&
-    (field === "weight"
-      ? draft <= gramsToUnit(MAX_GRAMS, unit)
-      : Number.isInteger(draft) && draft <= MAX_REPS);
-
-  const checkOff = typed && !draftValid;
+  const { pad, setPad, draftValid, checkOff, confirmPad, closePad, cantSave } =
+    useDeckPad({
+      ref: props.ref,
+      setId: set.id,
+      what: "number",
+      valid: (text) =>
+        text !== "." &&
+        (field === "weight"
+          ? Number(text) <= gramsToUnit(MAX_GRAMS, unit)
+          : Number.isInteger(Number(text)) && Number(text) <= MAX_REPS),
+      save: saveDraft,
+      onPadOpen: props.onPadOpen,
+    });
 
   async function setWeight(grams: number) {
     const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
@@ -1212,19 +1473,8 @@ function Deck(props: {
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n));
 
-  // The pad's save in flight. It closes the pad at once, so a tap that comes
-  // meanwhile waits for it, and taps take effect in the order they came.
-  const saving = useRef<Promise<boolean> | null>(null);
-  const confirmPad = () => {
-    const save = saveDraft();
-    saving.current = save;
-    void save.then(() => {
-      if (saving.current === save) saving.current = null;
-    });
-    return save;
-  };
-  async function saveDraft() {
-    setPad(null);
+  async function saveDraft(text: string) {
+    const draft = Number(text);
     if (field === "reps") return setReps(draft);
     const next = typedWeight(
       unitToGrams(draft, unit),
@@ -1237,46 +1487,16 @@ function Deck(props: {
     return setWeight(next.grams);
   }
 
-  const cantSave = () =>
-    notify(
-      "Can't save that number",
-      "Fix it on the number pad, or tap the number to go back to the saved one.",
-    );
-  async function savePad() {
-    if (!typed) return saving.current ?? true;
-    if (draftValid) return confirmPad();
-    cantSave();
-    return false;
-  }
-  useImperativeHandle(props.ref, () => ({ setId: set.id, save: savePad }));
-
   const shown = (f: Field, value: number | null) =>
     pad && field === f
       ? pad.draft || "0"
       : value === null
         ? "–"
         : String(value);
-  const index = props.entry.sets.indexOf(set);
 
   return (
     <View>
-      <View
-        style={styles.marks}
-        accessible
-        accessibilityLabel={`Set ${index + 1} of ${props.entry.sets.length}`}
-      >
-        {props.entry.sets.map((s) => (
-          <View
-            key={s.id}
-            style={[
-              styles.mark,
-              s.id === set.id
-                ? styles.markHere
-                : s.completedAt !== null && styles.markDone,
-            ]}
-          />
-        ))}
-      </View>
+      <SetMarks entry={props.entry} setId={set.id} />
       <View style={styles.readout}>
         <Pressable
           onPress={() => press("weight")}
@@ -1317,20 +1537,7 @@ function Deck(props: {
           </Text>
         </Pressable>
         <View style={styles.grow} />
-        <Pressable
-          style={[
-            styles.bigCheck,
-            done && styles.checkDone,
-            checkOff && styles.disabled,
-          ]}
-          onPress={props.onToggle}
-          disabled={checkOff}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done, disabled: checkOff }}
-          accessibilityLabel="This set done"
-        >
-          <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
-        </Pressable>
+        <BigCheck done={done} disabled={checkOff} onToggle={props.onToggle} />
       </View>
       {props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
@@ -1381,6 +1588,176 @@ function Deck(props: {
             </View>
           )}
         </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * The deck for a timed set (docs/UI.md, "Timed sets"): one time with last
+ * time's beside it, and the stopwatch's button. Tapping the time opens the
+ * number pad in place of the button.
+ */
+function TimedDeck(props: {
+  ref: Ref<PadHandle>;
+  app: AppStore;
+  entry: EntryView;
+  set: SetRow;
+  hintS: number | null;
+  /** Last time's set at this position. */
+  lastS: number | null;
+  /** The stopwatch, while it runs on this set. */
+  stopwatch: Stopwatch | null;
+  /** The set's time came from the stopwatch, so Start says "Start again". */
+  timedBefore: boolean;
+  write: Write;
+  onStart(): void;
+  /** Keeps the time, or cancels the countdown. */
+  onStop(): void;
+  onToggle(): void;
+  onPadOpen(open: boolean): void;
+}) {
+  const styles = useStyles();
+  const { app, set, hintS, lastS, write } = props;
+  const running = useStopwatchState(props.stopwatch);
+  const counting = running !== null && running.countdown !== null;
+  const done = set.completedAt !== null;
+  const own = set.durationS || null;
+  const stored = own ?? hintS;
+  const { pad, setPad, draftValid, checkOff, confirmPad, closePad } =
+    useDeckPad({
+      ref: props.ref,
+      setId: set.id,
+      what: "time",
+      valid: (digits) => {
+        const seconds = digitsToSeconds(digits);
+        return seconds > 0 && seconds <= MAX_TIME_S;
+      },
+      save: (digits) =>
+        write((tx) => app.actions.setTime(tx, set.id, digitsToSeconds(digits))),
+      onPadOpen: props.onPadOpen,
+    });
+
+  const pressTime = () => {
+    if (pad) return closePad();
+    setPad({
+      draft: stored === null ? "" : secondsToDigits(stored),
+      fresh: true,
+    });
+  };
+
+  const seconds = running?.seconds ?? stored ?? 0;
+  const shown = pad
+    ? digitsLabel(pad.draft)
+    : counting
+      ? String(running.countdown)
+      : timeLabel(seconds);
+  const spoken = pad
+    ? `Time ${spokenTime(digitsToSeconds(pad.draft))}`
+    : counting
+      ? `Starts in ${running.countdown}`
+      : `Time ${spokenTime(seconds)}`;
+  const difference =
+    own !== null && lastS !== null && !running && !pad
+      ? timeDifference(own, lastS)
+      : null;
+
+  return (
+    <View>
+      <SetMarks entry={props.entry} setId={set.id} />
+      <View style={styles.readout}>
+        <Pressable
+          // Not `disabled`, or a screen reader calls the running time disabled.
+          onPress={running ? undefined : pressTime}
+          accessibilityRole={running ? "timer" : "button"}
+          accessibilityLabel={spoken}
+          accessibilityHint={
+            running
+              ? undefined
+              : pad
+                ? "Closes the number pad"
+                : "Opens the number pad"
+          }
+          style={[styles.field, pad && styles.fieldOn]}
+        >
+          <Text
+            role="readout"
+            style={[
+              styles.readoutText,
+              !pad && !running && own === null && styles.faintText,
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {shown}
+          </Text>
+        </Pressable>
+        <View style={styles.lastTime}>
+          {counting ? (
+            <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+              Get ready
+            </Text>
+          ) : (
+            lastS !== null && (
+              <View
+                accessible
+                accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
+              >
+                <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                  Last time
+                </Text>
+                <Text
+                  role="small"
+                  style={styles.lastTimeValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {timeLabel(lastS)}
+                </Text>
+                {difference && (
+                  <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                    {difference}
+                  </Text>
+                )}
+              </View>
+            )
+          )}
+        </View>
+        <BigCheck
+          done={done}
+          // The countdown and 0:00 aren't a time to log.
+          disabled={checkOff || running?.seconds === 0}
+          onToggle={props.onToggle}
+        />
+      </View>
+      {pad ? (
+        <View style={styles.padWrap}>
+          <NumberPad
+            decimals={false}
+            doneDisabled={!draftValid}
+            onKey={(k) => setPad((p) => p && pressTimeKey(p, k))}
+            onDone={() => void confirmPad()}
+          />
+        </View>
+      ) : (
+        // A logged set keeps its time. Unticking it brings Start back.
+        !done && (
+          <View style={[styles.editor, styles.timedButton]}>
+            {counting ? (
+              <Button
+                label="Cancel"
+                accessibilityLabel="Cancel the stopwatch"
+                onPress={props.onStop}
+              />
+            ) : running ? (
+              <Button label="Stop" kind="primary" onPress={props.onStop} />
+            ) : props.timedBefore ? (
+              <Button label="Start again" onPress={props.onStart} />
+            ) : (
+              <Button label="Start" kind="primary" onPress={props.onStart} />
+            )}
+          </View>
+        )
       )}
     </View>
   );
@@ -1452,6 +1829,8 @@ const useStyles = themedStyles((c, dark) => ({
   cellTodo: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
+  // A time is wider than a rep count.
+  cellWide: { width: "auto", minWidth: 36, paddingHorizontal: 6 },
   cellText: { fontSize: 16, fontWeight: "600" },
   faintText: { color: c.faint },
   onDone: { color: c.onDone },
@@ -1567,6 +1946,10 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   bigCheckText: { fontSize: 32, color: c.onPrimary },
+  // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
+  timedButton: { minHeight: 80, justifyContent: "center" },
+  lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },
+  lastTimeValue: { color: c.text, fontWeight: "600" },
   editor: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
   padWrap: { paddingTop: 8 },
   repStrip: { flexDirection: "row", gap: 8 },

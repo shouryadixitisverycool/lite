@@ -15,7 +15,8 @@ const KEY = "rest";
 
 // One at a time, so a slow write can't land after a newer one and a read sees the last write.
 let last: Promise<unknown> = Promise.resolve();
-const inOrder = <T>(run: () => Promise<T>): Promise<T> => {
+/** Queues a read or write of the key-value store behind the ones before it. */
+export const inOrder = <T>(run: () => Promise<T>): Promise<T> => {
   const next = last.then(run);
   last = next.catch(() => {});
   return next;

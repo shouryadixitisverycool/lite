@@ -19,7 +19,9 @@ import {
   type RunningWorkout,
   useActiveWorkout,
   useOpenWorkout,
+  useStopwatchState,
 } from "./active-workout";
+import { spokenTime, timeLabel } from "./stopwatch";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
 const NO_BAR = new Set(["/workout", "/add-friend"]);
@@ -65,7 +67,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** "Push A, 24 min" with the rest time on the right. One tap goes back to the workout. */
+/** "Push A, 24 min" with the rest time, or a timed set's stopwatch, on the right. One tap goes back to the workout. */
 export function WorkoutBar({
   workout,
   bottomInset,
@@ -75,7 +77,8 @@ export function WorkoutBar({
 }) {
   const styles = useStyles();
   const openWorkout = useOpenWorkout();
-  const { rest, restDirection } = useActiveWorkout();
+  const { rest, restDirection, stopwatch } = useActiveWorkout();
+  const timing = useStopwatchState(stopwatch);
   const up = restDirection === "up";
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -109,12 +112,25 @@ export function WorkoutBar({
           : state.phase === "ready"
             ? ", rest ready"
             : `, rest over ${state.label}`;
+  // Start ends the rest, so there's one of the two at most.
+  const timeText =
+    timing === null
+      ? restText
+      : timing.countdown !== null
+        ? `Starts in ${timing.countdown}`
+        : timeLabel(timing.seconds);
+  const timeSpoken =
+    timing === null
+      ? restSpoken
+      : timing.countdown !== null
+        ? `, stopwatch starts in ${timing.countdown}`
+        : `, stopwatch at ${spokenTime(timing.seconds)}`;
 
   return (
     <Pressable
       onPress={openWorkout}
       accessibilityRole="button"
-      accessibilityLabel={`Workout in progress, ${title}, ${elapsed}${restSpoken}`}
+      accessibilityLabel={`Workout in progress, ${title}, ${elapsed}${timeSpoken}`}
       accessibilityHint="Opens the workout"
       testID="workout-bar"
       style={({ pressed }) => [
@@ -136,9 +152,9 @@ export function WorkoutBar({
             {elapsed}
           </Text>
         </View>
-        {restText !== null && (
+        {timeText !== null && (
           <Text role="value" style={[styles.rest, inverted && styles.onInk]}>
-            {restText}
+            {timeText}
           </Text>
         )}
         <View style={[styles.chevron, inverted && styles.chevronOnInk]} />
