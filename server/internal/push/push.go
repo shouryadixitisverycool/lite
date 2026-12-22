@@ -350,8 +350,10 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 			}
 		}
 	}
+	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
 	var next *time.Time
-	if err := s.pool.QueryRow(ctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil || next == nil {
+	if err := s.pool.QueryRow(dbctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil || next == nil {
 		return idlePoll
 	}
 	// At least a second, so a row we can't update doesn't spin the loop.
@@ -419,6 +421,8 @@ type device struct {
 	ID    uuid.UUID
 	Token string
 	Muted []string
+	// HeardPR means this device already got the workout's PR alert.
+	HeardPR bool
 }
 
 func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
@@ -432,7 +436,9 @@ func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.M
 // alert was held or waiting for a retry counts. New visibility rules go here.
 func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id)
+		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id),
+		        EXISTS (SELECT 1 FROM push_sent x JOIN push_events p ON p.id = x.event_id
+		                WHERE x.device_id = d.id AND p.kind = 'friendPr' AND p.actor_id = $1 AND p.subject_id = $3)
 		 FROM workouts w
 		 JOIN friendships f ON f.user_id = $1 AND ($2 OR f.friend_id = w.owner_id)
 		 JOIN devices d ON d.user_id = f.friend_id
@@ -449,14 +455,11 @@ func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 func (s *Service) process(ctx context.Context, e event) error {
 	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	if !s.now().Before(e.Expires) {
-		return s.finish(ctx, e)
-	}
 	ok, err := s.isStillTrue(dbctx, e.Kind, e)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if !ok || !s.now().Before(e.Expires) {
 		return s.withdraw(dbctx, e)
 	}
 	if e.Kind == syncsvc.ActivityFinished {
@@ -483,7 +486,7 @@ func (s *Service) process(ctx context.Context, e event) error {
 	return s.finish(ctx, e)
 }
 
-// withdraw drops an alert that is no longer true. If nobody got it yet, it's
+// withdraw drops an alert that is no longer true or came too late. If nobody got it yet, it's
 // forgotten, so the real thing can still alert: a PR after a mistyped one, or a
 // reaction put back. A held PR alert it had taken over goes back in the queue.
 func (s *Service) withdraw(ctx context.Context, e event) error {
@@ -535,7 +538,7 @@ func payload(e event, d device) map[string]string {
 		// after an offline sign-out.
 		"d": d.ID.String(),
 	}
-	pr := e.WithPR && d.wants(syncsvc.ActivityPR)
+	pr := e.WithPR && !d.HeardPR && d.wants(syncsvc.ActivityPR)
 	switch {
 	case d.wants(e.Kind) && pr:
 		data["pr"] = "1"

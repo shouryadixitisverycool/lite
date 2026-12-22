@@ -322,6 +322,22 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, x.set(uuid.New(), w.ago(57*time.Minute), "weight"), x.set(uuid.New(), w.ago(5*time.Minute), "reps"))
 	w.want("the newer PR counts", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// A PR that synced too late doesn't silence the next one.
+	x = quietStart()
+	w.do(w.alice, x.set(uuid.New(), w.ago(57*time.Minute), "weight"))
+	w.want("expired while held", w.after(6*time.Minute))
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "reps"))
+	w.want("a fresh PR after it", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// Carol hears of the PR, bob's send fails, and the finish takes the PR over.
+	x = quietStart()
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.want("carol gets the PR", w.after(5*time.Minute), "carol friendPr")
+	clear(w.sender.fail)
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("only bob still needs it", w.after(0), "bob friendFinished+pr", "carol friendFinished")
+
 	// The finish and its PR come due together, as after a short outage.
 	x = quietStart()
 	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))

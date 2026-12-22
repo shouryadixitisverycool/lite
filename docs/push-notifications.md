@@ -9,7 +9,7 @@ iOS has no alerts. Apple only allows push with a paid developer account ($99 a y
 | Category | Who gets it | Sent | Too old after |
 |---|---|---|---|
 | `friendStarted` | All friends | 1 minute after the server hears of it, if the workout is still running | 15 minutes from the start |
-| `friendPr` | All friends | 5 minutes after the first PR, one alert for all of them | 1 hour from that set |
+| `friendPr` | All friends | 5 minutes after the server hears of the first PR, one alert for all of them | 1 hour from the newest PR set |
 | `friendFinished` | All friends | At once, if the workout has a completed set | 1 hour from the finish |
 | `reaction` | The workout's owner | After 30 seconds, if the reaction is still there | 24 hours |
 
