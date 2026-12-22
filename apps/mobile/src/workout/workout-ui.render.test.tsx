@@ -33,6 +33,7 @@ import {
   AccessibilityInfo,
   Alert,
   type AlertButton,
+  Animated,
   AppState,
   DeviceEventEmitter,
   Vibration,
@@ -2045,6 +2046,37 @@ describe("active workout", () => {
       expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
       expect(played).toEqual([]);
     });
+  });
+
+  it("pops the check for a set ticked here, not when another phone ticks it again", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+    const pops = jest.spyOn(Animated, "sequence");
+    await open();
+    pops.mockClear();
+    const set2 = () => screen.getByRole("checkbox", { name: "Set 2 done" });
+    await fireEvent.press(set2());
+    await waitFor(() => expect(set2()).toBeChecked());
+    expect(pops).toHaveBeenCalled();
+
+    // Another phone unticks it, then ticks it again.
+    const pull = async (completedAt: string | null, updatedMs: number) => {
+      const next = active();
+      const heavy = next.entries[0]?.sets[1];
+      if (!heavy) throw new Error("no set");
+      heavy.completedAt = completedAt;
+      net.server.next = [
+        { ...next, updatedAt: new Date(NOW + updatedMs).toISOString() },
+      ];
+      await net.changed();
+    };
+    await pull(null, 1000);
+    await waitFor(() => expect(set2()).not.toBeChecked());
+    pops.mockClear();
+    await pull(ago(0), 2000);
+    await waitFor(() => expect(set2()).toBeChecked());
+    expect(pops).not.toHaveBeenCalled();
   });
 
   it("celebrates a PR from a live tap, and never from a pull", async () => {

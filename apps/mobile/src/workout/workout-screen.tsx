@@ -200,6 +200,13 @@ export function WorkoutScreen({
   useEffect(() => {
     if (pr && !prStillDone(pr, view)) setPr(null);
   }, [pr, view]);
+  // The pop too, so a pull that ticks the set again stays still.
+  useEffect(() => {
+    const done = view.entries.some((e) =>
+      e.sets.some((x) => x.id === justTicked && x.completedAt !== null),
+    );
+    if (!done) setJustTicked(null);
+  }, [justTicked, view]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
   const write: Write = (fn) =>
@@ -431,7 +438,6 @@ export function WorkoutScreen({
       // Its rest goes with it. The rest after a later set stays.
       if (!saved) return;
       Haptic.tick();
-      setJustTicked(null);
       endRestOf(set.id);
       return;
     }
