@@ -1,0 +1,607 @@
+import {
+  type ExercisePrBests,
+  gramsToUnit,
+  readPriorExercisePrBests,
+  readSelfWorkoutDetail,
+  type SelfWorkoutDetailEntry,
+  type SqlDatabase,
+  type Uuid,
+  type WeightUnit,
+} from "@lite/core";
+import {
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppStore } from "@/data/app-store";
+import { writeLocal } from "@/data/write";
+import { durationLabel, setValueLabel } from "@/friends/logic";
+import {
+  countLabel,
+  groupSupersets,
+  muscleTags,
+  noteText,
+  rpeLabel,
+} from "@/friends/stats";
+import { DeltaStrip } from "@/history/components";
+import {
+  longDateLabel,
+  reactorNames,
+  shortDateLabel,
+  vsLastTimeItems,
+} from "@/history/logic";
+import { useSaveAsRoutine } from "@/history/save-routine";
+import { useSelfRead } from "@/history/use-self-read";
+import { confirmAction, notify } from "@/settings/confirm";
+import { Button } from "@/ui/button";
+import { Haptic } from "@/ui/haptic";
+import { Text, themedStyles } from "@/ui/theme";
+import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
+import { cleanNotes, workoutEdits } from "@/workout/edits";
+import { setLabels } from "@/workout/logic";
+import { PrArrow } from "@/workout/pr-mark";
+import {
+  bestsOf,
+  dialCentre,
+  dialLaps,
+  minutesBetween,
+  recordRows,
+  thousands,
+  timeRange,
+} from "@/workout/summary-logic";
+
+/**
+ * One of your finished workouts (UI v1 spec, "Finish"): the hour dial, sets
+ * and volume, new bests against the old ones, "vs last time", and every set
+ * with its records and who clapped. Title and notes edit in place; the
+ * workout can become a routine or be deleted. `done=1` is the screen right
+ * after Finish, which ends with Done instead of a back arrow.
+ */
+export default function SelfWorkoutScreen() {
+  const styles = useStyles();
+  const app = useAppStore();
+  const router = useRouter();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const { id, done } = useLocalSearchParams<{ id: string; done?: string }>();
+  const afterFinish = done === "1";
+  const read = useCallback(
+    async (db: SqlDatabase) => {
+      const detail = await readSelfWorkoutDetail(db, {
+        ownerId: app.ownerId,
+        workoutId: id,
+      });
+      if (!detail) return null;
+      // The old bests for each exercise that set a record, for "New bests".
+      const before: Record<Uuid, ExercisePrBests> = {};
+      for (const e of detail.entries) {
+        if (!e.sets.some((s) => s.prKinds.length > 0)) continue;
+        before[e.id] = await readPriorExercisePrBests(db, {
+          ownerId: app.ownerId,
+          exerciseId: e.exerciseId,
+          beforeStartedAt: detail.workout.startedAt,
+          excludeWorkoutId: detail.workout.id,
+        });
+      }
+      return { ...detail, before };
+    },
+    [app.ownerId, id],
+  );
+  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const { save, saving } = useSaveAsRoutine(id);
+  const [deleting, setDeleting] = useState(false);
+  // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
+  const left = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const drafts = useDrafts();
+  // The title as typed, so "Save as routine" names the routine what the field shows.
+  const titleDraft = useRef<string | null>(null);
+
+  const goBack = () =>
+    router.canGoBack() ? router.back() : router.replace("/history");
+  const header = (
+    <Stack.Screen options={{ title: "", headerShown: !afterFinish }} />
+  );
+  if (data === undefined || left.current) return header;
+
+  if (data === null) {
+    return (
+      <View style={styles.message}>
+        {header}
+        <Text role="heading">This workout is gone</Text>
+        <Text role="small">It was deleted, maybe on another device.</Text>
+        <View style={styles.messageAction}>
+          <Button label="Back" kind="primary" onPress={goBack} />
+        </View>
+      </View>
+    );
+  }
+
+  const { workout } = data;
+  if (workout.finishedAt === null) {
+    return (
+      <View style={styles.message}>
+        {header}
+        <Text role="heading">You're still training</Text>
+        <Text role="small">
+          This workout is open. Finish it to see its summary here.
+        </Text>
+        <View style={styles.messageAction}>
+          <Button
+            label="Go to workout"
+            kind="primary"
+            onPress={() => router.dismissTo("/workout")}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  const unit = app.weightUnit;
+  const edits = workoutEdits(app);
+  // Resolves false if the save failed, so the field goes back to the saved text.
+  const write = (fn: Parameters<typeof writeLocal>[1]) =>
+    writeLocal(app, fn)
+      .then(refresh)
+      .then(
+        () => true,
+        (e: unknown) => {
+          notify("Couldn't save", String(e));
+          return false;
+        },
+      );
+  const title = workout.title.trim() || "Workout";
+  const saveAsRoutine = () => {
+    // A title typed with the keyboard still up saves first, and names the routine.
+    drafts.flush();
+    save(titleDraft.current?.trim() || title);
+  };
+
+  const deleteNow = () => {
+    // Edits to a workout being deleted don't need saving.
+    drafts.drop();
+    setDeleting(true);
+    void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
+      () => {
+        Haptic.confirm();
+        // Already left by a back swipe, or another screen is on top: popping now
+        // would leave the wrong screen, so coming back shows the "gone" card instead.
+        if (!mounted.current || !navigation.isFocused()) return;
+        left.current = true;
+        goBack();
+      },
+      (e: unknown) => {
+        if (!mounted.current) return;
+        // Still here, so later edits save as usual.
+        drafts.keep();
+        setDeleting(false);
+        notify("Couldn't delete workout", String(e));
+      },
+    );
+  };
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const remove = () =>
+    void confirmAction({
+      title: "Delete workout?",
+      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && deleteNow());
+
+  const startMs = Date.parse(workout.startedAt);
+  const endMs = startMs + (data.durationMs ?? 0);
+  const minutes = minutesBetween(startMs, endMs);
+  const vs = data.vsLastTime;
+  const muscles = muscleTags(data.primaryMuscles, 4).join(", ");
+  const nameOf = (entry: SelfWorkoutDetailEntry) =>
+    entry.exerciseName ??
+    data.customExerciseNames[entry.exerciseId] ??
+    "Unknown exercise";
+  const records = data.entries.flatMap((e) => {
+    const before = data.before[e.id];
+    if (!before) return [];
+    // Core leaves warm-ups out of records.
+    const counted = e.sets.filter(
+      (s) => s.completedAt !== null && s.type !== "warmup",
+    );
+    const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
+    const rows = recordRows(kinds, before, bestsOf(counted), unit);
+    return rows.length > 0 ? [{ entry: e, rows }] : [];
+  });
+
+  return (
+    <View
+      style={[styles.screen, afterFinish && { paddingTop: insets.top + 12 }]}
+    >
+      {header}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.pad}>
+          <TitleInput
+            value={workout.title}
+            drafts={drafts}
+            onDraftChange={(t) => {
+              titleDraft.current = t;
+            }}
+            onCommit={(t) =>
+              write((tx) => edits.meta(tx, workout.id, { title: t }))
+            }
+          />
+          <Text role="small">{longDateLabel(startMs)}</Text>
+        </View>
+
+        <View style={styles.hero}>
+          <View
+            style={styles.dialColumn}
+            accessible
+            accessibilityLabel={`${durationLabel(endMs - startMs) ?? ""}, ${timeRange(startMs, endMs)}`}
+          >
+            <Dial
+              startMinute={new Date(startMs).getMinutes()}
+              minutes={minutes}
+            />
+            <Text role="minimum" style={styles.range}>
+              {timeRange(startMs, endMs)}
+            </Text>
+          </View>
+          <View style={styles.stats}>
+            <Stat value={thousands(data.completedSetCount)} label="sets" />
+            <Stat
+              value={thousands(gramsToUnit(data.totalVolumeG, unit))}
+              label={`${unit} lifted`}
+            />
+          </View>
+        </View>
+        {muscles.length > 0 && (
+          <Text role="small" style={styles.pad}>
+            {muscles}
+          </Text>
+        )}
+
+        {records.length > 0 && (
+          <View style={styles.block}>
+            <Text role="heading" accessibilityRole="header">
+              New bests
+            </Text>
+            {records.map(({ entry, rows }) => (
+              <View key={entry.id} style={styles.recordGroup}>
+                <Text style={styles.strong}>{nameOf(entry)}</Text>
+                {rows.map((r) => (
+                  <View
+                    key={r.kind}
+                    style={styles.record}
+                    accessible
+                    accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`}
+                  >
+                    <Text role="small" style={styles.grow}>
+                      {r.label}
+                    </Text>
+                    {r.before !== null && (
+                      <>
+                        <Text role="date" style={styles.was}>
+                          {r.before}
+                        </Text>
+                        <Text role="small">→</Text>
+                      </>
+                    )}
+                    <Text role="date">{r.after}</Text>
+                    <Text role="small">{r.unit}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {vs && (
+          <View style={styles.block}>
+            <Text role="heading" accessibilityRole="header">
+              vs last time
+            </Text>
+            <Text role="small">
+              {[
+                vs.matchedBy === "routine"
+                  ? "Same routine"
+                  : "Previous workout",
+                vs.previousTitle.trim() || "Workout",
+                shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            </Text>
+            <DeltaStrip items={vsLastTimeItems(vs, unit)} />
+          </View>
+        )}
+
+        <View style={styles.block}>
+          <NotesInput
+            value={workout.notes ?? ""}
+            placeholder="Add notes about this workout"
+            label="Workout notes"
+            drafts={drafts}
+            onCommit={(text) =>
+              write((tx) =>
+                edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
+              )
+            }
+          />
+        </View>
+
+        {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
+          const blocks = group.items.map((entry) => (
+            <ExerciseBlock
+              key={entry.id}
+              entry={entry}
+              name={nameOf(entry)}
+              unit={unit}
+              onOpen={() =>
+                router.push({
+                  pathname: "/exercises/[id]",
+                  params: { id: entry.exerciseId },
+                })
+              }
+            />
+          ));
+          if (group.supersetGroup === null) return blocks;
+          return (
+            <View key={`superset-${group.items[0]?.id}`} style={styles.block}>
+              <Text role="small">Superset</Text>
+              <View style={styles.superset}>{blocks}</View>
+            </View>
+          );
+        })}
+
+        <View style={styles.actions}>
+          <Button
+            label="Save as routine"
+            busy={saving}
+            disabled={deleting || data.completedSetCount === 0}
+            onPress={saveAsRoutine}
+          />
+          <Button
+            label="Delete workout"
+            kind="danger"
+            disabled={deleting || saving}
+            onPress={remove}
+          />
+        </View>
+      </ScrollView>
+      {afterFinish && (
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
+          <Text role="small">Your friends see this workout.</Text>
+          <Button
+            label="Done"
+            kind="primary"
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/")
+            }
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** The hour dial: one tick per minute, lit clockwise from the start minute; a second lap lights the inner ring (spec call 17). */
+function Dial(props: { startMinute: number; minutes: number }) {
+  const styles = useStyles();
+  const laps = dialLaps(props.minutes);
+  const centre = dialCentre(props.minutes);
+  return (
+    <View style={styles.dial}>
+      {[0, 1].flatMap((ring) =>
+        ring === 1 && props.minutes <= 60
+          ? []
+          : Array.from({ length: 60 }, (_, i) => (
+              // A full-size layer turned about the dial's centre, with the tick at its top.
+              <View
+                // biome-ignore lint/suspicious/noArrayIndexKey: a tick is its position on the dial
+                key={`${ring}-${i}`}
+                style={[
+                  styles.tickLayer,
+                  {
+                    transform: [
+                      { rotate: `${(props.startMinute + i) * 6}deg` },
+                    ],
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.tick,
+                    ring === 1 && styles.innerTick,
+                    i < (laps[ring] ?? 0) && styles.tickLit,
+                  ]}
+                />
+              </View>
+            )),
+      )}
+      <Text role="date" style={styles.dialValue}>
+        {centre.value}
+      </Text>
+      <Text role="minimum">{centre.unit}</Text>
+    </View>
+  );
+}
+
+function Stat(props: { value: string; label: string }) {
+  const styles = useStyles();
+  return (
+    <View>
+      <Text role="date" style={styles.stat}>
+        {props.value}
+      </Text>
+      <Text role="small">{props.label}</Text>
+    </View>
+  );
+}
+
+/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and claps. */
+function ExerciseBlock({
+  entry,
+  name,
+  unit,
+  onOpen,
+}: {
+  entry: SelfWorkoutDetailEntry;
+  name: string;
+  unit: WeightUnit;
+  onOpen: () => void;
+}) {
+  const styles = useStyles();
+  const labels = setLabels(entry.sets.map((s) => s.type));
+  const notes = noteText(entry.notes);
+  return (
+    <View style={styles.block}>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={name}
+        accessibilityHint="Shows this exercise's progress"
+        style={({ pressed }) => pressed && styles.pressed}
+      >
+        <Text style={styles.strong}>{name}</Text>
+      </Pressable>
+      {notes && <Text role="small">{notes}</Text>}
+      {entry.sets.map((set, i) => {
+        const value = setValueLabel(set, unit);
+        const rpe = rpeLabel(set.rpe);
+        const who = reactorNames(set.reactions);
+        const pr = set.prKinds.length > 0;
+        const label = labels[i] ?? "Set";
+        return (
+          <View key={set.id} style={styles.setBlock}>
+            <View style={styles.setRow}>
+              <View
+                style={styles.cell}
+                accessible
+                accessibilityLabel={`Set ${label}${pr ? ", new best" : ""}`}
+              >
+                {pr && (
+                  <View style={styles.cellArrow}>
+                    <PrArrow size={8} />
+                  </View>
+                )}
+                <Text style={styles.cellText}>{label}</Text>
+              </View>
+              <Text role="value">{value || "Done"}</Text>
+              {rpe && <Text role="small">{rpe}</Text>}
+            </View>
+            {set.reactions.length > 0 && (
+              <Text
+                role="small"
+                style={styles.reactions}
+                accessibilityLabel={`${who} reacted to this set`}
+              >
+                Clapped by {who}
+              </Text>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const DIAL = 120;
+
+const useStyles = themedStyles((c) => ({
+  screen: { flex: 1, backgroundColor: c.background },
+  scroll: { paddingBottom: 24 },
+  pad: { paddingHorizontal: 16, paddingBottom: 12 },
+  grow: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.6 },
+  strong: { fontWeight: "600" },
+  message: { padding: 16, gap: 6 },
+  messageAction: { marginTop: 12, alignItems: "flex-start" },
+  hero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 24,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  dialColumn: { alignItems: "center" },
+  range: { marginTop: 4 },
+  dial: {
+    width: DIAL,
+    height: DIAL,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tickLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: DIAL,
+    height: DIAL,
+    alignItems: "center",
+  },
+  tick: {
+    width: 2.5,
+    height: 9,
+    marginTop: 4,
+    borderRadius: 1,
+    backgroundColor: c.line,
+  },
+  innerTick: { marginTop: 16 },
+  tickLit: { backgroundColor: c.primary },
+  dialValue: { fontSize: 36, lineHeight: 36 },
+  stats: { gap: 12 },
+  stat: { fontSize: 44, lineHeight: 44 },
+  block: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 6,
+    borderTopWidth: 1,
+    borderColor: c.line,
+  },
+  recordGroup: { marginTop: 6 },
+  record: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    paddingVertical: 2,
+  },
+  was: { color: c.muted },
+  superset: { borderLeftWidth: 2, borderColor: c.line, marginLeft: -16 },
+  setBlock: { gap: 2 },
+  setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cell: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    // Every set on a finished workout is logged, so every cell is the done colour.
+    backgroundColor: c.done,
+  },
+  cellArrow: { position: "absolute", top: 3, right: 3 },
+  cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
+  reactions: { marginLeft: 48 },
+  actions: {
+    gap: 4,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderColor: c.line,
+  },
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    gap: 12,
+    backgroundColor: c.background,
+  },
+}));

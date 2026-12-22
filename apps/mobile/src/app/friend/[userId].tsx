@@ -50,10 +50,11 @@ import {
   oneRmLabel,
   streakLabel,
   volumeLabel,
-  volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { compactVolume } from "@/history/logic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { ActionSheet } from "@/workout/components";
 
 const PAGE = 20;
 const CALENDAR_DAYS = 90;
@@ -84,6 +85,8 @@ export default function FriendProfileScreen() {
   } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [allPrs, setAllPrs] = useState(false);
+  // Remove friend lives in the ••• sheet, then a confirm, so no single tap removes anyone.
+  const [menu, setMenu] = useState(false);
 
   const read = useCallback(
     (db: SqlDatabase, nowMs: number) =>
@@ -180,25 +183,25 @@ export default function FriendProfileScreen() {
 
   const hidden = removedIds.has(userId);
   const name = hidden ? "Friend" : (data?.owner.displayName ?? "Friend");
+  // Stable, so the header isn't reset on every render.
+  const headerRight = useCallback(
+    () => (
+      <MenuButton label={`More for ${name}`} onPress={() => setMenu(true)} />
+    ),
+    [name],
+  );
   const header = <Stack.Screen options={{ title: name }} />;
   if (!hidden && data === undefined) return header;
+  const menuHeader = <Stack.Screen options={{ title: name, headerRight }} />;
   if (hidden || data === null || data === undefined)
     return (
       <View style={styles.screen}>
         {header}
-        <Card>
-          <Text style={styles.goneTitle}>You're no longer friends.</Text>
-          <Text style={styles.muted}>
-            To see their workouts again, one of you sends a new invite.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button
-              label="Back to friends"
-              kind="primary"
-              onPress={goToFriends}
-            />
-          </View>
-        </Card>
+        <Text role="heading">You're no longer friends.</Text>
+        <Text role="small">
+          To see their workouts again, one of you sends a new invite.
+        </Text>
+        <Button label="Back to friends" kind="primary" onPress={goToFriends} />
       </View>
     );
 
@@ -228,16 +231,29 @@ export default function FriendProfileScreen() {
         />
       }
     >
-      {header}
+      {menuHeader}
+      <ActionSheet
+        visible={menu}
+        title={name}
+        onClose={() => setMenu(false)}
+        actions={[
+          {
+            label: "Remove friend",
+            danger: true,
+            disabled: removing.has(data.owner.userId),
+            onPress: () => remove(data.owner),
+          },
+        ]}
+      />
       <View style={styles.hero}>
-        <Avatar name={name} size={64} />
+        <Avatar name={name} size={56} />
         <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={1}>
+          <Text role="title" numberOfLines={2}>
             {name}
           </Text>
-          <Text style={styles.muted}>
+          <Text role="small">
             {countLabel(data.stats.totalWorkouts, "workout")}
-            {since ? ` · friends since ${since}` : ""}
+            {since ? `, friends since ${since}` : ""}
           </Text>
         </View>
       </View>
@@ -256,14 +272,12 @@ export default function FriendProfileScreen() {
 
       <View style={styles.streakRow}>
         <View
-          style={[styles.streak, styles.streakMain]}
+          style={styles.streak}
           accessible
           accessibilityLabel={`Current streak: ${streakLabel(data.streak.currentStreakWeeks)} in a row`}
         >
-          <Text style={styles.streakValue}>
-            {data.streak.currentStreakWeeks}
-          </Text>
-          <Text style={styles.streakLabel}>
+          <Text role="date">{data.streak.currentStreakWeeks}</Text>
+          <Text role="small">
             {data.streak.currentStreakWeeks === 1 ? "week" : "weeks"} in a row
           </Text>
         </View>
@@ -272,20 +286,16 @@ export default function FriendProfileScreen() {
           accessible
           accessibilityLabel={`Longest streak: ${streakLabel(data.streak.longestStreakWeeks)}`}
         >
-          <Text style={styles.streakValue}>
-            {data.streak.longestStreakWeeks}
-          </Text>
-          <Text style={styles.streakLabel}>best streak</Text>
+          <Text role="date">{data.streak.longestStreakWeeks}</Text>
+          <Text role="small">best streak</Text>
         </View>
         <View
           style={styles.streak}
           accessible
           accessibilityLabel={`${countLabel(data.stats.workoutsLast30Days, "workout")} in the last 30 days`}
         >
-          <Text style={styles.streakValue}>
-            {data.stats.workoutsLast30Days}
-          </Text>
-          <Text style={styles.streakLabel}>last 30 days</Text>
+          <Text role="date">{data.stats.workoutsLast30Days}</Text>
+          <Text role="small">last 30 days</Text>
         </View>
       </View>
 
@@ -309,7 +319,8 @@ export default function FriendProfileScreen() {
             { label: "Workouts", value: String(data.stats.totalWorkouts) },
             {
               label: "Volume",
-              value: volumeOrZero(data.stats.totalVolumeG, app.weightUnit),
+              // Compact, so six figures fit a third of the width.
+              value: compactVolume(data.stats.totalVolumeG, app.weightUnit),
             },
             { label: "Sets", value: String(data.stats.totalCompletedSets) },
           ]}
@@ -337,12 +348,14 @@ export default function FriendProfileScreen() {
                 accessible
                 accessibilityLabel={`${pr.exerciseName ?? "Unknown exercise"}, ${setValueLabel({ ...pr, durationS: null, distanceM: null }, app.weightUnit)}, ${oneRmLabel(pr.estimated1RmG, app.weightUnit)}`}
               >
-                <Text style={styles.prRank}>{i + 1}</Text>
+                <Text role="date" style={styles.prRank}>
+                  {i + 1}
+                </Text>
                 <View style={styles.prBody}>
                   <Text style={styles.prName} numberOfLines={1}>
                     {pr.exerciseName ?? "Unknown exercise"}
                   </Text>
-                  <Text style={styles.muted}>
+                  <Text role="small">
                     {whenLabel(Date.parse(pr.achievedAt), serverNowMs)}
                   </Text>
                 </View>
@@ -353,7 +366,7 @@ export default function FriendProfileScreen() {
                       app.weightUnit,
                     )}
                   </Text>
-                  <Text style={styles.muted}>
+                  <Text role="small">
                     {oneRmLabel(pr.estimated1RmG, app.weightUnit)}
                   </Text>
                 </View>
@@ -376,9 +389,7 @@ export default function FriendProfileScreen() {
 
       <SectionTitle title="Workouts" />
       {workouts.length === 0 ? (
-        <Card>
-          <Text style={styles.muted}>No finished workouts yet.</Text>
-        </Card>
+        <Text role="small">No finished workouts yet.</Text>
       ) : (
         workouts.map((w) => (
           <WorkoutRow
@@ -398,16 +409,29 @@ export default function FriendProfileScreen() {
           onPress={() => loadMore(next)}
         />
       )}
-
-      <View style={styles.footer}>
-        <Button
-          label="Remove friend"
-          kind="danger"
-          busy={removing.has(data.owner.userId)}
-          onPress={() => remove(data.owner)}
-        />
-      </View>
     </ScrollView>
+  );
+}
+
+/** "•••" in the stack header. Its own component, since React Navigation calls `headerRight` as a plain function. */
+function MenuButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+    >
+      <Text style={styles.menuDots}>•••</Text>
+    </Pressable>
   );
 }
 
@@ -455,12 +479,9 @@ function LiveCard({
         <View style={styles.liveHead}>
           <LiveDot />
           <Text style={styles.liveTitle}>Training now</Text>
-          {elapsed && elapsed !== status && (
-            <Text style={styles.muted}>{elapsed}</Text>
-          )}
+          {elapsed && elapsed !== status && <Text role="small">{elapsed}</Text>}
         </View>
-        {title && <Text style={styles.liveWorkout}>{title}</Text>}
-        <Text>{status}</Text>
+        <Text role="small">{[title, status].filter(Boolean).join(", ")}</Text>
       </Pressable>
       {profile.livePrSets.map(({ set, exerciseId, reactions }) => {
         const exercise = exerciseId
@@ -470,15 +491,10 @@ function LiveCard({
         const label = [exercise, value].filter(Boolean).join(" ");
         return (
           <View key={set.id} style={styles.livePr}>
-            <View style={styles.livePrPill}>
-              <Text style={styles.livePrTag}>PR</Text>
-              {exercise && (
-                <Text style={styles.livePrText} numberOfLines={1}>
-                  {exercise}
-                </Text>
-              )}
-              {value ? <Text style={styles.livePrValue}>{value}</Text> : null}
-            </View>
+            <Text style={styles.livePrText}>
+              New best {exercise}
+              {value ? <Text style={styles.livePrValue}> {value}</Text> : null}
+            </Text>
             <ReactionChip
               label={`${profile.owner.displayName}'s ${label} PR`}
               summary={reactionSummary(reactions, selfId, profile.ownerNames)}
@@ -512,7 +528,7 @@ function ConsistencyCalendar({
     >
       <View style={styles.calendar}>
         <View style={styles.calColumn}>
-          <Text style={styles.calMonth}> </Text>
+          <View style={styles.calMonthSlot} />
           {WEEKDAYS.map((d, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: weekdays are positional
             <Text key={i} style={styles.calWeekday}>
@@ -530,9 +546,11 @@ function ConsistencyCalendar({
               key={week[0]?.date}
               style={[styles.calColumn, styles.calWeek]}
             >
-              <Text style={styles.calMonth} numberOfLines={1}>
-                {showMonth && first ? monthLabel(first.date) : " "}
-              </Text>
+              <View style={styles.calMonthSlot}>
+                {showMonth && first ? (
+                  <Text style={styles.calMonth}>{monthLabel(first.date)}</Text>
+                ) : null}
+              </View>
               {week.map((d) => (
                 <View
                   key={d.date}
@@ -548,7 +566,7 @@ function ConsistencyCalendar({
           );
         })}
       </View>
-      <Text style={styles.calSummary}>
+      <Text role="small" style={styles.calSummary}>
         {countLabel(trainedCount, "training day")} in the last {days} days
       </Text>
     </View>
@@ -577,7 +595,7 @@ function WorkoutRow({
     countLabel(summary.completedSetCount, "set"),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const top = summary.exercises
     .slice(0, 3)
     .map((e) => nameOf(e.exerciseId) ?? "Unknown exercise");
@@ -592,12 +610,12 @@ function WorkoutRow({
         <Text style={styles.rowTitle} numberOfLines={1}>
           {title}
         </Text>
-        {when ? <Text style={styles.muted}>{when}</Text> : null}
+        {when ? <Text role="small">{when}</Text> : null}
       </View>
-      <Text style={styles.rowTotals}>{totals}</Text>
+      <Text role="small">{totals}</Text>
       <TagRow labels={muscleTags(summary.primaryMuscles)} />
       {top.length > 0 && (
-        <Text style={styles.muted} numberOfLines={2}>
+        <Text role="small" numberOfLines={2}>
           {top.join(", ")}
           {more > 0 ? ` and ${more} more` : ""}
         </Text>
@@ -612,111 +630,80 @@ function WorkoutRow({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   muted: { color: c.muted, fontSize: 14 },
   pressed: { opacity: 0.7 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  hero: { flexDirection: "row", alignItems: "center", gap: 16, padding: 4 },
+  menu: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuDots: { fontSize: 16, fontWeight: "600", letterSpacing: 1 },
+  hero: { flexDirection: "row", alignItems: "center", gap: 16 },
   heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 26, fontWeight: "700" },
   live: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-    backgroundColor: c.surface,
-    borderWidth: 1,
-    borderColor: c.success,
-  },
-  liveBody: { gap: 6 },
-  liveHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-  liveTitle: { flex: 1, fontSize: 17, fontWeight: "700", color: c.success },
-  liveWorkout: { fontSize: 16, fontWeight: "600" },
-  livePr: { flexDirection: "row", alignItems: "center", gap: 8 },
-  livePrPill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
+    paddingVertical: 12,
     gap: 8,
-    minHeight: 32,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    backgroundColor: c.pr,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: c.line,
   },
-  livePrTag: { fontSize: 12, fontWeight: "800" },
-  livePrText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
-  livePrValue: {
-    fontSize: 14,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  streakRow: { flexDirection: "row", gap: 8 },
-  streak: {
-    flex: 1,
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    backgroundColor: c.surface,
-    gap: 2,
-  },
-  streakMain: { backgroundColor: c.secondary },
-  streakValue: {
-    fontSize: 28,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  streakLabel: { fontSize: 12, color: c.muted, textAlign: "center" },
+  liveBody: { gap: 4 },
+  liveHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  liveTitle: { flex: 1, fontWeight: "600" },
+  livePr: { flexDirection: "row", alignItems: "center", gap: 12 },
+  livePrText: { flex: 1, fontSize: 14 },
+  livePrValue: { fontWeight: "600" },
+  streakRow: { flexDirection: "row", gap: 16 },
+  streak: { flex: 1 },
   calendar: { flexDirection: "row", gap: 3, justifyContent: "center" },
   calColumn: { gap: 3, alignItems: "center" },
   calWeek: { flex: 1, maxWidth: 22 },
   calWeekday: {
     height: 16,
-    fontSize: 10,
+    fontSize: 13,
     lineHeight: 16,
     color: c.muted,
     width: 14,
   },
-  calMonth: { height: 14, fontSize: 10, color: c.muted, lineHeight: 14 },
+  calMonthSlot: { height: 16, alignSelf: "stretch" },
+  // Out of the flow and wider than its week column, so "Oct" isn't cut to "O…"; the next label is a month away.
+  calMonth: {
+    position: "absolute",
+    left: 0,
+    width: 44,
+    fontSize: 13,
+    lineHeight: 16,
+    color: c.muted,
+  },
   calDay: {
     width: "100%",
     aspectRatio: 1,
     maxHeight: 16,
     maxWidth: 16,
     minWidth: 10,
-    borderRadius: 4,
+    // Small cells take the set marks' radius (spec call 10); 8 would make them dots.
+    borderRadius: 3,
     backgroundColor: c.secondary,
   },
   calOut: { backgroundColor: "transparent" },
-  calOn: { backgroundColor: c.success },
-  calToday: { borderWidth: 1.5, borderColor: c.primary },
-  calSummary: {
-    fontSize: 13,
-    color: c.muted,
-    marginTop: 10,
-    textAlign: "center",
-  },
+  calOn: { backgroundColor: c.text },
+  calToday: { borderWidth: 1.5, borderColor: c.text },
+  calSummary: { marginTop: 10, textAlign: "center" },
   prRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
-  divider: { borderTopWidth: 1, borderTopColor: c.secondary, paddingTop: 10 },
-  prRank: {
-    width: 22,
-    fontSize: 15,
-    fontWeight: "700",
-    color: c.muted,
-    textAlign: "center",
-  },
+  divider: { borderTopWidth: 1, borderTopColor: c.line },
+  prRank: { width: 24, color: c.muted, textAlign: "center" },
   prBody: { flex: 1, gap: 2 },
-  prName: { fontSize: 15, fontWeight: "600" },
+  prName: { fontWeight: "600" },
   prNumbers: { alignItems: "flex-end", gap: 2 },
-  prValue: { fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  prCount: { fontSize: 13, fontWeight: "700", color: c.primary },
+  prValue: { fontWeight: "600" },
+  prCount: { fontSize: 14, fontWeight: "600" },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  rowTitle: { flex: 1, fontSize: 17, fontWeight: "700" },
-  rowTotals: { fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  footer: { alignItems: "center", marginTop: 12 },
+  rowTitle: { flex: 1, fontWeight: "600" },
 }));

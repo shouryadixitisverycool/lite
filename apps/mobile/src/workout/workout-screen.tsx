@@ -1,0 +1,1553 @@
+import {
+  DEFAULT_REST_SECONDS,
+  type ExerciseItem,
+  epley1RM,
+  formatWeight,
+  gramsToUnit,
+  type PrKind,
+  resolveExercise,
+  restSecondsAfter,
+  type SetType,
+  type SyncStoreTx,
+  startRest,
+  type Uuid,
+  unitToGrams,
+} from "@lite/core";
+import { Stack, useNavigation, usePathname, useRouter } from "expo-router";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { Modal, Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { type AppStore, useAppStore } from "@/data/app-store";
+import { exerciseSubtitle } from "@/exercises/logic";
+import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { durationLabel, setValueLabel } from "@/friends/logic";
+import { countLabel, oneRmLabel } from "@/friends/stats";
+import {
+  type KnownSetType,
+  moveEntry,
+  nextSetType,
+  prBannerTitle,
+  REST_OPTIONS,
+  restLabel,
+  SET_TYPE_HINTS,
+  SET_TYPE_LABELS,
+  SET_TYPES,
+} from "@/history/logic";
+import { confirmAction, notify } from "@/settings/confirm";
+import { type SyncTrouble, syncTrouble } from "@/settings/logic";
+import { Button } from "@/ui/button";
+import { Haptic } from "@/ui/haptic";
+import { NumberPad } from "@/ui/number-pad";
+import { NumberStepper } from "@/ui/number-stepper";
+import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
+import { type PadState, padPress } from "@/ui/stepper-logic";
+import { tabForPath } from "@/ui/tab-paths";
+import { fonts, Text, themedStyles } from "@/ui/theme";
+import { useActiveWorkout } from "./active-workout";
+import { Barbell } from "./barbell";
+import {
+  ActionSheet,
+  type Drafts,
+  NotesInput,
+  PrBanner,
+  type SheetAction,
+  TitleInput,
+  useDrafts,
+} from "./components";
+import { cleanNotes, workoutEdits } from "./edits";
+import {
+  deckTarget,
+  type Focus,
+  hintFor,
+  lastTimeLabel,
+  MAX_REPS,
+  progress,
+  repWindow,
+  setLabels,
+  type WeightReps,
+} from "./logic";
+import { PrMark } from "./pr-mark";
+import type { EntryView, SetRow, WorkoutView } from "./read-workout";
+import { RestBar } from "./rest-bar";
+import { WorkoutFinishedError } from "./set-actions";
+
+const now = () => new Date().toISOString();
+
+/** How long the PR banner stays before it tucks itself away. */
+const PR_BANNER_MS = 6000;
+
+/** The deck's number pad, for a check, Finish or another set that comes before its Done. */
+interface PadHandle {
+  setId: Uuid;
+  /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
+  save(): Promise<boolean>;
+}
+
+type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
+
+type SheetState =
+  | { kind: "workout" }
+  | { kind: "entry"; entryId: Uuid }
+  | { kind: "rest"; entryId: Uuid }
+  | { kind: "set"; entryId: Uuid; setId: Uuid }
+  | null;
+
+interface PrMoment {
+  setId: Uuid;
+  exerciseId: Uuid;
+  kinds: PrKind[];
+  /** Bumps on every PR, so a second PR restarts the banner's timer. */
+  seq: number;
+}
+
+/**
+ * The workout screen (UI v1 spec, "Workout"): the exercises scroll on top and
+ * the set you're on sits in the pinned deck with the rest strip. The title,
+ * notes, set types, order and rest edit as you go, and a PR shows the moment
+ * it lands.
+ */
+export function WorkoutScreen({
+  view,
+  refresh,
+  catalog,
+  onEnding,
+  onLeave,
+}: {
+  view: WorkoutView;
+  refresh: () => Promise<void>;
+  catalog: Pick<ExerciseCatalog, "customById">;
+  /** True while Finish or Discard saves, so the route doesn't leave too. False hands leaving back to the route. */
+  onEnding: (ending: boolean) => void;
+  /** Back to the screen underneath. The workout keeps running. */
+  onLeave: () => void;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
+  const router = useRouter();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
+  const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  const edits = workoutEdits(app);
+  // The exercise or set the user picked. Null follows the current set.
+  const [focus, setFocus] = useState<Focus>(null);
+  // The deck's number pad covers the rest strip, which stays mounted under it.
+  const [padOpen, setPadOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  // The entry whose note field is open, and a counter that focuses it.
+  const [noteFor, setNoteFor] = useState<{ entryId: Uuid; n: number } | null>(
+    null,
+  );
+  // Bumped to open and focus the workout notes field.
+  const [notesFocus, setNotesFocus] = useState(0);
+  const drafts = useDrafts();
+  // Set synchronously, so a second Finish before the re-read can't push the summary twice.
+  const finishing = useRef(false);
+  // Sets whose check is being written.
+  const toggling = useRef(new Set<Uuid>());
+  const pad = useRef<PadHandle>(null);
+  const { rest, setRest } = useActiveWorkout();
+  const [pr, setPr] = useState<PrMoment | null>(null);
+  const prSeq = useRef(0);
+  const trouble = useSyncTrouble(app, view.unsynced, refresh);
+  useMinuteTick();
+
+  useEffect(() => {
+    if (!pr) return;
+    const t = setTimeout(() => setPr(null), PR_BANNER_MS);
+    return () => clearTimeout(t);
+  }, [pr]);
+  // The moment ends for good once its set is unticked, deleted or loses the
+  // PR, so a pull that re-completes it never brings the banner back.
+  useEffect(() => {
+    if (pr && !prStillDone(pr, view)) setPr(null);
+  }, [pr, view]);
+
+  // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
+  const write: Write = (fn) =>
+    app.store
+      .transaction(fn)
+      .then(() => app.sync.trigger("local_write"))
+      .then(refresh)
+      .then(
+        () => true,
+        (e: unknown) => {
+          // A tap queued behind Finish. The finish already re-read the screen.
+          if (e instanceof WorkoutFinishedError) return false;
+          notify("Couldn't save", String(e));
+          return false;
+        },
+      );
+
+  const p = progress(view.entries);
+  const workoutId = view.id;
+  const startedMs = Date.parse(view.startedAt);
+  const exerciseOf = (exerciseId: Uuid) =>
+    resolveExercise(exerciseId, catalog.customById);
+  const nameOf = (exerciseId: Uuid) =>
+    exerciseOf(exerciseId)?.name ?? "Unknown exercise";
+  const target = deckTarget(view.entries, focus, p.currentSetId);
+  const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
+  const notSynced =
+    trouble === "stopped" && view.unsynced > 0
+      ? `, ${view.unsynced} not synced yet`
+      : "";
+
+  const discardNow = () => {
+    // The title and note edits go with the workout.
+    drafts.drop();
+    onEnding(true);
+    void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
+      if (saved) {
+        setRest(null);
+        setPr(null);
+      }
+      // Still here, so later edits save as usual.
+      else drafts.keep();
+      onEnding(false);
+    });
+  };
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const discard = () =>
+    void confirmAction({
+      title: "Discard workout?",
+      message: `${
+        p.done > 0
+          ? `This deletes the workout and its ${countLabel(p.done, "logged set")}.`
+          : "Nothing is logged yet."
+      } You can't undo this.`,
+      confirm: "Discard",
+      destructive: true,
+    }).then((ok) => ok && discardNow());
+
+  // A number still on the pad, saved before the deck moves on. False if it can't be.
+  const savePad = async () => !pad.current || pad.current.save();
+  const pick = async (next: Focus) => {
+    if (await savePad()) setFocus(next);
+  };
+
+  // Finish deletes the planned sets, then shows the summary (spec, "Finish").
+  const finishNow = () => {
+    if (finishing.current) return;
+    finishing.current = true;
+    setConfirming(false);
+    // A title or note typed with the keyboard still up saves first.
+    drafts.flush();
+    onEnding(true);
+    void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
+      (saved) => {
+        if (!saved) {
+          finishing.current = false;
+          return onEnding(false);
+        }
+        setRest(null);
+        setPr(null);
+        // The summary, with "vs last time", is the reward for finishing. Skip it
+        // if a slow write let the user move on, so it doesn't cover their next screen.
+        // Replace, so back from the summary goes home, not to an ended workout.
+        if (navigation.isFocused())
+          router.replace({
+            pathname: "/history/[id]",
+            params: { id: workoutId, done: "1" },
+          });
+        else onEnding(false);
+      },
+    );
+  };
+  const finish = async () => {
+    if (p.done === 0) {
+      void confirmAction({
+        title: "Nothing logged yet",
+        message:
+          "A workout needs at least one done set to finish. Discard it instead?",
+        confirm: "Discard",
+        destructive: true,
+      }).then((ok) => ok && discardNow());
+      return;
+    }
+    // A number still on the pad saves first. One that can't be saved stays there to fix.
+    if (!(await savePad())) return;
+    setConfirming(true);
+  };
+
+  const move = (entryId: Uuid, direction: -1 | 1) => {
+    const next = moveEntry(
+      view.entries.map((e) => e.id),
+      entryId,
+      direction,
+    );
+    if (next) void write((tx) => edits.reorder(tx, workoutId, next));
+  };
+
+  const removeEntry = (entry: EntryView) => {
+    const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
+    const done = entry.sets.filter((s) => s.completedAt !== null).length;
+    if (done === 0) return go();
+    void confirmAction({
+      title: `Remove ${nameOf(entry.exerciseId)}?`,
+      message: `Its ${countLabel(done, "logged set")} will be deleted.`,
+      confirm: "Remove",
+      destructive: true,
+    }).then((ok) => ok && go());
+  };
+
+  // Logs or unlogs a set. Logging starts its rest and may land a PR; from the deck it also moves the deck on.
+  async function toggle(entry: EntryView, set: SetRow, fromDeck: boolean) {
+    // One write per set at a time, so a quick second tap neither undoes the
+    // set nor restarts the rest timer.
+    if (toggling.current.has(set.id)) return;
+    toggling.current.add(set.id);
+    try {
+      // The number on the pad is what the user sees, so it's what gets logged.
+      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
+      await toggleNow(entry, set, fromDeck);
+    } finally {
+      toggling.current.delete(set.id);
+    }
+  }
+
+  async function toggleNow(entry: EntryView, set: SetRow, fromDeck: boolean) {
+    if (set.completedAt !== null) {
+      await write((tx) => app.actions.uncompleteSet(tx, set.id));
+      return;
+    }
+    const out: { earned: PrKind[] | null } = { earned: null };
+    const saved = await write(async (tx) => {
+      out.earned = await app.actions.completeSet(tx, set.id, now());
+    });
+    const { earned } = out;
+    // Null: a second tap on a set that was already done. No haptic, no new rest.
+    if (!saved || earned === null) return;
+    // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
+    if (earned.length > 0) Haptic.success();
+    else Haptic.confirm();
+    const types = entry.sets.map((x) => x.type);
+    const s = restSecondsAfter(
+      types,
+      entry.sets.indexOf(set),
+      entry.restSeconds,
+    );
+    setRest(s === null ? null : startRest(Date.now(), s));
+    if (earned.length > 0) {
+      prSeq.current += 1;
+      setPr({
+        setId: set.id,
+        exerciseId: entry.exerciseId,
+        kinds: earned,
+        seq: prSeq.current,
+      });
+    }
+    if (fromDeck) setFocus((f) => f && { entryId: f.entryId, setId: null });
+  }
+
+  const sheetEntry =
+    sheet && sheet.kind !== "workout"
+      ? view.entries.find((e) => e.id === sheet.entryId)
+      : undefined;
+  const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
+
+  const deckEntry = view.entries.find((e) => e.id === target.entryId);
+  const deckIndex =
+    deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
+  const deckSet = deckEntry?.sets[deckIndex];
+
+  const deleteSet = (set: SetRow) => {
+    const go = () => {
+      setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
+      void write((tx) => edits.deleteSet(tx, set.id));
+    };
+    if (set.completedAt === null) return go();
+    // A logged set can hold PRs, and later ones recompute without it.
+    void confirmAction({
+      title: "Delete this set?",
+      message: "It's logged, and you can't undo this.",
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && go());
+  };
+
+  const content: SheetContent | null = (() => {
+    if (sheet?.kind === "workout")
+      return {
+        title: view.title.trim() || "Workout",
+        subtitle: `${p.done} of ${p.total} sets done`,
+        actions: [
+          // The leave control took Friends' header spot. The bar on Friends comes back here.
+          { label: "Friends", onPress: () => router.push("/friends") },
+          {
+            label: view.notes === null ? "Add notes" : "Edit notes",
+            onPress: () => setNotesFocus((n) => n + 1),
+          },
+          { label: "Discard workout", danger: true, onPress: discard },
+        ],
+      };
+    if (!sheetEntry) return null;
+    const name = nameOf(sheetEntry.exerciseId);
+    if (sheet?.kind === "entry")
+      return {
+        title: name,
+        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`,
+        actions: entryActions({
+          entry: sheetEntry,
+          index: sheetIndex,
+          count: view.entries.length,
+          name,
+          onMove: (d) => move(sheetEntry.id, d),
+          onNote: () =>
+            setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
+          onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
+          onRemove: () => removeEntry(sheetEntry),
+        }),
+      };
+    if (sheet?.kind === "rest")
+      return {
+        title: "Rest timer",
+        subtitle: `After each set of ${name}`,
+        actions: REST_OPTIONS.map((seconds) => ({
+          label: restLabel(seconds, DEFAULT_REST_SECONDS),
+          selected: sheetEntry.restSeconds === seconds,
+          onPress: () =>
+            void write((tx) =>
+              edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
+            ),
+        })),
+      };
+    if (sheet?.kind === "set")
+      return setSheetContent({
+        entry: sheetEntry,
+        setId: sheet.setId,
+        name,
+        onType: (setId, type) =>
+          void write((tx) => edits.setType(tx, setId, type)),
+        onDelete: deleteSet,
+      });
+    return null;
+  })();
+
+  return (
+    <View style={[styles.workout, { paddingTop: insets.top }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={styles.header}>
+        <Pressable
+          onPress={onLeave}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Leave workout"
+          accessibilityHint="Goes back. The workout keeps running."
+          style={({ pressed }) => [styles.leave, pressed && styles.pressed]}
+        >
+          <View style={styles.chevron} />
+        </Pressable>
+        <View style={styles.grow}>
+          <TitleInput
+            value={view.title}
+            drafts={drafts}
+            onCommit={(title) =>
+              write((tx) => edits.meta(tx, workoutId, { title }))
+            }
+          />
+          <Text role="small">
+            {elapsed}, {p.done} of {p.total} sets{notSynced}
+          </Text>
+          {trouble === "unreachable" && (
+            <Text role="small" style={styles.syncTrouble}>
+              Can't reach your server
+              {view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : ""}
+            </Text>
+          )}
+          {trouble === "rejected" && (
+            <Pressable
+              onPress={() =>
+                router.push({ pathname: "/settings", params: { errors: "1" } })
+              }
+              hitSlop={4}
+              accessibilityRole="link"
+              accessibilityLabel="Sync stopped: the server rejected a change"
+              accessibilityHint="Opens Settings with the changes the server refused"
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <Text role="small" style={styles.syncTrouble}>
+                Sync stopped: the server rejected a change ›
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        <Button label="Finish" onPress={() => void finish()} />
+        <Pressable
+          onPress={() => setSheet({ kind: "workout" })}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Workout options"
+          style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+        >
+          <Text style={styles.menuDots}>•••</Text>
+        </Pressable>
+      </View>
+      <ScrollView
+        style={styles.grow}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+      >
+        {(view.notes !== null || notesFocus > 0) && (
+          <View style={styles.notes}>
+            <NotesInput
+              value={view.notes ?? ""}
+              placeholder="How's it going? Notes for this workout"
+              label="Workout notes"
+              focusRequest={notesFocus}
+              drafts={drafts}
+              onCommit={(text) =>
+                write((tx) =>
+                  edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
+                )
+              }
+              // Stays open while a new note saves; only a blank one closes.
+              onBlur={(draft) => {
+                if (draft.trim() === "") setNotesFocus(0);
+              }}
+            />
+          </View>
+        )}
+        {view.entries.length === 0 && (
+          <View style={styles.empty}>
+            <Text role="heading">Empty workout</Text>
+            <Text role="small">
+              Add your first exercise. Last time's weights fill in as hints, so
+              a planned set is one tap.
+            </Text>
+          </View>
+        )}
+        {view.entries.map((entry) => {
+          const exercise = exerciseOf(entry.exerciseId);
+          return entry.id === target.entryId ? (
+            <OpenEntry
+              key={entry.id}
+              app={app}
+              entry={entry}
+              exercise={exercise}
+              deckSetId={target.setId}
+              onOpenExercise={() =>
+                router.push({
+                  pathname: "/exercises/[id]",
+                  params: { id: entry.exerciseId },
+                })
+              }
+              onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
+              onSetMenu={(setId) =>
+                setSheet({ kind: "set", entryId: entry.id, setId })
+              }
+              onCycleType={(set) =>
+                void write((tx) =>
+                  edits.setType(tx, set.id, nextSetType(set.type)),
+                )
+              }
+              noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
+              drafts={drafts}
+              onNoteCommit={(text) =>
+                write(async (tx) => {
+                  // Removed while its note was still being typed: nothing to save.
+                  if (!(await tx.getEntry(entry.id))) return;
+                  await edits.entryMeta(tx, entry.id, {
+                    notes: cleanNotes(text),
+                  });
+                })
+              }
+              onNoteBlur={(draft) => {
+                // Stays open while a new note saves; only a blank one closes.
+                if (draft.trim() === "")
+                  setNoteFor((f) => (f?.entryId === entry.id ? null : f));
+              }}
+              onPick={(setId) => void pick({ entryId: entry.id, setId })}
+              onToggle={(set) => void toggle(entry, set, false)}
+              onAddSet={async () => {
+                if (!(await savePad())) return;
+                const setId = app.newId();
+                // The deck moves to the new set once it's saved (spec, "Add set").
+                void write((tx) =>
+                  app.actions.addSet(tx, entry.id, setId),
+                ).then(
+                  (saved) => saved && setFocus({ entryId: entry.id, setId }),
+                );
+              }}
+            />
+          ) : (
+            <ClosedEntry
+              key={entry.id}
+              app={app}
+              entry={entry}
+              exercise={exercise}
+              onOpen={() =>
+                void pick({
+                  entryId: entry.id,
+                  setId:
+                    entry.sets.find((s) => s.completedAt === null)?.id ??
+                    entry.sets.at(-1)?.id ??
+                    null,
+                })
+              }
+            />
+          );
+        })}
+        <View style={styles.addExercise}>
+          <Button
+            label="Add exercise"
+            kind="plain"
+            onPress={() =>
+              router.push({ pathname: "/exercises", params: { workoutId } })
+            }
+          />
+        </View>
+      </ScrollView>
+      <View style={[styles.deck, { paddingBottom: deckBottom }]}>
+        {deckEntry && deckSet && (
+          <Deck
+            // By unit too, so a number typed in kg can't be saved as lb.
+            key={`${deckSet.id} ${app.weightUnit}`}
+            ref={pad}
+            app={app}
+            entry={deckEntry}
+            set={deckSet}
+            hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
+            equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
+            write={write}
+            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onPadOpen={setPadOpen}
+          />
+        )}
+        {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
+        <View style={padOpen && styles.hidden}>
+          <RestBar timer={rest} onChange={setRest} />
+        </View>
+      </View>
+      {pr && prStillDone(pr, view) && (
+        <View style={[styles.bannerSpot, { top: insets.top }]}>
+          <PrBanner
+            key={pr.seq}
+            title={prBannerTitle(pr.kinds)}
+            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
+            onDismiss={() => setPr(null)}
+          />
+        </View>
+      )}
+
+      <FinishSheet
+        visible={confirming}
+        title={view.title.trim() || "workout"}
+        toDrop={p.toDrop}
+        onFinish={finishNow}
+        onCancel={() => setConfirming(false)}
+      />
+      {/* One sheet for every menu, so going from the exercise menu to its
+          rest picker swaps content instead of stacking a second Modal, which
+          iOS refuses mid-dismissal. */}
+      <ActionSheet
+        visible={content !== null}
+        title={content?.title ?? ""}
+        subtitle={content?.subtitle ?? null}
+        actions={content?.actions ?? []}
+        onClose={() => setSheet(null)}
+      />
+    </View>
+  );
+}
+
+/**
+ * Why sync is stuck, for the header. It holds through a retry's own cycle
+ * until one succeeds. The count only changes when a push lands, which re-reads
+ * nothing on its own, so while sets wait this re-reads after every cycle.
+ */
+function useSyncTrouble(
+  app: AppStore,
+  unsynced: number,
+  refresh: () => Promise<void>,
+): SyncTrouble | null {
+  const [trouble, setTrouble] = useState(() =>
+    syncTrouble(app.sync.engine.getState()),
+  );
+  const waiting = useRef(unsynced);
+  waiting.current = unsynced;
+  useEffect(
+    () =>
+      app.sync.engine.subscribe((e) => {
+        if (e.type === "cycle_backoff") {
+          setTrouble("unreachable");
+          void refresh();
+        } else if (e.type === "blocked") {
+          setTrouble(syncTrouble({ status: "blocked", block: e.block }));
+          void refresh();
+        } else if (e.type === "cycle_succeeded") {
+          setTrouble(null);
+          if (waiting.current > 0) void refresh();
+        }
+      }),
+    [app, refresh],
+  );
+  return trouble;
+}
+
+/** Re-renders every 30 s, so the header's minutes stay current. */
+function useMinuteTick() {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const id = setInterval(tick, 30_000);
+    return () => clearInterval(id);
+  }, []);
+}
+
+/** The bottom sheet Finish opens, with how many planned sets it drops. Tapping outside keeps going. */
+function FinishSheet(props: {
+  visible: boolean;
+  title: string;
+  toDrop: number;
+  onFinish(): void;
+  onCancel(): void;
+}) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const n = props.toDrop;
+  return (
+    <Modal
+      visible={props.visible}
+      transparent
+      animationType="slide"
+      onRequestClose={props.onCancel}
+      statusBarTranslucent
+    >
+      <View style={styles.sheetRoot}>
+        <Pressable
+          style={styles.scrim}
+          onPress={props.onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Keep going"
+        />
+        <View
+          testID="finish-sheet"
+          style={[styles.sheet, { paddingBottom: insets.bottom + 8 }]}
+        >
+          <Text role="title">Finish {props.title}?</Text>
+          {n > 0 && (
+            <Text role="small" style={styles.sheetLine}>
+              {n === 1
+                ? "1 planned set wasn't done and will be dropped."
+                : `${n} planned sets weren't done and will be dropped.`}
+            </Text>
+          )}
+          <View style={styles.sheetButtons}>
+            <Button label="Finish" kind="primary" onPress={props.onFinish} />
+            <Button label="Keep going" kind="plain" onPress={props.onCancel} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function entryActions(o: {
+  entry: EntryView;
+  index: number;
+  count: number;
+  name: string;
+  onMove: (direction: -1 | 1) => void;
+  onNote: () => void;
+  onRest: () => void;
+  onRemove: () => void;
+}): SheetAction[] {
+  return [
+    {
+      label: "Move up",
+      disabled: o.index <= 0,
+      accessibilityLabel: `Move ${o.name} up`,
+      onPress: () => o.onMove(-1),
+    },
+    {
+      label: "Move down",
+      disabled: o.index < 0 || o.index >= o.count - 1,
+      accessibilityLabel: `Move ${o.name} down`,
+      onPress: () => o.onMove(1),
+    },
+    {
+      label: o.entry.notes ? "Edit exercise note" : "Add exercise note",
+      onPress: o.onNote,
+    },
+    {
+      label: "Rest timer",
+      hint: restLabel(o.entry.restSeconds, DEFAULT_REST_SECONDS),
+      onPress: o.onRest,
+    },
+    {
+      label: "Remove exercise",
+      danger: true,
+      accessibilityLabel: `Remove ${o.name}`,
+      onPress: o.onRemove,
+    },
+  ];
+}
+
+interface SheetContent {
+  title: string;
+  subtitle: string | null;
+  actions: SheetAction[];
+}
+
+function setSheetContent({
+  entry,
+  setId,
+  name,
+  onType,
+  onDelete,
+}: {
+  entry: EntryView;
+  setId: Uuid;
+  name: string;
+  onType: (setId: Uuid, type: SetType) => void;
+  onDelete: (set: SetRow) => void;
+}): SheetContent | null {
+  const set = entry.sets.find((s) => s.id === setId);
+  // The set was deleted, e.g. by Finish on another phone.
+  if (!set) return null;
+  const label = setLabels(entry.sets.map((s) => s.type))[
+    entry.sets.indexOf(set)
+  ];
+  return {
+    title: `Set ${label ?? ""}`.trim(),
+    subtitle: name,
+    actions: [
+      ...SET_TYPES.map((type: KnownSetType) => ({
+        label: SET_TYPE_LABELS[type],
+        hint: SET_TYPE_HINTS[type],
+        selected: set.type === type,
+        onPress: () => {
+          if (set.type !== type) onType(set.id, type);
+        },
+      })),
+      { label: "Delete set", danger: true, onPress: () => onDelete(set) },
+    ],
+  };
+}
+
+/**
+ * The banner celebrates a set that's still done and still holds a PR.
+ * Unticking, deleting or turning it into a warm-up ends the moment.
+ */
+function prStillDone(pr: PrMoment, view: WorkoutView): boolean {
+  return view.entries.some((e) =>
+    e.sets.some(
+      (s) =>
+        s.id === pr.setId && s.completedAt !== null && s.prKinds.length > 0,
+    ),
+  );
+}
+
+/** "Bench Press · 80 kg × 5 · e1RM 93 kg". */
+function prSubtitle(
+  pr: PrMoment,
+  view: WorkoutView,
+  name: string,
+  app: Pick<AppStore, "weightUnit">,
+): string {
+  const set = view.entries
+    .flatMap((e) => e.sets)
+    .find((s) => s.id === pr.setId);
+  if (!set) return name;
+  const value = setValueLabel(
+    { weightG: set.weightG, reps: set.reps, durationS: null, distanceM: null },
+    app.weightUnit,
+  );
+  const e1rm =
+    pr.kinds.includes("oneRm") && set.weightG && set.reps && set.reps > 1
+      ? oneRmLabel(epley1RM(set.weightG, set.reps), app.weightUnit)
+      : "";
+  return [name, value, e1rm].filter(Boolean).join(" · ");
+}
+
+/** A set cell's number: logged reps, or the hint's in `faint`. */
+const cellReps = (set: SetRow, hint: WeightReps | null) =>
+  set.reps ?? hint?.reps ?? null;
+
+/** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
+function ClosedEntry(props: {
+  app: AppStore;
+  entry: EntryView;
+  exercise: ExerciseItem | null;
+  onOpen(): void;
+}) {
+  const styles = useStyles();
+  const { entry, app } = props;
+  const name = props.exercise?.name ?? "Unknown exercise";
+  const first = entry.sets[0];
+  const weightG = first
+    ? (first.weightG ?? hintFor(0, entry.lastTime, entry.sets)?.weightG ?? null)
+    : null;
+  const logged = entry.sets.filter((s) => s.completedAt !== null).length;
+  return (
+    <Pressable
+      onPress={props.onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${logged} of ${entry.sets.length} sets logged`}
+      style={({ pressed }) => [styles.closed, pressed && styles.pressed]}
+    >
+      <View style={styles.grow}>
+        <Text style={styles.strong}>{name}</Text>
+        {weightG !== null && (
+          <Text role="small">{formatWeight(weightG, app.weightUnit)}</Text>
+        )}
+      </View>
+      <View style={styles.cells}>
+        {entry.sets.map((set, i) => {
+          const done = set.completedAt !== null;
+          return (
+            <View
+              key={set.id}
+              style={[styles.cell, done ? styles.cellDone : styles.cellTodo]}
+            >
+              <Text
+                style={[
+                  styles.cellText,
+                  done ? styles.onDone : styles.faintText,
+                ]}
+              >
+                {cellReps(set, hintFor(i, entry.lastTime, entry.sets)) ?? ""}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    </Pressable>
+  );
+}
+
+/** The open exercise: its name and menu, its note, one row per set, and Add set. */
+function OpenEntry(props: {
+  app: AppStore;
+  entry: EntryView;
+  exercise: ExerciseItem | null;
+  deckSetId: Uuid | null;
+  onOpenExercise(): void;
+  onMenu(): void;
+  onSetMenu(setId: Uuid): void;
+  onCycleType(set: SetRow): void;
+  /** Non-zero while the note field is open; a new value focuses it. */
+  noteFocus: number;
+  drafts: Drafts;
+  onNoteCommit(text: string): Promise<boolean>;
+  onNoteBlur(draft: string): void;
+  onPick(setId: Uuid): void;
+  onToggle(set: SetRow): void;
+  onAddSet(): void;
+}) {
+  const styles = useStyles();
+  const { entry } = props;
+  const labels = setLabels(entry.sets.map((s) => s.type));
+  const name = props.exercise?.name ?? "Unknown exercise";
+  const subtitle = [
+    props.exercise ? exerciseSubtitle(props.exercise) : "",
+    entry.restSeconds !== null
+      ? `rest ${restLabel(entry.restSeconds).toLowerCase()}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const when =
+    entry.lastTimeAtMs !== null
+      ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
+      : null;
+  return (
+    <View style={styles.open}>
+      <View style={styles.openHead}>
+        <Pressable
+          onPress={props.onOpenExercise}
+          accessibilityRole="button"
+          accessibilityLabel={name}
+          accessibilityHint="Shows the exercise's progress, muscles and instructions"
+          style={({ pressed }) => [styles.grow, pressed && styles.pressed]}
+        >
+          <Text role="heading">{name}</Text>
+          {subtitle.length > 0 && <Text role="small">{subtitle}</Text>}
+        </Pressable>
+        <Pressable
+          onPress={props.onMenu}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={`${name} options`}
+          style={({ pressed }) => [styles.menu, pressed && styles.pressed]}
+        >
+          <Text style={styles.menuDots}>•••</Text>
+        </Pressable>
+      </View>
+      {(entry.notes !== null || props.noteFocus > 0) && (
+        <View style={styles.notes}>
+          <NotesInput
+            value={entry.notes ?? ""}
+            placeholder="Note for this exercise, like seat height"
+            label={`${name} note`}
+            focusRequest={props.noteFocus}
+            drafts={props.drafts}
+            onCommit={props.onNoteCommit}
+            onBlur={props.onNoteBlur}
+          />
+        </View>
+      )}
+      {entry.sets.map((set, i) => (
+        <SetRowView
+          key={set.id}
+          app={props.app}
+          set={set}
+          label={labels[i] ?? ""}
+          hint={hintFor(i, entry.lastTime, entry.sets)}
+          last={entry.lastTime[i] ?? null}
+          when={when}
+          inDeck={set.id === props.deckSetId}
+          onMenu={() => props.onSetMenu(set.id)}
+          onCycleType={() => props.onCycleType(set)}
+          onPick={() => props.onPick(set.id)}
+          onToggle={() => props.onToggle(set)}
+        />
+      ))}
+      <View style={styles.addSet}>
+        <Button label="Add set" kind="plain" onPress={props.onAddSet} />
+      </View>
+    </View>
+  );
+}
+
+function SetRowView(props: {
+  app: AppStore;
+  set: SetRow;
+  label: string;
+  hint: WeightReps | null;
+  /** Last time's set at this position, shown beside the row. */
+  last: WeightReps | null;
+  /** When last time was ("Sat"). */
+  when: string | null;
+  inDeck: boolean;
+  onMenu(): void;
+  onCycleType(): void;
+  onPick(): void;
+  onToggle(): void;
+}) {
+  const styles = useStyles();
+  const { app, set, hint, last } = props;
+  const done = set.completedAt !== null;
+  const own = set.weightG !== null || set.reps !== null;
+  const value = valueText(
+    set.weightG ?? hint?.weightG ?? null,
+    set.reps ?? hint?.reps ?? null,
+    app,
+  );
+  const lastText = last ? valueText(last.weightG, last.reps, app) : null;
+  // A planned row whose hint equals last time would say it twice (spec call 13).
+  const showLast =
+    lastText !== null &&
+    props.when !== null &&
+    (done || own || lastText !== value);
+  const pr = done && set.prKinds.length > 0;
+  const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
+  return (
+    <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
+      <Pressable
+        onPress={props.onMenu}
+        onLongPress={props.onCycleType}
+        accessibilityRole="button"
+        accessibilityLabel={`Set ${props.label}, ${typeName}`}
+        accessibilityHint="Change the set type or delete the set"
+        style={({ pressed }) => [styles.setLabel, pressed && styles.pressed]}
+      >
+        <Text
+          role="small"
+          style={set.type !== "normal" ? styles.typedLabel : undefined}
+        >
+          {props.label}
+        </Text>
+      </Pressable>
+      <Pressable
+        style={styles.rowMain}
+        onPress={props.onPick}
+        accessibilityRole="button"
+        accessibilityLabel={`Set ${props.label}, ${value}${pr ? ", new best" : ""}`}
+        accessibilityHint="Opens this set below"
+      >
+        <Text role="value" style={[styles.value, !own && styles.faintValue]}>
+          {value}
+        </Text>
+        {pr && <PrMark />}
+        {showLast && (
+          <Text role="small" numberOfLines={1} style={styles.grow}>
+            {props.when} {lastText}
+          </Text>
+        )}
+      </Pressable>
+      <Pressable
+        style={[styles.check, done ? styles.checkDone : styles.checkTodo]}
+        onPress={props.onToggle}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: done }}
+        accessibilityLabel={`Set ${props.label} done`}
+      >
+        <Text style={[styles.checkText, done && styles.onDone]}>✓</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** "80 × 8", with dashes for a field nobody filled. */
+function valueText(weightG: number | null, reps: number | null, app: AppStore) {
+  const w =
+    weightG === null ? "–" : String(gramsToUnit(weightG, app.weightUnit));
+  return `${w} × ${reps ?? "–"}`;
+}
+
+type Field = "weight" | "reps";
+
+/**
+ * The pinned deck: the set being done, big, with the bar, the editor for the
+ * selected field and the rest strip. The first tap on a number selects it, the
+ * second opens the number pad in place of the editor and rest strip.
+ */
+function Deck(props: {
+  ref: Ref<PadHandle>;
+  app: AppStore;
+  entry: EntryView;
+  set: SetRow;
+  hint: WeightReps | null;
+  equipment: string | null;
+  write: Write;
+  onToggle(): void;
+  /** Tells the screen to hide the rest strip while the pad is open. */
+  onPadOpen(open: boolean): void;
+}) {
+  const styles = useStyles();
+  const { app, set, hint, write } = props;
+  const unit = app.weightUnit;
+  const [field, setField] = useState<Field>("weight");
+  const [pad, setPad] = useState<PadState | null>(null);
+  const { onPadOpen } = props;
+  const padShown = pad !== null;
+  useEffect(() => {
+    onPadOpen(padShown);
+    return () => onPadOpen(false);
+  }, [padShown, onPadOpen]);
+  // The stepper's weight while dragging, before it commits.
+  const [live, setLive] = useState<number | null>(null);
+  const storedG = set.weightG ?? hint?.weightG ?? null;
+  const reps = set.reps ?? hint?.reps ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
+  useEffect(() => setLive(null), [storedG]);
+  const weightG = live ?? storedG;
+  // Bumped to remount the stepper, which keeps a dragged weight of its own.
+  const [stepper, setStepper] = useState(0);
+  const done = set.completedAt !== null;
+  const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
+
+  const press = (f: Field) => {
+    if (pad) {
+      // Tapping the number itself is the way out of one that can't be saved.
+      if (checkOff && f !== field) return cantSave();
+      if (typed && draftValid) void confirmPad();
+      setPad(null);
+      setField(f);
+    } else if (f === field) {
+      const start = f === "weight" ? shownWeight : reps;
+      setPad({ draft: start === null ? "" : String(start), fresh: true });
+    } else setField(f);
+  };
+
+  const draft = pad ? Number(pad.draft) : 0;
+  const typed = pad !== null && !pad.fresh;
+  const draftValid =
+    pad !== null &&
+    pad.draft !== "" &&
+    pad.draft !== "." &&
+    (field === "weight"
+      ? draft <= gramsToUnit(MAX_GRAMS, unit)
+      : Number.isInteger(draft) && draft <= MAX_REPS);
+
+  const checkOff = typed && !draftValid;
+
+  async function setWeight(grams: number) {
+    const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
+    if (!saved) {
+      setLive(null);
+      setStepper((n) => n + 1);
+    }
+    return saved;
+  }
+  const setReps = (n: number) =>
+    write((tx) => app.actions.setReps(tx, set.id, n));
+
+  // The pad's save in flight. It closes the pad at once, so a tap that comes
+  // meanwhile waits for it, and taps take effect in the order they came.
+  const saving = useRef<Promise<boolean> | null>(null);
+  const confirmPad = () => {
+    const save = saveDraft();
+    saving.current = save;
+    void save.then(() => {
+      if (saving.current === save) saving.current = null;
+    });
+    return save;
+  };
+  async function saveDraft() {
+    setPad(null);
+    if (field === "reps") return setReps(draft);
+    const next = typedWeight(
+      unitToGrams(draft, unit),
+      storedG,
+      hint?.weightG ?? null,
+      unit,
+    );
+    if (!next) return true;
+    if (next.confirm) Haptic.confirm();
+    return setWeight(next.grams);
+  }
+
+  const cantSave = () =>
+    notify(
+      "Can't save that number",
+      "Fix it on the number pad, or tap the number to go back to the saved one.",
+    );
+  async function savePad() {
+    if (!typed) return saving.current ?? true;
+    if (draftValid) return confirmPad();
+    cantSave();
+    return false;
+  }
+  useImperativeHandle(props.ref, () => ({ setId: set.id, save: savePad }));
+
+  const shown = (f: Field, value: number | null) =>
+    pad && field === f
+      ? pad.draft || "0"
+      : value === null
+        ? "–"
+        : String(value);
+  const index = props.entry.sets.indexOf(set);
+
+  return (
+    <View>
+      <View
+        style={styles.marks}
+        accessible
+        accessibilityLabel={`Set ${index + 1} of ${props.entry.sets.length}`}
+      >
+        {props.entry.sets.map((s) => (
+          <View
+            key={s.id}
+            style={[
+              styles.mark,
+              s.id === set.id
+                ? styles.markHere
+                : s.completedAt !== null && styles.markDone,
+            ]}
+          />
+        ))}
+      </View>
+      <View style={styles.readout}>
+        <Pressable
+          onPress={() => press("weight")}
+          accessibilityRole="button"
+          accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
+          accessibilityHint={
+            field === "weight" ? "Opens the number pad" : "Edits the weight"
+          }
+          style={[styles.field, field === "weight" && styles.fieldOn]}
+        >
+          <Text
+            role="readout"
+            style={styles.readoutText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {shown("weight", shownWeight)}
+          </Text>
+        </Pressable>
+        <Text style={styles.unit}>{unit}</Text>
+        <Text style={styles.times}>×</Text>
+        <Pressable
+          onPress={() => press("reps")}
+          accessibilityRole="button"
+          accessibilityLabel={`${shown("reps", reps)} reps`}
+          accessibilityHint={
+            field === "reps" ? "Opens the number pad" : "Edits the reps"
+          }
+          style={[styles.field, field === "reps" && styles.fieldOn]}
+        >
+          <Text
+            role="readout"
+            style={styles.readoutText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {shown("reps", reps)}
+          </Text>
+        </Pressable>
+        <View style={styles.grow} />
+        <Pressable
+          style={[
+            styles.bigCheck,
+            done && styles.checkDone,
+            checkOff && styles.disabled,
+          ]}
+          onPress={props.onToggle}
+          disabled={checkOff}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done, disabled: checkOff }}
+          accessibilityLabel="This set done"
+        >
+          <Text style={[styles.bigCheckText, done && styles.onDone]}>✓</Text>
+        </Pressable>
+      </View>
+      {props.equipment === "barbell" && (
+        <Barbell weight={shownWeight ?? 0} unit={unit} />
+      )}
+      {pad ? (
+        <View style={styles.padWrap}>
+          <NumberPad
+            decimals={field === "weight"}
+            doneDisabled={!draftValid}
+            onKey={(k) => setPad((p) => p && padPress(p, k))}
+            onDone={() => void confirmPad()}
+          />
+        </View>
+      ) : (
+        <View style={styles.editor}>
+          {field === "weight" ? (
+            <NumberStepper
+              key={stepper}
+              valueGrams={storedG ?? 0}
+              equipment={props.equipment}
+              unit={unit}
+              lastTimeGrams={hint?.weightG ?? null}
+              onChange={setLive}
+              onOpenPad={() => press("weight")}
+              onCommit={(g) => void setWeight(g)}
+            />
+          ) : (
+            <View style={styles.repStrip}>
+              {repWindow(hint?.reps ?? reps ?? 8, reps).map((n) => (
+                <Pressable
+                  key={n}
+                  style={[styles.rep, n === reps && styles.repOn]}
+                  onPress={() => {
+                    Haptic.tick();
+                    void setReps(n);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: n === reps }}
+                  accessibilityLabel={`${n} reps`}
+                >
+                  <Text
+                    style={[styles.repText, n === reps && styles.repTextOn]}
+                  >
+                    {n}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const useStyles = themedStyles((c, dark) => ({
+  workout: { flex: 1, backgroundColor: c.background },
+  hidden: { display: "none" },
+  grow: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.6 },
+  syncTrouble: { color: c.error },
+  disabled: { opacity: 0.4 },
+  strong: { fontWeight: "600" },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingLeft: 4,
+    paddingRight: 4,
+    paddingTop: 12,
+    paddingBottom: 16,
+  },
+  leave: {
+    width: 44,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // A down chevron: the workout tucks into the bar at the bottom.
+  chevron: {
+    width: 12,
+    height: 12,
+    marginTop: -6,
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: c.text,
+    transform: [{ rotate: "45deg" }],
+  },
+  menu: {
+    width: 44,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuDots: { fontSize: 14, fontWeight: "600", color: c.muted },
+  list: { paddingBottom: 8 },
+  notes: { paddingHorizontal: 16, paddingBottom: 8 },
+  empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
+  bannerSpot: { position: "absolute", left: 0, right: 0 },
+  closed: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderColor: c.line,
+  },
+  cells: { flexDirection: "row", flexWrap: "wrap", gap: 6, maxWidth: "60%" },
+  cell: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // The done colour marks logged sets and nothing else (docs/UI.md).
+  cellDone: { backgroundColor: c.done },
+  cellTodo: dark
+    ? { backgroundColor: c.secondary }
+    : { borderWidth: 1.5, borderColor: c.line },
+  cellText: { fontSize: 16, fontWeight: "600" },
+  faintText: { color: c.faint },
+  onDone: { color: c.onDone },
+  open: { borderBottomWidth: 1, borderColor: c.line, paddingBottom: 8 },
+  openHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingTop: 8,
+  },
+  setRow: {
+    height: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 16,
+  },
+  inDeck: {
+    marginHorizontal: 4,
+    paddingRight: 10,
+    borderWidth: 2,
+    borderColor: c.primary,
+    borderRadius: 8,
+  },
+  setLabel: {
+    width: 40,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  typedLabel: { color: c.text, fontWeight: "600" },
+  rowMain: {
+    flex: 1,
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  value: { minWidth: 92 },
+  faintValue: { color: c.faint, fontFamily: fonts.regular },
+  check: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkTodo: dark
+    ? { backgroundColor: c.secondary }
+    : { borderWidth: 1.5, borderColor: c.line },
+  checkDone: { backgroundColor: c.done },
+  checkText: { fontSize: 22, color: c.faint },
+  addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
+  addExercise: { padding: 4, alignItems: "flex-start" },
+  sheetRoot: { flex: 1, justifyContent: "flex-end" },
+  scrim: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  sheet: {
+    backgroundColor: c.surface,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 24,
+  },
+  sheetLine: { marginTop: 8 },
+  sheetButtons: { marginTop: 24, gap: 4 },
+  deck: dark
+    ? { backgroundColor: c.surface }
+    : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
+  marks: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  mark: { width: 20, height: 6, borderRadius: 3, backgroundColor: c.line },
+  markDone: { backgroundColor: c.done },
+  markHere: { backgroundColor: c.primary },
+  readout: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+  // Long numbers scale down, so the check stays on a narrow screen.
+  field: {
+    flexShrink: 1,
+    minWidth: 0,
+    paddingBottom: 6,
+    borderBottomWidth: 3,
+    borderColor: "transparent",
+  },
+  fieldOn: { borderColor: c.primary },
+  readoutText: { lineHeight: 84 },
+  unit: { fontSize: 18, color: c.muted, paddingBottom: 14 },
+  times: { fontSize: 28, color: c.muted, paddingBottom: 22 },
+  bigCheck: {
+    width: 64,
+    height: 64,
+    borderRadius: 8,
+    marginBottom: 10,
+    backgroundColor: c.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bigCheckText: { fontSize: 32, color: c.onPrimary },
+  editor: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
+  padWrap: { paddingTop: 8 },
+  repStrip: { flexDirection: "row", gap: 8 },
+  rep: {
+    flex: 1,
+    height: 56,
+    borderRadius: 8,
+    backgroundColor: c.secondary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  repOn: { backgroundColor: c.primary },
+  repText: { fontSize: 20, fontWeight: "600", color: c.muted },
+  repTextOn: { color: c.onPrimary },
+}));

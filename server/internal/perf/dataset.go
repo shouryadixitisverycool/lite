@@ -116,6 +116,7 @@ type CustomExerciseRecord struct {
 	PrimaryMuscles   []string  `json:"primaryMuscles"`
 	SecondaryMuscles []string  `json:"secondaryMuscles"`
 	Archived         bool      `json:"archived"`
+	Sides            int       `json:"sides"`
 }
 
 // RoutineFolderRecord mirrors routine_folders.
@@ -198,6 +199,7 @@ type ExerciseEntryRecord struct {
 	Position      int       `json:"position"`
 	SupersetGroup *int      `json:"supersetGroup"`
 	RestSeconds   *int      `json:"restSeconds"`
+	Sides         *int      `json:"sides"`
 	Notes         *string   `json:"notes"`
 }
 
@@ -472,6 +474,7 @@ func GenerateDataset(cfg DatasetConfig) *Dataset {
 				PrimaryMuscles:   cs.primary,
 				SecondaryMuscles: cs.secondary,
 				Archived:         archived,
+				Sides:            1,
 			})
 			userCustom = append(userCustom, exerciseTemplate{
 				id:           id,
@@ -1060,6 +1063,7 @@ func (d *Dataset) pushOpsForUser(userID uuid.UUID, includeEntities, includeReact
 					"primaryMuscles":   ce.PrimaryMuscles,
 					"secondaryMuscles": ce.SecondaryMuscles,
 					"archived":         ce.Archived,
+					"sides":            ce.Sides,
 				},
 			})
 		}
@@ -1184,6 +1188,7 @@ func (d *Dataset) pushOpsForUser(userID uuid.UUID, includeEntities, includeReact
 						"position":      e.Position,
 						"supersetGroup": e.SupersetGroup,
 						"restSeconds":   e.RestSeconds,
+						"sides":         e.Sides,
 						"notes":         e.Notes,
 					},
 				})

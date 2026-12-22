@@ -340,14 +340,19 @@ describe("navigation render smoke test", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
 
     const startWorkout = await screen.findByRole("button", {
-      name: "Start workout",
+      name: "Start empty workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("Friends")).toBeTruthy();
+    expect(screen.getByText("This week")).toBeTruthy();
+    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    // The tab bar shows on home. "Friends" is also the header link, so ask for the tab.
+    expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
 
-    // 4. Starting a workout renders the workout screen with the header Friends link.
+    // 4. Starting a workout opens the workout screen.
     await fireEvent.press(startWorkout);
-    expect(await screen.findByText("0/0 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
+    expect(screen.getByText("Empty workout")).toBeTruthy();
+    expect(screen.getByLabelText("Workout title")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
 
@@ -362,18 +367,22 @@ describe("navigation render smoke test", () => {
         name: "Barbell Squat, Quadriceps, Barbell",
       }),
     );
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Edit weight and reps" }),
-    );
+    // The new set sits in the deck below the list.
+    expect(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    ).toBeTruthy();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText("1/1 sets")).toBeTruthy();
+    expect(await screen.findByText(/ 1 of 1 sets/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
-    const friendsLink = screen.getByText("Friends");
-    expect(friendsLink).toBeTruthy();
+    // Friends sits in the workout's ••• sheet.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    const friendsLink = await screen.findByRole("button", { name: "Friends" });
 
     // 5. Opening Friends navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);

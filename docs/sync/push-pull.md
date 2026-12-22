@@ -184,7 +184,7 @@ Leave out `cursor` for a first sync.
       "title": "Push", "notes": null, "startedAt": "...", "finishedAt": "...",
       "routineId": null, "source": "app",
       "entries": [
-        { "id": "...", "exerciseId": "...", "position": 0, "supersetGroup": null, "restSeconds": 120, "notes": null,
+        { "id": "...", "exerciseId": "...", "position": 0, "supersetGroup": null, "restSeconds": 120, "sides": null, "notes": null,
           "sets": [ { "id": "...", "position": 0, "type": "normal", "weightG": 100000, "reps": 5,
                       "durationS": null, "distanceM": null, "rpe": 8, "completedAt": "...", "prKinds": ["weight"] } ] }
       ]
@@ -345,7 +345,7 @@ The token is 32 random bytes, base64url. The server stores only its SHA-256. The
 
 ### See who made an invite
 
-`GET /v1/invites/{token}` returns `200` and changes nothing. The app calls it to name the inviter on the accept screen:
+`GET /v1/invites/{token}` returns `200` and changes nothing. The app calls it to name the inviter on the accept screen and under a link pasted into the Add friend sheet:
 
 ```json
 { "inviter": { "userId": "a1...", "displayName": "Sam" } }

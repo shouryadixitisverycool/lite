@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -25,6 +26,7 @@ import (
 	"github.com/shouryadixitisverycool/lite/server/internal/dbtest"
 	"github.com/shouryadixitisverycool/lite/server/internal/live"
 	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
+	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
 type syncEnv struct {
@@ -715,6 +717,150 @@ func TestPushValidationOrderRejectionsAndCurrent(t *testing.T) {
 	}
 }
 
+func TestSides(t *testing.T) {
+	e := newSyncEnv(t)
+	e.proto = "2"
+	_, _, samTok := e.registerUser("sam")
+	_, _, riaTok := e.registerUser("ria")
+	e.befriend(samTok, riaTok)
+
+	upsert := func(entity, id string, fields map[string]any) map[string]any {
+		return map[string]any{"opId": newUUID(), "entity": entity, "id": id, "kind": "upsert", "fields": fields}
+	}
+	apply := func(ops ...map[string]any) {
+		t.Helper()
+		r := e.push(samTok, ops)
+		wantStatus(t, r, http.StatusOK, "")
+		for i, res := range r.body["results"].([]any) {
+			if res.(map[string]any)["status"] != "applied" {
+				t.Fatalf("op %d = %v", i, res)
+			}
+		}
+	}
+	// sidesIn maps every entry and custom exercise ID in a pull to its sides.
+	// A row without the key fails, since null has to be sent as null.
+	sidesIn := func(r resp) map[string]any {
+		t.Helper()
+		wantStatus(t, r, http.StatusOK, "")
+		out := map[string]any{}
+		add := func(row any) {
+			m := row.(map[string]any)
+			v, ok := m["sides"]
+			if !ok {
+				t.Fatalf("row has no sides: %v", m)
+			}
+			out[m["id"].(string)] = v
+		}
+		for _, ce := range r.body["customExercises"].([]any) {
+			add(ce)
+		}
+		for _, w := range r.body["workouts"].([]any) {
+			for _, en := range w.(map[string]any)["entries"].([]any) {
+				add(en)
+			}
+		}
+		return out
+	}
+	// want checks what Sam and his friend Ria each get from a full pull.
+	want := func(id string, sides any) {
+		t.Helper()
+		for name, tok := range map[string]string{"sam": samTok, "ria": riaTok} {
+			got, ok := sidesIn(e.pull(tok, "", 0))[id]
+			if !ok || got != sides {
+				t.Fatalf("%s sees sides %v (present %v), want %v", name, got, ok, sides)
+			}
+		}
+	}
+
+	// Creates: left out, null and set.
+	ceDefault, ceTwo := newUUID(), newUUID()
+	wID, eDefault, eNull, eOne, eTwo := newUUID(), newUUID(), newUUID(), newUUID(), newUUID()
+	apply(
+		upsert("customExercise", ceDefault, map[string]any{"name": "Belt Squat", "kind": "weightReps"}),
+		upsert("customExercise", ceTwo, map[string]any{"name": "Cable Curl", "kind": "weightReps", "sides": 2}),
+		upsert("workout", wID, map[string]any{"title": "Arms", "startedAt": "2026-12-15T09:00:00.000Z"}),
+	)
+	entry := func(id string, position int, extra map[string]any) {
+		t.Helper()
+		fields := map[string]any{"workoutId": wID, "exerciseId": ceTwo, "position": position}
+		for k, v := range extra {
+			fields[k] = v
+		}
+		apply(
+			upsert("exerciseEntry", id, fields),
+			// Friends only get entries with a completed set.
+			upsert("set", newUUID(), map[string]any{
+				"workoutId": wID, "entryId": id, "position": 0, "weightG": 12500, "reps": 10,
+				"completedAt": "2026-12-15T09:05:00.000Z",
+			}),
+		)
+	}
+	entry(eDefault, 0, nil)
+	entry(eNull, 1, map[string]any{"sides": nil})
+	entry(eOne, 2, map[string]any{"sides": 1})
+	entry(eTwo, 3, map[string]any{"sides": 2})
+	want(ceDefault, float64(1))
+	want(ceTwo, float64(2))
+	want(eDefault, nil)
+	want(eNull, nil)
+	want(eOne, float64(1))
+	want(eTwo, float64(2))
+
+	// Patches: change, leave alone, clear. Each reaches an incremental pull.
+	cursor := e.pull(riaTok, "", 0).str("cursor")
+	apply(
+		upsert("customExercise", ceDefault, map[string]any{"sides": 2}),
+		upsert("customExercise", ceTwo, map[string]any{"name": "Cable Curl, one arm"}),
+		upsert("exerciseEntry", eDefault, map[string]any{"sides": 2}),
+		upsert("exerciseEntry", eOne, map[string]any{"restSeconds": 60}),
+		upsert("exerciseEntry", eTwo, map[string]any{"sides": nil}),
+	)
+	patched := map[string]any{
+		ceDefault: float64(2), ceTwo: float64(2),
+		eDefault: float64(2), eNull: nil, eOne: float64(1), eTwo: nil,
+	}
+	if got := sidesIn(e.pull(riaTok, cursor, 0)); !maps.Equal(got, patched) {
+		t.Fatalf("incremental pull after patches = %v, want %v", got, patched)
+	}
+
+	// Invalid values are rejected, and `current` carries the stored value.
+	reject := func(entity, id string, bad any) map[string]any {
+		t.Helper()
+		r := e.push(samTok, []map[string]any{upsert(entity, id, map[string]any{"sides": bad})})
+		wantStatus(t, r, http.StatusOK, "")
+		m := r.body["results"].([]any)[0].(map[string]any)
+		if m["status"] != "rejected" || m["code"] != "invalid" {
+			t.Fatalf("%s sides %v = %v, want rejected/invalid", entity, bad, m)
+		}
+		return m["current"].(map[string]any)
+	}
+	for _, bad := range []any{0, 3, -1, 1.5, "2", "", true, []int{2}} {
+		cur := reject("exerciseEntry", eOne, bad)
+		if got := cur["entries"].([]any)[2].(map[string]any); got["id"] != eOne || got["sides"] != float64(1) {
+			t.Fatalf("current entry = %v", got)
+		}
+		reject("customExercise", ceTwo, bad)
+	}
+	if cur := reject("customExercise", ceTwo, nil); cur["sides"] != float64(2) {
+		t.Fatalf("current custom exercise = %v", cur)
+	}
+
+	// A v1 client still syncs. Its patches keep values it doesn't know about,
+	// and its creates get the defaults.
+	e.proto = "1"
+	ceV1, eV1 := newUUID(), newUUID()
+	apply(
+		upsert("customExercise", ceV1, map[string]any{"name": "Sled Push", "kind": "weightReps", "archived": false}),
+		upsert("customExercise", ceTwo, map[string]any{"archived": true}),
+		upsert("exerciseEntry", eOne, map[string]any{"restSeconds": 90, "notes": "slow"}),
+	)
+	entry(eV1, 4, map[string]any{"restSeconds": nil, "notes": nil})
+	want(ceV1, float64(1))
+	want(ceTwo, float64(2))
+	want(eOne, float64(1))
+	want(eV1, nil)
+}
+
 func TestFriendVisibilityReactionsAndUnfriend(t *testing.T) {
 	e := newSyncEnv(t)
 	samID, _, samTok := e.registerUser("sam")
@@ -1071,7 +1217,7 @@ func TestLiveWebSocketIntegration(t *testing.T) {
 
 	for _, c := range []*websocket.Conn{samC1, samC2, riaC} {
 		m := readMsg(c)
-		if m["t"] != "hello" || m["v"] != float64(1) {
+		if m["t"] != "hello" || m["v"] != float64(version.ProtocolVersion) {
 			t.Fatalf("hello = %v", m)
 		}
 	}

@@ -1,20 +1,22 @@
-import { Stack, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useIsFocused, useRouter } from "expo-router";
+import { type ReactNode, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
+  Modal,
   Pressable,
   ScrollView,
   Share,
-  TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
-import { Button, Card } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Button } from "@/ui/button";
+import { TextField } from "@/ui/text-field";
+import { Text, themedStyles } from "@/ui/theme";
 
 type Created<T> =
   | { kind: "idle" }
@@ -22,40 +24,66 @@ type Created<T> =
   | { kind: "error"; message: string }
   | ({ kind: "ready" } & T);
 
-/** Opened from the friends screen header. Invite a friend, invite someone to the server, or accept an invite. */
-export default function AddFriendScreen() {
+/**
+ * The add-friend bottom sheet, opened from Friends and from home's first run:
+ * invite a friend, accept an invite, or invite someone to the server. It slides
+ * up over the screen it was opened from, like Finish's sheet. Tapping outside,
+ * Done or back closes it.
+ */
+export default function AddFriendSheet() {
   const styles = useStyles();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
+  const focused = useIsFocused();
+  const close = () => router.back();
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ScrollView
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Stack.Screen
-          options={{ title: "Add friend", headerRight: renderDoneButton }}
+    <Modal
+      visible={focused}
+      transparent
+      animationType="slide"
+      onRequestClose={close}
+      statusBarTranslucent
+    >
+      <KeyboardAvoidingView style={styles.root} behavior="padding">
+        <Pressable
+          style={styles.scrim}
+          onPress={close}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
         />
-        <FriendInviteCard />
-        <ServerInviteCard />
-        <AcceptCard />
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <View testID="add-friend-sheet" style={styles.sheet}>
+          <View style={styles.sheetHead}>
+            <Text role="title" style={styles.grow} accessibilityRole="header">
+              Add friend
+            </Text>
+            <Button label="Done" kind="plain" onPress={close} />
+          </View>
+          <ScrollView
+            contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <FriendInviteCard />
+            <AcceptCard />
+            <ServerInviteCard />
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
-// headerRight gets a render function, so DoneButton's hooks run in its own element (see index.tsx).
-const renderDoneButton = () => <DoneButton />;
-
-function DoneButton() {
+/** One part of the sheet. Parts are split by a divider, with no cards. */
+function Section({
+  first,
+  children,
+}: {
+  first?: boolean;
+  children: ReactNode;
+}) {
   const styles = useStyles();
-  const router = useRouter();
   return (
-    <Pressable
-      onPress={() => router.back()}
-      accessibilityRole="button"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Done</Text>
-    </Pressable>
+    <View style={[styles.section, !first && styles.divider]}>{children}</View>
   );
 }
 
@@ -76,9 +104,9 @@ function FriendInviteCard() {
     );
   };
   return (
-    <Card>
-      <Text style={styles.title}>Invite a friend</Text>
-      <Text style={styles.muted}>
+    <Section first>
+      <Text role="heading">Invite a friend</Text>
+      <Text role="small">
         For someone who already has an account on{" "}
         {serverHost(app.session.serverUrl)}. The link works once.
       </Text>
@@ -87,9 +115,7 @@ function FriendInviteCard() {
           <Text style={styles.code} selectable accessibilityLabel="Invite link">
             {state.url}
           </Text>
-          <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
-          </Text>
+          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
           <View style={styles.actions}>
             <Button
               label="Share link"
@@ -101,7 +127,7 @@ function FriendInviteCard() {
                 }).catch(() => {})
               }
             />
-            <Button label="New link" kind="plain" onPress={create} />
+            <Button label="New link" onPress={create} />
           </View>
         </>
       ) : (
@@ -115,7 +141,7 @@ function FriendInviteCard() {
         </View>
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
+    </Section>
   );
 }
 
@@ -137,16 +163,17 @@ function ServerInviteCard() {
     );
   };
   return (
-    <Card>
-      <Text style={styles.title}>Invite someone new</Text>
-      <Text style={styles.muted}>
+    <Section>
+      <Text role="heading">Invite someone new</Text>
+      <Text role="small">
         A sign-up code for {host}. Whoever creates an account with it becomes
         your friend automatically.
       </Text>
       {state.kind === "ready" ? (
         <>
           <Text
-            style={[styles.code, styles.bigCode]}
+            role="date"
+            style={styles.bigCode}
             // One line: a code split mid-group is hard to read out or type.
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -155,9 +182,7 @@ function ServerInviteCard() {
           >
             {state.code}
           </Text>
-          <Text style={styles.muted}>
-            {expiresLabel(state.expiresAt, Date.now())}
-          </Text>
+          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
           <View style={styles.actions}>
             <Button
               label="Share code"
@@ -181,13 +206,12 @@ function ServerInviteCard() {
         </View>
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
-    </Card>
+    </Section>
   );
 }
 
 function AcceptCard() {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -196,14 +220,15 @@ function AcceptCard() {
   const [result, setResult] = useState<
     { ok: true; name: string } | { ok: false; message: string } | null
   >(null);
+  const pasted = parseFriendInviteInput(input, app.session.serverUrl);
+  const inviter = useInviterName(pasted.ok ? pasted.token : null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
-    const parsed = parseFriendInviteInput(input, app.session.serverUrl);
-    if (!parsed.ok) return setResult({ ok: false, message: parsed.message });
+    if (!pasted.ok) return setResult({ ok: false, message: pasted.message });
     sending.current = true;
     setBusy(true);
-    void acceptInvite(app, parsed.token).then((r) => {
+    void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
       if (!r.ok) return setResult({ ok: false, message: r.message });
@@ -212,26 +237,24 @@ function AcceptCard() {
     });
   };
   return (
-    <Card>
-      <Text style={styles.title}>Have an invite?</Text>
-      <Text style={styles.muted}>
-        Paste the link or code a friend sent you.
+    <Section>
+      <Text role="heading">Have an invite?</Text>
+      <Text role="small" style={styles.label}>
+        Invite link or code
       </Text>
-      <TextInput
-        style={styles.input}
+      <TextField
         value={input}
         onChangeText={(t) => {
           setInput(t);
           if (result && !result.ok) setResult(null);
         }}
-        placeholder="Invite link or code"
-        placeholderTextColor={c.muted}
         accessibilityLabel="Invite link or code"
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="go"
         onSubmitEditing={accept}
       />
+      {inviter && <Text role="small">{inviter} wants to be friends</Text>}
       <View style={styles.actions}>
         <Button
           label="Accept invite"
@@ -247,7 +270,7 @@ function AcceptCard() {
           You and {result.name} are now friends
         </Text>
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -261,11 +284,33 @@ function ErrorText({ children }: { children: string }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
-  title: { fontSize: 18, fontWeight: "600" },
-  muted: { color: c.muted, fontSize: 14 },
+  root: { flex: 1, justifyContent: "flex-end" },
+  grow: { flex: 1, minWidth: 0 },
+  scrim: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  sheet: {
+    maxHeight: "90%",
+    backgroundColor: c.surface,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+  },
+  sheetHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  section: { paddingHorizontal: 16, paddingVertical: 16, gap: 8 },
+  divider: { borderTopWidth: 1, borderColor: c.line },
+  label: { marginTop: 4 },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -275,27 +320,12 @@ const useStyles = themedStyles((c) => ({
   },
   code: {
     fontSize: 15,
-    borderRadius: 10,
+    borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: c.background,
   },
-  bigCode: {
-    fontSize: 20,
-    letterSpacing: 1,
-    textAlign: "center",
-    fontVariant: ["tabular-nums"],
-  },
-  input: {
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: c.secondary,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: c.text,
-    backgroundColor: c.background,
-  },
+  bigCode: { textAlign: "center", fontVariant: ["tabular-nums"] },
   error: { color: c.error, fontSize: 14 },
-  success: { color: c.success, fontSize: 15, fontWeight: "600" },
+  success: { color: c.text, fontSize: 15, fontWeight: "600" },
 }));

@@ -1,0 +1,5 @@
+<!-- A logged set cell: the done square with the onDone check. 108 x 108 adaptive grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect x="28" y="28" width="52" height="52" rx="8.5" fill="#FF6B1A"/>
+  <path d="M40 55 L50 65 L69 45" fill="none" stroke="#111111" stroke-width="7" stroke-linecap="square"/>
+</svg>

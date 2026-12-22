@@ -267,7 +267,7 @@ export default function FriendsScreen() {
                 value: "activity",
                 label:
                   activityItems.length > 0
-                    ? `Activity · ${activityItems.length}`
+                    ? `Activity ${activityItems.length}`
                     : "Activity",
               },
             ]}
@@ -289,7 +289,7 @@ export default function FriendsScreen() {
               ))}
               {reactions.length > 0 && (
                 <>
-                  <SectionTitle title="Reactions to your PRs" />
+                  <SectionTitle title="Claps on your PRs" />
                   <IncomingReactions
                     reactions={reactions}
                     unit={app.weightUnit}
@@ -377,33 +377,28 @@ function boardSubtitle(board: GroupActivityLeaderboard, selfId: Uuid) {
 const renderAddFriendButton = () => <AddFriendButton />;
 
 function AddFriendButton() {
-  const styles = useStyles();
   const router = useRouter();
+  // The kit's text button, whose own padding keeps "Add friend" clear of the screen edge.
   return (
-    <Pressable
+    <Button
+      label="Add friend"
+      kind="plain"
       onPress={() => router.push("/add-friend")}
-      accessibilityRole="button"
-      accessibilityLabel="Add friend"
-      hitSlop={8}
-    >
-      <Text style={styles.headerAction}>Add</Text>
-    </Pressable>
+    />
   );
 }
 
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   const styles = useStyles();
   return (
-    <Card>
-      <Text style={styles.emptyTitle}>No friends yet</Text>
-      <Text style={styles.muted}>
-        Invite a friend to see when they train, follow their sets live and react
-        to their PRs.
+    <View style={styles.empty}>
+      <Text role="heading">No friends yet</Text>
+      <Text role="small">
+        Invite a friend to see when they train, follow their sets live and clap
+        for their PRs.
       </Text>
-      <View style={styles.emptyAction}>
-        <Button label="Add friend" kind="primary" onPress={onAdd} />
-      </View>
-    </Card>
+      <Button label="Invite a friend" kind="primary" onPress={onAdd} />
+    </View>
   );
 }
 
@@ -440,15 +435,10 @@ function PrRows({
     return (
       <View key={set.id} style={styles.prRow}>
         {/* The name gives way before the numbers, which are the point. */}
-        <View style={styles.prPill}>
-          <Text style={styles.prTag}>PR</Text>
-          {exercise && (
-            <Text style={styles.prText} numberOfLines={1}>
-              {exercise}
-            </Text>
-          )}
-          {value ? <Text style={styles.prValue}>{value}</Text> : null}
-        </View>
+        <Text style={styles.prText}>
+          New best {exercise}
+          {value ? <Text style={styles.prValue}> {value}</Text> : null}
+        </Text>
         <ReactionChip
           label={`${name}'s ${label} PR`}
           summary={reactions(list)}
@@ -514,12 +504,7 @@ function LiveRow({
             <Text style={styles.meta}>{elapsed}</Text>
           )}
         </View>
-        {title && (
-          <Text style={styles.workoutTitle} numberOfLines={1}>
-            {title}
-          </Text>
-        )}
-        <Text style={styles.liveStatus}>{status}</Text>
+        <Text role="small">{[title, status].filter(Boolean).join(", ")}</Text>
       </Pressable>
       <PrRows
         friend={friend}
@@ -530,15 +515,13 @@ function LiveRow({
         reactions={reactions}
         onReact={onReact}
       />
-      <Pressable
-        onPress={() => onPress(activity.workout.id)}
-        accessibilityRole="button"
-        accessibilityLabel={`Follow ${name} live`}
-        hitSlop={6}
-        style={({ pressed }) => pressed && styles.pressed}
-      >
-        <Text style={styles.follow}>Follow along ›</Text>
-      </Pressable>
+      <View style={styles.followRow}>
+        <Button
+          label="Follow along"
+          accessibilityLabel={`Follow ${name} live`}
+          onPress={() => onPress(activity.workout.id)}
+        />
+      </View>
     </View>
   );
 }
@@ -550,7 +533,7 @@ function totalsLine(summary: FriendWorkoutSummary, unit: WeightUnit) {
     countLabel(summary.completedSetCount, "set"),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 function FriendRow({
@@ -593,7 +576,7 @@ function FriendRow({
           (friend.activity.kind === "training_now" ? (
             <Text style={styles.liveNote}>First workout in progress</Text>
           ) : (
-            <Text style={styles.muted}>No workouts yet</Text>
+            <Text role="small">No workouts yet</Text>
           ))}
       </View>
       <Text style={styles.chevron}>›</Text>
@@ -605,7 +588,7 @@ function FriendRow({
     durationLabel(lastWorkout.durationMs),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const title = lastWorkout.workout.title.trim() || "Workout";
   const notes = noteText(lastWorkout.workout.notes);
   const shown = lastWorkout.exercises.slice(0, SUMMARY_LINES);
@@ -631,18 +614,18 @@ function FriendRow({
           <Text style={styles.workoutTitle} numberOfLines={1}>
             {title}
           </Text>
-          {meta ? <Text style={styles.meta}>{meta}</Text> : null}
+          {meta ? <Text role="small">{meta}</Text> : null}
         </View>
-        <Text style={styles.totals}>{totalsLine(lastWorkout, unit)}</Text>
+        <Text role="small">{totalsLine(lastWorkout, unit)}</Text>
         <TagRow labels={muscleTags(lastWorkout.primaryMuscles)} />
         {notes && <Note text={notes} numberOfLines={2} />}
         {shown.map((e) => (
-          <Text key={e.entryId} style={styles.summary}>
+          <Text key={e.entryId} role="small">
             {setsLabel(e.completedSetCount, e.exerciseId, nameOf)}
           </Text>
         ))}
         {hidden > 0 && (
-          <Text style={styles.muted}>
+          <Text role="small">
             and {hidden} more {hidden === 1 ? "exercise" : "exercises"}
           </Text>
         )}
@@ -678,7 +661,7 @@ function groupReactions(list: readonly IncomingReaction[]): ReactionGroup[] {
   return [...bySet.values()];
 }
 
-/** Friends' 👏 on your own PR sets, newest first (readIncomingReactions). */
+/** Friends' claps on your own PR sets, newest first (readIncomingReactions). */
 function IncomingReactions({
   reactions,
   unit,
@@ -693,8 +676,8 @@ function IncomingReactions({
   const groups = groupReactions(reactions);
   const shown = all ? groups : groups.slice(0, REACTIONS_SHOWN);
   return (
-    <Card>
-      {shown.map(({ setId, first, names }) => {
+    <View>
+      {shown.map(({ setId, first, names }, i) => {
         const value = setValueLabel(
           {
             weightG: first.weightG,
@@ -715,17 +698,16 @@ function IncomingReactions({
         return (
           <View
             key={setId}
-            style={styles.reactionRow}
+            style={[styles.reactionRow, i > 0 && styles.divider]}
             accessible
-            accessibilityLabel={`${who} reacted to your ${what}${kind ? ` ${prKindLabel(kind)}` : ""}`}
+            accessibilityLabel={`${who} clapped your ${what}${kind ? ` ${prKindLabel(kind)}` : ""}`}
           >
-            <Text style={styles.reactionIcon}>👏</Text>
             <View style={styles.reactionBody}>
-              <Text style={styles.reactionText} numberOfLines={2}>
-                <Text style={styles.reactionWho}>{who}</Text> reacted to your{" "}
+              <Text numberOfLines={2}>
+                <Text style={styles.reactionWho}>{who}</Text> clapped your{" "}
                 {exercise}
               </Text>
-              <Text style={styles.meta} numberOfLines={1}>
+              <Text role="small" numberOfLines={1}>
                 {[
                   [kind ? prKindLabel(kind) : null, value]
                     .filter(Boolean)
@@ -734,7 +716,7 @@ function IncomingReactions({
                   when,
                 ]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(", ")}
               </Text>
             </View>
           </View>
@@ -747,7 +729,7 @@ function IncomingReactions({
           onPress={() => setAll((a) => !a)}
         />
       )}
-    </Card>
+    </View>
   );
 }
 
@@ -768,16 +750,16 @@ function ActivityList({
   const styles = useStyles();
   if (items.length === 0)
     return (
-      <Card>
-        <Text style={styles.emptyTitle}>Quiet two weeks</Text>
-        <Text style={styles.muted}>
+      <View style={styles.empty}>
+        <Text role="heading">Quiet two weeks</Text>
+        <Text role="small">
           No friend has finished a workout in the last {ACTIVITY_DAYS} days.
         </Text>
-      </Card>
+      </View>
     );
   return (
     <>
-      {items.map(({ owner, summary }) => {
+      {items.map(({ owner, summary }, i) => {
         const title = summary.workout.title.trim() || "Workout";
         const when = whenLabel(Date.parse(summary.workout.startedAt), nowMs);
         const top = summary.exercises
@@ -793,6 +775,7 @@ function ActivityList({
             accessibilityHint="Shows every set"
             style={({ pressed }) => [
               styles.activityRow,
+              i > 0 && styles.divider,
               pressed && styles.pressed,
             ]}
           >
@@ -801,17 +784,17 @@ function ActivityList({
               <View style={styles.titleRow}>
                 <Text style={styles.activityName} numberOfLines={1}>
                   {owner.displayName}
-                  <Text style={styles.muted}> · {title}</Text>
+                  <Text style={styles.muted}>, {title}</Text>
                 </Text>
-                {when ? <Text style={styles.meta}>{when}</Text> : null}
+                {when ? <Text role="small">{when}</Text> : null}
               </View>
-              <Text style={styles.totals}>
+              <Text role="small">
                 {[totalsLine(summary, unit), durationLabel(summary.durationMs)]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(", ")}
               </Text>
               {top.length > 0 && (
-                <Text style={styles.muted} numberOfLines={1}>
+                <Text role="small" numberOfLines={1}>
                   {top.join(", ")}
                   {more > 0 ? ` and ${more} more` : ""}
                 </Text>
@@ -825,7 +808,7 @@ function ActivityList({
           </Pressable>
         );
       })}
-      <Text style={styles.footnote}>
+      <Text role="small" style={styles.footnote}>
         Workouts from the last {ACTIVITY_DAYS} days. Open a friend's profile for
         their full history.
       </Text>
@@ -846,7 +829,7 @@ function WeekStrip({
   const styles = useStyles();
   const today = letters.length - 1;
   return (
-    <Card>
+    <View style={styles.strip}>
       <View
         style={styles.stripRow}
         importantForAccessibility="no-hide-descendants"
@@ -854,8 +837,12 @@ function WeekStrip({
       >
         <View style={styles.stripName} />
         {letters.map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
-          <Text key={i} style={[styles.cell, i === today && styles.today]}>
+          <Text
+            // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
+            key={i}
+            role="minimum"
+            style={[styles.cell, i === today && styles.today]}
+          >
             {l}
           </Text>
         ))}
@@ -880,105 +867,65 @@ function WeekStrip({
           ))}
         </Pressable>
       ))}
-    </Card>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
+  screen: { paddingHorizontal: 16, paddingTop: 12, gap: 12, paddingBottom: 32 },
   muted: { color: c.muted, fontSize: 14 },
   banner: {
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 16,
     paddingVertical: 12,
     backgroundColor: c.surface,
   },
-  bannerText: { fontSize: 15, fontWeight: "600", color: c.success },
-  emptyTitle: { fontSize: 20, fontWeight: "700" },
-  emptyAction: { marginTop: 8, alignItems: "flex-start" },
+  bannerText: { fontWeight: "600" },
+  empty: { gap: 12, paddingVertical: 12, alignItems: "flex-start" },
   headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   nameBlock: { flex: 1, gap: 2 },
-  name: { flex: 1, fontSize: 18, fontWeight: "600" },
-  nameText: { fontSize: 18, fontWeight: "600" },
-  liveNote: { color: c.success, fontSize: 14, fontWeight: "600" },
+  name: { flex: 1, fontWeight: "600" },
+  nameText: { fontWeight: "600" },
+  liveNote: { fontSize: 14, fontWeight: "600" },
   chevron: { fontSize: 24, color: c.muted, marginTop: -2 },
-  meta: { color: c.muted, fontSize: 14, fontVariant: ["tabular-nums"] },
+  meta: { color: c.muted, fontSize: 14 },
   liveCard: {
-    borderRadius: 16,
-    padding: 16,
+    paddingBottom: 12,
     gap: 8,
-    backgroundColor: c.surface,
-    borderWidth: 1,
-    borderColor: c.success,
+    borderBottomWidth: 1,
+    borderColor: c.line,
   },
-  liveStatus: { fontSize: 16 },
-  follow: { color: c.primary, fontSize: 15, fontWeight: "600" },
+  followRow: { alignItems: "flex-start" },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  workoutTitle: { flex: 1, fontSize: 17, fontWeight: "700" },
-  totals: { fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  summary: { fontSize: 15 },
-  summaryBlock: { gap: 8 },
-  lastWorkout: {
-    borderTopWidth: 1,
-    borderTopColor: c.secondary,
-    paddingTop: 12,
-    marginTop: 4,
-  },
+  workoutTitle: { flex: 1, fontWeight: "600" },
+  summaryBlock: { gap: 4 },
+  lastWorkout: { paddingTop: 4 },
   pressed: { opacity: 0.7 },
-  prRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  prPill: {
-    flex: 1,
+  prRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  prText: { flex: 1, fontSize: 14 },
+  prValue: { fontWeight: "600" },
+  prCount: { fontSize: 14, fontWeight: "600" },
+  divider: { borderTopWidth: 1, borderColor: c.line },
+  reactionRow: { paddingVertical: 10 },
+  reactionBody: { flex: 1, gap: 2 },
+  reactionWho: { fontWeight: "600" },
+  activityRow: { flexDirection: "row", gap: 12, paddingVertical: 12 },
+  activityBody: { flex: 1, gap: 2 },
+  activityName: { flex: 1, fontWeight: "600" },
+  footnote: { textAlign: "center", paddingHorizontal: 16, marginTop: 4 },
+  strip: { gap: 6 },
+  stripRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
     minHeight: 32,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    backgroundColor: c.pr,
+    gap: 4,
   },
-  prTag: { fontSize: 12, fontWeight: "800" },
-  prText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
-  prValue: { fontSize: 14, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  prCount: { fontSize: 13, fontWeight: "700", color: c.primary },
-  reactionRow: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  reactionIcon: { fontSize: 22, lineHeight: 28 },
-  reactionBody: { flex: 1, gap: 2 },
-  reactionText: { fontSize: 15 },
-  reactionWho: { fontWeight: "700" },
-  activityRow: {
-    flexDirection: "row",
-    gap: 12,
-    borderRadius: 16,
-    padding: 14,
-    backgroundColor: c.surface,
-  },
-  activityBody: { flex: 1, gap: 4 },
-  activityName: { flex: 1, fontSize: 16, fontWeight: "600" },
-  footnote: {
-    color: c.muted,
-    fontSize: 13,
-    textAlign: "center",
-    paddingHorizontal: 16,
-    marginTop: 4,
-  },
-  stripRow: { flexDirection: "row", alignItems: "center", minHeight: 28 },
-  stripName: { width: 76 },
-  stripNameText: { width: 76, fontSize: 14, paddingRight: 8 },
-  cell: {
-    flex: 1,
-    textAlign: "center",
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-  },
-  today: { color: c.primary },
-  cellBox: { flex: 1, alignItems: "center" },
-  day: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: c.secondary,
-  },
-  dayOn: { backgroundColor: c.success },
+  stripName: { width: 80 },
+  stripNameText: { width: 80, fontSize: 14, paddingRight: 8 },
+  cell: { flex: 1, textAlign: "center" },
+  today: { color: c.text, fontWeight: "600" },
+  cellBox: { flex: 1 },
+  // Rest days stay blank (UI v1 spec, "Friends").
+  day: { height: 24, borderRadius: 8 },
+  dayOn: { backgroundColor: c.text },
 }));

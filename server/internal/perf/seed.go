@@ -151,9 +151,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 
 	ceRows := make([][]any, len(ds.CustomExercises))
 	for i, c := range ds.CustomExercises {
-		ceRows[i] = []any{c.ID, c.OwnerID, c.Rev, false, c.UpdatedAt, c.Name, c.Kind, c.Equipment, nonNilStrings(c.PrimaryMuscles), nonNilStrings(c.SecondaryMuscles), c.Archived}
+		ceRows[i] = []any{c.ID, c.OwnerID, c.Rev, false, c.UpdatedAt, c.Name, c.Kind, c.Equipment, nonNilStrings(c.PrimaryMuscles), nonNilStrings(c.SecondaryMuscles), c.Archived, int32(c.Sides)} //nolint:gosec // G115: 1 or 2
 	}
-	if err := copyRows("custom_exercises", []string{"id", "owner_id", "rev", "deleted", "updated_at", "name", "kind", "equipment", "primary_muscles", "secondary_muscles", "archived"}, ceRows); err != nil {
+	if err := copyRows("custom_exercises", []string{"id", "owner_id", "rev", "deleted", "updated_at", "name", "kind", "equipment", "primary_muscles", "secondary_muscles", "archived", "sides"}, ceRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 
@@ -201,9 +201,9 @@ func SeedDataset(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, opts Seed
 
 	entryRows := make([][]any, len(ds.ExerciseEntries))
 	for i, e := range ds.ExerciseEntries {
-		entryRows[i] = []any{e.ID, e.OwnerID, e.WorkoutID, e.Deleted, e.UpdatedAt, e.ExerciseID, int32(e.Position), intPtr32(e.SupersetGroup), intPtr32(e.RestSeconds), e.Notes} //nolint:gosec // G115: small synthetic positions
+		entryRows[i] = []any{e.ID, e.OwnerID, e.WorkoutID, e.Deleted, e.UpdatedAt, e.ExerciseID, int32(e.Position), intPtr32(e.SupersetGroup), intPtr32(e.RestSeconds), intPtr32(e.Sides), e.Notes} //nolint:gosec // G115: small synthetic positions
 	}
-	if err := copyRows("exercise_entries", []string{"id", "owner_id", "workout_id", "deleted", "updated_at", "exercise_id", "position", "superset_group", "rest_seconds", "notes"}, entryRows); err != nil {
+	if err := copyRows("exercise_entries", []string{"id", "owner_id", "workout_id", "deleted", "updated_at", "exercise_id", "position", "superset_group", "rest_seconds", "sides", "notes"}, entryRows); err != nil {
 		return nil, SeedStats{}, err
 	}
 

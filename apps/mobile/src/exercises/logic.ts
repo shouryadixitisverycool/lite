@@ -114,13 +114,11 @@ export function pickerSections(
   return sections;
 }
 
-/** The line under an exercise's name, like "Quadriceps · Barbell". */
+/** The line under an exercise's name, like "Barbell, Quadriceps". */
 export function exerciseSubtitle(item: ExerciseItem): string {
-  const parts: string[] = [];
-  if (item.primaryMuscles.length > 0)
-    parts.push(item.primaryMuscles.map(muscleLabel).join(", "));
-  if (item.equipment !== null) parts.push(equipmentLabel(item.equipment));
-  return parts.join(" · ");
+  const parts = item.primaryMuscles.map(muscleLabel);
+  if (item.equipment !== null) parts.unshift(equipmentLabel(item.equipment));
+  return parts.join(", ");
 }
 
 /**

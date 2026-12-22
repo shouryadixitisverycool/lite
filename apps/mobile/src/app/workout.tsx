@@ -1,0 +1,88 @@
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAppStore } from "@/data/app-store";
+import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { cycleChangedRows } from "@/sync/sync-loop";
+import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
+import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
+import { WorkoutScreen } from "@/workout/workout-screen";
+
+/** The open workout. Back leaves it running; the in-progress bar brings you back. */
+export default function WorkoutRoute() {
+  const app = useAppStore();
+  const router = useRouter();
+  const navigation = useNavigation();
+  const catalog = useExerciseCatalog();
+  const { screenOnStack, refresh: refreshActive } = useActiveWorkout();
+  useEffect(() => {
+    screenOnStack.current = true;
+    return () => {
+      screenOnStack.current = false;
+    };
+  }, [screenOnStack]);
+  const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
+  // True while Finish or Discard saves, and once this screen is leaving, so
+  // another read that finds no workout doesn't navigate too.
+  const ending = useRef(false);
+
+  const read = useCallback(
+    () => app.store.read((db) => readActiveWorkout(db, app.ownerId)),
+    [app],
+  );
+  const leave = useCallback(
+    () => (router.canGoBack() ? router.back() : router.replace("/")),
+    [router],
+  );
+  // The screen's own writes re-read here. Keep the last view while Finish navigates away.
+  const refresh = useCallback(
+    () =>
+      read().then((v) => {
+        if (v) setView(v);
+      }, notifyLoadError),
+    [read],
+  );
+  // Focus and sync re-read too. No workout means it ended, so go back. Under
+  // another screen this waits for focus, since back would close that screen.
+  const check = useCallback(
+    () =>
+      read().then((v) => {
+        if (v) return setView(v);
+        void refreshActive();
+        if (ending.current || !navigation.isFocused()) return;
+        ending.current = true;
+        leave();
+      }, notifyLoadError),
+    [read, leave, navigation, refreshActive],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      void check();
+    }, [check]),
+  );
+  useEffect(
+    () =>
+      app.sync.engine.subscribe((e) => {
+        if (cycleChangedRows(e)) void check();
+      }),
+    [app, check],
+  );
+
+  // Wait for the catalog too, or a custom exercise would show as
+  // "Unknown exercise" with barbell steps until its read lands.
+  if (!view || !catalog.ready) return null;
+  return (
+    // Keyed by workout, so a workout swapped in by sync gets fresh fields and a
+    // draft typed into the old one can't be saved onto the new one.
+    <WorkoutScreen
+      key={view.id}
+      view={view}
+      refresh={refresh}
+      catalog={catalog}
+      onEnding={(on) => {
+        ending.current = on;
+        if (!on) void check();
+      }}
+      onLeave={leave}
+    />
+  );
+}

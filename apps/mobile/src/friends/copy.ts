@@ -85,7 +85,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
                   { text: "Not now", style: "cancel" },
                   {
                     text: "Go to workout",
-                    onPress: () => router.dismissTo("/"),
+                    onPress: () => router.dismissTo("/workout"),
                   },
                 ]
               : undefined,
@@ -114,8 +114,8 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
       ).then((r) => {
         if (!r) return;
         Haptic.confirm();
-        // The workout screen is home. Pop back to it rather than stacking a second one.
-        if (mounted.current) router.dismissTo("/");
+        // Pop back to a workout screen already on the stack rather than stacking a second one.
+        if (mounted.current) router.dismissTo("/workout");
       }),
     [app, router, run, workoutId],
   );
