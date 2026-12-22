@@ -1,5 +1,5 @@
 import { restState } from "@lite/core";
-import { usePathname, useRouter } from "expo-router";
+import { usePathname } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -13,8 +13,13 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { durationLabel } from "@/friends/logic";
+import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
-import { type RunningWorkout, useActiveWorkout } from "./active-workout";
+import {
+  type RunningWorkout,
+  useActiveWorkout,
+  useOpenWorkout,
+} from "./active-workout";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
 const NO_BAR = new Set(["/workout", "/add-friend"]);
@@ -49,7 +54,13 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
           {children}
         </SafeAreaInsetsContext.Provider>
       </View>
-      {show && <WorkoutBar workout={workout} bottomInset={insets.bottom} />}
+      {show && (
+        <WorkoutBar
+          workout={workout}
+          // On a tab screen the tab bar sits under the bar and carries the inset.
+          bottomInset={tabForPath(pathname) === null ? insets.bottom : 0}
+        />
+      )}
     </WindowBottomInset.Provider>
   );
 }
@@ -63,8 +74,8 @@ export function WorkoutBar({
   bottomInset: number;
 }) {
   const styles = useStyles();
-  const router = useRouter();
-  const { rest, screenOnStack } = useActiveWorkout();
+  const openWorkout = useOpenWorkout();
+  const { rest } = useActiveWorkout();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     // Seconds matter only while resting. The elapsed time shows whole minutes.
@@ -92,11 +103,7 @@ export function WorkoutBar({
 
   return (
     <Pressable
-      onPress={() =>
-        screenOnStack.current
-          ? router.dismissTo("/workout")
-          : router.push("/workout")
-      }
+      onPress={openWorkout}
       accessibilityRole="button"
       accessibilityLabel={`Workout in progress, ${title}, ${elapsed}${restSpoken}`}
       accessibilityHint="Opens the workout"

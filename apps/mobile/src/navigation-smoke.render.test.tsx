@@ -343,9 +343,10 @@ describe("navigation render smoke test", () => {
       name: "Start empty workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("Friends")).toBeTruthy();
     expect(screen.getByText("This week")).toBeTruthy();
     expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    // The tab bar shows on home. "Friends" is also the header link, so ask for the tab.
+    expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
 
     // 4. Starting a workout opens the workout screen.
     await fireEvent.press(startWorkout);
