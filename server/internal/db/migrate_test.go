@@ -160,7 +160,7 @@ func TestMigration0004KeepsOldRowsAndWrites(t *testing.T) {
 	}
 
 	oldWrites()
-	if err := Migrate(ctx, pool, quiet); err != nil {
+	if err := apply(ctx, pool, ms[:4], quiet); err != nil {
 		t.Fatalf("migrate over existing rows: %v", err)
 	}
 	oldWrites()

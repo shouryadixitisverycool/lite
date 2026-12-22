@@ -199,7 +199,7 @@ The library is read-only reference data. It doesn't sync.
 
 - It lives in `packages/core/library/exercises.json`, generated from free-exercise-db by a script in the repo, and ships inside the app.
 - The file has a top-level `"libraryVersion": <integer>`. Bump it whenever the file changes.
-- Each exercise has `id`, `name`, `kind`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`. The `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)`, fixed forever.
+- Each exercise has `id`, `name`, `kind`, `equipment`, `primaryMuscles`, `secondaryMuscles`, `instructions`, and `sides` (`1` or `2`, and `1` if left out), its default for [per-side lifts](#per-side-lifts). The `id` is `uuidv5(NS_LIBRARY, freeExerciseDbId)`, fixed forever.
 - Rules for changing it: never change or reuse an ID, never remove an entry. To hide one from the picker, add its upstream source ID to `HIDDEN_SOURCE_IDS` in `scripts/build-exercise-library.mjs` (which emits `"hidden": true`), bump `LIBRARY_VERSION`, and regenerate. Names and muscles can be fixed.
 - The server doesn't hold a copy and doesn't check `exerciseId`. Checking would force a server update for every library change, and a bad ID only hurts the user who sent it.
 - A friend on a newer app may log a library exercise your app doesn't have yet. Your app shows "Unknown exercise" until you update. Sets and PR badges still show.

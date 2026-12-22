@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 1.
+lite. Status: draft for review, 2026-12-15. Protocol version 2.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
@@ -114,9 +114,12 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 
 - A version 1 app never sends `sides`, and patches carry only changed fields, so it can't wipe a value a newer app wrote.
 - Weights, reps and estimated 1RM are the same in both versions. The volume it shows is the number every app showed before version 2.
-- Raising the minimum would stop sync for everyone who hasn't updated, over a number that corrects itself when they do.
+- Raising the minimum would stop sync for everyone who hasn't updated, over a display fault. No logged weight or rep is lost.
 
-One wrong value can reach the server. A version 1 app also leaves `sides` out when it decides the `"volume"` entry in `prKinds`. If all of an exercise's entries have the same `sides`, that changes nothing, because both numbers in the comparison are off by the same factor. If they differ, it can add or miss a volume badge, and friends see that badge until an updated app recomputes it. The weight, reps and 1RM badges aren't affected.
+Updating the app fixes the volume it shows, because the first sync after an update pulls every row again with its `sides`. Two wrong values can still reach the server from a version 1 app:
+
+- **The `"volume"` badge in `prKinds`.** The app leaves `sides` out when it compares volumes. If all of an exercise's entries have the same `sides`, that changes nothing, because both numbers are off by the same factor. If they differ, the app can add or miss a volume badge, and friends see that badge until an updated app recomputes it. The weight, reps and 1RM badges aren't affected.
+- **A friend's custom exercise.** Copying a friend's workout, or saving it as a routine, clones the custom exercises in it. A version 1 app clones them without `sides`, so the server stores the default `1`. Updating the app doesn't repair that. If the exercise should count twice, the user has to change it to `2`.
 
 ### Cursor reset on upgrade
 
