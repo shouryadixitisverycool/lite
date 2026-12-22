@@ -3,6 +3,8 @@ import {
   type ExercisePrBests,
   gramsToUnit,
   type PrKind,
+  type Sides,
+  setVolumeG,
   type WeightUnit,
 } from "@lite/core";
 import type { WeightReps } from "./logic";
@@ -58,8 +60,11 @@ const LABELS: Record<string, string> = {
   reps: "Reps",
 };
 
-/** The best of each metric over logged sets, in core's units (`oneRm` is grams × 30 Epley, see `ExercisePrBests`). */
-export function bestsOf(sets: readonly WeightReps[]): ExercisePrBests {
+/** The best of each metric over logged sets, in core's units (`oneRm` is grams × 30 Epley, see `ExercisePrBests`). `sides` is the entry's `effectiveSides` and only counts toward volume. */
+export function bestsOf(
+  sets: readonly WeightReps[],
+  sides: Sides,
+): ExercisePrBests {
   const max = (xs: number[]) => (xs.length ? Math.max(...xs) : null);
   const w = sets.flatMap((s) => (s.weightG && s.weightG > 0 ? [s] : []));
   const wr = w.filter((s) => s.reps !== null && s.reps > 0);
@@ -72,7 +77,7 @@ export function bestsOf(sets: readonly WeightReps[]): ExercisePrBests {
           : (s.weightG ?? 0) * (30 + (s.reps ?? 0)),
       ),
     ),
-    volume: max(wr.map((s) => (s.weightG ?? 0) * (s.reps ?? 0))),
+    volume: max(wr.map((s) => setVolumeG(s, sides))),
     reps: max(sets.flatMap((s) => (s.reps && s.reps > 0 ? [s.reps] : []))),
     duration: null,
     distance: null,
