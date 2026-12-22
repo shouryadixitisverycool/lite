@@ -108,7 +108,7 @@ So when `core` sets `private: true`, in one transaction it:
 2. if the workout's create is still pending, adds `private: true` to it and moves it to the front, before the patch.
 3. changes any `private: false` in that workout's pending ops to `true`, so an older toggle can't undo the new one.
 
-This is the one exception to "never reorder, merge or edit pending ops". It's safe if an op is already in flight. A retry has the same `opId`, and the patch still follows. Setting `private: false` is an ordinary patch at the end.
+This is the one exception to "never reorder, merge or edit pending ops". It's safe if an op is already in flight. A retry has the same `opId`, and the patch still follows. If a visible create was already on its way when you marked the workout private, friends may see it until the patch lands, like any workout you hide after sharing. Setting `private: false` is an ordinary patch at the end.
 
 ## How it travels
 
@@ -166,7 +166,7 @@ A friend with no entry in the cursor is new, not a mismatch. Friendships from be
 
 ### Unfriending
 
-In the same transaction that ends the friendship, the server sets `removed` on every reaction and deletes every comment that either person wrote on the other's workouts. It bumps those workouts, so each side's other friends get them again without the ex-friend's rows. None of it comes back if the two become friends again.
+In the same transaction that ends the friendship, the server sets `removed` on every reaction and deletes every comment that either person wrote on the other's workouts. It bumps those workouts and their owner's counters, so each side's other friends get them again without the ex-friend's rows. A hidden workout moves only the owner's `rev`. None of it comes back if the two become friends again.
 
 Someone may have reacted to hundreds of workouts, and pull never splits one counter value across pages. So the bump uses a new value for every 20 workouts, on both counters.
 
@@ -190,7 +190,7 @@ Reactions, comments and custom exercises count toward the page's `limit`.
 
 ### Applying a page
 
-- Reactions and comments follow the workout replacement rule for sets: delete local ones missing from the copy unless they have a pending op.
+- Reactions and comments follow the same [pending-op rules](push-pull.md#pending-ops-win-locally) as sets. A pending delete keeps the row deleted, a field with a pending change keeps the local value, and a local row missing from the copy is deleted unless it has a pending op or `sync_error = 1`.
 - A workout tombstone deletes the reactions and comments on it. A pending reaction or comment never keeps a friend's workout alive, through a tombstone or a reset.
 - "Delete every local row whose owner isn't in `owners`" goes by the workout's owner for reactions and comments, not the author.
 
@@ -231,7 +231,7 @@ UPDATE server_meta SET epoch = gen_random_uuid();
 ## Known limits
 
 - A phone that's offline keeps its copy until it next syncs, the same as for unfriending.
-- IDs of imported Hevy workouts are a hash of the owner's user ID, the start time and the title. Someone with an account on the server who knows the user ID and guesses both exactly can test whether that workout exists, because creating a row with a taken ID fails. They learn nothing else about it. This was already true for friends. Now it's also true for people who share a friend, since they learn the user ID. A secret salt in import IDs would close it, but it would break "importing twice changes nothing" for everyone who has already imported.
+- IDs of imported Hevy workouts are a hash of the owner's user ID, the start time and the title. IDs of imported custom exercises are a hash of the user ID and the name. Someone with an account on the server who knows the user ID and guesses the rest exactly can test whether that row exists, because creating a row with a taken ID fails. They learn nothing else. This was already true for friends. Now it's also true for people who share a friend, since they learn the user ID. A secret salt in import IDs would close it, but it would break "importing twice changes nothing" for everyone who has already imported.
 
 ## Is this breaking?
 
