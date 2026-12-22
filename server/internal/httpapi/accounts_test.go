@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -119,6 +120,8 @@ type env struct {
 	api  *API
 	now  atomic.Int64 // unix nanoseconds of the fake rate-limit clock
 	ip   atomic.Int32 // gives each request its own client IP unless set
+
+	proto string // X-Lite-Protocol that call sends; empty means "1", the oldest supported
 }
 
 // newEnv gives the test its own database and API, so env tests run in
@@ -168,7 +171,7 @@ func (e *env) call(method, path, token string, body any, remote ...string) resp 
 		rd = bytes.NewReader(b)
 	}
 	req := httptest.NewRequest(method, path, rd)
-	req.Header.Set(ProtocolHeader, "1")
+	req.Header.Set(ProtocolHeader, cmp.Or(e.proto, "1"))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

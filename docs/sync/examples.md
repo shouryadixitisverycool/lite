@@ -36,7 +36,7 @@ Sam is in a basement gym with no signal.
 ```http
 POST /v1/sync/push
 Authorization: Bearer …
-X-Lite-Protocol: 1
+X-Lite-Protocol: 2
 Content-Type: application/json
 
 {"ops":[{"opId":"o1","entity":"workout","id":"w1","kind":"upsert","fields":{"title":"Push",…}}, … ]}
@@ -81,7 +81,7 @@ Sam's phone has no internet. The watch is connected over Bluetooth. The phone's 
 
 Sam is on set 3 of a workout. Ria opens the app.
 
-1. Ria's app opens the live socket. The server sends `{"t":"hello","v":1}`.
+1. Ria's app opens the live socket. The server sends `{"t":"hello","v":2}`.
 2. Ria's app pulls with cursor `{ria: 300, sam: 410}`. Sam's `sync_state.rev` is 422. The server reads Sam's workouts with `rev > 410` and finds `w2` (in progress, `rev` 422). It returns `w2` with only its completed sets: one entry, two sets. Set 3 is planned, so it's left out. Cursor becomes `{ria: 300, sam: 422}`.
 3. The friends screen reads SQLite: Sam's `w2` has `finishedAt: null` and `updatedAt` a minute ago, so Sam's row shows "Training now", with "Bench Press (Barbell)" from Sam's latest completed set and "2 sets".
 4. Sam completes set 3. Sam's phone pushes `o14` (rev 423). The server sends `{"t":"changed","owner":"sam"}` to Ria's socket.

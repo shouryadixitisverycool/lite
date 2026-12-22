@@ -25,6 +25,11 @@ export function RestBar(props: {
   const { timer, onChange } = props;
   const state = useRestTick(timer);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  // Ready unmounts the sheet, so close it too or the next rest would reopen it.
+  const phase = state?.phase;
+  useEffect(() => {
+    if (phase !== "resting") setPresetsOpen(false);
+  }, [phase]);
   const pickPreset = (s: number) => {
     setPresetsOpen(false);
     onChange(startRest(Date.now(), s));
