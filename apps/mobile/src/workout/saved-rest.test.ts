@@ -125,6 +125,19 @@ describe("a press on the notification", () => {
     expect(applyRestChange(more, stop)).toBeNull();
   });
 
+  it("saves a rest from being dropped as too old", async () => {
+    await saveRest(rest);
+    // Over at 3:00, forgotten at 33:00. A minute more at 32:30.
+    const more = {
+      startedAt,
+      knownEnds,
+      endsAt: T0 + 33.5 * MIN,
+    };
+    expect(await loadRest(T0 + 33 * MIN)).toBeNull();
+    const now = await loadRest(T0 + 33 * MIN, more);
+    expect(now?.timer.endsAt).toBe(more.endsAt);
+  });
+
   it("leaves a newer rest, a changed one and no rest alone", () => {
     const stop = { startedAt, knownEnds, endsAt: null };
     expect(applyRestChange(rest, { ...stop, startedAt: startedAt - MIN })).toBe(

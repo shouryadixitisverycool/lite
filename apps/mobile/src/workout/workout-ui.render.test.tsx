@@ -1244,6 +1244,28 @@ describe("active workout", () => {
         },
       );
 
+      it("brings back a rest extended just before it was forgotten", async () => {
+        // Over 31 minutes ago, with a minute more half a minute ago.
+        const endsAt = NOW - 32.5 * MIN;
+        save({}, { startedAt: endsAt - 90_000, endsAt });
+        await press(
+          {
+            startedAt: endsAt - 90_000,
+            knownEnds: [endsAt],
+            endsAt: NOW + 30_000,
+          },
+          false,
+        );
+        jest.useFakeTimers({ now: NOW });
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledTimes(1),
+        );
+        expect(saved().timer.endsAt).toBe(NOW + 30_000);
+        await screen.findByRole("button", { name: "Skip rest" });
+        expect(shown().endsAt).toBe(NOW + 30_000);
+      });
+
       it("opens the workout on a tap, without a second one on the stack", async () => {
         const app = await open();
         const tap = () =>

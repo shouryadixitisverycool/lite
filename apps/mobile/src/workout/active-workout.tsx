@@ -135,7 +135,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         (d) => setSavedDirection((current) => current ?? d),
         () => {}, // Unreadable: it counts down, as by default.
       ),
-      loadRest().then(
+      loadRest(Date.now(), readRestChange()).then(
         (r) => {
           latestRest.current ??= r;
           setSavedRest(latestRest.current);
