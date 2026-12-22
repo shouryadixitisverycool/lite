@@ -42,7 +42,7 @@ type Panel = "muscle" | "equipment" | null;
 
 /**
  * Picks exercises for a routine. It fills the editor screen rather than a
- * modal, so ⓘ can push the details screen on top and come back with the
+ * modal, so the info button can push the details screen on top and come back with the
  * selection intact. Taps select in order; the numbers show the order they're
  * added in.
  */
@@ -123,13 +123,23 @@ export function RoutineExercisePicker({
         />
         <View style={styles.filterRow}>
           <Chip
-            label={`${filter.muscle ? muscleLabel(filter.muscle) : "Muscle"} ${panel === "muscle" ? "▴" : "▾"}`}
+            label={filter.muscle ? muscleLabel(filter.muscle) : "Muscle"}
+            trailingIcon={
+              panel === "muscle" ? "keyboard_arrow_up" : "keyboard_arrow_down"
+            }
             accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
             selected={filter.muscle !== null}
             onPress={() => togglePanel("muscle")}
           />
           <Chip
-            label={`${filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"} ${panel === "equipment" ? "▴" : "▾"}`}
+            label={
+              filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"
+            }
+            trailingIcon={
+              panel === "equipment"
+                ? "keyboard_arrow_up"
+                : "keyboard_arrow_down"
+            }
             accessibilityLabel={`Equipment: ${filter.equipment ? equipmentLabel(filter.equipment) : "Any"}`}
             selected={filter.equipment !== null}
             onPress={() => togglePanel("equipment")}

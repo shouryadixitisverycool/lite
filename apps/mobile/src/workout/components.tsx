@@ -17,6 +17,7 @@ import {
   View,
 } from "react-native";
 import { useReduceMotion } from "@/friends/components";
+import { Icon } from "@/ui/icon";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { PrMark } from "./pr-mark";
 import { useWindowBottomInset } from "./workout-bar";
@@ -133,7 +134,7 @@ export function ActionSheet({
                     </Text>
                   ) : null}
                 </View>
-                {a.selected && <Text style={styles.selectedText}>✓</Text>}
+                {a.selected && <Icon name="check" />}
               </Pressable>
             ))}
           </ScrollView>
@@ -222,7 +223,7 @@ export function PrBanner({
         accessibilityLabel="Dismiss PR"
         style={({ pressed }) => [styles.dismiss, pressed && styles.pressed]}
       >
-        <Text style={styles.dismissText}>✕</Text>
+        <Icon name="close" color="muted" />
       </Pressable>
     </Animated.View>
   );
@@ -530,7 +531,6 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  dismissText: { fontSize: 16, color: c.muted },
   titleInput: {
     fontFamily: fonts.semiBold,
     fontSize: 24,

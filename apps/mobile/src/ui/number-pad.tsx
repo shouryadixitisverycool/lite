@@ -1,4 +1,5 @@
 import { Pressable, View } from "react-native";
+import { Icon } from "./icon";
 import { Text, themedStyles } from "./theme";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
@@ -30,7 +31,11 @@ export function NumberPad(props: {
                 accessibilityRole="button"
                 accessibilityLabel={key === "⌫" ? "Delete" : key}
               >
-                <Text role="heading">{key}</Text>
+                {key === "⌫" ? (
+                  <Icon name="backspace" />
+                ) : (
+                  <Text role="heading">{key}</Text>
+                )}
               </Pressable>
             </View>
           ),

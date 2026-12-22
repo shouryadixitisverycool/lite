@@ -53,6 +53,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -445,7 +446,7 @@ function EntryCard({
                 importantForAccessibility="no"
                 accessibilityElementsHidden
               >
-                <Text style={styles.checkText}>✓</Text>
+                <Icon name="check" color="onDone" />
               </View>
             </View>
           </FadeIn>
@@ -485,7 +486,6 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.done,
   },
-  checkText: { fontSize: 22, color: c.onDone },
   footer: { alignItems: "center", marginTop: 4 },
   // Primary is 56 high and secondary 48, so center them on one line.
   actions: { flexDirection: "row", alignItems: "center", gap: 10 },

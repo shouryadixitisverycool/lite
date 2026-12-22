@@ -42,7 +42,7 @@ type SheetState =
 
 /**
  * The Routines tab: folders with their routines, then unfiled routines. Each
- * card starts a workout in one tap. Folders fold away, and their ⋯ renames or
+ * card starts a workout in one tap. Folders fold away, and their overflow button renames or
  * deletes them. Deleting a folder keeps its routines, unfiled.
  */
 export default function RoutinesScreen() {

@@ -1,0 +1,31 @@
+/** The bundled font's file name and PostScript name, so it works on Android and iOS. */
+export const ICON_FONT = "LiteSymbols";
+
+/**
+ * Every icon in the bundled font, by its Material Symbols name
+ * (https://fonts.google.com/icons) and code point. After adding one, run
+ * scripts/build-icon-font.py, which reads this list.
+ */
+export const glyphs = {
+  add: 0xe145,
+  arrow_back: 0xe5c4,
+  arrow_downward: 0xe5db,
+  arrow_forward: 0xe5c8,
+  arrow_upward: 0xe5d8,
+  backspace: 0xe14a,
+  check: 0xe668,
+  chevron_right: 0xe5cc,
+  close: 0xe5cd,
+  fitness_center: 0xeb43,
+  format_list_bulleted: 0xe241,
+  group: 0xea21,
+  info: 0xe88e,
+  keyboard_arrow_down: 0xe313,
+  keyboard_arrow_up: 0xe316,
+  more_horiz: 0xe5d3,
+  priority_high: 0xe645,
+  remove: 0xe15b,
+  tune: 0xe429,
+} as const;
+
+export type IconName = keyof typeof glyphs;

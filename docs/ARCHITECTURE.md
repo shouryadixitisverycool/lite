@@ -11,7 +11,7 @@ By the first day back at college, all four of us log every workout in this app i
 | Part | Choice |
 |---|---|
 | Phone app (iOS + Android) | Expo + React Native, TypeScript, one codebase |
-| iOS native look | `expo-glass-effect` (Liquid Glass), `expo-symbols` (SF Symbols), native stack navigation |
+| iOS native look | `expo-glass-effect` (Liquid Glass), native stack navigation |
 | Android native look | `@expo/ui/jetpack-compose` (real Material 3 widgets), Material You colors |
 | Local storage | SQLite via `expo-sqlite` |
 | Watch | Kotlin + Compose for Wear OS, separate Gradle project |
@@ -46,7 +46,7 @@ The kit stays small:
 - `Sheet`
 - `Switch`
 - `Surface` (glass on iOS, tonal surface on Android)
-- `Icon` (SF Symbols on iOS, a Material icon set on Android)
+- `Icon` (Material Symbols from a small bundled font, the same on every platform)
 - `NumberStepper` (weight and reps input, the most-used control in the app)
 - `Haptic`
 

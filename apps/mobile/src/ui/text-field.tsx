@@ -1,6 +1,7 @@
 import { type ComponentProps, type Ref, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { fonts, Text, themedStyles, useColors } from "./theme";
+import { Icon } from "./icon";
+import { fonts, themedStyles, useColors } from "./theme";
 
 type TextFieldProps = Omit<
   ComponentProps<typeof TextInput>,
@@ -43,7 +44,7 @@ export function TextField({ onClear, ref, ...props }: TextFieldProps) {
           accessibilityLabel="Clear"
           style={styles.clear}
         >
-          <Text style={styles.clearText}>✕</Text>
+          <Icon name="close" size="small" color="muted" />
         </Pressable>
       )}
     </View>
@@ -77,5 +78,4 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  clearText: { fontSize: 16, color: c.muted },
 }));

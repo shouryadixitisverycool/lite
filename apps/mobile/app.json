@@ -46,7 +46,8 @@
           "fonts": [
             "./assets/fonts/Archivo-Regular.ttf",
             "./assets/fonts/Archivo-SemiBold.ttf",
-            "./assets/fonts/ArchivoExtraCondensed-Bold.ttf"
+            "./assets/fonts/ArchivoExtraCondensed-Bold.ttf",
+            "./assets/fonts/LiteSymbols.ttf"
           ]
         }
       ]

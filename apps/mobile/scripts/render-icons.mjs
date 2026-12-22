@@ -1,8 +1,10 @@
-// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon.
+// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon,
+// and the header's back arrow from the icon font.
 // Run from apps/mobile: pnpm icons
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
+import { glyphs } from "../src/ui/icon-glyphs.ts";
 
 // The chosen direction (SPEC call 98). The others are "barbell" and "cell".
 const MARK = "wordmark";
@@ -15,6 +17,7 @@ const assets = new URL("../assets/", import.meta.url);
 const font = {
   fontFiles: [
     fileURLToPath(new URL("fonts/ArchivoExtraCondensed-Bold.ttf", assets)),
+    fileURLToPath(new URL("fonts/LiteSymbols.ttf", assets)),
   ],
   loadSystemFonts: false,
 };
@@ -53,6 +56,16 @@ write(
   512,
 );
 write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
+
+// Native headers take an image, not a component. Android doesn't tint it on the first draw, so dark mode has its own.
+const back = (ink) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24" fill="${ink}">&#${glyphs.arrow_back};</text></svg>`;
+for (const scale of [1, 2, 3, 4]) {
+  const suffix = scale === 1 ? "" : `@${scale}x`;
+  write(`images/back${suffix}.png`, back(INK), 24 * scale);
+  write(`images/back-dark${suffix}.png`, back(INK_DARK), 24 * scale);
+}
+write("images/back-web.png", back(INK), 96);
 
 // All directions side by side as round launcher icons, for the PR and SPEC.
 const tiles = DIRECTIONS.map(
