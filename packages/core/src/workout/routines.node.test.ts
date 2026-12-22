@@ -668,6 +668,42 @@ describe("routine CRUD, duplicate, and reorder", () => {
     h.raw.close();
   });
 
+  it("doesn't count the days towards the size of a routine", async () => {
+    const h = await openHarness();
+    const exercisesOf = (pad: number): RoutineExerciseTemplate[] =>
+      Array.from({ length: 16 }, (_, i) => ({
+        exerciseId: EX_DEADLIFT,
+        supersetGroup: null,
+        restSeconds: 120,
+        notes: "x".repeat(i === 0 ? pad : 850),
+        sets: [],
+      }));
+    const bytesOf = (pad: number) =>
+      JSON.stringify({
+        name: "Full",
+        folderId: null,
+        position: 0,
+        notes: null,
+        exercises: exercisesOf(pad),
+      }).length;
+    const exercises = exercisesOf(MAX_OP_FIELDS_BYTES - bytesOf(0));
+    const routineId = h.selfNextId();
+    await h.store.transaction((tx) =>
+      createRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId,
+        name: "Full",
+        exercises,
+        weekdays: [1, 2, 3, 4, 5, 6, 7],
+      }),
+    );
+    const outbox = await h.store.transaction((tx) => tx.listOutbox());
+    expect(JSON.stringify(outbox.at(-2)?.fields)).toHaveLength(
+      MAX_OP_FIELDS_BYTES,
+    );
+    expect(outbox.at(-1)?.fields).toEqual({ weekdays: [1, 2, 3, 4, 5, 6, 7] });
+  });
+
   it("enforces all validation limits, MAX_OP_FIELDS_BYTES, and ownership checks", async () => {
     const h = await openHarness();
     const otherFolderId = h.otherNextId();

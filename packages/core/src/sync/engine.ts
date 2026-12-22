@@ -8,6 +8,7 @@ import {
   MIN_SERVER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
+  VERSION_RAISE_RETRY_MS,
   WS_CLOSE_PROTOCOL_TOO_NEW,
   WS_CLOSE_PROTOCOL_TOO_OLD,
   WS_CLOSE_UNAUTHORIZED,
@@ -1182,36 +1183,45 @@ export class SyncEngine {
       };
     }
 
-    this.adoptServerVersion(
-      meta.protocolVersion,
+    const settled = this.adoptServerVersion(
+      meta,
       options.mayRaiseVersion ?? true,
     );
-    this.metaCleanMarks = marks;
+    // A raise put off for later keeps meta stale, so a later cycle retries it.
+    this.metaCleanMarks = settled ? marks : marks - 1;
     this.lastMetaCheckAtMs = this.now();
     return { ok: true, meta };
   }
 
-  private adoptServerVersion(serverVersion: number, mayRaise: boolean): void {
-    const next = Math.min(this.protocolVersion, serverVersion);
+  /** Returns false when it put off a raise that a later cycle should retry. */
+  private adoptServerVersion(meta: MetaResponse, mayRaise: boolean): boolean {
+    const next = Math.min(this.protocolVersion, meta.protocolVersion);
     if (this.negotiated === null || next <= this.negotiated) {
       this.negotiated = next;
       this.loweredByError = false;
-      return;
+      return true;
     }
     // Each raise costs a full pull. During a rolling deploy, meta can keep
     // naming a version that push then refuses, so an error's word holds.
+    // Below the server's minimum there's nothing to lose, since it refuses
+    // every request.
     const nowMs = this.now();
-    if (
-      !mayRaise ||
-      (this.loweredByError &&
+    if (this.negotiated >= meta.minProtocolVersion) {
+      if (!mayRaise) {
+        return true;
+      }
+      if (
+        this.loweredByError &&
         this.lastRaiseAtMs !== null &&
-        nowMs - this.lastRaiseAtMs < this.metaStaleMs)
-    ) {
-      return;
+        nowMs - this.lastRaiseAtMs < VERSION_RAISE_RETRY_MS
+      ) {
+        return false;
+      }
     }
     this.negotiated = next;
     this.loweredByError = false;
     this.lastRaiseAtMs = nowMs;
+    return true;
   }
 
   private getRemainingRetryAfterMs(): number {

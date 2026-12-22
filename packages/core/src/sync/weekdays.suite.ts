@@ -12,6 +12,7 @@ import {
   type SyncOp,
   type SyncTransport,
   type Uuid,
+  VERSION_RAISE_RETRY_MS,
   WEEKDAYS_PROTOCOL_VERSION,
   type Weekday,
   WS_CLOSE_PROTOCOL_TOO_NEW,
@@ -21,7 +22,6 @@ import type { EngineSuiteHarness, EngineSuiteStore } from "./engine.suite.ts";
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const N = WEEKDAYS_PROTOCOL_VERSION;
-const HOUR = 60 * 60 * 1000;
 
 let ids = 0;
 const newId = (): Uuid =>
@@ -556,7 +556,45 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(server.metaCalls).toBe(metaCalls);
     });
 
-    it("pulls in full at most once an hour when meta and push disagree", async () => {
+    /** Holds days on N - 1, goes up on one server, and another refuses N. */
+    async function refusedRaise() {
+      const s = await setup(N - 1);
+      const id = await addRoutine(s.store, [1]);
+      await s.engine.runCycle();
+      s.server.metaVersion = N;
+      s.engine.noteServerVersion(N);
+      expect(await s.engine.runCycle()).toEqual(ok);
+      expect(s.engine.getState().negotiatedVersion).toBe(N - 1);
+      return { ...s, id };
+    }
+
+    it("sends held days minutes after a mixed deploy refused them", async () => {
+      const { store, server, engine, clock, id } = await refusedRaise();
+      server.version = N;
+      engine.noteServerVersion(N);
+      await engine.runCycle();
+      expect(engine.getState().negotiatedVersion).toBe(N - 1);
+
+      // No second hello. Any later cycle picks it up.
+      clock.ms += VERSION_RAISE_RETRY_MS + 1;
+      await engine.runCycle();
+      await engine.runCycle();
+      expect(engine.getState().negotiatedVersion).toBe(N);
+      expect(server.routines.get(id)?.weekdays).toEqual([1]);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
+    it("goes up at once when the server stops taking the lower version", async () => {
+      const { store, server, engine } = await refusedRaise();
+      server.version = N;
+      server.min = N;
+      expect(await engine.runCycle()).toEqual(ok);
+      await engine.runCycle();
+      expect(engine.getState().negotiatedVersion).toBe(N);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
+    it("limits full pulls when meta and push disagree", async () => {
       const { server, engine, clock } = await setup(N);
       server.version = N - 1;
       server.metaVersion = N;
@@ -578,7 +616,7 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       }
       expect(server.pullCursors.filter((c) => c === null)).toHaveLength(1);
 
-      clock.ms += HOUR + 1;
+      clock.ms += VERSION_RAISE_RETRY_MS + 1;
       engine.trigger("foreground");
       await flush();
       expect(server.pullVersions.filter((v) => v === N)).toHaveLength(3);

@@ -414,8 +414,12 @@ function validateWeekdays(value: readonly Weekday[]): Weekday[] {
   return days;
 }
 
-function assertOpFieldsByteLimit(fields: object): void {
-  const bytes = utf8ByteLength(JSON.stringify(fields));
+/** Leaves out `weekdays`, which the writer sends in an op of its own. */
+function assertOpFieldsByteLimit(
+  fields: RoutineCreateFields | RoutinePatch,
+): void {
+  const { weekdays: _, ...op } = fields;
+  const bytes = utf8ByteLength(JSON.stringify(op));
   if (bytes > MAX_OP_FIELDS_BYTES) {
     throw new RoutineValidationError(
       "payload_too_large",

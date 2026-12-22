@@ -1157,8 +1157,13 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
     },
 
     async createRoutine(tx, id, fields) {
-      const sanitized = pickAllowedFields(fields, ROUTINE_FIELDS);
-      assertFieldsSize(sanitized);
+      // Older servers reject `weekdays`, so it goes in its own op, which can
+      // wait while the routine itself syncs.
+      const { weekdays: _, ...create } = pickAllowedFields(
+        fields,
+        ROUTINE_FIELDS,
+      );
+      assertFieldsSize(create);
       const existing = await tx.getRoutine(id);
       if (existing) {
         assertOwned("routine", existing.ownerId, ownerId);
@@ -1183,9 +1188,6 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         weekdays,
         syncError: false,
       });
-      // Older servers reject `weekdays`, so it goes in its own op, which can
-      // wait while the routine itself syncs.
-      const { weekdays: _, ...create } = sanitized;
       const created = await enqueueUpsert(tx, "routine", id, create);
       if (weekdays.length > 0) {
         await enqueueUpsert(tx, "routine", id, { weekdays });

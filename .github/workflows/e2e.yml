@@ -69,7 +69,7 @@ jobs:
     env:
       LITE_TEST_DATABASE_URL: postgres://lite:lite@localhost:5432/lite?sslmode=disable
       LITE_E2E_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server
-      # The last commit at protocol 3, for the newer-app-on-an-older-server
+      # A commit at protocol 3, for the newer-app-on-an-older-server
       # tests. Move it when MIN_SERVER_PROTOCOL_VERSION goes up.
       OLD_SERVER_SHA: 6380647aabacb1fd9b4ad5296962a3a10c0bc52c
       LITE_E2E_OLD_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server-old

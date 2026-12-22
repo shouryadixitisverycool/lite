@@ -94,7 +94,7 @@ Someone sets the floor by hand in each release. It isn't "one below the current 
 
 **When the version goes down**, because the server was rolled back or because `/v1/meta` and `/v1/sync` disagree during a deploy, the server answers `400 protocol_too_new`. The app reads `/v1/meta` again and repeats the cycle once on the lower version. It keeps its cursor.
 
-**When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check.
+**When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check. If a server then refuses the higher version, as in the middle of a deploy, the app goes back down and waits 5 minutes from the last raise before it tries again, because each try is a full pull. It doesn't wait if the server no longer takes the lower version.
 
 One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them.
 
