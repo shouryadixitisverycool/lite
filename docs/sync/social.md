@@ -82,6 +82,7 @@ While a workout is private, the server:
 
 - never sends it, its entries, its sets, or any reaction or comment on it to anyone but the owner.
 - sends friends no `changed` message for a push that only touches it, and doesn't move the counter that friends see. Otherwise a friend could watch you train by watching the counter.
+- sends friends no [push alert](../push-notifications.md#when-an-alert-goes-out) for it, not even one queued while it was still shared.
 - rejects new reactions and comments on it. That includes the owner's own comments, since nobody else could read them. Ones from before stay visible to the owner.
 
 **Turning it on** sends friends a workout tombstone. Their phones delete the workout, its children, and the reactions and comments on it.

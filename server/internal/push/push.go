@@ -394,13 +394,14 @@ var stillTrue = map[syncsvc.ActivityKind]string{
 		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app'
 		  AND NOT s.deleted AND s.pr_kinds <> '{}' AND s.completed_at >= $3
 		  AND (w.finished_at IS NULL OR w.finished_at >= s.completed_at))`,
-	syncsvc.ActivityReaction: `SELECT EXISTS (
-		SELECT 1 FROM reactions r
-		JOIN workouts w ON w.id = r.workout_id
-		JOIN sets s ON s.id = r.set_id
-		WHERE w.id = $1 AND r.owner_id = $2 AND NOT r.removed
+	// A reaction to a set or to the whole workout.
+	syncsvc.ActivityReaction: `SELECT $3::timestamptz IS NOT NULL AND (EXISTS (
+		SELECT 1 FROM reactions r JOIN sets s ON s.id = r.set_id
+		WHERE r.workout_id = $1 AND r.owner_id = $2 AND NOT r.removed
 		  AND NOT s.deleted AND s.completed_at IS NOT NULL
-		  AND $3::timestamptz IS NOT NULL)`,
+	) OR EXISTS (
+		SELECT 1 FROM workout_reactions r
+		WHERE r.workout_id = $1 AND r.owner_id = $2 AND NOT r.removed))`,
 }
 
 func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e event) (bool, error) {
@@ -428,7 +429,8 @@ type device struct {
 func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
 
 // recipients returns the devices that may hear about e and haven't yet.
-// Friend alerts go to every friend. A reaction goes to the workout's owner.
+// Friend alerts go to every friend, unless the workout is private. A reaction
+// goes to the workout's owner, who can always see it.
 // Nobody hears about their own actions, on any of their devices.
 //
 // This is the one place that decides whether a friend may still see the
@@ -443,7 +445,7 @@ func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 		 JOIN friendships f ON f.user_id = $1 AND ($2 OR f.friend_id = w.owner_id)
 		 JOIN devices d ON d.user_id = f.friend_id
 		 JOIN push_tokens t ON t.device_id = d.id
-		 WHERE w.id = $3 AND NOT w.deleted
+		 WHERE w.id = $3 AND NOT w.deleted AND NOT ($2 AND w.private)
 		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $4 AND x.device_id = d.id)`,
 		e.ActorID, e.Kind != syncsvc.ActivityReaction, e.WorkoutID, e.ID)
 	if err != nil {
