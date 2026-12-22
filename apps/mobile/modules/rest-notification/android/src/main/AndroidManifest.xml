@@ -2,4 +2,16 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- Android 16 lets an app ask for its ongoing notification to be promoted to a Live Update. -->
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+  <!-- Exact alarms for the rest timer's phases. Android 13+ grants this one at install. -->
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <!-- The same on Android 12 and 12L, where it's on unless the user turns it off. -->
+  <uses-permission
+      android:name="android.permission.SCHEDULE_EXACT_ALARM"
+      android:maxSdkVersion="32" />
+
+  <application>
+    <receiver
+        android:name=".RestAlarmReceiver"
+        android:exported="false" />
+  </application>
 </manifest>

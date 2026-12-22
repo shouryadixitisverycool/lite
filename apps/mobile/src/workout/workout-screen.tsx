@@ -219,7 +219,7 @@ export function WorkoutScreen({
     onEnding(true);
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
       if (saved) {
-        setRest(null);
+        setRest(workoutId, null);
         setPr(null);
       }
       // Still here, so later edits save as usual.
@@ -264,7 +264,7 @@ export function WorkoutScreen({
           finishing.current = false;
           return onEnding(false);
         }
-        setRest(null);
+        setRest(workoutId, null);
         setPr(null);
         // The summary, with "vs last time", is the reward for finishing. Skip it
         // if a slow write let the user move on, so it doesn't cover their next screen.
@@ -351,7 +351,7 @@ export function WorkoutScreen({
       entry.sets.indexOf(set),
       entry.restSeconds,
     );
-    setRest(s === null ? null : startRest(Date.now(), s));
+    setRest(workoutId, s === null ? null : startRest(Date.now(), s));
     if (earned.length > 0) {
       prSeq.current += 1;
       setPr({
@@ -642,7 +642,11 @@ export function WorkoutScreen({
         )}
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
         <View style={padOpen && styles.hidden}>
-          <RestBar timer={rest} direction={restDirection} onChange={setRest} />
+          <RestBar
+            timer={rest}
+            direction={restDirection}
+            onChange={(timer) => setRest(workoutId, timer)}
+          />
         </View>
       </View>
       {pr && prStillDone(pr, view) && (

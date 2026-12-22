@@ -1,11 +1,15 @@
-import type { RestDirection, RestPhase, RestTimer } from "@lite/core";
+import type { RestDirection, RestTimer } from "@lite/core";
 
-/** Posts the lock-screen rest timer for `phase`. Call it again at each phase or direction change. */
+/**
+ * Puts the rest timer on the lock screen, without a vibration, and sets the
+ * alarm for its next phase. Each call replaces the one before. The alarm moves
+ * the notification on by itself, and vibrates when the app isn't in front.
+ */
 export function showRestNotification(
   timer: RestTimer,
-  phase: RestPhase,
   direction: RestDirection,
 ): void;
+/** Takes the rest timer off the lock screen and cancels its alarm. */
 export function hideRestNotification(): void;
 /** Asks for notification permission where the platform needs it. */
 export function askNotificationPermission(): void;

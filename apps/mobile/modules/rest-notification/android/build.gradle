@@ -13,3 +13,8 @@ expoModule {
 android {
   namespace "app.lite.restnotification"
 }
+
+dependencies {
+  // For ReactContext. The app already ships it.
+  compileOnly 'com.facebook.react:react-android'
+}
