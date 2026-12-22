@@ -46,5 +46,6 @@ It is never 4, so dumbbell lunges are 2. One weight in both hands counts once ev
 
 - Side bends, bent presses, single-kettlebell windmills, Turkish get-ups, one-arm overhead squats and the one-arm side deadlift. The torso or the whole body does the work around one weight.
 - `Cable_Chest_Press`, `Incline_Cable_Chest_Press` and `Seated_Cable_Shoulder_Press`. The instructions don't say whether the two handles share a stack.
+- `Circus_Bell`. Both hands clean it off the floor on every rep, and only the press is one arm.
 
 Changing the list changes the volume of every past set of that exercise that has no override, for the user and their friends, as soon as they update the app.
