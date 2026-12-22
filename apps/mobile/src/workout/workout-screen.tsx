@@ -24,6 +24,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { displayNodes } from "@/iron/display";
 import { equipmentGlyph, Glyph } from "@/iron/glyph";
 import { Detents, IconButton, Pad } from "@/iron/kit";
 import { bare, heft, loadColor, PLATES } from "@/iron/load";
@@ -212,7 +213,18 @@ export function WorkoutScreen({
         : null,
     [rest, restSpec, width, mid, phase],
   );
-  const nodes: NodeSpec[] = set ? [...loader.nodes] : [];
+  const nodes: NodeSpec[] = set
+    ? [...loader.nodes]
+    : entry
+      ? []
+      : // The bar you lifted off the rack, waiting for something to do.
+        displayNodes({
+          equipment: "barbell",
+          grams: 0,
+          unit: app.weightUnit,
+          pos: [width * 0.5, height * 0.38, 0],
+          size: width * 0.36,
+        });
   if (resting && spinning && !prLive) nodes.push(spinning);
   if (prLive)
     nodes.push(
@@ -508,7 +520,7 @@ export function WorkoutScreen({
           accessibilityRole="button"
           accessibilityLabel="Add exercise"
         >
-          <Glyph name="plus" size={120} color={c.text} weight={2} />
+          <Glyph name="plus" size={96} color={c.text} weight={2} />
           <Text style={styles.emptyText}>Exercise</Text>
         </Pressable>
       )}
@@ -851,14 +863,15 @@ function liveVolume(view: WorkoutView): number {
     );
 }
 
-/** The number that made it a record: the estimated max when that's what fell, or the set itself. */
+/** The number that made it a record: the set itself, or the estimated max when only that fell. */
 function recordLabel(
   kinds: readonly PrKind[],
   set: SetRow,
   unit: "kg" | "lb",
 ): string {
   const { weightG, reps } = set;
-  if (kinds.includes("oneRm") && weightG && reps && reps > 1)
+  const heaviest = kinds.includes("weight");
+  if (!heaviest && kinds.includes("oneRm") && weightG && reps && reps > 1)
     return oneRmLabel(epley1RM(weightG, reps), unit).replace(/^e1RM /, "");
   if (weightG) return `${formatWeight(weightG, unit)} × ${reps ?? 0}`;
   return `× ${reps ?? 0}`;
@@ -1020,7 +1033,7 @@ const useStyles = themedStyles((c) => ({
   },
   stations: { alignItems: "center", paddingHorizontal: 4 },
   station: {
-    width: 46,
+    width: 42,
     height: 48,
     alignItems: "center",
     justifyContent: "center",
@@ -1053,8 +1066,8 @@ const useStyles = themedStyles((c) => ({
   empty: {
     flex: 1,
     alignItems: "center",
-    justifyContent: "center",
-    paddingBottom: 80,
+    justifyContent: "flex-end",
+    paddingBottom: 150,
   },
   emptyText: { fontSize: 34, fontWeight: "800" },
   tokens: { position: "absolute", left: 0, right: 0, height: 64 },

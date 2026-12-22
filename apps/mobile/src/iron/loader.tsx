@@ -701,8 +701,10 @@ function Controls({
   const area = usePan({
     axis: rig.kind === "pick" ? "x" : rig.kind === "stack" ? "y" : "any",
     claim: (x, y) =>
-      x < box.width - REPS_COLUMN &&
-      (rig.kind === "pick" || rig.kind === "stack" || plateAt(x, y) >= 0),
+      // The rack runs the whole width, under the reps.
+      rig.kind === "pick" ||
+      (x < box.width - REPS_COLUMN &&
+        (rig.kind === "stack" || plateAt(x, y) >= 0)),
     onTap: (x, y) => {
       if (rig.kind === "bar" || rig.kind === "belt") return take(plateAt(x, y));
       if (rig.kind === "pick") {
@@ -864,7 +866,10 @@ function Controls({
         {...roller}
         style={[
           styles.reps,
-          { top: box.top - 20, height: box.tray - 60 - box.top },
+          {
+            top: box.top - 20,
+            height: rig.kind === "pick" ? 190 : box.tray - 60 - box.top,
+          },
         ]}
       >
         <Pressable
