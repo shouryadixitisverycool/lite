@@ -80,6 +80,6 @@ const useStyles = themedStyles((c, dark) => ({
   iconAfter: { paddingRight: 8 },
   selected: { backgroundColor: c.primary, borderColor: c.primary },
   disabled: { opacity: 0.45 },
-  text: { fontSize: 14, fontWeight: "600" },
+  text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   selectedText: { color: c.onPrimary },
 }));
