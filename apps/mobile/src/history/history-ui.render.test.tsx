@@ -645,29 +645,50 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
-  it("shows the best time in the picked range for a timed exercise", async () => {
-    const plank = exerciseId("Plank");
+  /** One set per finished workout: how many days ago, seconds, and metres for a run. */
+  function seedTimes(
+    exercise: string,
+    sets: [daysAgo: number, durationS: number, distanceM?: number][],
+  ) {
     net.server.workouts.push(
-      ...(
-        [
-          ["Core", 1, 72],
-          ["Old core", 400, 95],
-        ] as const
-      ).map(([title, daysAgo, durationS]) => {
-        const w = finished(title, daysAgo, [[plank, 0, 0]]);
+      ...sets.map(([daysAgo, durationS, distanceM = null], i) => {
+        const w = finished(`Timed ${i}`, daysAgo, [[exercise, 0, 0]]);
         const only = w.entries[0]?.sets[0];
         if (!only) throw new Error("fixture");
-        Object.assign(only, { weightG: null, reps: null, durationS });
+        Object.assign(only, {
+          weightG: null,
+          reps: null,
+          durationS,
+          distanceM,
+        });
         return w;
       }),
     );
+  }
+
+  it("shows the all-time best time for a timed exercise, whatever the range", async () => {
+    const plank = exerciseId("Plank");
+    seedTimes(plank, [
+      [1, 72],
+      [400, 95],
+    ]);
     await open(`/exercises/${plank}`);
-    expect(
-      await screen.findByLabelText("Best time in the last 6 months: 1:12"),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText("Best time: 1:35")).toBeTruthy();
     expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
     await fireEvent.press(screen.getByRole("tab", { name: "All" }));
-    expect(await screen.findByLabelText("Best time: 1:35")).toBeTruthy();
+    expect(
+      await screen.findByLabelText(/^Time chart, 2 sessions/),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Best time: 1:35")).toBeTruthy();
+  });
+
+  it("shows no best time for a run, even with no runs in the range", async () => {
+    const run = LIBRARY_EXERCISES.find((e) => e.kind === "distanceDuration");
+    if (!run) throw new Error("fixture");
+    seedTimes(run.id, [[400, 1500, 5000]]);
+    await open(`/exercises/${run.id}`);
+    expect(await screen.findByLabelText("Sessions: 1")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Best time/)).toBeNull();
   });
 
   it("shows an empty progress card for an exercise you haven't logged", async () => {

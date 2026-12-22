@@ -1381,6 +1381,8 @@ describe("readExerciseProgress", () => {
       bestWeightG: 140_000,
       bestOneRmG: 144_000,
       bestSetVolumeG: 1_000_000,
+      bestDurationS: null,
+      bestDistanceM: null,
       totalSessions: 4,
     });
 
@@ -1470,6 +1472,21 @@ describe("readExerciseProgress", () => {
           distanceM: 350,
         }),
       );
+      // Longer and further than the working sets, but a warm-up.
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x454),
+          ownerId: SAM,
+          workoutId: wRun,
+          entryId: u(0x451),
+          position: 2,
+          type: "warmup",
+          weightG: null,
+          reps: null,
+          durationS: 300,
+          distanceM: 900,
+        }),
+      );
     });
 
     const progress = await readExerciseProgress(driver, {
@@ -1494,8 +1511,20 @@ describe("readExerciseProgress", () => {
       bestWeightG: null,
       bestOneRmG: null,
       bestSetVolumeG: null,
+      bestDurationS: 120,
+      bestDistanceM: 400,
       totalSessions: 1,
     });
+
+    // The all-time bests hold when the range has no sessions.
+    const later = await readExerciseProgress(driver, {
+      ownerId: SAM,
+      exerciseId: CUSTOM_PLANK,
+      nowMs: NOW_MS + 200 * DAY_MS,
+      range: "3m",
+    });
+    expect(later.points).toEqual([]);
+    expect(later.summary).toEqual(progress.summary);
   });
 
   it("applies serverClockOffsetMs to bounded ranges and handles future-skewed and unparseable startedAt sessions", async () => {
@@ -1561,6 +1590,8 @@ describe("readExerciseProgress", () => {
       bestWeightG: 120_000,
       bestOneRmG: 140_000,
       bestSetVolumeG: 600_000,
+      bestDurationS: null,
+      bestDistanceM: null,
       totalSessions: 3,
     });
 

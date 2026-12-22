@@ -56,7 +56,7 @@ An exercise of kind `duration` logs one time per set. The kinds with a distance,
 - Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
 - There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
 - Store when the time started, never a counter. The stopwatch stays on the phone and doesn't sync. Leaving the workout, locking the phone or closing the app doesn't stop it, and the set being timed is in the deck when you come back. Discarding or finishing the workout, signing out, deleting the set, or logging it on another device ends it.
-- The exercise's screen shows the best time in the picked range, next to its chart.
+- The exercise's screen shows the all-time best time, like best weight and e1RM. The picked range changes only the chart. An exercise logged with a weight or a distance has no best time.
 
 ## Haptics: `Haptic`
 
