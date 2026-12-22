@@ -65,9 +65,7 @@ export const HIDDEN_SOURCE_IDS = new Set([]);
  * a stack.
  *
  * `Iron_Cross` has no instructions upstream. It is here because the usual lift
- * holds a dumbbell in each hand. `Kettlebell_Dead_Clean` and
- * `Kettlebell_Hang_Clean` don't say "one arm", but they describe the lift in the
- * same words as `One-Arm_Kettlebell_Clean`: one bell, one shoulder, one wrist.
+ * holds a dumbbell in each hand.
  *
  * After a change, bump `LIBRARY_VERSION` and regenerate.
  */
@@ -200,8 +198,6 @@ export const TWO_SIDED_SOURCE_IDS = new Set([
   "Extended_Range_One-Arm_Kettlebell_Floor_Press",
   "Front_Squats_With_Two_Kettlebells",
   "Kettlebell_Arnold_Press",
-  "Kettlebell_Dead_Clean",
-  "Kettlebell_Hang_Clean",
   "Kettlebell_One-Legged_Deadlift",
   "Kettlebell_Seated_Press",
   "Kettlebell_Seesaw_Press",

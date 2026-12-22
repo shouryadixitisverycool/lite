@@ -34,7 +34,7 @@ From [`docs/sync/data-model.md`](../../../docs/sync/data-model.md#seeded-exercis
 
 `"sides": 2` marks an exercise whose weight and reps you log per side, so volume counts each set twice. The key is there only when it is 2. Without it, an exercise counts once. An entry can override its exercise (see [per-side lifts](../../../docs/sync/data-model.md#per-side-lifts)).
 
-`TWO_SIDED_SOURCE_IDS` in the generator lists all 190 of them by upstream source ID, out of 552 `weightReps` exercises. Read the instructions before you add one, because names mislead. `Incline_Bench_Pull` is filed under barbell but uses a dumbbell in each hand, and `Seated_Triceps_Press` is one dumbbell held in both.
+`TWO_SIDED_SOURCE_IDS` in the generator lists all 188 of them by upstream source ID, out of 552 `weightReps` exercises. Read the instructions before you add one, because names mislead. `Incline_Bench_Pull` is filed under barbell but uses a dumbbell in each hand, and `Seated_Triceps_Press` is one dumbbell held in both.
 
 | Counts twice | Counts once |
 |---|---|
@@ -46,6 +46,7 @@ It is never 4, so dumbbell lunges are 2. One weight in both hands counts once ev
 
 - Side bends, bent presses, single-kettlebell windmills, Turkish get-ups, one-arm overhead squats and the one-arm side deadlift. The torso or the whole body does the work around one weight.
 - `Cable_Chest_Press`, `Incline_Cable_Chest_Press` and `Seated_Cable_Shoulder_Press`. The instructions don't say whether the two handles share a stack.
+- `Kettlebell_Dead_Clean` and `Kettlebell_Hang_Clean`. The instructions never say whether one hand or both hold the bell.
 - `Circus_Bell`. Both hands clean it off the floor on every rep, and only the press is one arm.
 
 Changing the list changes the volume of every past set of that exercise that has no override, for the user and their friends, as soon as they update the app.

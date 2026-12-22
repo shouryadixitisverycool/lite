@@ -45,7 +45,7 @@ describe("library sides", () => {
 
   it("marks only weightReps exercises, and only with 2", () => {
     const marked = ALL_LIBRARY_EXERCISES.filter((e) => "sides" in e);
-    expect(marked).toHaveLength(190);
+    expect(marked).toHaveLength(188);
     for (const e of marked) {
       expect(e.sides, e.name).toBe(2);
       expect(e.kind, e.name).toBe("weightReps");
@@ -94,6 +94,8 @@ describe("library sides", () => {
     "Kettlebell_Pistol_Squat",
     "Dumbbell_Side_Bend",
     "Bent_Press",
+    "Kettlebell_Dead_Clean",
+    "Kettlebell_Hang_Clean",
   ])("counts %s once", (sourceId) => {
     const id = libraryExerciseId(sourceId);
     expect(getLibraryExercise(id), sourceId).not.toBeNull();
