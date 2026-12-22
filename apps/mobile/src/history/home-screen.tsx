@@ -237,15 +237,7 @@ function Reactions({
   const groups = groupReactionsBySet(reactions).slice(0, REACTION_GROUPS_SHOWN);
   return groups.map(({ setId, first, names }, i) => {
     const exercise = first.exerciseName ?? "Unknown exercise";
-    const value = setValueLabel(
-      {
-        weightG: first.weightG,
-        reps: first.reps,
-        durationS: null,
-        distanceM: null,
-      },
-      unit,
-    );
+    const value = setValueLabel(first, unit);
     const kind = first.prKinds[0];
     const who =
       names.length <= 2

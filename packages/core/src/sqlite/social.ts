@@ -164,6 +164,8 @@ export interface IncomingReactionActivity extends IncomingActivityBase {
     exerciseName: string | null;
     weightG: number | null;
     reps: number | null;
+    durationS: number | null;
+    distanceM: number | null;
   } | null;
 }
 
@@ -202,6 +204,8 @@ interface ReactionActivityRow extends ActivityRow {
   custom_exercise_name: string | null;
   weight_g: number | null;
   reps: number | null;
+  duration_s: number | null;
+  distance_m: number | null;
 }
 
 // A reaction on a set counts only while the set is there and done.
@@ -232,7 +236,7 @@ const REACTIONS_SQL = `
 SELECT r.id, r.owner_id AS author_id, r.updated_at AS at, r.updated_at_ms AS at_ms,
   ${nameOf("r.owner_id")} AS display_name,
   w.id AS workout_id, w.title AS workout_title, w.started_at AS workout_started_at,
-  r.emoji, r.set_id, e.exercise_id, s.weight_g, s.reps,
+  r.emoji, r.set_id, e.exercise_id, s.weight_g, s.reps, s.duration_s, s.distance_m,
   (SELECT name FROM custom_exercises WHERE id = e.exercise_id) AS custom_exercise_name
 ${REACTIONS_FROM_SQL}
 ORDER BY r.updated_at_ms DESC, r.id DESC
@@ -314,6 +318,10 @@ export async function readIncomingActivity(
                     : String(row.custom_exercise_name)),
                 weightG: row.weight_g === null ? null : Number(row.weight_g),
                 reps: row.reps === null ? null : Number(row.reps),
+                durationS:
+                  row.duration_s === null ? null : Number(row.duration_s),
+                distanceM:
+                  row.distance_m === null ? null : Number(row.distance_m),
               },
       };
       return { atMs: Number(row.at_ms), item };

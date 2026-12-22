@@ -119,6 +119,16 @@ export function getLibraryExercise(id: Uuid): LibraryExercise | null {
   return getLibraryById().get(id) ?? null;
 }
 
+let timedLibraryIdsCache: readonly Uuid[] | null = null;
+
+/** IDs of the seeded exercises logged as one time (kind `duration`), hidden ones included. */
+export function getTimedLibraryExerciseIds(): readonly Uuid[] {
+  timedLibraryIdsCache ??= Array.from(getLibraryById().values())
+    .filter((e) => e.kind === "duration")
+    .map((e) => e.id);
+  return timedLibraryIdsCache;
+}
+
 /**
  * Looks up a seeded library exercise's name by UUID in O(1), including hidden
  * entries. Returns `null` when `id` is not in the library.
