@@ -12,7 +12,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor } from "./logic";
+import { fillFromHint, hintFor, MAX_REPS } from "./logic";
 
 /**
  * Thrown by a set edit that reached a finished workout, e.g. a tap queued
@@ -63,7 +63,7 @@ export interface SetActions {
   ): Promise<PrKind[] | null>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
-  /** Saves the chosen count, at most 1000. */
+  /** Saves the chosen count, at most `MAX_REPS`. */
   setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
@@ -192,7 +192,7 @@ export function createSetActions(options: {
       const set = await openSet(tx, setId);
       if (reps === set.reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { reps: Math.min(1000, reps) },
+        patch: { reps: Math.min(MAX_REPS, reps) },
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,
