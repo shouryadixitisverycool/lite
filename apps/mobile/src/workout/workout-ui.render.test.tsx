@@ -1317,6 +1317,8 @@ describe("active workout", () => {
         expect(app.getPathname()).toBe("/");
         await tap();
         await waitFor(() => expect(app.getPathname()).toBe("/workout"));
+        await act(async () => expoRouter.back());
+        expect(app.getPathname()).toBe("/");
       });
     });
 
