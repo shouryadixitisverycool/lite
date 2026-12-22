@@ -275,6 +275,10 @@ export interface ExerciseAllTimeSummary {
   bestOneRmG: number | null;
   /** All-time best single non-warmup set volume (`weightG * reps * sides`) in grams across finished sessions, or `null`. */
   bestSetVolumeG: number | null;
+  /** All-time best non-warmup positive duration in seconds across finished sessions, or `null`. */
+  bestDurationS: number | null;
+  /** All-time best non-warmup positive distance in meters across finished sessions, or `null`. */
+  bestDistanceM: number | null;
   /** Total number of finished workouts where `ownerId` completed at least one set of `exerciseId`. */
   totalSessions: number;
 }
@@ -1074,6 +1078,8 @@ export async function readExerciseProgress(
   let allTimeBestOneRmScaled: number | null = null;
   let allTimeBestOneRmG: number | null = null;
   let allTimeBestSetVolumeG: number | null = null;
+  let allTimeBestDurationS: number | null = null;
+  let allTimeBestDistanceM: number | null = null;
 
   for (const row of rows) {
     const workoutId = String(row.workout_id);
@@ -1159,11 +1165,17 @@ export async function readExerciseProgress(
       if (session.bestDurationS === null || durationS > session.bestDurationS) {
         session.bestDurationS = durationS;
       }
+      if (allTimeBestDurationS === null || durationS > allTimeBestDurationS) {
+        allTimeBestDurationS = durationS;
+      }
     }
 
     if (distanceM !== null && distanceM > 0) {
       if (session.bestDistanceM === null || distanceM > session.bestDistanceM) {
         session.bestDistanceM = distanceM;
+      }
+      if (allTimeBestDistanceM === null || distanceM > allTimeBestDistanceM) {
+        allTimeBestDistanceM = distanceM;
       }
     }
   }
@@ -1216,6 +1228,8 @@ export async function readExerciseProgress(
       bestWeightG: allTimeBestWeightG,
       bestOneRmG: allTimeBestOneRmG,
       bestSetVolumeG: allTimeBestSetVolumeG,
+      bestDurationS: allTimeBestDurationS,
+      bestDistanceM: allTimeBestDistanceM,
       totalSessions: sessions.size,
     },
   };

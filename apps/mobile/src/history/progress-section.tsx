@@ -13,7 +13,6 @@ import {
   availableMetrics,
   formatMetric,
   METRIC_LABELS,
-  metricValue,
   type ProgressMetric,
 } from "./chart";
 import { ProgressChart } from "./components";
@@ -73,11 +72,9 @@ export function ExerciseProgress({
   const metric =
     picked !== null && metrics.includes(picked) ? picked : metrics[0];
   const weighted = summary.bestOneRmG !== null || summary.bestWeightG !== null;
-  // The all-time summary has no time, so this is the best one in the picked range.
+  // With a weight or a distance, a longer time isn't a better one.
   const bestTimeS =
-    !weighted && metrics.includes("duration") && !metrics.includes("distance")
-      ? Math.max(...points.map((p) => metricValue(p, "duration") ?? 0))
-      : null;
+    !weighted && summary.bestDistanceM === null ? summary.bestDurationS : null;
   const cards = [
     ...(weighted
       ? [
@@ -101,10 +98,7 @@ export function ExerciseProgress({
     ...(bestTimeS !== null
       ? [
           {
-            label:
-              range === "all"
-                ? "Best time"
-                : `Best time in ${RANGE_NAMES[range]}`,
+            label: "Best time",
             value: formatMetric(bestTimeS, "duration", unit),
           },
         ]
