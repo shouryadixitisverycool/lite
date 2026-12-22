@@ -1203,16 +1203,13 @@ export class SyncEngine {
     // Below the server's minimum there's nothing to lose, since it refuses
     // every request.
     const nowMs = this.now();
-    if (this.negotiated >= meta.minProtocolVersion) {
-      if (!mayRaise) {
-        return true;
-      }
-      if (
-        this.lastRaiseAtMs !== null &&
-        nowMs - this.lastRaiseAtMs < VERSION_RAISE_RETRY_MS
-      ) {
-        return false;
-      }
+    if (
+      this.negotiated >= meta.minProtocolVersion &&
+      (!mayRaise ||
+        (this.lastRaiseAtMs !== null &&
+          nowMs - this.lastRaiseAtMs < VERSION_RAISE_RETRY_MS))
+    ) {
+      return false;
     }
     this.negotiated = next;
     this.lastRaiseAtMs = nowMs;

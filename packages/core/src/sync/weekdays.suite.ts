@@ -584,6 +584,16 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(store.getOutbox()).toEqual([]);
     });
 
+    it("sends held days after a refusal without any hello", async () => {
+      const { store, server, engine, clock, id } = await refusedRaise();
+      server.version = N;
+      clock.ms += VERSION_RAISE_RETRY_MS + 1;
+      await engine.runCycle();
+      await engine.runCycle();
+      expect(server.routines.get(id)?.weekdays).toEqual([1]);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
     it("spaces out full pulls when meta alternates between two servers", async () => {
       const { server, engine, clock } = await refusedRaise();
       const fullPulls = () =>
