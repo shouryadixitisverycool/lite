@@ -4,7 +4,7 @@ import {
   restState,
   type Uuid,
 } from "@lite/core";
-import { usePathname } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -49,6 +49,19 @@ export function useActiveWorkout(): ActiveWorkoutState {
   const state = useContext(Context);
   if (!state) throw new Error("useActiveWorkout outside ActiveWorkoutProvider");
   return state;
+}
+
+/** Opens the workout screen: pops back to it when it's on the stack, pushes it otherwise (spec call 94). */
+export function useOpenWorkout(): () => void {
+  const router = useRouter();
+  const { screenOnStack } = useActiveWorkout();
+  return useCallback(
+    () =>
+      screenOnStack.current
+        ? router.dismissTo("/workout")
+        : router.push("/workout"),
+    [router, screenOnStack],
+  );
 }
 
 /**

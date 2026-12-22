@@ -60,7 +60,7 @@ For fast phone-viewport (`390x844`) light and dark PR screenshots without bootin
 pnpm --filter @lite/mobile web
 ```
 
-On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways:
+On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways (Settings also gets stand-in devices and invite codes, and the first sync counts as done):
 
 - **Per URL:** append `?preview=1` (seeded active workout + friends/history) or `?preview=idle` (signed-in home screen with no active workout), e.g.:
   - `http://localhost:8081/?preview=1` (Workout)
@@ -68,6 +68,8 @@ On web, the app always runs on an in-memory `sql.js` SQLite database (data reset
   - `http://localhost:8081/friends?preview=1` (Friends)
   - `http://localhost:8081/friend/00000000-0000-7000-8000-00000000f002?preview=1` (Friend profile)
   - `http://localhost:8081/leaderboards?preview=1` (Leaderboards)
+  - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
+  - `http://localhost:8081/settings/import-hevy?preview=1` (Hevy import)
 - **Whole session:** start with `EXPO_PUBLIC_WEB_PREVIEW=1 pnpm --filter @lite/mobile web`.
 
 Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so a headless browser or Playwright script can capture both themes at `390x844` by toggling `colorScheme`. In development (`__DEV__`), you can also force a theme on any web URL (including onboarding without `?preview`) with `theme=light` or `theme=dark` in the query string (e.g. `?preview=1&theme=dark`); the override is read once on page load, so do a full reload to change it.

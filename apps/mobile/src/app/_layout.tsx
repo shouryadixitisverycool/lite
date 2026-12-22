@@ -2,8 +2,10 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
+import { AppTabBar } from "@/ui/app-tab-bar";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
+import { isTabRoute } from "@/ui/tab-paths";
 import { fonts, useColors } from "@/ui/theme";
 import { ActiveWorkoutProvider } from "@/workout/active-workout";
 import { WorkoutBarFrame } from "@/workout/workout-bar";
@@ -41,11 +43,23 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
-        <AppStoreProvider>
+        {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
+        <AppStoreProvider footer={<AppTabBar />}>
           <ActiveWorkoutProvider>
+            {/* The in-progress bar sits under the screens, and above the tab bar on a tab screen. */}
             <WorkoutBarFrame>
-              {/* Card by default, so a screen opened over the add-friend sheet (a deep link) is a normal screen, not another modal. */}
-              <Stack screenOptions={{ presentation: "card" }}>
+              {/* Card by default, so a screen opened over the add-friend sheet (a deep link) is a normal screen, not another modal.
+                  Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
+              <Stack
+                screenOptions={({ route }) => ({
+                  presentation: "card",
+                  ...(isTabRoute(route.name) && {
+                    animation: "fade",
+                    headerBackVisible: false,
+                    gestureEnabled: false,
+                  }),
+                })}
+              >
                 {/* The sheet draws its own scrim and slide, so the route itself shows the screen underneath and doesn't animate. */}
                 <Stack.Screen
                   name="add-friend"
