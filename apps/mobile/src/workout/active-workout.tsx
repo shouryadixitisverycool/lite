@@ -23,20 +23,29 @@ import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import {
+  acknowledgeRestChange,
   cancelStartAlarm,
   hideRestNotification,
+  onRestChange,
+  readRestChange,
   setStartAlarm,
   showRestNotification,
 } from "@/ui/rest-notification";
 import { readActiveWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
-import { loadRest, type SavedRest, saveRest } from "./saved-rest";
+import {
+  applyRestChange,
+  loadRest,
+  type SavedRest,
+  saveRest,
+} from "./saved-rest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
 import {
   type Stopwatch,
   type StopwatchState,
   stopwatchState,
 } from "./stopwatch";
+import { workoutScreen } from "./workout-on-stack";
 
 /** What the app outside the workout screen needs to know about the open workout. */
 export interface RunningWorkout {
@@ -53,8 +62,12 @@ interface ActiveWorkoutState {
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
   rest: RestTimer | null;
-  /** Starts, moves or ends (null) the rest of `workoutId`. `setId` is the set that starts it. Without one, the rest keeps its set. */
-  setRest(workoutId: Uuid, timer: RestTimer | null, setId?: Uuid): void;
+  /** Starts, moves or ends (null) the rest of `workoutId`. `set` is the set that starts it. Without one, the rest keeps its set. */
+  setRest(
+    workoutId: Uuid,
+    timer: RestTimer | null,
+    set?: { id: Uuid; label: string },
+  ): void;
   /** Ends the rest if this set started it. */
   endRestOf(setId: Uuid): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
@@ -64,8 +77,6 @@ interface ActiveWorkoutState {
   /** Which way every rest time counts, from Settings. */
   restDirection: RestDirection;
   setRestDirection(direction: RestDirection): void;
-  /** True while the workout screen is on the stack, so the bar pops back to it instead of pushing a second one. */
-  screenOnStack: { current: boolean };
 }
 
 const Context = createContext<ActiveWorkoutState | null>(null);
@@ -83,13 +94,12 @@ export function useActiveWorkout(): ActiveWorkoutState {
 /** Opens the workout screen: pops back to it when it's on the stack, pushes it otherwise (spec call 94). */
 export function useOpenWorkout(): () => void {
   const router = useRouter();
-  const { screenOnStack } = useActiveWorkout();
   return useCallback(
     () =>
-      screenOnStack.current
+      workoutScreen.onStack
         ? router.dismissTo("/workout")
         : router.push("/workout"),
-    [router, screenOnStack],
+    [router],
   );
 }
 
@@ -123,7 +133,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         (d) => setSavedDirection((current) => current ?? d),
         () => {}, // Unreadable: it counts down, as by default.
       ),
-      loadRest().then(
+      loadRest(Date.now(), readRestChange()).then(
         (r) => {
           latestRest.current ??= r;
           setSavedRest(latestRest.current);
@@ -138,11 +148,19 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const setRest = useCallback(
-    (workoutId: Uuid, timer: RestTimer | null, setId?: Uuid) => {
+    (
+      workoutId: Uuid,
+      timer: RestTimer | null,
+      set?: { id: Uuid; label: string },
+    ) => {
+      // A rest of a workout that ended on another device can still be here.
+      const last =
+        latestRest.current?.workoutId === workoutId ? latestRest.current : null;
       const next = timer && {
         workoutId,
-        setId: setId ?? latestRest.current?.setId ?? null,
+        setId: set?.id ?? last?.setId ?? null,
         timer,
+        label: set?.label ?? last?.label,
       };
       latestRest.current = next;
       setSavedRest(next);
@@ -151,6 +169,24 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+  // Stop and "+1 min" on the notification, also from while the app was closed.
+  useEffect(() => {
+    if (!restLoaded) return;
+    const apply = () => {
+      const change = readRestChange();
+      if (!change) return;
+      const next = applyRestChange(latestRest.current, change);
+      latestRest.current = next;
+      setSavedRest(next);
+      // Only once it's saved, or a restart in between would bring the old rest back.
+      saveRest(next).then(
+        () => acknowledgeRestChange(change),
+        () => {},
+      );
+    };
+    apply();
+    return onRestChange(apply);
+  }, [restLoaded]);
   const endRestOf = useCallback(
     (setId: Uuid) => {
       const current = latestRest.current;
@@ -169,7 +205,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       notify("Couldn't save the rest timer setting", String(e)),
     );
   }, []);
-  const screenOnStack = useRef(false);
 
   const refresh = useCallback(
     () =>
@@ -216,7 +251,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       : null;
   // Another device logged or deleted the set. The workout screen does this itself from its own, newer read.
   useEffect(() => {
-    if (screenOnStack.current || !stopwatch || !workout) return;
+    if (workoutScreen.onStack || !stopwatch || !workout) return;
     if (!workout.openSetIds.has(stopwatch.setId)) setStopwatch(null);
   }, [workout, stopwatch, setStopwatch]);
 
@@ -231,7 +266,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setStopwatch,
       restDirection,
       setRestDirection,
-      screenOnStack,
     }),
     [
       workout,
@@ -250,7 +284,11 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Until both are read, a rest from before a restart keeps its alarm. */}
       {restLoaded && workout !== undefined && (
-        <RestAlerts timer={rest} direction={restDirection} />
+        <RestAlerts
+          timer={rest}
+          direction={restDirection}
+          label={savedRest?.label ?? ""}
+        />
       )}
       <StopwatchStart stopwatch={stopwatch} />
     </Context.Provider>
@@ -320,9 +358,11 @@ function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
 function RestAlerts({
   timer,
   direction,
+  label,
 }: {
   timer: RestTimer | null;
   direction: RestDirection;
+  label: string;
 }) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -354,7 +394,7 @@ function RestAlerts({
       phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
     if (phaseChanged && changedAt >= inFrontSince.current) Haptic.phase();
     shown.current = { timer, phase, direction };
-    showRestNotification(timer, direction);
-  }, [timer, phase, direction, inFrontSince]);
+    showRestNotification(timer, direction, label);
+  }, [timer, phase, direction, label, inFrontSince]);
   return null;
 }

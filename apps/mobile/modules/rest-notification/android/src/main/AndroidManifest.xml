@@ -18,5 +18,8 @@
     <receiver
         android:name=".StartAlarmReceiver"
         android:exported="false" />
+    <receiver
+        android:name=".RestActionReceiver"
+        android:exported="false" />
   </application>
 </manifest>

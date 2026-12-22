@@ -10,13 +10,13 @@ import io.github.expo.modules.v2.react.reactContext
 class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest before it. Times are epoch ms:
-   * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`.
+   * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`. `label` names the set.
    */
   @JS
-  fun show(startedAt: Double, endsAt: Double, overAt: Double, goneAt: Double, countUp: Boolean) =
+  fun show(startedAt: Double, endsAt: Double, overAt: Double, goneAt: Double, countUp: Boolean, label: String) =
     RestAlerts.set(
       reactContext,
-      Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp)
+      Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label)
     )
 
   @JS
@@ -28,4 +28,12 @@ class RestNotificationModule : Module() {
 
   @JS
   fun cancelStartAlarm() = StartAlarm.set(reactContext, null)
+
+  /** What the notification's buttons did that JS hasn't acknowledged, as JSON, or "". */
+  @JS
+  fun pendingChange(): String = RestAlerts.changeJson(reactContext)
+
+  /** JS saved this change, so it can go. */
+  @JS
+  fun acknowledge(change: String) = RestAlerts.acknowledge(reactContext, change)
 }
