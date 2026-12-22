@@ -147,7 +147,7 @@ describe("getFriendInvite", () => {
       method: "GET",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
