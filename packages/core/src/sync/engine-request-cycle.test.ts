@@ -12,6 +12,7 @@ import {
   type SyncScheduler,
   type SyncTransport,
   type Uuid,
+  WS_CLOSE_PROTOCOL_TOO_NEW,
 } from "../index.ts";
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -957,6 +958,95 @@ describe("SyncEngine cuts backoff short on good news", () => {
           for (let i = 1; i < withHellos.length; i += 1) {
             expect(
               (withHellos[i] ?? 0) - (withHellos[i - 1] ?? 0),
+            ).toBeGreaterThanOrEqual(30_000);
+          }
+        }
+      }
+    }
+  });
+
+  it("a live socket that keeps refusing the version doesn't hammer the server", async () => {
+    const hour = 60 * 60_000;
+    async function requestTimes(
+      failure: HttpResult<PullResponse>,
+      refusals: boolean,
+    ): Promise<{ metas: number[]; pulls: number[] }> {
+      const scheduler = new TestScheduler();
+      const start = scheduler.nowMs;
+      const metas: number[] = [];
+      const pulls: number[] = [];
+      const engine = createTestEngine({
+        store: new MemorySyncStore(),
+        scheduler,
+        now: () => scheduler.nowMs,
+        random: () => 1,
+        transport: {
+          // Meta keeps naming a version that pull and the socket refuse.
+          getMeta: async () => {
+            metas.push(scheduler.nowMs - start);
+            return { ok: true, status: 200, data: makeDefaultMeta() };
+          },
+          push: async () => {
+            throw new Error("outbox is empty, no push expected");
+          },
+          pull: async () => {
+            pulls.push(scheduler.nowMs - start);
+            return failure;
+          },
+        } as SyncTransport,
+        selfUserId: SAM,
+      });
+      void engine.requestCycle("launch");
+      await flushMicrotasks();
+      for (let ms = 0; ms < hour; ms += 1_000) {
+        await scheduler.advanceBy(1_000);
+        if (refusals) {
+          // Must settle each time, or the socket would never reconnect.
+          await engine.handleLiveVersionRefused(
+            WS_CLOSE_PROTOCOL_TOO_NEW,
+            PROTOCOL_VERSION,
+          );
+        }
+      }
+      engine.stop();
+      return { metas, pulls };
+    }
+
+    const refused: HttpResult<PullResponse> = {
+      ok: false,
+      kind: "http",
+      status: 400,
+      errorBody: {
+        error: "protocol_too_new",
+        protocolVersion: PROTOCOL_VERSION,
+        minProtocolVersion: 1,
+      },
+      retryAfterMs: null,
+    };
+    const floored: HttpResult<PullResponse> = {
+      ok: false,
+      kind: "http",
+      status: 503,
+      errorBody: null,
+      retryAfterMs: 30_000,
+    };
+    for (const failure of [refused, floored]) {
+      const alone = await requestTimes(failure, false);
+      const withRefusals = await requestTimes(failure, true);
+      // At most 20 extra cycles, and a refused cycle restarts once.
+      const extra = failure === refused ? 40 : 20;
+      expect(withRefusals.pulls.length).toBeGreaterThan(alone.pulls.length);
+      expect(withRefusals.pulls.length).toBeLessThanOrEqual(
+        alone.pulls.length + extra,
+      );
+      expect(withRefusals.metas.length).toBeLessThanOrEqual(
+        withRefusals.pulls.length,
+      );
+      if (failure === floored) {
+        for (const times of [withRefusals.metas, withRefusals.pulls]) {
+          for (let i = 1; i < times.length; i += 1) {
+            expect(
+              (times[i] ?? 0) - (times[i - 1] ?? 0),
             ).toBeGreaterThanOrEqual(30_000);
           }
         }
