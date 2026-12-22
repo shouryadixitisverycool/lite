@@ -62,10 +62,11 @@ pnpm --filter @lite/mobile web
 
 On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways (Settings also gets stand-in devices and invite codes, and the first sync counts as done):
 
-- **Per URL:** append `?preview=1` (seeded active workout + friends/history) or `?preview=idle` (signed-in home screen with no active workout), e.g.:
-  - `http://localhost:8081/?preview=1` (Workout)
+- **Per URL:** append `?preview=1` (seeded active workout + friends/history), `?preview=idle` (signed-in crew screen with no active workout) or `?preview=alone` (an account with no friends and no workouts), e.g.:
+  - `http://localhost:8081/?preview=idle` (Crew)
+  - `http://localhost:8081/workout?preview=1` (Workout)
+  - `http://localhost:8081/you?preview=idle` (Your own page)
   - `http://localhost:8081/exercises?preview=1` (Exercises)
-  - `http://localhost:8081/friends?preview=1` (Friends)
   - `http://localhost:8081/friend/00000000-0000-7000-8000-00000000f002?preview=1` (Friend profile)
   - `http://localhost:8081/leaderboards?preview=1` (Leaderboards)
   - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
@@ -80,3 +81,5 @@ Web preview is strictly for UI inspection and screenshots. Real server sync, nat
 
 - The rest timer's phases (`packages/core/src/rest-timer.ts`) and the lock-screen notification settings in `modules/rest-notification` follow [LiftLog](https://github.com/LiamMorrow/LiftLog) (AGPL-3.0): `rest-timer.tsx`, `Rest.medium` and the `workout-worker` module's `WorkoutNotificationManager.kt`. No code is copied.
 - `src/ui/haptic.android.ts` picks its Android effects and API-level fallbacks the way [Ischys](https://github.com/ischys-app/Ischys)'s `frontend/src/lib/haptics.ts` (MIT) does. No code is copied.
+- The typeface is [Anybody](https://github.com/Etcetera-Type-Co/Anybody) by Tyler Finck, under the SIL Open Font License 1.1. The licence is in `assets/fonts/OFL.txt`.
+- The figure is made for this app. `node scripts/build-figure.mjs` sculpts it and writes the mesh, so edit the script and not its output.
