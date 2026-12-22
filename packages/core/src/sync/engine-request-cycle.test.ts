@@ -869,6 +869,36 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 3_000 + 4_000);
   });
 
+  it("a foreground trigger during Retry-After doesn't hide the bypass a hello used", async () => {
+    const floored: HttpResult<PullResponse> = {
+      ok: false,
+      kind: "http",
+      status: 503,
+      errorBody: null,
+      retryAfterMs: 1_000,
+    };
+    const { scheduler, t } = await backingOff(HTTP_500);
+    for (let i = 0; i < 3; i += 1) {
+      t.engine.trigger("online");
+      await flushMicrotasks();
+      t.gates.shift()?.(i === 2 ? floored : HTTP_500);
+      await flushMicrotasks();
+    }
+    const wait = () =>
+      (t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs;
+    expect(wait()).toBe(4_000);
+    t.engine.trigger("live_hello");
+    t.engine.trigger("foreground");
+    expect(wait()).toBe(1_000);
+    await scheduler.advanceBy(1_000);
+    t.gates.shift()?.(floored);
+    await flushMicrotasks();
+    expect(wait()).toBe(8_000);
+    // The retry counted, so the next hello waits out the 2 s gap, not the floor.
+    t.engine.trigger("live_hello");
+    expect(wait()).toBe(2_000);
+  });
+
   it("a server that says hello and then fails every request isn't hammered", async () => {
     const hour = 60 * 60_000;
     async function pullTimes(

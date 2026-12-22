@@ -1083,7 +1083,12 @@ export class SyncEngine {
       // on immediate triggers, and as far as takeHelloBypass() allows on
       // live_hello.
       if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
+        // A retry a hello already moved to the floor still counts as its bypass.
+        const pulledForward =
+          this.retryTimerPulledForward &&
+          !this.retryExtendsPast(remainingFloor);
         this.scheduleRetryTimer(remainingFloor);
+        this.retryTimerPulledForward = pulledForward;
       } else if (reason === "live_hello" && this.takeHelloBypass()) {
         // The floor ran out since it was read above.
         this.scheduleRetryTimer(0);
