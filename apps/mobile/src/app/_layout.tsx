@@ -1,8 +1,7 @@
-import {
-  BarlowCondensed_500Medium,
-  BarlowCondensed_600SemiBold,
-  BarlowCondensed_800ExtraBold,
-} from "@expo-google-fonts/barlow-condensed";
+// One weight at a time: the package's main entry would ship all 18.
+import { BarlowCondensed_500Medium } from "@expo-google-fonts/barlow-condensed/500Medium";
+import { BarlowCondensed_600SemiBold } from "@expo-google-fonts/barlow-condensed/600SemiBold";
+import { BarlowCondensed_800ExtraBold } from "@expo-google-fonts/barlow-condensed/800ExtraBold";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
