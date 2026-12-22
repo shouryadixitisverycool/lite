@@ -4,7 +4,7 @@ How `@lite/core` works these out. The code is in `packages/core/src/achievements
 
 All of it is computed from the workouts already in the phone's database, every time a screen asks. Nothing is stored and nothing new syncs. An imported Hevy history earns its past achievements because it is history like any other.
 
-A workout counts once it is finished and has at least one completed set.
+A workout counts once it is finished and has at least one completed set. One dated in the future by a wrong clock counts too, because leaving it out would make the answer depend on each phone's clock. Boosts do leave it out.
 
 ## Achievements
 
@@ -41,7 +41,7 @@ Nothing counts days in a row, and nothing uses body weight, so no achievement pa
 
 - **Weeks are UTC, Monday to Sunday.** Two friends in different time zones would otherwise see different streaks for the same person. The streak on Home uses the phone's own calendar, so the two can differ by a week when someone trains close to midnight on Sunday.
 - **The plates decide the unit.** Friends never see each other's kg or lb setting, so core reads it from the weight. A multiple of 0.25 kg is kilos. Anything else that sits on a half pound is pounds, except that a multiple of 0.1 kg has to sit on 2.5 lb. 100 kg and 225 lb earn the same tier, and 221 lb doesn't, even though it is heavier than 100 kg. Each workout is judged by its heaviest set of the exercise.
-- **A few weights could be either.** Hevy exports 222 lb as 100.7 kg, and a few pound weights typed in lite, like 181 lb, also store as an even 0.1 kg. Off a 2.5 lb step we read those as kilos, so 222 lb earns the 100 kg tier, 3 lb early. Hevy's 312.5 lb is exactly 141.75 kg and earns the 140 kg tier the same way. The other way round, 60.1 kg reads as 132.5 lb and misses the 60 kg tier.
+- **A few weights could be either.** Hevy exports 222 lb as 100.7 kg, and 181 lb typed in lite stores as 82.1 kg. Off a 2.5 lb step we read those as kilos, so some odd pound weights earn a tier early: 181 lb earns the 185 lb one, and Hevy's 222, 224, 403, 404, 487 and 584 lb earn the next one up, at most 8 lb early. Hevy's 312.5 lb is exactly 141.75 kg and earns the 140 kg tier the same way. The other way round, 60.1, 120.2, 123.6, 180.3 and 223.4 kg read as pounds and miss the kilo tier they passed. Loads in 0.25 kg steps are always right.
 - **Social ones are yours only.** Reactions sync only to the owner of the workout, and your friends' friends aren't on your phone. A friend's list leaves these three out, because any number we showed would be wrong.
 - A friend on a newer app can log a library exercise your app doesn't know. Until you update, its muscles don't count toward their `whole_body_week` on your phone.
 
@@ -81,7 +81,7 @@ Unfriending removes that person's workouts and reactions from the phone, so `tra
 
 | Kind | When |
 |---|---|
-| `best_week` | The last week with this much volume was at least 8 weeks ago, and at least 4 of the last 8 had some volume |
+| `best_week` | The last week with this much volume was at least 8 weeks ago, or there never was one and the first workout was at least 8 weeks ago. Either way, at least 4 of the last 8 had some volume |
 | `milestone_near` | One more workout, record, exercise, rep, week or workout with a friend reaches the next tier, or a typical workout's volume or 5 km does. For a lift, 5 kg or less to go and trained in the last 28 days |
 | `lift_near_record` | The best set of the last 28 days is within 3% of the all-time best by estimated one-rep max |
 | `friends_trained_today` | A friend has a finished workout that started today, the same day the week strip uses |
