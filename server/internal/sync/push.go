@@ -117,9 +117,9 @@ type pushState struct {
 	commentCounts map[uuid.UUID]int
 	// socialWorkouts are workouts whose reactions or comments changed.
 	socialWorkouts map[uuid.UUID]struct{}
-	// editedExercises are existing custom exercises the push changed.
-	editedExercises []uuid.UUID
-	displayNameSet  bool
+	// changedExercises are custom exercises the push created or edited.
+	changedExercises []uuid.UUID
+	displayNameSet   bool
 }
 
 func newPushState() *pushState {
@@ -280,14 +280,14 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 		// Round trip 2: execute all writes, then stamp what pulls should send.
 		if revBumped {
 			sharedEdits := false
-			if len(state.editedExercises) > 0 {
-				// Whether friends can see an edited exercise depends on this
+			if len(state.changedExercises) > 0 {
+				// Whether friends can see a changed exercise depends on this
 				// push's own writes, so those have to land first.
 				if err := execBatch(ctx, tx, writeBatch); err != nil {
 					return err
 				}
 				writeBatch = &pgx.Batch{}
-				sharedEdits, err = stampSharedExercises(ctx, tx, state.editedExercises, state.counters[userID].friendRev+1)
+				sharedEdits, err = stampSharedExercises(ctx, tx, state.changedExercises, state.counters[userID].friendRev+1)
 				if err != nil {
 					return err
 				}
@@ -1718,6 +1718,9 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 	}
 
 	rev := takeRev()
+	// New ones count too: a workout friends already have can name an exercise
+	// that only arrives now.
+	state.changedExercises = append(state.changedExercises, op.id)
 	if !exists {
 		state.customExercises[op.id] = &customExerciseState{id: op.id, ownerID: userID, kind: kind}
 		batch.Queue(
@@ -1728,7 +1731,6 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 		add("rev", rev)
 		add("updated_at", now)
 		args = append(args, op.id)
-		state.editedExercises = append(state.editedExercises, op.id)
 		batch.Queue(fmt.Sprintf("UPDATE custom_exercises SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}

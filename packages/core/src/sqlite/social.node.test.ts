@@ -466,6 +466,50 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     expect(inspect.getOutbox()).toEqual([]);
   });
 
+  it("hands back a comment still in the outbox when its workout turns out to be deleted", async () => {
+    const { store, inspect } = await open();
+    await applyPage(store, page({ workouts: [workout(0x100, CAL)] }), true);
+    await store.transaction(async (tx) => {
+      await calWriter.patchWorkout(tx, u(0x100), { notes: "x" });
+      await addComment(tx, calWriter, { workoutId: u(0x100), text: "Nice" });
+      const gone = await addComment(tx, calWriter, {
+        workoutId: u(0x100),
+        text: "Never mind",
+      });
+      await deleteComment(tx, calWriter, gone.id);
+    });
+    // Only the edit made it into the first batch.
+    const [edit] = inspect.getOutbox();
+    if (!edit) throw new Error("no edit queued");
+    const outcome = await store.transaction((tx) =>
+      applyPushResponseInTx(
+        tx,
+        [edit],
+        {
+          rev: 1,
+          results: [
+            {
+              opId: edit.opId,
+              status: "rejected",
+              code: "deleted",
+              deletedEntity: "workout",
+              deletedId: u(0x100),
+              message: "workout is deleted",
+              current: null,
+            },
+          ],
+        },
+        { selfUserId: CAL, nowMs: NOW_MS, generateId: () => u(0x900) },
+      ),
+    );
+    expect(outcome.notices).toEqual([
+      { type: "workoutDeletedElsewhere", workoutId: u(0x100) },
+      { type: "commentNotPosted", workoutId: u(0x100), text: "Nice" },
+    ]);
+    expect(inspect.listComments()).toEqual([]);
+    expect(inspect.getOutbox()).toEqual([]);
+  });
+
   it("keeps a comment the server refused to delete", async () => {
     const { store, inspect } = await open();
     const theirs = workout(0x100, BEN, {
@@ -539,7 +583,7 @@ describe("social reads", () => {
             reactions: [
               clap(ANA, u(0x100), { emoji: "🔥", updatedAt: at(-40) }),
               clap(CAL, u(0x100), { emoji: "future" }),
-              clap(ANA, u(0x100), { setId: u(0x102) }),
+              clap(ANA, u(0x100), { setId: u(0x102), updatedAt: at(-20) }),
               clap(ANA, u(0x100), { setId: u(0x1ff) }), // not in this copy
             ],
             comments: [said(0x111, CAL, "b", -10), said(0x110, ANA, "a", -20)],
@@ -576,6 +620,31 @@ describe("social reads", () => {
     expect(
       await store.getWorkoutSocial({ workoutId: u(0x999), viewerId: CAL }),
     ).toBeNull();
+  });
+
+  it("orders set and workout reactions together, unsent ones last", async () => {
+    const { store } = await openSqlite();
+    const id = u(0x100);
+    const w = workout(0x100, BEN, {
+      reactions: [
+        clap(ANA, id, { updatedAt: at(-10) }),
+        clap(ANA, id, { setId: u(0x102), updatedAt: at(-40) }),
+      ],
+    });
+    await applyPage(store, page({ workouts: [w] }), true);
+    await store.transaction((tx) =>
+      toggleReaction(tx, calWriter, {
+        ownerId: CAL,
+        targetOwnerId: BEN,
+        workoutId: id,
+      }),
+    );
+    const view = await store.getWorkoutSocial({ workoutId: id, viewerId: CAL });
+    expect(view?.reactions.map((r) => [r.authorId, r.setId])).toEqual([
+      [ANA, u(0x102)],
+      [ANA, null],
+      [CAL, null],
+    ]);
   });
 
   it("counts them on summaries, and never treats an author as a friend", async () => {

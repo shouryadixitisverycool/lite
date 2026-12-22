@@ -4,6 +4,7 @@ import type { Timestamp, Uuid } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
 import {
   addAuthorNames,
+  compareReactionsOldestFirst,
   readAllOwners,
   readSocialByWorkout,
 } from "./friends-internal.ts";
@@ -87,7 +88,9 @@ export async function readWorkoutSocial(
   const onSets = Array.from(social?.reactionsBySet ?? [])
     .filter(([setId]) => doneSets.has(setId))
     .flatMap(([, list]) => list);
-  const storedReactions = [...(social?.workoutReactions ?? []), ...onSets];
+  const storedReactions = [...(social?.workoutReactions ?? []), ...onSets].sort(
+    compareReactionsOldestFirst,
+  );
   const storedComments = (
     await db.all(
       `${selectSql(commentCodec)} WHERE workout_id = ? ORDER BY created_at_ms IS NULL, created_at_ms, id`,

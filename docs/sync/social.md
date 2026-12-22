@@ -72,7 +72,7 @@ Pull also returns the author's `ownerId` and `createdAt`. `createdAt` is server 
 - There is no editing. Delete it and write another.
 - `delete` is allowed for the comment's author and for the workout's owner. It's the one case where someone other than the row's owner may write it. Anyone else gets `forbidden`. Deleting is final, and the server blanks the text.
 - One person can write at most 50 comments on one workout, counting deleted ones. The next is rejected with `invalid`. Unfriending removes everything someone wrote, so this only has to stop a runaway client.
-- If the server rejects a new comment with `forbidden` or `invalid`, usually the workout went private, was deleted, or the friendship ended before the comment arrived. The app deletes its copy and tells the author it wasn't posted, because they'd notice losing what they typed. A rejected reaction still disappears without a message. A rejected delete leaves the comment where it is.
+- If the server rejects a new comment with `forbidden` or `invalid`, usually the workout went private, was deleted, or the friendship ended before the comment arrived. The app deletes its copy and tells the author it wasn't posted, because they'd notice losing what they typed. The same goes for comments still waiting to sync when the app learns that the workout was deleted. A rejected reaction still disappears without a message. A rejected delete leaves the comment where it is.
 
 ## Private workouts
 
@@ -131,7 +131,7 @@ These move the owner's `friend_rev`:
 
 - a change to a visible workout, including a reaction or comment on it by anyone.
 - a workout becoming visible, going private, or being deleted while visible.
-- an edit to a custom exercise that a visible workout uses.
+- creating or editing a custom exercise that a visible workout uses.
 
 Routines, body weight, the profile, a new friendship and anything on a hidden workout don't. A display name doesn't need it, because `owners` is in every response. Reacting doesn't move the reactor's own `friend_rev`, so Dee can't tell that Ana reacted.
 
@@ -187,7 +187,7 @@ The top-level `reactions` list is always empty for version 3.
 
 Reactions, comments and custom exercises count toward the page's `limit`.
 
-**Custom exercises.** With a friend's workouts, the server sends the owner's custom exercises that the entries in this copy use. It never sends someone else's, even if an entry names one. An edit also has to reach friends who already have the workout, so `custom_exercises` gets a `friend_rev`. An edit made while a visible workout has a completed set of the exercise stamps it. A friend's pull sends exercises above the cursor that are still used that way.
+**Custom exercises.** With a friend's workouts, the server sends the owner's custom exercises that the entries in this copy use. It never sends someone else's, even if an entry names one. An edit also has to reach friends who already have the workout, and so does an exercise that arrives after a workout using it. So `custom_exercises` gets a `friend_rev`. Creating or editing one while a visible workout has a completed set of it stamps it. A friend's pull sends exercises above the cursor that are still used that way.
 
 **Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all your friends' set reactions on it, removed ones included. If a friend's workout is hidden, your own reactions on it aren't sent. A phone that first syncs while it's hidden gets them only after an app update, or when you react again. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
 

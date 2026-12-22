@@ -168,7 +168,7 @@ func (st *pushState) stamp(userID uuid.UUID, now time.Time, touched map[uuid.UUI
 	return res
 }
 
-// stampSharedExercises gives edited custom exercises that friends can see the
+// stampSharedExercises gives new and edited custom exercises that friends can see the
 // caller's next friend_rev. It reports whether there were any. Run it after the
 // push's other writes.
 func stampSharedExercises(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, friendRev int64) (bool, error) {

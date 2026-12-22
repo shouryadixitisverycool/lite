@@ -410,7 +410,8 @@ export async function readActiveReactionsBySet(
   return social?.reactionsBySet ?? new Map();
 }
 
-function compareReactionsOldestFirst(
+/** Unsent ones last. */
+export function compareReactionsOldestFirst(
   a: StoredReaction,
   b: StoredReaction,
 ): number {

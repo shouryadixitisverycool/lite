@@ -157,9 +157,10 @@ A rejection means the device's copy of the row is wrong. The client makes its co
 
 | Code | Client does |
 |---|---|
-| `deleted` | Delete the tombstoned row (`deletedId`) and its children locally, and drop pending outbox ops for them. If `deletedEntity` is `workout`, the workout is yours, the user is looking at it, and its `source` is `"app"`, show "This workout was deleted on another device". Otherwise say nothing. |
+| `deleted` | Delete the tombstoned row (`deletedId`) and its children locally, and drop pending outbox ops for them. If `deletedEntity` is `workout`, the workout is yours, the user is looking at it, and its `source` is `"app"`, show "This workout was deleted on another device". Tell the author about each new comment dropped with it. Otherwise say nothing. |
 | `forbidden` or `invalid` on a `reaction` | Expected race (the friendship ended, or the workout or set was deleted or un-completed). Delete the local reaction. Say nothing. |
 | `forbidden` or `invalid` on a new `comment` | Usually the same race. Delete the local comment and tell the author it wasn't posted. |
+| `forbidden` or `invalid` on a `comment` delete | The comment is still on the server. Leave the local one where it is. Say nothing. |
 | Anything else | A bug. First mark the local row `sync_error = 1` and add a line to the `sync_errors` table with the code and message. Then, if `current` is not null, apply it the same way as a pull, with the [pending-op rules](#pending-ops-win-locally). Since replacement keeps `sync_error` rows, a rejected new set survives even though `current` doesn't contain it. No data is lost. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
 
 A rejected op is never retried. It would get the same answer.

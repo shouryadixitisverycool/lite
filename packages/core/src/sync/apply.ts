@@ -1111,7 +1111,26 @@ export async function applyPushResponseInTx(
         await deleteWorkoutSocialRows(tx, targetId);
         await tx.deleteWorkout(targetId);
 
+        const deletedComments = new Set(
+          remainingOutbox
+            .filter((op) => op.entity === "comment" && op.kind === "delete")
+            .map((op) => op.rowId),
+        );
         for (const pendingOp of remainingOutbox) {
+          // These never reach the server, so no rejection will hand the text back.
+          const { workoutId, text } = pendingOp.fields ?? {};
+          if (
+            pendingOp.entity === "comment" &&
+            workoutId === targetId &&
+            typeof text === "string" &&
+            !deletedComments.has(pendingOp.rowId)
+          ) {
+            outcome.notices.push({
+              type: "commentNotPosted",
+              workoutId: targetId,
+              text,
+            });
+          }
           if (
             pendingOp.parentWorkoutId === targetId ||
             pendingOp.fields?.workoutId === targetId ||

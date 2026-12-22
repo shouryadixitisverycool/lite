@@ -723,6 +723,34 @@ func TestCustomExerciseReachesFriendsOnlyThroughVisibleWorkouts(t *testing.T) {
 	}
 }
 
+func TestCustomExerciseCreatedAfterItsWorkout(t *testing.T) {
+	e, ben, _, cal, _ := gang(t)
+	shown, hidden := newSession(), newSession()
+	ben.push(shown.ops("Legs", nil)...)
+	ben.push(hidden.ops("Rehab", true)...)
+	cal.sync()
+	cursor := cal.cursor
+
+	e.rec.take()
+	ben.push(op("customExercise", hidden.exercise, map[string]any{"name": "Post-surgery rehab", "kind": "weightReps"}))
+	if e.rec.take()[ben.id] {
+		t.Fatal("an exercise only a private workout uses nudged friends")
+	}
+	cal.sync()
+	if cal.cursor != cursor || len(cal.exercises) != 0 {
+		t.Fatalf("an exercise only a private workout uses reached a friend: %v", cal.exercises)
+	}
+
+	ben.push(op("customExercise", shown.exercise, map[string]any{"name": "Belt squat", "kind": "weightReps"}))
+	if !e.rec.take()[ben.id] {
+		t.Fatal("the definition of a shared exercise must nudge friends")
+	}
+	cal.sync()
+	if len(cal.exercises) != 1 || cal.exercises[shown.exercise]["name"] != "Belt squat" {
+		t.Fatalf("exercises = %v", cal.exercises)
+	}
+}
+
 func TestOldClientsKeepSetReactions(t *testing.T) {
 	_, ben, ana, cal, _ := gang(t)
 	ben.proto, ana.proto = "2", "2"
