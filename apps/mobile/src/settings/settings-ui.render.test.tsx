@@ -866,7 +866,7 @@ describe("settings and Hevy import", () => {
       });
       const id = LITE_WORKOUT.replace(/b1$/, "b3");
       const result = await open(`/history/${id}`);
-      await waitFor(() => expect(result.getPathname()).toBe("/"));
+      await waitFor(() => expect(result.getPathname()).toBe("/workout"));
       await waitFor(() =>
         expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(id),
       );
