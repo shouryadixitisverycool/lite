@@ -19,6 +19,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as expoRouter } from "expo-router";
 import {
   act,
   cleanup,
@@ -534,6 +535,7 @@ describe("active workout", () => {
       "Delete this set?",
       "It's logged, and you can't undo this.",
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Delete");
     await waitFor(() =>
@@ -564,6 +566,7 @@ describe("active workout", () => {
     expect(alertSpy).toHaveBeenLastCalledWith(
       `Remove ${BENCH_NAME}?`,
       "Its 1 logged set will be deleted.",
+      expect.anything(),
       expect.anything(),
     );
     await pressAlert(alertSpy, "Remove");
@@ -646,6 +649,7 @@ describe("active workout", () => {
       "Finish workout?",
       "Finish and drop 3 sets you didn't do?",
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Finish");
     await waitFor(() =>
@@ -663,6 +667,32 @@ describe("active workout", () => {
     });
   });
 
+  it("finishes without covering a screen the user opened meanwhile", async () => {
+    const router = await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Finish workout" }),
+    );
+    // The user moves on before the finish lands, as a slow write lets them.
+    await act(async () => {
+      expoRouter.push("/exercises");
+    });
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    await pressAlert(alertSpy, "Finish");
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT finished_at IS NOT NULL AS done FROM workouts WHERE id = ?",
+          ACTIVE,
+        ),
+      ).toEqual({ done: 1 }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(100));
+    expect(router.getPathname()).toBe("/exercises");
+  });
+
   it("discards the workout after confirming and goes back to Home", async () => {
     await open();
     // A title typed but never blurred goes with the workout, without an error.
@@ -676,6 +706,7 @@ describe("active workout", () => {
     expect(alertSpy).toHaveBeenLastCalledWith(
       "Discard workout?",
       "This deletes the workout and its 1 logged set. You can't undo this.",
+      expect.anything(),
       expect.anything(),
     );
     await pressAlert(alertSpy, "Discard");

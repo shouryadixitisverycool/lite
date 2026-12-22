@@ -5,11 +5,12 @@ import {
 } from "@lite/core";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, View } from "react-native";
+import { ActivityIndicator, FlatList, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { countLabel } from "@/friends/stats";
 import { WorkoutSummaryRow } from "@/history/components";
 import { groupByMonth } from "@/history/logic";
+import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -62,7 +63,7 @@ export default function HistoryScreen() {
   const fail = useCallback((e: unknown) => {
     if (!mounted.current || failing.current) return;
     failing.current = true;
-    Alert.alert("Couldn't load history", String(e));
+    notify("Couldn't load history", String(e));
   }, []);
 
   // Re-reads from the top, keeping as many rows as are already loaded.

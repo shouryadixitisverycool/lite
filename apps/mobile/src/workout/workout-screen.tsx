@@ -12,9 +12,9 @@ import {
   startRest,
   type Uuid,
 } from "@lite/core";
-import { Link, Stack, useRouter } from "expo-router";
+import { Link, Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
@@ -34,6 +34,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { NumberStepper } from "@/ui/number-stepper";
@@ -93,6 +94,7 @@ export function WorkoutScreen({
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const edits = workoutEdits(app);
   const [editing, setEditing] = useState<Uuid | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -132,7 +134,7 @@ export function WorkoutScreen({
         (e: unknown) => {
           // A tap queued behind Finish. The finish already re-read the screen.
           if (e instanceof WorkoutFinishedError) return false;
-          Alert.alert("Couldn't save", String(e));
+          notify("Couldn't save", String(e));
           return false;
         },
       );
@@ -163,20 +165,18 @@ export function WorkoutScreen({
       setPr(null);
     });
   };
-  const discard = () => {
-    Alert.alert(
-      "Discard workout?",
-      `${
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const discard = () =>
+    void confirmAction({
+      title: "Discard workout?",
+      message: `${
         p.done > 0
           ? `This deletes the workout and its ${countLabel(p.done, "logged set")}.`
           : "Nothing is logged yet."
       } You can't undo this.`,
-      [
-        { text: "Keep training", style: "cancel" },
-        { text: "Discard", style: "destructive", onPress: discardNow },
-      ],
-    );
-  };
+      confirm: "Discard",
+      destructive: true,
+    }).then((ok) => ok && discardNow());
 
   const finish = () => {
     const go = () => {
@@ -192,31 +192,33 @@ export function WorkoutScreen({
           }
           setRest(null);
           setPr(null);
-          // The summary, with "vs last time", is the reward for finishing.
-          router.push({ pathname: "/history/[id]", params: { id: workoutId } });
+          // The summary, with "vs last time", is the reward for finishing. Skip it
+          // if a slow write let the user move on, so it doesn't cover their next screen.
+          if (navigation.isFocused())
+            router.push({
+              pathname: "/history/[id]",
+              params: { id: workoutId },
+            });
         },
       );
     };
     if (p.done === 0) {
-      Alert.alert(
-        "Nothing logged yet",
-        "A workout needs at least one done set to finish. Discard it instead?",
-        [
-          { text: "Keep training", style: "cancel" },
-          { text: "Discard", style: "destructive", onPress: discardNow },
-        ],
-      );
+      void confirmAction({
+        title: "Nothing logged yet",
+        message:
+          "A workout needs at least one done set to finish. Discard it instead?",
+        confirm: "Discard",
+        destructive: true,
+      }).then((ok) => ok && discardNow());
       return;
     }
     if (p.toDrop === 0) return void go();
-    Alert.alert(
-      "Finish workout?",
-      `Finish and drop ${p.toDrop} ${p.toDrop === 1 ? "set" : "sets"} you didn't do?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Finish", style: "destructive", onPress: go },
-      ],
-    );
+    void confirmAction({
+      title: "Finish workout?",
+      message: `Finish and drop ${p.toDrop} ${p.toDrop === 1 ? "set" : "sets"} you didn't do?`,
+      confirm: "Finish",
+      destructive: true,
+    }).then((ok) => ok && go());
   };
 
   const move = (entryId: Uuid, direction: -1 | 1) => {
@@ -232,14 +234,12 @@ export function WorkoutScreen({
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
     const done = entry.sets.filter((s) => s.completedAt !== null).length;
     if (done === 0) return go();
-    Alert.alert(
-      `Remove ${nameOf(entry.exerciseId)}?`,
-      `Its ${countLabel(done, "logged set")} will be deleted.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: go },
-      ],
-    );
+    void confirmAction({
+      title: `Remove ${nameOf(entry.exerciseId)}?`,
+      message: `Its ${countLabel(done, "logged set")} will be deleted.`,
+      confirm: "Remove",
+      destructive: true,
+    }).then((ok) => ok && go());
   };
 
   const onPr = (set: SetRow, entry: EntryView, kinds: PrKind[]) => {
@@ -265,10 +265,12 @@ export function WorkoutScreen({
     };
     if (set.completedAt === null) return go();
     // A logged set can hold PRs, and later ones recompute without it.
-    Alert.alert("Delete this set?", "It's logged, and you can't undo this.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: go },
-    ]);
+    void confirmAction({
+      title: "Delete this set?",
+      message: "It's logged, and you can't undo this.",
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && go());
   };
 
   const content: SheetContent | null = (() => {

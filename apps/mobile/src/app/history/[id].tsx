@@ -4,9 +4,14 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { Note, PrBadge, StatRow, Tag } from "@/friends/components";
@@ -30,6 +35,7 @@ import {
 } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
@@ -46,6 +52,7 @@ export default function SelfWorkoutScreen() {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const read = useCallback(
     (db: SqlDatabase) =>
@@ -120,7 +127,7 @@ export default function SelfWorkoutScreen() {
       .then(
         () => true,
         (e: unknown) => {
-          Alert.alert("Couldn't save", String(e));
+          notify("Couldn't save", String(e));
           return false;
         },
       );
@@ -131,38 +138,34 @@ export default function SelfWorkoutScreen() {
     save(titleDraft.current?.trim() || title);
   };
 
-  const remove = () =>
-    Alert.alert(
-      "Delete workout?",
-      `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            // Edits to a workout being deleted don't need saving.
-            drafts.drop();
-            setDeleting(true);
-            void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
-              () => {
-                Haptic.confirm();
-                left.current = true;
-                // Already left by a back swipe: popping now would leave the wrong screen.
-                if (mounted.current) goBack();
-              },
-              (e: unknown) => {
-                if (!mounted.current) return;
-                // Still here, so later edits save as usual.
-                drafts.keep();
-                setDeleting(false);
-                Alert.alert("Couldn't delete workout", String(e));
-              },
-            );
-          },
-        },
-      ],
+  const deleteNow = () => {
+    // Edits to a workout being deleted don't need saving.
+    drafts.drop();
+    setDeleting(true);
+    void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
+      () => {
+        Haptic.confirm();
+        left.current = true;
+        // Already left by a back swipe, or another screen is on top: popping now would leave the wrong screen.
+        if (mounted.current && navigation.isFocused()) goBack();
+      },
+      (e: unknown) => {
+        if (!mounted.current) return;
+        // Still here, so later edits save as usual.
+        drafts.keep();
+        setDeleting(false);
+        notify("Couldn't delete workout", String(e));
+      },
     );
+  };
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const remove = () =>
+    void confirmAction({
+      title: "Delete workout?",
+      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && deleteNow());
 
   const vs = data.vsLastTime;
   const notes = workout.notes ?? "";

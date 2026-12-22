@@ -538,6 +538,7 @@ describe("home, history and progress", () => {
       "Delete workout?",
       expect.stringContaining('"Push" and its 2 sets will be deleted'),
       expect.anything(),
+      expect.anything(),
     );
     await pressAlert(alertSpy, "Delete");
     await waitFor(() => expect(router.getPathname()).toBe("/history"));

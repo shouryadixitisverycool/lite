@@ -1,10 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { HomeScreen } from "@/history/home-screen";
+import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
 import { WorkoutScreen } from "@/workout/workout-screen";
@@ -21,7 +21,7 @@ export default function IndexScreen() {
       app.store
         .read((db) => readActiveWorkout(db, app.ownerId))
         .then(setView, (e: unknown) =>
-          Alert.alert("Couldn't load your workout", String(e)),
+          notify("Couldn't load your workout", String(e)),
         ),
     [app],
   );
@@ -54,7 +54,7 @@ export default function IndexScreen() {
       ),
     )
       .then(refresh)
-      .catch((e: unknown) => Alert.alert("Couldn't start workout", String(e)))
+      .catch((e: unknown) => notify("Couldn't start workout", String(e)))
       .finally(() => {
         starting.current = false;
       });
