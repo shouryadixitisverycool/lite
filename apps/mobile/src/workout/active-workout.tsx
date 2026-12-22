@@ -153,11 +153,14 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       timer: RestTimer | null,
       set?: { id: Uuid; label: string },
     ) => {
+      // A rest of a workout that ended on another device can still be here.
+      const last =
+        latestRest.current?.workoutId === workoutId ? latestRest.current : null;
       const next = timer && {
         workoutId,
-        setId: set?.id ?? latestRest.current?.setId ?? null,
+        setId: set?.id ?? last?.setId ?? null,
         timer,
-        label: set?.label ?? latestRest.current?.label,
+        label: set?.label ?? last?.label,
       };
       latestRest.current = next;
       setSavedRest(next);

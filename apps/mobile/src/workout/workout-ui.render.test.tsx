@@ -1143,6 +1143,22 @@ describe("active workout", () => {
         mockRestNotification.acknowledge.mockReset();
       });
 
+      /** The next save waits until the returned function runs. */
+      const holdSave = () => {
+        const storage = require("expo-sqlite/kv-store").default as {
+          setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+        };
+        let finish = () => {};
+        const held = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        storage.setItem.mockImplementationOnce(async (key, value) => {
+          await held;
+          mockKvStore.set(key, value);
+        });
+        return () => finish();
+      };
+
       it("names the exercise and set, and keeps the name when the rest moves", async () => {
         await open();
         await logSet2();
@@ -1155,20 +1171,22 @@ describe("active workout", () => {
         expect(label()).toBe(first);
       });
 
+      it("doesn't name a set of an earlier workout for a preset", async () => {
+        save({ workoutId: "an-ended-workout", label: "Squat, set 3" });
+        await open();
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Rest 1 minute" }),
+        );
+        await waitFor(() => expect(saved().workoutId).toBe(ACTIVE));
+        expect(saved().label).toBeUndefined();
+        expect(mockRestNotification.show.mock.lastCall?.[5]).toBe("");
+      });
+
       it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
         await open();
         await logSet2();
         const { startedAt, endsAt } = shown();
-        const storage = require("expo-sqlite/kv-store").default as {
-          setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
-        };
-        let finishSave = () => {};
-        storage.setItem.mockImplementationOnce(async (key, value) => {
-          await new Promise<void>((resolve) => {
-            finishSave = resolve;
-          });
-          mockKvStore.set(key, value);
-        });
+        const finishSave = holdSave();
         const json = await press({
           startedAt,
           knownEnds: [endsAt],
@@ -1191,15 +1209,16 @@ describe("active workout", () => {
         await logSet2();
         const { startedAt, endsAt } = shown();
         const once = endsAt + MIN;
-        await act(async () => {
-          // The render, and so the app's own rest, moves on between the two.
-          void press({ startedAt, knownEnds: [endsAt], endsAt: once });
-        });
+        const finishSave = holdSave();
+        await press({ startedAt, knownEnds: [endsAt], endsAt: once });
+        expect(shown().endsAt).toBe(once);
         const json = await press({
           startedAt,
           knownEnds: [endsAt, once],
           endsAt: once + MIN,
         });
+        expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
+        await act(async () => finishSave());
         await waitFor(() =>
           expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
         );
@@ -1294,6 +1313,10 @@ describe("active workout", () => {
         expect(stack()).toEqual(['"name":"workout"']);
         await tap();
         expect(stack()).toEqual(['"name":"workout"']);
+        await act(async () => expoRouter.back());
+        expect(app.getPathname()).toBe("/");
+        await tap();
+        await waitFor(() => expect(app.getPathname()).toBe("/workout"));
       });
     });
 
