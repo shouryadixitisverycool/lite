@@ -1,13 +1,5 @@
-import {
-  EQUIPMENT,
-  type Equipment,
-  type ExerciseItem,
-  equipmentLabel,
-  MUSCLES,
-  type Muscle,
-  muscleLabel,
-} from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import type { ExerciseItem } from "@lite/core";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   useCallback,
   useDeferredValue,
@@ -15,16 +7,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, Pressable, SectionList, View } from "react-native";
+import { Keyboard, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import {
-  ChipGroup,
+  ExerciseFilters,
   ExerciseRow,
   ListHeader,
-  OptionChips,
 } from "@/exercises/components";
 import {
   isFiltering,
@@ -34,13 +25,11 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
+import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { useStage } from "@/iron/use-stage";
+import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
-import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
-
-type Panel = "muscle" | "equipment" | null;
 
 /**
  * The exercise picker. With `workoutId` it adds the tapped exercise to that
@@ -54,7 +43,7 @@ export default function ExercisePickerScreen() {
   const { workoutId } = useLocalSearchParams<{ workoutId?: string }>();
   const catalog = useExerciseCatalog();
   const [filter, setFilter] = useState<PickerFilter>(NO_FILTER);
-  const [panel, setPanel] = useState<Panel>(null);
+  useStage();
   const adding = useRef(false);
   const { bottom } = useSafeAreaInsets();
   // Typing stays responsive while 900 rows re-rank behind it.
@@ -98,22 +87,17 @@ export default function ExercisePickerScreen() {
             router.dismissTo("/");
             return;
           }
-          Haptic.confirm();
+          Haptic.plateOn(0.4);
           router.back();
         },
         (e: unknown) => {
           adding.current = false;
-          Alert.alert("Couldn't add the exercise", String(e));
+          notify("Couldn't add the exercise", String(e));
         },
       );
     },
     [app, router, workoutId, openDetails],
   );
-  const togglePanel = (next: Exclude<Panel, null>) => {
-    // The keyboard would cover the lower chips.
-    Keyboard.dismiss();
-    setPanel(panel === next ? null : next);
-  };
   const createNew = useCallback(() => {
     const name = filter.query.trim();
     const params: Record<string, string> = {};
@@ -124,93 +108,31 @@ export default function ExercisePickerScreen() {
 
   const typed = filter.query.trim();
   const empty = sections.every((s) => s.data.length === 0);
-  const filtering = isFiltering(filter) || filter.mine;
-  const pickHint = workoutId ? "Adds it to the workout" : "Shows details";
+  const pickHint = workoutId ? "Adds it to the workout" : "Shows its progress";
 
   return (
-    <View style={styles.screen}>
-      <Stack.Screen
-        options={{
-          title: workoutId ? "Add exercise" : "Exercises",
-          headerRight: () => <NewButton onPress={createNew} />,
-        }}
-      />
-      <View style={styles.top}>
-        <TextField
-          value={filter.query}
-          onChangeText={(text) => update({ query: text })}
-          onClear={() => update({ query: "" })}
-          placeholder={`Search ${libraryCount} exercises`}
-          accessibilityLabel="Search exercises"
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
+    <Screen
+      title={workoutId ? "Add" : "Exercises"}
+      onBack="auto"
+      right={
+        <IconButton
+          glyph="plus"
+          label="New custom exercise"
+          onPress={createNew}
         />
-        <View style={styles.filterRow}>
-          <Chip
-            label={`${filter.muscle ? muscleLabel(filter.muscle) : "Muscle"} ${panel === "muscle" ? "▴" : "▾"}`}
-            accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
-            accessibilityHint="Shows the muscle options"
-            selected={filter.muscle !== null}
-            onPress={() => togglePanel("muscle")}
-          />
-          <Chip
-            label={`${filter.equipment ? equipmentLabel(filter.equipment) : "Equipment"} ${panel === "equipment" ? "▴" : "▾"}`}
-            accessibilityLabel={`Equipment: ${filter.equipment ? equipmentLabel(filter.equipment) : "Any"}`}
-            accessibilityHint="Shows the equipment options"
-            selected={filter.equipment !== null}
-            onPress={() => togglePanel("equipment")}
-          />
-          <Chip
-            label="Custom"
-            accessibilityLabel="Only my custom exercises"
-            selected={filter.mine}
-            onPress={() => update({ mine: !filter.mine })}
-          />
-          {filtering && (
-            <Pressable
-              onPress={() => {
-                setFilter(NO_FILTER);
-                setPanel(null);
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search and filters"
-              style={styles.clearAll}
-            >
-              <Text style={styles.clearAllText}>Clear</Text>
-            </Pressable>
-          )}
-        </View>
-        {panel === "muscle" && (
-          <ChipGroup>
-            <OptionChips<Muscle>
-              options={MUSCLES}
-              value={filter.muscle as Muscle | null}
-              label={muscleLabel}
-              anyLabel="Any muscle"
-              onChange={(muscle) => {
-                update({ muscle });
-                setPanel(null);
-              }}
-            />
-          </ChipGroup>
-        )}
-        {panel === "equipment" && (
-          <ChipGroup>
-            <OptionChips<Equipment>
-              options={EQUIPMENT}
-              value={filter.equipment as Equipment | null}
-              label={equipmentLabel}
-              anyLabel="Any equipment"
-              onChange={(equipment) => {
-                update({ equipment });
-                setPanel(null);
-              }}
-            />
-          </ChipGroup>
-        )}
-      </View>
+      }
+    >
+      <ExerciseFilters
+        filter={filter}
+        count={libraryCount}
+        onChange={(patch) => {
+          // The keyboard would cover the list the filter just changed.
+          if (patch.query === undefined) Keyboard.dismiss();
+          update(patch);
+        }}
+        onClear={() => setFilter(NO_FILTER)}
+      />
+      {!catalog.ready && <Waiting label="Loading exercises" />}
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
           sections={sections}
@@ -220,73 +142,53 @@ export default function ExercisePickerScreen() {
             <ExerciseRow
               item={item}
               onPress={pick}
-              onInfo={openDetails}
-              pickHint={item.archived ? "Shows details" : pickHint}
+              onInfo={workoutId ? openDetails : undefined}
+              pickHint={item.archived ? "Shows its progress" : pickHint}
             />
           )}
           renderSectionHeader={({ section }) =>
-            section.data.length > 0 || section.key === "results" ? (
-              <ListHeader title={section.title} />
+            section.data.length > 0 && section.key !== "results" ? (
+              <ListHeader
+                title={section.key === "all" ? "A–Z" : section.title}
+              />
             ) : null
           }
-          stickySectionHeadersEnabled
+          stickySectionHeadersEnabled={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          initialNumToRender={16}
-          maxToRenderPerBatch={24}
-          windowSize={11}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={14}
+          maxToRenderPerBatch={16}
+          windowSize={9}
           contentContainerStyle={[styles.list, { paddingBottom: 32 + bottom }]}
           ListFooterComponent={
-            <View style={styles.footer}>
-              {empty && (
-                <Text style={styles.emptyText}>
-                  {filter.mine && !isFiltering(filter)
-                    ? "You haven't made any exercises yet."
-                    : typed
-                      ? `Nothing matches "${typed}".`
-                      : "Nothing matches these filters."}
-                </Text>
-              )}
-              <Button
-                label={typed ? `Create "${typed}"` : "Create a custom exercise"}
-                kind={empty ? "primary" : "secondary"}
-                onPress={createNew}
-              />
-            </View>
+            empty || isFiltering(filter) ? (
+              <View style={styles.footer}>
+                {empty && (
+                  <Text style={styles.none}>
+                    {typed ? `No "${typed}"` : "Nothing here"}
+                  </Text>
+                )}
+                <Pad
+                  glyph="plus"
+                  label={typed || "New"}
+                  kind={empty ? "iron" : "steel"}
+                  accessibilityLabel={
+                    typed ? `Create "${typed}"` : "Create a custom exercise"
+                  }
+                  onPress={createNew}
+                />
+              </View>
+            ) : undefined
           }
         />
       )}
-    </View>
-  );
-}
-
-function NewButton({ onPress }: { onPress: () => void }) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="New custom exercise"
-    >
-      <Text style={styles.headerAction}>New</Text>
-    </Pressable>
+    </Screen>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { flex: 1, backgroundColor: c.background },
-  top: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 12 },
-  filterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  clearAll: { minHeight: 36, justifyContent: "center", paddingHorizontal: 6 },
-  clearAllText: { fontSize: 14, fontWeight: "600", color: c.primary },
-  list: { paddingHorizontal: 16, paddingBottom: 32 },
-  footer: { paddingTop: 16, gap: 12, alignItems: "center" },
-  emptyText: { fontSize: 15, color: c.muted, textAlign: "center" },
-  headerAction: { color: c.primary, fontSize: 16, fontWeight: "600" },
+  list: { paddingHorizontal: 20 },
+  footer: { paddingTop: 20, gap: 14 },
+  none: { fontSize: 24, color: c.muted, textAlign: "center" },
 }));

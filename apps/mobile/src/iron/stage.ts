@@ -99,6 +99,7 @@ export class Stage {
   /** Everything lands at once and nothing loops. */
   reduced = false;
   frames = 0;
+  private scrolled = 0;
   private readonly raf: FrameFn;
 
   constructor(raf: FrameFn = (cb) => requestAnimationFrame(cb)) {
@@ -131,6 +132,13 @@ export class Stage {
       (n & 255) / 255,
     ];
     this.dark = dark ? 1 : 0;
+    this.wake();
+  }
+
+  /** The page moved: everything on the floor goes with it and fades as it leaves. */
+  scroll(y: number): void {
+    if (y === this.scrolled) return;
+    this.scrolled = y;
     this.wake();
   }
 
@@ -341,7 +349,11 @@ export class Stage {
     const r = extra?.rot ?? [0, 0, 0];
     const local = rollX(
       compose(
-        [x(0) + p[0], x(1) + p[1], x(2) + p[2]],
+        [
+          x(0) + p[0],
+          x(1) + p[1] - (node.spec.parent === undefined ? this.scrolled : 0),
+          x(2) + p[2],
+        ],
         [x(3) + r[0], x(4) + r[1], x(5) + r[2]],
         Math.max(0.0001, x(6)),
       ),
@@ -359,7 +371,8 @@ export class Stage {
     const parent = node.spec.parent
       ? this.nodes.get(node.spec.parent)
       : undefined;
-    return parent ? own * this.fadeOf(parent) : own;
+    if (parent) return own * this.fadeOf(parent);
+    return own * Math.min(1, Math.max(0, 1.5 - Math.abs(this.scrolled) / 260));
   }
 
   private render(): void {
@@ -389,11 +402,12 @@ export class Stage {
       if (s) {
         const px = (n.springs[0] as Spring).x;
         const py = (n.springs[1] as Spring).x;
+        const floor = s.y - this.scrolled;
         const pz = (n.springs[2] as Spring).x;
         // Higher off the floor means wider and fainter.
         const lift = Math.min(1, Math.max(0, (s.y - py) / 500));
         const w = s.w * (0.5 + lift * 0.25);
-        const m = compose([px, s.y, pz], [0, 0, 0], 1);
+        const m = compose([px, floor, pz], [0, 0, 0], 1);
         m[0] = w;
         m[10] = w * 0.42;
         shadows.push({

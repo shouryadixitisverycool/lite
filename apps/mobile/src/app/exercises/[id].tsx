@@ -7,19 +7,25 @@ import {
   resolveExercise,
   type SqlDatabase,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
-import { Tag } from "@/exercises/components";
 import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { ExerciseProgress } from "@/history/progress-section";
+import { compactVolume, roundOneRm, weightOrDash } from "@/history/logic";
+import { Progress } from "@/history/progress";
 import { useSelfRead } from "@/history/use-self-read";
-import { Button } from "@/ui/button";
+import { displayGrams, displayNodes } from "@/iron/display";
+import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { bare } from "@/iron/load";
+import { Num } from "@/iron/parts";
+import { Sheet } from "@/iron/sheet";
+import { useStage } from "@/iron/use-stage";
+import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -56,18 +62,44 @@ export default function ExerciseDetailsScreen() {
     }),
     [app.ownerId, id, range],
   );
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [steps, setSteps] = useState(false);
   const progress = useSelfRead(readProgress, "Couldn't load progress");
 
-  if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
+  const equipment = exercise?.equipment ?? null;
+  const known = exercise !== null && catalog.ready;
+  const summary = progress.data?.result.summary;
+  const best = summary?.bestWeightG ?? null;
+  // The equipment, loaded to your best. While you scrub, to that day's weight.
+  const grams = scrub ?? best ?? displayGrams(equipment, app.weightUnit);
+  const nodes = useMemo(
+    () =>
+      known
+        ? displayNodes({
+            equipment,
+            grams,
+            unit: app.weightUnit,
+            pos: [width / 2, top + 52 + HERO * 0.5, 0],
+            size: 92,
+          })
+        : [],
+    [known, equipment, grams, app.weightUnit, width, top],
+  );
+  const scroll = useStage(nodes);
+
+  if (!catalog.ready)
+    return (
+      <Screen onBack="auto">
+        <Waiting label="Loading exercise" />
+      </Screen>
+    );
   if (!exercise)
     return (
-      <View style={styles.screen}>
-        <Stack.Screen options={{ title: "Exercise" }} />
-        <Text style={styles.muted}>
-          This exercise isn't in your library. A friend may have logged it on a
-          newer version of lite.
-        </Text>
-      </View>
+      <Screen onBack="auto">
+        <Dead glyph="other" title="Not in your library" />
+      </Screen>
     );
 
   const custom = exercise.source === "custom";
@@ -94,7 +126,7 @@ export default function ExerciseDetailsScreen() {
       (e: unknown) => {
         inFlight.current = false;
         setBusy(false);
-        Alert.alert("Couldn't save", String(e));
+        notify("Couldn't save", String(e));
       },
     );
   };
@@ -131,63 +163,23 @@ export default function ExerciseDetailsScreen() {
       false,
     );
 
+  const muscles = exercise.primaryMuscles.map(muscleLabel).join("  ");
+  const also = exercise.secondaryMuscles.map(muscleLabel).join("  ");
   return (
-    <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.screen}>
-        <Stack.Screen
-          options={{ title: custom ? "Your exercise" : "Exercise" }}
-        />
-        <Text style={styles.title} accessibilityRole="header">
-          {exercise.name}
-        </Text>
-        <View style={styles.tags}>
-          {custom && <Tag label="Custom" tone="accent" />}
-          {exercise.archived && <Tag label="Archived" />}
-          <Tag label={exerciseKindLabel(exercise.kind)} />
-          <Tag label={equipmentLabel(exercise.equipment)} />
-        </View>
-
-        {progress.data && (
-          <ExerciseProgress
-            progress={progress.data.result}
-            range={progress.data.range}
-            onRange={setRange}
-            unit={app.weightUnit}
-            nowMs={progress.nowMs}
-            name={exercise.name}
-          />
-        )}
-
-        <View style={styles.card}>
-          <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
-          <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
-        </View>
-
-        {exercise.instructions.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle} accessibilityRole="header">
-              How to do it
-            </Text>
-            {exercise.instructions.map((step, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
-              <View key={i} style={styles.step}>
-                <Text style={styles.stepNumber}>{i + 1}</Text>
-                <Text style={styles.stepText}>{step}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {exercise.archived && (
-          <Text style={styles.muted}>
-            Archived exercises are hidden from the picker. Workouts that use
-            them still show them.
-          </Text>
-        )}
-
-        <View style={styles.actions}>
+    <Screen
+      onBack="auto"
+      right={
+        <>
+          {exercise.instructions.length > 0 && (
+            <IconButton
+              glyph="info"
+              label="How to do it"
+              onPress={() => setSteps(true)}
+            />
+          )}
           {custom && (
-            <Button
+            <IconButton
+              glyph="edit"
               label="Edit"
               disabled={busy}
               onPress={() =>
@@ -198,87 +190,151 @@ export default function ExerciseDetailsScreen() {
               }
             />
           )}
-          {custom &&
-            (exercise.archived ? (
-              <Button
-                label="Unarchive"
-                kind="plain"
-                disabled={busy}
-                onPress={() => setArchived(false)}
-              />
-            ) : (
-              <Button
-                label="Archive"
-                kind="danger"
-                disabled={busy}
-                onPress={() => setArchived(true)}
-              />
-            ))}
+          {custom && (
+            <IconButton
+              glyph={exercise.archived ? "up" : "inbox"}
+              label={exercise.archived ? "Unarchive" : "Archive"}
+              disabled={busy}
+              onPress={() => setArchived(!exercise.archived)}
+            />
+          )}
+        </>
+      }
+    >
+      <ScrollView
+        {...scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.body, { paddingBottom: 40 + bottom }]}
+      >
+        <View style={styles.hero} pointerEvents="none">
+          {(scrub ?? best) !== null && (
+            <Text style={styles.big} maxFontSizeMultiplier={1.1}>
+              {bare(scrub ?? best ?? 0, app.weightUnit)}
+              <Text style={styles.unit}> {app.weightUnit}</Text>
+            </Text>
+          )}
         </View>
+        <Text style={styles.title} accessibilityRole="header">
+          {exercise.name}
+        </Text>
+        <View>
+          {muscles !== "" && (
+            <Text
+              style={styles.muscles}
+              accessibilityLabel={`Primary muscles: ${muscles}`}
+            >
+              {muscles}
+            </Text>
+          )}
+          {also !== "" && (
+            <Text
+              style={styles.also}
+              accessibilityLabel={`Secondary muscles: ${also}`}
+            >
+              {also}
+            </Text>
+          )}
+          <Text style={styles.also}>
+            {[
+              equipmentLabel(exercise.equipment),
+              exercise.kind === "weightReps"
+                ? null
+                : exerciseKindLabel(exercise.kind),
+              custom ? "Custom" : null,
+              exercise.archived ? "Archived" : null,
+            ]
+              .filter(Boolean)
+              .join("  ")}
+          </Text>
+        </View>
+        {progress.data && summary && summary.totalSessions > 0 && (
+          <>
+            <Progress
+              progress={progress.data.result}
+              range={range}
+              onRange={setRange}
+              unit={app.weightUnit}
+              onScrub={setScrub}
+            />
+            <View style={styles.nums}>
+              {summary.bestOneRmG !== null && (
+                <Num
+                  value={weightOrDash(
+                    roundOneRm(summary.bestOneRmG, app.weightUnit),
+                    app.weightUnit,
+                  )}
+                  label="e1RM"
+                  size={32}
+                  brass
+                />
+              )}
+              {best !== null && (
+                <Num
+                  value={weightOrDash(best, app.weightUnit)}
+                  label="best"
+                  size={32}
+                />
+              )}
+              {summary.bestSetVolumeG !== null && (
+                <Num
+                  value={compactVolume(summary.bestSetVolumeG, app.weightUnit)}
+                  label="best set"
+                  size={32}
+                />
+              )}
+              <Num
+                value={String(summary.totalSessions)}
+                label={summary.totalSessions === 1 ? "session" : "sessions"}
+                size={32}
+              />
+            </View>
+          </>
+        )}
       </ScrollView>
-      {/* Pinned, so adding never means scrolling past the instructions. */}
+      {/* Pinned, so adding never means scrolling. */}
       {canAdd && (
-        <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
-          <Button
-            label="Add to workout"
-            kind="primary"
+        <View style={[styles.bar, { paddingBottom: 14 + bottom }]}>
+          <Pad
+            kind="iron"
+            tall
+            glyph="plus"
+            accessibilityLabel="Add to workout"
             busy={busy}
             onPress={add}
           />
         </View>
       )}
-    </View>
+      <Sheet
+        visible={steps}
+        onClose={() => setSteps(false)}
+        title={exercise.name}
+      >
+        {exercise.instructions.map((step, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
+          <View key={i} style={styles.step}>
+            <Text style={styles.stepNumber}>{i + 1}</Text>
+            <Text style={styles.stepText}>{step}</Text>
+          </View>
+        ))}
+      </Sheet>
+    </Screen>
   );
 }
 
-function MuscleLine({
-  label,
-  muscles,
-}: {
-  label: string;
-  muscles: readonly string[];
-}) {
-  const styles = useStyles();
-  return (
-    <View style={styles.muscleLine}>
-      <Text style={styles.muscleLabel}>{label}</Text>
-      <Text style={styles.muscleValue}>
-        {muscles.length > 0 ? muscles.map(muscleLabel).join(", ") : "None"}
-      </Text>
-    </View>
-  );
-}
+const HERO = 250;
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 16, paddingBottom: 40 },
-  bar: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: c.background,
-    borderTopWidth: 1,
-    borderTopColor: c.surface,
-  },
-  title: { fontSize: 26, fontWeight: "700" },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: -6 },
-  card: { borderRadius: 16, padding: 16, gap: 12, backgroundColor: c.surface },
-  cardTitle: { fontSize: 17, fontWeight: "600" },
-  muscleLine: { flexDirection: "row", gap: 12 },
-  muscleLabel: { width: 88, fontSize: 15, color: c.muted },
-  muscleValue: { flex: 1, fontSize: 15, fontWeight: "500" },
-  step: { flexDirection: "row", gap: 12 },
-  stepNumber: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 24,
-    fontSize: 13,
-    fontWeight: "700",
-    backgroundColor: c.secondary,
-  },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 22 },
-  muted: { fontSize: 14, color: c.muted },
-  actions: { gap: 8 },
+  body: { paddingHorizontal: 20, gap: 14 },
+  // The equipment stands here, on the stage behind.
+  hero: { height: HERO },
+  big: { fontSize: 60, lineHeight: 64, fontWeight: "800" },
+  unit: { fontSize: 24, color: c.muted },
+  title: { fontSize: 34, lineHeight: 37, fontWeight: "800" },
+  muscles: { fontSize: 21 },
+  also: { fontSize: 19, color: c.muted },
+  nums: { flexDirection: "row", flexWrap: "wrap", columnGap: 26, rowGap: 10 },
+  bar: { paddingHorizontal: 14, paddingTop: 10 },
+  step: { flexDirection: "row", gap: 14, paddingBottom: 8 },
+  stepNumber: { width: 22, fontSize: 24, fontWeight: "800" },
+  stepText: { flex: 1, fontSize: 19, lineHeight: 26 },
 }));

@@ -1,37 +1,54 @@
-// The effect choices and API-level fallbacks follow Ischys's haptics.ts (MIT, see the README credits).
-// expo-haptics' impact and notification calls are fixed vibrator buzzes on Android, so where the
-// system has a tuned effect for the meaning, play that instead.
+import { requireOptionalNativeModule } from "expo";
 import {
   AndroidHaptics,
   NotificationFeedbackType,
   notificationAsync,
   performAndroidHapticsAsync,
 } from "expo-haptics";
-import { Platform } from "react-native";
+import { PATTERNS, type Pattern, type PatternName } from "./haptic-patterns";
 
-const api = typeof Platform.Version === "number" ? Platform.Version : 0;
+// The local module in modules/iron-haptics. Optional, so Expo Go still works, with fixed system effects instead.
+const native = requireOptionalNativeModule<{
+  play(parts: string, wave: string): boolean;
+}>("IronHaptics");
 
-function play(effect: () => Promise<void>) {
+// The nearest system effect, for a phone or build that can't play the pattern.
+const FALLBACK: Record<PatternName, AndroidHaptics | "double"> = {
+  tick: AndroidHaptics.Clock_Tick,
+  click: AndroidHaptics.Virtual_Key,
+  plateOn: AndroidHaptics.Virtual_Key,
+  plateOff: AndroidHaptics.Clock_Tick,
+  rack: AndroidHaptics.Long_Press,
+  lift: AndroidHaptics.Virtual_Key,
+  drop: AndroidHaptics.Long_Press,
+  bell: "double",
+  ready: AndroidHaptics.Long_Press,
+  over: "double",
+  stop: AndroidHaptics.Clock_Tick,
+};
+
+function play(name: PatternName, heft = 0.4) {
+  const { parts, wave }: Pattern = PATTERNS[name](heft);
+  if (native?.play(parts, wave)) return;
+  const effect = FALLBACK[name];
   // Feedback only. A device without the effect stays quiet.
-  effect().catch(() => {});
+  (effect === "double"
+    ? notificationAsync(NotificationFeedbackType.Success)
+    : performAndroidHapticsAsync(effect)
+  ).catch(() => {});
 }
 
-const android = (type: AndroidHaptics) => () =>
-  play(() => performAndroidHapticsAsync(type));
-
 export const Haptic = {
-  // SEGMENT_TICK arrived in Android 14.
-  tick: android(
-    api >= 34 ? AndroidHaptics.Segment_Tick : AndroidHaptics.Clock_Tick,
-  ),
-  click: android(AndroidHaptics.Virtual_Key),
-  // CONFIRM arrived in Android 11. Before that, the two-pulse vibrator pattern stands in.
-  confirm:
-    api >= 30
-      ? android(AndroidHaptics.Confirm)
-      : () => play(() => notificationAsync(NotificationFeedbackType.Success)),
-  // A PR gets the two-pulse pattern so it feels different from confirm.
-  success: () =>
-    play(() => notificationAsync(NotificationFeedbackType.Success)),
-  phase: android(AndroidHaptics.Long_Press),
+  tick: () => play("tick"),
+  click: () => play("click"),
+  plateOn: (heft: number) => play("plateOn", heft),
+  plateOff: (heft: number) => play("plateOff", heft),
+  rack: (heft: number) => play("rack", heft),
+  lift: (heft: number) => play("lift", heft),
+  drop: (heft = 0.4) => play("drop", heft),
+  bell: () => play("bell"),
+  ready: () => play("ready"),
+  over: () => play("over"),
+  stop: () => play("stop"),
+  confirm: () => play("rack", 0.15),
 };

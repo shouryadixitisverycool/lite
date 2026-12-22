@@ -4,18 +4,13 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import {
-  Stack,
-  useLocalSearchParams,
-  useNavigation,
-  useRouter,
-} from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { Note, PrBadge, StatRow, Tag } from "@/friends/components";
-import { durationLabel, setValueLabel } from "@/friends/logic";
+import { durationLabel } from "@/friends/logic";
 import {
   countLabel,
   groupDigits,
@@ -23,25 +18,28 @@ import {
   muscleTags,
   noteText,
   rpeLabel,
-  volumeLabel,
 } from "@/friends/stats";
-import { DeltaStrip } from "@/history/components";
 import {
-  longDateLabel,
-  prBadgeLabel,
+  compactVolume,
+  prPillLabel,
   reactorNames,
   shortDateLabel,
   vsLastTimeItems,
 } from "@/history/logic";
+import { PILE_HEIGHT, usePile } from "@/history/pile";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { Glyph } from "@/iron/glyph";
+import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Brass, Num, SetToken } from "@/iron/parts";
+import { useStage } from "@/iron/use-stage";
 import { confirmAction, notify } from "@/settings/confirm";
-import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
+import { setSession } from "@/workout/session";
 
 /**
  * One of your finished workouts: totals, "vs last time", every set with its
@@ -53,7 +51,9 @@ export default function SelfWorkoutScreen() {
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
+  const { bottom } = useSafeAreaInsets();
+  const c = useColors();
   const read = useCallback(
     (db: SqlDatabase) =>
       readSelfWorkoutDetail(db, { ownerId: app.ownerId, workoutId: id }),
@@ -75,49 +75,62 @@ export default function SelfWorkoutScreen() {
   // The title as typed, so "Save as routine" names the routine what the field shows.
   const titleDraft = useRef<string | null>(null);
 
+  const pegs = useMemo(
+    () =>
+      data?.entries
+        .map((e) =>
+          e.sets
+            .filter((s) => s.completedAt !== null)
+            .map((s) => ({
+              weightG: s.weightG,
+              reps: s.reps,
+              pr: s.prKinds.length > 0,
+            })),
+        )
+        .filter((p) => p.length > 0),
+    [data],
+  );
+  const scroll = useStage(
+    usePile(data?.workout.finishedAt ? pegs : undefined, app.weightUnit, {
+      drop: fresh === "1",
+    }),
+  );
+
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
-  const header = <Stack.Screen options={{ title: "Workout" }} />;
-  if (data === undefined || left.current) return header;
-
-  if (data === null) {
+  if (data === undefined || left.current)
     return (
-      <View style={styles.screen}>
-        {header}
-        <View style={styles.card}>
-          <Text style={styles.goneTitle}>This workout is gone</Text>
-          <Text style={styles.muted}>
-            It was deleted, maybe on another device.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button label="Back" kind="primary" onPress={goBack} />
-          </View>
-        </View>
-      </View>
+      <Screen onBack={goBack}>
+        <Waiting label="Loading workout" />
+      </Screen>
     );
-  }
+  if (data === null)
+    return (
+      <Screen onBack={goBack}>
+        <Dead
+          glyph="trash"
+          title="This workout is gone"
+          action="Back"
+          onAction={goBack}
+        />
+      </Screen>
+    );
 
   const { workout } = data;
-  if (workout.finishedAt === null) {
+  if (workout.finishedAt === null)
     return (
-      <View style={styles.screen}>
-        {header}
-        <View style={styles.card}>
-          <Text style={styles.goneTitle}>You're still training</Text>
-          <Text style={styles.muted}>
-            This workout is open. Finish it to see its summary here.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button
-              label="Go to workout"
-              kind="primary"
-              onPress={() => router.dismissTo("/")}
-            />
-          </View>
-        </View>
-      </View>
+      <Screen onBack={goBack}>
+        <Dead
+          glyph="bar"
+          title="You're still training"
+          action="Go to workout"
+          onAction={() => {
+            setSession({ parked: false });
+            router.dismissTo("/");
+          }}
+        />
+      </Screen>
     );
-  }
 
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.
@@ -164,21 +177,54 @@ export default function SelfWorkoutScreen() {
   const remove = () =>
     void confirmAction({
       title: "Delete workout?",
-      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      message: `${title}, ${countLabel(data.completedSetCount, "set")}`,
       confirm: "Delete",
       destructive: true,
     }).then((ok) => ok && deleteNow());
 
   const vs = data.vsLastTime;
-  const notes = workout.notes ?? "";
+  const unit = app.weightUnit;
+  const muscles = muscleTags(data.primaryMuscles, 4);
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
+    <Screen
+      onBack={goBack}
+      right={
+        <>
+          <IconButton
+            glyph="rack"
+            label="Save as routine"
+            disabled={saving || deleting || data.completedSetCount === 0}
+            onPress={saveAsRoutine}
+          />
+          <IconButton
+            glyph="trash"
+            label="Delete workout"
+            tone="error"
+            disabled={deleting || saving}
+            onPress={remove}
+          />
+        </>
+      }
     >
-      {header}
-      <View style={styles.head}>
+      <ScrollView
+        {...scroll}
+        contentContainerStyle={[styles.body, { paddingBottom: 40 + bottom }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.volume} pointerEvents="none">
+          <Num
+            value={compactVolume(data.totalVolumeG, unit)}
+            label={[
+              shortDateLabel(Date.parse(workout.startedAt), nowMs),
+              durationLabel(data.durationMs),
+            ]
+              .filter(Boolean)
+              .join("  ")}
+            size={60}
+          />
+        </View>
         <TitleInput
           value={workout.title}
           drafts={drafts}
@@ -189,112 +235,103 @@ export default function SelfWorkoutScreen() {
             write((tx) => edits.meta(tx, workout.id, { title: t }))
           }
         />
-        <Text style={styles.meta}>
-          {[
-            longDateLabel(Date.parse(workout.startedAt)),
-            durationLabel(data.durationMs),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Text>
-      </View>
-
-      <View style={styles.card}>
-        <StatRow
-          stats={[
-            {
-              label: "Volume",
-              value: volumeLabel(data.totalVolumeG, app.weightUnit),
-            },
-            { label: "Sets", value: groupDigits(data.completedSetCount) },
-            { label: "Reps", value: groupDigits(data.totalCompletedReps) },
-          ]}
-        />
-        <View style={styles.tags}>
+        <View style={styles.nums}>
+          <Num value={groupDigits(data.completedSetCount)} label="sets" />
+          <Num value={groupDigits(data.totalCompletedReps)} label="reps" />
           {data.prCount > 0 && (
-            <Tag label={countLabel(data.prCount, "PR")} tone="pr" />
+            <Num
+              value={groupDigits(data.prCount)}
+              label={data.prCount === 1 ? "PR" : "PRs"}
+              brass
+            />
           )}
-          {muscleTags(data.primaryMuscles, 4).map((m) => (
-            <Tag key={m} label={m} />
-          ))}
         </View>
-      </View>
-
-      {vs && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle} accessibilityRole="header">
-            vs last time
-          </Text>
-          <Text style={styles.muted}>
-            {[
-              vs.matchedBy === "routine" ? "Same routine" : "Previous workout",
-              vs.previousTitle.trim() || "Workout",
-              shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-          <DeltaStrip items={vsLastTimeItems(vs, app.weightUnit)} />
-        </View>
-      )}
-
-      <NotesInput
-        value={notes}
-        placeholder="Add notes about this workout"
-        label="Workout notes"
-        drafts={drafts}
-        onCommit={(text) =>
-          write((tx) => edits.meta(tx, workout.id, { notes: cleanNotes(text) }))
-        }
-      />
-
-      {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
-        const cards = group.items.map((entry) => (
-          <EntryCard
-            key={entry.id}
-            entry={entry}
-            name={
-              entry.exerciseName ??
-              data.customExerciseNames[entry.exerciseId] ??
-              "Unknown exercise"
-            }
-            unit={app.weightUnit}
-            onOpen={() =>
-              router.push({
-                pathname: "/exercises/[id]",
-                params: { id: entry.exerciseId },
-              })
-            }
-          />
-        ));
-        if (group.supersetGroup === null) return cards;
-        return (
-          <View key={`superset-${group.items[0]?.id}`} style={styles.superset}>
-            <Tag label="Superset" tone="accent" />
-            {cards}
+        {vs && (
+          <View
+            style={styles.vs}
+            accessible
+            accessibilityLabel={`Against ${vs.previousTitle.trim() || "last time"}: ${vsLastTimeItems(
+              vs,
+              unit,
+            )
+              .map((d) => `${d.label} ${d.value}`)
+              .join(", ")}`}
+          >
+            <Glyph name="scale" size={26} color={c.muted} />
+            {vsLastTimeItems(vs, unit)
+              .filter((d) => d.label !== "Change")
+              .map((d) => (
+                <Text
+                  key={d.label}
+                  style={[styles.delta, d.trend <= 0 && styles.muted]}
+                >
+                  {d.value}
+                  <Text style={styles.deltaLabel}>
+                    {d.label === "Volume" ? "" : ` ${d.label.toLowerCase()}`}
+                  </Text>
+                </Text>
+              ))}
           </View>
-        );
-      })}
-
-      <View style={styles.actions}>
-        <Button
-          label="Save as routine"
-          busy={saving}
-          disabled={deleting || data.completedSetCount === 0}
-          onPress={saveAsRoutine}
+        )}
+        {muscles.length > 0 && (
+          <Text style={styles.muscles}>{muscles.join("  ")}</Text>
+        )}
+        {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
+          const cards = group.items.map((entry) => (
+            <Entry
+              key={entry.id}
+              entry={entry}
+              name={
+                entry.exerciseName ??
+                data.customExerciseNames[entry.exerciseId] ??
+                "Unknown exercise"
+              }
+              unit={unit}
+              onOpen={() =>
+                router.push({
+                  pathname: "/exercises/[id]",
+                  params: { id: entry.exerciseId },
+                })
+              }
+            />
+          ));
+          if (group.supersetGroup === null) return cards;
+          return (
+            <View
+              key={`superset-${group.items[0]?.id}`}
+              style={styles.superset}
+              accessibilityLabel="Superset"
+            >
+              {cards}
+            </View>
+          );
+        })}
+        <NotesInput
+          value={workout.notes ?? ""}
+          placeholder="Notes"
+          label="Workout notes"
+          drafts={drafts}
+          onCommit={(text) =>
+            write((tx) =>
+              edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
+            )
+          }
         />
-        <Button
-          label="Delete workout"
-          kind="danger"
-          disabled={deleting || saving}
-          onPress={remove}
-        />
-      </View>
-    </ScrollView>
+        {fresh === "1" && (
+          <Pad
+            kind="iron"
+            tall
+            glyph="check"
+            accessibilityLabel="Done"
+            onPress={() => router.dismissTo("/")}
+          />
+        )}
+      </ScrollView>
+    </Screen>
   );
 }
 
-function EntryCard({
+function Entry({
   entry,
   name,
   unit,
@@ -306,103 +343,84 @@ function EntryCard({
   onOpen: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const labels = setLabels(entry.sets.map((s) => s.type));
   const notes = noteText(entry.notes);
+  const who = [
+    ...new Map(
+      entry.sets
+        .flatMap((s) => s.reactions)
+        .map((r) => [r.displayName ?? "", r]),
+    ).values(),
+  ];
   return (
-    <View style={styles.card}>
+    <View style={styles.entry}>
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
         accessibilityLabel={name}
-        accessibilityHint="Shows this exercise's progress"
-        style={({ pressed }) => pressed && styles.pressed}
+        accessibilityHint="Shows its progress"
+        style={styles.entryHead}
       >
-        <Text style={styles.exercise}>{name}</Text>
+        <Text style={styles.name} numberOfLines={2}>
+          {name}
+        </Text>
+        <Brass count={entry.sets.filter((s) => s.prKinds.length > 0).length} />
       </Pressable>
-      {notes && <Note text={notes} />}
-      {entry.sets.map((set, i) => {
-        const value = setValueLabel(set, unit);
-        const rpe = rpeLabel(set.rpe);
-        const who = reactorNames(set.reactions);
-        return (
-          <View key={set.id} style={styles.setBlock}>
-            <View style={styles.setRow}>
-              <View style={styles.setLabel}>
-                <Text style={styles.setLabelText} numberOfLines={1}>
-                  {labels[i] ?? "Set"}
-                </Text>
-              </View>
-              <View style={styles.setBody}>
-                <Text style={styles.setValue}>{value || "Done"}</Text>
-                {rpe && <Text style={styles.rpe}>{rpe}</Text>}
-                {set.prKinds.map((k) => (
-                  <PrBadge key={k}>{prBadgeLabel(k)}</PrBadge>
-                ))}
-              </View>
-            </View>
-            {set.reactions.length > 0 && (
-              <Text
-                style={styles.reactions}
-                accessibilityLabel={`${who} reacted to this set`}
-              >
-                👏 {who}
-              </Text>
-            )}
-          </View>
-        );
-      })}
+      {notes && <Text style={styles.note}>{notes}</Text>}
+      <View style={styles.sets}>
+        {entry.sets.map((set, i) => (
+          <SetToken
+            key={set.id}
+            set={set}
+            unit={unit}
+            letter={labels[i] ?? "Set"}
+            pr={set.prKinds.length > 0}
+            prLabel={set.prKinds.map(prPillLabel).join(" + ")}
+            rpe={rpeLabel(set.rpe)}
+          />
+        ))}
+      </View>
+      {who.length > 0 && (
+        <View
+          style={styles.rung}
+          accessible
+          accessibilityLabel={`${reactorNames(who)} rang the bell`}
+        >
+          <Glyph name="bell" size={20} color={c.brass} />
+          <Text style={styles.rungText}>{reactorNames(who)}</Text>
+        </View>
+      )}
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 40 },
-  pressed: { opacity: 0.6 },
-  muted: { fontSize: 14, color: c.muted },
-  head: { gap: 4, paddingHorizontal: 4 },
-  meta: { fontSize: 14, color: c.muted },
-  card: {
-    borderRadius: 16,
-    padding: 16,
+  body: { paddingHorizontal: 20, gap: 16 },
+  // The pile stands here, on the stage behind.
+  volume: { height: PILE_HEIGHT },
+  nums: { flexDirection: "row", gap: 34 },
+  vs: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 16 },
+  delta: { fontSize: 24, fontWeight: "800" },
+  deltaLabel: { fontSize: 17, color: c.muted },
+  muted: { color: c.muted },
+  muscles: { fontSize: 19, color: c.muted },
+  entry: { gap: 8, marginTop: 6 },
+  entryHead: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
-    backgroundColor: c.surface,
+    minHeight: 44,
   },
-  cardTitle: { fontSize: 17, fontWeight: "700" },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  goneTitle: { fontSize: 18, fontWeight: "700" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  exercise: { fontSize: 17, fontWeight: "700", color: c.primary },
-  setBlock: { gap: 2 },
-  setRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 36,
-  },
-  setLabel: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  setLabelText: { fontSize: 13, fontWeight: "700" },
-  setBody: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
-  },
-  setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
-  rpe: { fontSize: 13, fontWeight: "600", color: c.muted },
-  reactions: { fontSize: 13, color: c.muted, marginLeft: 40 },
+  name: { flex: 1, fontSize: 24, lineHeight: 27 },
+  note: { fontSize: 18, color: c.muted },
+  sets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  rung: { flexDirection: "row", alignItems: "center", gap: 6 },
+  rungText: { fontSize: 18, color: c.brass },
   superset: {
+    borderLeftWidth: 5,
+    borderLeftColor: c.text,
+    paddingLeft: 12,
     gap: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: c.primary,
-    paddingLeft: 10,
   },
-  actions: { gap: 6, marginTop: 8 },
 }));

@@ -6,8 +6,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import { confirmAction, notify } from "@/settings/confirm";
 import type { SyncLoop } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { acceptFriendInvite, unfriendUser } from "./client";
@@ -36,12 +36,12 @@ export function useToggleReaction(onChanged: () => unknown) {
         )
         .then(
           ({ reacted }) => {
-            if (reacted) Haptic.confirm();
-            else Haptic.tick();
+            // The bell itself rings under the finger; only taking it back is quiet.
+            if (!reacted) Haptic.tick();
             app.sync.trigger("local_write");
             return onChanged();
           },
-          (e: unknown) => Alert.alert("Couldn't save reaction", String(e)),
+          (e: unknown) => notify("Couldn't save reaction", String(e)),
         )
         .finally(() => saving.current.delete(target.setId));
     },
@@ -183,41 +183,32 @@ export function useRemoveFriend(
   }, []);
   const remove = useCallback(
     (owner: { userId: Uuid; displayName: string }) =>
-      Alert.alert(
-        `Remove ${owner.displayName}?`,
-        "You'll stop seeing each other's workouts. To be friends again, one of you sends a new invite.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: () => {
-              if (inFlight.current.has(owner.userId)) return;
-              inFlight.current.add(owner.userId);
-              setRemoving(new Set(inFlight.current));
-              void (async () => {
-                const r = await unfriendUser({
-                  session: app.session,
-                  userId: owner.userId,
-                });
-                // not_friends: an earlier request already did it.
-                if (!r.ok && r.kind !== "not_friends") {
-                  settle(owner.userId);
-                  if (mounted.current)
-                    Alert.alert("Couldn't remove friend", r.message);
-                  return;
-                }
-                // Until a pull drops them from owners, they'd still be listed.
-                hideRemovedFriend(app.sync, owner.userId);
-                const synced = app.sync.engine.requestCycle("manual_refresh");
-                if (waitForSync) await synced;
-                settle(owner.userId);
-                if (mounted.current) await onRemoved();
-              })();
-            },
-          },
-        ],
-      ),
+      void confirmAction({
+        title: `Remove ${owner.displayName}?`,
+        message: "You stop seeing each other's workouts.",
+        confirm: "Remove",
+        destructive: true,
+      }).then(async (ok) => {
+        if (!ok || inFlight.current.has(owner.userId)) return;
+        inFlight.current.add(owner.userId);
+        if (mounted.current) setRemoving(new Set(inFlight.current));
+        const r = await unfriendUser({
+          session: app.session,
+          userId: owner.userId,
+        });
+        // not_friends: an earlier request already did it.
+        if (!r.ok && r.kind !== "not_friends") {
+          settle(owner.userId);
+          if (mounted.current) notify("Couldn't remove friend", r.message);
+          return;
+        }
+        // Until a pull drops them from owners, they'd still be listed.
+        hideRemovedFriend(app.sync, owner.userId);
+        const synced = app.sync.engine.requestCycle("manual_refresh");
+        if (waitForSync) await synced;
+        settle(owner.userId);
+        if (mounted.current) await onRemoved();
+      }),
     [app, onRemoved, settle, waitForSync],
   );
   return { remove, removing };

@@ -15,10 +15,11 @@ import {
 } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
+import { setSession } from "@/workout/session";
 
 /** What's saving, so its button can show busy. One write at a time. */
 export interface Busy {
@@ -106,16 +107,16 @@ export function useRoutineActions(onChanged: () => unknown) {
     (title: string, e: unknown) => {
       if (!mounted.current) return;
       if (e instanceof RoutineNotFoundError) {
-        Alert.alert("Routine not found", "It was deleted on another device.");
+        notify("Routine not found", "It was deleted on another device.");
         void onChanged();
         return;
       }
       if (e instanceof RoutineFolderNotFoundError) {
-        Alert.alert("Folder not found", "It was deleted on another device.");
+        notify("Folder not found", "It was deleted on another device.");
         void onChanged();
         return;
       }
-      Alert.alert(title, String(e));
+      notify(title, String(e));
     },
     [mounted, onChanged],
   );
@@ -143,20 +144,21 @@ export function useRoutineActions(onChanged: () => unknown) {
       );
       if (r === null || !mounted.current) return;
       if (r.ok) {
-        Haptic.confirm();
+        Haptic.lift(0.7);
+        setSession({ parked: false });
         // Home is the workout screen. Go back to it, or swap to it.
         router.dismissTo("/");
         return;
       }
       if (r.error instanceof ActiveWorkoutExistsError) {
-        Alert.alert(
-          "You're already in a workout",
-          `Finish or discard it before starting ${routine.name}.`,
-          [
-            { text: "Not now", style: "cancel" },
-            { text: "Go to workout", onPress: () => router.dismissTo("/") },
-          ],
-        );
+        const go = await confirmAction({
+          title: "You're already in a workout",
+          confirm: "Go to workout",
+          cancel: "Not now",
+        });
+        if (!go || !mounted.current) return;
+        setSession({ parked: false });
+        router.dismissTo("/");
         return;
       }
       failed("Couldn't start the workout", r.error);

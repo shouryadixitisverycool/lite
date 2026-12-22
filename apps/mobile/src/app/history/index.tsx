@@ -3,22 +3,28 @@ import {
   type SelfWorkoutCursor,
   type SelfWorkoutSummary,
 } from "@lite/core";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { ActivityIndicator, FlatList } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
+import { whenLabel } from "@/friends/logic";
 import { countLabel } from "@/friends/stats";
-import { WorkoutSummaryRow } from "@/history/components";
-import { groupByMonth } from "@/history/logic";
+import { compactVolume, groupByMonth, shortDateLabel } from "@/history/logic";
+import { Dead, Pad, Screen, Waiting } from "@/iron/kit";
+import { WorkoutRow } from "@/iron/parts";
+import type { PegSet } from "@/iron/pegs";
+import { readPegs } from "@/iron/read-pegs";
+import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
-import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 const PAGE_SIZE = 20;
 
 interface Loaded {
   workouts: SelfWorkoutSummary[];
+  pegs: Record<string, PegSet[][]>;
   nextCursor: SelfWorkoutCursor | null;
   nowMs: number;
 }
@@ -30,6 +36,8 @@ type Row =
 /** Every finished workout, newest first, a page at a time. */
 export default function HistoryScreen() {
   const styles = useStyles();
+  const { bottom } = useSafeAreaInsets();
+  useStage();
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
@@ -73,7 +81,19 @@ export default function HistoryScreen() {
     const nowMs = Date.now();
     const limit = Math.max(PAGE_SIZE, loadedCount.current);
     const run = app.store
-      .read((db) => readSelfWorkouts(db, { ownerId: app.ownerId, limit }))
+      .read(async (db) => {
+        const page = await readSelfWorkouts(db, {
+          ownerId: app.ownerId,
+          limit,
+        });
+        return {
+          ...page,
+          pegs: await readPegs(
+            db,
+            page.workouts.map((w) => w.id),
+          ),
+        };
+      })
       .then((page) => {
         if (!mounted.current || mine !== refreshTicket.current) return;
         failing.current = false;
@@ -81,6 +101,7 @@ export default function HistoryScreen() {
         cursorRef.current = page.nextCursor;
         setData({
           workouts: page.workouts,
+          pegs: page.pegs,
           nextCursor: page.nextCursor,
           nowMs,
         });
@@ -126,13 +147,20 @@ export default function HistoryScreen() {
     const base = refreshTicket.current;
     setLoadingMore(true);
     void app.store
-      .read((db) =>
-        readSelfWorkouts(db, {
+      .read(async (db) => {
+        const page = await readSelfWorkouts(db, {
           ownerId: app.ownerId,
           limit: PAGE_SIZE,
           cursor,
-        }),
-      )
+        });
+        return {
+          ...page,
+          pegs: await readPegs(
+            db,
+            page.workouts.map((w) => w.id),
+          ),
+        };
+      })
       .then((page) => {
         if (!mounted.current) return;
         if (mine !== moreTicket.current || base !== refreshTicket.current) {
@@ -149,7 +177,12 @@ export default function HistoryScreen() {
             ...page.workouts.filter((w) => !seen.has(w.id)),
           ];
           loadedCount.current = workouts.length;
-          return { ...prev, workouts, nextCursor: page.nextCursor };
+          return {
+            ...prev,
+            workouts,
+            pegs: { ...prev.pegs, ...page.pegs },
+            nextCursor: page.nextCursor,
+          };
         });
       }, fail)
       .finally(() => {
@@ -164,8 +197,12 @@ export default function HistoryScreen() {
   };
   loadMoreRef.current = loadMore;
 
-  const header = <Stack.Screen options={{ title: "History" }} />;
-  if (!data) return header;
+  if (!data)
+    return (
+      <Screen title="History" onBack="auto">
+        <Waiting label="Loading history" />
+      </Screen>
+    );
 
   const rows: Row[] = groupByMonth(data.workouts, (w) =>
     Date.parse(w.startedAt),
@@ -183,89 +220,87 @@ export default function HistoryScreen() {
   ]);
 
   return (
-    <>
-      {header}
+    <Screen title="History" onBack="auto">
       <FlatList
         data={rows}
         keyExtractor={(r) => r.key}
-        contentContainerStyle={styles.screen}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.list,
+          { paddingBottom: 32 + bottom },
+          rows.length === 0 && styles.grow,
+        ]}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No workouts yet</Text>
-            <Text style={styles.muted}>
-              Finished workouts land here, newest first, with their PRs and your
-              friends' reactions.
-            </Text>
-            <View style={styles.emptyAction}>
-              <Button
-                label="Back to home"
-                kind="primary"
-                onPress={() => router.dismissTo("/")}
-              />
-            </View>
-          </View>
+          <Dead
+            glyph="history"
+            title="No workouts yet"
+            action="Lift"
+            onAction={() => router.dismissTo("/")}
+          />
         }
         ListFooterComponent={
-          data.workouts.length === 0 ? undefined : data.nextCursor ? (
-            <View style={styles.footer}>
-              {loadingMore ? (
-                <ActivityIndicator color={c.primary} />
-              ) : (
-                <Button label="Load more" kind="plain" onPress={loadMore} />
-              )}
-            </View>
-          ) : (
-            <Text style={styles.end}>
-              {countLabel(data.workouts.length, "workout")}. That's all of them.
-            </Text>
-          )
+          data.nextCursor ? (
+            loadingMore ? (
+              <ActivityIndicator color={c.text} style={styles.foot} />
+            ) : (
+              <Pad
+                glyph="down"
+                accessibilityLabel="Load more"
+                onPress={loadMore}
+              />
+            )
+          ) : undefined
         }
-        renderItem={({ item }) =>
-          item.kind === "month" ? (
-            <Text style={styles.month} accessibilityRole="header">
-              {item.title}
-            </Text>
-          ) : (
-            <WorkoutSummaryRow
-              workout={item.workout}
+        renderItem={({ item }) => {
+          if (item.kind === "month")
+            return (
+              <Text style={styles.month} accessibilityRole="header">
+                {item.title}
+              </Text>
+            );
+          const w = item.workout;
+          const ms = Date.parse(w.startedAt);
+          const title = w.title.trim() || "Workout";
+          const volume = compactVolume(w.totalVolumeG, app.weightUnit);
+          const when = shortDateLabel(ms, data.nowMs);
+          return (
+            <WorkoutRow
+              pegs={data.pegs[w.id] ?? []}
+              title={title}
+              when={when}
+              value={w.totalVolumeG > 0 ? volume : null}
+              prCount={w.prCount}
+              bells={w.reactionCount}
               unit={app.weightUnit}
-              nowMs={data.nowMs}
+              accessibilityLabel={[
+                title,
+                whenLabel(ms, data.nowMs),
+                countLabel(w.totalSets, "set"),
+                w.totalVolumeG > 0 ? volume : null,
+                w.prCount > 0 ? countLabel(w.prCount, "PR") : null,
+                w.reactionCount > 0
+                  ? countLabel(w.reactionCount, "bell")
+                  : null,
+                w.syncError ? "not synced" : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               onPress={() =>
-                router.push({
-                  pathname: "/history/[id]",
-                  params: { id: item.workout.id },
-                })
+                router.push({ pathname: "/history/[id]", params: { id: w.id } })
               }
             />
-          )
-        }
+          );
+        }}
       />
-    </>
+    </Screen>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 10, paddingBottom: 40 },
-  muted: { fontSize: 14, color: c.muted, textAlign: "center" },
-  month: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    marginTop: 10,
-    marginHorizontal: 4,
-  },
-  empty: { alignItems: "center", gap: 8, paddingVertical: 48 },
-  emptyTitle: { fontSize: 20, fontWeight: "700" },
-  emptyAction: { marginTop: 8 },
-  footer: { paddingVertical: 12, alignItems: "center" },
-  end: {
-    fontSize: 13,
-    color: c.muted,
-    textAlign: "center",
-    paddingVertical: 16,
-  },
+const useStyles = themedStyles(() => ({
+  list: { paddingHorizontal: 20, gap: 6 },
+  grow: { flexGrow: 1 },
+  month: { fontSize: 28, fontWeight: "800", marginTop: 18 },
+  foot: { paddingVertical: 16 },
 }));

@@ -14,15 +14,15 @@ export function StageView() {
       preserveDrawingBuffer: true,
     });
     if (!gl) return;
-    const fit = () => {
+    const measure = () => {
       const { clientWidth: w, clientHeight: h } = canvas;
       const k = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(w * k);
       canvas.height = Math.round(h * k);
       stage.resize(w, h);
     };
-    fit();
-    const watch = new ResizeObserver(fit);
+    measure();
+    const watch = new ResizeObserver(measure);
     watch.observe(canvas);
     const detach = stage.attach(new Renderer(gl), () => {});
     if (__DEV__) Object.assign(window, { __stage: stage });

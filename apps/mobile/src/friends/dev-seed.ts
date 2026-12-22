@@ -254,6 +254,20 @@ export async function seedFakeFriends(
                   [65, 8],
                 ],
               },
+              {
+                exerciseId: raise,
+                sets: [
+                  [12, 15],
+                  [12, 12],
+                ],
+              },
+              {
+                exerciseId: pushdown,
+                sets: [
+                  [35, 12],
+                  [40, 10],
+                ],
+              },
             ]
           : [
               {

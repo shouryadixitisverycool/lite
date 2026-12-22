@@ -1,8 +1,9 @@
 import type { SqlDatabase } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { notify } from "@/settings/confirm";
 
 export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
@@ -55,7 +56,7 @@ export function useFocusedRead<T>(
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          Alert.alert(errorTitle, String(e));
+          notify(errorTitle, String(e));
         },
       );
   }, [app, read, errorTitle]);

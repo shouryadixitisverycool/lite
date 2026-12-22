@@ -1,27 +1,26 @@
 import {
-  EQUIPMENT,
   EXERCISE_KINDS,
-  equipmentLabel,
   exerciseKindLabel,
   MUSCLES,
   muscleLabel,
   type StoredCustomExercise,
   type Uuid,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useMemo, useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
+  Pressable,
   ScrollView,
   type ScrollViewInstance,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
-import { ChipGroup } from "@/exercises/components";
+import { EquipmentKeys } from "@/exercises/components";
 import {
   createCustomExercise,
   setCustomExerciseArchived,
@@ -35,10 +34,11 @@ import {
   toggleMuscle,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
+import { displayGrams, displayNodes } from "@/iron/display";
+import { Dead, Fault, Field, Pad, Screen, Waiting } from "@/iron/kit";
+import { useStage } from "@/iron/use-stage";
+import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
-import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 
 /**
@@ -53,21 +53,26 @@ export default function EditExerciseScreen() {
     name?: string;
   }>();
   const catalog = useExerciseCatalog();
-  const title = id ? "Edit exercise" : "New exercise";
-  if (!catalog.ready) return <Stack.Screen options={{ title }} />;
+  if (!catalog.ready)
+    return (
+      <Screen onBack="auto">
+        <Waiting label="Loading exercise" />
+      </Screen>
+    );
   const existing = id ? catalog.customById.get(id) : undefined;
   if (id && !existing)
-    return <Stack.Screen options={{ title: "Exercise not found" }} />;
+    return (
+      <Screen onBack="auto">
+        <Dead glyph="other" title="Exercise not found" />
+      </Screen>
+    );
   return (
-    <>
-      <Stack.Screen options={{ title }} />
-      <Form
-        existing={existing}
-        all={catalog.custom}
-        workoutId={workoutId}
-        initialName={name ?? ""}
-      />
-    </>
+    <Form
+      existing={existing}
+      all={catalog.custom}
+      workoutId={workoutId}
+      initialName={name ?? ""}
+    />
   );
 }
 
@@ -126,7 +131,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notify("Couldn't save", String(e));
       },
     );
   };
@@ -144,7 +149,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notify("Couldn't save", String(e));
       },
     );
   };
@@ -152,143 +157,168 @@ function Form({
   const archivedMatch = error && !error.ok ? error.archivedMatch : undefined;
   const canAdd = !existing && workoutId !== undefined;
 
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  // Picking equipment swings it into view, so you see what the set control will be.
+  const nodes = useMemo(
+    () =>
+      displayNodes({
+        equipment: draft.equipment,
+        grams: displayGrams(draft.equipment, app.weightUnit),
+        unit: app.weightUnit,
+        pos: [width / 2, top + 52 + HERO / 2, 0],
+        size: 62,
+      }),
+    [draft.equipment, app.weightUnit, width, top],
+  );
+  const stageScroll = useStage(nodes);
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ScrollView
-        ref={scroll}
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.group}>
-          <Text style={styles.label} accessibilityRole="header">
-            Name
-          </Text>
-          <TextField
+    <Screen title={existing ? "Edit" : "New"} onBack="auto">
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <ScrollView
+          {...stageScroll}
+          ref={scroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.hero} pointerEvents="none" />
+          <Field
+            large
+            label="Name"
+            accessibilityLabel="Exercise name"
             value={draft.name}
+            invalid={error !== null && !error.ok}
             onChangeText={(text) => {
               setDraft((d) => ({ ...d, name: text }));
               if (error) setError(null);
             }}
-            placeholder="Like Zercher squat"
-            accessibilityLabel="Exercise name"
             autoFocus={!existing && initialName === ""}
             autoCapitalize="words"
             maxLength={100}
             returnKeyType="done"
           />
-          {error && !error.ok && (
-            <Text style={styles.error} accessibilityRole="alert">
-              {error.error}
-            </Text>
-          )}
+          {error && !error.ok && <Fault>{error.error}</Fault>}
           {archivedMatch && (
-            <Button
-              label={`Unarchive "${archivedMatch.name}"`}
-              kind="plain"
+            <Pad
+              glyph="up"
+              label={archivedMatch.name}
+              accessibilityLabel={`Unarchive "${archivedMatch.name}"`}
               disabled={busy !== null}
               onPress={() => unarchive(archivedMatch)}
             />
           )}
-        </View>
-
-        <ChipGroup
-          label="What you log"
-          note={
-            existing
-              ? "Can't change after creating. It decides what your logged sets mean."
-              : "Can't change later. It decides what your logged sets mean."
-          }
-        >
-          {EXERCISE_KINDS.map((kind) => (
-            <Chip
-              key={kind}
-              label={exerciseKindLabel(kind)}
-              selected={draft.kind === kind}
-              disabled={existing !== undefined && draft.kind !== kind}
-              onPress={() => {
-                if (!existing) setDraft((d) => ({ ...d, kind }));
-              }}
+          <View style={styles.keys} accessibilityLabel="Equipment">
+            <EquipmentKeys
+              value={draft.equipment}
+              onChange={(equipment) => setDraft((d) => ({ ...d, equipment }))}
             />
-          ))}
-        </ChipGroup>
-
-        <ChipGroup label="Equipment">
-          <Chip
-            label="None"
-            selected={draft.equipment === null}
-            onPress={() => setDraft((d) => ({ ...d, equipment: null }))}
-          />
-          {EQUIPMENT.map((equipment) => (
-            <Chip
-              key={equipment}
-              label={equipmentLabel(equipment)}
-              selected={draft.equipment === equipment}
-              onPress={() => setDraft((d) => ({ ...d, equipment }))}
-            />
-          ))}
-        </ChipGroup>
-
-        <MusclePicker
-          label="Primary muscles"
-          slot="primary"
-          draft={draft}
-          onChange={setDraft}
-        />
-        <MusclePicker
-          label="Secondary muscles"
-          slot="secondary"
-          draft={draft}
-          onChange={setDraft}
-        />
-      </ScrollView>
-      {/* Pinned above the keyboard, so saving never means scrolling past every muscle. */}
-      <View style={[styles.bar, { paddingBottom: 12 + bottom }]}>
-        {canAdd && (
-          <Button
-            label="Save and add to workout"
-            kind="primary"
-            busy={busy === "add"}
+          </View>
+          {/* It decides what logged sets mean, so it can't change after creating. */}
+          <View style={styles.keys} accessibilityLabel="What you log">
+            {EXERCISE_KINDS.map((kind) => (
+              <Word
+                key={kind}
+                label={exerciseKindLabel(kind)}
+                level={draft.kind === kind ? 2 : 0}
+                disabled={existing !== undefined}
+                onPress={() => setDraft((d) => ({ ...d, kind }))}
+              />
+            ))}
+          </View>
+          <View style={styles.keys} accessibilityLabel="Muscles">
+            {MUSCLES.map((m) => {
+              const level = draft.primaryMuscles.includes(m)
+                ? 2
+                : draft.secondaryMuscles.includes(m)
+                  ? 1
+                  : 0;
+              return (
+                <Word
+                  key={m}
+                  label={muscleLabel(m)}
+                  level={level}
+                  state={["not used", "secondary", "primary"][level] ?? ""}
+                  // Once for a main muscle, again for a helper, again for neither.
+                  onPress={() =>
+                    setDraft((d) =>
+                      toggleMuscle(d, m, level === 0 ? "primary" : "secondary"),
+                    )
+                  }
+                />
+              );
+            })}
+          </View>
+        </ScrollView>
+        {/* Pinned above the keyboard, so saving never means scrolling past every muscle. */}
+        <View style={[styles.bar, { paddingBottom: 14 + bottom }]}>
+          <Pad
+            style={canAdd ? undefined : styles.flex}
+            kind={canAdd ? "steel" : "iron"}
+            tall
+            glyph="check"
+            accessibilityLabel={existing ? "Save changes" : "Save"}
+            busy={busy === "save"}
             disabled={busy !== null}
-            onPress={() => save(true)}
+            onPress={() => save(false)}
           />
-        )}
-        <Button
-          label={existing ? "Save changes" : "Save"}
-          kind={canAdd ? "secondary" : "primary"}
-          busy={busy === "save"}
-          disabled={busy !== null}
-          onPress={() => save(false)}
-        />
-      </View>
-    </KeyboardAvoidingView>
+          {canAdd && (
+            <Pad
+              style={styles.flex}
+              kind="iron"
+              tall
+              glyph="plus"
+              accessibilityLabel="Save and add to workout"
+              busy={busy === "add"}
+              disabled={busy !== null}
+              onPress={() => save(true)}
+            />
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
-function MusclePicker({
+const HERO = 190;
+
+/** A word that presses in: 2 all the way, 1 halfway. */
+function Word({
   label,
-  slot,
-  draft,
-  onChange,
+  level,
+  state,
+  disabled = false,
+  onPress,
 }: {
   label: string;
-  slot: "primary" | "secondary";
-  draft: CustomExerciseDraft;
-  onChange: (update: (d: CustomExerciseDraft) => CustomExerciseDraft) => void;
+  level: number;
+  state?: string;
+  disabled?: boolean;
+  onPress: () => void;
 }) {
-  const chosen =
-    slot === "primary" ? draft.primaryMuscles : draft.secondaryMuscles;
+  const styles = useStyles();
   return (
-    <ChipGroup label={label}>
-      {MUSCLES.map((muscle) => (
-        <Chip
-          key={muscle}
-          label={muscleLabel(muscle)}
-          accessibilityLabel={`${label}: ${muscleLabel(muscle)}`}
-          selected={chosen.includes(muscle)}
-          onPress={() => onChange((d) => toggleMuscle(d, muscle, slot))}
-        />
-      ))}
-    </ChipGroup>
+    <Pressable
+      onPress={() => {
+        Haptic.click();
+        onPress();
+      }}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={state ? `${label}, ${state}` : label}
+      accessibilityState={{ selected: level > 0, disabled }}
+      style={[
+        styles.word,
+        level === 2 && styles.wordOn,
+        level === 1 && styles.wordHalf,
+        disabled && level === 0 && styles.off,
+      ]}
+    >
+      <Text style={[styles.wordText, level === 2 && styles.wordTextOn]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -332,16 +362,22 @@ async function saveDraft(
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
-  screen: { padding: 16, gap: 24, paddingBottom: 40 },
-  group: { gap: 8 },
-  label: { fontSize: 15, fontWeight: "600" },
-  error: { fontSize: 14, color: c.error },
-  bar: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: c.background,
-    borderTopWidth: 1,
-    borderTopColor: c.surface,
+  body: { paddingHorizontal: 20, gap: 18, paddingBottom: 24 },
+  hero: { height: HERO },
+  keys: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  word: {
+    minHeight: 48,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    backgroundColor: c.well,
+    borderWidth: 3,
+    borderColor: c.well,
   },
+  wordOn: { backgroundColor: c.primary, borderColor: c.primary },
+  wordHalf: { borderColor: c.primary },
+  off: { opacity: 0.4 },
+  wordText: { fontSize: 20 },
+  wordTextOn: { color: c.onPrimary },
+  bar: { flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingTop: 8 },
 }));

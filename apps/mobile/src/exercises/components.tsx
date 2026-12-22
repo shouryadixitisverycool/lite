@@ -1,80 +1,101 @@
-import type { ExerciseItem } from "@lite/core";
-import { memo, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
-import { Chip } from "@/ui/chip";
-import { Text, themedStyles } from "@/ui/theme";
-import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
+import {
+  EQUIPMENT,
+  type ExerciseItem,
+  equipmentLabel,
+  MUSCLES,
+  muscleLabel,
+} from "@lite/core";
+import { memo, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
+import { EQUIPMENT_GLYPH, equipmentGlyph, Glyph } from "@/iron/glyph";
+import { Field, IconButton, Slide } from "@/iron/kit";
+import { Sheet } from "@/iron/sheet";
+import { Haptic } from "@/ui/haptic";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+import { exerciseA11yLabel, type PickerFilter } from "./logic";
 
 /**
- * One exercise in the picker. Tapping the row picks it; the ⓘ button opens its
- * details, so checking form never adds anything by accident.
+ * One exercise on the shelf. Tapping picks it. While adding to a workout,
+ * pulling it right or tapping the chart opens its details instead, so
+ * checking form never adds anything by accident.
  */
 export const ExerciseRow = memo(function ExerciseRow({
   item,
   onPress,
   onInfo,
   pickHint,
+  order = -1,
 }: {
   item: ExerciseItem;
   onPress: (item: ExerciseItem) => void;
-  onInfo: (item: ExerciseItem) => void;
+  onInfo?: ((item: ExerciseItem) => void) | undefined;
   /** Read out after the name, like "Adds to the workout". */
   pickHint?: string;
+  /** Its place in a selection, from 0. */
+  order?: number;
 }) {
   const styles = useStyles();
-  const subtitle = exerciseSubtitle(item);
-  return (
-    <View style={styles.row}>
+  const c = useColors();
+  const on = order >= 0;
+  const row = (
+    <View style={[styles.row, on && styles.rowOn]}>
       <Pressable
-        style={({ pressed }) => [styles.main, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.main, pressed && styles.sunk]}
         onPress={() => onPress(item)}
         accessibilityRole="button"
         accessibilityLabel={exerciseA11yLabel(item)}
         accessibilityHint={pickHint}
+        accessibilityState={{ selected: on }}
       >
-        <Text style={styles.name} numberOfLines={2}>
-          {item.name}
-        </Text>
-        <View style={styles.metaLine}>
-          {/* Archived ones only list under their own "Archived" header. */}
-          {item.source === "custom" && <Tag label="Custom" />}
-          {subtitle.length > 0 && (
-            <Text style={styles.meta} numberOfLines={1}>
-              {subtitle}
-            </Text>
+        <View style={styles.glyph}>
+          {on ? (
+            <Text style={styles.order}>{order + 1}</Text>
+          ) : (
+            <Glyph
+              name={equipmentGlyph(item.equipment)}
+              size={30}
+              color={c.text}
+            />
           )}
         </View>
+        <View style={styles.flex}>
+          <Text style={[styles.name, on && styles.inkOn]} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text style={[styles.meta, on && styles.inkOn]} numberOfLines={1}>
+            {[
+              item.primaryMuscles.map(muscleLabel).join(" "),
+              item.source === "custom" ? "Custom" : null,
+            ]
+              .filter(Boolean)
+              .join("  ")}
+          </Text>
+        </View>
       </Pressable>
-      <Pressable
-        style={({ pressed }) => [styles.info, pressed && styles.pressed]}
-        onPress={() => onInfo(item)}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel={`Details for ${item.name}`}
-      >
-        <Text style={styles.infoText}>ⓘ</Text>
-      </Pressable>
+      {onInfo && !on && (
+        <IconButton
+          glyph="info"
+          size={22}
+          tone="muted"
+          label={`Details for ${item.name}`}
+          onPress={() => onInfo(item)}
+        />
+      )}
     </View>
+  );
+  if (!onInfo) return row;
+  return (
+    <Slide
+      right={{
+        glyph: "info",
+        label: `Details for ${item.name}`,
+        onGo: () => onInfo(item),
+      }}
+    >
+      {row}
+    </Slide>
   );
 });
-
-/** A small tonal label, like "Custom" or "Barbell". */
-export function Tag({
-  label,
-  tone = "plain",
-}: {
-  label: string;
-  tone?: "plain" | "accent";
-}) {
-  const styles = useStyles();
-  return (
-    <View style={[styles.tag, tone === "accent" && styles.tagAccent]}>
-      <Text style={[styles.tagText, tone === "accent" && styles.tagAccentText]}>
-        {label}
-      </Text>
-    </View>
-  );
-}
 
 export function ListHeader({ title }: { title: string }) {
   const styles = useStyles();
@@ -85,106 +106,181 @@ export function ListHeader({ title }: { title: string }) {
   );
 }
 
-/** A labelled group of chips that wrap onto as many lines as they need. */
-export function ChipGroup({
-  label,
-  note,
-  children,
+/** Search, then the equipment as shapes on a shelf, then a muscle. */
+export function ExerciseFilters({
+  filter,
+  count,
+  onChange,
+  onClear,
 }: {
-  label?: string;
-  note?: string;
-  children: ReactNode;
+  filter: PickerFilter;
+  count: number;
+  onChange: (patch: Partial<PickerFilter>) => void;
+  onClear: () => void;
 }) {
   const styles = useStyles();
+  const [muscles, setMuscles] = useState(false);
+  const any =
+    filter.muscle !== null || filter.equipment !== null || filter.mine;
   return (
-    <View style={styles.group}>
-      {label !== undefined && (
-        <Text style={styles.groupLabel} accessibilityRole="header">
-          {label}
-        </Text>
-      )}
-      {note !== undefined && <Text style={styles.groupNote}>{note}</Text>}
-      <View style={styles.chips}>{children}</View>
+    <View style={styles.filters}>
+      <View style={styles.search}>
+        <Field
+          label={`Search ${count}`}
+          accessibilityLabel="Search exercises"
+          value={filter.query}
+          onChangeText={(query) => onChange({ query })}
+          onClear={() => onChange({ query: "" })}
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="search"
+        />
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.shelf}
+        keyboardShouldPersistTaps="handled"
+      >
+        {any && (
+          <IconButton
+            glyph="close"
+            label="Clear filters"
+            tone="muted"
+            onPress={onClear}
+          />
+        )}
+        <Pressable
+          onPress={() => setMuscles(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Muscle: ${filter.muscle ? muscleLabel(filter.muscle) : "Any"}`}
+          accessibilityState={{ selected: filter.muscle !== null }}
+          style={[styles.word, filter.muscle !== null && styles.wordOn]}
+        >
+          <Text
+            style={[styles.wordText, filter.muscle !== null && styles.inkOn]}
+          >
+            {filter.muscle ? muscleLabel(filter.muscle) : "Muscle"}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            Haptic.click();
+            onChange({ mine: !filter.mine });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Only my custom exercises"
+          accessibilityState={{ selected: filter.mine }}
+          style={[styles.word, filter.mine && styles.wordOn]}
+        >
+          <Text style={[styles.wordText, filter.mine && styles.inkOn]}>
+            Mine
+          </Text>
+        </Pressable>
+        <EquipmentKeys
+          value={filter.equipment}
+          onChange={(equipment) => onChange({ equipment })}
+        />
+      </ScrollView>
+      <Sheet visible={muscles} onClose={() => setMuscles(false)}>
+        <View style={styles.wrap}>
+          {MUSCLES.map((m) => {
+            const on = filter.muscle === m;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => {
+                  Haptic.click();
+                  setMuscles(false);
+                  onChange({ muscle: on ? null : m });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={muscleLabel(m)}
+                accessibilityState={{ selected: on }}
+                style={[styles.word, on && styles.wordOn]}
+              >
+                <Text style={[styles.wordText, on && styles.inkOn]}>
+                  {muscleLabel(m)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Sheet>
     </View>
   );
 }
 
-/** Pick one option or "Any". Used for the picker's muscle and equipment filters. */
-export function OptionChips<T extends string>({
-  options,
+/** Each kind of equipment as its shape. */
+export function EquipmentKeys({
   value,
-  label,
-  anyLabel,
   onChange,
 }: {
-  options: readonly T[];
-  value: T | null;
-  label: (option: T) => string;
-  anyLabel: string;
-  onChange: (value: T | null) => void;
+  value: string | null;
+  onChange: (equipment: string | null) => void;
 }) {
-  return (
-    <>
-      <Chip
-        label={anyLabel}
-        selected={value === null}
-        onPress={() => onChange(null)}
-      />
-      {options.map((o) => (
-        <Chip
-          key={o}
-          label={label(o)}
-          selected={value === o}
-          onPress={() => onChange(value === o ? null : o)}
+  const styles = useStyles();
+  const c = useColors();
+  return EQUIPMENT.map((e) => {
+    const on = value === e;
+    return (
+      <Pressable
+        key={e}
+        onPress={() => {
+          Haptic.click();
+          onChange(on ? null : e);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={equipmentLabel(e)}
+        accessibilityState={{ selected: on }}
+        style={[styles.key, on && styles.wordOn]}
+      >
+        <Glyph
+          name={EQUIPMENT_GLYPH[e] ?? "other"}
+          size={28}
+          color={on ? c.onPrimary : c.text}
         />
-      ))}
-    </>
-  );
+      </Pressable>
+    );
+  });
 }
 
 const useStyles = themedStyles((c) => ({
+  flex: { flex: 1 },
   row: {
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 64,
-    borderRadius: 16,
-    backgroundColor: c.surface,
-    marginBottom: 6,
+    borderRadius: 10,
+    backgroundColor: c.background,
   },
-  main: { flex: 1, paddingVertical: 10, paddingLeft: 16, gap: 4 },
-  pressed: { opacity: 0.6 },
-  name: { fontSize: 16, fontWeight: "600" },
-  metaLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  meta: { flexShrink: 1, fontSize: 13, color: c.muted },
-  info: {
+  rowOn: { backgroundColor: c.primary, marginBottom: 4 },
+  main: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
+  sunk: { opacity: 0.6 },
+  glyph: { width: 42, alignItems: "center" },
+  order: { fontSize: 28, fontWeight: "800", color: c.onPrimary },
+  name: { fontSize: 22, lineHeight: 24 },
+  meta: { fontSize: 17, color: c.muted },
+  inkOn: { color: c.onPrimary },
+  header: { fontSize: 26, fontWeight: "800", paddingTop: 16, paddingBottom: 4 },
+  filters: { gap: 6, paddingBottom: 4 },
+  search: { paddingHorizontal: 20 },
+  shelf: { paddingHorizontal: 20, gap: 6, alignItems: "center" },
+  word: {
+    minHeight: 48,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    backgroundColor: c.well,
+  },
+  wordOn: { backgroundColor: c.primary },
+  wordText: { fontSize: 20 },
+  key: {
     width: 52,
-    alignSelf: "stretch",
+    height: 48,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  infoText: { fontSize: 22, color: c.primary },
-  tag: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: c.secondary,
-  },
-  tagAccent: { backgroundColor: c.primary },
-  tagText: { fontSize: 12, fontWeight: "600" },
-  tagAccentText: { color: c.onPrimary },
-  header: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
-    paddingTop: 14,
-    paddingBottom: 8,
-    paddingHorizontal: 4,
-    backgroundColor: c.background,
-  },
-  group: { gap: 8 },
-  groupLabel: { fontSize: 15, fontWeight: "600" },
-  groupNote: { fontSize: 13, color: c.muted },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 }));

@@ -1,13 +1,20 @@
 import { type ReadRoutinesResult, readRoutines } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import type { PegSet } from "@/iron/pegs";
+import { readRoutinePegs } from "@/iron/read-pegs";
+import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
+
+export interface RoutineRows extends ReadRoutinesResult {
+  /** Each routine's planned sets, for drawing it. */
+  pegs: Record<string, PegSet[][]>;
+}
 
 export interface RoutineList {
   /** Undefined until the first read lands. */
-  data: ReadRoutinesResult | undefined;
+  data: RoutineRows | undefined;
   /** The latest read's failure, until the next read starts. */
   error: string | null;
   refresh: () => Promise<void>;
@@ -21,7 +28,7 @@ export interface RoutineList {
  */
 export function useRoutineList(): RoutineList {
   const app = useAppStore();
-  const [data, setData] = useState<ReadRoutinesResult>();
+  const [data, setData] = useState<RoutineRows>();
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
   const latest = useRef(0);
@@ -39,7 +46,10 @@ export function useRoutineList(): RoutineList {
     // A retry shows the spinner again, so the tap visibly does something.
     setError(null);
     return app.store
-      .read((db) => readRoutines(db, { ownerId: app.ownerId }))
+      .read(async (db) => ({
+        ...(await readRoutines(db, { ownerId: app.ownerId })),
+        pegs: await readRoutinePegs(db, app.ownerId),
+      }))
       .then(
         (r) => {
           if (!live.current || ticket !== latest.current) return;
@@ -54,7 +64,7 @@ export function useRoutineList(): RoutineList {
           // retry. After, a failed refresh alerts once per failing streak.
           if (failing.current || !hasData.current) return;
           failing.current = true;
-          Alert.alert("Couldn't refresh routines", String(e));
+          notify("Couldn't refresh routines", String(e));
         },
       );
   }, [app]);

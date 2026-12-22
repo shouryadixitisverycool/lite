@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { notify } from "@/settings/confirm";
 
 export const WORKOUT_FINISHED_TITLE = "Workout already finished";
 
@@ -8,7 +8,7 @@ export const WORKOUT_FINISHED_TITLE = "Workout already finished";
  * it worked. `saved` names a custom exercise that was still created.
  */
 export function alertWorkoutFinished(saved?: string): void {
-  Alert.alert(
+  notify(
     WORKOUT_FINISHED_TITLE,
     saved === undefined
       ? "It was finished on another device, so nothing was added."

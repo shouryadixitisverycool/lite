@@ -172,6 +172,43 @@ async function seedPreviewActiveWorkout(
     prKinds: [],
     syncError: false,
   });
+
+  // One of each kind of equipment, so every loading control shows up.
+  const more = [
+    exerciseId("Side Lateral Raise"),
+    exerciseId("Triceps Pushdown"),
+  ];
+  for (const [i, exercise] of more.entries()) {
+    const entryId: Uuid = `00000000-0000-7000-8000-00000000e2${i}0`;
+    await tx.upsertEntry({
+      id: entryId,
+      ownerId,
+      workoutId: PREVIEW_WORKOUT_ID,
+      exerciseId: exercise,
+      position: 2 + i,
+      supersetGroup: null,
+      restSeconds: 60,
+      notes: null,
+      syncError: false,
+    });
+    for (const position of [0, 1])
+      await tx.upsertSet({
+        id: previewSetId(0x20 + i * 2 + position),
+        ownerId,
+        workoutId: PREVIEW_WORKOUT_ID,
+        entryId,
+        position,
+        type: "normal",
+        weightG: null,
+        reps: null,
+        durationS: null,
+        distanceM: null,
+        rpe: null,
+        completedAt: null,
+        prKinds: [],
+        syncError: false,
+      });
+  }
 }
 
 const offlineTransport: SyncTransport = {

@@ -4,7 +4,6 @@ import {
   epley1RM,
   formatWeight,
   type PrKind,
-  type RestTimer,
   resolveExercise,
   restSecondsAfter,
   type SetType,
@@ -12,75 +11,62 @@ import {
   startRest,
   type Uuid,
 } from "@lite/core";
-import { Link, Stack, useNavigation, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import { type AppStore, useAppStore } from "@/data/app-store";
-import { exerciseSubtitle } from "@/exercises/logic";
+import { useNavigation, useRouter } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppStore } from "@/data/app-store";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { PrBadge } from "@/friends/components";
-import { setValueLabel } from "@/friends/logic";
-import { countLabel, oneRmLabel, volumeLabel } from "@/friends/stats";
+import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
   type KnownSetType,
-  moveEntry,
-  nextSetType,
-  prBadgeLabel,
-  prBannerTitle,
   prPillLabel,
-  REST_OPTIONS,
-  restLabel,
-  SET_TYPE_HINTS,
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { equipmentGlyph, Glyph } from "@/iron/glyph";
+import { Detents, IconButton, Pad } from "@/iron/kit";
+import { bare, heft, loadColor, PLATES } from "@/iron/load";
+import { type LoaderMode, useLoader } from "@/iron/loader";
+import { prBell, restPlate } from "@/iron/props";
+import { Choice, Sheet } from "@/iron/sheet";
+import { type NodeSpec, stage } from "@/iron/stage";
+import { usePan } from "@/iron/use-pan";
+import { useStage } from "@/iron/use-stage";
 import { confirmAction, notify } from "@/settings/confirm";
-import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
-import { NumberStepper } from "@/ui/number-stepper";
-import { Text, themedStyles } from "@/ui/theme";
-import {
-  ActionSheet,
-  type Drafts,
-  NotesInput,
-  PrBanner,
-  type SheetAction,
-  TitleInput,
-  useDrafts,
-  WorkoutClock,
-} from "./components";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+import { useBack } from "@/ui/use-back";
+import { NotesInput, useDrafts } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
-import { hintFor, progress, setLabels, type WeightReps } from "./logic";
+import { hintFor, progress, setLabels } from "./logic";
+import { Overview } from "./overview";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
-import { RestBar } from "./rest-bar";
+import { setSession, useRest, useSession } from "./session";
 import { WorkoutFinishedError } from "./set-actions";
 
 const now = () => new Date().toISOString();
 
-/** How long the PR banner stays before it tucks itself away. */
-const PR_BANNER_MS = 6000;
-
-type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
-
-type SheetState =
-  | { kind: "workout" }
-  | { kind: "entry"; entryId: Uuid }
-  | { kind: "rest"; entryId: Uuid }
-  | { kind: "set"; entryId: Uuid; setId: Uuid }
-  | null;
+/** How long the PR bell hangs around before it's hauled back up. */
+const PR_MS = 6000;
+/** The bar sits on the hooks this long before the rest plate drops in. */
+const RACKED_MS = 650;
 
 interface PrMoment {
   setId: Uuid;
-  exerciseId: Uuid;
   kinds: PrKind[];
-  /** Bumps on every PR, so a second PR restarts the banner's timer. */
-  seq: number;
+  at: number;
 }
 
+type SheetState =
+  | { kind: "overview" }
+  | { kind: "entry" }
+  | { kind: "set"; setId: Uuid }
+  | null;
+
 /**
- * The workout screen: log sets against last time's values (docs/UI.md, "The
- * set row"), edit the workout as you go, and celebrate PRs the moment they
- * land.
+ * One exercise at a time, with its real equipment. Load it, press the pad,
+ * and the set is done. The next set is already on the bar.
  */
 export function WorkoutScreen({
   view,
@@ -92,39 +78,30 @@ export function WorkoutScreen({
   catalog: Pick<ExerciseCatalog, "customById">;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const edits = workoutEdits(app);
-  const [editing, setEditing] = useState<Uuid | null>(null);
-  const [sheet, setSheet] = useState<SheetState>(null);
-  // The entry whose note field is open, and a counter that focuses it.
-  const [noteFor, setNoteFor] = useState<{ entryId: Uuid; n: number } | null>(
+  const drafts = useDrafts();
+  const { rest } = useSession();
+  const restNow = useRest(rest);
+
+  const [at, setAt] = useState<{ entryId: Uuid; setId: Uuid | null } | null>(
     null,
   );
-  // Bumped to open and focus the workout notes field.
-  const [notesFocus, setNotesFocus] = useState(0);
-  const drafts = useDrafts();
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [mode, setMode] = useState<LoaderMode>(rest ? "back" : "front");
+  const [pr, setPr] = useState<PrMoment | null>(null);
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
-  // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
-  const [rest, setRest] = useState<RestTimer | null>(null);
-  const [pr, setPr] = useState<PrMoment | null>(null);
-  const prSeq = useRef(0);
+  const busy = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => clearTimeout(settle.current ?? undefined), []);
 
-  useEffect(() => {
-    if (!pr) return;
-    const t = setTimeout(() => setPr(null), PR_BANNER_MS);
-    return () => clearTimeout(t);
-  }, [pr]);
-  // The moment ends for good once its set is unticked, deleted or loses the
-  // PR, so a pull that re-completes it never brings the banner back.
-  useEffect(() => {
-    if (pr && !prStillDone(pr, view)) setPr(null);
-  }, [pr, view]);
-
-  // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
-  const write: Write = (fn) =>
+  const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
     app.store
       .transaction(fn)
       .then(() => app.sync.trigger("local_write"))
@@ -140,12 +117,730 @@ export function WorkoutScreen({
       );
 
   const p = progress(view.entries);
-  const workoutId = view.id;
-  const exerciseOf = (exerciseId: Uuid) =>
-    resolveExercise(exerciseId, catalog.customById);
-  const nameOf = (exerciseId: Uuid) =>
-    exerciseOf(exerciseId)?.name ?? "Unknown exercise";
-  const liveVolume = view.entries
+  const itemOf = (entry: EntryView | undefined): ExerciseItem | null =>
+    entry ? resolveExercise(entry.exerciseId, catalog.customById) : null;
+  const nameOf = (entry: EntryView | undefined) =>
+    itemOf(entry)?.name ?? "Unknown exercise";
+
+  // Where you are: the exercise you picked, or the one with the next set.
+  const next = view.entries.find((e) =>
+    e.sets.some((s) => s.id === p.currentSetId),
+  );
+  const entry =
+    view.entries.find((e) => e.id === at?.entryId) ??
+    next ??
+    view.entries.at(-1);
+  const index = entry ? view.entries.indexOf(entry) : -1;
+  const set =
+    entry?.sets.find((s) => s.id === at?.setId) ??
+    entry?.sets.find((s) => s.completedAt === null) ??
+    entry?.sets.at(-1);
+  const setAtIndex = entry && set ? entry.sets.indexOf(set) : -1;
+  const hint = entry ? hintFor(setAtIndex, entry.lastTime) : null;
+  // No last time for this set: the bar stays as the set before left it.
+  const before = entry ? carried(entry, setAtIndex) : null;
+  const start = {
+    grams: set?.weightG ?? hint?.weightG ?? before?.weightG ?? 0,
+    reps: set?.reps ?? hint?.reps ?? before?.reps ?? 0,
+  };
+  const done = set?.completedAt != null;
+  const item = itemOf(entry);
+  const equipment = item?.equipment ?? null;
+
+  // Everything is measured from the pad up, so the thumb's half never moves.
+  const padTop = height - insets.bottom - 14 - 78;
+  const tokensTop = padTop - 70;
+  const tray = tokensTop - 54;
+  const headTop = insets.top + 50;
+  const box = useMemo(
+    () => ({ width, top: headTop + 68, tray }),
+    [width, headTop, tray],
+  );
+
+  const loader = useLoader({
+    id: set?.id ?? "none",
+    equipment,
+    unit: app.weightUnit,
+    grams: start.grams,
+    reps: start.reps,
+    lastGrams: hint?.weightG ?? null,
+    mode,
+    box,
+    onWeight: (grams) => {
+      if (set) void write((tx) => app.actions.setWeight(tx, set.id, grams));
+    },
+    onReps: (delta) => {
+      if (set)
+        void write((tx) => app.actions.addReps(tx, set.id, delta, start.reps));
+    },
+    onTouch: () => setMode((m) => (m === "back" ? "front" : m)),
+  });
+
+  const resting = rest !== null && mode === "back";
+  const prSet = pr
+    ? view.entries.flatMap((e) => e.sets).find((s) => s.id === pr.setId)
+    : undefined;
+  // It celebrates a set that's still done and still holds the record.
+  const prLive =
+    pr !== null &&
+    prSet !== undefined &&
+    prSet.completedAt !== null &&
+    prSet.prKinds.length > 0;
+  const prGone = pr !== null && !prLive;
+  useEffect(() => {
+    if (!pr) return;
+    if (prGone) return setPr(null);
+    const t = setTimeout(() => setPr(null), PR_MS);
+    return () => clearTimeout(t);
+  }, [pr, prGone]);
+
+  const mid = (box.top + tray) / 2;
+  const plates = PLATES[app.weightUnit];
+  const restSpec =
+    plates.find((s) => s.color === loadColor(loader.grams, app.weightUnit)) ??
+    (plates[0] as (typeof plates)[number]);
+  const phase = restNow?.phase;
+  // Rebuilt only when the timer changes, or the plate would start over on every tick.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the phase decides whether it still wobbles
+  const spinning = useMemo(
+    () =>
+      rest
+        ? restPlate({
+            spec: restSpec,
+            pos: [width / 2, mid + 118, 0],
+            size: 118 / restSpec.r,
+            endsAt: rest.endsAt,
+            totalMs: rest.readyMs,
+          })
+        : null,
+    [rest, restSpec, width, mid, phase],
+  );
+  const nodes: NodeSpec[] = set ? [...loader.nodes] : [];
+  if (resting && spinning && !prLive) nodes.push(spinning);
+  if (prLive)
+    nodes.push(
+      prBell({ pos: [width / 2, box.top + 40, 60], size: 168, rungAt: pr.at }),
+    );
+  useStage(nodes);
+
+  // What the rail shows while you're away.
+  const running = useRef<Parameters<typeof setSession>[0]["running"]>(null);
+  running.current = entry
+    ? {
+        workoutId: view.id,
+        exercise: nameOf(entry),
+        equipment,
+        grams: loader.grams,
+        reps: loader.reps,
+        done: p.done,
+        total: p.total,
+      }
+    : null;
+
+  const park = () => {
+    loader.flush();
+    drafts.flush();
+    Haptic.rack(heft(loader.grams) * 0.6);
+    setSession({
+      parked: true,
+      running: running.current ?? {
+        workoutId: view.id,
+        exercise: view.title.trim() || "Workout",
+        equipment: null,
+        grams: 0,
+        reps: 0,
+        done: p.done,
+        total: p.total,
+      },
+    });
+  };
+  // Back steps away from the workout instead of closing the app.
+  useBack(() => {
+    park();
+    return true;
+  });
+
+  const goTo = (to: EntryView | undefined, setId: Uuid | null = null) => {
+    if (!to) return Haptic.stop();
+    loader.flush();
+    if (to.id !== entry?.id) Haptic.click();
+    setAt({ entryId: to.id, setId });
+  };
+
+  /** The one action. The bar drops and buzzes at once; the save happens behind it. */
+  const press = async () => {
+    if (!set || !entry || busy.current) return;
+    busy.current = true;
+    try {
+      loader.flush();
+      if (done) {
+        Haptic.lift(heft(loader.grams));
+        await write((tx) => app.actions.uncompleteSet(tx, set.id));
+        setAt({ entryId: entry.id, setId: set.id });
+        setMode("front");
+        return;
+      }
+      const seconds = restSecondsAfter(
+        entry.sets.map((s) => s.type),
+        setAtIndex,
+        entry.restSeconds,
+      );
+      Haptic.rack(heft(loader.grams));
+      setMode("racked");
+      const out: { earned: PrKind[] | null } = { earned: null };
+      const saved = await write(async (tx) => {
+        // What's on the bar is what's logged, also when there was no last time to fill it in.
+        if (set.weightG === null && hint?.weightG == null && loader.grams > 0)
+          await app.actions.setWeight(tx, set.id, loader.grams);
+        if (set.reps === null && hint?.reps == null)
+          await app.actions.addReps(tx, set.id, 0, loader.reps);
+        out.earned = await app.actions.completeSet(tx, set.id, now());
+      });
+      // Null: a second tap on a set that was already done. No bell, no new rest.
+      if (!saved || out.earned === null) {
+        setMode("front");
+        return;
+      }
+      if (out.earned.length > 0) {
+        Haptic.bell();
+        setPr({ setId: set.id, kinds: out.earned, at: Date.now() });
+      }
+      setSession({
+        rest: seconds === null ? null : startRest(Date.now(), seconds),
+      });
+      clearTimeout(settle.current ?? undefined);
+      settle.current = setTimeout(() => {
+        // Stay with this exercise while it has sets left, then follow the workout on.
+        setAt((a) =>
+          a?.setId === set.id || !a ? null : { ...a, setId: null },
+        );
+        setMode(seconds === null ? "front" : "back");
+      }, RACKED_MS);
+      // Nothing is held here: another tap in the meantime logs the next set.
+      setAt({ entryId: entry.id, setId: null });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const leave = () => setSession({ rest: null, running: null, parked: false });
+  const discard = async () => {
+    setSheet(null);
+    const ok = await confirmAction({
+      title: "Throw this workout away?",
+      ...(p.done > 0 && { message: countLabel(p.done, "logged set") }),
+      confirm: "Discard",
+      destructive: true,
+    });
+    if (!ok) return;
+    // The title and note edits go with the workout.
+    drafts.drop();
+    if (await write((tx) => edits.discard(tx, view.id))) leave();
+    // Still here, so later edits save as usual.
+    else drafts.keep();
+  };
+  const finish = async () => {
+    setSheet(null);
+    if (p.done === 0) return discard();
+    if (
+      p.toDrop > 0 &&
+      !(await confirmAction({
+        title: `Drop ${countLabel(p.toDrop, "set")} you didn't do?`,
+        confirm: "Finish",
+        cancel: "Keep lifting",
+        destructive: true,
+      }))
+    )
+      return;
+    if (finishing.current) return;
+    finishing.current = true;
+    // A title or note typed with the keyboard still up saves first.
+    drafts.flush();
+    loader.flush();
+    if (!(await write((tx) => app.actions.finishWorkout(tx, view.id, now())))) {
+      finishing.current = false;
+      return;
+    }
+    Haptic.drop(0.8);
+    leave();
+    // The pile you lifted is the reward. Skip it if you've already moved on.
+    if (navigation.isFocused())
+      router.push({
+        pathname: "/history/[id]",
+        params: { id: view.id, fresh: "1" },
+      });
+  };
+  const removeEntry = async (e: EntryView) => {
+    const logged = e.sets.filter((s) => s.completedAt !== null).length;
+    if (logged > 0) {
+      setSheet(null);
+      const ok = await confirmAction({
+        title: `Remove ${nameOf(e)}?`,
+        message: countLabel(logged, "logged set"),
+        confirm: "Remove",
+        destructive: true,
+      });
+      if (!ok) return;
+    } else Haptic.drop(0.3);
+    void write((tx) => edits.removeEntry(tx, e.id));
+  };
+  const deleteSet = async (s: SetRow) => {
+    setSheet(null);
+    // A logged set can hold PRs, and later ones recompute without it.
+    if (
+      s.completedAt !== null &&
+      !(await confirmAction({
+        title: "Delete this set?",
+        confirm: "Delete",
+        destructive: true,
+      }))
+    )
+      return;
+    if (s.completedAt === null) Haptic.drop(0.3);
+    setAt(entry ? { entryId: entry.id, setId: null } : null);
+    void write((tx) => edits.deleteSet(tx, s.id));
+  };
+  const add = () => {
+    setSheet(null);
+    loader.flush();
+    router.push({ pathname: "/exercises", params: { workoutId: view.id } });
+  };
+
+  // Sideways over the name and number: the next piece of equipment.
+  const sideways = usePan({
+    axis: "x",
+    onEnd: ({ dx }, cancelled) => {
+      if (cancelled || Math.abs(dx) < 50) return;
+      goTo(view.entries[index + (dx < 0 ? 1 : -1)]);
+    },
+  });
+  // Straight down anywhere on the floor: slam it.
+  const slam = usePan({
+    axis: "y",
+    onMove: ({ dy }) => {
+      if (mode !== "front" || done) return;
+      // The load comes down with your thumb.
+      const by = Math.min(90, Math.max(0, dy));
+      for (const n of loader.nodes)
+        if (n.id === "bar" || n.id.startsWith("plate-") || n.id === "clip")
+          stage.hold(n.id, { pos: [n.pos[0], n.pos[1] + by, n.pos[2]] });
+    },
+    onEnd: ({ dy, vy }, cancelled) => {
+      for (const n of loader.nodes) stage.release(n.id);
+      if (!cancelled && !done && (dy > 90 || vy > 1)) void press();
+    },
+  });
+
+  const labels = entry ? setLabels(entry.sets.map((s) => s.type)) : [];
+  const allDone = p.total > 0 && p.toDrop === 0;
+  const sheetSet =
+    sheet?.kind === "set"
+      ? entry?.sets.find((s) => s.id === sheet.setId)
+      : undefined;
+  const load = `${bare(loader.grams, app.weightUnit)} × ${loader.reps}`;
+
+  return (
+    <View style={styles.flex} {...slam}>
+      <View style={[styles.top, { top: insets.top + 2 }]}>
+        <IconButton
+          glyph="down"
+          label="Leave the workout running"
+          onPress={park}
+        />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.stations}
+        >
+          {view.entries.map((e) => {
+            const on = e.id === entry?.id;
+            const left = e.sets.some((s) => s.completedAt === null);
+            return (
+              <Pressable
+                key={e.id}
+                onPress={() => goTo(e)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={nameOf(e)}
+                style={styles.station}
+              >
+                <Glyph
+                  name={
+                    left
+                      ? equipmentGlyph(itemOf(e)?.equipment ?? null)
+                      : "check"
+                  }
+                  size={26}
+                  color={on ? c.text : c.muted}
+                  weight={on ? 3 : 2}
+                />
+                <View style={[styles.under, on && styles.underOn]} />
+              </Pressable>
+            );
+          })}
+          <IconButton
+            glyph="plus"
+            label="Add exercise"
+            tone="muted"
+            onPress={add}
+          />
+        </ScrollView>
+        {rest && restNow && !resting && (
+          <Pressable
+            onPress={() => setMode("back")}
+            accessibilityRole="button"
+            accessibilityLabel={`Rest ${restNow.label}`}
+            style={styles.restTag}
+          >
+            <Text style={styles.restTagText}>{restNow.label}</Text>
+          </Pressable>
+        )}
+        <IconButton
+          glyph="list"
+          label="Workout options"
+          onPress={() => setSheet({ kind: "overview" })}
+        />
+      </View>
+
+      {!entry && (
+        <Pressable
+          onPress={add}
+          style={styles.empty}
+          accessibilityRole="button"
+          accessibilityLabel="Add exercise"
+        >
+          <Glyph name="plus" size={120} color={c.text} weight={2} />
+          <Text style={styles.emptyText}>Exercise</Text>
+        </Pressable>
+      )}
+
+      {entry && (
+        <View {...sideways} style={[styles.head, { top: headTop }]}>
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: "/exercises/[id]",
+                params: { id: entry.exerciseId },
+              })
+            }
+            accessibilityRole="button"
+            accessibilityLabel={nameOf(entry)}
+            accessibilityHint="Shows its progress"
+            style={styles.flex}
+          >
+            <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>
+              {nameOf(entry)}
+            </Text>
+          </Pressable>
+          <IconButton
+            glyph="more"
+            label={`${nameOf(entry)} options`}
+            onPress={() => setSheet({ kind: "entry" })}
+          />
+        </View>
+      )}
+
+      {set && !resting && !prLive && loader.controls}
+
+      {prLive && prSet && (
+        <Pressable
+          onPress={() => {
+            Haptic.bell();
+            setPr({ ...pr, at: Date.now() });
+          }}
+          onLongPress={() => setPr(null)}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          accessibilityLabel={`PR: ${pr.kinds.map(prPillLabel).join(", ")}`}
+          style={[styles.pr, { top: box.top, height: tray - box.top }]}
+        >
+          <Text style={styles.prKinds} numberOfLines={1} adjustsFontSizeToFit>
+            {pr.kinds.map(prPillLabel).join(" + ")}
+          </Text>
+          <Text style={styles.prValue} numberOfLines={1} adjustsFontSizeToFit>
+            {recordLabel(pr.kinds, prSet, app.weightUnit)}
+          </Text>
+        </Pressable>
+      )}
+
+      {resting && !prLive && rest && restNow && (
+        <RestControls
+          label={restNow.label}
+          phase={restNow.phase}
+          top={box.top}
+          height={tray + 44 - box.top}
+          load={load}
+          onShift={(s) => {
+            Haptic.tick();
+            setSession({ rest: { ...rest, endsAt: rest.endsAt + s * 1000 } });
+          }}
+          onSkip={() => {
+            Haptic.drop(0.3);
+            setSession({ rest: null });
+            setMode("front");
+          }}
+          onLoad={() => {
+            Haptic.lift(heft(loader.grams));
+            setMode("front");
+          }}
+        />
+      )}
+
+      {entry && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.tokens, { top: tokensTop }]}
+          contentContainerStyle={styles.tokensIn}
+        >
+          {entry.sets.map((s, i) => {
+            const h = hintFor(i, entry.lastTime) ?? carried(entry, i);
+            const here = s.id === set?.id;
+            const grams = here
+              ? loader.grams
+              : (s.weightG ?? h?.weightG ?? null);
+            const reps = here ? loader.reps : (s.reps ?? h?.reps ?? null);
+            const isDone = s.completedAt !== null;
+            const isPr = isDone && s.prKinds.length > 0;
+            const type = SET_TYPE_LABELS[s.type as KnownSetType] ?? "Set";
+            return (
+              <Pressable
+                key={s.id}
+                onPress={() => {
+                  goTo(entry, s.id);
+                  setMode("front");
+                }}
+                onLongPress={() => {
+                  Haptic.click();
+                  setSheet({ kind: "set", setId: s.id });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Set ${labels[i]}, ${type}, ${bare(grams ?? 0, app.weightUnit)} ${app.weightUnit} × ${reps ?? 0}${isDone ? ", done" : ""}${isPr ? ", PR" : ""}`}
+                accessibilityHint="Hold for its type or to delete it"
+                accessibilityActions={[
+                  { name: "longpress", label: "Set options" },
+                ]}
+                onAccessibilityAction={() =>
+                  setSheet({ kind: "set", setId: s.id })
+                }
+                style={[
+                  styles.token,
+                  isDone && styles.tokenDone,
+                  isPr && styles.tokenPr,
+                  here && styles.tokenHere,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.stripe,
+                    {
+                      backgroundColor: grams
+                        ? loadColor(grams, app.weightUnit)
+                        : c.secondary,
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.tokenText,
+                    isDone && { color: isPr ? c.onBrass : c.onPrimary },
+                    !isDone && !here && { color: c.muted },
+                  ]}
+                >
+                  {s.type !== "normal" && `${labels[i]} `}
+                  {grams === null && reps === null
+                    ? "–"
+                    : `${bare(grams ?? 0, app.weightUnit)}×${reps ?? 0}`}
+                </Text>
+              </Pressable>
+            );
+          })}
+          <IconButton
+            glyph="plus"
+            label="Add set"
+            onPress={() => {
+              Haptic.plateOn(0.2);
+              void write((tx) => app.actions.addSet(tx, entry.id, app.newId()));
+            }}
+          />
+        </ScrollView>
+      )}
+
+      <View style={[styles.pad, { top: padTop }]}>
+        {!entry ? (
+          <Pad
+            kind="steel"
+            tall
+            glyph="list"
+            accessibilityLabel="Workout options"
+            onPress={() => setSheet({ kind: "overview" })}
+          />
+        ) : allDone && done ? (
+          <View style={styles.row}>
+            <Pad
+              tall
+              glyph="up"
+              accessibilityLabel={`Set ${labels[setAtIndex] ?? ""} not done`}
+              onPress={() => void press()}
+            />
+            <Pad
+              style={styles.flex}
+              kind="iron"
+              tall
+              glyph="flag"
+              label="Finish"
+              accessibilityLabel="Finish workout"
+              onPress={() => void finish()}
+            />
+          </View>
+        ) : done ? (
+          <Pad
+            tall
+            glyph="up"
+            label={load}
+            accessibilityLabel={`Set ${labels[setAtIndex] ?? ""} not done`}
+            onPress={() => void press()}
+          />
+        ) : (
+          <Pad
+            kind="iron"
+            tall
+            onPress={() => void press()}
+            accessibilityLabel={`Set ${labels[setAtIndex] ?? ""} done`}
+          >
+            <Glyph name="check" size={34} color={c.onPrimary} weight={3.4} />
+            {resting && <Text style={styles.padLoad}>{load}</Text>}
+          </Pad>
+        )}
+      </View>
+
+      <Overview
+        visible={sheet?.kind === "overview"}
+        onClose={() => setSheet(null)}
+        view={view}
+        unit={app.weightUnit}
+        done={p.done}
+        total={p.total}
+        volumeG={liveVolume(view)}
+        drafts={drafts}
+        exerciseOf={(e) => ({
+          name: nameOf(e),
+          equipment: itemOf(e)?.equipment ?? null,
+        })}
+        onTitle={(title) => write((tx) => edits.meta(tx, view.id, { title }))}
+        onNotes={(notes) => write((tx) => edits.meta(tx, view.id, { notes }))}
+        onPick={(e) => {
+          setSheet(null);
+          goTo(e);
+        }}
+        onMove={(from, to) => {
+          const ids = view.entries.map((e) => e.id);
+          const [id] = ids.splice(from, 1);
+          if (id) ids.splice(to, 0, id);
+          void write((tx) => edits.reorder(tx, view.id, ids));
+        }}
+        onRemove={(e) => void removeEntry(e)}
+        onAdd={add}
+        onFinish={() => void finish()}
+        onDiscard={() => void discard()}
+      />
+
+      <Sheet
+        visible={sheet?.kind === "entry" && entry !== undefined}
+        onClose={() => setSheet(null)}
+        title={nameOf(entry)}
+      >
+        {entry && (
+          <>
+            <RestPicker
+              value={entry.restSeconds}
+              onChange={(restSeconds) =>
+                void write((tx) =>
+                  edits.entryMeta(tx, entry.id, { restSeconds }),
+                )
+              }
+            />
+            <NotesInput
+              value={entry.notes ?? ""}
+              placeholder="Note"
+              label={`${nameOf(entry)} note`}
+              drafts={drafts}
+              onCommit={(text) =>
+                write(async (tx) => {
+                  // Removed while its note was still being typed: nothing to save.
+                  if (!(await tx.getEntry(entry.id))) return;
+                  await edits.entryMeta(tx, entry.id, {
+                    notes: cleanNotes(text),
+                  });
+                })
+              }
+            />
+            <Choice
+              glyph="trash"
+              label="Remove"
+              danger
+              accessibilityLabel={`Remove ${nameOf(entry)}`}
+              onPress={() => {
+                setSheet(null);
+                void removeEntry(entry);
+              }}
+            />
+          </>
+        )}
+      </Sheet>
+
+      <Sheet
+        visible={sheetSet !== undefined}
+        onClose={() => setSheet(null)}
+        title={
+          sheetSet && entry
+            ? `Set ${labels[entry.sets.indexOf(sheetSet)] ?? ""}`
+            : undefined
+        }
+      >
+        {sheetSet && (
+          <>
+            {SET_TYPES.map((type: SetType & KnownSetType) => (
+              <Choice
+                key={type}
+                label={SET_TYPE_LABELS[type]}
+                selected={sheetSet.type === type}
+                onPress={() => {
+                  setSheet(null);
+                  if (sheetSet.type === type) return;
+                  Haptic.click();
+                  void write((tx) => edits.setType(tx, sheetSet.id, type));
+                }}
+              />
+            ))}
+            <Choice
+              glyph="trash"
+              label="Delete"
+              accessibilityLabel="Delete set"
+              danger
+              onPress={() => void deleteSet(sheetSet)}
+            />
+          </>
+        )}
+      </Sheet>
+    </View>
+  );
+}
+
+/** What the nearest earlier set of this exercise holds, or shows. */
+function carried(entry: EntryView, index: number) {
+  for (let i = index - 1; i >= 0; i--) {
+    const s = entry.sets[i];
+    const h = hintFor(i, entry.lastTime);
+    const weightG = s?.weightG ?? h?.weightG ?? null;
+    const reps = s?.reps ?? h?.reps ?? null;
+    if (weightG !== null || reps !== null) return { weightG, reps };
+  }
+  return null;
+}
+
+function liveVolume(view: WorkoutView): number {
+  return view.entries
     .flatMap((e) => e.sets)
     .reduce(
       (sum, s) =>
@@ -154,898 +849,248 @@ export function WorkoutScreen({
           : sum,
       0,
     );
-
-  const discardNow = () => {
-    // The title and note edits go with the workout.
-    drafts.drop();
-    void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
-      // Still here, so later edits save as usual.
-      if (!saved) return drafts.keep();
-      setRest(null);
-      setPr(null);
-    });
-  };
-  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
-  const discard = () =>
-    void confirmAction({
-      title: "Discard workout?",
-      message: `${
-        p.done > 0
-          ? `This deletes the workout and its ${countLabel(p.done, "logged set")}.`
-          : "Nothing is logged yet."
-      } You can't undo this.`,
-      confirm: "Discard",
-      destructive: true,
-    }).then((ok) => ok && discardNow());
-
-  const finish = () => {
-    const go = () => {
-      if (finishing.current) return;
-      finishing.current = true;
-      // A title or note typed with the keyboard still up saves first.
-      drafts.flush();
-      void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
-        (saved) => {
-          if (!saved) {
-            finishing.current = false;
-            return;
-          }
-          setRest(null);
-          setPr(null);
-          // The summary, with "vs last time", is the reward for finishing. Skip it
-          // if a slow write let the user move on, so it doesn't cover their next screen.
-          if (navigation.isFocused())
-            router.push({
-              pathname: "/history/[id]",
-              params: { id: workoutId },
-            });
-        },
-      );
-    };
-    if (p.done === 0) {
-      void confirmAction({
-        title: "Nothing logged yet",
-        message:
-          "A workout needs at least one done set to finish. Discard it instead?",
-        confirm: "Discard",
-        destructive: true,
-      }).then((ok) => ok && discardNow());
-      return;
-    }
-    if (p.toDrop === 0) return void go();
-    void confirmAction({
-      title: "Finish workout?",
-      message: `Finish and drop ${p.toDrop} ${p.toDrop === 1 ? "set" : "sets"} you didn't do?`,
-      confirm: "Finish",
-      destructive: true,
-    }).then((ok) => ok && go());
-  };
-
-  const move = (entryId: Uuid, direction: -1 | 1) => {
-    const next = moveEntry(
-      view.entries.map((e) => e.id),
-      entryId,
-      direction,
-    );
-    if (next) void write((tx) => edits.reorder(tx, workoutId, next));
-  };
-
-  const removeEntry = (entry: EntryView) => {
-    const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
-    const done = entry.sets.filter((s) => s.completedAt !== null).length;
-    if (done === 0) return go();
-    void confirmAction({
-      title: `Remove ${nameOf(entry.exerciseId)}?`,
-      message: `Its ${countLabel(done, "logged set")} will be deleted.`,
-      confirm: "Remove",
-      destructive: true,
-    }).then((ok) => ok && go());
-  };
-
-  const onPr = (set: SetRow, entry: EntryView, kinds: PrKind[]) => {
-    prSeq.current += 1;
-    setPr({
-      setId: set.id,
-      exerciseId: entry.exerciseId,
-      kinds,
-      seq: prSeq.current,
-    });
-  };
-
-  const sheetEntry =
-    sheet && sheet.kind !== "workout"
-      ? view.entries.find((e) => e.id === sheet.entryId)
-      : undefined;
-  const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
-
-  const deleteSet = (set: SetRow) => {
-    const go = () => {
-      if (editing === set.id) setEditing(null);
-      void write((tx) => edits.deleteSet(tx, set.id));
-    };
-    if (set.completedAt === null) return go();
-    // A logged set can hold PRs, and later ones recompute without it.
-    void confirmAction({
-      title: "Delete this set?",
-      message: "It's logged, and you can't undo this.",
-      confirm: "Delete",
-      destructive: true,
-    }).then((ok) => ok && go());
-  };
-
-  const content: SheetContent | null = (() => {
-    if (sheet?.kind === "workout")
-      return {
-        title: view.title.trim() || "Workout",
-        subtitle: `${p.done}/${p.total} sets done`,
-        actions: [
-          { label: "Finish workout", onPress: finish },
-          {
-            label: view.notes === null ? "Add notes" : "Edit notes",
-            onPress: () => setNotesFocus((n) => n + 1),
-          },
-          { label: "Discard workout", danger: true, onPress: discard },
-        ],
-      };
-    if (!sheetEntry) return null;
-    const name = nameOf(sheetEntry.exerciseId);
-    if (sheet?.kind === "entry")
-      return {
-        title: name,
-        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`,
-        actions: entryActions({
-          entry: sheetEntry,
-          index: sheetIndex,
-          count: view.entries.length,
-          name,
-          onMove: (d) => move(sheetEntry.id, d),
-          onNote: () =>
-            setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
-          onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
-          onRemove: () => removeEntry(sheetEntry),
-        }),
-      };
-    if (sheet?.kind === "rest")
-      return {
-        title: "Rest timer",
-        subtitle: `After each set of ${name}`,
-        actions: REST_OPTIONS.map((seconds) => ({
-          label: restLabel(seconds, DEFAULT_REST_SECONDS),
-          selected: sheetEntry.restSeconds === seconds,
-          onPress: () =>
-            void write((tx) =>
-              edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
-            ),
-        })),
-      };
-    if (sheet?.kind === "set")
-      return setSheetContent({
-        entry: sheetEntry,
-        setId: sheet.setId,
-        name,
-        onType: (setId, type) =>
-          void write((tx) => edits.setType(tx, setId, type)),
-        onDelete: deleteSet,
-      });
-    return null;
-  })();
-
-  return (
-    <>
-      <Stack.Screen
-        options={{
-          title: "Workout",
-          headerRight: () => (
-            <HeaderActions onMenu={() => setSheet({ kind: "workout" })} />
-          ),
-        }}
-      />
-      <ScrollView
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.titleCard}>
-          <TitleInput
-            value={view.title}
-            drafts={drafts}
-            onCommit={(title) =>
-              write((tx) => edits.meta(tx, workoutId, { title }))
-            }
-          />
-          <View style={styles.metaRow}>
-            <WorkoutClock startedAt={view.startedAt} />
-            <Text style={styles.metaDot}>·</Text>
-            {/* shortcut: plain text count. The Material 3 Expressive wavy indicator needs @expo/ui, which the app doesn't have yet. */}
-            <Text style={styles.count}>
-              {p.done}/{p.total} sets
-            </Text>
-            {liveVolume > 0 && (
-              <>
-                <Text style={styles.metaDot}>·</Text>
-                <Text style={styles.count}>
-                  {volumeLabel(liveVolume, app.weightUnit)}
-                </Text>
-              </>
-            )}
-          </View>
-          <View
-            style={styles.progressTrack}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-          >
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${p.total > 0 ? (p.done / p.total) * 100 : 0}%` },
-              ]}
-            />
-          </View>
-          {view.notes !== null || notesFocus > 0 ? (
-            <NotesInput
-              value={view.notes ?? ""}
-              placeholder="How's it going? Notes for this workout"
-              label="Workout notes"
-              focusRequest={notesFocus}
-              drafts={drafts}
-              onCommit={(text) =>
-                write((tx) =>
-                  edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
-                )
-              }
-              // Stays open while a new note saves; only a blank one closes.
-              onBlur={(draft) => {
-                if (draft.trim() === "") setNotesFocus(0);
-              }}
-            />
-          ) : (
-            <Pressable
-              onPress={() => setNotesFocus((n) => n + 1)}
-              accessibilityRole="button"
-              accessibilityLabel="Add workout notes"
-              style={({ pressed }) => [
-                styles.addNote,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.addNoteText}>+ Add notes</Text>
-            </Pressable>
-          )}
-        </View>
-
-        {view.entries.length === 0 && (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Empty workout</Text>
-            <Text style={styles.muted}>
-              Add your first exercise. Last time's weights fill in as hints, so
-              a planned set is one tap.
-            </Text>
-          </View>
-        )}
-
-        {view.entries.map((entry) => (
-          <Entry
-            key={entry.id}
-            app={app}
-            entry={entry}
-            exercise={exerciseOf(entry.exerciseId)}
-            onOpenExercise={() =>
-              router.push({
-                pathname: "/exercises/[id]",
-                params: { id: entry.exerciseId },
-              })
-            }
-            onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
-            onSetMenu={(setId) =>
-              setSheet({ kind: "set", entryId: entry.id, setId })
-            }
-            noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
-            drafts={drafts}
-            onNoteCommit={(text) =>
-              write(async (tx) => {
-                // Removed while its note was still being typed: nothing to save.
-                if (!(await tx.getEntry(entry.id))) return;
-                await edits.entryMeta(tx, entry.id, {
-                  notes: cleanNotes(text),
-                });
-              })
-            }
-            onNoteBlur={(draft) => {
-              // Stays open while a new note saves; only a blank one closes.
-              if (draft.trim() === "")
-                setNoteFor((f) => (f?.entryId === entry.id ? null : f));
-            }}
-            currentSetId={p.currentSetId}
-            editing={editing}
-            setEditing={setEditing}
-            write={write}
-            onDeleteSet={deleteSet}
-            onSetDone={(s) =>
-              setRest(s === null ? null : startRest(Date.now(), s))
-            }
-            onPr={(set, kinds) => onPr(set, entry, kinds)}
-            freshPrSetId={pr?.setId ?? null}
-          />
-        ))}
-        <Button
-          label="Add exercise"
-          onPress={() =>
-            router.push({
-              pathname: "/exercises",
-              params: { workoutId },
-            })
-          }
-        />
-        <View style={styles.footer}>
-          <Button label="Finish" kind="primary" onPress={finish} />
-          <Button label="Discard workout" kind="danger" onPress={discard} />
-        </View>
-      </ScrollView>
-      {pr && prStillDone(pr, view) && (
-        <PrBanner
-          key={pr.seq}
-          title={prBannerTitle(pr.kinds)}
-          subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
-          onDismiss={() => setPr(null)}
-        />
-      )}
-      <RestBar timer={rest} onChange={setRest} />
-
-      {/* One sheet for every menu, so going from the exercise menu to its
-          rest picker swaps content instead of stacking a second Modal, which
-          iOS refuses mid-dismissal. */}
-      <ActionSheet
-        visible={content !== null}
-        title={content?.title ?? ""}
-        subtitle={content?.subtitle ?? null}
-        actions={content?.actions ?? []}
-        onClose={() => setSheet(null)}
-      />
-    </>
-  );
 }
 
-function entryActions(o: {
-  entry: EntryView;
-  index: number;
-  count: number;
-  name: string;
-  onMove: (direction: -1 | 1) => void;
-  onNote: () => void;
-  onRest: () => void;
-  onRemove: () => void;
-}): SheetAction[] {
-  return [
-    {
-      label: "Move up",
-      disabled: o.index <= 0,
-      accessibilityLabel: `Move ${o.name} up`,
-      onPress: () => o.onMove(-1),
-    },
-    {
-      label: "Move down",
-      disabled: o.index < 0 || o.index >= o.count - 1,
-      accessibilityLabel: `Move ${o.name} down`,
-      onPress: () => o.onMove(1),
-    },
-    {
-      label: o.entry.notes ? "Edit exercise note" : "Add exercise note",
-      onPress: o.onNote,
-    },
-    {
-      label: "Rest timer",
-      hint: restLabel(o.entry.restSeconds, DEFAULT_REST_SECONDS),
-      onPress: o.onRest,
-    },
-    {
-      label: "Remove exercise",
-      danger: true,
-      accessibilityLabel: `Remove ${o.name}`,
-      onPress: o.onRemove,
-    },
-  ];
-}
-
-interface SheetContent {
-  title: string;
-  subtitle: string | null;
-  actions: SheetAction[];
-}
-
-function setSheetContent({
-  entry,
-  setId,
-  name,
-  onType,
-  onDelete,
-}: {
-  entry: EntryView;
-  setId: Uuid;
-  name: string;
-  onType: (setId: Uuid, type: SetType) => void;
-  onDelete: (set: SetRow) => void;
-}): SheetContent | null {
-  const set = entry.sets.find((s) => s.id === setId);
-  // The set was deleted, e.g. by Finish on another phone.
-  if (!set) return null;
-  const label = setLabels(entry.sets.map((s) => s.type))[
-    entry.sets.indexOf(set)
-  ];
-  return {
-    title: `Set ${label ?? ""}`.trim(),
-    subtitle: name,
-    actions: [
-      ...SET_TYPES.map((type: KnownSetType) => ({
-        label: SET_TYPE_LABELS[type],
-        hint: SET_TYPE_HINTS[type],
-        selected: set.type === type,
-        onPress: () => {
-          if (set.type !== type) onType(set.id, type);
-        },
-      })),
-      { label: "Delete set", danger: true, onPress: () => onDelete(set) },
-    ],
-  };
-}
-
-/**
- * The banner celebrates a set that's still done and still holds a PR.
- * Unticking, deleting or turning it into a warm-up ends the moment.
- */
-function prStillDone(pr: PrMoment, view: WorkoutView): boolean {
-  return view.entries.some((e) =>
-    e.sets.some(
-      (s) =>
-        s.id === pr.setId && s.completedAt !== null && s.prKinds.length > 0,
-    ),
-  );
-}
-
-/** "Bench Press · 80 kg × 5 · e1RM 93 kg". */
-function prSubtitle(
-  pr: PrMoment,
-  view: WorkoutView,
-  name: string,
-  app: Pick<AppStore, "weightUnit">,
+/** The number that made it a record: the estimated max when that's what fell, or the set itself. */
+function recordLabel(
+  kinds: readonly PrKind[],
+  set: SetRow,
+  unit: "kg" | "lb",
 ): string {
-  const set = view.entries
-    .flatMap((e) => e.sets)
-    .find((s) => s.id === pr.setId);
-  if (!set) return name;
-  const value = setValueLabel(
-    { weightG: set.weightG, reps: set.reps, durationS: null, distanceM: null },
-    app.weightUnit,
-  );
-  const e1rm =
-    pr.kinds.includes("oneRm") && set.weightG && set.reps && set.reps > 1
-      ? oneRmLabel(epley1RM(set.weightG, set.reps), app.weightUnit)
-      : "";
-  return [name, value, e1rm].filter(Boolean).join(" · ");
+  const { weightG, reps } = set;
+  if (kinds.includes("oneRm") && weightG && reps && reps > 1)
+    return oneRmLabel(epley1RM(weightG, reps), unit).replace(/^e1RM /, "");
+  if (weightG) return `${formatWeight(weightG, unit)} × ${reps ?? 0}`;
+  return `× ${reps ?? 0}`;
 }
 
-/**
- * React Navigation calls `headerRight` as a plain function, not as a
- * component, so the hooks below must run inside their own element.
- * Calling a component with hooks there crashed with "Rendered more hooks
- * than during the previous render".
- */
-function HeaderActions({ onMenu }: { onMenu: () => void }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.headerActions}>
-      <Link href="/friends">
-        <Text style={styles.link}>Friends</Text>
-      </Link>
-      <Pressable
-        onPress={onMenu}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="Workout options"
-        style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.menuDots}>•••</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function Entry(props: {
-  app: AppStore;
-  entry: EntryView;
-  /** Null for an id this app doesn't know, like a library exercise from a newer app. */
-  exercise: ExerciseItem | null;
-  onOpenExercise(): void;
-  onMenu(): void;
-  onSetMenu(setId: Uuid): void;
-  /** Non-zero while the note field is open; a new value focuses it. */
-  noteFocus: number;
-  drafts: Drafts;
-  onNoteCommit(text: string): Promise<boolean>;
-  onNoteBlur(draft: string): void;
-  currentSetId: Uuid | null;
-  editing: Uuid | null;
-  setEditing(id: Uuid | null): void;
-  write: Write;
-  onDeleteSet(set: SetRow): void;
-  /** A set was saved as done. `restSeconds` is null when no rest follows it. */
-  onSetDone(restSeconds: number | null): void;
-  onPr(set: SetRow, kinds: PrKind[]): void;
-  freshPrSetId: Uuid | null;
-}) {
-  const styles = useStyles();
-  const { app, entry, write, exercise } = props;
-  const types = entry.sets.map((s) => s.type);
-  const labels = setLabels(types);
-  const name = exercise?.name ?? "Unknown exercise";
-  const subtitle = exercise ? exerciseSubtitle(exercise) : "";
-  const rest =
-    entry.restSeconds !== null
-      ? `Rest ${restLabel(entry.restSeconds).toLowerCase()}`
-      : null;
-  return (
-    <View style={styles.entry}>
-      <View style={styles.entryHead}>
-        <Pressable
-          onPress={props.onOpenExercise}
-          accessibilityRole="button"
-          accessibilityLabel={name}
-          accessibilityHint="Shows the exercise's progress, muscles and instructions"
-          style={({ pressed }) => [
-            styles.exerciseHead,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.exercise}>{name}</Text>
-          {(subtitle.length > 0 || rest) && (
-            <Text style={styles.exerciseMeta}>
-              {[subtitle, rest].filter(Boolean).join(" · ")}
-            </Text>
-          )}
-        </Pressable>
-        <Pressable
-          onPress={props.onMenu}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={`${name} options`}
-          style={({ pressed }) => [styles.entryMenu, pressed && styles.pressed]}
-        >
-          <Text style={styles.menuDots}>•••</Text>
-        </Pressable>
-      </View>
-      {(entry.notes !== null || props.noteFocus > 0) && (
-        <NotesInput
-          value={entry.notes ?? ""}
-          placeholder="Note for this exercise, like seat height"
-          label={`${name} note`}
-          focusRequest={props.noteFocus}
-          drafts={props.drafts}
-          onCommit={props.onNoteCommit}
-          onBlur={props.onNoteBlur}
-        />
-      )}
-      {entry.sets.map((set, i) => (
-        <SetRowView
-          key={set.id}
-          app={app}
-          set={set}
-          label={labels[i] ?? ""}
-          hint={hintFor(i, entry.lastTime)}
-          equipment={exercise?.equipment ?? null}
-          current={set.id === props.currentSetId}
-          open={set.id === props.editing}
-          fresh={set.id === props.freshPrSetId}
-          onToggleOpen={() =>
-            props.setEditing(set.id === props.editing ? null : set.id)
-          }
-          onBadge={() => props.onSetMenu(set.id)}
-          write={write}
-          onDelete={() => props.onDeleteSet(set)}
-          onDone={(kinds) => {
-            props.onSetDone(restSecondsAfter(types, i, entry.restSeconds));
-            if (kinds.length > 0) props.onPr(set, kinds);
-          }}
-        />
-      ))}
-      <Pressable
-        onPress={() =>
-          void write((tx) => app.actions.addSet(tx, entry.id, app.newId()))
-        }
-        accessibilityRole="button"
-        accessibilityLabel="Add set"
-        style={({ pressed }) => [styles.addSet, pressed && styles.pressed]}
-      >
-        <Text style={styles.addSetText}>+ Add set</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function SetRowView(props: {
-  app: AppStore;
-  set: SetRow;
+/** The countdown over the spinning plate. Drag across it to wind time on or off. */
+function RestControls({
+  label,
+  phase,
+  top,
+  height,
+  load,
+  onShift,
+  onSkip,
+  onLoad,
+}: {
   label: string;
-  hint: WeightReps | null;
-  equipment: string | null;
-  current: boolean;
-  open: boolean;
-  /** The set behind the PR banner showing right now. Its badges get a ring. */
-  fresh: boolean;
-  onToggleOpen(): void;
-  onBadge(): void;
-  write: Write;
-  onDelete(): void;
-  onDone(kinds: PrKind[]): void;
+  phase: "resting" | "ready" | "over";
+  top: number;
+  height: number;
+  load: string;
+  onShift: (seconds: number) => void;
+  onSkip: () => void;
+  onLoad: () => void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, write } = props;
-  const done = set.completedAt !== null;
-  const reps = set.reps ?? hint?.reps ?? 0;
-  const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
-  const busy = useRef(false);
-
-  async function check() {
-    // One write per row at a time, so a quick second tap neither undoes the
-    // set nor restarts the rest timer.
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await toggle();
-    } finally {
-      busy.current = false;
-    }
-  }
-
-  async function toggle() {
-    if (done) {
-      await write((tx) => app.actions.uncompleteSet(tx, set.id));
-      return;
-    }
-    const out: { earned: PrKind[] | null } = { earned: null };
-    const saved = await write(async (tx) => {
-      out.earned = await app.actions.completeSet(tx, set.id, now());
-    });
-    const { earned } = out;
-    // Null: a second tap on a set that was already done. No haptic, no new rest.
-    if (!saved || earned === null) return;
-    // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
-    if (earned.length > 0) Haptic.success();
-    else Haptic.confirm();
-    props.onDone(earned);
-  }
-
+  const c = useColors();
+  const wound = useRef(0);
+  const shift = useRef(onShift);
+  shift.current = onShift;
+  const wind = usePan({
+    axis: "x",
+    onStart: () => {
+      wound.current = 0;
+    },
+    onMove: ({ dx }) => {
+      const at = Math.trunc(dx / 16);
+      if (at === wound.current) return;
+      shift.current((at - wound.current) * 5);
+      wound.current = at;
+    },
+  });
+  const name =
+    phase === "resting" ? "Resting" : phase === "ready" ? "Ready" : "Rest over";
   return (
-    <View
-      style={[
-        styles.row,
-        done ? styles.done : props.current ? styles.current : null,
-      ]}
-    >
-      <View style={styles.rowLine}>
+    <View {...wind} style={[styles.rest, { top, height }]}>
+      <View style={styles.countRow}>
         <Pressable
-          onPress={props.onBadge}
-          onLongPress={() =>
-            void write((tx) =>
-              workoutEdits(app).setType(tx, set.id, nextSetType(set.type)),
-            )
-          }
-          hitSlop={4}
+          onPress={() => onShift(-15)}
           accessibilityRole="button"
-          accessibilityLabel={`Set ${props.label}, ${typeName}`}
-          accessibilityHint="Change the set type or delete the set"
-          style={({ pressed }) => [
-            styles.badge,
-            set.type !== "normal" && styles.badgeTyped,
-            pressed && styles.pressed,
-          ]}
+          accessibilityLabel="15 seconds less"
+          style={styles.wind}
         >
-          <Text style={styles.badgeText}>{props.label}</Text>
+          <Text style={styles.windText}>−15</Text>
         </Pressable>
+        <Text
+          style={[styles.count, phase === "over" && { color: c.error }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.1}
+          accessibilityLabel={`${name} ${label}`}
+        >
+          {label}
+        </Text>
         <Pressable
-          style={styles.fields}
-          onPress={props.onToggleOpen}
+          onPress={() => onShift(15)}
           accessibilityRole="button"
-          accessibilityLabel="Edit weight and reps"
+          accessibilityLabel="15 seconds more"
+          style={styles.wind}
         >
-          <Field
-            value={set.weightG}
-            hint={hint?.weightG}
-            format={(g) => formatWeight(g, app.weightUnit)}
-          />
-          <Field
-            value={set.reps}
-            hint={hint?.reps}
-            format={(r) => `${r} reps`}
-          />
-        </Pressable>
-        <Pressable
-          style={[styles.check, done && styles.checkDone]}
-          onPress={() => void check()}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
-          accessibilityLabel={`Set ${props.label} done`}
-        >
-          <Text style={[styles.checkText, done && styles.checkTextDone]}>
-            ✓
-          </Text>
+          <Text style={styles.windText}>+15</Text>
         </Pressable>
       </View>
-      {done && set.prKinds.length > 0 && (
-        <View
-          style={[styles.prRow, props.fresh && styles.prRowFresh]}
-          accessible
-          accessibilityLabel={`PR: ${set.prKinds.map(prPillLabel).join(", ")}`}
-        >
-          {set.prKinds.map((k) => (
-            <PrBadge key={k}>{prBadgeLabel(k)}</PrBadge>
-          ))}
-        </View>
-      )}
-      {props.open && (
-        <View style={styles.editor}>
-          <NumberStepper
-            valueGrams={set.weightG ?? hint?.weightG ?? 0}
-            equipment={props.equipment}
-            unit={app.weightUnit}
-            lastTimeGrams={hint?.weightG ?? null}
-            onCommit={(weightG) =>
-              void write((tx) => app.actions.setWeight(tx, set.id, weightG))
-            }
-          />
-          {/* shortcut: NumberStepper is weight-only (grams, unit pad), so reps get plain − and + buttons. Generalize the stepper if reps need drag. */}
-          <View style={styles.reps}>
-            <Button
-              label="−"
-              accessibilityLabel="One rep less"
-              onPress={() => {
-                Haptic.tick();
-                void write((tx) =>
-                  app.actions.addReps(tx, set.id, -1, hint?.reps ?? 0),
-                );
-              }}
-            />
-            <Text style={styles.repsValue}>{reps} reps</Text>
-            <Button
-              label="+"
-              accessibilityLabel="One rep more"
-              onPress={() => {
-                Haptic.tick();
-                void write((tx) =>
-                  app.actions.addReps(tx, set.id, 1, hint?.reps ?? 0),
-                );
-              }}
-            />
-          </View>
-          <Button label="Delete set" kind="danger" onPress={props.onDelete} />
-        </View>
-      )}
+      <View style={styles.flex} />
+      <View style={styles.restFoot}>
+        <Pad
+          kind="steel"
+          glyph="bar"
+          label={load}
+          accessibilityLabel={`Load the next set, ${load}`}
+          onPress={onLoad}
+          style={styles.flex}
+        />
+        <Pad
+          kind="steel"
+          glyph="close"
+          accessibilityLabel="Skip rest"
+          onPress={onSkip}
+        />
+      </View>
     </View>
   );
 }
 
-/** A logged value, or last time's value greyed out when the field is empty. */
-function Field(props: {
+const REST_STOPS: readonly (number | null)[] = [
+  null,
+  0,
+  30,
+  60,
+  90,
+  120,
+  180,
+  300,
+];
+const restText = (s: number | null) =>
+  s === null
+    ? "Auto"
+    : s === 0
+      ? "Off"
+      : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** How long to rest after each set, as stops on a rail. */
+export function RestPicker({
+  value,
+  onChange,
+}: {
   value: number | null;
-  hint: number | null | undefined;
-  format(n: number): string;
+  onChange: (seconds: number | null) => void;
 }) {
-  const styles = useStyles();
-  if (props.value !== null)
-    return <Text style={styles.field}>{props.format(props.value)}</Text>;
+  const stops = REST_STOPS.includes(value)
+    ? REST_STOPS
+    : [...REST_STOPS, value].sort((a, b) => (a ?? -1) - (b ?? -1));
   return (
-    <Text style={[styles.field, styles.hint]}>
-      {props.hint != null ? props.format(props.hint) : "–"}
-    </Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Glyph name="clock" size={26} color={useColors().muted} />
+      <View style={{ flex: 1 }}>
+        <Detents
+          label={`Rest. Auto is ${restText(DEFAULT_REST_SECONDS)}`}
+          value={String(value)}
+          options={stops.map((s) => ({ value: String(s), label: restText(s) }))}
+          onChange={(v) => onChange(v === "null" ? null : Number(v))}
+        />
+      </View>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 16, paddingBottom: 32 },
-  pressed: { opacity: 0.6 },
-  muted: { fontSize: 14, color: c.muted },
-  link: { color: c.primary, fontSize: 16 },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 16 },
-  menuButton: {
-    minWidth: 40,
-    minHeight: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  menuDots: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: c.muted,
-    letterSpacing: 1,
-  },
-  titleCard: {
-    borderRadius: 20,
-    padding: 16,
-    gap: 10,
-    backgroundColor: c.surface,
-  },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  metaDot: { color: c.muted },
-  count: { fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    overflow: "hidden",
-    backgroundColor: c.background,
-  },
-  progressFill: { height: 6, borderRadius: 3, backgroundColor: c.success },
-  addNote: { alignSelf: "flex-start", paddingVertical: 4 },
-  addNoteText: { color: c.primary, fontSize: 15, fontWeight: "600" },
-  empty: { alignItems: "center", gap: 6, paddingVertical: 24 },
-  emptyTitle: { fontSize: 18, fontWeight: "700" },
-  entry: { gap: 6 },
-  entryHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  exerciseHead: { flex: 1, paddingVertical: 4, gap: 2 },
-  entryMenu: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  exercise: { fontSize: 18, fontWeight: "700", color: c.primary },
-  exerciseMeta: { fontSize: 13, color: c.muted },
-  row: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6 },
-  rowLine: { flexDirection: "row", alignItems: "center", gap: 12 },
-  current: { backgroundColor: c.surface },
-  // The done colour marks done rows and nothing else (docs/UI.md).
-  done: { backgroundColor: c.done },
-  badge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  badgeTyped: { borderWidth: 2, borderColor: c.primary },
-  badgeText: { fontSize: 15, fontWeight: "800" },
-  fields: {
-    flex: 1,
+  flex: { flex: 1 },
+  row: { flexDirection: "row", gap: 10 },
+  top: {
+    position: "absolute",
+    left: 6,
+    right: 6,
+    zIndex: 2,
     flexDirection: "row",
-    gap: 16,
-    minHeight: 48,
     alignItems: "center",
   },
-  field: { fontSize: 18, fontVariant: ["tabular-nums"] },
-  hint: { color: c.muted },
-  check: {
-    width: 48,
+  stations: { alignItems: "center", paddingHorizontal: 4 },
+  station: {
+    width: 46,
     height: 48,
-    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2,
-    borderColor: c.muted,
   },
-  checkDone: { borderColor: c.success, backgroundColor: c.success },
-  checkText: { fontSize: 22, color: c.muted },
-  checkTextDone: { color: c.background, fontWeight: "900" },
-  prRow: {
+  under: {
+    position: "absolute",
+    bottom: 3,
+    width: 22,
+    height: 4,
+    borderRadius: 2,
+  },
+  underOn: { backgroundColor: c.text },
+  restTag: {
+    height: 36,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+    backgroundColor: c.primary,
+  },
+  restTagText: { fontSize: 22, fontWeight: "800", color: c.onPrimary },
+  head: {
+    position: "absolute",
+    left: 20,
+    right: 6,
+    zIndex: 2,
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-    paddingLeft: 48,
-    paddingBottom: 4,
+    alignItems: "center",
   },
-  prRowFresh: { transform: [{ scale: 1.04 }] },
-  editor: { gap: 12, paddingTop: 12 },
-  reps: {
-    flexDirection: "row",
+  name: { fontSize: 28, lineHeight: 34 },
+  empty: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 16,
+    paddingBottom: 80,
   },
-  repsValue: { fontSize: 24, minWidth: 96, textAlign: "center" },
-  addSet: {
-    minHeight: 40,
-    borderRadius: 12,
+  emptyText: { fontSize: 34, fontWeight: "800" },
+  tokens: { position: "absolute", left: 0, right: 0, height: 64 },
+  tokensIn: { paddingHorizontal: 16, gap: 8, alignItems: "center" },
+  token: {
+    minWidth: 74,
+    height: 48,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingTop: 4,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.surface,
+    overflow: "hidden",
+    backgroundColor: c.well,
   },
-  addSetText: { fontSize: 15, fontWeight: "600" },
-  footer: { gap: 4, marginTop: 8 },
+  tokenDone: { backgroundColor: c.primary },
+  tokenPr: { backgroundColor: c.pr },
+  tokenHere: { height: 60, borderWidth: 3, borderColor: c.text },
+  stripe: { position: "absolute", top: 0, left: 0, right: 0, height: 6 },
+  tokenText: { fontSize: 21, fontWeight: "800" },
+  pad: { position: "absolute", left: 14, right: 14 },
+  padLoad: { fontSize: 30, fontWeight: "800", color: c.onPrimary },
+  pr: {
+    position: "absolute",
+    left: 20,
+    right: 20,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingBottom: 12,
+  },
+  prKinds: { fontSize: 30, fontWeight: "800", color: c.brass },
+  prValue: { fontSize: 84, lineHeight: 88, fontWeight: "800" },
+  rest: { position: "absolute", left: 0, right: 0 },
+  countRow: { flexDirection: "row", alignItems: "center" },
+  count: {
+    flex: 1,
+    fontSize: 132,
+    lineHeight: 136,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  wind: {
+    width: 66,
+    height: 90,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  windText: { fontSize: 26, color: c.muted },
+  restFoot: { flexDirection: "row", gap: 10, paddingHorizontal: 14 },
 }));

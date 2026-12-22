@@ -1,317 +1,364 @@
-import {
-  type IncomingReaction,
-  readSelfHome,
-  type SelfHome,
-  type SqlDatabase,
-  type WeightUnit,
-} from "@lite/core";
-import { type Href, Link, Stack, useRouter } from "expo-router";
-import { useCallback } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { readSelfHome, type SqlDatabase } from "@lite/core";
+import { type Href, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { SectionTitle } from "@/friends/components";
-import { prKindLabel, setValueLabel, whenLabel } from "@/friends/logic";
-import { countLabel, groupDigits } from "@/friends/stats";
-import { Button } from "@/ui/button";
-import { Text, themedStyles } from "@/ui/theme";
-import { StreakPill, WeekStrip, WorkoutSummaryRow } from "./components";
-import { compactVolume, groupReactionsBySet, weekStrip } from "./logic";
+import { namesLabel, whenLabel } from "@/friends/logic";
+import { countLabel } from "@/friends/stats";
+import { Glyph } from "@/iron/glyph";
+import { IconButton, Pad } from "@/iron/kit";
+import { bare, loadBar, plateSpec, toUnit } from "@/iron/load";
+import { BAR_ROT } from "@/iron/loader";
+import { axisOf } from "@/iron/math";
+import { Pucks } from "@/iron/parts";
+import { Pegs } from "@/iron/pegs";
+import { prBell } from "@/iron/props";
+import { readPegs } from "@/iron/read-pegs";
+import { Sheet } from "@/iron/sheet";
+import { type NodeSpec, stage } from "@/iron/stage";
+import { usePan } from "@/iron/use-pan";
+import { useStage } from "@/iron/use-stage";
+import { Haptic } from "@/ui/haptic";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+import { groupReactionsBySet, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
-const REACTION_GROUPS_SHOWN = 3;
-/** Pushed like the tab bar does from home, so back returns here. Cast like the tab bar's paths. */
-const ROUTINES_HREF = "/routines" as Href;
+const AXIS = axisOf(BAR_ROT);
+const LIFT_PX = 70;
 
 /**
- * Home when no workout is open (docs/UI.md, "Home"): this week's streak and
- * days, totals, one tap to start, friends' claps on your PRs, and your last
- * three workouts.
+ * The gym floor. A bar waits in the rack with your heaviest set from last
+ * time on it. Lift it off the hooks to start. The bell rings when friends
+ * have rung it for you.
  */
-export function HomeScreen({ onStart }: { onStart: () => void }) {
+export function HomeScreen({
+  onStart,
+  running = false,
+}: {
+  onStart: () => void;
+  /** A workout is parked on the rail, so the bar here is taken. */
+  running?: boolean;
+}) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const [bells, setBells] = useState(false);
+  const [rungAt, setRungAt] = useState<number | null>(null);
   const read = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      readSelfHome(db, {
+    async (db: SqlDatabase, nowMs: number) => {
+      const home = await readSelfHome(db, {
         ownerId: app.ownerId,
         nowMs,
         // Monday is at most six days back, so a week of days covers the strip.
         calendarDays: 7,
-        recentWorkoutsLimit: 3,
+        recentWorkoutsLimit: 6,
         incomingReactionsLimit: 20,
-      }),
+      });
+      const pegs = await readPegs(
+        db,
+        home.recentWorkouts.map((w) => w.id),
+      );
+      return { home, pegs };
+    },
     [app.ownerId],
   );
   const { data, nowMs } = useSelfRead(read, "Couldn't load home");
-  const header = (
-    <Stack.Screen options={{ title: "Lite", headerRight: renderFriendsLink }} />
-  );
-  if (!data) return header;
+
+  const unit = app.weightUnit;
+  const heaviest = useMemo(() => {
+    const last = data?.home.recentWorkouts[0];
+    const sets = last ? (data?.pegs[last.id] ?? []).flat() : [];
+    return Math.max(0, ...sets.map((s) => s.weightG ?? 0));
+  }, [data]);
+  const rungFor = data ? groupReactionsBySet(data.home.incomingReactions) : [];
+
+  const cy = height * 0.42;
+  const size = Math.min(width * 0.33, height * 0.16);
+  const nodes = useMemo((): NodeSpec[] => {
+    if (!data) return [];
+    const out: NodeSpec[] = [];
+    if (!running) {
+      const { plates } = loadBar(
+        toUnit(heaviest, unit),
+        unit === "kg" ? [20] : [45],
+        unit,
+      );
+      out.push({
+        id: "bar",
+        model: { kind: "bar", label: unit === "kg" ? "20" : "45" },
+        pos: [width * 0.4, cy, 0],
+        rot: BAR_ROT,
+        size,
+        heft: 0.6,
+        from: { pos: [width * 0.4, -300, 0] },
+        exit: { pos: [width * 0.4, -300, 0], fade: 1 },
+        shadow: { y: cy + size * 1.5, w: size * 1.7 },
+      });
+      let x = 0.012;
+      plates.forEach((v, i) => {
+        const spec = plateSpec(v, unit);
+        out.push({
+          id: `home-${i}`,
+          parent: "bar",
+          model: { kind: "plate", spec },
+          pos: [x, 0, 0],
+          from: { pos: [x + 3, 0, 0], fade: 0 },
+          onSeat: () => Haptic.plateOn(0.3),
+        });
+        x += spec.t + 0.012;
+      });
+      out.push({
+        id: "hook",
+        model: { kind: "hook" },
+        pos: [
+          width * 0.4 - AXIS[0] * size * 0.75,
+          cy - AXIS[1] * size * 0.75,
+          -AXIS[2] * size * 0.75,
+        ],
+        rot: BAR_ROT,
+        size: size * 0.86,
+        from: { fade: 0 },
+        exit: { fade: 0 },
+      });
+    }
+    if (rungFor.length > 0)
+      out.push(
+        prBell({
+          id: "home-bell",
+          pos: [width - 56, top + 14, 30],
+          size: 52,
+          rungAt,
+        }),
+      );
+    return out;
+  }, [
+    data,
+    running,
+    heaviest,
+    unit,
+    width,
+    cy,
+    size,
+    top,
+    rungAt,
+    rungFor.length,
+  ]);
+  useStage(nodes);
+
+  const lift = usePan({
+    axis: "y",
+    onStart: () => Haptic.click(),
+    onMove: ({ dy }) => {
+      const by = Math.min(20, Math.max(-150, dy));
+      stage.hold("bar", { pos: [width * 0.4, cy + by, -by] });
+    },
+    onEnd: ({ dy, vy }, cancelled) => {
+      stage.release("bar");
+      if (cancelled || (dy > -LIFT_PX && vy > -0.8)) return;
+      Haptic.lift(0.7);
+      onStart();
+    },
+  });
+
+  if (!data) return null;
+  const { home, pegs } = data;
   // Server time, the same clock core used for the streak and trained days.
-  const serverNow = nowMs + data.serverClockOffsetMs;
-  const days = weekStrip(data.trainedDays, serverNow);
-  const trainedThisWeek = days.filter((d) => d.trained).length;
-  const openWorkout = (id: string) =>
-    router.push({ pathname: "/history/[id]", params: { id } });
+  const serverNow = nowMs + home.serverClockOffsetMs;
+  const days = weekStrip(home.trainedDays, serverNow);
+  const trained = days.filter((d) => d.trained);
+  const { currentStreakWeeks: streak, longestStreakWeeks: best } = home.streak;
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      {header}
-      <View style={styles.card}>
-        <View style={styles.cardHead}>
-          <View style={styles.flex}>
-            <Text style={styles.cardTitle} accessibilityRole="header">
-              This week
-            </Text>
-            <Text style={styles.muted}>
-              {trainedThisWeek === 0
-                ? "Nothing logged yet"
-                : `${countLabel(trainedThisWeek, "day")} trained`}
-            </Text>
-          </View>
-          <StreakPill
-            current={data.streak.currentStreakWeeks}
-            longest={data.streak.longestStreakWeeks}
-          />
-        </View>
-        <WeekStrip days={days} />
-      </View>
-
-      <Stats stats={data.stats} unit={app.weightUnit} />
-
-      <View style={styles.actions}>
-        <Button label="Start empty workout" kind="primary" onPress={onStart} />
-        <View style={styles.actionRow}>
-          <View style={styles.flex}>
-            <Button
-              label="Routines"
-              onPress={() => router.push(ROUTINES_HREF)}
-            />
-          </View>
-          <View style={styles.flex}>
-            <Button
-              label="Exercises"
-              onPress={() => router.push("/exercises")}
-            />
-          </View>
-        </View>
-      </View>
-
-      {data.incomingReactions.length > 0 && (
-        <>
-          <SectionTitle title="Reactions" />
-          <Reactions
-            reactions={data.incomingReactions}
-            unit={app.weightUnit}
-            nowMs={serverNow}
-            onPress={openWorkout}
-          />
-        </>
-      )}
-
-      <View style={styles.sectionHead}>
-        <SectionTitle title="Recent workouts" />
-      </View>
-      {data.recentWorkouts.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.emptyTitle}>Your first workout goes here</Text>
-          <Text style={styles.muted}>
-            Start an empty workout, add an exercise and log a set. Finished
-            workouts show up here with their PRs.
-          </Text>
-        </View>
-      ) : (
-        <>
-          {data.recentWorkouts.map((w) => (
-            <WorkoutSummaryRow
-              key={w.id}
-              workout={w}
-              unit={app.weightUnit}
-              nowMs={serverNow}
-              maxExercises={2}
-              onPress={() => openWorkout(w.id)}
-            />
-          ))}
-          <Button
-            label="See all history"
-            kind="plain"
-            onPress={() => router.push("/history")}
-          />
-        </>
-      )}
-    </ScrollView>
-  );
-}
-
-function Stats({
-  stats,
-  unit,
-}: {
-  stats: SelfHome["stats"];
-  unit: WeightUnit;
-}) {
-  const styles = useStyles();
-  const tiles = [
-    { label: "Workouts", value: groupDigits(stats.totalWorkouts) },
-    { label: "Last 30 days", value: groupDigits(stats.workoutsLast30Days) },
-    { label: "Total volume", value: compactVolume(stats.totalVolumeG, unit) },
-  ];
-  return (
-    <View style={styles.stats}>
-      {tiles.map((t) => (
+    <View style={[styles.flex, { paddingTop: top + 6 }]}>
+      <View style={styles.head}>
         <View
-          key={t.label}
-          style={styles.stat}
           accessible
-          accessibilityLabel={`${t.label}: ${t.value}`}
+          accessibilityLabel={`Weekly streak: ${countLabel(streak, "week")}. Best: ${countLabel(best, "week")}.`}
         >
-          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
-            {t.value}
+          <Text style={styles.streak} maxFontSizeMultiplier={1.1}>
+            {streak}
           </Text>
-          <Text style={styles.statLabel} numberOfLines={1}>
-            {t.label}
+          <Text style={styles.muted}>
+            {streak === 1 ? "week" : "weeks"}
+            {best > streak ? ` / ${best}` : ""}
           </Text>
         </View>
-      ))}
-    </View>
-  );
-}
+        {rungFor.length > 0 && (
+          <Pressable
+            onPress={() => {
+              Haptic.bell();
+              setRungAt(Date.now());
+              setBells(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Your bell was rung for ${countLabel(rungFor.length, "PR")}`}
+            style={styles.bell}
+          >
+            <Text style={styles.bellCount}>{rungFor.length}</Text>
+          </Pressable>
+        )}
+      </View>
+      <View style={styles.week}>
+        <Pucks
+          days={days.map((d) => ({
+            key: d.date,
+            letter: d.letter,
+            on: d.trained,
+            today: d.isToday,
+          }))}
+          label={`Trained ${countLabel(trained.length, "day")} this week${trained.length > 0 ? `: ${trained.map((d) => d.name).join(", ")}` : ""}`}
+        />
+      </View>
 
-/** Friends' 👏 on your PR sets, one row per set. Tapping opens that workout. */
-function Reactions({
-  reactions,
-  unit,
-  nowMs,
-  onPress,
-}: {
-  reactions: readonly IncomingReaction[];
-  unit: WeightUnit;
-  nowMs: number;
-  onPress: (workoutId: string) => void;
-}) {
-  const styles = useStyles();
-  const groups = groupReactionsBySet(reactions).slice(0, REACTION_GROUPS_SHOWN);
-  return (
-    <View style={styles.list}>
-      {groups.map(({ setId, first, names }) => {
-        const exercise = first.exerciseName ?? "Unknown exercise";
-        const value = setValueLabel(
-          {
-            weightG: first.weightG,
-            reps: first.reps,
-            durationS: null,
-            distanceM: null,
-          },
-          unit,
-        );
-        const kind = first.prKinds[0];
-        const who =
-          names.length <= 2
-            ? names.join(" and ")
-            : `${names[0]} and ${names.length - 1} others`;
-        const when = whenLabel(
-          Date.parse(first.updatedAt ?? first.workoutStartedAt),
-          nowMs,
-        );
-        return (
+      {running ? (
+        <View style={styles.flex} />
+      ) : (
+        <View {...lift} style={styles.flex}>
+          <Pressable
+            style={styles.lift}
+            onPress={() => {
+              Haptic.lift(0.7);
+              stage.push("bar", { pos: [0, -900, 200] });
+              onStart();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Start empty workout"
+          >
+            <View style={styles.flex} />
+            <View style={styles.cue}>
+              <Glyph name="up" size={34} color={c.text} weight={3.2} />
+              <Text style={styles.cueText}>Lift</Text>
+            </View>
+            {heaviest > 0 && (
+              <Text style={styles.last}>{bare(heaviest, unit)}</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
+
+      <View style={styles.doors}>
+        <Pad
+          style={styles.flex}
+          glyph="rack"
+          label="Routines"
+          onPress={() => router.push("/routines" as Href)}
+        />
+        <IconButton
+          glyph="dumbbell"
+          label="Exercises"
+          size={30}
+          onPress={() => router.push("/exercises")}
+        />
+        <IconButton
+          glyph="history"
+          label="History"
+          size={30}
+          onPress={() => router.push("/history")}
+        />
+      </View>
+      {home.recentWorkouts.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.floor}
+          contentContainerStyle={styles.piles}
+        >
+          {home.recentWorkouts.map((w) => {
+            const when = whenLabel(Date.parse(w.startedAt), serverNow);
+            const title = w.title.trim() || "Workout";
+            return (
+              <Pressable
+                key={w.id}
+                onPress={() =>
+                  router.push({
+                    pathname: "/history/[id]",
+                    params: { id: w.id },
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`${title}, ${when ?? ""}, ${countLabel(w.totalSets, "set")}${w.prCount > 0 ? `, ${countLabel(w.prCount, "PR")}` : ""}`}
+                style={({ pressed }) => pressed && styles.sunk}
+              >
+                <Pegs pegs={pegs[w.id] ?? []} height={64} unit={unit} />
+                <Text style={styles.pileTitle} numberOfLines={1}>
+                  {title}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      <Sheet visible={bells} onClose={() => setBells(false)}>
+        {rungFor.map(({ setId, first, names }) => (
           <Pressable
             key={setId}
-            onPress={() => onPress(first.workoutId)}
+            onPress={() => {
+              setBells(false);
+              router.push({
+                pathname: "/history/[id]",
+                params: { id: first.workoutId },
+              });
+            }}
             accessibilityRole="button"
-            accessibilityLabel={`${who} reacted to your ${exercise} ${value}`}
-            accessibilityHint="Opens the workout"
-            style={({ pressed }) => [
-              styles.reaction,
-              pressed && styles.pressed,
-            ]}
+            accessibilityLabel={`${namesLabel(names)} rang the bell for your ${first.exerciseName ?? "lift"}`}
+            style={styles.rung}
           >
-            <Text style={styles.reactionIcon}>👏</Text>
+            <Glyph name="bell" size={28} color={c.brass} />
             <View style={styles.flex}>
-              <Text style={styles.reactionText} numberOfLines={2}>
-                <Text style={styles.bold}>{who}</Text> reacted to your{" "}
-                {exercise}
+              <Text style={styles.rungWho} numberOfLines={1}>
+                {namesLabel(names)}
               </Text>
               <Text style={styles.muted} numberOfLines={1}>
-                {[
-                  [kind ? prKindLabel(kind) : null, value]
-                    .filter(Boolean)
-                    .join(" "),
-                  first.workoutTitle.trim() || "Workout",
-                  when,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {first.exerciseName ?? "Unknown exercise"}
               </Text>
             </View>
-            <Text style={styles.chevron}>›</Text>
+            <Text style={styles.rungValue}>
+              {first.weightG !== null ? bare(first.weightG, unit) : ""}
+              {first.reps !== null ? `×${first.reps}` : ""}
+            </Text>
           </Pressable>
-        );
-      })}
+        ))}
+      </Sheet>
     </View>
-  );
-}
-
-/**
- * React Navigation calls `headerRight` as a plain function, not as a
- * component, so FriendsLink's hooks must run inside its own element.
- */
-const renderFriendsLink = () => <FriendsLink />;
-
-function FriendsLink() {
-  const styles = useStyles();
-  return (
-    <Link href="/friends">
-      <Text style={styles.link}>Friends</Text>
-    </Link>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 40 },
   flex: { flex: 1 },
-  pressed: { opacity: 0.7 },
-  link: { color: c.primary, fontSize: 16 },
-  muted: { fontSize: 14, color: c.muted },
-  bold: { fontWeight: "700" },
-  card: {
-    borderRadius: 20,
-    padding: 16,
-    gap: 14,
-    backgroundColor: c.surface,
+  head: { flexDirection: "row", paddingHorizontal: 20 },
+  streak: { fontSize: 104, lineHeight: 100, fontWeight: "800" },
+  muted: { fontSize: 19, color: c.muted },
+  bell: {
+    marginLeft: "auto",
+    width: 84,
+    height: 92,
+    marginRight: -8,
+    alignItems: "flex-start",
+    justifyContent: "center",
   },
-  cardHead: { flexDirection: "row", alignItems: "center", gap: 12 },
-  cardTitle: { fontSize: 20, fontWeight: "800" },
-  emptyTitle: { fontSize: 17, fontWeight: "700" },
-  stats: { flexDirection: "row", gap: 8 },
-  stat: {
-    flex: 1,
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    gap: 2,
-    backgroundColor: c.surface,
+  bellCount: { fontSize: 26, fontWeight: "800", color: c.brass },
+  week: { paddingHorizontal: 20, paddingTop: 14 },
+  lift: { flex: 1, padding: 20 },
+  cue: { alignSelf: "flex-end", alignItems: "center", marginRight: 4 },
+  cueText: { fontSize: 30, fontWeight: "800" },
+  last: {
+    position: "absolute",
+    left: 20,
+    bottom: 18,
+    fontSize: 30,
+    color: c.muted,
   },
-  statValue: {
-    fontSize: 20,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  statLabel: { fontSize: 12, color: c.muted },
-  actions: { gap: 8, marginTop: 4 },
-  actionRow: { flexDirection: "row", gap: 8 },
-  sectionHead: { flexDirection: "row", alignItems: "center" },
-  list: { borderRadius: 16, overflow: "hidden", gap: 2 },
-  reaction: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: c.surface,
-  },
-  reactionIcon: { fontSize: 22 },
-  reactionText: { fontSize: 15 },
-  chevron: { fontSize: 22, color: c.muted },
+  doors: { flexDirection: "row", gap: 6, paddingHorizontal: 20 },
+  floor: { flexGrow: 0, marginTop: 14 },
+  piles: { paddingHorizontal: 20, gap: 26 },
+  pileTitle: { fontSize: 17, color: c.muted, marginTop: 4, maxWidth: 120 },
+  sunk: { opacity: 0.7 },
+  rung: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 14 },
+  rungWho: { fontSize: 22, fontWeight: "800" },
+  rungValue: { fontSize: 26, fontWeight: "800" },
 }));

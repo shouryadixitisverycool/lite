@@ -1,11 +1,21 @@
+import {
+  BarlowCondensed_600SemiBold,
+  BarlowCondensed_800ExtraBold,
+} from "@expo-google-fonts/barlow-condensed";
+import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useLayoutEffect } from "react";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
-import { AppTabBar } from "@/ui/app-tab-bar";
+import { Nav } from "@/iron/nav";
+import { DialogHost } from "@/iron/sheet";
+import { stage } from "@/iron/stage";
+import { StageView } from "@/iron/stage-view";
+import { useStageMotion } from "@/iron/use-stage";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
-import { isTabRoute } from "@/ui/tab-paths";
 import { useColors } from "@/ui/theme";
+import { RestKeeper } from "@/workout/session";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
@@ -14,47 +24,47 @@ export default function RootLayout() {
   const c = useColors();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   useDocumentColorScheme(scheme, c.background);
+  useStageMotion();
+  // Built into the app on Android (app.json), so there it's there from the first frame.
+  const [fonts, fontError] = useFonts({
+    BarlowCondensed_600SemiBold,
+    BarlowCondensed_800ExtraBold,
+  });
+  useLayoutEffect(() => {
+    stage.theme(scheme === "dark", c.background);
+  }, [scheme, c.background]);
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
+    // See-through, so the stage under the navigator shows on every screen.
     colors: {
       ...base.colors,
       primary: c.primary,
-      background: c.background,
-      card: c.background,
+      background: "transparent",
+      card: "transparent",
       text: c.text,
     },
   };
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
-      {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
-        {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
-        <AppStoreProvider footer={<AppTabBar />}>
-          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
-              Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
-          <Stack
-            screenOptions={({ route }) => ({
-              presentation: "card",
-              ...(isTabRoute(route.name) && {
+        <StageView />
+        <RestKeeper />
+        {(fonts || fontError) && (
+          <AppStoreProvider footer={<Nav />}>
+            {/* Screens cross-fade while the objects on stage travel between them. */}
+            <Stack
+              screenOptions={{
+                headerShown: false,
                 animation: "fade",
-                headerBackVisible: false,
-                gestureEnabled: false,
-              }),
-            })}
-          >
-            <Stack.Screen
-              name="add-friend"
-              options={{ presentation: "modal" }}
+                animationDuration: 180,
+                contentStyle: { backgroundColor: "transparent" },
+              }}
             />
-            {/* The picker slides up over the workout. Details and the editor push on top of it. */}
-            <Stack.Screen
-              name="exercises/index"
-              options={{ presentation: "modal" }}
-            />
-          </Stack>
-        </AppStoreProvider>
+          </AppStoreProvider>
+        )}
+        <DialogHost />
       </View>
     </ThemeProvider>
   );
