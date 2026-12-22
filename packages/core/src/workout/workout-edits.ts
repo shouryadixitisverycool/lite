@@ -28,9 +28,9 @@ import {
   recomputeWorkoutExercisePrs,
 } from "./pr-detection.ts";
 import {
+  type FillableValues,
   type LookupPreviousPerformance,
-  needsPrevious,
-  planCompletions,
+  planSetCompletion,
 } from "./previous-performance.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
@@ -675,8 +675,9 @@ export interface CompleteSetReturningPrsOptions {
   /**
    * Optional previous-performance lookup matching `SetActions.completeSet`.
    * When provided and the set is not yet completed, any still-null `weightG`
-   * or `reps` (after applying explicit overrides above) is filled from the
-   * previous workout's matching set before PR detection.
+   * or `reps`, or a timed set's missing time (after applying explicit overrides
+   * above), is filled from the previous workout's matching set before PR
+   * detection.
    */
   lookupPreviousPerformance?: LookupPreviousPerformance | undefined;
 }
@@ -687,7 +688,7 @@ export interface CompleteSetReturningPrsResult {
 }
 
 /**
- * Completes a set (optionally filling empty weight/reps from
+ * Completes a set (optionally filling empty weight, reps or time from
  * `lookupPreviousPerformance` or explicit field overrides in the same outbox
  * op) via `patchSetAndRecomputeExercisePrs` and immediately returns the newly
  * earned `PrKind[]` so the mobile UI can trigger the PR moment banner and
@@ -710,56 +711,26 @@ export async function completeSetReturningPrs(
   }
   assertOwned("set", set.ownerId, ownerId);
 
-  let effectiveWeightG =
-    options.weightG !== undefined ? options.weightG : set.weightG;
-  let effectiveReps = options.reps !== undefined ? options.reps : set.reps;
-
-  if (
-    set.completedAt === null &&
-    lookupPreviousPerformance !== undefined &&
-    needsPrevious({ weightG: effectiveWeightG, reps: effectiveReps })
-  ) {
-    const [entry, siblings] = await Promise.all([
-      tx.getEntry(set.entryId),
-      tx.listSetsByEntry(set.entryId),
-    ]);
-    if (entry) {
-      let setNumber = 1;
-      for (const sibling of siblings) {
-        if (sibling.id !== set.id && compareByPosition(sibling, set) < 0) {
-          setNumber++;
-        }
-      }
-      const plan = await planCompletions(
-        lookupPreviousPerformance,
-        tx,
-        set.workoutId,
-        [
-          {
-            set: {
-              id: set.id,
-              weightG: effectiveWeightG,
-              reps: effectiveReps,
-            },
-            exerciseId: entry.exerciseId,
-            setNumber,
-          },
-        ],
-      );
-      const planned = plan.get(set.id);
-      if (planned) {
-        effectiveWeightG = planned.weightG;
-        effectiveReps = planned.reps;
-      }
-    }
+  let values: FillableValues = {
+    weightG: options.weightG !== undefined ? options.weightG : set.weightG,
+    reps: options.reps !== undefined ? options.reps : set.reps,
+    durationS:
+      options.durationS !== undefined ? options.durationS : set.durationS,
+  };
+  if (set.completedAt === null && lookupPreviousPerformance !== undefined) {
+    values = await planSetCompletion(
+      lookupPreviousPerformance,
+      tx,
+      set,
+      values,
+    );
   }
+  const { weightG, reps, durationS } = values;
 
   const fieldPatch: Omit<SetPatch, "prKinds" | "completedAt"> = {
-    ...(effectiveWeightG !== set.weightG ? { weightG: effectiveWeightG } : {}),
-    ...(effectiveReps !== set.reps ? { reps: effectiveReps } : {}),
-    ...(options.durationS !== undefined && options.durationS !== set.durationS
-      ? { durationS: options.durationS }
-      : {}),
+    ...(weightG !== set.weightG ? { weightG } : {}),
+    ...(reps !== set.reps ? { reps } : {}),
+    ...(durationS !== set.durationS ? { durationS } : {}),
     ...(options.distanceM !== undefined && options.distanceM !== set.distanceM
       ? { distanceM: options.distanceM }
       : {}),

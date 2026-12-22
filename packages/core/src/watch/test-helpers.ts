@@ -263,7 +263,7 @@ export function createStoreLookupPreviousPerformance(): LookupPreviousPerformanc
     }
     for (const q of queries) {
       const prev = found.get(q.exerciseId)?.[q.setNumber - 1];
-      if (prev) result.set(q.setId, { weightG: prev.weightG, reps: prev.reps });
+      if (prev) result.set(q.setId, prev);
     }
     return result;
   };

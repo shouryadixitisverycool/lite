@@ -11,6 +11,7 @@ import {
   type SetType,
   type SyncStoreTx,
   startRest,
+  TimeMissingError,
   type Uuid,
   unitToGrams,
 } from "@lite/core";
@@ -85,7 +86,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
-import { TimeMissingError, WorkoutFinishedError } from "./set-actions";
+import { WorkoutFinishedError } from "./set-actions";
 import {
   digitsLabel,
   digitsToSeconds,
@@ -384,6 +385,9 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
+  const addExercise = () =>
+    router.push({ pathname: "/exercises", params: { workoutId } });
+
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
     const done = entry.sets.filter((s) => s.completedAt !== null).length;
@@ -491,6 +495,10 @@ export function WorkoutScreen({
         title: view.title.trim() || "Workout",
         subtitle: `${p.done} of ${p.total} sets done`,
         actions: [
+          // An empty workout has its own button in the list.
+          ...(view.entries.length > 0
+            ? [{ label: "Add exercise", onPress: addExercise }]
+            : []),
           // The leave control took Friends' header spot. The bar on Friends comes back here.
           { label: "Friends", onPress: () => router.push("/friends") },
           {
@@ -709,15 +717,11 @@ export function WorkoutScreen({
               />
             );
           })}
-          <View style={styles.addExercise}>
-            <Button
-              label="Add exercise"
-              kind="plain"
-              onPress={() =>
-                router.push({ pathname: "/exercises", params: { workoutId } })
-              }
-            />
-          </View>
+          {view.entries.length === 0 && (
+            <View style={styles.addExercise}>
+              <Button label="Add exercise" kind="plain" onPress={addExercise} />
+            </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>

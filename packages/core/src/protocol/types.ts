@@ -538,7 +538,13 @@ export interface WatchUpcomingSet {
   weightFromPrevious: boolean;
   /** Same as `weightFromPrevious`, for `reps`. */
   repsFromPrevious: boolean;
+  /**
+   * Same rule as `weightG`, for a set of a timed exercise (kind `duration`). Null or 0 there means
+   * no time, and a tap gets `time_missing`. For other exercises it is the set's own value.
+   */
   durationS: number | null;
+  /** Same as `weightFromPrevious`, for `durationS`. */
+  durationFromPrevious: boolean;
   distanceM: number | null;
   restSeconds: number | null;
 }
@@ -549,7 +555,11 @@ export interface WatchLastPr {
 }
 
 export type WatchHandledFailureReason = OpenString<
-  "set_removed" | "workout_finished" | "reps_missing" | "invalid"
+  | "set_removed"
+  | "workout_finished"
+  | "reps_missing"
+  | "time_missing"
+  | "invalid"
 >;
 
 export interface WatchHandledOk {

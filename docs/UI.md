@@ -14,15 +14,24 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 - Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
 - If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
-- `completeSet` in `core` fills empty weight and reps from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The phone's check and the watch's `setDone` both call it, so both log the same numbers, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. To show a hint, call `SetActions.planCompletions`, so the row shows exactly what the check logs.
+- `completeSet` in `core` fills empty weight and reps, or a timed set's empty time, from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The watch's `setDone` calls it, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. The phone app has its own `completeSet`, which fills from the hint its row shows. So for a later set the phone can log the set above where the watch logs the same set from last time.
 - An exercise logged as one time (kind `duration`, like Plank) shows and logs that time instead of weight and reps. The hint follows the same rule. See "Timed sets".
-- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way ("Add a time first"), checked by the phone app. Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
+- If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way: `completeSet` throws `TimeMissingError`, and the phone says "Add a time first". The phone and the watch share both checks (`assertSetLogged` in `core`). Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
 - One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
 - A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
+
+## Planning sets in a routine
+
+- Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
+- A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
+- A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
+- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
+- Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
+- The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
 ## Entering weight and reps: `NumberStepper`
 
@@ -40,7 +49,7 @@ Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is 
 
 An exercise of kind `duration` logs one time per set. The kinds with a distance, or with weight and time, still use weight and reps.
 
-- The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first".
+- The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first". When the set has no time, a tick on the watch logs last time's time for that set, or is refused with `time_missing` when there is none.
 - Start counts 5, 4, 3, 2, 1 to get into position, vibrates once, then counts up from 0:00. The five seconds are never part of the time. During the countdown the button is Cancel. On Android it also vibrates if the phone locks during the countdown.
 - While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
 - After Stop the deck adds the difference from last time ("12 s longer"), and "Start again" replaces the time. A countdown you cancel keeps the old one. A time that was typed or came from a routine offers Start instead. A logged set has no Start until you untick it.
@@ -155,7 +164,7 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- Routines and the routine editor.
+- Routines and the rest of the routine editor.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions

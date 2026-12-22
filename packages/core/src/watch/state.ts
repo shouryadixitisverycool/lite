@@ -105,7 +105,7 @@ export interface WorkoutWatchView {
  * - `restEndsAt` is the most recently completed set's `completedAt` plus its entry's
  *   `restSeconds`. Null when nothing is done, the entry has no rest, or no set is left.
  * - `lastPr` is the most recently completed set with non-empty `prKinds`.
- * - `weightG` and `reps` are what a tap logs: the set's own values, with nulls filled by `plan`
+ * - `weightG`, `reps` and `durationS` are what a tap logs: the set's own values, filled by `plan`
  *   (one call for all upcoming sets). Without `plan`, the set's own values.
  */
 export async function buildWorkoutView(
@@ -165,6 +165,7 @@ export async function buildWorkoutView(
         weightFromPrevious: false,
         repsFromPrevious: false,
         durationS: set.durationS,
+        durationFromPrevious: false,
         distanceM: set.distanceM,
         restSeconds: entry.restSeconds,
       });
@@ -182,6 +183,8 @@ export async function buildWorkoutView(
       u.reps = p.reps;
       u.weightFromPrevious = p.weightFromPrevious;
       u.repsFromPrevious = p.repsFromPrevious;
+      u.durationS = p.durationS;
+      u.durationFromPrevious = p.durationFromPrevious;
     }
   }
 
@@ -238,7 +241,7 @@ export interface BuildWatchStateOptions {
   selfUserId: Uuid;
   workout: StoredWorkout | null;
   resolveExerciseName: ExerciseNameResolver;
-  /** Fills `upcoming` weight and reps the way a tap would. Pass `SetActions.planCompletions`. */
+  /** Fills `upcoming` weight, reps and time the way a tap would. Pass `SetActions.planCompletions`. */
   planCompletions?: PlanCompletionsFn;
   sessionAcks: readonly WatchInboxEntry[];
   /** msgIds of applied commands whose result the relay hasn't sent yet. */

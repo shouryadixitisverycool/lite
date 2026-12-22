@@ -772,6 +772,11 @@ describe("active workout", () => {
   it("lets Android's back close a screen on top of an open number pad", async () => {
     const router = await open();
     await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    // With exercises in the workout, Add exercise is only in the header's menu.
+    expect(screen.queryByRole("button", { name: "Add exercise" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
     await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     await act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
@@ -2079,6 +2084,14 @@ describe("active workout", () => {
       expect.anything(),
     );
 
+    // One exercise is enough to move Add exercise into the menu.
+    expect(screen.queryByRole("button", { name: "Add exercise" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+
     // Rows has nothing logged, so it goes without asking.
     const alerts = alertSpy.mock.calls.length;
     await fireEvent.press(
@@ -2089,6 +2102,18 @@ describe("active workout", () => {
     );
     expect(await screen.findByText("Empty workout")).toBeTruthy();
     expect(alertSpy.mock.calls.length).toBe(alerts);
+
+    // Nothing left to log, so the list offers Add exercise again and the menu doesn't repeat it.
+    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Discard workout" }),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Add exercise" }),
+    ).toHaveLength(1);
   });
 
   it("celebrates a PR from a live tap, and never from a pull", async () => {

@@ -2,9 +2,12 @@ import type { RoutineFolderView, RoutineSummary } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { tabForPath } from "../ui/tab-paths";
 import {
+  addSet,
   changedFields,
+  changeSetType,
   checkDraft,
   type DraftExercise,
+  type DraftSet,
   draftFromRoutine,
   EMPTY_DRAFT,
   exercisePreview,
@@ -14,12 +17,14 @@ import {
   newSet,
   notePreview,
   type RoutineDraft,
+  removeSet,
   restLabel,
   restOptions,
   routineCounts,
   sameDraft,
   setFields,
   setTypeName,
+  typeInSet,
   validationMessage,
 } from "./logic";
 
@@ -506,5 +511,334 @@ describe("drafts", () => {
     expect(validationMessage("empty_name").field.kind).toBe("name");
     expect(validationMessage("payload_too_large").message).toMatch(/too big/);
     expect(validationMessage("invalid_set").field.kind).toBe("exercises");
+  });
+});
+
+describe("filling sets from the first one", () => {
+  /** Loads sets the way the editor does, as [weight in kg, reps, type]. */
+  const load = (
+    rows: [number | null, number | null, string?][],
+    unit: "kg" | "lb" = "kg",
+  ): DraftSet[] =>
+    draftFromRoutine(
+      {
+        name: "Push",
+        folderId: null,
+        notes: null,
+        exercises: [
+          {
+            exerciseId: EX_A,
+            supersetGroup: null,
+            restSeconds: null,
+            notes: null,
+            sets: rows.map(([kg, reps, type = "normal"]) => ({
+              type: type as "normal",
+              weightG: kg === null ? null : kg * 1000,
+              reps,
+              durationS: null,
+              distanceM: null,
+            })),
+          },
+        ],
+      },
+      unit,
+    ).exercises[0]?.sets ?? [];
+  const type = (
+    sets: DraftSet[],
+    n: number,
+    column: "weight" | "reps",
+    ...texts: string[]
+  ) =>
+    texts.reduce(
+      (now, text) => typeInSet(now, now[n - 1]?.key ?? "", column, text),
+      sets,
+    );
+  const keyOf = (sets: DraftSet[], n: number) => sets[n - 1]?.key ?? "";
+  const weights = (sets: DraftSet[]) => sets.map((s) => s.weight);
+  const reps = (sets: DraftSet[]) => sets.map((s) => s.reps);
+
+  it("fills the other sets on every keystroke, each column on its own", () => {
+    let sets = newExercise(EX_A).sets;
+    for (const text of ["6", "62", "62.", "62.5"]) {
+      sets = type(sets, 1, "weight", text);
+      expect(weights(sets)).toEqual([text, text, text]);
+    }
+    expect(reps(sets)).toEqual(["", "", ""]);
+    sets = type(sets, 1, "reps", "8");
+    expect(reps(sets)).toEqual(["8", "8", "8"]);
+    expect(weights(sets)).toEqual(["62.5", "62.5", "62.5"]);
+  });
+
+  it("clears the sets it filled", () => {
+    const sets = type(newExercise(EX_A).sets, 1, "weight", "60", "");
+    expect(weights(sets)).toEqual(["", "", ""]);
+  });
+
+  it("never overwrites a field typed by hand, even one made equal or cleared", () => {
+    let sets = type(newExercise(EX_A).sets, 1, "weight", "60");
+    sets = type(sets, 2, "weight", "6", "60");
+    sets = type(sets, 3, "weight", "");
+    sets = type(sets, 1, "weight", "65");
+    expect(weights(sets)).toEqual(["65", "60", ""]);
+    // Their reps weren't typed, so those still follow.
+    expect(reps(type(sets, 1, "reps", "5"))).toEqual(["5", "5", "5"]);
+  });
+
+  it("doesn't fill from a later set", () => {
+    const sets = type(newExercise(EX_A).sets, 2, "weight", "60");
+    expect(weights(sets)).toEqual(["", "60", ""]);
+  });
+
+  it("in a saved routine, fills only fields that were empty or equal", () => {
+    let sets = load([
+      [60, 8],
+      [60, 6],
+      [6, null],
+      [null, 8],
+    ]);
+    // Passing through "6" doesn't pick up the set that was saved with 6.
+    sets = type(sets, 1, "weight", "6", "", "7", "70");
+    expect(weights(sets)).toEqual(["70", "70", "6", "70"]);
+    sets = type(sets, 1, "reps", "10");
+    expect(reps(sets)).toEqual(["10", "6", "10", "10"]);
+  });
+
+  it("keeps types apart, with the first set of each type in the lead", () => {
+    let sets = load([
+      [null, null, "warmup"],
+      [null, null, "warmup"],
+      [null, null],
+      [null, null],
+      [null, null, "drop"],
+    ]);
+    sets = type(sets, 1, "weight", "20");
+    expect(weights(sets)).toEqual(["20", "20", "", "", ""]);
+    sets = type(sets, 3, "weight", "80");
+    expect(weights(sets)).toEqual(["20", "20", "80", "80", ""]);
+  });
+
+  it("makes set 2 the lead when set 1 becomes a warm-up", () => {
+    let sets = type(newExercise(EX_A).sets, 1, "weight", "20");
+    sets = changeSetType(sets, keyOf(sets, 1), "warmup");
+    expect(weights(sets)).toEqual(["20", "20", "20"]);
+    sets = type(sets, 2, "weight", "80");
+    expect(weights(sets)).toEqual(["20", "80", "80"]);
+    expect(weights(type(sets, 1, "weight", "30"))).toEqual(["30", "80", "80"]);
+  });
+
+  it("changes no values on a retype, and follows the new type only if equal or empty", () => {
+    let sets = load([
+      [20, 10, "warmup"],
+      [80, 5],
+      [80, null, "drop"],
+    ]);
+    sets = changeSetType(sets, keyOf(sets, 3), "warmup");
+    expect(weights(sets)).toEqual(["20", "80", "80"]);
+    sets = type(type(sets, 1, "weight", "25"), 1, "reps", "12");
+    expect(weights(sets)).toEqual(["25", "80", "80"]);
+    expect(reps(sets)).toEqual(["12", "5", "12"]);
+  });
+
+  it("hands the lead on when the first set goes", () => {
+    let sets = type(newExercise(EX_A).sets, 1, "weight", "60");
+    sets = removeSet(sets, keyOf(sets, 1));
+    expect(weights(sets)).toEqual(["60", "60"]);
+    expect(weights(type(sets, 1, "weight", "70"))).toEqual(["70", "70"]);
+  });
+
+  it("adds a copy that follows only if the set it copied did", () => {
+    let sets = addSet(type(newExercise(EX_A).sets, 1, "weight", "60"));
+    expect(weights(type(sets, 1, "weight", "65"))).toEqual(Array(4).fill("65"));
+    sets = addSet(type(sets, 4, "weight", "50"));
+    expect(weights(type(sets, 1, "weight", "65"))).toEqual([
+      "65",
+      "65",
+      "65",
+      "50",
+      "50",
+    ]);
+    // The only set leads, so its copy follows it.
+    const one = addSet(load([[60, 8]]));
+    expect(weights(type(one, 1, "weight", "70"))).toEqual(["70", "70"]);
+    // A warm-up's copy is the first working set.
+    const warm = addSet(load([[20, 10, "warmup"]]));
+    expect(weights(type(warm, 1, "weight", "30"))).toEqual(["30", "20"]);
+    expect(addSet([])).toHaveLength(1);
+  });
+
+  it("keeps filled sets following when the first set goes or becomes a warm-up", () => {
+    let start = type(newExercise(EX_A).sets, 1, "weight", "20");
+    start = type(start, 2, "weight", "80");
+    const warm = changeSetType(start, keyOf(start, 1), "warmup");
+    expect(weights(warm)).toEqual(["20", "80", "20"]);
+    expect(weights(type(warm, 2, "weight", "85"))).toEqual(["20", "85", "85"]);
+    const gone = removeSet(start, keyOf(start, 1));
+    expect(weights(type(gone, 1, "weight", "85"))).toEqual(["85", "85"]);
+  });
+
+  it("keeps saved numbers that differ from the next lead", () => {
+    let sets = load([
+      [100, 5],
+      [90, 5],
+      [100, 5],
+    ]);
+    sets = removeSet(sets, keyOf(sets, 1));
+    expect(weights(type(sets, 1, "weight", "95"))).toEqual(["95", "100"]);
+  });
+
+  it("doesn't pull filled sets along when another set joins in front", () => {
+    let sets = load([
+      [20, 10, "warmup"],
+      [null, 5],
+      [null, 5],
+    ]);
+    sets = type(sets, 2, "weight", "80");
+    sets = changeSetType(sets, keyOf(sets, 1), "normal");
+    expect(weights(type(sets, 1, "weight", "25"))).toEqual(["25", "80", "80"]);
+  });
+
+  it("lets a copy of a typed set follow that set once it leads", () => {
+    let sets = type(
+      load([
+        [60, 8],
+        [60, 8],
+      ]),
+      2,
+      "weight",
+      "50",
+    );
+    sets = addSet(sets);
+    sets = removeSet(sets, keyOf(sets, 1));
+    expect(weights(type(sets, 1, "weight", "55"))).toEqual(["55", "55"]);
+  });
+
+  it("doesn't tie a warm-up's copy to an earlier working set it differs from", () => {
+    const sets = addSet(
+      load([
+        [80, 5],
+        [20, 10, "warmup"],
+      ]),
+    );
+    expect(sets.at(-1)?.type).toBe("normal");
+    expect(weights(type(sets, 1, "weight", "85"))).toEqual(["85", "20", "20"]);
+  });
+
+  it("ties a warm-up's copy to an earlier working set it equals", () => {
+    const sets = addSet(
+      load([
+        [80, 5],
+        [80, null, "warmup"],
+      ]),
+    );
+    const typed = type(type(sets, 1, "weight", "85"), 1, "reps", "6");
+    expect(weights(typed)).toEqual(["85", "80", "85"]);
+    expect(reps(typed)).toEqual(["6", "", "6"]);
+  });
+
+  it("treats copies of a typed first set like sets it filled", () => {
+    let sets = type(newExercise(EX_A).sets.slice(0, 1), 1, "weight", "20");
+    sets = type(addSet(addSet(sets)), 2, "weight", "80");
+    sets = changeSetType(sets, keyOf(sets, 1), "warmup");
+    expect(weights(type(sets, 2, "weight", "85"))).toEqual(["20", "85", "85"]);
+  });
+
+  it("hands reps on apart from weight", () => {
+    let sets = type(newExercise(EX_A).sets, 1, "reps", "8");
+    sets = type(type(sets, 2, "reps", "5"), 3, "weight", "40");
+    sets = removeSet(sets, keyOf(sets, 1));
+    sets = type(type(sets, 1, "reps", "6"), 1, "weight", "50");
+    expect(reps(sets)).toEqual(["6", "6"]);
+    expect(weights(sets)).toEqual(["50", "40"]);
+  });
+
+  it("saves the filled values in both units", () => {
+    for (const [unit, grams] of [
+      ["kg", 62_500],
+      ["lb", 28_350],
+    ] as const) {
+      const sets = type(newExercise(EX_A).sets, 1, "weight", "62.5");
+      const check = checkDraft(
+        draft({ exercises: [{ ...exercise([]), sets }] }),
+        unit,
+      );
+      expect(
+        check.ok && check.exercises[0]?.sets.map((s) => s.weightG),
+      ).toEqual([grams, grams, grams]);
+    }
+  });
+
+  it("saves the stored grams in every set when a pound weight is typed back", () => {
+    const sets = type(
+      load(
+        [
+          [100, 5],
+          [100, 5],
+        ],
+        "lb",
+      ),
+      1,
+      "weight",
+      "",
+      "220.46",
+    );
+    const check = checkDraft(
+      draft({ exercises: [{ ...exercise([]), sets }] }),
+      "lb",
+    );
+    expect(check.ok && check.exercises[0]?.sets.map((s) => s.weightG)).toEqual([
+      100_000, 100_000,
+    ]);
+  });
+
+  it("doesn't count what follows what as a change to save", () => {
+    const before = draft({
+      exercises: [{ ...exercise([]), sets: load([[60, 8]]) }],
+    });
+    const after = draft({
+      exercises: before.exercises.map((e) => ({
+        ...e,
+        sets: type(e.sets, 1, "weight", "6", "60"),
+      })),
+    });
+    expect(sameDraft(before, after)).toBe(true);
+  });
+
+  it("sees no change once restored weights would save the same", () => {
+    const loaded = load([
+      [60, null],
+      [null, null],
+    ]);
+    let sets = type(loaded, 1, "weight", "70", "60");
+    sets = type(sets, 2, "weight", "");
+    const of = (s: DraftSet[]) =>
+      draft({ exercises: [{ ...exercise([]), key: "e", sets: s }] });
+    expect(sameDraft(of(loaded), of(sets))).toBe(true);
+    expect(sameDraft(of(loaded), of(type(sets, 2, "weight", "5")))).toBe(false);
+  });
+
+  it("keeps a filled set's own grams for when its weight is put back", () => {
+    const loaded = load(
+      [
+        [100.001, 5],
+        [90, 5],
+        [100.001, 5],
+      ],
+      "lb",
+    );
+    const [first, second] = weights(loaded) as [string, string];
+    let sets = type(loaded, 1, "weight", "150");
+    sets = changeSetType(sets, keyOf(sets, 1), "warmup");
+    sets = type(sets, 2, "weight", "120");
+    sets = changeSetType(sets, keyOf(sets, 1), "normal");
+    sets = type(sets, 1, "weight", first);
+    sets = type(sets, 2, "weight", second);
+    sets = type(sets, 3, "weight", first);
+    const of = (s: DraftSet[]) =>
+      draft({ exercises: [{ ...exercise([]), key: "e", sets: s }] });
+    const check = checkDraft(of(sets), "lb");
+    expect(check.ok && check.exercises[0]?.sets.map((s) => s.weightG)).toEqual([
+      100_001, 90_000, 100_001,
+    ]);
+    expect(sameDraft(of(loaded), of(sets))).toBe(true);
   });
 });
