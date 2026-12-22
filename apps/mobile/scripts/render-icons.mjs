@@ -57,7 +57,7 @@ write(
 );
 write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
 
-// Native headers take an image, not a component. Android doesn't tint it, so dark mode has its own.
+// Native headers take an image, not a component. Android doesn't tint it on the first draw, so dark mode has its own.
 const back = (ink) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text y="24" font-family="LiteSymbols" font-size="24" fill="${ink}">&#${glyphs.arrow_back};</text></svg>`;
 for (const scale of [1, 2, 3, 4]) {

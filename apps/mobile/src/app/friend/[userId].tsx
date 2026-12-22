@@ -86,7 +86,7 @@ export default function FriendProfileScreen() {
   } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [allPrs, setAllPrs] = useState(false);
-  // Remove friend lives in the ••• sheet, then a confirm, so no single tap removes anyone.
+  // Remove friend lives in the overflow sheet, then a confirm, so no single tap removes anyone.
   const [menu, setMenu] = useState(false);
 
   const read = useCallback(
