@@ -49,9 +49,9 @@ const mockRestNotification = {
       goneAt: number,
       countUp: boolean,
       label: string,
-      alert: boolean,
-    ) => void
-  >(),
+      began: boolean,
+    ) => boolean
+  >(() => false),
   setAlerts:
     jest.fn<
       (sound: boolean, vibration: boolean, keepRinging: boolean) => void
@@ -1208,6 +1208,61 @@ describe("active workout", () => {
         expect(alerted()).toBe(2);
       });
 
+      it("leaves the haptic out when the notification vibrates in front", async () => {
+        await open();
+        await logSet2();
+        mockRestNotification.show.mockReturnValue(true);
+        await tick(91_000);
+        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+        mockRestNotification.show.mockReturnValue(false);
+        await tick(90_000);
+        expect(haptics()).toHaveBeenCalledWith("Long_Press");
+      });
+
+      it("posts silently when you come back, which ends a ring", async () => {
+        await open();
+        await logSet2();
+        const before = shown();
+        await appState("background");
+        mockRestNotification.show.mockClear();
+        await appState("active");
+        expect(shown()).toEqual(before);
+        expect(mockRestNotification.show.mock.calls.map((c) => c[6])).toEqual([
+          false,
+        ]);
+      });
+
+      it("keeps the saved settings under a change made before they're read", async () => {
+        set({ defaultSeconds: 135, sound: true });
+        const storage = require("expo-sqlite/kv-store").default as {
+          getItem: jest.Mock<(key: string) => Promise<string | null>>;
+        };
+        const read = storage.getItem.getMockImplementation();
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        storage.getItem.mockImplementation(async (key) => {
+          if (key === "restSettings") await held;
+          return mockKvStore.get(key) ?? null;
+        });
+        await open();
+        await openSettings();
+        await flip("Keep screen on");
+        await act(async () => land());
+        if (read) storage.getItem.mockImplementation(read);
+        await waitFor(() =>
+          expect(
+            JSON.parse(mockKvStore.get("restSettings") ?? ""),
+          ).toMatchObject({
+            defaultSeconds: 135,
+            sound: true,
+            keepScreenOn: true,
+          }),
+        );
+      });
+
       it("plays no haptic at a phase with vibration off", async () => {
         set({ vibration: false });
         await open();
@@ -1276,6 +1331,33 @@ describe("active workout", () => {
         expect(
           screen.queryByRole("button", { name: "Rest 1 minute" }),
         ).toBeNull();
+      });
+
+      it("starts no rest when turned off while the set was saving", async () => {
+        await open();
+        const read = readWorkout.readActiveWorkout;
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        const spy = jest
+          .spyOn(readWorkout, "readActiveWorkout")
+          .mockImplementation(async (...args) => {
+            await held;
+            return read(...args);
+          });
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+        await openSettings();
+        await flip("Start after each set");
+        await act(async () => land());
+        spy.mockRestore();
+        await act(async () => expoRouter.back());
+        await screen.findByText(/ 2 of 4 sets/);
+        await tick(1000);
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        expect(mockKvStore.has("rest")).toBe(false);
       });
 
       it("keeps the screen on until the rest is over", async () => {

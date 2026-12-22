@@ -4,7 +4,8 @@ import type { RestSettings } from "@/workout/rest-settings";
 /**
  * Puts the rest timer on the lock screen and sets the alarm for its next phase.
  * Each call replaces the one before and silences its alert. The alarm moves the
- * notification on by itself, and alerts when the app isn't in front.
+ * notification on by itself, and alerts when the app isn't in front. Returns true
+ * when the notification vibrates for a phase that `began`, so the app needn't.
  */
 export function showRestNotification(
   timer: RestTimer,
@@ -12,8 +13,8 @@ export function showRestNotification(
   /** "Bench press, set 2", or "" when no set started the rest. */
   label: string,
   /** A phase just began with the app in front. A sound or a ring that goes on then comes from the notification. */
-  alert: boolean,
-): void;
+  began: boolean,
+): boolean;
 /** How the notification alerts from now on, also while the app is closed. */
 export function setRestAlerts(
   settings: Pick<RestSettings, "sound" | "vibration" | "keepRinging">,

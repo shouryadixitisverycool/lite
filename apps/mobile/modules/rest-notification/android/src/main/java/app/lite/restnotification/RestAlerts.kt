@@ -41,24 +41,34 @@ internal object RestAlerts {
 
   /**
    * JS started, moved or ended (null) the rest. The user did that, so it is silent, and stops an
-   * alert that still rings. With `alert`, JS says instead that the next phase began in front.
+   * alert that still rings. With `began`, JS says instead that the next phase began in front. True
+   * when the notification vibrates for that, so JS needn't.
    */
   @Synchronized
-  fun set(context: ReactContext, rest: Rest?, alert: Boolean) {
+  fun set(context: ReactContext, rest: Rest?, began: Boolean): Boolean {
     app = WeakReference(context)
-    // The alarm got here first. Posting again would cut its alert short.
-    if (alert && rest != null && isPosted(rest)) return
     val store = RestStore(context)
+    val announce =
+      if (began && rest != null) store.alerts.announce(inFront = true, posted = isPosted(rest))
+      else Announce.SILENT
+    if (announce != Announce.NOTHING) show(context, store, rest, announce == Announce.ALERT)
+    return began && store.alerts.vibration && store.alerts.alertsInFront && canAlert(context, store.alerts)
+  }
+
+  private fun show(context: Context, store: RestStore, rest: Rest?, alert: Boolean) {
     val state = store.state.set(rest)
     // JS is behind a press. The notification shows that already.
     if (state.rest != rest) return
     store.state = state
-    update(context, rest, alert && store.alerts.alertsInFront)
+    update(context, rest, alert)
   }
 
+  /** Also ends an alert that rings by the settings before. */
   @Synchronized
   fun setAlerts(context: Context, alerts: AlertSettings) {
-    RestStore(context).alerts = alerts
+    val store = RestStore(context)
+    store.alerts = alerts
+    if (isRinging(context)) update(context, store.state.rest, alert = false)
   }
 
   @Synchronized
@@ -80,12 +90,24 @@ internal object RestAlerts {
     val rest = store.state.rest ?: return
     // In front, JS plays the haptic. AppState in JS reads the same state.
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
-    // JS got here first.
-    if (inFront && isPosted(rest)) return
-    update(context, rest, !inFront || store.alerts.alertsInFront)
+    val announce = store.alerts.announce(inFront, isPosted(rest))
+    if (announce != Announce.NOTHING) update(context, rest, announce == Announce.ALERT)
   }
 
   private fun isPosted(rest: Rest) = posted == Posted(rest, rest.phase(System.currentTimeMillis()))
+
+  /** Asks Android, because the process that started it may be gone. */
+  private fun isRinging(context: Context) =
+    context.getSystemService(NotificationManager::class.java).activeNotifications.any {
+      it.id == NOTIFICATION_ID && it.notification.flags and Notification.FLAG_INSISTENT != 0
+    }
+
+  private fun canAlert(context: Context, alerts: AlertSettings): Boolean {
+    val manager = NotificationManagerCompat.from(context)
+    val importance = manager.getNotificationChannelCompat(alerts.channelId)?.importance
+    return manager.areNotificationsEnabled() &&
+      (importance == null || importance >= NotificationManagerCompat.IMPORTANCE_DEFAULT)
+  }
 
   /** Stop or "+1 min" on the notification. */
   @Synchronized
@@ -163,6 +185,8 @@ internal object RestAlerts {
     val notification = builder.build()
     // Until someone opens the shade or the app, or presses a button.
     if (alert && alerts.keepRinging) notification.flags = notification.flags or Notification.FLAG_INSISTENT
+    // A silent update leaves the one before ringing. Taking it away first ends that.
+    if (!alert && isRinging(context)) manager.cancel(NOTIFICATION_ID)
     try {
       manager.notify(NOTIFICATION_ID, notification)
     } catch (_: SecurityException) {
@@ -183,14 +207,16 @@ internal object RestAlerts {
   private fun createChannel(manager: NotificationManagerCompat, alerts: AlertSettings) {
     if (manager.getNotificationChannelCompat(alerts.channelId) != null) return
     // Someone who silenced or blocked the rest timer before keeps that choice.
-    val lowered = (OLD_CHANNEL_IDS + AlertSettings.ALL.map { it.channelId })
+    val lowered = OLD_CHANNEL_IDS
       .mapNotNull { manager.getNotificationChannelCompat(it)?.importance }
       .filter { it < NotificationManagerCompat.IMPORTANCE_DEFAULT }
       .minOrNull()
     val channel = NotificationChannelCompat
       .Builder(alerts.channelId, lowered ?: NotificationManagerCompat.IMPORTANCE_HIGH)
       .setName(alerts.channelName)
-    if (alerts.vibration) channel.setVibrationPattern(VIBRATION)
+    // Someone may have turned off only the vibration of the one before.
+    val vibrated = manager.getNotificationChannelCompat(OLD_CHANNEL_IDS.last())?.shouldVibrate()
+    if (alerts.vibration && vibrated != false) channel.setVibrationPattern(VIBRATION)
     // Without this line a channel gets the phone's notification sound.
     if (!alerts.sound) channel.setSound(null, null)
     manager.createNotificationChannel(channel.build())

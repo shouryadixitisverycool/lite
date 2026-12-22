@@ -452,15 +452,11 @@ export function WorkoutScreen({
       restSettings.defaultSeconds,
     );
     const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
-    setRest(
-      workoutId,
-      s === null || !restSettings.on ? null : startRest(Date.now(), s),
-      {
-        id: set.id,
-        // Drop and failure sets have a letter for a number.
-        label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
-      },
-    );
+    setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
+      id: set.id,
+      // Drop and failure sets have a letter for a number.
+      label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
+    });
     if (earned.length > 0) {
       prSeq.current += 1;
       setPr({

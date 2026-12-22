@@ -101,6 +101,16 @@ internal data class AlertSettings(
    */
   val alertsInFront get() = sound || (vibration && keepRinging)
 
+  /**
+   * What to do when a phase begins. JS and the alarm can both report it, and the second one finds it
+   * `posted`. Posting again would cut the alert short, or repeat it once the user left the app.
+   */
+  fun announce(inFront: Boolean, posted: Boolean): Announce = when {
+    posted -> Announce.NOTHING
+    !inFront || alertsInFront -> Announce.ALERT
+    else -> Announce.SILENT
+  }
+
   /** Android fixes a channel's sound and vibration when it is made, so each pair has its own. */
   val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") + (if (vibration) "_vibration" else "")
 
@@ -115,6 +125,8 @@ internal data class AlertSettings(
     val ALL = listOf(true, false).flatMap { s -> listOf(true, false).map { v -> AlertSettings(s, v) } }
   }
 }
+
+internal enum class Announce { NOTHING, SILENT, ALERT }
 
 /** A phase of a rest, as last put on the lock screen. */
 internal data class Posted(val rest: Rest, val phase: Rest.Phase)

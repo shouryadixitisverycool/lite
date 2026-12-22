@@ -17,7 +17,7 @@ class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest before it. Times are epoch ms:
    * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`. `label` names the set.
-   * `alert` says a phase just began with the app in front.
+   * `began` says a phase just began with the app in front. True when the notification vibrates for it.
    */
   @JS
   fun show(
@@ -27,15 +27,17 @@ class RestNotificationModule : Module() {
     goneAt: Double,
     countUp: Boolean,
     label: String,
-    alert: Boolean
-  ) = RestAlerts.set(
+    began: Boolean
+  ): Boolean = RestAlerts.set(
     reactContext,
     Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label),
-    alert
+    began
   )
 
   @JS
-  fun hide() = RestAlerts.set(reactContext, null, alert = false)
+  fun hide() {
+    RestAlerts.set(reactContext, null, began = false)
+  }
 
   /** How the next alert sounds and feels. Kept for when the app isn't running. */
   @JS

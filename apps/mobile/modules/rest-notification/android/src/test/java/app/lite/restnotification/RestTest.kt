@@ -132,4 +132,21 @@ class RestTest {
     assertTrue(AlertSettings(keepRinging = true).alertsInFront)
     assertFalse(AlertSettings(vibration = false, keepRinging = true).alertsInFront)
   }
+
+  @Test
+  fun `a phase alerts once, whichever of JS and the alarm sees it first`() {
+    val loud = AlertSettings(sound = true)
+    assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
+    assertEquals(Announce.NOTHING, loud.announce(inFront = true, posted = true))
+    // The haptic is enough.
+    assertEquals(Announce.SILENT, AlertSettings().announce(inFront = true, posted = false))
+  }
+
+  @Test
+  fun `the alarm alerts with the app away, unless the phase was announced before you left`() {
+    for (alerts in AlertSettings.ALL) {
+      assertEquals(Announce.ALERT, alerts.announce(inFront = false, posted = false))
+      assertEquals(Announce.NOTHING, alerts.announce(inFront = false, posted = true))
+    }
+  }
 }

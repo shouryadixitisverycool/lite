@@ -14,8 +14,8 @@ const native = requireOptionalNativeModule<{
     goneAt: number,
     countUp: boolean,
     label: string,
-    alert: boolean,
-  ): void;
+    began: boolean,
+  ): boolean;
   setAlerts(sound: boolean, vibration: boolean, keepRinging: boolean): void;
   exactAlarmsOff(): boolean;
   openExactAlarmSettings(): void;
@@ -30,18 +30,19 @@ export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   label: string,
-  alert: boolean,
-) {
+  began: boolean,
+): boolean {
   const overAt = timer.endsAt + timer.readyMs;
-  native?.show(
+  const vibrates = native?.show(
     timer.startedAt,
     timer.endsAt,
     overAt,
     overAt + REST_STALE_MS,
     direction === "up",
     label,
-    alert,
+    began,
   );
+  return vibrates ?? false;
 }
 
 export function setRestAlerts({
