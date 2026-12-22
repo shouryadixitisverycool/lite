@@ -4,7 +4,7 @@ import { TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { Block, Divider, Section } from "./components";
 import { useMounted } from "./hooks";
 import { saveProfile } from "./profile";
@@ -78,7 +78,7 @@ export function ProfileSection({
         <TextInput
           style={styles.input}
           placeholderTextColor={c.muted}
-          selectionColor={c.primary}
+          selectionColor={c.selection}
           cursorColor={c.primary}
           value={value}
           onChangeText={(t) => {
@@ -160,6 +160,7 @@ const useStyles = themedStyles((c) => ({
     minHeight: 48,
     borderRadius: 8,
     paddingHorizontal: 14,
+    fontFamily: fonts.regular,
     fontSize: 16,
     color: c.text,
     backgroundColor: c.background,

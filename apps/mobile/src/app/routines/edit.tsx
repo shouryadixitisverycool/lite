@@ -17,6 +17,7 @@ import {
   usePreventRemove,
   useRouter,
 } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -97,6 +98,8 @@ export default function RoutineEditorScreen() {
   const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const routineId = params.id;
   const catalog = useExerciseCatalog();
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   const { data: list, refresh: refreshList } = useRoutineList();
   const actions = useRoutineActions(refreshList);
   // The unit the draft's numbers were typed in. A sync can change the
@@ -173,39 +176,36 @@ export default function RoutineEditorScreen() {
   );
 
   const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
-  // The navigation that was held back by the discard prompt. Replayed once
-  // `leaving` has turned the guard off, since dispatching it while the guard
-  // is still on just asks again.
-  const heldAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(
-    null,
-  );
-  usePreventRemove(picking || (dirty && !leaving), ({ data }) => {
-    if (picking) return setPicking(false);
-    Alert.alert(
-      routineId ? "Discard your changes?" : "Discard this routine?",
-      "What you've changed here won't be saved.",
-      [
-        { text: "Keep editing", style: "cancel" },
-        {
-          text: "Discard",
-          style: "destructive",
-          onPress: () => {
-            heldAction.current = data.action;
-            setLeaving(true);
+  const disablePrevention = usePreventRemove(
+    picking || (dirty && !leaving),
+    ({ repeat }) => {
+      if (picking) return setPicking(false);
+      Alert.alert(
+        routineId ? "Discard your changes?" : "Discard this routine?",
+        "What you've changed here won't be saved.",
+        [
+          { text: "Keep editing", style: "cancel" },
+          {
+            text: "Discard",
+            style: "destructive",
+            onPress: () => {
+              setLeaving(true);
+              repeat();
+            },
           },
-        },
-      ],
-    );
-  });
-  useEffect(() => {
-    if (!leaving) return;
-    const action = heldAction.current;
-    heldAction.current = null;
-    if (action) navigation.dispatch(action);
+        ],
+      );
+    },
+  );
+  // The guard goes off in the same update that leaves. On its own it changes
+  // the native header, and Android crashes if that lands on a closing screen.
+  const leave = () => {
+    setLeaving(true);
+    disablePrevention();
     // Opened straight from a link or a web reload, there's nothing to go back to.
-    else if (router.canGoBack()) router.back();
+    if (navigation.canGoBack()) navigation.goBack();
     else router.replace("/routines");
-  }, [leaving, navigation, router]);
+  };
 
   const change = useCallback((fn: (d: RoutineDraft) => RoutineDraft) => {
     setDraft(fn);
@@ -301,7 +301,7 @@ export default function RoutineEditorScreen() {
     if (routineId && !Object.values(changed).some(Boolean)) {
       // Nothing to write; just leave.
       savingRef.current = true;
-      setLeaving(true);
+      leave();
       return;
     }
     savingRef.current = true;
@@ -336,7 +336,7 @@ export default function RoutineEditorScreen() {
       leavingNow = true;
       if (!mounted.current) return;
       Haptic.confirm();
-      setLeaving(true);
+      leave();
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof RoutineValidationError) {
@@ -359,7 +359,7 @@ export default function RoutineEditorScreen() {
           "It was deleted on another device, so these changes can't be saved.",
         );
         leavingNow = true;
-        setLeaving(true);
+        leave();
       } else Alert.alert("Couldn't save the routine", String(e));
     } finally {
       if (!leavingNow) {
@@ -433,7 +433,11 @@ export default function RoutineEditorScreen() {
   const shownSheet = sheet ?? lastSheet.current;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
+    >
       <Stack.Screen
         options={{
           title,

@@ -2,7 +2,7 @@ import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
 import { memo } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { Chip } from "@/ui/chip";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { FieldError, IconButton, NotesField } from "./components";
 import {
@@ -276,7 +276,7 @@ function SetRow({
           keyboardType="decimal-pad"
           placeholder="–"
           placeholderTextColor={c.muted}
-          selectionColor={c.primary}
+          selectionColor={c.selection}
           cursorColor={c.primary}
           selectTextOnFocus
           maxLength={8}
@@ -295,7 +295,7 @@ function SetRow({
           keyboardType="number-pad"
           placeholder="–"
           placeholderTextColor={c.muted}
-          selectionColor={c.primary}
+          selectionColor={c.selection}
           cursorColor={c.primary}
           selectTextOnFocus
           maxLength={4}
@@ -376,8 +376,8 @@ const useStyles = themedStyles((c) => ({
     height: 40,
     borderRadius: 8,
     paddingHorizontal: 8,
+    fontFamily: fonts.semiBold,
     fontSize: 16,
-    fontWeight: "600",
     textAlign: "center",
     color: c.text,
     backgroundColor: c.background,

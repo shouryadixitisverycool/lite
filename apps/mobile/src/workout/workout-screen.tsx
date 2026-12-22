@@ -23,7 +23,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
@@ -51,6 +57,7 @@ import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
 import { fonts, Text, themedStyles } from "@/ui/theme";
+import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout } from "./active-workout";
 import { Barbell } from "./barbell";
 import {
@@ -237,6 +244,10 @@ export function WorkoutScreen({
   const savePad = async () => !pad.current || pad.current.save();
   const pick = async (next: Focus) => {
     if (await savePad()) setFocus(next);
+  };
+  const leave = async () => {
+    // The save can be slow. By then a second tap or another screen may have taken over.
+    if ((await savePad()) && navigation.isFocused()) onLeave();
   };
 
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
@@ -442,7 +453,7 @@ export function WorkoutScreen({
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
         <Pressable
-          onPress={onLeave}
+          onPress={() => void leave()}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Leave workout"
@@ -496,121 +507,123 @@ export function WorkoutScreen({
           <Text style={styles.menuDots}>•••</Text>
         </Pressable>
       </View>
-      <ScrollView
-        style={styles.grow}
-        contentContainerStyle={styles.list}
-        keyboardShouldPersistTaps="handled"
-      >
-        {(view.notes !== null || notesFocus > 0) && (
-          <View style={styles.notes}>
-            <NotesInput
-              value={view.notes ?? ""}
-              placeholder="How's it going? Notes for this workout"
-              label="Workout notes"
-              focusRequest={notesFocus}
-              drafts={drafts}
-              onCommit={(text) =>
-                write((tx) =>
-                  edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
-                )
-              }
-              // Stays open while a new note saves; only a blank one closes.
-              onBlur={(draft) => {
-                if (draft.trim() === "") setNotesFocus(0);
-              }}
-            />
-          </View>
-        )}
-        {view.entries.length === 0 && (
-          <View style={styles.empty}>
-            <Text role="heading">Empty workout</Text>
-            <Text role="small">
-              Add your first exercise. Last time's weights fill in as hints, so
-              a planned set is one tap.
-            </Text>
-          </View>
-        )}
-        {view.entries.map((entry) => {
-          const exercise = exerciseOf(entry.exerciseId);
-          return entry.id === target.entryId ? (
-            <OpenEntry
-              key={entry.id}
-              app={app}
-              entry={entry}
-              exercise={exercise}
-              deckSetId={target.setId}
-              onOpenExercise={() =>
-                router.push({
-                  pathname: "/exercises/[id]",
-                  params: { id: entry.exerciseId },
-                })
-              }
-              onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
-              onSetMenu={(setId) =>
-                setSheet({ kind: "set", entryId: entry.id, setId })
-              }
-              onCycleType={(set) =>
-                void write((tx) =>
-                  edits.setType(tx, set.id, nextSetType(set.type)),
-                )
-              }
-              noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
-              drafts={drafts}
-              onNoteCommit={(text) =>
-                write(async (tx) => {
-                  // Removed while its note was still being typed: nothing to save.
-                  if (!(await tx.getEntry(entry.id))) return;
-                  await edits.entryMeta(tx, entry.id, {
-                    notes: cleanNotes(text),
-                  });
-                })
-              }
-              onNoteBlur={(draft) => {
+      {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
+      <KeyboardAvoidingView style={styles.grow} behavior="padding">
+        <ScrollView
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+        >
+          {(view.notes !== null || notesFocus > 0) && (
+            <View style={styles.notes}>
+              <NotesInput
+                value={view.notes ?? ""}
+                placeholder="How's it going? Notes for this workout"
+                label="Workout notes"
+                focusRequest={notesFocus}
+                drafts={drafts}
+                onCommit={(text) =>
+                  write((tx) =>
+                    edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
+                  )
+                }
                 // Stays open while a new note saves; only a blank one closes.
-                if (draft.trim() === "")
-                  setNoteFor((f) => (f?.entryId === entry.id ? null : f));
-              }}
-              onPick={(setId) => void pick({ entryId: entry.id, setId })}
-              onToggle={(set) => void toggle(entry, set, false)}
-              onAddSet={async () => {
-                if (!(await savePad())) return;
-                const setId = app.newId();
-                // The deck moves to the new set once it's saved (spec, "Add set").
-                void write((tx) =>
-                  app.actions.addSet(tx, entry.id, setId),
-                ).then(
-                  (saved) => saved && setFocus({ entryId: entry.id, setId }),
-                );
-              }}
-            />
-          ) : (
-            <ClosedEntry
-              key={entry.id}
-              app={app}
-              entry={entry}
-              exercise={exercise}
-              onOpen={() =>
-                void pick({
-                  entryId: entry.id,
-                  setId:
-                    entry.sets.find((s) => s.completedAt === null)?.id ??
-                    entry.sets.at(-1)?.id ??
-                    null,
-                })
+                onBlur={(draft) => {
+                  if (draft.trim() === "") setNotesFocus(0);
+                }}
+              />
+            </View>
+          )}
+          {view.entries.length === 0 && (
+            <View style={styles.empty}>
+              <Text role="heading">Empty workout</Text>
+              <Text role="small">
+                Add your first exercise. Last time's weights fill in as hints,
+                so a planned set is one tap.
+              </Text>
+            </View>
+          )}
+          {view.entries.map((entry) => {
+            const exercise = exerciseOf(entry.exerciseId);
+            return entry.id === target.entryId ? (
+              <OpenEntry
+                key={entry.id}
+                app={app}
+                entry={entry}
+                exercise={exercise}
+                deckSetId={target.setId}
+                onOpenExercise={() =>
+                  router.push({
+                    pathname: "/exercises/[id]",
+                    params: { id: entry.exerciseId },
+                  })
+                }
+                onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
+                onSetMenu={(setId) =>
+                  setSheet({ kind: "set", entryId: entry.id, setId })
+                }
+                onCycleType={(set) =>
+                  void write((tx) =>
+                    edits.setType(tx, set.id, nextSetType(set.type)),
+                  )
+                }
+                noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
+                drafts={drafts}
+                onNoteCommit={(text) =>
+                  write(async (tx) => {
+                    // Removed while its note was still being typed: nothing to save.
+                    if (!(await tx.getEntry(entry.id))) return;
+                    await edits.entryMeta(tx, entry.id, {
+                      notes: cleanNotes(text),
+                    });
+                  })
+                }
+                onNoteBlur={(draft) => {
+                  // Stays open while a new note saves; only a blank one closes.
+                  if (draft.trim() === "")
+                    setNoteFor((f) => (f?.entryId === entry.id ? null : f));
+                }}
+                onPick={(setId) => void pick({ entryId: entry.id, setId })}
+                onToggle={(set) => void toggle(entry, set, false)}
+                onAddSet={async () => {
+                  if (!(await savePad())) return;
+                  const setId = app.newId();
+                  // The deck moves to the new set once it's saved (spec, "Add set").
+                  void write((tx) =>
+                    app.actions.addSet(tx, entry.id, setId),
+                  ).then(
+                    (saved) => saved && setFocus({ entryId: entry.id, setId }),
+                  );
+                }}
+              />
+            ) : (
+              <ClosedEntry
+                key={entry.id}
+                app={app}
+                entry={entry}
+                exercise={exercise}
+                onOpen={() =>
+                  void pick({
+                    entryId: entry.id,
+                    setId:
+                      entry.sets.find((s) => s.completedAt === null)?.id ??
+                      entry.sets.at(-1)?.id ??
+                      null,
+                  })
+                }
+              />
+            );
+          })}
+          <View style={styles.addExercise}>
+            <Button
+              label="Add exercise"
+              kind="plain"
+              onPress={() =>
+                router.push({ pathname: "/exercises", params: { workoutId } })
               }
             />
-          );
-        })}
-        <View style={styles.addExercise}>
-          <Button
-            label="Add exercise"
-            kind="plain"
-            onPress={() =>
-              router.push({ pathname: "/exercises", params: { workoutId } })
-            }
-          />
-        </View>
-      </ScrollView>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
         {deckEntry && deckSet && (
           <Deck
@@ -1169,6 +1182,9 @@ function Deck(props: {
     } else setField(f);
   };
 
+  // Back closes the pad first, like a tap on the number it edits.
+  useAndroidBack(pad ? () => press(field) : null);
+
   const draft = pad ? Number(pad.draft) : 0;
   const typed = pad !== null && !pad.fresh;
   const draftValid =
@@ -1527,7 +1543,8 @@ const useStyles = themedStyles((c, dark) => ({
   // Long numbers scale down, so the check stays on a narrow screen.
   field: {
     flexShrink: 1,
-    minWidth: 0,
+    // An empty "–" is narrower than a finger.
+    minWidth: 48,
     paddingBottom: 6,
     borderBottomWidth: 3,
     borderColor: "transparent",

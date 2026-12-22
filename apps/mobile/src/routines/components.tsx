@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notePreview, plural, routineCounts } from "./logic";
 
 /**
@@ -462,7 +462,7 @@ export function NotesField({
         invalid && styles.invalid,
       ]}
       placeholderTextColor={c.muted}
-      selectionColor={c.primary}
+      selectionColor={c.selection}
       cursorColor={c.primary}
     />
   );
@@ -638,6 +638,7 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
+    fontFamily: fonts.regular,
     fontSize: 15,
     color: c.text,
     backgroundColor: c.surface,

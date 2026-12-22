@@ -1,14 +1,12 @@
 import {
   createLocalWriter,
-  createUuidv7Generator,
   type LocalWriter,
   type SqlDatabase,
-  SqliteSyncStore,
+  type SqliteSyncStore,
   type SyncBlockState,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { getRandomBytes } from "expo-crypto";
 import { usePathname } from "expo-router";
 import {
   createContext,
@@ -40,7 +38,7 @@ import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { createLiveSocket } from "./live-socket";
-import { openAppDatabase } from "./open-database";
+import { openLocalDb } from "./local-db";
 import { bootstrapWebPreview } from "./preview-bootstrap";
 import { readWeightUnit } from "./profile";
 import { reownLocalRows } from "./reown";
@@ -75,14 +73,6 @@ export interface AppStore extends LocalDb {
 interface AppStoreHooks {
   signOut(sync: SyncLoop, revoke?: () => Promise<boolean>): Promise<boolean>;
   refreshProfile(): Promise<void>;
-}
-
-async function openLocalDb(): Promise<LocalDb> {
-  // RN 0.88 has no crypto.getRandomValues, so ids take their random bytes from expo-crypto.
-  const newId = createUuidv7Generator({ getRandomBytes });
-  const db = await openAppDatabase();
-  const store = await SqliteSyncStore.open(db); // runs migrations
-  return { store, db, newId };
 }
 
 async function openAppStore(

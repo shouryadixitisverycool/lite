@@ -1,8 +1,17 @@
-import { Text as RNText, StyleSheet, type TextStyle } from "react-native";
+import {
+  Platform,
+  Text as RNText,
+  StyleSheet,
+  type TextStyle,
+} from "react-native";
 import { useColorScheme } from "./color-scheme";
 import { roles, type TextRole, withFace } from "./type";
 
 export { fonts, type TextRole } from "./type";
+
+/** Behind selected text. Android paints it as is, so solid ink would hide the text. iOS fades it, and uses it for the cursor too. */
+const selection = (ink: string) =>
+  Platform.OS === "android" ? `${ink}40` : ink;
 
 // UI v1 colours, one job each. `secondary` is the spec's `raised`, `text` and `primary` are `ink`, `background` is `bg`.
 const light = {
@@ -11,6 +20,7 @@ const light = {
   secondary: "#E4E4E4",
   text: "#111111",
   primary: "#111111",
+  selection: selection("#111111"),
   onPrimary: "#F2F2F2",
   muted: "#5F5F5F",
   faint: "#9A9A9A",
@@ -30,6 +40,7 @@ const dark: Colors = {
   secondary: "#262626",
   text: "#EFEFEF",
   primary: "#EFEFEF",
+  selection: selection("#EFEFEF"),
   onPrimary: "#000000",
   muted: "#A3A3A3",
   faint: "#626262",

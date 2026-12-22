@@ -34,6 +34,7 @@ import {
   Alert,
   type AlertButton,
   AppState,
+  DeviceEventEmitter,
 } from "react-native";
 import * as readWorkout from "@/workout/read-workout";
 
@@ -714,6 +715,99 @@ describe("active workout", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("closes the number pad on Android's back and keeps the number, then leaves", async () => {
+    const router = await open();
+    const back = () =>
+      act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    for (const key of ["1", "0", "0"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    await back();
+    expect(router.getPathname()).toBe("/workout");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+        weight_g: 100_000,
+      }),
+    );
+    await back();
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  it("lets Android's back close a screen on top of an open number pad", async () => {
+    const router = await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
+    await act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+  });
+
+  it("saves the number on the pad before leaving, and stays if it can't", async () => {
+    const router = await open();
+    const type = async (keys: string) => {
+      for (const key of keys)
+        await fireEvent.press(screen.getByRole("button", { name: key }));
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Leave workout" }),
+      );
+    };
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    await type("9999");
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Can't save that number",
+      expect.anything(),
+    );
+    expect(router.getPathname()).toBe("/workout");
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Weight 9999 kg" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    await type("100");
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 100_000,
+    });
+  });
+
+  it("leaves once, and not from a screen opened while the pad saves", async () => {
+    const router = await open();
+    const leaveSlowly = async (meanwhile: () => void) => {
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Weight \d+ kg/ }),
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "8" }));
+      const finishReads: (() => void)[] = [];
+      const read = readWorkout.readActiveWorkout;
+      const slow = jest
+        .spyOn(readWorkout, "readActiveWorkout")
+        .mockImplementation(async (...args) => {
+          await new Promise<void>((resolve) => finishReads.push(resolve));
+          return read(...args);
+        });
+      const leave = screen.getByRole("button", { name: "Leave workout" });
+      await fireEvent.press(leave);
+      await fireEvent.press(leave);
+      await act(async () => meanwhile());
+      slow.mockRestore();
+      await act(async () => {
+        for (const finish of finishReads) finish();
+      });
+      await act(() => jest.advanceTimersByTimeAsync(100));
+    };
+    await leaveSlowly(() => expoRouter.push("/exercises"));
+    expect(router.getPathname()).toBe("/exercises");
+    await act(async () => {
+      expoRouter.dismissTo("/");
+      expoRouter.push("/history");
+      expoRouter.push("/workout");
+    });
+    await screen.findByRole("button", { name: "Leave workout" });
+    await leaveSlowly(() => {});
+    expect(router.getPathname()).toBe("/history");
+  });
+
   it("keeps the set tapped last when the pad is slow to save", async () => {
     await open();
     await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
@@ -1316,6 +1410,32 @@ describe("active workout", () => {
       notes: "Typed then finished",
     });
   });
+
+  it.each(["Done", "Android's back"])(
+    "goes home from the summary with %s, not to the screen under the workout",
+    async (way) => {
+      const router = await open();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Leave workout" }),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+      await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Finish" }),
+      );
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      const done = await screen.findByRole("button", { name: "Done" });
+      if (way === "Done") await fireEvent.press(done);
+      else
+        await act(
+          async () => void DeviceEventEmitter.emit("hardwareBackPress"),
+        );
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+    },
+  );
 
   it("finishes without covering a screen the user opened meanwhile", async () => {
     const router = await open();

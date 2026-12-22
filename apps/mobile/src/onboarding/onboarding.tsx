@@ -121,7 +121,6 @@ function Account({
   signInAgain: boolean;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
-  const styles = useStyles();
   const [creating, setCreating] = useState(!signInAgain);
   const [serverUrl, setServerUrl] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -193,6 +192,7 @@ function Account({
   return (
     <StepScreen
       title={creating ? "Create your account" : "Sign in"}
+      error={error}
       footer={
         <>
           <Button
@@ -240,15 +240,6 @@ function Account({
         secureTextEntry
         autoComplete={creating ? "new-password" : "current-password"}
       />
-      {error && (
-        <Text
-          role="small"
-          style={styles.error}
-          accessibilityLiveRegion="polite"
-        >
-          {error}
-        </Text>
-      )}
     </StepScreen>
   );
 }
@@ -311,6 +302,7 @@ function Profile({
   return (
     <StepScreen
       title="About you"
+      error={error}
       footer={
         <Button
           label="Done"
@@ -342,26 +334,19 @@ function Profile({
           />
         </View>
       </View>
-      {error && (
-        <Text
-          role="small"
-          style={styles.error}
-          accessibilityLiveRegion="polite"
-        >
-          {error}
-        </Text>
-      )}
     </StepScreen>
   );
 }
 
-/** One onboarding step: the title and fields scroll, and the step's buttons stay pinned above the keyboard. */
+/** One onboarding step: the title and fields scroll, and the error and the step's buttons stay pinned above the keyboard. */
 function StepScreen({
   title,
+  error,
   footer,
   children,
 }: {
   title: string;
+  error: string | null;
   footer: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -378,7 +363,18 @@ function StepScreen({
           </Text>
           {children}
         </ScrollView>
-        <View style={styles.footer}>{footer}</View>
+        <View style={styles.footer}>
+          {error && (
+            <Text
+              role="small"
+              style={styles.error}
+              accessibilityLiveRegion="polite"
+            >
+              {error}
+            </Text>
+          )}
+          {footer}
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -407,6 +403,6 @@ const useStyles = themedStyles((c) => ({
   form: { padding: 16, paddingTop: 32, gap: 16 },
   field: { gap: 8 },
   chips: { flexDirection: "row", gap: 8 },
-  error: { color: c.error },
+  error: { color: c.error, paddingBottom: 4 },
   footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 4 },
 }));

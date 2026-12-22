@@ -9,6 +9,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -85,6 +86,8 @@ function Form({
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   // What the form opened with. Saving diffs against this, never against
   // `existing`, which sync replaces if another phone edits the exercise
   // meanwhile. Fields the user didn't touch then keep the other phone's values.
@@ -153,7 +156,11 @@ function Form({
   const canAdd = !existing && workoutId !== undefined;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
+    >
       <ScrollView
         ref={scroll}
         contentContainerStyle={styles.screen}

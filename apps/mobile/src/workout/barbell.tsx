@@ -52,7 +52,11 @@ export function Barbell(props: { weight: number; unit: WeightUnit }) {
         <View style={styles.collar} />
         <View style={[styles.sleeve, styles.right]}>
           {side(false)}
-          {rest > 0 && <Text role="small">+{rest}</Text>}
+          {rest > 0 && (
+            <Text role="small" style={styles.rest} maxFontSizeMultiplier={1}>
+              +{rest}
+            </Text>
+          )}
         </View>
       </View>
     </View>
@@ -88,6 +92,8 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Its own fill, or the bar runs through the number.
+  rest: { paddingHorizontal: 4, backgroundColor: c.surface },
   label: {
     fontFamily: fonts.condensed,
     fontSize: 14,

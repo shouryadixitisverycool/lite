@@ -107,7 +107,9 @@ export function RestBar(props: {
           accessibilityLabel={`Resting ${up ? "for " : ""}${state.label}`}
           accessibilityHint="Pick another rest"
         >
-          <Text role="timer">{state.label}</Text>
+          <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
+            {state.label}
+          </Text>
         </Pressable>
         <Button
           label="−15"

@@ -394,7 +394,8 @@ export function TitleInput({
       accessibilityLabel="Workout title"
       placeholder="Workout"
       placeholderTextColor={c.muted}
-      selectionColor={c.primary}
+      selectionColor={c.selection}
+      cursorColor={c.primary}
       style={styles.titleInput}
     />
   );
@@ -445,7 +446,8 @@ export function NotesInput({
       accessibilityLabel={label}
       placeholder={placeholder}
       placeholderTextColor={c.muted}
-      selectionColor={c.primary}
+      selectionColor={c.selection}
+      cursorColor={c.primary}
       style={styles.notesInput}
     />
   );
