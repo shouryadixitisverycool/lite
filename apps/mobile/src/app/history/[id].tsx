@@ -14,8 +14,14 @@ import {
   useNavigation,
   useRouter,
 } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -40,6 +46,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
+import { useAndroidBack } from "@/ui/use-android-back";
 import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
@@ -67,6 +74,8 @@ export default function SelfWorkoutScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   const { id, done } = useLocalSearchParams<{ id: string; done?: string }>();
   const afterFinish = done === "1";
   const read = useCallback(
@@ -107,6 +116,9 @@ export default function SelfWorkoutScreen() {
   // The title as typed, so "Save as routine" names the routine what the field shows.
   const titleDraft = useRef<string | null>(null);
 
+  // The summary can sit on any screen the workout was opened from, and ends at home all the same.
+  const goHome = () => router.dismissTo("/");
+  useAndroidBack(afterFinish ? goHome : null);
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
   const header = (
@@ -224,170 +236,170 @@ export default function SelfWorkoutScreen() {
       style={[styles.screen, afterFinish && { paddingTop: insets.top + 12 }]}
     >
       {header}
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior="padding"
+        keyboardVerticalOffset={headerHeight}
       >
-        <View style={styles.pad}>
-          <TitleInput
-            value={workout.title}
-            drafts={drafts}
-            onDraftChange={(t) => {
-              titleDraft.current = t;
-            }}
-            onCommit={(t) =>
-              write((tx) => edits.meta(tx, workout.id, { title: t }))
-            }
-          />
-          <Text role="small">{longDateLabel(startMs)}</Text>
-        </View>
-
-        <View style={styles.hero}>
-          <View
-            style={styles.dialColumn}
-            accessible
-            accessibilityLabel={`${durationLabel(endMs - startMs) ?? ""}, ${timeRange(startMs, endMs)}`}
-          >
-            <Dial
-              startMinute={new Date(startMs).getMinutes()}
-              minutes={minutes}
-            />
-            <Text role="minimum" style={styles.range}>
-              {timeRange(startMs, endMs)}
-            </Text>
-          </View>
-          <View style={styles.stats}>
-            <Stat value={thousands(data.completedSetCount)} label="sets" />
-            <Stat
-              value={thousands(gramsToUnit(data.totalVolumeG, unit))}
-              label={`${unit} lifted`}
-            />
-          </View>
-        </View>
-        {muscles.length > 0 && (
-          <Text role="small" style={styles.pad}>
-            {muscles}
-          </Text>
-        )}
-
-        {records.length > 0 && (
-          <View style={styles.block}>
-            <Text role="heading" accessibilityRole="header">
-              New bests
-            </Text>
-            {records.map(({ entry, rows }) => (
-              <View key={entry.id} style={styles.recordGroup}>
-                <Text style={styles.strong}>{nameOf(entry)}</Text>
-                {rows.map((r) => (
-                  <View
-                    key={r.kind}
-                    style={styles.record}
-                    accessible
-                    accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`}
-                  >
-                    <Text role="small" style={styles.grow}>
-                      {r.label}
-                    </Text>
-                    {r.before !== null && (
-                      <>
-                        <Text role="date" style={styles.was}>
-                          {r.before}
-                        </Text>
-                        <Text role="small">→</Text>
-                      </>
-                    )}
-                    <Text role="date">{r.after}</Text>
-                    <Text role="small">{r.unit}</Text>
-                  </View>
-                ))}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {vs && (
-          <View style={styles.block}>
-            <Text role="heading" accessibilityRole="header">
-              vs last time
-            </Text>
-            <Text role="small">
-              {[
-                vs.matchedBy === "routine"
-                  ? "Same routine"
-                  : "Previous workout",
-                vs.previousTitle.trim() || "Workout",
-                shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
-              ]
-                .filter(Boolean)
-                .join(", ")}
-            </Text>
-            <DeltaStrip items={vsLastTimeItems(vs, unit)} />
-          </View>
-        )}
-
-        <View style={styles.block}>
-          <NotesInput
-            value={workout.notes ?? ""}
-            placeholder="Add notes about this workout"
-            label="Workout notes"
-            drafts={drafts}
-            onCommit={(text) =>
-              write((tx) =>
-                edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
-              )
-            }
-          />
-        </View>
-
-        {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
-          const blocks = group.items.map((entry) => (
-            <ExerciseBlock
-              key={entry.id}
-              entry={entry}
-              name={nameOf(entry)}
-              unit={unit}
-              onOpen={() =>
-                router.push({
-                  pathname: "/exercises/[id]",
-                  params: { id: entry.exerciseId },
-                })
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.pad}>
+            <TitleInput
+              value={workout.title}
+              drafts={drafts}
+              onDraftChange={(t) => {
+                titleDraft.current = t;
+              }}
+              onCommit={(t) =>
+                write((tx) => edits.meta(tx, workout.id, { title: t }))
               }
             />
-          ));
-          if (group.supersetGroup === null) return blocks;
-          return (
-            <View key={`superset-${group.items[0]?.id}`} style={styles.block}>
-              <Text role="small">Superset</Text>
-              <View style={styles.superset}>{blocks}</View>
-            </View>
-          );
-        })}
+            <Text role="small">{longDateLabel(startMs)}</Text>
+          </View>
 
-        <View style={styles.actions}>
-          <Button
-            label="Save as routine"
-            busy={saving}
-            disabled={deleting || data.completedSetCount === 0}
-            onPress={saveAsRoutine}
-          />
-          <Button
-            label="Delete workout"
-            kind="danger"
-            disabled={deleting || saving}
-            onPress={remove}
-          />
-        </View>
-      </ScrollView>
+          <View style={styles.hero}>
+            <View
+              style={styles.dialColumn}
+              accessible
+              accessibilityLabel={`${durationLabel(endMs - startMs) ?? ""}, ${timeRange(startMs, endMs)}`}
+            >
+              <Dial
+                startMinute={new Date(startMs).getMinutes()}
+                minutes={minutes}
+              />
+              <Text role="minimum" style={styles.range}>
+                {timeRange(startMs, endMs)}
+              </Text>
+            </View>
+            <View style={styles.stats}>
+              <Stat value={thousands(data.completedSetCount)} label="sets" />
+              <Stat
+                value={thousands(gramsToUnit(data.totalVolumeG, unit))}
+                label={`${unit} lifted`}
+              />
+            </View>
+          </View>
+          {muscles.length > 0 && (
+            <Text role="small" style={styles.pad}>
+              {muscles}
+            </Text>
+          )}
+
+          {records.length > 0 && (
+            <View style={styles.block}>
+              <Text role="heading" accessibilityRole="header">
+                New bests
+              </Text>
+              {records.map(({ entry, rows }) => (
+                <View key={entry.id} style={styles.recordGroup}>
+                  <Text style={styles.strong}>{nameOf(entry)}</Text>
+                  {rows.map((r) => (
+                    <View
+                      key={r.kind}
+                      style={styles.record}
+                      accessible
+                      accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`}
+                    >
+                      <Text role="small" style={styles.grow}>
+                        {r.label}
+                      </Text>
+                      {r.before !== null && (
+                        <>
+                          <Text role="date" style={styles.was}>
+                            {r.before}
+                          </Text>
+                          <Text role="small">→</Text>
+                        </>
+                      )}
+                      <Text role="date">{r.after}</Text>
+                      <Text role="small">{r.unit}</Text>
+                    </View>
+                  ))}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {vs && (
+            <View style={styles.block}>
+              <Text role="heading" accessibilityRole="header">
+                vs last time
+              </Text>
+              <Text role="small">
+                {[
+                  vs.matchedBy === "routine"
+                    ? "Same routine"
+                    : "Previous workout",
+                  vs.previousTitle.trim() || "Workout",
+                  shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </Text>
+              <DeltaStrip items={vsLastTimeItems(vs, unit)} />
+            </View>
+          )}
+
+          <View style={styles.block}>
+            <NotesInput
+              value={workout.notes ?? ""}
+              placeholder="Add notes about this workout"
+              label="Workout notes"
+              drafts={drafts}
+              onCommit={(text) =>
+                write((tx) =>
+                  edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
+                )
+              }
+            />
+          </View>
+
+          {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
+            const blocks = group.items.map((entry) => (
+              <ExerciseBlock
+                key={entry.id}
+                entry={entry}
+                name={nameOf(entry)}
+                unit={unit}
+                onOpen={() =>
+                  router.push({
+                    pathname: "/exercises/[id]",
+                    params: { id: entry.exerciseId },
+                  })
+                }
+              />
+            ));
+            if (group.supersetGroup === null) return blocks;
+            return (
+              <View key={`superset-${group.items[0]?.id}`} style={styles.block}>
+                <Text role="small">Superset</Text>
+                <View style={styles.superset}>{blocks}</View>
+              </View>
+            );
+          })}
+
+          <View style={styles.actions}>
+            <Button
+              label="Save as routine"
+              busy={saving}
+              disabled={deleting || data.completedSetCount === 0}
+              onPress={saveAsRoutine}
+            />
+            <Button
+              label="Delete workout"
+              kind="danger"
+              disabled={deleting || saving}
+              onPress={remove}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
           <Text role="small">Your friends see this workout.</Text>
-          <Button
-            label="Done"
-            kind="primary"
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/")
-            }
-          />
+          <Button label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
     </View>
@@ -519,6 +531,7 @@ const DIAL = 120;
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
+  flex: { flex: 1 },
   scroll: { paddingBottom: 24 },
   pad: { paddingHorizontal: 16, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },

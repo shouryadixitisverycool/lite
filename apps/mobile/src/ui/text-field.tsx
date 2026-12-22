@@ -32,7 +32,7 @@ export function TextField({ onClear, ref, ...props }: TextFieldProps) {
         }}
         style={styles.input}
         placeholderTextColor={c.muted}
-        selectionColor={c.primary}
+        selectionColor={c.selection}
         cursorColor={c.primary}
       />
       {showClear && (

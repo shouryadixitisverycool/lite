@@ -442,7 +442,8 @@ const useStyles = themedStyles((c) => ({
   grid: {
     position: "absolute",
     left: 0,
-    right: 0,
+    // Stops short of the axis labels, which are centred on it.
+    right: AXIS_WIDTH,
     height: 1,
     backgroundColor: c.line,
   },

@@ -396,7 +396,7 @@ function SheetContent({
           message={
             f.routineCount === 0
               ? "The folder is empty."
-              : `Its ${plural(f.routineCount, "routine")} won't be deleted. They move to My routines.`
+              : `Its ${plural(f.routineCount, "routine")} won't be deleted. ${f.routineCount === 1 ? "It moves" : "They move"} to My routines.`
           }
           confirmLabel="Delete folder"
           busy={busy}
