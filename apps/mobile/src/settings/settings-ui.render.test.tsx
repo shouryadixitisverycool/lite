@@ -716,6 +716,50 @@ describe("settings and Hevy import", () => {
       ).toEqual([]);
     });
 
+    it("forgets the rests of exercises even when a slow save lands after signing out", async () => {
+      mockKvStore.set(
+        "restSettings",
+        JSON.stringify({ exercises: { [LITE_WORKOUT]: 60 } }),
+      );
+      const storage = require("expo-sqlite/kv-store").default as {
+        setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+      };
+      const save = storage.setItem.getMockImplementation();
+      if (!save) throw new Error("no setItem");
+      let land = () => {};
+      const held = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      let saves = 0;
+      storage.setItem.mockImplementation(async (key, value) => {
+        if (key === "restSettings" && ++saves === 1) await held;
+        await save(key, value);
+      });
+      try {
+        await open("/settings");
+        expect(await screen.findByText("Synced")).toBeTruthy();
+        await fireEvent.press(screen.getByRole("switch", { name: "Sound" }));
+        await waitFor(() => expect(saves).toBe(1));
+        await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+        await answerAlert("Sign out?", "Sign out");
+        expect(await screen.findByText("Create your account")).toBeTruthy();
+        await act(async () => land());
+        await waitFor(() =>
+          expect(
+            JSON.parse(mockKvStore.get("restSettings") ?? ""),
+          ).toMatchObject({ sound: true }),
+        );
+        await waitFor(() =>
+          expect(
+            JSON.parse(mockKvStore.get("restSettings") ?? "").exercises,
+          ).toEqual({}),
+        );
+      } finally {
+        land();
+        storage.setItem.mockImplementation(save);
+      }
+    });
+
     it("signs out on this phone anyway when the server can't be reached", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
