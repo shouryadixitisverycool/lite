@@ -52,6 +52,7 @@ CREATE TABLE exercise_entries (
   position       integer NOT NULL,
   superset_group integer,
   rest_seconds   integer,
+  sides          integer CHECK (sides IN (1, 2)),  -- null: the exercise's default
   notes          text
 );
 CREATE INDEX exercise_entries_workout ON exercise_entries (workout_id);
@@ -79,6 +80,7 @@ CREATE INDEX sets_workout ON sets (workout_id);
 --   id uuid PRIMARY KEY, owner_id uuid NOT NULL, rev bigint NOT NULL,
 --   deleted boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL,
 --   then the entity's fields. routines.exercises is jsonb.
+--   custom_exercises.sides is integer NOT NULL DEFAULT 1 CHECK (sides IN (1, 2)).
 -- Each gets: CREATE INDEX <table>_owner_rev ON <table> (owner_id, rev);
 
 CREATE TABLE reactions (

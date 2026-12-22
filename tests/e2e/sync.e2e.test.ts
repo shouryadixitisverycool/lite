@@ -166,7 +166,8 @@ describe("lite-server x @lite/core contract", {
       protocol: null,
     });
     assert.equal(meta.status, 200);
-    assert.equal(meta.body.protocolVersion, PROTOCOL_VERSION);
+    // The server ships before the app, so it can be ahead of core.
+    assert.ok(meta.body.protocolVersion >= PROTOCOL_VERSION);
     assert.ok(meta.body.minProtocolVersion <= PROTOCOL_VERSION);
 
     const code = await stack.adminInvite();
@@ -249,6 +250,10 @@ describe("lite-server x @lite/core contract", {
 
   test("protocol versioning over HTTP and WebSocket", async () => {
     const token = bobPhone.token as string;
+    const meta = await api<MetaResponse>(stack.baseUrl, "GET", "/v1/meta", {
+      protocol: null,
+    });
+    const serverVersion = meta.body.protocolVersion;
     const missing = await api<{ error: string; protocolVersion: number }>(
       stack.baseUrl,
       "GET",
@@ -267,12 +272,12 @@ describe("lite-server x @lite/core contract", {
       "/v1/sync/pull",
       {
         token,
-        protocol: String(PROTOCOL_VERSION + 1),
+        protocol: String(serverVersion + 1),
       },
     );
     assert.equal(tooNew.status, 400);
     assert.equal(tooNew.body.error, "protocol_too_new");
-    assert.equal(tooNew.body.protocolVersion, PROTOCOL_VERSION);
+    assert.equal(tooNew.body.protocolVersion, serverVersion);
 
     const tooOld = await api<{ error: string; minProtocolVersion: number }>(
       stack.baseUrl,
@@ -301,17 +306,17 @@ describe("lite-server x @lite/core contract", {
       oldRes.errorBody?.minProtocolVersion,
       tooOld.body.minProtocolVersion,
     );
-    const newRes = await transport.push({ ops: [] }, PROTOCOL_VERSION + 1);
+    const newRes = await transport.push({ ops: [] }, serverVersion + 1);
     assert.ok(!newRes.ok && newRes.kind === "http");
     assert.equal(newRes.status, 400);
     assert.equal(newRes.errorBody?.error, "protocol_too_new");
-    assert.equal(newRes.errorBody?.protocolVersion, PROTOCOL_VERSION);
+    assert.equal(newRes.errorBody?.protocolVersion, serverVersion);
 
     // An engine built for a newer protocol blocks on /v1/meta before sending anything.
     const futureEngine = new SyncEngine({
       store: new MemorySyncStore(),
       transport,
-      protocolVersion: PROTOCOL_VERSION + 1,
+      protocolVersion: serverVersion + 1,
       recomputePrs: async () => {},
     });
     const blocked = await futureEngine.runCycle();
@@ -323,7 +328,7 @@ describe("lite-server x @lite/core contract", {
     // The live socket completes the upgrade, then closes with 4426 / 4400.
     for (const [version, code] of [
       [0, WS_CLOSE_PROTOCOL_TOO_OLD],
-      [PROTOCOL_VERSION + 1, WS_CLOSE_PROTOCOL_TOO_NEW],
+      [serverVersion + 1, WS_CLOSE_PROTOCOL_TOO_NEW],
     ] as const) {
       // Registered through device() so teardown disconnects it if waitFor throws.
       const probe = device(`probe-${version}`, bobPhone.session);
