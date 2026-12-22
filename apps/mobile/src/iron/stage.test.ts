@@ -105,15 +105,19 @@ describe("stage", () => {
     s.set([plate()]);
     s.set([plate({ pos: [120, 200, 0] })]);
     let ms = 1000;
-    let n = 0;
-    while (queue.length > 0 && n < 1000) {
-      queue.shift()?.((ms += 16));
-      n++;
-    }
-    expect(n).toBeLessThan(200);
+    const drain = () => {
+      let n = 0;
+      while (queue.length > 0 && n < 1000) {
+        ms += 16;
+        queue.shift()?.(ms);
+        n++;
+      }
+      return n;
+    };
+    expect(drain()).toBeLessThan(200);
     const drawn = s.frames;
     s.set([plate({ pos: [120, 200, 0] })]);
-    while (queue.length > 0) queue.shift()?.((ms += 16));
+    drain();
     expect(s.frames - drawn).toBeLessThanOrEqual(2);
   });
 
