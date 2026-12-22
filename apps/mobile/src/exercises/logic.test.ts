@@ -19,6 +19,7 @@ import {
   patchFields,
   pickerSections,
   RECENT_IN_PICKER,
+  splitName,
   toggleMuscle,
 } from "./logic";
 
@@ -313,5 +314,19 @@ describe("custom exercise drafts", () => {
     // Tidying spaces in a name nobody touched sends nothing.
     const spaced = { ...baseline, name: "Zercher  carry" };
     expect(patchFields(spaced, spaced, "Zercher carry")).toEqual({});
+  });
+});
+
+describe("splitName", () => {
+  it("puts the grip under the name, and the equipment only when it's news", () => {
+    expect(splitName("Barbell Bench Press - Medium Grip", "Barbell")).toEqual({
+      title: "Barbell Bench Press",
+      detail: "Medium Grip",
+    });
+    expect(splitName("Romanian Deadlift", "Barbell").detail).toBe("Barbell");
+    expect(splitName("3/4 Sit-Up")).toEqual({
+      title: "3/4 Sit-Up",
+      detail: null,
+    });
   });
 });

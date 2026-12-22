@@ -127,7 +127,8 @@ export default function ImportHevyScreen() {
         person: me,
         at: [0, 0],
         move: POSE[kind],
-        heat: fraction === null ? own : filled(fraction),
+        // The body fills as rows land, then shows what is really warm again.
+        heat: fraction === null || kind === "done" ? own : filled(fraction),
         ring:
           fraction === null || kind === "done"
             ? null
@@ -441,7 +442,7 @@ function PreviewStep({
       {counts.afterFirstLiteWorkout > 0 && (
         <Act
           icon="plus"
-          label={`Also ${plural(counts.afterFirstLiteWorkout, "workout")} ${since ? `from ${since} on` : "since you started lite"}`}
+          label={`Also ${counts.afterFirstLiteWorkout.toLocaleString("en-US")} since ${since ?? "you started lite"}`}
           spoken={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
           hint="Probably logged in both apps"
           right={include ? undefined : "Maybe in both apps"}

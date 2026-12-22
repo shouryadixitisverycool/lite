@@ -13,7 +13,6 @@ import { COLD, heatForExercise, heatOf, readMuscles } from "@/crew/heat";
 import { MiniBody } from "@/crew/mini";
 import { Mark, Place } from "@/crew/place";
 import { BodyRow } from "@/crew/rows";
-import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { useRoutineActions } from "@/routines/actions";

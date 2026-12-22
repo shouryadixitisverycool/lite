@@ -2,8 +2,9 @@
 // so they look the same on every platform and work in the web preview.
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { stage } from "@/stage/stage";
 import { Haptic } from "./haptic";
-import { Bar, Sheet, T } from "./kit";
+import { Bar, RoomContext, Sheet, T } from "./kit";
 
 export interface Question {
   title: string;
@@ -14,14 +15,18 @@ export interface Question {
   destructive?: boolean | undefined;
 }
 
-type Asked = Question & { answer(yes: boolean): void };
+type Asked = Question & {
+  room: ReturnType<typeof stageRoom>;
+  answer(yes: boolean): void;
+};
+const stageRoom = () => stage.showing;
 let show: ((q: Asked) => void) | null = null;
 
 export function ask(q: Question): Promise<boolean> {
   return new Promise((resolve) => {
     if (!show) return resolve(false);
     if (q.confirm === undefined || q.destructive) Haptic.refuse();
-    show({ ...q, answer: resolve });
+    show({ ...q, room: stageRoom(), answer: resolve });
   });
 }
 
@@ -42,32 +47,39 @@ export function AskHost() {
     q?.answer(yes);
     setQueue((all) => all.slice(1));
   };
+  const cancel = shown?.cancel ?? (shown?.confirm ? "Cancel" : "OK");
+  // Long words get a line each instead of being cut off.
+  const stacked = Math.max(cancel.length, shown?.confirm?.length ?? 0) > 7;
+  const cell = stacked ? null : { flex: 1 };
   return (
-    <Sheet
-      visible={q !== undefined}
-      onClose={() => answer(false)}
-      title={shown?.title}
-    >
-      {shown?.message ? <T>{shown.message}</T> : null}
-      <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
-        <View style={{ flex: 1 }}>
-          <Bar
-            tone="pad"
-            label={shown?.cancel ?? (shown?.confirm ? "Cancel" : "OK")}
-            onPress={() => answer(false)}
-          />
-        </View>
-        {shown?.confirm ? (
-          <View style={{ flex: 1 }}>
-            <Bar
-              tone="solid"
-              label={shown.confirm}
-              {...(shown.destructive && { icon: "trash" as const })}
-              onPress={() => answer(true)}
-            />
+    <RoomContext value={shown?.room ?? null}>
+      <Sheet
+        visible={q !== undefined}
+        onClose={() => answer(false)}
+        title={shown?.title}
+      >
+        {shown?.message ? <T>{shown.message}</T> : null}
+        <View
+          style={{
+            flexDirection: stacked ? "column-reverse" : "row",
+            gap: 10,
+            marginTop: 8,
+          }}
+        >
+          <View style={cell}>
+            <Bar tone="pad" label={cancel} onPress={() => answer(false)} />
           </View>
-        ) : null}
-      </View>
-    </Sheet>
+          {shown?.confirm ? (
+            <View style={cell}>
+              <Bar
+                tone="solid"
+                label={shown.confirm}
+                onPress={() => answer(true)}
+              />
+            </View>
+          ) : null}
+        </View>
+      </Sheet>
+    </RoomContext>
   );
 }

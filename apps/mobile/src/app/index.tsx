@@ -227,13 +227,14 @@ export default function CrewScreen() {
     if (at === null) {
       const used = SPOTS.slice(0, Math.min(order.length - 1, SPOTS.length));
       const deep = Math.min(...used.map(([, z]) => z));
-      const wide = Math.max(1, ...used.map(([x]) => Math.abs(x)));
+      const xs = [MINE[0], ...used.map(([x]) => x)];
+      const [west, east] = [Math.min(...xs), Math.max(...xs)];
       const middle = (MINE[1] + deep) / 2;
       return {
-        at: [0, 0.82, middle],
+        at: [(west + east) / 2, 0.82, middle],
         height: 2.3 + (MINE[1] - deep) * 0.42,
-        width: wide * 2 + 1.35,
-        pitch: 0.36,
+        width: east - west + 1.35,
+        pitch: used.length < 2 ? 0.2 : 0.36,
       };
     }
     const f = figures.find((x) => x.id === at);
@@ -444,29 +445,32 @@ export default function CrewScreen() {
           onPress={() => router.push("/add-friend")}
         />
       ) : (
-        <View style={styles.go}>
-          <Key
-            icon="plans"
-            label="Routines"
-            size={60}
-            onPress={() => router.push("/routines")}
-          />
-          <View style={styles.fill}>
-            <Bar
-              icon="lift"
-              label={rest ? rest.label : view ? "Back" : "Start"}
-              spoken={view ? "Back to your workout" : "Start a workout"}
-              haptic="confirm"
-              onPress={start}
+        <>
+          {at === me.id && <Self crew={crew} onOpen={() => open(me.id)} />}
+          <View style={styles.go}>
+            <Key
+              icon="plans"
+              label="Routines"
+              size={60}
+              onPress={() => router.push("/routines")}
+            />
+            <View style={styles.fill}>
+              <Bar
+                icon="lift"
+                label={rest ? rest.label : view ? "Back" : "Start"}
+                spoken={view ? "Back to your workout" : "Start a workout"}
+                haptic="confirm"
+                onPress={start}
+              />
+            </View>
+            <Key
+              icon="podium"
+              label="Leaderboards"
+              size={60}
+              onPress={() => router.push("/leaderboards")}
             />
           </View>
-          <Key
-            icon="podium"
-            label="Leaderboards"
-            size={60}
-            onPress={() => router.push("/leaderboards")}
-          />
-        </View>
+        </>
       )}
       {added && at === null ? (
         <Press
@@ -478,7 +482,9 @@ export default function CrewScreen() {
           <T as="title">{added}</T>
         </Press>
       ) : null}
-      {at === null && <Week crew={crew} people={people} />}
+      {(at === null || at === me.id) && (
+        <Week crew={crew} people={at === null ? people : NOBODY} />
+      )}
       {at === null && people.length > 0 && <Lately crew={crew} />}
     </Place>
   );
@@ -752,6 +758,48 @@ function Near({
   );
 }
 
+/** You, up close: what you did last, and the way to your page. */
+function Self({ crew, onOpen }: { crew: Crew; onOpen: () => void }) {
+  const app = useAppStore();
+  const room = useRoom();
+  const read = useCallback(
+    (db: SqlDatabase) =>
+      db.all<{ title: string; at: number }>(
+        "SELECT title, started_at_ms AS at FROM workouts WHERE owner_id = ? AND finished_at IS NOT NULL ORDER BY started_at_ms DESC LIMIT 1",
+        [app.ownerId],
+      ),
+    [app.ownerId],
+  );
+  const { data } = useFocusedRead(read, {
+    errorTitle: "Couldn't load your last workout",
+  });
+  const last = data?.[0];
+  const did = last
+    ? [last.title.trim() || "Workout", whenLabel(Number(last.at), crew.nowMs)]
+        .filter(Boolean)
+        .join("  ")
+    : null;
+  return (
+    <Press
+      label={["Your page", did].filter(Boolean).join(". ")}
+      onPress={onOpen}
+      style={styles.self}
+    >
+      <View style={styles.fill}>
+        <T as="big">You</T>
+        {did && (
+          <T as="small" tone="soft" numberOfLines={1}>
+            {did}
+          </T>
+        )}
+      </View>
+      <Icon name="next" color={room.ink} size={26} />
+    </Press>
+  );
+}
+
+const NOBODY: readonly FriendOverview[] = [];
+
 /** Who trained on which day: their heads, stacked on it. Today is last. */
 function Week({
   crew,
@@ -882,6 +930,7 @@ function Lately({ crew }: { crew: Crew }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  self: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60 },
   go: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { alignItems: "center" },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },

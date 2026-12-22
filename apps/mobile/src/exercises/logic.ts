@@ -290,3 +290,19 @@ export function patchFields(
     patch.secondaryMuscles = [...draft.secondaryMuscles];
   return patch;
 }
+
+/** "Barbell Bench Press - Medium Grip" as a title and a quieter line under it. */
+export function splitName(
+  name: string,
+  equipment?: string | null,
+): { title: string; detail: string | null } {
+  const at = name.indexOf(" - ");
+  const title = at > 0 ? name.slice(0, at) : name;
+  const detail = [
+    at > 0 ? name.slice(at + 3) : null,
+    equipment && !title.toLowerCase().includes(equipment.toLowerCase())
+      ? equipment
+      : null,
+  ].filter(Boolean);
+  return { title, detail: detail.length > 0 ? detail.join("  ") : null };
+}

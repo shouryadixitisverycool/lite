@@ -178,7 +178,7 @@ export default function LeaderboardsScreen() {
   const camera = useMemo<CameraSpec>(
     () => ({
       at: [
-        standing.length === 2 || standing.length === 4 ? -0.42 : 0,
+        standing.length === 2 ? -0.42 : standing.length === 4 ? -0.3 : 0,
         1.42,
         -0.2,
       ],
@@ -187,7 +187,7 @@ export default function LeaderboardsScreen() {
         standing.length > 4
           ? 4.1
           : standing.length > 3
-            ? 3.3
+            ? 3.45
             : standing.length > 2
               ? 2.5
               : 1.9,

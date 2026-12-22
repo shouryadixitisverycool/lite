@@ -139,7 +139,7 @@ function Doorstep({
         figures,
         camera,
         room,
-        inset: { top: insets.top + 12, bottom: height - window - 26 },
+        inset: { top: insets.top + 12, bottom: height - window + 2 },
       }),
       [figures, camera, room, insets.top, height, window],
     ),

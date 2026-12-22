@@ -233,6 +233,11 @@ export class StageEngine {
     this.wake();
   }
 
+  /** The colours on screen, for a question that opens over them. */
+  get showing(): Room | null {
+    return this.scene?.room ?? null;
+  }
+
   private enter(spec: FigureSpec, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
     this.target(spec, 0, null, pose);

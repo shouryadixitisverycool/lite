@@ -204,7 +204,7 @@ export default function FriendProfileScreen() {
               <View style={{ flex: 1 }}>
                 <Bar
                   icon="lift"
-                  label={`${activity.completedSetCount}  ${elapsed ?? ""}`}
+                  label={elapsed ?? "Watch"}
                   spoken={`Training now, ${countLabel(activity.completedSetCount, "set")}, ${elapsed ?? ""}. Watch`}
                   onPress={() =>
                     router.push({

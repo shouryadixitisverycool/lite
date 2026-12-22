@@ -114,6 +114,8 @@ export function Dial(props: DialProps) {
   const shown = draft ?? props.value;
   const text = props.format(shown);
   const soft = props.suggested && draft === null;
+  /** Nothing typed, and nothing from last time either. */
+  const empty = soft && props.value === 0;
   return (
     <View
       style={[styles.dial, { backgroundColor: room.pad }]}
@@ -129,7 +131,9 @@ export function Dial(props: DialProps) {
         accessibilityRole="adjustable"
         accessibilityLabel={props.name}
         accessibilityHint="Double tap to type"
-        accessibilityValue={{ text: soft ? `${text}, from last time` : text }}
+        accessibilityValue={{
+          text: empty ? "Not set" : soft ? `${text}, from last time` : text,
+        }}
         accessibilityActions={[
           { name: "increment" },
           { name: "decrement" },
@@ -161,7 +165,7 @@ export function Dial(props: DialProps) {
           {text}
         </T>
         <View style={styles.unit}>
-          {soft && <Icon name="clock" size={14} color={room.soft} />}
+          {soft && !empty && <Icon name="clock" size={14} color={room.soft} />}
           <T as="small" tone="soft">
             {[props.unit, props.aside].filter(Boolean).join("  ")}
           </T>

@@ -16,6 +16,7 @@ import {
   NO_FILTER,
   type PickerFilter,
   pickerSections,
+  splitName,
 } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
@@ -30,8 +31,8 @@ import { BodyRow } from "./rows";
 import { TurnHint } from "./turn-hint";
 
 const CAMERA: CameraSpec = {
-  at: [0, 0.94, 0],
-  height: 1.95,
+  at: [0, 0.88, 0],
+  height: 2.12,
   width: 1.2,
   pitch: 0.08,
 };
@@ -143,7 +144,7 @@ export function Finder({
         }
         over={
           !turned && !small ? (
-            <Follow id={me.id} point="feet" dy={-6} width={60}>
+            <Follow id={me.id} point="feet" dy={-10} width={60}>
               <TurnHint />
             </Follow>
           ) : null
@@ -266,17 +267,19 @@ export function Finder({
                       limit !== undefined &&
                       picked.length >= limit &&
                       n < 0;
+                    const { title, detail } = splitName(
+                      item.name,
+                      item.equipment ? equipmentLabel(item.equipment) : null,
+                    );
                     return (
                       <BodyRow
                         person={me}
                         heat={heatForExercise(item)}
                         crop
                         size={54}
-                        title={item.name}
+                        title={title}
                         sub={[
-                          item.equipment
-                            ? equipmentLabel(item.equipment)
-                            : null,
+                          detail,
                           item.source === "custom" ? "yours" : null,
                           item.archived ? "archived" : null,
                         ]

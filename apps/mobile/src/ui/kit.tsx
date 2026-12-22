@@ -39,7 +39,7 @@ import {
 import { Haptic } from "./haptic";
 import { Icon, type IconName } from "./icon";
 
-const RoomContext = createContext<Room | null>(null);
+export const RoomContext = createContext<Room | null>(null);
 
 /** The colours of the space this is in. Outside any person's room, the shared one. */
 export function useRoom(): Room {

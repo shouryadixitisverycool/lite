@@ -79,7 +79,10 @@ export function ServerSection() {
           <>
             <T
               as="huge"
-              style={styles.code}
+              style={[
+                styles.code,
+                { fontSize: Math.min(60, 380 / invite.code.length) },
+              ]}
               numberOfLines={1}
               adjustsFontSizeToFit
               selectable

@@ -79,7 +79,7 @@ export function Place({
       figures,
       camera,
       room,
-      inset: { top: insets.top + 12, bottom: height - window - 26 },
+      inset: { top: insets.top + 12, bottom: height - window + 2 },
       ...(floor && { floor }),
     }),
     [figures, camera, room, insets.top, height, window, floor],

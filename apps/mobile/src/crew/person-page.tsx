@@ -49,8 +49,8 @@ export interface Best {
 }
 
 const CAMERA: CameraSpec = {
-  at: [0, 0.94, 0],
-  height: 2.02,
+  at: [0, 0.88, 0],
+  height: 2.16,
   width: 1.2,
   pitch: 0.1,
 };
@@ -189,7 +189,7 @@ export function PersonPage({
       }
       over={
         hintTurn && !turned ? (
-          <Follow id={person.id} point="feet" dy={2} width={80}>
+          <Follow id={person.id} point="feet" dy={-8} width={80}>
             <Turn />
           </Follow>
         ) : null

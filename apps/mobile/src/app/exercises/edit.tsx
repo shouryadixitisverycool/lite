@@ -40,8 +40,8 @@ import { Haptic } from "@/ui/haptic";
 import { Act, Bar, Field, Key, T, Token } from "@/ui/kit";
 
 const CAMERA: CameraSpec = {
-  at: [0, 0.94, 0],
-  height: 1.95,
+  at: [0, 0.88, 0],
+  height: 2.12,
   width: 1.2,
   pitch: 0.08,
 };
@@ -171,7 +171,7 @@ function Form({
       }
       over={
         !turned ? (
-          <Follow id={me.id} point="feet" dy={-6} width={60}>
+          <Follow id={me.id} point="feet" dy={-10} width={60}>
             <TurnHint />
           </Follow>
         ) : null

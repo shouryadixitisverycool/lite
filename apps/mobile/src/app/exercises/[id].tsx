@@ -21,6 +21,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import { setCustomExerciseArchived } from "@/exercises/data";
+import { splitName } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { countLabel } from "@/friends/stats";
 import {
@@ -175,6 +176,10 @@ export default function ExerciseDetailsScreen() {
   const metric =
     picked !== null && metrics.includes(picked) ? picked : metrics[0];
   const summary = progress?.summary;
+  const named = splitName(
+    exercise.name,
+    exercise.equipment ? equipmentLabel(exercise.equipment) : null,
+  );
   return (
     <Place
       person={me}
@@ -244,14 +249,15 @@ export default function ExerciseDetailsScreen() {
       <View>
         <T
           as="title"
-          style={{ fontSize: 22, lineHeight: 27 }}
+          style={{ fontSize: 26, lineHeight: 30 }}
           accessibilityRole="header"
+          accessibilityLabel={exercise.name}
         >
-          {exercise.name}
+          {named.title}
         </T>
         <T as="small" tone="soft">
           {[
-            exercise.equipment ? equipmentLabel(exercise.equipment) : null,
+            named.detail,
             exercise.kind === "weightReps"
               ? null
               : exerciseKindLabel(exercise.kind),
