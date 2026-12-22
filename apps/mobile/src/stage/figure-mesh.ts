@@ -1,4 +1,10 @@
-import { INDEX_COUNT, INDICES, PARTS, VERTEX_COUNT, VERTICES } from "./figure-data";
+import {
+  INDEX_COUNT,
+  INDICES,
+  PARTS,
+  VERTEX_COUNT,
+  VERTICES,
+} from "./figure-data";
 
 export const STRIDE = 16;
 
@@ -54,7 +60,8 @@ export function figureMesh(): FigureMesh {
     const [firstIndex, indexCount] = p.index;
     // Swap two corners of each triangle, since mirroring turned them around.
     for (let i = 0; i < indexCount; i += 3) {
-      const at = (k: number) => (srcIndex[firstIndex + i + k] as number) - first + v;
+      const at = (k: number) =>
+        (srcIndex[firstIndex + i + k] as number) - first + v;
       indices[n++] = at(0);
       indices[n++] = at(2);
       indices[n++] = at(1);

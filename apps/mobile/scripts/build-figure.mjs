@@ -95,7 +95,13 @@ function smin(a, b, k) {
 const both = (pods) =>
   pods.flatMap((p) => [
     p,
-    { ...p, twin: true, f: -p.f, c: [-p.c[0], p.c[1], p.c[2]], rot: p.rot ? -p.rot : undefined },
+    {
+      ...p,
+      twin: true,
+      f: -p.f,
+      c: [-p.c[0], p.c[1], p.c[2]],
+      rot: p.rot ? -p.rot : undefined,
+    },
   ]);
 
 const torso = {
@@ -114,21 +120,79 @@ const torso = {
   },
   pods: [
     // One oval belly. No six-pack to live up to, and a chest that is a place, not a shape.
-    { m: "abdominals", f: 0, c: [0, 1.105, 0.06], r: [0.085, 0.132, 0.05], p: [0.088, 0.138] },
+    {
+      m: "abdominals",
+      f: 0,
+      c: [0, 1.105, 0.06],
+      r: [0.085, 0.132, 0.05],
+      p: [0.088, 0.138],
+    },
     ...both([
       // Only the volume. What you see is the one band in `petals`.
-      { m: "chest", c: [0.078, 1.332, 0.036], r: [0.076, 0.07, 0.058], rot: 0.25 },
-      { m: "lats", f: 138, c: [0.104, 1.215, -0.046], r: [0.062, 0.115, 0.058], p: [0.062, 0.112], rot: -0.12 },
-      { m: "middle_back", f: 180, c: [0.045, 1.315, -0.066], r: [0.046, 0.076, 0.044], p: [0.038, 0.07], rot: -0.06 },
-      { m: "traps", f: 180, c: [0.075, 1.428, -0.03], r: [0.072, 0.036, 0.05], p: [0.066, 0.034], rot: -0.22 },
-      { m: "lower_back", f: 180, c: [0.045, 1.085, -0.06], r: [0.042, 0.086, 0.046], p: [0.036, 0.078] },
-      { m: "glutes", f: 172, c: [0.08, 0.93, -0.056], r: [0.078, 0.08, 0.058], p: [0.068, 0.07], rot: 0.1 },
-      { m: "abductors", f: 90, c: [0.132, 0.965, 0.014], r: [0.038, 0.07, 0.06], p: [0.05, 0.062] },
+      {
+        m: "chest",
+        c: [0.078, 1.332, 0.036],
+        r: [0.076, 0.07, 0.058],
+        rot: 0.25,
+      },
+      {
+        m: "lats",
+        f: 138,
+        c: [0.104, 1.215, -0.046],
+        r: [0.062, 0.115, 0.058],
+        p: [0.062, 0.112],
+        rot: -0.12,
+      },
+      {
+        m: "middle_back",
+        f: 180,
+        c: [0.045, 1.315, -0.066],
+        r: [0.046, 0.076, 0.044],
+        p: [0.038, 0.07],
+        rot: -0.06,
+      },
+      {
+        m: "traps",
+        f: 180,
+        c: [0.075, 1.428, -0.03],
+        r: [0.072, 0.036, 0.05],
+        p: [0.066, 0.034],
+        rot: -0.22,
+      },
+      {
+        m: "lower_back",
+        f: 180,
+        c: [0.045, 1.085, -0.06],
+        r: [0.042, 0.086, 0.046],
+        p: [0.036, 0.078],
+      },
+      {
+        m: "glutes",
+        f: 172,
+        c: [0.08, 0.93, -0.056],
+        r: [0.078, 0.08, 0.058],
+        p: [0.068, 0.07],
+        rot: 0.1,
+      },
+      {
+        m: "abductors",
+        f: 90,
+        c: [0.132, 0.965, 0.014],
+        r: [0.038, 0.07, 0.06],
+        p: [0.05, 0.062],
+      },
     ]),
   ],
   // The chest is one band across the body, never two spots.
   petals: [
-    { m: "chest", f: 0, c: [0, 1.345, 0.05], r: [0.15, 0.05, 0.06], p: [0.148, 0.05], touch: [-0.075, 0.075] },
+    {
+      m: "chest",
+      f: 0,
+      c: [0, 1.345, 0.05],
+      r: [0.15, 0.05, 0.06],
+      p: [0.148, 0.05],
+      touch: [-0.075, 0.075],
+    },
   ],
   box: [-0.28, 0.76, -0.2, 0.28, 1.58, 0.19],
   weights: (p) => {
@@ -145,7 +209,13 @@ const neck = {
   bones: [3],
   base: (p) => cone(p, [0, 1.455, -0.002], [0, 1.58, 0.004], 0.054, 0.052),
   pods: both([
-    { m: "neck", f: 70, p: [0.034, 0.036], c: [0.03, 1.512, 0.004], r: [0.032, 0.04, 0.05] },
+    {
+      m: "neck",
+      f: 70,
+      p: [0.034, 0.036],
+      c: [0.03, 1.512, 0.004],
+      r: [0.032, 0.04, 0.05],
+    },
   ]),
   box: [-0.12, 1.36, -0.12, 0.12, 1.68, 0.12],
 };
@@ -153,11 +223,30 @@ const neck = {
 const upperArm = {
   bones: [4],
   mirror: 2,
-  base: (p) => cone(p, [0.205, 1.41, -0.005], [0.205, 1.125, -0.005], 0.062, 0.048),
+  base: (p) =>
+    cone(p, [0.205, 1.41, -0.005], [0.205, 1.125, -0.005], 0.062, 0.048),
   pods: [
-    { m: "shoulders", f: 80, p: [0.058, 0.074], c: [0.224, 1.396, -0.004], r: [0.052, 0.074, 0.066] },
-    { m: "biceps", f: 4, p: [0.046, 0.082], c: [0.205, 1.232, 0.021], r: [0.043, 0.078, 0.04] },
-    { m: "triceps", f: 176, p: [0.047, 0.09], c: [0.205, 1.24, -0.031], r: [0.044, 0.09, 0.04] },
+    {
+      m: "shoulders",
+      f: 80,
+      p: [0.058, 0.074],
+      c: [0.224, 1.396, -0.004],
+      r: [0.052, 0.074, 0.066],
+    },
+    {
+      m: "biceps",
+      f: 4,
+      p: [0.046, 0.082],
+      c: [0.205, 1.232, 0.021],
+      r: [0.043, 0.078, 0.04],
+    },
+    {
+      m: "triceps",
+      f: 176,
+      p: [0.047, 0.09],
+      c: [0.205, 1.24, -0.031],
+      r: [0.044, 0.09, 0.04],
+    },
   ],
   box: [0.1, 1.04, -0.12, 0.33, 1.52, 0.12],
 };
@@ -165,7 +254,13 @@ const forearm = {
   bones: [5],
   mirror: 2,
   base: (p) => {
-    const d = cone(p, [0.205, 1.125, -0.005], [0.205, 0.89, 0.002], 0.0445, 0.041);
+    const d = cone(
+      p,
+      [0.205, 1.125, -0.005],
+      [0.205, 0.89, 0.002],
+      0.0445,
+      0.041,
+    );
     // A mitten: one round shape and a thumb.
     const hand = ellipsoid(p, [0.205, 0.815, 0.008], [0.043, 0.066, 0.055]);
     return smin(
@@ -174,7 +269,15 @@ const forearm = {
       0.02,
     );
   },
-  pods: [{ m: "forearms", f: 75, p: [0.044, 0.08], c: [0.219, 1.02, -0.001], r: [0.044, 0.085, 0.05] }],
+  pods: [
+    {
+      m: "forearms",
+      f: 75,
+      p: [0.044, 0.08],
+      c: [0.219, 1.02, -0.001],
+      r: [0.044, 0.085, 0.05],
+    },
+  ],
   box: [0.1, 0.7, -0.1, 0.31, 1.21, 0.13],
 };
 const thigh = {
@@ -182,9 +285,28 @@ const thigh = {
   mirror: 3,
   base: (p) => cone(p, [0.098, 0.915, 0], [0.098, 0.49, 0], 0.092, 0.062),
   pods: [
-    { m: "quadriceps", f: 8, p: [0.07, 0.155], c: [0.105, 0.705, 0.034], r: [0.064, 0.152, 0.056] },
-    { m: "adductors", f: -82, p: [0.052, 0.098], c: [0.05, 0.775, -0.002], r: [0.044, 0.1, 0.058], rot: -0.08 },
-    { m: "hamstrings", f: 178, p: [0.068, 0.145], c: [0.1, 0.69, -0.034], r: [0.062, 0.142, 0.053] },
+    {
+      m: "quadriceps",
+      f: 8,
+      p: [0.07, 0.155],
+      c: [0.105, 0.705, 0.034],
+      r: [0.064, 0.152, 0.056],
+    },
+    {
+      m: "adductors",
+      f: -82,
+      p: [0.052, 0.098],
+      c: [0.05, 0.775, -0.002],
+      r: [0.044, 0.1, 0.058],
+      rot: -0.08,
+    },
+    {
+      m: "hamstrings",
+      f: 178,
+      p: [0.068, 0.145],
+      c: [0.1, 0.69, -0.034],
+      r: [0.062, 0.142, 0.053],
+    },
   ],
   box: [-0.04, 0.4, -0.13, 0.23, 1.04, 0.14],
 };
@@ -192,7 +314,15 @@ const shin = {
   bones: [9],
   mirror: 3,
   base: (p) => cone(p, [0.098, 0.49, 0], [0.098, 0.085, -0.012], 0.0575, 0.047),
-  pods: [{ m: "calves", f: 178, p: [0.058, 0.108], c: [0.1, 0.335, -0.028], r: [0.058, 0.108, 0.05] }],
+  pods: [
+    {
+      m: "calves",
+      f: 178,
+      p: [0.058, 0.108],
+      c: [0.1, 0.335, -0.028],
+      r: [0.058, 0.108, 0.05],
+    },
+  ],
   box: [0, 0, -0.12, 0.2, 0.6, 0.11],
 };
 const foot = {
@@ -200,7 +330,11 @@ const foot = {
   mirror: 3,
   base: (p) => {
     let d = cone(p, [0.098, 0.085, -0.012], [0.1, 0.06, 0.0], 0.044, 0.05);
-    d = smin(d, cone(p, [0.098, 0.044, -0.035], [0.106, 0.04, 0.115], 0.046, 0.052), 0.03);
+    d = smin(
+      d,
+      cone(p, [0.098, 0.044, -0.035], [0.106, 0.04, 0.115], 0.046, 0.052),
+      0.03,
+    );
     // Flat sole.
     return Math.max(d, 0.003 - p[1]);
   },
@@ -209,7 +343,10 @@ const foot = {
 };
 
 /** What gets lit and touched: every pod with a petal, plus the ones that are only a petal. */
-const petalsOf = (part) => [...part.pods.filter((x) => x.p), ...(part.petals ?? [])];
+const petalsOf = (part) => [
+  ...part.pods.filter((x) => x.p),
+  ...(part.petals ?? []),
+];
 
 function podDistance(pod, p) {
   return ellipsoid(p, pod.c, pod.r, pod.rot);
@@ -217,7 +354,10 @@ function podDistance(pod, p) {
 function field(part, p) {
   let d = Number.POSITIVE_INFINITY;
   for (const pod of part.pods)
-    d = d === Number.POSITIVE_INFINITY ? podDistance(pod, p) : smin(d, podDistance(pod, p), 0.02);
+    d =
+      d === Number.POSITIVE_INFINITY
+        ? podDistance(pod, p)
+        : smin(d, podDistance(pod, p), 0.02);
   const base = part.base(p);
   return d === Number.POSITIVE_INFINITY ? base : smin(d, base, 0.028);
 }
@@ -296,7 +436,8 @@ function mesh(part, step) {
           for (const axis of [1, 2, 4]) {
             if (a & axis) continue;
             const b = a | axis;
-            const vb = grid[at(i + (b & 1), j + ((b >> 1) & 1), k + ((b >> 2) & 1))];
+            const vb =
+              grid[at(i + (b & 1), j + ((b >> 1) & 1), k + ((b >> 2) & 1))];
             if (va < 0 === vb < 0) continue;
             const t = va / (va - vb);
             sum[0] += ai + (axis === 1 ? t : 0);
@@ -330,11 +471,29 @@ function mesh(part, step) {
       for (let i = 1; i < nx - 1; i++) {
         const v = grid[at(i, j, k)] < 0;
         if (v !== grid[at(i + 1, j, k)] < 0)
-          quad(vertAt[at(i, j - 1, k - 1)], vertAt[at(i, j, k - 1)], vertAt[at(i, j - 1, k)], vertAt[at(i, j, k)], !v);
+          quad(
+            vertAt[at(i, j - 1, k - 1)],
+            vertAt[at(i, j, k - 1)],
+            vertAt[at(i, j - 1, k)],
+            vertAt[at(i, j, k)],
+            !v,
+          );
         if (v !== grid[at(i, j + 1, k)] < 0)
-          quad(vertAt[at(i - 1, j, k - 1)], vertAt[at(i - 1, j, k)], vertAt[at(i, j, k - 1)], vertAt[at(i, j, k)], !v);
+          quad(
+            vertAt[at(i - 1, j, k - 1)],
+            vertAt[at(i - 1, j, k)],
+            vertAt[at(i, j, k - 1)],
+            vertAt[at(i, j, k)],
+            !v,
+          );
         if (v !== grid[at(i, j, k + 1)] < 0)
-          quad(vertAt[at(i - 1, j - 1, k)], vertAt[at(i, j - 1, k)], vertAt[at(i - 1, j, k)], vertAt[at(i, j, k)], !v);
+          quad(
+            vertAt[at(i - 1, j - 1, k)],
+            vertAt[at(i, j - 1, k)],
+            vertAt[at(i - 1, j, k)],
+            vertAt[at(i, j, k)],
+            !v,
+          );
       }
   return { verts, tris, f };
 }
@@ -347,7 +506,10 @@ const ranges = [];
 let vertexCount = 0;
 const clamp8 = (v) => Math.max(0, Math.min(255, Math.round(v)));
 for (const part of parts) {
-  const { verts, tris, f } = mesh(part, part === foot || part === forearm ? 0.015 : STEP);
+  const { verts, tris, f } = mesh(
+    part,
+    part === foot || part === forearm ? 0.015 : STEP,
+  );
   const first = vertexCount;
   const firstIndex = indices.length;
   for (const p of verts) {
@@ -359,7 +521,9 @@ for (const part of parts) {
     }
     const ao = Math.max(0, 1 - occ * 0.75);
     const [m, u, v] = muscleAt(part, p, n);
-    const [a, b, w] = part.weights ? part.weights(p) : [part.bones[0], part.bones[0], 1];
+    const [a, b, w] = part.weights
+      ? part.weights(p)
+      : [part.bones[0], part.bones[0], 1];
     const buf = Buffer.alloc(16);
     buf.writeInt16LE(Math.round(p[0] * 16000), 0);
     buf.writeInt16LE(Math.round(p[1] * 16000), 2);
@@ -400,11 +564,22 @@ for (const part of parts) {
       pod.c[1],
       pod.c[2] + (dir[2] / l) * pod.r[2] * 0.8,
     ];
-    const bone = part.weights ? (([a, b, w]) => (w > 0.5 ? a : b))(part.weights(p)) : part.bones[0];
+    const bone = part.weights
+      ? (([a, b, w]) => (w > 0.5 ? a : b))(part.weights(p))
+      : part.bones[0];
     const n = [dir[0] / l, 0, dir[2] / l];
     anchors.push([mi(pod.m), bone, ...p, ...n]);
     if (part.mirror)
-      anchors.push([mi(pod.m), bone + part.mirror, -p[0], p[1], p[2], -n[0], 0, n[2]]);
+      anchors.push([
+        mi(pod.m),
+        bone + part.mirror,
+        -p[0],
+        p[1],
+        p[2],
+        -n[0],
+        0,
+        n[2],
+      ]);
   }
 }
 
@@ -455,7 +630,8 @@ function flat(view) {
         // A little daylight between the arms and the body.
         const isArm = part === upperArm || part === forearm;
         const splay = isArm ? 0.035 + ARM + Math.max(0, 1.41 - y) * 0.13 : 0;
-        const legGap = part === thigh || part === shin || part === foot ? 0.012 : 0;
+        const legGap =
+          part === thigh || part === shin || part === foot ? 0.012 : 0;
         const x = mirror ? -sx - splay - legGap : sx - splay - legGap;
         if (x < bx0 || x > bx1) continue;
         // March toward the body from the viewer's side.
@@ -477,7 +653,11 @@ function flat(view) {
         if (near <= depth[at]) continue;
         depth[at] = near;
         const hitP = [x, y, z];
-        const [m, u, v] = muscleAt(part, hitP, gradient((q) => field(part, q), hitP));
+        const [m, u, v] = muscleAt(
+          part,
+          hitP,
+          gradient((q) => field(part, q), hitP),
+        );
         id[at] = len(u, v) <= 1 ? m & 31 : NONE;
       }
     }
@@ -534,14 +714,19 @@ function simplify(points, eps) {
     const d =
       a[0] === b[0] && a[1] === b[1]
         ? len(p[0] - a[0], p[1] - a[1])
-        : Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / l;
+        : Math.abs(
+            (b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1]),
+          ) / l;
     if (d > far) {
       far = d;
       index = i;
     }
   }
   if (far <= eps) return [a, b];
-  return [...simplify(points.slice(0, index + 1), eps).slice(0, -1), ...simplify(points.slice(index), eps)];
+  return [
+    ...simplify(points.slice(0, index + 1), eps).slice(0, -1),
+    ...simplify(points.slice(index), eps),
+  ];
 }
 function path(loops, W, H, minArea) {
   // 100 units is the figure's 1.86 m, so a height of 100 fits a viewBox.
@@ -575,7 +760,8 @@ function path(loops, W, H, minArea) {
 const minis = {};
 for (const view of ["front", "back"]) {
   const { id, W, H } = flat(view);
-  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : id[x + W * y]);
+  const at = (x, y) =>
+    x < 0 || y < 0 || x >= W || y >= H ? -1 : id[x + W * y];
   const muscles = {};
   M.forEach((name, i) => {
     const d = path(

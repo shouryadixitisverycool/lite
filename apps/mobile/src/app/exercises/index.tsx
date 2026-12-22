@@ -13,19 +13,35 @@ import { Haptic } from "@/ui/haptic";
 export default function ExercisesScreen() {
   const app = useAppStore();
   const router = useRouter();
-  const { workoutId, muscle, board } = useLocalSearchParams<{ workoutId?: string; muscle?: string; board?: string }>();
+  const { workoutId, muscle, board } = useLocalSearchParams<{
+    workoutId?: string;
+    muscle?: string;
+    board?: string;
+  }>();
   const catalog = useExerciseCatalog();
   const adding = useRef(false);
 
   const details = (item: ExerciseItem) =>
-    router.push({ pathname: "/exercises/[id]", params: workoutId ? { id: item.id, workoutId } : { id: item.id } });
+    router.push({
+      pathname: "/exercises/[id]",
+      params: workoutId ? { id: item.id, workoutId } : { id: item.id },
+    });
   const pick = (item: ExerciseItem) => {
-    if (board) return router.dismissTo({ pathname: "/leaderboards", params: { exerciseId: item.id } } as unknown as Href);
+    if (board)
+      return router.dismissTo({
+        pathname: "/leaderboards",
+        params: { exerciseId: item.id },
+      } as unknown as Href);
     if (!workoutId || item.archived) return details(item);
     // The list stays tappable until the workout is back, so guard the write.
     if (adding.current) return;
     adding.current = true;
-    writeLocal(app, (tx) => app.actions.addExercise(tx, workoutId, item.id, { entryId: app.newId(), setId: app.newId() })).then(
+    writeLocal(app, (tx) =>
+      app.actions.addExercise(tx, workoutId, item.id, {
+        entryId: app.newId(),
+        setId: app.newId(),
+      }),
+    ).then(
       (added) => {
         if (!added) {
           alertWorkoutFinished();
@@ -46,9 +62,26 @@ export default function ExercisesScreen() {
       catalog={catalog}
       startMuscle={muscle}
       onPick={pick}
-      verb={board ? "Ranks everyone on it" : workoutId ? "Adds it to the workout" : "Opens it"}
+      verb={
+        board
+          ? "Ranks everyone on it"
+          : workoutId
+            ? "Adds it to the workout"
+            : "Opens it"
+      }
       onInfo={workoutId || board ? details : undefined}
-      onCreate={board ? undefined : (name) => router.push({ pathname: "/exercises/edit", params: { ...(workoutId && { workoutId }), ...(name && { name }) } })}
+      onCreate={
+        board
+          ? undefined
+          : (name) =>
+              router.push({
+                pathname: "/exercises/edit",
+                params: {
+                  ...(workoutId && { workoutId }),
+                  ...(name && { name }),
+                },
+              })
+      }
     />
   );
 }

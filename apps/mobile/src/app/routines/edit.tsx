@@ -1,7 +1,31 @@
-import { createRoutine, MAX_NOTES_LENGTH, MAX_ROUTINE_EXERCISES, MAX_TITLE_LENGTH, RoutineFolderNotFoundError, RoutineNotFoundError, RoutineValidationError, readRoutine, resolveExerciseName, type Uuid, updateRoutine } from "@lite/core";
-import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from "expo-router";
+import {
+  createRoutine,
+  MAX_NOTES_LENGTH,
+  MAX_ROUTINE_EXERCISES,
+  MAX_TITLE_LENGTH,
+  RoutineFolderNotFoundError,
+  RoutineNotFoundError,
+  RoutineValidationError,
+  readRoutine,
+  resolveExerciseName,
+  type Uuid,
+  updateRoutine,
+} from "@lite/core";
+import {
+  useLocalSearchParams,
+  useNavigation,
+  usePreventRemove,
+  useRouter,
+} from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, PanResponder, ScrollView, StyleSheet, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  PanResponder,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useCrew } from "@/crew/crew-store";
 import { Finder } from "@/crew/finder";
 import { Gone } from "@/crew/gone";
@@ -14,7 +38,21 @@ import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
 import { useRoutineList } from "@/routines/data";
 import { AddSet, LiftSheet, SetChip } from "@/routines/lift-sheet";
-import { changedFields, checkDraft, type DraftExercise, type DraftProblem, draftFromRoutine, EMPTY_DRAFT, move, newExercise, newSet, plural, type RoutineDraft, sameDraft, validationMessage } from "@/routines/logic";
+import {
+  changedFields,
+  checkDraft,
+  type DraftExercise,
+  type DraftProblem,
+  draftFromRoutine,
+  EMPTY_DRAFT,
+  move,
+  newExercise,
+  newSet,
+  plural,
+  type RoutineDraft,
+  sameDraft,
+  validationMessage,
+} from "@/routines/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { moveFor, moveOf } from "@/stage/moves";
@@ -24,13 +62,26 @@ import { Icon } from "@/ui/icon";
 import { Act, Bar, Field, Key, Sheet, Token, useRoom, Wrong } from "@/ui/kit";
 import { setLabels } from "@/workout/logic";
 
-type Loaded = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; initial: RoutineDraft };
-type Open = { kind: "lift"; key: string; set: string | null } | { kind: "folder" } | { kind: "newFolder" };
+type Loaded =
+  | { status: "loading" }
+  | { status: "missing" }
+  | { status: "error"; message: string }
+  | { status: "ready"; initial: RoutineDraft };
+type Open =
+  | { kind: "lift"; key: string; set: string | null }
+  | { kind: "folder" }
+  | { kind: "newFolder" };
 
-const FOLDER_GONE = "That folder was deleted on another device. Pick another, or save without one.";
+const FOLDER_GONE =
+  "That folder was deleted on another device. Pick another, or save without one.";
 const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_SETS: ReadonlySet<string> = new Set();
-const STANDING: CameraSpec = { at: [0, 0.94, 0], height: 2.0, width: 1.2, pitch: 0.1 };
+const STANDING: CameraSpec = {
+  at: [0, 0.94, 0],
+  height: 2.0,
+  width: 1.2,
+  pitch: 0.1,
+};
 
 /**
  * Builds a routine (`/routines/edit`) or changes one (`?id=`). Your body wears
@@ -51,9 +102,19 @@ export default function RoutineEditorScreen() {
   // profile's unit mid-edit; converting with the new one would rewrite them.
   const [unit] = useState(app.weightUnit);
 
-  const [loaded, setLoaded] = useState<Loaded>(routineId ? { status: "loading" } : { status: "ready", initial: { ...EMPTY_DRAFT, folderId: params.folderId ?? null } });
-  const [draft, setDraft] = useState<RoutineDraft>(loaded.status === "ready" ? loaded.initial : EMPTY_DRAFT);
-  const [problems, setProblems] = useState<readonly DraftProblem[]>(NO_PROBLEMS);
+  const [loaded, setLoaded] = useState<Loaded>(
+    routineId
+      ? { status: "loading" }
+      : {
+          status: "ready",
+          initial: { ...EMPTY_DRAFT, folderId: params.folderId ?? null },
+        },
+  );
+  const [draft, setDraft] = useState<RoutineDraft>(
+    loaded.status === "ready" ? loaded.initial : EMPTY_DRAFT,
+  );
+  const [problems, setProblems] =
+    useState<readonly DraftProblem[]>(NO_PROBLEMS);
   /** Lifts being chosen, in order. Null when not choosing. */
   const [picked, setPicked] = useState<readonly Uuid[] | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
@@ -78,38 +139,55 @@ export default function RoutineEditorScreen() {
   useEffect(() => {
     if (!routineId) return;
     let live = true;
-    app.store.read((db) => readRoutine(db, { ownerId: app.ownerId, routineId })).then(
-      (r) => {
-        if (!live) return;
-        if (!r) return setLoaded({ status: "missing" });
-        const initial = draftFromRoutine(r, unit);
-        setLoaded({ status: "ready", initial });
-        setDraft(initial);
-      },
-      (e: unknown) => {
-        if (live) setLoaded({ status: "error", message: String(e) });
-      },
-    );
+    app.store
+      .read((db) => readRoutine(db, { ownerId: app.ownerId, routineId }))
+      .then(
+        (r) => {
+          if (!live) return;
+          if (!r) return setLoaded({ status: "missing" });
+          const initial = draftFromRoutine(r, unit);
+          setLoaded({ status: "ready", initial });
+          setDraft(initial);
+        },
+        (e: unknown) => {
+          if (live) setLoaded({ status: "error", message: String(e) });
+        },
+      );
     return () => {
       live = false;
     };
   }, [app.store, app.ownerId, routineId, unit]);
 
-  const items = useMemo(() => new Map(catalog.items.map((e) => [e.id, e])), [catalog.items]);
-  const nameOf = (id: Uuid) => (items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise").replace(/ - .*$/, "");
+  const items = useMemo(
+    () => new Map(catalog.items.map((e) => [e.id, e])),
+    [catalog.items],
+  );
+  const nameOf = (id: Uuid) =>
+    (items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise").replace(
+      / - .*$/,
+      "",
+    );
 
   const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
   const choosing = picked !== null;
   // The navigation that was held back by the discard question. Replayed once
   // `leaving` has turned the guard off, since dispatching it while the guard
   // is still on just asks again.
-  const heldAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
+  const heldAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(
+    null,
+  );
   const asking = useRef(false);
   usePreventRemove(choosing || (dirty && !leaving), ({ data }) => {
     if (choosing) return setPicked(null);
     if (asking.current) return;
     asking.current = true;
-    void confirmAction({ title: routineId ? "Discard your changes?" : "Discard this routine?", message: "They aren't saved.", confirm: "Discard", cancel: "Keep editing", destructive: true }).then((yes) => {
+    void confirmAction({
+      title: routineId ? "Discard your changes?" : "Discard this routine?",
+      message: "They aren't saved.",
+      confirm: "Discard",
+      cancel: "Keep editing",
+      destructive: true,
+    }).then((yes) => {
       asking.current = false;
       if (!yes || !mounted.current) return;
       heldAction.current = data.action;
@@ -125,15 +203,28 @@ export default function RoutineEditorScreen() {
     else if (router.canGoBack()) router.back();
     else router.replace("/routines");
   }, [leaving, navigation, router]);
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/routines"));
+  const back = () =>
+    router.canGoBack() ? router.back() : router.replace("/routines");
 
   const change = useCallback((fn: (d: RoutineDraft) => RoutineDraft) => {
     setDraft(fn);
     setProblems((p) => (p.length === 0 ? p : NO_PROBLEMS));
   }, []);
-  const changeLift = (next: DraftExercise) => change((d) => ({ ...d, exercises: d.exercises.map((e) => (e.key === next.key ? next : e)) }));
+  const changeLift = (next: DraftExercise) =>
+    change((d) => ({
+      ...d,
+      exercises: d.exercises.map((e) => (e.key === next.key ? next : e)),
+    }));
   const moveLift = useCallback(
-    (key: string, by: -1 | 1) => change((d) => ({ ...d, exercises: move(d.exercises, d.exercises.findIndex((e) => e.key === key), by) })),
+    (key: string, by: -1 | 1) =>
+      change((d) => ({
+        ...d,
+        exercises: move(
+          d.exercises,
+          d.exercises.findIndex((e) => e.key === key),
+          by,
+        ),
+      })),
     [change],
   );
   const addSet = (e: DraftExercise) => {
@@ -181,7 +272,14 @@ export default function RoutineEditorScreen() {
               ...(changed.notes && { notes: check.notes }),
               ...(changed.exercises && { exercises: check.exercises }),
             })
-          : createRoutine(tx, app.writer, app.db, { ownerId: app.ownerId, routineId: createId, name: draft.name, folderId: draft.folderId, notes: check.notes, exercises: check.exercises }),
+          : createRoutine(tx, app.writer, app.db, {
+              ownerId: app.ownerId,
+              routineId: createId,
+              name: draft.name,
+              folderId: draft.folderId,
+              notes: check.notes,
+              exercises: check.exercises,
+            }),
       );
       leavingNow = true;
       if (!mounted.current) return;
@@ -199,7 +297,10 @@ export default function RoutineEditorScreen() {
         setProblems([{ field: { kind: "folder" }, message: FOLDER_GONE }]);
         AccessibilityInfo.announceForAccessibility(FOLDER_GONE);
       } else if (e instanceof RoutineNotFoundError) {
-        notify("Routine not found", "It was deleted on another device, so these changes can't be saved.");
+        notify(
+          "Routine not found",
+          "It was deleted on another device, so these changes can't be saved.",
+        );
         leavingNow = true;
         setLeaving(true);
       } else notify("Couldn't save the routine", String(e));
@@ -222,24 +323,75 @@ export default function RoutineEditorScreen() {
 
   // The body wears what the routine works, harder for more sets.
   const heat = useMemo(
-    () => heatOf(draft.exercises.map((e) => ({ primary: items.get(e.exerciseId)?.primaryMuscles ?? [], secondary: items.get(e.exerciseId)?.secondaryMuscles ?? [], sets: e.sets.length }))),
+    () =>
+      heatOf(
+        draft.exercises.map((e) => ({
+          primary: items.get(e.exerciseId)?.primaryMuscles ?? [],
+          secondary: items.get(e.exerciseId)?.secondaryMuscles ?? [],
+          sets: e.sets.length,
+        })),
+      ),
     [draft.exercises, items],
   );
-  const doingItem = items.get(draft.exercises.find((e) => e.key === doing)?.exerciseId ?? "");
-  const moveName = doingItem ? moveFor(doingItem) : draft.exercises.length === 0 ? "offer" : "idle";
+  const doingItem = items.get(
+    draft.exercises.find((e) => e.key === doing)?.exerciseId ?? "",
+  );
+  const moveName = doingItem
+    ? moveFor(doingItem)
+    : draft.exercises.length === 0
+      ? "offer"
+      : "idle";
   const figures = useMemo<FigureSpec[]>(
-    () => [{ id: me.id, person: me, at: [0, 0], heat, move: moveName, motion: doingItem ? "reps" : "still", yaw: doingItem ? moveOf(moveName).yaw : 0 }],
+    () => [
+      {
+        id: me.id,
+        person: me,
+        at: [0, 0],
+        heat,
+        move: moveName,
+        motion: doingItem ? "reps" : "still",
+        yaw: doingItem ? moveOf(moveName).yaw : 0,
+      },
+    ],
     [doingItem, heat, me, moveName],
   );
   const camera = useMemo<CameraSpec>(() => {
     if (!doingItem) return STANDING;
     const tall = moveOf(moveName).tall ?? 1.9;
-    return { at: [0, tall / 2, 0], height: tall + 0.14, width: 1.7, pitch: 0.12 };
+    return {
+      at: [0, tall / 2, 0],
+      height: tall + 0.14,
+      width: 1.7,
+      pitch: 0.12,
+    };
   }, [doingItem, moveName]);
 
-  if (loaded.status === "loading") return <Place person={me} figures={figures} camera={STANDING} open={0.5} onBack={back} />;
-  if (loaded.status === "missing") return <Gone title="Routine not found" message="It was deleted, maybe on another device." onBack={back} />;
-  if (loaded.status === "error") return <Gone title="Couldn't load the routine" message={loaded.message} onBack={back} />;
+  if (loaded.status === "loading")
+    return (
+      <Place
+        person={me}
+        figures={figures}
+        camera={STANDING}
+        open={0.5}
+        onBack={back}
+      />
+    );
+  if (loaded.status === "missing")
+    return (
+      <Gone
+        title="Routine not found"
+        message="It was deleted, maybe on another device."
+        onBack={back}
+      />
+    );
+  if (loaded.status === "error")
+    return (
+      <Gone
+        title="Couldn't load the routine"
+        message={loaded.message}
+        onBack={back}
+      />
+    );
 
   if (picked !== null) {
     const limit = MAX_ROUTINE_EXERCISES - draft.exercises.length;
@@ -256,26 +408,59 @@ export default function RoutineEditorScreen() {
         picked={picked}
         limit={limit}
         onBack={() => setPicked(null)}
-        onInfo={(x) => router.push({ pathname: "/exercises/[id]", params: { id: x.id } })}
+        onInfo={(x) =>
+          router.push({ pathname: "/exercises/[id]", params: { id: x.id } })
+        }
         onPick={(x) => {
-          if (picked.includes(x.id)) return setPicked(picked.filter((id) => id !== x.id));
+          if (picked.includes(x.id))
+            return setPicked(picked.filter((id) => id !== x.id));
           if (picked.length >= limit) return Haptic.refuse();
           stage.pump(me.id, muscles(x), 1);
           setPicked([...picked, x.id]);
         }}
-        {...(picked.length > 0 && { dock: <View style={styles.fill}><Bar icon="check" label={String(picked.length)} spoken={`Add ${plural(picked.length, "exercise")}`} haptic="confirm" onPress={add} /></View> })}
+        {...(picked.length > 0 && {
+          dock: (
+            <View style={styles.fill}>
+              <Bar
+                icon="check"
+                label={String(picked.length)}
+                spoken={`Add ${plural(picked.length, "exercise")}`}
+                haptic="confirm"
+                onPress={add}
+              />
+            </View>
+          ),
+        })}
       />
     );
   }
 
-  const said = (kind: DraftProblem["field"]["kind"]) => problems.filter((p) => p.field.kind === kind).map((p) => p.message);
+  const said = (kind: DraftProblem["field"]["kind"]) =>
+    problems.filter((p) => p.field.kind === kind).map((p) => p.message);
   const wrongFor = (key: string) => {
-    const mine = problems.filter((p) => (p.field.kind === "exercise" && p.field.key === key) || (p.field.kind === "set" && p.field.exerciseKey === key));
-    return { messages: [...new Set(mine.map((p) => p.message))], sets: mine.length === 0 ? NO_SETS : new Set(mine.flatMap((p) => (p.field.kind === "set" ? [p.field.setKey] : []))) };
+    const mine = problems.filter(
+      (p) =>
+        (p.field.kind === "exercise" && p.field.key === key) ||
+        (p.field.kind === "set" && p.field.exerciseKey === key),
+    );
+    return {
+      messages: [...new Set(mine.map((p) => p.message))],
+      sets:
+        mine.length === 0
+          ? NO_SETS
+          : new Set(
+              mine.flatMap((p) =>
+                p.field.kind === "set" ? [p.field.setKey] : [],
+              ),
+            ),
+    };
   };
   const folders = list?.folders ?? [];
   const folder = folders.find((f) => f.id === draft.folderId);
-  const lift = open?.kind === "lift" ? (draft.exercises.find((e) => e.key === open.key) ?? null) : null;
+  const lift =
+    open?.kind === "lift"
+      ? (draft.exercises.find((e) => e.key === open.key) ?? null)
+      : null;
   const liftAt = lift ? draft.exercises.indexOf(lift) : -1;
   const wrong = lift ? wrongFor(lift.key) : { messages: [], sets: NO_SETS };
   const showNote = noting || draft.notes !== "" || said("notes").length > 0;
@@ -289,7 +474,11 @@ export default function RoutineEditorScreen() {
         <BodyTouch
           id={me.id}
           style={styles.fill}
-          label={doingItem ? `Doing ${doingItem.name}` : `Your body, wearing ${draft.name || "this routine"}`}
+          label={
+            doingItem
+              ? `Doing ${doingItem.name}`
+              : `Your body, wearing ${draft.name || "this routine"}`
+          }
           onPerson={() => {
             Haptic.touch();
             setDoing(null);
@@ -298,9 +487,23 @@ export default function RoutineEditorScreen() {
       }
       dock={
         <>
-          <Key icon="plus" size={60} label="Add exercises" disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES} onPress={() => setPicked([])} />
+          <Key
+            icon="plus"
+            size={60}
+            label="Add exercises"
+            disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES}
+            onPress={() => setPicked([])}
+          />
           <View style={styles.fill}>
-            <Bar icon="check" label="Save" tone={draft.exercises.length === 0 ? "pad" : "solid"} spoken={routineId ? "Save routine" : "Create routine"} haptic={null} busy={saving} onPress={() => void save()} />
+            <Bar
+              icon="check"
+              label="Save"
+              tone={draft.exercises.length === 0 ? "pad" : "solid"}
+              spoken={routineId ? "Save routine" : "Create routine"}
+              haptic={null}
+              busy={saving}
+              onPress={() => void save()}
+            />
           </View>
         </>
       }
@@ -316,14 +519,50 @@ export default function RoutineEditorScreen() {
         error={said("name")[0]}
         right={
           <View style={styles.tokens}>
-            {!showNote && <Key icon="note" size={44} tone="bare" label="Add a note" onPress={() => setNoting(true)} />}
-            <Token icon="folder" label={folder?.name ?? ""} spoken={folder ? `Folder ${folder.name}` : "Put it in a folder"} selected={folder !== undefined} onPress={() => setOpen({ kind: "folder" })} />
+            {!showNote && (
+              <Key
+                icon="note"
+                size={44}
+                tone="bare"
+                label="Add a note"
+                onPress={() => setNoting(true)}
+              />
+            )}
+            <Token
+              icon="folder"
+              label={folder?.name ?? ""}
+              spoken={folder ? `Folder ${folder.name}` : "Put it in a folder"}
+              selected={folder !== undefined}
+              onPress={() => setOpen({ kind: "folder" })}
+            />
           </View>
         }
       />
-      {showNote && <Field label="Note" icon="note" accessibilityLabel="Routine note" multiline autoFocus={noting && draft.notes === ""} maxLength={MAX_NOTES_LENGTH + 1} value={draft.notes} onChangeText={(notes) => change((d) => ({ ...d, notes }))} error={said("notes")[0]} />}
-      {[...said("folder"), ...said("exercises")].map((m) => <Wrong key={m}>{m}</Wrong>)}
-      {draft.exercises.length === 0 && <Bar tall icon="plus" label="Lift" spoken="Add exercises" onPress={() => setPicked([])} />}
+      {showNote && (
+        <Field
+          label="Note"
+          icon="note"
+          accessibilityLabel="Routine note"
+          multiline
+          autoFocus={noting && draft.notes === ""}
+          maxLength={MAX_NOTES_LENGTH + 1}
+          value={draft.notes}
+          onChangeText={(notes) => change((d) => ({ ...d, notes }))}
+          error={said("notes")[0]}
+        />
+      )}
+      {[...said("folder"), ...said("exercises")].map((m) => (
+        <Wrong key={m}>{m}</Wrong>
+      ))}
+      {draft.exercises.length === 0 && (
+        <Bar
+          tall
+          icon="plus"
+          label="Lift"
+          spoken="Add exercises"
+          onPress={() => setPicked([])}
+        />
+      )}
       <Order keys={draft.exercises.map((e) => e.key)} onMove={moveLift}>
         {(key, grip) => {
           const e = draft.exercises.find((x) => x.key === key);
@@ -338,10 +577,39 @@ export default function RoutineEditorScreen() {
           };
           return (
             <View>
-              <BodyRow person={me} crop size={56} heat={x ? heatForExercise(x) : COLD} title={name} sub={e.notes || null} label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`} hint="Opens its sets, rest and note" onPress={() => show(e.sets[0]?.key ?? null)} right={grip} />
-              {bad.messages.map((m) => <Wrong key={m}>{m}</Wrong>)}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sets} contentContainerStyle={styles.setsIn} keyboardShouldPersistTaps="handled">
-                {e.sets.map((s, i) => <SetChip key={s.key} set={s} label={labels[i] ?? ""} name={name} unit={unit} bad={bad.sets.has(s.key)} onPress={() => show(s.key)} />)}
+              <BodyRow
+                person={me}
+                crop
+                size={56}
+                heat={x ? heatForExercise(x) : COLD}
+                title={name}
+                sub={e.notes || null}
+                label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`}
+                hint="Opens its sets, rest and note"
+                onPress={() => show(e.sets[0]?.key ?? null)}
+                right={grip}
+              />
+              {bad.messages.map((m) => (
+                <Wrong key={m}>{m}</Wrong>
+              ))}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.sets}
+                contentContainerStyle={styles.setsIn}
+                keyboardShouldPersistTaps="handled"
+              >
+                {e.sets.map((s, i) => (
+                  <SetChip
+                    key={s.key}
+                    set={s}
+                    label={labels[i] ?? ""}
+                    name={name}
+                    unit={unit}
+                    bad={bad.sets.has(s.key)}
+                    onPress={() => show(s.key)}
+                  />
+                ))}
                 <AddSet name={name} onPress={() => addSet(e)} />
               </ScrollView>
             </View>
@@ -355,7 +623,9 @@ export default function RoutineEditorScreen() {
         name={lift ? nameOf(lift.exerciseId) : ""}
         unit={unit}
         setKey={open?.kind === "lift" ? open.set : null}
-        onSet={(set) => setOpen((o) => (o?.kind === "lift" ? { ...o, set } : o))}
+        onSet={(set) =>
+          setOpen((o) => (o?.kind === "lift" ? { ...o, set } : o))
+        }
         badSets={wrong.sets}
         messages={wrong.messages}
         first={liftAt <= 0}
@@ -364,22 +634,74 @@ export default function RoutineEditorScreen() {
         onMove={(by) => lift && moveLift(lift.key, by)}
         onRemove={() => {
           setOpen(null);
-          if (lift) change((d) => ({ ...d, exercises: d.exercises.filter((e) => e.key !== lift.key) }));
+          if (lift)
+            change((d) => ({
+              ...d,
+              exercises: d.exercises.filter((e) => e.key !== lift.key),
+            }));
         }}
         onClose={() => setOpen(null)}
       />
-      <Sheet visible={open?.kind === "folder" || open?.kind === "newFolder"} onClose={() => setOpen(null)}>
+      <Sheet
+        visible={open?.kind === "folder" || open?.kind === "newFolder"}
+        onClose={() => setOpen(null)}
+      >
         {open?.kind === "folder" && (
           <>
-            <Act icon="close" label="No folder" selected={draft.folderId === null} onPress={() => { setOpen(null); change((d) => ({ ...d, folderId: null })); }} />
-            {folders.map((f) => <Act key={f.id} icon="folder" label={f.name} selected={draft.folderId === f.id} onPress={() => { setOpen(null); change((d) => ({ ...d, folderId: f.id })); }} />)}
-            <Act icon="plus" label="New folder" onPress={() => { setFolderName(""); setFolderError(null); setOpen({ kind: "newFolder" }); }} />
+            <Act
+              icon="close"
+              label="No folder"
+              selected={draft.folderId === null}
+              onPress={() => {
+                setOpen(null);
+                change((d) => ({ ...d, folderId: null }));
+              }}
+            />
+            {folders.map((f) => (
+              <Act
+                key={f.id}
+                icon="folder"
+                label={f.name}
+                selected={draft.folderId === f.id}
+                onPress={() => {
+                  setOpen(null);
+                  change((d) => ({ ...d, folderId: f.id }));
+                }}
+              />
+            ))}
+            <Act
+              icon="plus"
+              label="New folder"
+              onPress={() => {
+                setFolderName("");
+                setFolderError(null);
+                setOpen({ kind: "newFolder" });
+              }}
+            />
           </>
         )}
         {open?.kind === "newFolder" && (
           <>
-            <Field label="Folder name" icon="folder" autoFocus value={folderName} onChangeText={(t) => { setFolderName(t); setFolderError(null); }} error={folderError} returnKeyType="done" onSubmitEditing={() => void saveFolder()} />
-            <Bar icon="check" label="Save" spoken="Create folder" busy={actions.busy !== null} onPress={() => void saveFolder()} />
+            <Field
+              label="Folder name"
+              icon="folder"
+              autoFocus
+              value={folderName}
+              onChangeText={(t) => {
+                setFolderName(t);
+                setFolderError(null);
+              }}
+              error={folderError}
+              returnKeyType="done"
+              onSubmitEditing={() => void saveFolder()}
+            />
+            <Bar
+              icon="check"
+              label="Save"
+              spoken="Create folder"
+              busy={actions.busy !== null}
+              onPress={() => void saveFolder()}
+            />
           </>
         )}
       </Sheet>
@@ -387,10 +709,22 @@ export default function RoutineEditorScreen() {
   );
 }
 
-const muscles = (x: { primaryMuscles: readonly string[] }) => heatForExercise({ primaryMuscles: x.primaryMuscles, secondaryMuscles: [] }).flatMap((h, i) => (h > 0 ? [i] : []));
+const muscles = (x: { primaryMuscles: readonly string[] }) =>
+  heatForExercise({
+    primaryMuscles: x.primaryMuscles,
+    secondaryMuscles: [],
+  }).flatMap((h, i) => (h > 0 ? [i] : []));
 
 /** A list you reorder by its grips. Rows trade places as the held one passes them. */
-function Order({ keys, onMove, children }: { keys: readonly string[]; onMove: (key: string, by: -1 | 1) => void; children: (key: string, grip: React.ReactNode) => React.ReactNode }) {
+function Order({
+  keys,
+  onMove,
+  children,
+}: {
+  keys: readonly string[];
+  onMove: (key: string, by: -1 | 1) => void;
+  children: (key: string, grip: React.ReactNode) => React.ReactNode;
+}) {
   const heights = useRef(new Map<string, number>());
   const live = useRef({ keys, onMove });
   live.current = { keys, onMove };
@@ -424,20 +758,50 @@ function Order({ keys, onMove, children }: { keys: readonly string[]; onMove: (k
       y.setValue(0);
       return setHeld(null);
     }
-    Animated.spring(y, { toValue: 0, speed: 24, bounciness: 8, useNativeDriver: false }).start(() => setHeld(null));
+    Animated.spring(y, {
+      toValue: 0,
+      speed: 24,
+      bounciness: 8,
+      useNativeDriver: false,
+    }).start(() => setHeld(null));
   };
   return keys.map((key) => (
     <Animated.View
       key={key}
-      onLayout={(e) => heights.current.set(key, e.nativeEvent.layout.height + GAP)}
-      style={held === key && { transform: [{ translateY: y }, { scale: 1.03 }], zIndex: 2 }}
+      onLayout={(e) =>
+        heights.current.set(key, e.nativeEvent.layout.height + GAP)
+      }
+      style={
+        held === key && {
+          transform: [{ translateY: y }, { scale: 1.03 }],
+          zIndex: 2,
+        }
+      }
     >
-      {children(key, keys.length > 1 ? <Grip onHold={() => { shift.current = 0; y.setValue(0); Haptic.touch(); setHeld(key); }} onDrag={(dy) => drag(key, dy)} onDrop={drop} /> : null)}
+      {children(
+        key,
+        keys.length > 1 ? (
+          <Grip
+            onHold={() => {
+              shift.current = 0;
+              y.setValue(0);
+              Haptic.touch();
+              setHeld(key);
+            }}
+            onDrag={(dy) => drag(key, dy)}
+            onDrop={drop}
+          />
+        ) : null,
+      )}
     </Animated.View>
   ));
 }
 
-function Grip(props: { onHold: () => void; onDrag: (dy: number) => void; onDrop: () => void }) {
+function Grip(props: {
+  onHold: () => void;
+  onDrag: (dy: number) => void;
+  onDrop: () => void;
+}) {
   const room = useRoom();
   const live = useRef(props);
   live.current = props;
@@ -453,7 +817,13 @@ function Grip(props: { onHold: () => void; onDrag: (dy: number) => void; onDrop:
   ).current;
   // The sheet has Earlier and Later for anyone who can't drag.
   return (
-    <View {...pan.panHandlers} style={styles.grip} accessible={false} importantForAccessibility="no-hide-descendants" testID="grip">
+    <View
+      {...pan.panHandlers}
+      style={styles.grip}
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      testID="grip"
+    >
       <Icon name="grip" size={24} color={room.soft} />
     </View>
   );
@@ -466,5 +836,10 @@ const styles = StyleSheet.create({
   tokens: { flexDirection: "row", alignItems: "center", gap: 2 },
   sets: { flexGrow: 0, marginHorizontal: -18 },
   setsIn: { gap: 7, paddingHorizontal: 18 },
-  grip: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
+  grip: {
+    width: 48,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

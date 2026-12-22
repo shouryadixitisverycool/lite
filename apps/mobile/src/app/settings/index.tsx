@@ -4,7 +4,11 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useCrew } from "@/crew/crew-store";
 import { Place } from "@/crew/place";
 import { useAppStore } from "@/data/app-store";
-import { DevicesSection, ServerSection, SignOutSection } from "@/settings/account-sections";
+import {
+  DevicesSection,
+  ServerSection,
+  SignOutSection,
+} from "@/settings/account-sections";
 import { Fact } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural } from "@/settings/logic";
@@ -16,7 +20,12 @@ import { BodyTouch, stage } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
 import { useRoom } from "@/ui/kit";
 
-const CAMERA: CameraSpec = { at: [0, 0.92, 0], height: 2.12, width: 1.5, pitch: 0.16 };
+const CAMERA: CameraSpec = {
+  at: [0, 0.92, 0],
+  height: 2.12,
+  width: 1.5,
+  pitch: 0.16,
+};
 
 /** You, alone. The ring you stand in is sync. Pull down to sync, slide across to turn. */
 export default function SettingsScreen() {
@@ -36,7 +45,16 @@ export default function SettingsScreen() {
   const { progress, pulse } = sync.ring;
   const heat = heatOf(me.id);
   const figures = useMemo<FigureSpec[]>(
-    () => [{ id: me.id, person: me, at: [0, 0], move: "idle", heat, ring: { progress, tone: "ink", ...(pulse && { pulse }) } }],
+    () => [
+      {
+        id: me.id,
+        person: me,
+        at: [0, 0],
+        move: "idle",
+        heat,
+        ring: { progress, tone: "ink", ...(pulse && { pulse }) },
+      },
+    ],
     [me, heat, progress, pulse],
   );
   const wave = () => {
@@ -51,13 +69,24 @@ export default function SettingsScreen() {
       open={0.4}
       refreshing={sync.manual}
       onRefresh={sync.syncNow}
-      touch={<BodyTouch id={me.id} style={styles.fill} label="You" {...(sync.summary && { valueText: sync.summary.title })} onMuscle={wave} />}
+      touch={
+        <BodyTouch
+          id={me.id}
+          style={styles.fill}
+          label="You"
+          {...(sync.summary && { valueText: sync.summary.title })}
+          onMuscle={wave}
+        />
+      }
     >
       {!diag ? (
         <Loading />
       ) : (
         <>
-          <ProfileSection savedName={diag.profile?.displayName ?? null} onSaved={refresh} />
+          <ProfileSection
+            savedName={diag.profile?.displayName ?? null}
+            onSaved={refresh}
+          />
           <View style={styles.gap} />
           <SyncSection diag={diag} refresh={refresh} sync={sync} />
           <Fact
@@ -85,7 +114,9 @@ export default function SettingsScreen() {
 
 function Loading() {
   const room = useRoom();
-  return <ActivityIndicator color={room.ink} accessibilityLabel="Loading settings" />;
+  return (
+    <ActivityIndicator color={room.ink} accessibilityLabel="Loading settings" />
+  );
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 }, gap: { height: 8 } });

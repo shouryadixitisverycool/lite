@@ -21,7 +21,9 @@ export default function FigureGallery() {
   const scene = useMemo(() => {
     const person = me;
     if (!person) return null;
-    const heat = Array.from({ length: 18 }, (_, i) => (i === 17 ? 0 : (i % 5) / 4));
+    const heat = Array.from({ length: 18 }, (_, i) =>
+      i === 17 ? 0 : (i % 5) / 4,
+    );
     const all = move === "all";
     const names = (Object.keys(MOVES) as MoveName[]).slice(
       Number(page ?? 0) * 6,
@@ -29,15 +31,31 @@ export default function FigureGallery() {
     );
     return {
       room,
-      floor: { radius: all ? 9 : 1.15, at: [0, all ? -3 : 0] as [number, number] },
+      floor: {
+        radius: all ? 9 : 1.15,
+        at: [0, all ? -3 : 0] as [number, number],
+      },
       camera: all
-        ? { at: [0, 0.9, -1] as [number, number, number], height: 7, width: 4.3, pitch: 0.42 }
-        : { at: [0, 0.95, 0] as [number, number, number], height: 2.3, pitch: 0.12, yaw: 0 },
+        ? {
+            at: [0, 0.9, -1] as [number, number, number],
+            height: 7,
+            width: 4.3,
+            pitch: 0.42,
+          }
+        : {
+            at: [0, 0.95, 0] as [number, number, number],
+            height: 2.3,
+            pitch: 0.12,
+            yaw: 0,
+          },
       figures: all
         ? names.map((n, i) => ({
             id: n,
             person: crew.get(ids[i % 6] as string) ?? person,
-            at: [((i % 2) - 0.5) * 2, 1.2 - Math.floor(i / 2) * 2.4] as [number, number],
+            at: [((i % 2) - 0.5) * 2, 1.2 - Math.floor(i / 2) * 2.4] as [
+              number,
+              number,
+            ],
             yaw: MOVES[n].yaw,
             move: n,
             hold: Number(t ?? 0.9),

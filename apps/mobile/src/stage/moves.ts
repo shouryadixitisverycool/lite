@@ -1,7 +1,15 @@
 // How a body moves for each kind of lift. A move is a pose for every point of
 // a rep: t = 0 is where the rep starts, t = 1 is the far end of it.
 import type { ExerciseItem } from "@lite/core";
-import { euler, lerp, multiply, smooth, transform, type Vec3, v3 } from "./math";
+import {
+  euler,
+  lerp,
+  multiply,
+  smooth,
+  transform,
+  type Vec3,
+  v3,
+} from "./math";
 import { ANKLE, type Pose, pose } from "./skeleton";
 
 export type Prop =
@@ -50,8 +58,12 @@ function hold(p: Pose, at: Vec3): Pose {
   const r = onChest(p, [-at[0], at[1], at[2]]);
   return {
     ...p,
-    hlx: l[0], hly: l[1], hlz: l[2],
-    hrx: r[0], hry: r[1], hrz: r[2],
+    hlx: l[0],
+    hly: l[1],
+    hlz: l[2],
+    hrx: r[0],
+    hry: r[1],
+    hrz: r[2],
   };
 }
 
@@ -144,7 +156,15 @@ export const MOVES = {
         elbow: [0.4, 0, -1],
       });
       const y = lerp(0.845, 0.4, t);
-      return { ...p, hlx: 0.24, hly: y, hlz: 0.1, hrx: -0.24, hry: y, hrz: 0.1 };
+      return {
+        ...p,
+        hlx: 0.24,
+        hly: y,
+        hlz: 0.1,
+        hrx: -0.24,
+        hry: y,
+        hrz: 0.1,
+      };
     },
     prop: "bar",
     yaw: -0.95,
@@ -283,8 +303,12 @@ export const MOVES = {
       pose({
         py: lerp(0.9, 0.56, t),
         pz: 0.02,
-        flx: 0.11, flz: 0.36,
-        frx: -0.11, frz: -0.42, fry: 0.16, tr: 0.85,
+        flx: 0.11,
+        flz: 0.36,
+        frx: -0.11,
+        frz: -0.42,
+        fry: 0.16,
+        tr: 0.85,
         knee: [0.12, 0, 1],
         hand: [0.27, lerp(0.8, 0.46, t), 0.05],
       }),
@@ -431,11 +455,20 @@ export const MOVES = {
         py: 0.93 + Math.abs(c) * 0.03,
         pitch: 0.13,
         twist: s * 0.16,
-        flx: 0.09, fly: ANKLE + Math.max(0, c) * 0.24, flz: s * 0.36,
-        frx: -0.09, fry: ANKLE + Math.max(0, -c) * 0.24, frz: -s * 0.36,
-        tl: Math.max(0, -s) * 0.7, tr: Math.max(0, s) * 0.7,
-        hlx: 0.21, hly: 1.14 - s * 0.08, hlz: 0.14 - s * 0.28,
-        hrx: -0.21, hry: 1.14 + s * 0.08, hrz: 0.14 + s * 0.28,
+        flx: 0.09,
+        fly: ANKLE + Math.max(0, c) * 0.24,
+        flz: s * 0.36,
+        frx: -0.09,
+        fry: ANKLE + Math.max(0, -c) * 0.24,
+        frz: -s * 0.36,
+        tl: Math.max(0, -s) * 0.7,
+        tr: Math.max(0, s) * 0.7,
+        hlx: 0.21,
+        hly: 1.14 - s * 0.08,
+        hlz: 0.14 - s * 0.28,
+        hrx: -0.21,
+        hry: 1.14 + s * 0.08,
+        hrz: 0.14 + s * 0.28,
         elbow: [0.4, -0.3, -1],
       });
     },
@@ -449,13 +482,16 @@ export const MOVES = {
     at: (t) =>
       pose({
         py: 0.92 + t * 0.09,
-        fly: ANKLE + t * 0.07, fry: ANKLE + t * 0.07,
-        tl: t * 0.5, tr: t * 0.5,
+        fly: ANKLE + t * 0.07,
+        fry: ANKLE + t * 0.07,
+        tl: t * 0.5,
+        tr: t * 0.5,
         bend: -0.16,
         nod: -0.22,
         hand: [lerp(0.38, 0.45, t), lerp(1.76, 1.9, t), 0.05],
         elbow: [1, -0.2, -0.1],
-        flx: 0.19, frx: -0.19,
+        flx: 0.19,
+        frx: -0.19,
       }),
     prop: null,
     yaw: 0,
@@ -467,9 +503,15 @@ export const MOVES = {
     at: (t) =>
       pose({
         lean: -0.05,
-        hlx: 0.285, hly: 0.85, hlz: 0.07,
-        hrx: -0.36, hry: 1.66 + t * 0.025, hrz: 0.27,
-        erx: -0.7, ery: -1, erz: 0,
+        hlx: 0.285,
+        hly: 0.85,
+        hlz: 0.07,
+        hrx: -0.36,
+        hry: 1.66 + t * 0.025,
+        hrz: 0.27,
+        erx: -0.7,
+        ery: -1,
+        erz: 0,
         foot: [0.14, ANKLE, 0],
       }),
     prop: null,
@@ -483,9 +525,15 @@ export const MOVES = {
       pose({
         lean: -0.1,
         twist: 0.3 * t,
-        hlx: 0.285, hly: 0.85, hlz: 0.07,
-        hrx: -0.34, hry: lerp(1.5, 1.68, t), hrz: lerp(0.05, 0.46, t),
-        erx: -0.8, ery: -1, erz: 0,
+        hlx: 0.285,
+        hly: 0.85,
+        hlz: 0.07,
+        hrx: -0.34,
+        hry: lerp(1.5, 1.68, t),
+        hrz: lerp(0.05, 0.46, t),
+        erx: -0.8,
+        ery: -1,
+        erz: 0,
         foot: [0.14, ANKLE, 0],
         frz: 0.12 * t,
       }),
@@ -511,14 +559,20 @@ export function repCurve(u: number): number {
 const RULES: [RegExp, MoveName][] = [
   [/plank|hold|l-sit|hollow/, "plank"],
   [/russian twist|twist|woodchop|pallof|rotation/, "twist"],
-  [/crunch|sit-?up|leg raise|knee raise|ab roller|rollout|v-up|jackknife|air bike/, "crunch"],
+  [
+    /crunch|sit-?up|leg raise|knee raise|ab roller|rollout|v-up|jackknife|air bike/,
+    "crunch",
+  ],
   [/push-?up/, "pushup"],
   [/calf|calves/, "calf"],
   [/lunge|split squat|step-?up|pistol/, "lunge"],
   [/leg extension|leg press|hack/, "legext"],
   [/leg curl|hamstring curl|nordic|ham raise/, "legcurl"],
   [/thrust|bridge|kickback.*glute|glute kick/, "thrust"],
-  [/deadlift|good morning|swing|hyperextension|back extension|pull through|clean|snatch/, "hinge"],
+  [
+    /deadlift|good morning|swing|hyperextension|back extension|pull through|clean|snatch/,
+    "hinge",
+  ],
   [/squat|thruster|wall sit/, "squat"],
   [/pull-?up|chin-?up|muscle up/, "pullup"],
   [/pulldown|pull-down/, "pulldown"],
@@ -531,7 +585,10 @@ const RULES: [RegExp, MoveName][] = [
   [/curl/, "curl"],
   [/row/, "row"],
   [/shrug|carry|walk|farmer/, "carry"],
-  [/run|jog|sprint|bike|cycling|elliptical|treadmill|skip|jump|stair|cardio/, "run"],
+  [
+    /run|jog|sprint|bike|cycling|elliptical|treadmill|skip|jump|stair|cardio/,
+    "run",
+  ],
 ];
 const BY_MUSCLE: Record<string, MoveName> = {
   abdominals: "crunch",

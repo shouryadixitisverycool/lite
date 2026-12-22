@@ -281,7 +281,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         : app,
     [app, pulledUnit],
   );
-  if (error) return <T style={{ padding: 32, paddingTop: 96 }}>{`Couldn't open the database: ${error}`}</T>;
+  if (error)
+    return (
+      <T
+        style={{ padding: 32, paddingTop: 96 }}
+      >{`Couldn't open the database: ${error}`}</T>
+    );
   if (!local || session === undefined) return null;
   if (!session || resumeProfile)
     return (

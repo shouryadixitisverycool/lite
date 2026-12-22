@@ -1,7 +1,12 @@
 // How warm each muscle is. A logged set warms its muscles, and the warmth
 // halves every two days. It depends only on the work itself, never on another
 // person or on weight moved, so a body is only ever "worked" or "rested".
-import { MUSCLES, resolveExercise, type SqlDatabase, type Uuid } from "@lite/core";
+import {
+  MUSCLES,
+  resolveExercise,
+  type SqlDatabase,
+  type Uuid,
+} from "@lite/core";
 
 const DAY_MS = 86_400_000;
 const HALF_LIFE_DAYS = 2;
@@ -48,7 +53,10 @@ export function heatOf(work: Iterable<Worked>): Heat {
 
 /** Full for the muscles a lift is for, a small dot for the ones that help. */
 export function heatForExercise(
-  e: { primaryMuscles: readonly string[]; secondaryMuscles: readonly string[] } | null,
+  e: {
+    primaryMuscles: readonly string[];
+    secondaryMuscles: readonly string[];
+  } | null,
 ): Heat {
   if (!e) return COLD;
   const out = [...COLD];
@@ -89,7 +97,8 @@ export async function readMuscles(
   const custom: Uuid[] = [];
   for (const id of new Set(ids)) {
     const e = resolveExercise(id);
-    if (e) out.set(id, { primary: e.primaryMuscles, secondary: e.secondaryMuscles });
+    if (e)
+      out.set(id, { primary: e.primaryMuscles, secondary: e.secondaryMuscles });
     else custom.push(id);
   }
   if (custom.length > 0) {
@@ -98,7 +107,8 @@ export async function readMuscles(
        FROM custom_exercises WHERE id IN (${custom.map(() => "?").join(",")})`,
       custom,
     );
-    for (const r of rows) out.set(r.id, { primary: list(r.p), secondary: list(r.s) });
+    for (const r of rows)
+      out.set(r.id, { primary: list(r.p), secondary: list(r.s) });
   }
   return out;
 }
@@ -145,12 +155,20 @@ export async function readCrewHeat(
   );
   const work = new Map<Uuid, Worked[]>();
   for (const r of rows) {
-    if (r.finished === null && r.owner !== o.selfId && !o.liveWorkoutIds.has(r.workout))
+    if (
+      r.finished === null &&
+      r.owner !== o.selfId &&
+      !o.liveWorkoutIds.has(r.workout)
+    )
       continue;
     const m = muscles.get(r.exercise);
     if (!m) continue;
     const mine = work.get(r.owner) ?? [];
-    mine.push({ ...m, sets: Number(r.n), ageDays: (o.nowMs - Number(r.at)) / DAY_MS });
+    mine.push({
+      ...m,
+      sets: Number(r.n),
+      ageDays: (o.nowMs - Number(r.at)) / DAY_MS,
+    });
     work.set(r.owner, mine);
   }
   return new Map([...work].map(([id, w]) => [id, heatOf(w)]));
@@ -160,7 +178,10 @@ export async function readCrewHeat(
 export function warmest(heat: Heat, max = 3): string[] {
   return heat
     .map((h, i) => ({ h, m: MUSCLES[i] }))
-    .filter((x): x is { h: number; m: (typeof MUSCLES)[number] } => x.h > 0.05 && x.m !== undefined)
+    .filter(
+      (x): x is { h: number; m: (typeof MUSCLES)[number] } =>
+        x.h > 0.05 && x.m !== undefined,
+    )
     .sort((a, b) => b.h - a.h)
     .slice(0, max)
     .map((x) => x.m);
@@ -168,8 +189,23 @@ export function warmest(heat: Heat, max = 3): string[] {
 
 /** Which side of the body shows this heat best. */
 export function bestSide(heat: Heat): "front" | "back" {
-  const back = new Set(["glutes", "hamstrings", "lats", "lower_back", "middle_back", "traps", "triceps", "calves"]);
-  const front = new Set(["abdominals", "biceps", "chest", "quadriceps", "adductors"]);
+  const back = new Set([
+    "glutes",
+    "hamstrings",
+    "lats",
+    "lower_back",
+    "middle_back",
+    "traps",
+    "triceps",
+    "calves",
+  ]);
+  const front = new Set([
+    "abdominals",
+    "biceps",
+    "chest",
+    "quadriceps",
+    "adductors",
+  ]);
   let score = 0;
   heat.forEach((h, i) => {
     const m = MUSCLES[i];

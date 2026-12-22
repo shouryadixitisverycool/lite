@@ -6,7 +6,12 @@ import {
   type SqlDatabase,
   type Uuid,
 } from "@lite/core";
-import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  type Href,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { type Crew, useCrew } from "@/crew/crew-store";
@@ -21,7 +26,13 @@ import { useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { useToggleReaction } from "@/friends/actions";
-import { dayLetters, durationLabel, elapsedLabel, setValueLabel, whenLabel } from "@/friends/logic";
+import {
+  dayLetters,
+  durationLabel,
+  elapsedLabel,
+  setValueLabel,
+  whenLabel,
+} from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { notify } from "@/settings/confirm";
@@ -34,11 +45,20 @@ import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Bar, Key, Press, T, useRoom } from "@/ui/kit";
 
-/** Where friends stand, nearest first. You are in front of them. */
+/** Where friends stand, nearest first, each row in the gaps of the one before. You are in front. */
 const SPOTS: readonly (readonly [number, number])[] = [
-  [-0.94, -0.3], [0.94, -0.3], [0.02, -1.5], [1.38, -1.75], [-1.38, -1.75],
-  [0.7, -3], [-0.7, -3], [1.9, -3.3], [-1.9, -3.3], [0, -4.4],
-  [1.4, -4.6], [-1.4, -4.6],
+  [-1.02, -0.2],
+  [1.02, -0.2],
+  [-0.52, -1.6],
+  [0.56, -1.7],
+  [1.62, -1.9],
+  [-1.6, -1.9],
+  [0, -3],
+  [1.08, -3.2],
+  [-1.08, -3.2],
+  [2.1, -3.5],
+  [-2.1, -3.5],
+  [0.54, -4.6],
 ];
 const MINE: readonly [number, number] = [0, 0.75];
 const EMPTY = "empty-spot";
@@ -46,13 +66,17 @@ const ACTIVITY_DAYS = 14;
 
 /** A friend's newest record you haven't answered yet, from what the friends read already shows. */
 function openRecord(f: FriendOverview, selfId: Uuid) {
-  const live = f.activity.kind === "training_now" ? f.activity.workout.id : null;
-  const from = live && f.livePrSets.length > 0
-    ? { workoutId: live, sets: f.livePrSets }
-    : f.lastWorkout
-      ? { workoutId: f.lastWorkout.workout.id, sets: f.lastWorkout.prSets }
-      : null;
-  const pr = from?.sets.findLast((p) => !p.reactions.some((r) => r.ownerId === selfId));
+  const live =
+    f.activity.kind === "training_now" ? f.activity.workout.id : null;
+  const from =
+    live && f.livePrSets.length > 0
+      ? { workoutId: live, sets: f.livePrSets }
+      : f.lastWorkout
+        ? { workoutId: f.lastWorkout.workout.id, sets: f.lastWorkout.prSets }
+        : null;
+  const pr = from?.sets.findLast(
+    (p) => !p.reactions.some((r) => r.ownerId === selfId),
+  );
   return from && pr ? { ...pr, workoutId: from.workoutId } : null;
 }
 
@@ -111,10 +135,19 @@ export default function CrewScreen() {
   const at = near !== null && order.includes(near) ? near : null;
   const nearFriend = people.find((f) => f.owner.userId === at) ?? null;
 
-  const myLift = view ? resolveExercise(view.entries.find((e) => e.sets.some((s) => s.completedAt === null))?.exerciseId ?? view.entries.at(-1)?.exerciseId ?? "") : null;
+  const myLift = view
+    ? resolveExercise(
+        view.entries.find((e) => e.sets.some((s) => s.completedAt === null))
+          ?.exerciseId ??
+          view.entries.at(-1)?.exerciseId ??
+          "",
+      )
+    : null;
   const figures = useMemo<FigureSpec[]>(() => {
     const spotOf = (id: string) =>
-      id === me.id ? MINE : (SPOTS[(order.indexOf(id) - 1) % SPOTS.length] ?? MINE);
+      id === me.id
+        ? MINE
+        : (SPOTS[(order.indexOf(id) - 1) % SPOTS.length] ?? MINE);
     const out: FigureSpec[] = [];
     if (meet !== null && order.includes(meet)) {
       const pair = meeting(
@@ -133,16 +166,28 @@ export default function CrewScreen() {
         move: rest ? "rest" : mine,
         yaw: view && !rest ? moveOf(mine).yaw : 0,
         motion: view && !rest ? "reps" : "still",
-        ring: rest ? { progress: rest.left, tone: "heat" } : view ? { progress: 1, tone: "heat", pulse: true } : null,
+        ring: rest
+          ? { progress: rest.left, tone: "heat" }
+          : view
+            ? { progress: 1, tone: "heat", pulse: true }
+            : null,
       });
     }
     for (const f of people) {
       const id = f.owner.userId;
       if (id === meet) continue;
       const live = f.activity.kind === "training_now" ? f.activity : null;
-      const exercise = live?.currentExerciseId ? resolveExercise(live.currentExerciseId) : null;
+      const exercise = live?.currentExerciseId
+        ? resolveExercise(live.currentExerciseId)
+        : null;
       const [x, z] = spotOf(id);
-      const move = live ? moveFor(exercise) : hands.has(id) ? "offer" : openRecord(f, app.ownerId) ? "cheer" : "idle";
+      const move = live
+        ? moveFor(exercise)
+        : hands.has(id)
+          ? "offer"
+          : openRecord(f, app.ownerId)
+            ? "cheer"
+            : "idle";
       out.push({
         id,
         person: personOf(id),
@@ -157,9 +202,28 @@ export default function CrewScreen() {
       } as FigureSpec);
     }
     const [x, z] = spotOf(EMPTY);
-    out.push({ id: EMPTY, person: me, at: [x, z], ghost: true, move: "offer", yaw: -x * 0.22 });
+    out.push({
+      id: EMPTY,
+      person: me,
+      at: [x, z],
+      ghost: true,
+      move: "offer",
+      yaw: -x * 0.22,
+    });
     return out;
-  }, [app.ownerId, crew.heatOf, hands, me, meet, myLift, order, people, personOf, rest, view]);
+  }, [
+    app.ownerId,
+    crew.heatOf,
+    hands,
+    me,
+    meet,
+    myLift,
+    order,
+    people,
+    personOf,
+    rest,
+    view,
+  ]);
 
   const camera = useMemo<CameraSpec>(() => {
     if (at === null) {
@@ -170,14 +234,22 @@ export default function CrewScreen() {
       return {
         at: [0, 0.82, middle],
         height: 2.3 + (MINE[1] - deep) * 0.42,
-        width: wide * 2 + 0.72,
+        width: wide * 2 + 1.35,
         pitch: 0.36,
       };
     }
     const f = figures.find((x) => x.id === at);
-    const [x, z] = meet === at ? (SPOTS[(order.indexOf(at) - 1) % SPOTS.length] ?? MINE) : (f?.at ?? MINE);
+    const [x, z] =
+      meet === at
+        ? (SPOTS[(order.indexOf(at) - 1) % SPOTS.length] ?? MINE)
+        : (f?.at ?? MINE);
     const tall = moveOf(f?.move ?? "idle").tall ?? 1.86;
-    return { at: [x, Math.max(0.85, tall / 2), z], height: Math.max(2.15, tall + 0.35), width: meet === at ? 2.1 : 1.5, pitch: 0.14 };
+    return {
+      at: [x, Math.max(0.85, tall / 2), z],
+      height: Math.max(2.15, tall + 0.35),
+      width: meet === at ? 2.1 : 1.5,
+      pitch: 0.14,
+    };
   }, [at, figures, meet, order]);
 
   const go = useCallback((id: string | null) => {
@@ -192,7 +264,9 @@ export default function CrewScreen() {
       if (!hands.has(id)) return;
       setMeet(id);
       slap(me.id, id, 650);
-      const newest = Math.max(...crew.reactions.map((r) => Date.parse(r.updatedAt ?? "") || 0));
+      const newest = Math.max(
+        ...crew.reactions.map((r) => Date.parse(r.updatedAt ?? "") || 0),
+      );
       // Only this friend's hand goes down; others keep theirs up until you get to them.
       if (hands.size === 1) {
         setSeenAt(newest);
@@ -223,8 +297,12 @@ export default function CrewScreen() {
       else {
         const f = people.find((p) => p.owner.userId === id);
         if (f?.activity.kind === "training_now")
-          router.push({ pathname: "/friend-workout/[id]", params: { id: f.activity.workout.id } });
-        else router.push({ pathname: "/friend/[userId]", params: { userId: id } });
+          router.push({
+            pathname: "/friend-workout/[id]",
+            params: { id: f.activity.workout.id },
+          });
+        else
+          router.push({ pathname: "/friend/[userId]", params: { userId: id } });
       }
     },
     [me.id, people, router, view],
@@ -237,7 +315,12 @@ export default function CrewScreen() {
     if (starting.current) return;
     starting.current = true;
     void writeLocal(app, (tx) =>
-      app.actions.startWorkout(tx, app.ownerId, app.newId(), new Date().toISOString()),
+      app.actions.startWorkout(
+        tx,
+        app.ownerId,
+        app.newId(),
+        new Date().toISOString(),
+      ),
     )
       .then(refreshWorkout)
       .then(() => router.push("/workout" as Href))
@@ -257,7 +340,9 @@ export default function CrewScreen() {
     const live = f?.activity.kind === "training_now" ? f.activity : null;
     return [
       who,
-      live ? `training now, ${nameOf(live.currentExerciseId ?? "") ?? "just started"}, ${countLabel(live.completedSetCount, "set")}` : null,
+      live
+        ? `training now, ${nameOf(live.currentExerciseId ?? "") ?? "just started"}, ${countLabel(live.completedSetCount, "set")}`
+        : null,
       hands.has(id) ? "hand up for a high five" : null,
       f && openRecord(f, app.ownerId) ? "new record" : null,
       warm ? `warm: ${warm}` : "rested",
@@ -271,8 +356,15 @@ export default function CrewScreen() {
       person={at === null || at === EMPTY ? null : personOf(at)}
       figures={figures}
       camera={camera}
-      open={0.64}
-      floor={at === null ? { radius: Math.max(2.5, 1.5 + order.length * 0.36), at: [0, camera.at[2]] } : { radius: 1.15, at: [camera.at[0], camera.at[2]] }}
+      open={0.6}
+      floor={
+        at === null
+          ? {
+              radius: Math.max(2.5, 1.5 + order.length * 0.36),
+              at: [0, camera.at[2]],
+            }
+          : { radius: 1.15, at: [camera.at[0], camera.at[2]] }
+      }
       back={at !== null}
       onBack={() => go(null)}
       top={<TopKeys />}
@@ -280,8 +372,18 @@ export default function CrewScreen() {
         <>
           {at === null &&
             people.map((f) => (
-              <Follow key={f.owner.userId} id={f.owner.userId} point="head" dy={-40} width={132}>
-                <Name friend={f} hand={hands.has(f.owner.userId)} record={openRecord(f, app.ownerId) !== null} nameOf={nameOf} />
+              <Follow
+                key={f.owner.userId}
+                id={f.owner.userId}
+                point="head"
+                dy={-40}
+                width={132}
+              >
+                <Name
+                  friend={f}
+                  hand={hands.has(f.owner.userId)}
+                  record={openRecord(f, app.ownerId) !== null}
+                />
               </Follow>
             ))}
           {at === null && (
@@ -295,15 +397,36 @@ export default function CrewScreen() {
         <BodyTouch
           id={null}
           style={styles.fill}
-          onPerson={(id) => (id === at || at === null ? (hands.has(id) && at === null ? visit(id) : open(id)) : visit(id))}
+          onPerson={(id) =>
+            id === at || at === null
+              ? hands.has(id) && at === null
+                ? visit(id)
+                : open(id)
+              : visit(id)
+          }
           onSwipe={(d) => step(d === -1 ? 1 : -1)}
           onStep={step}
-          label={at === null ? `Your crew. ${order.map(labelFor).join(". ")}` : labelFor(at)}
-          valueText={at === null ? "Everyone" : (nearFriend?.owner.displayName ?? (at === me.id ? "You" : "Empty spot"))}
+          label={
+            at === null
+              ? `Your crew. ${order.map(labelFor).join(". ")}`
+              : labelFor(at)
+          }
+          valueText={
+            at === null
+              ? "Everyone"
+              : (nearFriend?.owner.displayName ??
+                (at === me.id ? "You" : "Empty spot"))
+          }
         />
       }
     >
-      <Heads order={order} at={at} crew={crew} onPress={visit} labelFor={labelFor} />
+      <Heads
+        order={order}
+        at={at}
+        crew={crew}
+        onPress={visit}
+        labelFor={labelFor}
+      />
       {nearFriend ? (
         <Near
           friend={nearFriend}
@@ -317,10 +440,19 @@ export default function CrewScreen() {
           }}
         />
       ) : at === EMPTY ? (
-        <Bar icon="plus" label="Add a friend" onPress={() => router.push("/add-friend")} />
+        <Bar
+          icon="plus"
+          label="Add a friend"
+          onPress={() => router.push("/add-friend")}
+        />
       ) : (
         <View style={styles.go}>
-          <Key icon="plans" label="Routines" size={60} onPress={() => router.push("/routines")} />
+          <Key
+            icon="plans"
+            label="Routines"
+            size={60}
+            onPress={() => router.push("/routines")}
+          />
           <View style={styles.fill}>
             <Bar
               icon="lift"
@@ -330,11 +462,20 @@ export default function CrewScreen() {
               onPress={start}
             />
           </View>
-          <Key icon="podium" label="Leaderboards" size={60} onPress={() => router.push("/leaderboards")} />
+          <Key
+            icon="podium"
+            label="Leaderboards"
+            size={60}
+            onPress={() => router.push("/leaderboards")}
+          />
         </View>
       )}
       {added && at === null ? (
-        <Press label={`You and ${added} are friends now. Dismiss`} onPress={() => router.setParams({ added: undefined })} style={styles.go}>
+        <Press
+          label={`You and ${added} are friends now. Dismiss`}
+          onPress={() => router.setParams({ added: undefined })}
+          style={styles.go}
+        >
           <Icon name="five" color="#FF5A2B" size={28} />
           <T as="title">{added}</T>
         </Press>
@@ -352,9 +493,17 @@ function TopKeys() {
   return (
     <>
       {stuck && (
-        <Key icon="offline" label="Can't reach the server. Everything is saved on this phone. Open sync settings" onPress={() => router.push("/settings")} />
+        <Key
+          icon="offline"
+          label="Can't reach the server. Everything is saved on this phone. Open sync settings"
+          onPress={() => router.push("/settings")}
+        />
       )}
-      <Key icon="gear" label="Settings" onPress={() => router.push("/settings")} />
+      <Key
+        icon="gear"
+        label="Settings"
+        onPress={() => router.push("/settings")}
+      />
     </>
   );
 }
@@ -364,21 +513,37 @@ function Plus() {
   return <Icon name="plus" color={room.ink} size={26} weight={3} />;
 }
 
-function Name({ friend, hand, record, nameOf }: { friend: FriendOverview; hand: boolean; record: boolean; nameOf: (id: Uuid) => string | undefined }) {
+function Name({
+  friend,
+  hand,
+  record,
+}: {
+  friend: FriendOverview;
+  hand: boolean;
+  record: boolean;
+}) {
   const room = useRoom();
   const live = friend.activity.kind === "training_now" ? friend.activity : null;
   return (
     <View style={styles.name}>
       <View style={styles.nameRow}>
-        {hand ? <Icon name="five" size={18} color={room.heatInk} /> : record ? <Icon name="peak" size={17} color={room.heatInk} /> : null}
+        {hand ? (
+          <Icon name="five" size={18} color={room.heatInk} />
+        ) : record ? (
+          <Icon name="peak" size={17} color={room.heatInk} />
+        ) : null}
         <T as="num" numberOfLines={1} style={{ fontSize: 16, lineHeight: 19 }}>
           {friend.owner.displayName}
         </T>
       </View>
+      {/* Which lift it is shows in how they move. The name is one touch away. */}
       {live && (
-        <T as="small" tone="heat" numberOfLines={1} style={{ fontSize: 13, lineHeight: 16 }}>
-          {live.currentExerciseId ? `${short(nameOf(live.currentExerciseId))} ${live.completedSetCount}` : "0"}
-        </T>
+        <View style={styles.nameRow}>
+          <Icon name="lift" size={17} color={room.heatInk} />
+          <T as="num" tone="heat" style={{ fontSize: 15, lineHeight: 18 }}>
+            {live.completedSetCount}
+          </T>
+        </View>
       )}
     </View>
   );
@@ -388,12 +553,27 @@ function Name({ friend, hand, record, nameOf }: { friend: FriendOverview; hand: 
 export function short(name: string | undefined): string {
   return (name ?? "")
     .replace(/ - .*$/, "")
-    .replace(/^(Barbell|Dumbbell|Cable|Machine|Standing|Seated) (?=\S+ ?\S*)/, "")
+    .replace(
+      /^(Barbell|Dumbbell|Cable|Machine|Standing|Seated) (?=\S+ ?\S*)/,
+      "",
+    )
     .slice(0, 20);
 }
 
 /** Everyone's head in a line: who comes next when you swipe, and a tap to jump. */
-function Heads({ order, at, crew, onPress, labelFor }: { order: string[]; at: string | null; crew: Crew; onPress: (id: string) => void; labelFor: (id: string) => string }) {
+function Heads({
+  order,
+  at,
+  crew,
+  onPress,
+  labelFor,
+}: {
+  order: string[];
+  at: string | null;
+  crew: Crew;
+  onPress: (id: string) => void;
+  labelFor: (id: string) => string;
+}) {
   const room = useRoom();
   return (
     <View style={styles.heads}>
@@ -410,11 +590,21 @@ function Heads({ order, at, crew, onPress, labelFor }: { order: string[]; at: st
             accessibilityState={{ selected: on }}
           >
             {id === EMPTY ? (
-              <Icon name="plus" size={on ? 26 : 18} color={on ? room.ink : room.soft} weight={3} />
+              <Icon
+                name="plus"
+                size={on ? 26 : 18}
+                color={on ? room.ink : room.soft}
+                weight={3}
+              />
             ) : (
               <Head person={crew.personOf(id)} size={on ? 34 : 24} />
             )}
-            <View style={[styles.headDot, { backgroundColor: on ? room.ink : "transparent" }]} />
+            <View
+              style={[
+                styles.headDot,
+                { backgroundColor: on ? room.ink : "transparent" },
+              ]}
+            />
           </Pressable>
         );
       })}
@@ -423,18 +613,40 @@ function Heads({ order, at, crew, onPress, labelFor }: { order: string[]; at: st
 }
 
 /** Someone up close: their name, what they're doing or last did, and their hand. */
-function Near({ friend, crew, nameOf, onOpen, onFive }: { friend: FriendOverview; crew: Crew; nameOf: (id: Uuid) => string | undefined; onOpen: () => void; onFive: () => void }) {
+function Near({
+  friend,
+  crew,
+  nameOf,
+  onOpen,
+  onFive,
+}: {
+  friend: FriendOverview;
+  crew: Crew;
+  nameOf: (id: Uuid) => string | undefined;
+  onOpen: () => void;
+  onFive: () => void;
+}) {
   const app = useAppStore();
   const router = useRouter();
   const react = useToggleReaction(crew.refresh);
   const live = friend.activity.kind === "training_now" ? friend.activity : null;
   const last = friend.lastWorkout;
   const record = openRecord(friend, app.ownerId);
-  const theirs = crew.reactions.find((r) => r.reactorId === friend.owner.userId);
+  const theirs = crew.reactions.find(
+    (r) => r.reactorId === friend.owner.userId,
+  );
   const status = live
-    ? [live.currentExerciseId ? nameOf(live.currentExerciseId) : null, countLabel(live.completedSetCount, "set"), elapsedLabel(Date.parse(live.workout.startedAt), crew.nowMs)]
+    ? [
+        live.currentExerciseId ? nameOf(live.currentExerciseId) : null,
+        countLabel(live.completedSetCount, "set"),
+        elapsedLabel(Date.parse(live.workout.startedAt), crew.nowMs),
+      ]
     : last
-      ? [last.workout.title.trim() || "Workout", whenLabel(Date.parse(last.workout.startedAt), crew.nowMs), durationLabel(last.durationMs)]
+      ? [
+          last.workout.title.trim() || "Workout",
+          whenLabel(Date.parse(last.workout.startedAt), crew.nowMs),
+          durationLabel(last.durationMs),
+        ]
       : [];
   return (
     <View style={{ gap: 14 }}>
@@ -450,55 +662,128 @@ function Near({ friend, crew, nameOf, onOpen, onFive }: { friend: FriendOverview
         <Bar
           tone="pad"
           icon="five"
-          label={[short(record.exerciseId ? nameOf(record.exerciseId) : ""), setValueLabel(record.set, app.weightUnit)].filter(Boolean).join(" ")}
+          label={[
+            short(record.exerciseId ? nameOf(record.exerciseId) : ""),
+            setValueLabel(record.set, app.weightUnit),
+          ]
+            .filter(Boolean)
+            .join(" ")}
           spoken={`High five ${friend.owner.displayName} for a record: ${record.exerciseId ? nameOf(record.exerciseId) : ""} ${setValueLabel(record.set, app.weightUnit)}`}
           haptic={null}
           onPress={() => {
-            react({ targetOwnerId: friend.owner.userId, workoutId: record.workoutId, setId: record.set.id });
+            react({
+              targetOwnerId: friend.owner.userId,
+              workoutId: record.workoutId,
+              setId: record.set.id,
+            });
             onFive();
           }}
         />
       ) : theirs ? (
         <Press
           label={`${friend.owner.displayName} high-fived your ${theirs.exerciseName ?? "set"}. Open it`}
-          onPress={() => router.push({ pathname: "/history/[id]", params: { id: theirs.workoutId } })}
+          onPress={() =>
+            router.push({
+              pathname: "/history/[id]",
+              params: { id: theirs.workoutId },
+            })
+          }
           style={styles.theirs}
         >
           <Icon name="five" color="#FF5A2B" size={24} />
           <T as="num" numberOfLines={1} style={{ flex: 1 }}>
             {short(theirs.exerciseName ?? "")}{" "}
-            {setValueLabel({ weightG: theirs.weightG, reps: theirs.reps, durationS: null, distanceM: null }, app.weightUnit)}
+            {setValueLabel(
+              {
+                weightG: theirs.weightG,
+                reps: theirs.reps,
+                durationS: null,
+                distanceM: null,
+              },
+              app.weightUnit,
+            )}
           </T>
         </Press>
       ) : null}
       <View style={styles.go}>
-        <Key icon="two" label={`Compare with ${friend.owner.displayName}`} size={60} onPress={() => router.push({ pathname: "/compare/[userId]", params: { userId: friend.owner.userId } })} />
+        <Key
+          icon="two"
+          label={`Compare with ${friend.owner.displayName}`}
+          size={60}
+          onPress={() =>
+            router.push({
+              pathname: "/compare/[userId]",
+              params: { userId: friend.owner.userId },
+            })
+          }
+        />
         <View style={styles.fill}>
-          <Bar icon={live ? "lift" : "person"} label={live ? "Watch" : "Visit"} spoken={live ? `Watch ${friend.owner.displayName} train` : `${friend.owner.displayName}'s page`} onPress={onOpen} />
+          <Bar
+            icon={live ? "lift" : "person"}
+            label={live ? "Watch" : "Visit"}
+            spoken={
+              live
+                ? `Watch ${friend.owner.displayName} train`
+                : `${friend.owner.displayName}'s page`
+            }
+            onPress={onOpen}
+          />
         </View>
-        {live && <Key icon="person" label={`${friend.owner.displayName}'s page`} size={60} onPress={() => router.push({ pathname: "/friend/[userId]", params: { userId: friend.owner.userId } })} />}
+        {live && (
+          <Key
+            icon="person"
+            label={`${friend.owner.displayName}'s page`}
+            size={60}
+            onPress={() =>
+              router.push({
+                pathname: "/friend/[userId]",
+                params: { userId: friend.owner.userId },
+              })
+            }
+          />
+        )}
       </View>
     </View>
   );
 }
 
 /** Who trained on which day: their heads, stacked on it. Today is last. */
-function Week({ crew, people }: { crew: Crew; people: readonly FriendOverview[] }) {
+function Week({
+  crew,
+  people,
+}: {
+  crew: Crew;
+  people: readonly FriendOverview[];
+}) {
   const app = useAppStore();
   const room = useRoom();
   const bounds = crew.overview?.dayBoundariesMs ?? [];
   const read = useCallback(
     (db: SqlDatabase) =>
-      db.all<{ at: number }>("SELECT started_at_ms AS at FROM workouts WHERE owner_id = ? AND started_at_ms >= ?", [app.ownerId, bounds[0] ?? 0]),
+      db.all<{ at: number }>(
+        "SELECT started_at_ms AS at FROM workouts WHERE owner_id = ? AND started_at_ms >= ?",
+        [app.ownerId, bounds[0] ?? 0],
+      ),
     [app.ownerId, bounds[0]],
   );
-  const { data } = useFocusedRead(read, { errorTitle: "Couldn't load your week" });
+  const { data } = useFocusedRead(read, {
+    errorTitle: "Couldn't load your week",
+  });
   const letters = dayLetters(bounds);
   return (
     <View style={styles.week}>
       {letters.map((l, i) => {
-        const mine = (data ?? []).some((w) => Number(w.at) >= (bounds[i] ?? 0) && Number(w.at) < (bounds[i + 1] ?? 0));
-        const who = [...(mine ? [me(crew)] : []), ...people.filter((f) => f.trainedDays[i]).map((f) => ({ id: f.owner.userId, name: f.owner.displayName }))];
+        const mine = (data ?? []).some(
+          (w) =>
+            Number(w.at) >= (bounds[i] ?? 0) &&
+            Number(w.at) < (bounds[i + 1] ?? 0),
+        );
+        const who = [
+          ...(mine ? [me(crew)] : []),
+          ...people
+            .filter((f) => f.trainedDays[i])
+            .map((f) => ({ id: f.owner.userId, name: f.owner.displayName })),
+        ];
         const today = i === letters.length - 1;
         return (
           <View
@@ -529,31 +814,60 @@ function Lately({ crew }: { crew: Crew }) {
   const app = useAppStore();
   const router = useRouter();
   const read = useCallback(async (db: SqlDatabase, nowMs: number) => {
-    const activity = await readRecentFriendActivity(db, { nowMs, days: ACTIVITY_DAYS, limit: 20 });
-    const muscles = await readMuscles(db, activity.items.flatMap((i) => i.summary.exerciseIds));
+    const activity = await readRecentFriendActivity(db, {
+      nowMs,
+      days: ACTIVITY_DAYS,
+      limit: 20,
+    });
+    const muscles = await readMuscles(
+      db,
+      activity.items.flatMap((i) => i.summary.exerciseIds),
+    );
     return { activity, muscles };
   }, []);
-  const { data } = useFocusedRead(read, { errorTitle: "Couldn't load what friends did" });
+  const { data } = useFocusedRead(read, {
+    errorTitle: "Couldn't load what friends did",
+  });
   const shown = new Set(crew.friends.map((f) => f.owner.userId));
-  const items = data?.activity.items.filter((i) => shown.has(i.owner.userId)) ?? [];
+  const items =
+    data?.activity.items.filter((i) => shown.has(i.owner.userId)) ?? [];
   if (items.length === 0) return null;
   return (
     <View>
       {items.map(({ owner, summary: s }) => {
         const when = whenLabel(Date.parse(s.workout.startedAt), crew.nowMs);
-        const sub = [when, durationLabel(s.durationMs), volumeLabel(s.totalVolumeG, app.weightUnit)].filter(Boolean).join("  ");
+        const sub = [
+          when,
+          durationLabel(s.durationMs),
+          volumeLabel(s.totalVolumeG, app.weightUnit),
+        ]
+          .filter(Boolean)
+          .join("  ");
         const title = s.workout.title.trim() || "Workout";
         return (
           <BodyRow
             key={s.workout.id}
             person={crew.personOf(owner.userId)}
-            heat={heatOf(s.exercises.map((e) => ({ ...(data?.muscles.get(e.exerciseId) ?? { primary: [], secondary: [] }), sets: e.completedSetCount })))}
+            heat={heatOf(
+              s.exercises.map((e) => ({
+                ...(data?.muscles.get(e.exerciseId) ?? {
+                  primary: [],
+                  secondary: [],
+                }),
+                sets: e.completedSetCount,
+              })),
+            )}
             title={`${owner.displayName}  ${title}`}
             sub={sub}
             records={s.prSets.length}
             label={`${owner.displayName}, ${title}, ${sub}${s.prSets.length > 0 ? `, ${countLabel(s.prSets.length, "record")}` : ""}`}
             hint="Shows every set"
-            onPress={() => router.push({ pathname: "/friend-workout/[id]", params: { id: s.workout.id } })}
+            onPress={() =>
+              router.push({
+                pathname: "/friend-workout/[id]",
+                params: { id: s.workout.id },
+              })
+            }
           />
         );
       })}
@@ -566,11 +880,35 @@ const styles = StyleSheet.create({
   go: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { alignItems: "center" },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  heads: { flexDirection: "row", justifyContent: "center", flexWrap: "wrap", marginTop: -8 },
-  headCell: { width: 46, height: 46, alignItems: "center", justifyContent: "center", gap: 3 },
+  heads: {
+    flexDirection: "row",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    marginTop: -8,
+  },
+  headCell: {
+    width: 46,
+    height: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+  },
   headDot: { width: 5, height: 5, borderRadius: 3 },
-  theirs: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  theirs: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 44,
+  },
   week: { flexDirection: "row", gap: 4, marginTop: 4 },
-  day: { flex: 1, alignItems: "center", justifyContent: "flex-end", borderRadius: 18, paddingVertical: 8, gap: 5, minHeight: 74 },
+  day: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    borderRadius: 18,
+    paddingVertical: 8,
+    gap: 5,
+    minHeight: 74,
+  },
   dayHeads: { gap: 2, alignItems: "center" },
 });

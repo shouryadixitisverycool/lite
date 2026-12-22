@@ -11,20 +11,35 @@ import {
 } from "@lite/core";
 import { type Href, useNavigation, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PanResponder, ScrollView, type ScrollViewInstance, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  PanResponder,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
 import { useCrew } from "@/crew/crew-store";
+import { Floor } from "@/crew/floor";
 import { heatForExercise, muscleIndex } from "@/crew/heat";
 import { MiniBody } from "@/crew/mini";
-import { Floor } from "@/crew/floor";
 import { rest, useRest } from "@/crew/rest";
 import { useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { setValueLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
-import { type KnownSetType, moveEntry, prBannerTitle, REST_OPTIONS, restLabel, SET_TYPE_LABELS, SET_TYPES } from "@/history/logic";
+import {
+  type KnownSetType,
+  moveEntry,
+  prBannerTitle,
+  REST_OPTIONS,
+  restLabel,
+  SET_TYPE_LABELS,
+  SET_TYPES,
+} from "@/history/logic";
 import { setFields } from "@/routines/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import type { Scene } from "@/stage/engine";
@@ -33,9 +48,24 @@ import { HEAT, useRoomColors } from "@/stage/people";
 import { BodyTouch, stage, useScene } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
-import { Act, Bar, InRoom, Key, Press, Sheet, T, Token, useRoom } from "@/ui/kit";
+import {
+  Act,
+  Bar,
+  InRoom,
+  Key,
+  Press,
+  Sheet,
+  T,
+  Token,
+  useRoom,
+} from "@/ui/kit";
 import { stepHaptic } from "@/ui/stepper-logic";
-import { NoteField, TitleField, useDrafts, WorkoutClock } from "@/workout/components";
+import {
+  NoteField,
+  TitleField,
+  useDrafts,
+  WorkoutClock,
+} from "@/workout/components";
 import { Dial } from "@/workout/dial";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { hintFor, progress, setLabels } from "@/workout/logic";
@@ -52,7 +82,8 @@ export default function WorkoutRoute() {
   const leaving = useRef(false);
   useEffect(() => {
     // Finished or discarded somewhere else while this was open.
-    if (view === null && !leaving.current && navigation.isFocused()) router.dismissTo("/");
+    if (view === null && !leaving.current && navigation.isFocused())
+      router.dismissTo("/");
   }, [view, navigation, router]);
   if (!view) return null;
   // Keyed, so a workout swapped in by sync gets fresh fields.
@@ -66,7 +97,13 @@ type Menu = { kind: "lift" } | { kind: "set"; setId: Uuid } | null;
  * press logs it. Drag your body to turn it; the row of bodies on top is the
  * whole session.
  */
-function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObject<boolean> }) {
+function Training({
+  view,
+  leaving,
+}: {
+  view: WorkoutView;
+  leaving: React.RefObject<boolean>;
+}) {
   const app = useAppStore();
   const router = useRouter();
   const crew = useCrew();
@@ -85,13 +122,29 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
   const [setId, setSetId] = useState<Uuid | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [logging, setLogging] = useState<Uuid | null>(null);
-  const [record, setRecord] = useState<{ title: string; value: string; n: number } | null>(null);
+  const [record, setRecord] = useState<{
+    title: string;
+    value: string;
+    n: number;
+  } | null>(null);
 
-  const next = view.entries.find((e) => e.sets.some((s) => s.id === p.currentSetId));
-  const entry = view.entries.find((e) => e.id === entryId) ?? next ?? view.entries.at(-1) ?? null;
-  const exercise = entry ? resolveExercise(entry.exerciseId, catalog.customById) : null;
+  const next = view.entries.find((e) =>
+    e.sets.some((s) => s.id === p.currentSetId),
+  );
+  const entry =
+    view.entries.find((e) => e.id === entryId) ??
+    next ??
+    view.entries.at(-1) ??
+    null;
+  const exercise = entry
+    ? resolveExercise(entry.exerciseId, catalog.customById)
+    : null;
   const picked = entry?.sets.find((s) => s.id === setId) ?? null;
-  const current = picked ?? entry?.sets.find((s) => s.completedAt === null && s.id !== logging) ?? entry?.sets.at(-1) ?? null;
+  const current =
+    picked ??
+    entry?.sets.find((s) => s.completedAt === null && s.id !== logging) ??
+    entry?.sets.at(-1) ??
+    null;
   const name = exercise?.name ?? "Unknown exercise";
 
   // A lift added from the picker is the one you want to do.
@@ -118,7 +171,8 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
         () => true,
         (e: unknown) => {
           // A tap queued behind Finish. The finish already re-read everything.
-          if (!(e instanceof WorkoutFinishedError)) notify("Couldn't save", String(e));
+          if (!(e instanceof WorkoutFinishedError))
+            notify("Couldn't save", String(e));
           return false;
         },
       );
@@ -132,7 +186,12 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
     const tall = resting ? 1.9 : (shape.tall ?? 1.9);
     return {
       room,
-      camera: { at: [0, tall / 2 - 0.02, 0], height: tall + 0.12, width: 1.75, pitch: 0.12 },
+      camera: {
+        at: [0, tall / 2 - 0.02, 0],
+        height: tall + 0.12,
+        width: 1.75,
+        pitch: 0.12,
+      },
       inset: { top: insets.top + 78, bottom: height - window + 4 },
       floor: { radius: 1.25 },
       figures: [
@@ -181,12 +240,23 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
     Haptic.log();
     setLogging(set.id);
     stage.play(me.id, move, shape.cycle ? 0.85 : 1.5, shape.cycle ? 3 : 1);
-    stage.pump(me.id, (exercise?.primaryMuscles ?? []).map(muscleIndex).filter((i) => i >= 0));
+    stage.pump(
+      me.id,
+      (exercise?.primaryMuscles ?? []).map(muscleIndex).filter((i) => i >= 0),
+    );
     const at = entry.sets.indexOf(set);
-    const seconds = restSecondsAfter(entry.sets.map((s) => s.type), at, entry.restSeconds);
+    const seconds = restSecondsAfter(
+      entry.sets.map((s) => s.type),
+      at,
+      entry.restSeconds,
+    );
     const out: { earned: PrKind[] | null } = { earned: null };
     void write(async (tx) => {
-      out.earned = await app.actions.completeSet(tx, set.id, new Date().toISOString());
+      out.earned = await app.actions.completeSet(
+        tx,
+        set.id,
+        new Date().toISOString(),
+      );
     }).then((saved) => {
       busy.current = false;
       setLogging(null);
@@ -196,14 +266,23 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
       if (seconds === null) rest.stop();
       else rest.start(seconds);
       // Done with this lift: follow the session on to the next one.
-      if (!entry.sets.some((s) => s.id !== set.id && s.completedAt === null)) setEntryId(null);
+      if (!entry.sets.some((s) => s.id !== set.id && s.completedAt === null))
+        setEntryId(null);
       if (out.earned.length > 0) {
         const hint = hintFor(at, entry.lastTime);
         Haptic.success();
         stage.play(me.id, "cheer", 0.7, 3);
         setRecord({
           title: prBannerTitle(out.earned),
-          value: setValueLabel({ weightG: set.weightG ?? hint?.weightG ?? null, reps: set.reps ?? hint?.reps ?? null, durationS: null, distanceM: null }, app.weightUnit),
+          value: setValueLabel(
+            {
+              weightG: set.weightG ?? hint?.weightG ?? null,
+              reps: set.reps ?? hint?.reps ?? null,
+              durationS: null,
+              distanceM: null,
+            },
+            app.weightUnit,
+          ),
           n: Date.now(),
         });
       }
@@ -222,7 +301,10 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
   const discard = () =>
     void confirmAction({
       title: "Discard workout?",
-      message: p.done > 0 ? `Deletes ${countLabel(p.done, "logged set")}. You can't undo this.` : "Nothing is logged yet.",
+      message:
+        p.done > 0
+          ? `Deletes ${countLabel(p.done, "logged set")}. You can't undo this.`
+          : "Nothing is logged yet.",
       confirm: "Discard",
       destructive: true,
     }).then((ok) => ok && discardNow());
@@ -231,12 +313,17 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
       if (leaving.current) return;
       leaving.current = true;
       drafts.flush();
-      void write((tx) => app.actions.finishWorkout(tx, view.id, new Date().toISOString())).then((saved) => {
+      void write((tx) =>
+        app.actions.finishWorkout(tx, view.id, new Date().toISOString()),
+      ).then((saved) => {
         if (!saved) {
           leaving.current = false;
           return;
         }
-        router.replace({ pathname: "/history/[id]", params: { id: view.id, fresh: "1" } } as unknown as Href);
+        router.replace({
+          pathname: "/history/[id]",
+          params: { id: view.id, fresh: "1" },
+        } as unknown as Href);
       });
     };
     if (p.done === 0) return discard();
@@ -268,13 +355,25 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
       void write((tx) => edits.deleteSet(tx, s.id));
     };
     if (s.completedAt === null) return go();
-    void confirmAction({ title: "Delete this set?", message: "It's logged. You can't undo this.", confirm: "Delete", destructive: true }).then((ok) => ok && go());
+    void confirmAction({
+      title: "Delete this set?",
+      message: "It's logged. You can't undo this.",
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && go());
   };
   const reorder = (d: -1 | 1) => {
-    const order = entry && moveEntry(view.entries.map((e) => e.id), entry.id, d);
+    const order =
+      entry &&
+      moveEntry(
+        view.entries.map((e) => e.id),
+        entry.id,
+        d,
+      );
     if (order) void write((tx) => edits.reorder(tx, view.id, order));
   };
-  const addLift = () => router.push({ pathname: "/exercises", params: { workoutId: view.id } });
+  const addLift = () =>
+    router.push({ pathname: "/exercises", params: { workoutId: view.id } });
 
   const index = entry && current ? entry.sets.indexOf(current) : -1;
   const hint = entry && index >= 0 ? hintFor(index, entry.lastTime) : null;
@@ -286,14 +385,26 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
   const reps = current?.reps ?? hint?.reps ?? 0;
   const barbell = exercise?.equipment === "barbell";
   const isDone = current?.completedAt != null;
-  const volume = view.entries.flatMap((e) => e.sets).reduce((n, s) => (s.completedAt !== null && (s.weightG ?? 0) > 0 && (s.reps ?? 0) > 0 ? n + (s.weightG ?? 0) * (s.reps ?? 0) : n), 0);
-  const menuSet = menu?.kind === "set" ? entry?.sets.find((s) => s.id === menu.setId) : undefined;
+  const volume = view.entries
+    .flatMap((e) => e.sets)
+    .reduce(
+      (n, s) =>
+        s.completedAt !== null && (s.weightG ?? 0) > 0 && (s.reps ?? 0) > 0
+          ? n + (s.weightG ?? 0) * (s.reps ?? 0)
+          : n,
+      0,
+    );
+  const menuSet =
+    menu?.kind === "set"
+      ? entry?.sets.find((s) => s.id === menu.setId)
+      : undefined;
 
   const swipe = useRef(goBy);
   swipe.current = goBy;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderRelease: (_, g) => {
         if (Math.abs(g.dx) > 40) swipe.current(g.dx < 0 ? 1 : -1);
       },
@@ -313,7 +424,12 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
           }}
         />
         {record && (
-          <Press key={record.n} label={`${record.title}, ${record.value}. Dismiss`} onPress={() => setRecord(null)} style={styles.record}>
+          <Press
+            key={record.n}
+            label={`${record.title}, ${record.value}. Dismiss`}
+            onPress={() => setRecord(null)}
+            style={styles.record}
+          >
             <Icon name="peak" size={34} color={room.heatInk} weight={3} />
             <T as="big" tone="heat">
               {record.value}
@@ -325,9 +441,26 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
         )}
       </View>
       <View style={[styles.top, { top: insets.top + 8 }]}>
-        <Key icon="leave" label="Leave the workout running" haptic="arrive" onPress={() => router.dismissTo("/")} />
-        <Session view={view} at={entry?.id ?? null} onPick={goTo} onAdd={addLift} customById={catalog.customById} />
-        <Key icon="flag" label="Finish workout" haptic={null} tone={p.done > 0 && p.toDrop === 0 ? "solid" : "pad"} onPress={finish} />
+        <Key
+          icon="leave"
+          label="Leave the workout running"
+          haptic="arrive"
+          onPress={() => router.dismissTo("/")}
+        />
+        <Session
+          view={view}
+          at={entry?.id ?? null}
+          onPick={goTo}
+          onAdd={addLift}
+          customById={catalog.customById}
+        />
+        <Key
+          icon="flag"
+          label="Finish workout"
+          haptic={null}
+          tone={p.done > 0 && p.toDrop === 0 ? "solid" : "pad"}
+          onPress={finish}
+        />
       </View>
 
       <Floor bottom={insets.bottom + 14}>
@@ -338,28 +471,71 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
             ) : (
               <>
                 <WorkoutClock startedAt={view.startedAt} />
-                <T as="small" tone="soft" style={{ flex: 1 }} accessibilityLabel={`${p.done} of ${p.total} sets done${volume > 0 ? `, ${volumeLabel(volume, unit)}` : ""}`}>
+                <T
+                  as="small"
+                  tone="soft"
+                  style={{ flex: 1 }}
+                  accessibilityLabel={`${p.done} of ${p.total} sets done${volume > 0 ? `, ${volumeLabel(volume, unit)}` : ""}`}
+                >
                   {`${p.done}/${p.total}`}
                   {volume > 0 ? `   ${volumeLabel(volume, unit)}` : ""}
                 </T>
-                <Key icon="more" label="Lift and workout options" size={44} tone="bare" onPress={() => setMenu({ kind: "lift" })} />
+                <Key
+                  icon="more"
+                  label="Lift and workout options"
+                  size={44}
+                  tone="bare"
+                  onPress={() => setMenu({ kind: "lift" })}
+                />
               </>
             )}
           </View>
 
           {!entry ? (
-            <Empty onAdd={addLift} recent={catalog.recentIds} onQuick={(id) => void write((tx) => app.actions.addExercise(tx, view.id, id, { entryId: app.newId(), setId: app.newId() }))} customById={catalog.customById} />
+            <Empty
+              onAdd={addLift}
+              recent={catalog.recentIds}
+              onQuick={(id) =>
+                void write((tx) =>
+                  app.actions.addExercise(tx, view.id, id, {
+                    entryId: app.newId(),
+                    setId: app.newId(),
+                  }),
+                )
+              }
+              customById={catalog.customById}
+            />
           ) : (
             <>
               <View {...pan.panHandlers}>
-                <Press label={name} hint="Opens its page" give={0.98} onPress={() => router.push({ pathname: "/exercises/[id]", params: { id: entry.exerciseId } })} style={styles.name}>
-                  <T as="num" numberOfLines={1} style={{ flex: 1, fontSize: 22, lineHeight: 28 }}>
+                <Press
+                  label={name}
+                  hint="Opens its page"
+                  give={0.98}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/exercises/[id]",
+                      params: { id: entry.exerciseId },
+                    })
+                  }
+                  style={styles.name}
+                >
+                  <T
+                    as="num"
+                    numberOfLines={1}
+                    style={{ flex: 1, fontSize: 22, lineHeight: 28 }}
+                  >
                     {name.replace(/ - .*$/, "")}
                   </T>
                   <Icon name="next" size={18} color={room.soft} />
                 </Press>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.setsBox} contentContainerStyle={styles.sets}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.setsBox}
+                contentContainerStyle={styles.sets}
+              >
                 {entry.sets.map((s, i) => (
                   <SetToken
                     key={s.id}
@@ -367,11 +543,40 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
                     label={labels[i] ?? ""}
                     done={s.completedAt !== null || s.id === logging}
                     on={s.id === current?.id}
-                    text={setValueLabel({ weightG: s.weightG ?? (s.id === logging ? (hintFor(i, entry.lastTime)?.weightG ?? null) : null), reps: s.reps ?? (s.id === logging ? (hintFor(i, entry.lastTime)?.reps ?? null) : null), durationS: null, distanceM: null }, unit).replace(` ${unit}`, "")}
-                    onPress={() => (s.id === current?.id ? setMenu({ kind: "set", setId: s.id }) : setSetId(s.id))}
+                    text={setValueLabel(
+                      {
+                        weightG:
+                          s.weightG ??
+                          (s.id === logging
+                            ? (hintFor(i, entry.lastTime)?.weightG ?? null)
+                            : null),
+                        reps:
+                          s.reps ??
+                          (s.id === logging
+                            ? (hintFor(i, entry.lastTime)?.reps ?? null)
+                            : null),
+                        durationS: null,
+                        distanceM: null,
+                      },
+                      unit,
+                    ).replace(` ${unit}`, "")}
+                    onPress={() =>
+                      s.id === current?.id
+                        ? setMenu({ kind: "set", setId: s.id })
+                        : setSetId(s.id)
+                    }
                   />
                 ))}
-                <Key icon="plus" label="Add set" size={44} onPress={() => void write((tx) => app.actions.addSet(tx, entry.id, app.newId()))} />
+                <Key
+                  icon="plus"
+                  label="Add set"
+                  size={44}
+                  onPress={() =>
+                    void write((tx) =>
+                      app.actions.addSet(tx, entry.id, app.newId()),
+                    )
+                  }
+                />
               </ScrollView>
               <View style={styles.dials}>
                 {/* One pair of dials, centred under the body. A per-side lift gets a pair under each arm. */}
@@ -382,16 +587,60 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
                     value={grams}
                     suggested={current.weightG === null}
                     unit={unit}
-                    aside={barbell && grams > 0 ? `${platesPerSide(gramsToUnit(grams, unit), unit)} a side` : null}
-                    format={(g) => (g === 0 && current.weightG === null ? "–" : String(gramsToUnit(g, unit)))}
-                    step={(g, n) => Math.max(0, Math.min(MAX_GRAMS, n === 0 ? g : Math.round(unitToGrams(Math.max(0, gramsToUnit(g, unit) + n * steps.small), unit))))}
-                    feel={(a, b) => stepHaptic(a, b, { barbell, lastTimeGrams: hint?.weightG ?? null, unit })}
+                    aside={
+                      barbell && grams > 0
+                        ? `${platesPerSide(gramsToUnit(grams, unit), unit)} a side`
+                        : null
+                    }
+                    format={(g) =>
+                      g === 0 && current.weightG === null
+                        ? "–"
+                        : String(gramsToUnit(g, unit))
+                    }
+                    step={(g, n) =>
+                      Math.max(
+                        0,
+                        Math.min(
+                          MAX_GRAMS,
+                          n === 0
+                            ? g
+                            : Math.round(
+                                unitToGrams(
+                                  Math.max(
+                                    0,
+                                    gramsToUnit(g, unit) + n * steps.small,
+                                  ),
+                                  unit,
+                                ),
+                              ),
+                        ),
+                      )
+                    }
+                    feel={(a, b) =>
+                      stepHaptic(a, b, {
+                        barbell,
+                        lastTimeGrams: hint?.weightG ?? null,
+                        unit,
+                      })
+                    }
                     parse={(t) => {
                       const v = Number(t);
-                      return t.trim() === "" || !Number.isFinite(v) ? null : Math.max(0, Math.min(MAX_GRAMS, Math.round(unitToGrams(v, unit))));
+                      return t.trim() === "" || !Number.isFinite(v)
+                        ? null
+                        : Math.max(
+                            0,
+                            Math.min(
+                              MAX_GRAMS,
+                              Math.round(unitToGrams(v, unit)),
+                            ),
+                          );
                     }}
                     decimal
-                    onCommit={(g) => void write((tx) => app.actions.setWeight(tx, current.id, g))}
+                    onCommit={(g) =>
+                      void write((tx) =>
+                        app.actions.setWeight(tx, current.id, g),
+                      )
+                    }
                   />
                 )}
                 {current && fields.reps && (
@@ -401,24 +650,51 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
                     value={reps}
                     suggested={current.reps === null}
                     unit="reps"
-                    format={(r) => (r === 0 && current.reps === null ? "–" : String(r))}
+                    format={(r) =>
+                      r === 0 && current.reps === null ? "–" : String(r)
+                    }
                     step={(r, n) => Math.max(0, Math.min(1000, r + n))}
                     feel={(_, b) => (b === hint?.reps ? "confirm" : "tick")}
-                    parse={(t) => (t.trim() === "" || !Number.isFinite(Number(t)) ? null : Math.max(0, Math.min(1000, Math.round(Number(t)))))}
+                    parse={(t) =>
+                      t.trim() === "" || !Number.isFinite(Number(t))
+                        ? null
+                        : Math.max(0, Math.min(1000, Math.round(Number(t))))
+                    }
                     decimal={false}
-                    onCommit={(r) => void write((tx) => app.actions.addReps(tx, current.id, r - reps, reps))}
+                    onCommit={(r) =>
+                      void write((tx) =>
+                        app.actions.addReps(tx, current.id, r - reps, reps),
+                      )
+                    }
                   />
                 )}
               </View>
               {p.total > 0 && p.toDrop === 0 && !picked ? (
-                <Bar tall icon="flag" label="Finish" onPress={finish} haptic="confirm" />
+                <Bar
+                  tall
+                  icon="flag"
+                  label="Finish"
+                  onPress={finish}
+                  haptic="confirm"
+                />
               ) : (
                 <Bar
                   tall
                   tone={isDone ? "pad" : "heat"}
                   icon={isDone ? "close" : "check"}
-                  label={isDone ? "Not done" : (labels[index] ?? "").match(/^\d+$/) ? `Set ${labels[index]}` : (SET_TYPE_LABELS[current?.type as KnownSetType] ?? "Set")}
-                  spoken={isDone ? `Mark set ${labels[index]} not done` : `Log set ${labels[index]}`}
+                  label={
+                    isDone
+                      ? "Not done"
+                      : (labels[index] ?? "").match(/^\d+$/)
+                        ? `Set ${labels[index]}`
+                        : (SET_TYPE_LABELS[current?.type as KnownSetType] ??
+                          "Set")
+                  }
+                  spoken={
+                    isDone
+                      ? `Mark set ${labels[index]} not done`
+                      : `Log set ${labels[index]}`
+                  }
                   haptic={null}
                   disabled={!current}
                   onPress={log}
@@ -429,7 +705,17 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
         </View>
       </Floor>
 
-      <Sheet visible={menu !== null} onClose={() => setMenu(null)} title={menu?.kind === "set" ? `${SET_TYPE_LABELS[menuSet?.type as KnownSetType] ?? "Set"} ${labels[entry?.sets.indexOf(menuSet as SetRow) ?? -1] ?? ""}` : entry ? name : undefined}>
+      <Sheet
+        visible={menu !== null}
+        onClose={() => setMenu(null)}
+        title={
+          menu?.kind === "set"
+            ? `${SET_TYPE_LABELS[menuSet?.type as KnownSetType] ?? "Set"} ${labels[entry?.sets.indexOf(menuSet as SetRow) ?? -1] ?? ""}`
+            : entry
+              ? name
+              : undefined
+        }
+      >
         {menu?.kind === "set" && menuSet ? (
           <>
             {SET_TYPES.map((t) => (
@@ -440,11 +726,20 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
                 selected={menuSet.type === t}
                 onPress={() => {
                   setMenu(null);
-                  if (menuSet.type !== t) void write((tx) => edits.setType(tx, menuSet.id, t));
+                  if (menuSet.type !== t)
+                    void write((tx) => edits.setType(tx, menuSet.id, t));
                 }}
               />
             ))}
-            <Act icon="trash" label="Delete set" danger onPress={() => { setMenu(null); deleteSet(menuSet); }} />
+            <Act
+              icon="trash"
+              label="Delete set"
+              danger
+              onPress={() => {
+                setMenu(null);
+                deleteSet(menuSet);
+              }}
+            />
           </>
         ) : null}
         {menu?.kind === "lift" ? (
@@ -452,12 +747,47 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
             {entry && (
               <>
                 <View style={styles.pair}>
-                  <View style={styles.fill}><Act icon="back" label="Earlier" spoken={`Move ${name} earlier`} disabled={view.entries.indexOf(entry) <= 0} onPress={() => reorder(-1)} /></View>
-                  <View style={styles.fill}><Act icon="next" label="Later" spoken={`Move ${name} later`} disabled={view.entries.indexOf(entry) >= view.entries.length - 1} onPress={() => reorder(1)} /></View>
+                  <View style={styles.fill}>
+                    <Act
+                      icon="back"
+                      label="Earlier"
+                      spoken={`Move ${name} earlier`}
+                      disabled={view.entries.indexOf(entry) <= 0}
+                      onPress={() => reorder(-1)}
+                    />
+                  </View>
+                  <View style={styles.fill}>
+                    <Act
+                      icon="next"
+                      label="Later"
+                      spoken={`Move ${name} later`}
+                      disabled={
+                        view.entries.indexOf(entry) >= view.entries.length - 1
+                      }
+                      onPress={() => reorder(1)}
+                    />
+                  </View>
                 </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sets} accessibilityLabel="Rest after each set">
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.sets}
+                  accessibilityLabel="Rest after each set"
+                >
                   {REST_OPTIONS.map((s) => (
-                    <Token key={String(s)} icon="clock" role="radio" label={restLabel(s)} spoken={`Rest ${restLabel(s)}`} selected={entry.restSeconds === s} onPress={() => void write((tx) => edits.entryMeta(tx, entry.id, { restSeconds: s }))} />
+                    <Token
+                      key={String(s)}
+                      icon="clock"
+                      role="radio"
+                      label={restLabel(s)}
+                      spoken={`Rest ${restLabel(s)}`}
+                      selected={entry.restSeconds === s}
+                      onPress={() =>
+                        void write((tx) =>
+                          edits.entryMeta(tx, entry.id, { restSeconds: s }),
+                        )
+                      }
+                    />
                   ))}
                 </ScrollView>
                 <NoteField
@@ -467,17 +797,52 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
                   drafts={drafts}
                   onCommit={(t) =>
                     write(async (tx) => {
-                      if (await tx.getEntry(entry.id)) await edits.entryMeta(tx, entry.id, { notes: cleanNotes(t) });
+                      if (await tx.getEntry(entry.id))
+                        await edits.entryMeta(tx, entry.id, {
+                          notes: cleanNotes(t),
+                        });
                     })
                   }
                 />
-                <Act icon="trash" label="Remove lift" spoken={`Remove ${name}`} danger onPress={() => { setMenu(null); removeEntry(entry); }} />
+                <Act
+                  icon="trash"
+                  label="Remove lift"
+                  spoken={`Remove ${name}`}
+                  danger
+                  onPress={() => {
+                    setMenu(null);
+                    removeEntry(entry);
+                  }}
+                />
               </>
             )}
-            <T as="title" style={{ marginTop: 14 }}>Workout</T>
-            <TitleField value={view.title} drafts={drafts} onCommit={(title) => write((tx) => edits.meta(tx, view.id, { title }))} />
-            <NoteField value={view.notes ?? ""} label="Workout note" drafts={drafts} onCommit={(t) => write((tx) => edits.meta(tx, view.id, { notes: cleanNotes(t) }))} />
-            <Act icon="trash" label="Discard workout" danger onPress={() => { setMenu(null); discard(); }} />
+            <T as="title" style={{ marginTop: 14 }}>
+              Workout
+            </T>
+            <TitleField
+              value={view.title}
+              drafts={drafts}
+              onCommit={(title) =>
+                write((tx) => edits.meta(tx, view.id, { title }))
+              }
+            />
+            <NoteField
+              value={view.notes ?? ""}
+              label="Workout note"
+              drafts={drafts}
+              onCommit={(t) =>
+                write((tx) => edits.meta(tx, view.id, { notes: cleanNotes(t) }))
+              }
+            />
+            <Act
+              icon="trash"
+              label="Discard workout"
+              danger
+              onPress={() => {
+                setMenu(null);
+                discard();
+              }}
+            />
           </>
         ) : null}
       </Sheet>
@@ -486,27 +851,70 @@ function Training({ view, leaving }: { view: WorkoutView; leaving: React.RefObje
 }
 
 /** The session as a line of bodies, each lit where that lift works, ringed by its done sets. */
-function Session({ view, at, onPick, onAdd, customById }: { view: WorkoutView; at: Uuid | null; onPick: (e: EntryView) => void; onAdd: () => void; customById: Parameters<typeof resolveExercise>[1] }) {
+function Session({
+  view,
+  at,
+  onPick,
+  onAdd,
+  customById,
+}: {
+  view: WorkoutView;
+  at: Uuid | null;
+  onPick: (e: EntryView) => void;
+  onAdd: () => void;
+  customById: Parameters<typeof resolveExercise>[1];
+}) {
   const room = useRoom();
   const { me } = useCrew();
   const scroll = useRef<ScrollViewInstance>(null);
   const index = view.entries.findIndex((e) => e.id === at);
   useEffect(() => {
-    scroll.current?.scrollTo({ x: Math.max(0, index * 62 - 90), animated: true });
+    scroll.current?.scrollTo({
+      x: Math.max(0, index * 62 - 90),
+      animated: true,
+    });
   }, [index]);
   const r = 25;
   const round = 2 * Math.PI * r;
   return (
-    <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} style={styles.fill} contentContainerStyle={styles.session}>
+    <ScrollView
+      ref={scroll}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.fill}
+      contentContainerStyle={styles.session}
+    >
       {view.entries.map((e) => {
         const x = resolveExercise(e.exerciseId, customById);
         const done = e.sets.filter((s) => s.completedAt !== null).length;
         const on = e.id === at;
         return (
-          <Press key={e.id} label={`${x?.name ?? "Unknown exercise"}, ${done} of ${e.sets.length} sets done`} selected={on} haptic={null} onPress={() => onPick(e)} style={[styles.lift, { backgroundColor: on ? room.solid : room.pad }]}>
+          <Press
+            key={e.id}
+            label={`${x?.name ?? "Unknown exercise"}, ${done} of ${e.sets.length} sets done`}
+            selected={on}
+            haptic={null}
+            onPress={() => onPick(e)}
+            style={[
+              styles.lift,
+              { backgroundColor: on ? room.solid : room.pad },
+            ]}
+          >
             <MiniBody person={me} heat={heatForExercise(x)} size={36} crop />
             <Svg width={56} height={56} style={StyleSheet.absoluteFill}>
-              <Circle cx={28} cy={28} r={r} fill="none" stroke={HEAT} strokeWidth={4.5} strokeDasharray={`${round}`} strokeDashoffset={round * (1 - (e.sets.length > 0 ? done / e.sets.length : 0))} transform="rotate(-90 28 28)" />
+              <Circle
+                cx={28}
+                cy={28}
+                r={r}
+                fill="none"
+                stroke={HEAT}
+                strokeWidth={4.5}
+                strokeDasharray={`${round}`}
+                strokeDashoffset={
+                  round * (1 - (e.sets.length > 0 ? done / e.sets.length : 0))
+                }
+                transform="rotate(-90 28 28)"
+              />
             </Svg>
           </Press>
         );
@@ -516,7 +924,21 @@ function Session({ view, at, onPick, onAdd, customById }: { view: WorkoutView; a
   );
 }
 
-function SetToken({ set, label, done, on, text, onPress }: { set: SetRow; label: string; done: boolean; on: boolean; text: string; onPress: () => void }) {
+function SetToken({
+  set,
+  label,
+  done,
+  on,
+  text,
+  onPress,
+}: {
+  set: SetRow;
+  label: string;
+  done: boolean;
+  on: boolean;
+  text: string;
+  onPress: () => void;
+}) {
   const room = useRoom();
   const type = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
@@ -525,11 +947,23 @@ function SetToken({ set, label, done, on, text, onPress }: { set: SetRow; label:
       hint={on ? "Set type and delete" : "Selects it"}
       selected={on}
       onPress={onPress}
-      style={[styles.set, { backgroundColor: done ? HEAT : room.pad, borderColor: on ? room.ink : done ? HEAT : room.pad }]}
+      style={[
+        styles.set,
+        {
+          backgroundColor: done ? HEAT : room.pad,
+          borderColor: on ? room.ink : done ? HEAT : room.pad,
+        },
+      ]}
     >
-      {done && set.prKinds.length > 0 && <Icon name="peak" size={16} color="#2B0B00" weight={3} />}
+      {done && set.prKinds.length > 0 && (
+        <Icon name="peak" size={16} color="#2B0B00" weight={3} />
+      )}
       <T as="num" tone={done ? "onHeat" : "ink"} style={{ fontSize: 16 }}>
-        {done ? (label.match(/^\d+$/) ? text || "✓" : `${label} ${text}`) : label}
+        {done
+          ? label.match(/^\d+$/)
+            ? text || "✓"
+            : `${label} ${text}`
+          : label}
       </T>
     </Press>
   );
@@ -541,22 +975,53 @@ function RestRow() {
   const over = resting.phase !== "resting";
   return (
     <>
-      <View style={styles.fill} accessible accessibilityLabel={`${{ resting: "Resting", ready: "Ready", over: "Rest over" }[resting.phase]}, ${resting.label}`}>
+      <View
+        style={styles.fill}
+        accessible
+        accessibilityLabel={`${{ resting: "Resting", ready: "Ready", over: "Rest over" }[resting.phase]}, ${resting.label}`}
+      >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <T as="big" tone={over ? "heat" : "ink"}>
             {resting.phase === "ready" ? "0:00" : resting.label}
           </T>
-          {resting.phase === "ready" && <T as="small" tone="heat">go</T>}
+          {resting.phase === "ready" && (
+            <T as="small" tone="heat">
+              go
+            </T>
+          )}
         </View>
       </View>
-      <Token label="−15" spoken="15 seconds less" onPress={() => rest.add(-15)} />
-      <Token label="+15" spoken="15 seconds more" onPress={() => rest.add(15)} />
-      <Key icon="skip" label="Skip rest" size={44} onPress={() => rest.stop()} />
+      <Token
+        label="−15"
+        spoken="15 seconds less"
+        onPress={() => rest.add(-15)}
+      />
+      <Token
+        label="+15"
+        spoken="15 seconds more"
+        onPress={() => rest.add(15)}
+      />
+      <Key
+        icon="skip"
+        label="Skip rest"
+        size={44}
+        onPress={() => rest.stop()}
+      />
     </>
   );
 }
 
-function Empty({ onAdd, recent, onQuick, customById }: { onAdd: () => void; recent: readonly Uuid[]; onQuick: (id: Uuid) => void; customById: Parameters<typeof resolveExercise>[1] }) {
+function Empty({
+  onAdd,
+  recent,
+  onQuick,
+  customById,
+}: {
+  onAdd: () => void;
+  recent: readonly Uuid[];
+  onQuick: (id: Uuid) => void;
+  customById: Parameters<typeof resolveExercise>[1];
+}) {
   const { me } = useCrew();
   const room = useRoom();
   const quick = recent.slice(0, 6).flatMap((id) => {
@@ -567,7 +1032,13 @@ function Empty({ onAdd, recent, onQuick, customById }: { onAdd: () => void; rece
     <View style={{ gap: 14 }}>
       <View style={styles.quick}>
         {quick.map((e) => (
-          <Press key={e.id} label={`Add ${e.name}`} haptic="confirm" onPress={() => onQuick(e.id)} style={[styles.quickOne, { backgroundColor: room.pad }]}>
+          <Press
+            key={e.id}
+            label={`Add ${e.name}`}
+            haptic="confirm"
+            onPress={() => onQuick(e.id)}
+            style={[styles.quickOne, { backgroundColor: room.pad }]}
+          >
             <MiniBody person={me} heat={heatForExercise(e)} size={64} crop />
             <T as="small" numberOfLines={2} style={{ textAlign: "center" }}>
               {e.name.replace(/ - .*$/, "")}
@@ -575,25 +1046,74 @@ function Empty({ onAdd, recent, onQuick, customById }: { onAdd: () => void; rece
           </Press>
         ))}
       </View>
-      <Bar tall icon="plus" label="Exercise" spoken="Add exercise" onPress={onAdd} />
+      <Bar
+        tall
+        icon="plus"
+        label="Exercise"
+        spoken="Add exercise"
+        onPress={onAdd}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  top: { position: "absolute", left: 14, right: 14, flexDirection: "row", alignItems: "center", gap: 10 },
-  session: { gap: 6, alignItems: "center", paddingVertical: 2, flexGrow: 1, justifyContent: "center" },
-  lift: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  top: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  session: {
+    gap: 6,
+    alignItems: "center",
+    paddingVertical: 2,
+    flexGrow: 1,
+    justifyContent: "center",
+  },
+  lift: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
   panel: { gap: 10 },
-  status: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+  status: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+  },
   name: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 },
   setsBox: { marginHorizontal: -18, flexGrow: 0 },
   sets: { gap: 8, paddingHorizontal: 18, alignItems: "center" },
-  set: { minWidth: 48, minHeight: 46, borderRadius: 23, borderWidth: 3, paddingHorizontal: 13, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center" },
+  set: {
+    minWidth: 48,
+    minHeight: 46,
+    borderRadius: 23,
+    borderWidth: 3,
+    paddingHorizontal: 13,
+    flexDirection: "row",
+    gap: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   dials: { flexDirection: "row", gap: 10, minHeight: 0 },
   record: { position: "absolute", left: 18, bottom: 34, gap: 2 },
   pair: { flexDirection: "row", gap: 10 },
   quick: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  quickOne: { width: 108, minHeight: 118, borderRadius: 28, alignItems: "center", justifyContent: "center", padding: 8, gap: 4 },
+  quickOne: {
+    width: 108,
+    minHeight: 118,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 8,
+    gap: 4,
+  },
 });

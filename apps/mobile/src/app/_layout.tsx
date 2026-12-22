@@ -25,7 +25,13 @@ export default function RootLayout() {
   const base = room.dark ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
-    colors: { ...base.colors, primary: room.ink, background: "transparent", card: "transparent", text: room.ink },
+    colors: {
+      ...base.colors,
+      primary: room.ink,
+      background: "transparent",
+      card: "transparent",
+      text: room.ink,
+    },
   };
   if (!fonts) return null;
   return (

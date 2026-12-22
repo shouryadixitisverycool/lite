@@ -40,7 +40,11 @@ function Puck() {
   return (
     <View style={[styles.at, { bottom: bottom + 14 }]}>
       <Press
-        label={rest ? `Back to your workout, rest ${rest.label}` : `Back to your workout, ${done} of ${sets.length} sets done`}
+        label={
+          rest
+            ? `Back to your workout, rest ${rest.label}`
+            : `Back to your workout, ${done} of ${sets.length} sets done`
+        }
         haptic="arrive"
         onPress={() => router.dismissTo("/workout" as Href)}
         style={[styles.puck, { backgroundColor: room.solid }]}
@@ -55,7 +59,11 @@ function Puck() {
               strokeWidth={5}
               fill="none"
               strokeDasharray={`${round}`}
-              strokeDashoffset={round * (1 - (rest ? rest.left : sets.length > 0 ? done / sets.length : 0))}
+              strokeDashoffset={
+                round *
+                (1 -
+                  (rest ? rest.left : sets.length > 0 ? done / sets.length : 0))
+              }
               transform="rotate(-90 30 30)"
             />
           </Svg>

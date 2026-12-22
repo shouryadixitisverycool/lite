@@ -56,7 +56,12 @@ export function ServerSection() {
 
   return (
     <>
-      <Fact icon="server" title={host} sub={`@${user.username}`} spoken={`Server ${serverUrl}. Signed in as ${user.username}`} />
+      <Fact
+        icon="server"
+        title={host}
+        sub={`@${user.username}`}
+        spoken={`Server ${serverUrl}. Signed in as ${user.username}`}
+      />
       <Fact
         icon="plus"
         title="Bring someone to this server"
@@ -65,16 +70,34 @@ export function ServerSection() {
           if (invite.kind === "idle") create();
         }}
       />
-      <Sheet visible={open} onClose={() => setOpen(false)} title={`Join ${host}`}>
+      <Sheet
+        visible={open}
+        onClose={() => setOpen(false)}
+        title={`Join ${host}`}
+      >
         {invite.kind === "ready" ? (
           <>
-            <T as="huge" style={styles.code} numberOfLines={1} adjustsFontSizeToFit selectable accessibilityLabel={`Invite code ${invite.code}`}>
+            <T
+              as="huge"
+              style={styles.code}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              selectable
+              accessibilityLabel={`Invite code ${invite.code}`}
+            >
               {invite.code}
             </T>
             <T tone="soft" style={styles.center}>
-              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"].filter(Boolean).join(". ")}
+              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"]
+                .filter(Boolean)
+                .join(". ")}
             </T>
-            <Bar tall icon="share" label={shareLabel} onPress={() => share(invite.code)} />
+            <Bar
+              tall
+              icon="share"
+              label={shareLabel}
+              onPress={() => share(invite.code)}
+            />
             {copied && (
               <T style={styles.center} accessibilityLiveRegion="polite">
                 Copied, with the server address.
@@ -85,7 +108,13 @@ export function ServerSection() {
         ) : (
           <>
             {invite.kind === "error" && <Wrong>{invite.message}</Wrong>}
-            <Bar tall icon="sync" label={invite.kind === "error" ? "Try again" : "Get a code"} busy={invite.kind === "busy"} onPress={create} />
+            <Bar
+              tall
+              icon="sync"
+              label={invite.kind === "error" ? "Try again" : "Get a code"}
+              busy={invite.kind === "busy"}
+              onPress={create}
+            />
           </>
         )}
       </Sheet>
@@ -123,8 +152,23 @@ export function DevicesSection() {
     notify(`Couldn't revoke ${name}`, r.message);
   };
 
-  if (state.kind === "loading") return <Fact icon="phone" title="Devices" busy />;
-  if (state.kind === "error") return <Fact icon="phone" title="Devices" sub={state.message} hint="Tries again" onPress={reload} right={<T as="small" tone="soft">Retry</T>} />;
+  if (state.kind === "loading")
+    return <Fact icon="phone" title="Devices" busy />;
+  if (state.kind === "error")
+    return (
+      <Fact
+        icon="phone"
+        title="Devices"
+        sub={state.message}
+        hint="Tries again"
+        onPress={reload}
+        right={
+          <T as="small" tone="soft">
+            Retry
+          </T>
+        }
+      />
+    );
   return (
     <>
       {state.devices.map((d) => {
@@ -137,7 +181,14 @@ export function DevicesSection() {
             sub={current ? "This device" : deviceSubtitle(d, Date.now())}
             right={
               current ? undefined : (
-                <Key icon="leave" tone="bare" busy={revoking === d.id} disabled={revoking !== null && revoking !== d.id} label={`Revoke ${deviceName(d)}`} onPress={() => void revoke(d)} />
+                <Key
+                  icon="leave"
+                  tone="bare"
+                  busy={revoking === d.id}
+                  disabled={revoking !== null && revoking !== d.id}
+                  label={`Revoke ${deviceName(d)}`}
+                  onPress={() => void revoke(d)}
+                />
               )
             }
           />
@@ -200,7 +251,15 @@ export function SignOutSection({ pending }: { pending: number }) {
     if (!done && mounted.current) setBusy(false);
   };
 
-  return <Bar icon="leave" tone="danger" label="Sign out" busy={busy} onPress={() => void signOut()} />;
+  return (
+    <Bar
+      icon="leave"
+      tone="danger"
+      label="Sign out"
+      busy={busy}
+      onPress={() => void signOut()}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

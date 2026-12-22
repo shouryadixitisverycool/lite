@@ -1,6 +1,13 @@
 // Text fields that save themselves. Free of any look beyond the kit's.
 import { MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from "@lite/core";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { workoutClock } from "@/history/logic";
 import { Field, T } from "@/ui/kit";
 
@@ -13,7 +20,11 @@ export function WorkoutClock({ startedAt }: { startedAt: string }) {
   }, []);
   const label = workoutClock(Date.parse(startedAt), Date.now());
   return (
-    <T as="title" accessibilityLabel={`Elapsed ${label}`} accessibilityLiveRegion="none">
+    <T
+      as="title"
+      accessibilityLabel={`Elapsed ${label}`}
+      accessibilityLiveRegion="none"
+    >
       {label}
     </T>
   );

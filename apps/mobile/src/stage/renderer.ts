@@ -83,6 +83,10 @@ void main() {
   }
   vec3 n = normalize(vNor);
   vec3 v = normalize(uEye - vPos);
+  if (uGhost > 1.5) {
+    color = vec4(0.0);
+    return;
+  }
   if (uGhost > 0.5) {
     // Not here yet: only the outline, hatched.
     float edge = 1.0 - max(0.0, dot(n, v));
@@ -158,6 +162,8 @@ uniform vec3 uEye;
 uniform vec4 uShadow;
 uniform vec3 uShadowColor;
 uniform vec4 uFlat; // kind (0 lit, 1 disc, 2 ring), inner radius, progress, alpha
+uniform float uGhost;
+uniform vec3 uInk;
 out vec4 color;
 void main() {
   if (uShadow.w > 0.5) { color = vec4(uShadowColor, 1.0); return; }
@@ -176,6 +182,18 @@ void main() {
   }
   vec3 n = normalize(vNor);
   vec3 v = normalize(uEye - vPos);
+  if (uGhost > 1.5) {
+    color = vec4(0.0);
+    return;
+  }
+  if (uGhost > 0.5) {
+    // Not here yet: only the outline, hatched.
+    float edge = 1.0 - max(0.0, dot(n, v));
+    float hatch = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 13.0));
+    if (edge < 0.62 && hatch < 0.5) discard;
+    color = vec4(mix(uWall, uInk, edge < 0.62 ? 0.16 : 0.75), 1.0);
+    return;
+  }
   vec3 key = normalize(vec3(-0.45, 0.85, 0.62));
   float d = dot(n, key) * 0.5 + 0.5;
   d = d * d;
@@ -208,6 +226,8 @@ function program(gl: GL, vs: string, fs: string): WebGLProgram {
   return p;
 }
 
+/** 0 a real body, 1 its hatched outline, 2 only its depth. */
+export type GhostPass = 0 | 1 | 2;
 export type ShapeName = "disc" | "cylinder" | "box" | HeadShape;
 
 interface Shape {
@@ -218,7 +238,11 @@ interface Shape {
 /** Position and normal per vertex, six floats, plus triangles. */
 type Soup = { data: number[]; index: number[] };
 
-function sphereish(point: (u: number, v: number) => Vec3, nu = 28, nv = 20): Soup {
+function sphereish(
+  point: (u: number, v: number) => Vec3,
+  nu = 28,
+  nv = 20,
+): Soup {
   const data: number[] = [];
   const index: number[] = [];
   const e = 0.004;
@@ -294,7 +318,10 @@ function headSoup(shape: HeadShape): Soup {
 
 function discSoup(): Soup {
   return {
-    data: [-1, 0, -1, 0, 1, 0, 1, 0, -1, 0, 1, 0, -1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+    data: [
+      -1, 0, -1, 0, 1, 0, 1, 0, -1, 0, 1, 0, -1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
+      0,
+    ],
     index: [0, 2, 1, 1, 2, 3],
   };
 }
@@ -314,7 +341,14 @@ function cylinderSoup(n = 40): Soup {
   for (const [r, y, nr, ny] of rows)
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2;
-      data.push(Math.sin(a) * r, y, Math.cos(a) * r, Math.sin(a) * nr, ny, Math.cos(a) * nr);
+      data.push(
+        Math.sin(a) * r,
+        y,
+        Math.cos(a) * r,
+        Math.sin(a) * nr,
+        ny,
+        Math.cos(a) * nr,
+      );
     }
   for (let j = 0; j < rows.length - 1; j++)
     for (let i = 0; i < n; i++) {
@@ -326,16 +360,20 @@ function cylinderSoup(n = 40): Soup {
 
 /** A unit box around the origin with softened edges. */
 function boxSoup(): Soup {
-  return sphereish((u, v) => {
-    const a = u * Math.PI * 2;
-    const b = v * Math.PI;
-    const s = spow(Math.sin(b), 0.16);
-    return [
-      spow(Math.sin(a), 0.16) * s * 0.5,
-      spow(Math.cos(b), 0.16) * 0.5,
-      spow(Math.cos(a), 0.16) * s * 0.5,
-    ];
-  }, 40, 24);
+  return sphereish(
+    (u, v) => {
+      const a = u * Math.PI * 2;
+      const b = v * Math.PI;
+      const s = spow(Math.sin(b), 0.16);
+      return [
+        spow(Math.sin(a), 0.16) * s * 0.5,
+        spow(Math.cos(b), 0.16) * 0.5,
+        spow(Math.cos(a), 0.16) * s * 0.5,
+      ];
+    },
+    40,
+    24,
+  );
 }
 
 export interface FrameLook {
@@ -368,12 +406,35 @@ export class Renderer {
     this.figure = program(gl, FIGURE_VS, FIGURE_FS);
     this.shape = program(gl, SHAPE_VS, SHAPE_FS);
     for (const n of [
-      "uVP", "uBones", "uHeat", "uPump", "uSelect", "uShadow", "uBody", "uWall",
-      "uHot", "uHotter", "uInk", "uEye", "uShadowColor", "uGhost", "uMap", "uMap",
+      "uVP",
+      "uBones",
+      "uHeat",
+      "uPump",
+      "uSelect",
+      "uShadow",
+      "uBody",
+      "uWall",
+      "uHot",
+      "uHotter",
+      "uInk",
+      "uEye",
+      "uShadowColor",
+      "uGhost",
+      "uMap",
+      "uMap",
     ])
       this.fu[n] = gl.getUniformLocation(this.figure, n);
     for (const n of [
-      "uVP", "uModel", "uShadow", "uColor", "uWall", "uEye", "uShadowColor", "uFlat",
+      "uVP",
+      "uModel",
+      "uShadow",
+      "uColor",
+      "uWall",
+      "uEye",
+      "uShadowColor",
+      "uFlat",
+      "uGhost",
+      "uInk",
     ])
       this.su[n] = gl.getUniformLocation(this.shape, n);
 
@@ -417,7 +478,11 @@ export class Renderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
   }
 
-  private vao(data: Uint8Array | Float32Array, index: Uint16Array, layout: () => void) {
+  private vao(
+    data: Uint8Array | Float32Array,
+    index: Uint16Array,
+    layout: () => void,
+  ) {
     const { gl } = this;
     const vao = gl.createVertexArray();
     if (!vao) throw new Error("no vertex array");
@@ -440,7 +505,7 @@ export class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   }
 
-  private use(p: WebGLProgram) {
+  private bind(p: WebGLProgram) {
     const { gl, look } = this;
     if (this.current === p || !look) return;
     this.current = p;
@@ -450,11 +515,25 @@ export class Renderer {
     gl.uniform3fv(u.uWall as WebGLUniformLocation, look.wall);
     gl.uniform3fv(u.uEye as WebGLUniformLocation, look.eye);
     gl.uniform3fv(u.uShadowColor as WebGLUniformLocation, look.shadow);
+    gl.uniform3fv(u.uInk as WebGLUniformLocation, look.ink);
     if (p === this.figure) {
       gl.uniform3fv(u.uHot as WebGLUniformLocation, look.hot);
       gl.uniform3fv(u.uHotter as WebGLUniformLocation, look.hotter);
-      gl.uniform3fv(u.uInk as WebGLUniformLocation, look.ink);
     }
+  }
+
+  /**
+   * An empty spot: the whole body goes into the depth buffer first, so only the
+   * nearest surface is hatched and limbs don't show through each other.
+   */
+  drawGhost(draw: (pass: GhostPass) => void) {
+    const { gl } = this;
+    gl.colorMask(false, false, false, false);
+    draw(2);
+    gl.colorMask(true, true, true, true);
+    gl.depthFunc(gl.LEQUAL);
+    draw(1);
+    gl.depthFunc(gl.LESS);
   }
 
   drawBody(o: {
@@ -464,18 +543,18 @@ export class Renderer {
     pump: Float32Array;
     color: Rgb;
     select: number;
-    ghost: boolean;
+    ghost: GhostPass;
     map: boolean;
     /** Floor height to cast onto, or null to draw the body itself. */
     shadowAt: number | null;
   }) {
     const { gl, fu } = this;
-    this.use(this.figure);
+    this.bind(this.figure);
     gl.uniform4fv(fu.uBones as WebGLUniformLocation, o.bones);
     gl.uniform1fv(fu.uHeat as WebGLUniformLocation, o.heat);
     gl.uniform1fv(fu.uPump as WebGLUniformLocation, o.pump);
     gl.uniform1f(fu.uSelect as WebGLUniformLocation, o.select);
-    gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost ? 1 : 0);
+    gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost);
     gl.uniform1f(fu.uMap as WebGLUniformLocation, o.map ? 1 : 0);
     gl.uniform3fv(fu.uBody as WebGLUniformLocation, o.color);
     gl.uniform4f(
@@ -496,13 +575,14 @@ export class Renderer {
     color: Rgb,
     o: {
       shadowAt?: number | null;
+      ghost?: GhostPass;
       flat?: { ring?: { inner: number; progress: number }; alpha?: number };
     } = {},
   ) {
     const { gl, su } = this;
     const shape = this.shapes.get(name);
     if (!shape) return;
-    this.use(this.shape);
+    this.bind(this.shape);
     const shadowAt = o.shadowAt ?? null;
     gl.uniformMatrix4fv(su.uModel as WebGLUniformLocation, false, model);
     gl.uniform3fv(su.uColor as WebGLUniformLocation, color);
@@ -512,6 +592,7 @@ export class Renderer {
       shadowAt ?? 0,
       shadowAt === null ? 0 : 1,
     );
+    gl.uniform1f(su.uGhost as WebGLUniformLocation, o.ghost ?? 0);
     const { flat } = o;
     gl.uniform4f(
       su.uFlat as WebGLUniformLocation,

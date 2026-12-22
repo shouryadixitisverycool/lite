@@ -18,7 +18,15 @@ import {
 import { type MoveName, moveOf, type Prop, repCurve } from "./moves";
 import { HEAT, HEAT_HIGH, type Person, type Room } from "./people";
 import { Renderer } from "./renderer";
-import { BONE, BONES, POSE_KEYS, POSE_SIZE, type Pose, type Rig, solveRig } from "./skeleton";
+import {
+  BONE,
+  BONES,
+  POSE_KEYS,
+  POSE_SIZE,
+  type Pose,
+  type Rig,
+  solveRig,
+} from "./skeleton";
 
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
@@ -63,7 +71,12 @@ export interface Scene {
   camera: CameraSpec;
   room: Room;
   /** Pixels covered by controls. */
-  inset?: { top?: number | undefined; bottom?: number; left?: number | undefined; right?: number };
+  inset?: {
+    top?: number | undefined;
+    bottom?: number;
+    left?: number | undefined;
+    right?: number;
+  };
   /** Radius of the round floor, and its middle. */
   floor?: { radius: number; at?: readonly [number, number] };
 }
@@ -74,7 +87,11 @@ interface Actor {
   /** 0 right after a change of move, 1 once settled into it. */
   settle: number;
   // Position, turn, scale and lift, each with a velocity.
-  x: Spring; z: Spring; yaw: Spring; scale: Spring; lift: Spring;
+  x: Spring;
+  z: Spring;
+  yaw: Spring;
+  scale: Spring;
+  lift: Spring;
   /** Turn added by the finger. */
   spin: Spring;
   heat: Float32Array;
@@ -88,7 +105,11 @@ interface Actor {
   rig: Rig | null;
 }
 
-interface Spring { v: number; to: number; dv: number }
+interface Spring {
+  v: number;
+  to: number;
+  dv: number;
+}
 const spring = (v: number): Spring => ({ v, to: v, dv: 0 });
 
 /** Semi-implicit spring. `f` is how quick, `z` how bouncy (1 = not at all). */
@@ -105,6 +126,13 @@ function step(s: Spring, dt: number, f: number, z: number): boolean {
 }
 
 const FOV = (24 * Math.PI) / 180;
+/** Where a head sits: heads are their own shapes, on the neck. */
+const ON_NECK: Mat4 = new Float32Array([
+  1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.545, 0.004, 1,
+]);
+const headOf = (a: Actor): Mat4 =>
+  multiply(new Float32Array(16), a.world[BONE.head] as Mat4, ON_NECK);
+
 /** Loops stop this long after the last touch or change, to save the battery. */
 const QUIET_MS = 40_000;
 
@@ -116,7 +144,8 @@ export type Hit = { id: string; muscle: number | null; distance: number };
 export class StageEngine {
   private actors = new Map<string, Actor>();
   private renderer: Renderer | null = null;
-  private gl: (WebGL2RenderingContext & { endFrameEXP?: () => void }) | null = null;
+  private gl: (WebGL2RenderingContext & { endFrameEXP?: () => void }) | null =
+    null;
   private size = { width: 390, height: 844 };
   private frame: number | null = null;
   private last = 0;
@@ -125,12 +154,23 @@ export class StageEngine {
   private paused = false;
   private listeners = new Set<() => void>();
   private cam = {
-    x: spring(0), y: spring(1), z: spring(0),
-    height: spring(Math.log(3)), pitch: spring(0.1), yaw: spring(0),
-    ox: spring(0), oy: spring(0), free: spring(1),
+    x: spring(0),
+    y: spring(1),
+    z: spring(0),
+    height: spring(Math.log(3)),
+    pitch: spring(0.1),
+    yaw: spring(0),
+    ox: spring(0),
+    oy: spring(0),
+    free: spring(1),
   };
   private floor = { r: spring(1.2), x: spring(0), z: spring(0) };
-  private colors = { wall: [0, 0, 0] as Rgb, floor: [0, 0, 0] as Rgb, shadow: [0, 0, 0] as Rgb, ink: [0, 0, 0] as Rgb };
+  private colors = {
+    wall: [0, 0, 0] as Rgb,
+    floor: [0, 0, 0] as Rgb,
+    shadow: [0, 0, 0] as Rgb,
+    ink: [0, 0, 0] as Rgb,
+  };
   private room: Room | null = null;
   private vp: Mat4 = identity();
   private eye: Vec3 = [0, 1, 5];
@@ -171,13 +211,15 @@ export class StageEngine {
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
-      if (a.spec.move !== spec.move || a.spec.motion !== spec.motion) a.settle = 0;
+      if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
+        a.settle = 0;
       a.spec = spec;
       a.x.to = spec.at[0];
       a.z.to = spec.at[1];
       // The short way round.
       const yaw = spec.yaw ?? 0;
-      a.yaw.to = yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
+      a.yaw.to =
+        yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
       a.scale.to = spec.scale ?? 1;
       a.lift.to = spec.lift ?? 0;
     }
@@ -204,7 +246,10 @@ export class StageEngine {
       scale: spring(instantly ? (spec.scale ?? 1) : 0.02),
       lift: spring(instantly ? (spec.lift ?? 0) : 0),
       spin: spring(0),
-      heat: Float32Array.from({ length: HEAT_SLOTS }, (_, i) => spec.heat?.[i] ?? 0),
+      heat: Float32Array.from(
+        { length: HEAT_SLOTS },
+        (_, i) => spec.heat?.[i] ?? 0,
+      ),
       pump: new Float32Array(HEAT_SLOTS),
       pumpV: new Float32Array(HEAT_SLOTS),
       clock: Math.random() * 3,
@@ -253,7 +298,12 @@ export class StageEngine {
   play(id: string, move: MoveName, seconds?: number, count = 1) {
     const a = this.actors.get(id);
     if (!a || this.calm) return;
-    a.once = { move, from: a.clock, seconds: seconds ?? moveOf(move).seconds ?? 1.5, count };
+    a.once = {
+      move,
+      from: a.clock,
+      seconds: seconds ?? moveOf(move).seconds ?? 1.5,
+      count,
+    };
     a.settle = 0.45;
     this.wake();
   }
@@ -347,7 +397,16 @@ export class StageEngine {
       if (!head || !feet) continue;
       const tall = Math.max(40, Math.abs(feet.y - head.y));
       let near: Hit = { id, muscle: null, distance: Number.POSITIVE_INFINITY };
-      for (const [m, bone, x, y, z, nx, ny, nz] of ANCHORS as readonly number[][]) {
+      for (const [
+        m,
+        bone,
+        x,
+        y,
+        z,
+        nx,
+        ny,
+        nz,
+      ] of ANCHORS as readonly number[][]) {
         const mat = a.world[bone as number];
         if (!mat) continue;
         const p = transform(mat, [x as number, y as number, z as number]);
@@ -372,7 +431,10 @@ export class StageEngine {
         py - feet.y - 24,
       );
       if (near.distance > Math.max(30, tall * 0.09)) near.muscle = null;
-      near.distance = Math.min(near.distance, toBody > 0 ? toBody + 1000 : tall * 0.24);
+      near.distance = Math.min(
+        near.distance,
+        toBody > 0 ? toBody + 1000 : tall * 0.24,
+      );
       if (near.distance < 1000 + 30 && (!best || near.distance < best.distance))
         best = near;
     }
@@ -393,7 +455,8 @@ export class StageEngine {
   private readonly tick = (now: number) => {
     this.frame = null;
     if (this.paused || !this.scene) return;
-    const dt = this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.05);
+    const dt =
+      this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.05);
     this.last = now;
     // Two half steps keep quick springs steady on a slow frame.
     let busy = this.advance(dt / 2);
@@ -404,7 +467,9 @@ export class StageEngine {
       !quiet &&
       [...this.actors.values()].some((a) => !a.spec.ghost);
     // Breathing and background reps don't need every frame.
-    const live = [...this.actors.values()].some((a) => a.spec.motion === "reps" || a.once);
+    const live = [...this.actors.values()].some(
+      (a) => a.spec.motion === "reps" || a.once,
+    );
     const every = busy || live ? 0 : 30;
     if (busy || now - this.lastDraw >= every) {
       this.lastDraw = now;
@@ -427,15 +492,21 @@ export class StageEngine {
       name = once.move;
       const u = (clock - once.from) / once.seconds;
       const move = moveOf(name);
-      t = move.cycle ? u % 1 : name === "five" ? Math.sin(Math.min(1, u) * Math.PI) : repCurve(u * 0.8);
+      t = move.cycle
+        ? u % 1
+        : name === "five"
+          ? Math.sin(Math.min(1, u) * Math.PI)
+          : repCurve(u * 0.8);
       if (name === "cheer") t = Math.abs(Math.sin(u * Math.PI));
     } else {
       const move = moveOf(name);
       const seconds = move.seconds ?? 2.8;
       if (this.calm) t = spec.hold ?? (spec.motion === "reps" ? 0.5 : 0);
-      else if (move.cycle) t = spec.motion === "reps" ? (clock / seconds) % 1 : 0.12;
+      else if (move.cycle)
+        t = spec.motion === "reps" ? (clock / seconds) % 1 : 0.12;
       else if (spec.motion === "reps") t = repCurve(clock / seconds);
-      else if (move.seconds) t = 0.5 - 0.5 * Math.cos((clock / seconds) * Math.PI * 2);
+      else if (move.seconds)
+        t = 0.5 - 0.5 * Math.cos((clock / seconds) * Math.PI * 2);
       else t = (spec.hold ?? 0) + 0.012 * Math.sin(clock * 1.7);
     }
     const p: Pose = moveOf(name).at(t);
@@ -501,7 +572,9 @@ export class StageEngine {
       this.target(a.spec, a.clock, a.once, this.want);
       const k = jump ? 1 : 1 - Math.exp(-dt * lerp(5, 26, a.settle * a.settle));
       for (let i = 0; i < POSE_SIZE; i++)
-        a.pose[i] = (a.pose[i] as number) + ((this.want[i] as number) - (a.pose[i] as number)) * k;
+        a.pose[i] =
+          (a.pose[i] as number) +
+          ((this.want[i] as number) - (a.pose[i] as number)) * k;
       if (a.settle < 1 || a.once) busy = true;
       for (let m = 0; m < HEAT_SLOTS; m++) {
         const to = a.spec.heat?.[m] ?? 0;
@@ -539,14 +612,31 @@ export class StageEngine {
       at[2] + Math.cos(cam.yaw.v) * cp * dist,
     ];
     const [ex, ey, ez] = this.eye;
-    const z: Vec3 = [(ex - at[0]) / dist, (ey - at[1]) / dist, (ez - at[2]) / dist];
+    const z: Vec3 = [
+      (ex - at[0]) / dist,
+      (ey - at[1]) / dist,
+      (ez - at[2]) / dist,
+    ];
     const xl = Math.hypot(z[2], z[0]) || 1;
     const x: Vec3 = [z[2] / xl, 0, -z[0] / xl];
-    const y: Vec3 = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+    const y: Vec3 = [
+      z[1] * x[2] - z[2] * x[1],
+      z[2] * x[0] - z[0] * x[2],
+      z[0] * x[1] - z[1] * x[0],
+    ];
     const view = new Float32Array([
-      x[0], y[0], z[0], 0,
-      x[1], y[1], z[1], 0,
-      x[2], y[2], z[2], 0,
+      x[0],
+      y[0],
+      z[0],
+      0,
+      x[1],
+      y[1],
+      z[1],
+      0,
+      x[2],
+      y[2],
+      z[2],
+      0,
       -(x[0] * ex + x[1] * ey + x[2] * ez),
       -(y[0] * ex + y[1] * ey + y[2] * ez),
       -(z[0] * ex + z[1] * ey + z[2] * ez),
@@ -555,28 +645,59 @@ export class StageEngine {
     const near = Math.max(0.3, dist - 9);
     const far = dist + 16;
     const proj = new Float32Array([
-      f / aspect, 0, 0, 0,
-      0, f, 0, 0,
-      -cam.ox.v, -cam.oy.v, (far + near) / (near - far), -1,
-      0, 0, (2 * far * near) / (near - far), 0,
+      f / aspect,
+      0,
+      0,
+      0,
+      0,
+      f,
+      0,
+      0,
+      -cam.ox.v,
+      -cam.oy.v,
+      (far + near) / (near - far),
+      -1,
+      0,
+      0,
+      (2 * far * near) / (near - far),
+      0,
     ]);
     multiply(this.vp, proj, view);
   }
 
   private solve(a: Actor) {
     const p = {} as Pose;
-    for (let i = 0; i < POSE_SIZE; i++) p[POSE_KEYS[i] as keyof Pose] = a.pose[i] as number;
+    for (let i = 0; i < POSE_SIZE; i++)
+      p[POSE_KEYS[i] as keyof Pose] = a.pose[i] as number;
     const rig = solveRig(p);
     a.rig = rig;
     const s = Math.max(0.001, a.scale.v);
     const yaw = a.yaw.v + a.spin.v;
     const c = Math.cos(yaw) * s;
     const n = Math.sin(yaw) * s;
-    const w = new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, a.x.v, a.lift.v, a.z.v, 1]);
+    const w = new Float32Array([
+      c,
+      0,
+      -n,
+      0,
+      0,
+      s,
+      0,
+      0,
+      n,
+      0,
+      c,
+      0,
+      a.x.v,
+      a.lift.v,
+      a.z.v,
+      1,
+    ]);
     a.world = rig.skin.map((m, b) => {
       const out = multiply(new Float32Array(16), w, m);
       for (let r = 0; r < 3; r++)
-        for (let k = 0; k < 4; k++) a.bones[b * 12 + r * 4 + k] = out[k * 4 + r] as number;
+        for (let k = 0; k < 4; k++)
+          a.bones[b * 12 + r * 4 + k] = out[k * 4 + r] as number;
       return out;
     });
     return w;
@@ -584,7 +705,10 @@ export class StageEngine {
 
   private draw() {
     this.camera();
-    const placed = [...this.actors.values()].map((a) => ({ a, w: this.solve(a) }));
+    const placed = [...this.actors.values()].map((a) => ({
+      a,
+      w: this.solve(a),
+    }));
     const r = this.renderer;
     const { gl } = this;
     if (!r || !gl) return;
@@ -598,10 +722,19 @@ export class StageEngine {
       hot: RGB_HOT,
       hotter: RGB_HOTTER,
     });
-    const place = (x: number, y: number, z: number, sx: number, sy = sx, sz = sx) =>
-      new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, x, y, z, 1]);
+    const place = (
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy = sx,
+      sz = sx,
+    ) => new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, x, y, z, 1]);
     const f = this.floor;
-    if (f.r.v > 0.01) r.drawShape("disc", place(f.x.v, 0, f.z.v, f.r.v), colors.floor, { flat: {} });
+    if (f.r.v > 0.01)
+      r.drawShape("disc", place(f.x.v, 0, f.z.v, f.r.v), colors.floor, {
+        flat: {},
+      });
     const now = Date.now();
     for (const { a } of placed) {
       const { ring } = a.spec;
@@ -609,10 +742,13 @@ export class StageEngine {
         const color = ring.tone === "heat" ? RGB_HOT : colors.ink;
         const y = a.lift.v + 0.004;
         if (ring.pulse) {
-          const u = this.calm ? 0.3 : ((now / 1800) % 1);
+          const u = this.calm ? 0.3 : (now / 1800) % 1;
           const rad = 0.42 + u * 0.42;
           r.drawShape("disc", place(a.x.v, y, a.z.v, rad), color, {
-            flat: { ring: { inner: 1 - 0.09 * (1 - u), progress: 1 }, alpha: 1 - u },
+            flat: {
+              ring: { inner: 1 - 0.09 * (1 - u), progress: 1 },
+              alpha: 1 - u,
+            },
           });
           r.drawShape("disc", place(a.x.v, y, a.z.v, 0.42), color, {
             flat: { ring: { inner: 0.9, progress: 1 } },
@@ -641,56 +777,120 @@ export class StageEngine {
     for (const pass of ["shadow", "body"] as const)
       for (const { a, w } of placed) {
         const shadowAt = pass === "shadow" ? a.lift.v : null;
-        const { person, ghost } = a.spec;
-        if (a.spec.ghost && pass === "shadow") continue;
+        const { person } = a.spec;
+        if (a.spec.ghost) continue;
         r.drawBody({
           bones: a.bones,
           heat: a.heat,
           pump: a.pump,
           color: person.rgb,
           select: a.spec.select ?? -1,
-          ghost: ghost === true,
+          ghost: 0,
           map: a.spec.map === true,
           shadowAt,
         });
-        const headMat = multiply(
-          new Float32Array(16),
-          a.world[BONE.head] as Mat4,
-          place(0, 1.545, 0.004, 1),
-        );
-        if (!ghost) r.drawShape(person.head, headMat, person.rgb, { shadowAt });
+        r.drawShape(person.head, headOf(a), person.rgb, { shadowAt });
         const move = moveOf(a.once?.move ?? a.spec.move ?? "idle");
         const busyWithBar = a.settle > 0.35 || a.spec.motion === "reps";
-        if (move.prop && busyWithBar && !ghost && !a.leaving)
+        if (move.prop && busyWithBar && !a.leaving)
           this.props(r, move.prop, w, a.rig as Rig, shadowAt);
       }
+    // Last, so everyone else shows through the gaps.
+    for (const { a } of placed) {
+      if (!a.spec.ghost) continue;
+      const { rgb } = a.spec.person;
+      r.drawGhost((ghost) => {
+        r.drawBody({
+          bones: a.bones,
+          heat: a.heat,
+          pump: a.pump,
+          color: rgb,
+          select: -1,
+          ghost,
+          map: false,
+          shadowAt: null,
+        });
+        r.drawShape("ball", headOf(a), rgb, { ghost });
+      });
+    }
     gl.endFrameEXP?.();
   }
 
   /** Just enough equipment for a lift to read. Hands decide where the bar is. */
-  private props(r: Renderer, prop: NonNullable<Prop>, w: Mat4, rig: Rig, shadowAt: number | null) {
+  private props(
+    r: Renderer,
+    prop: NonNullable<Prop>,
+    w: Mat4,
+    rig: Rig,
+    shadowAt: number | null,
+  ) {
     const ink = this.colors.ink;
     const wall = this.colors.wall;
-    const steel: Rgb = [lerp(ink[0], wall[0], 0.35), lerp(ink[1], wall[1], 0.35), lerp(ink[2], wall[2], 0.35)];
-    const pad: Rgb = [lerp(ink[0], wall[0], 0.12), lerp(ink[1], wall[1], 0.12), lerp(ink[2], wall[2], 0.12)];
+    const steel: Rgb = [
+      lerp(ink[0], wall[0], 0.35),
+      lerp(ink[1], wall[1], 0.35),
+      lerp(ink[2], wall[2], 0.35),
+    ];
+    const pad: Rgb = [
+      lerp(ink[0], wall[0], 0.12),
+      lerp(ink[1], wall[1], 0.12),
+      lerp(ink[2], wall[2], 0.12),
+    ];
     const put = (name: "cylinder" | "box", local: Mat4, color: Rgb) =>
-      r.drawShape(name, multiply(new Float32Array(16), w, local), color, { shadowAt });
+      r.drawShape(name, multiply(new Float32Array(16), w, local), color, {
+        shadowAt,
+      });
     /** A cylinder along x around `c`. */
     const rod = (c: Vec3, radius: number, length: number, color: Rgb) =>
       put(
         "cylinder",
         new Float32Array([
-          0, -radius, 0, 0,
-          length, 0, 0, 0,
-          0, 0, radius, 0,
-          c[0] - length / 2, c[1], c[2], 1,
+          0,
+          -radius,
+          0,
+          0,
+          length,
+          0,
+          0,
+          0,
+          0,
+          0,
+          radius,
+          0,
+          c[0] - length / 2,
+          c[1],
+          c[2],
+          1,
         ]),
         color,
       );
     const box = (c: Vec3, s: Vec3, color: Rgb) =>
-      put("box", new Float32Array([s[0], 0, 0, 0, 0, s[1], 0, 0, 0, 0, s[2], 0, ...c, 1]), color);
+      put(
+        "box",
+        new Float32Array([
+          s[0],
+          0,
+          0,
+          0,
+          0,
+          s[1],
+          0,
+          0,
+          0,
+          0,
+          s[2],
+          0,
+          ...c,
+          1,
+        ]),
+        color,
+      );
     const { handL, handR } = rig;
-    const mid: Vec3 = [(handL[0] + handR[0]) / 2, (handL[1] + handR[1]) / 2, (handL[2] + handR[2]) / 2];
+    const mid: Vec3 = [
+      (handL[0] + handR[0]) / 2,
+      (handL[1] + handR[1]) / 2,
+      (handL[2] + handR[2]) / 2,
+    ];
     if (prop === "bench" || prop === "benchBar" || prop === "benchDumbbells") {
       box([0, 0.375, -0.2], [0.3, 0.09, 1.15], pad);
       box([0, 0.17, -0.2], [0.1, 0.34, 0.8], steel);

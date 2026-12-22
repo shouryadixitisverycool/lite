@@ -4,7 +4,14 @@
 import { useColorScheme } from "@/ui/color-scheme";
 import { hex, mix, type Rgb } from "./math";
 
-export const HEADS = ["ball", "block", "egg", "drop", "pebble", "ring"] as const;
+export const HEADS = [
+  "ball",
+  "block",
+  "egg",
+  "drop",
+  "pebble",
+  "ring",
+] as const;
 export type HeadShape = (typeof HEADS)[number];
 
 interface Coat {

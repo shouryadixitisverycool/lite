@@ -46,10 +46,22 @@ export function multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
 /** A rigid transform from three axes and an origin. */
 export function basis(x: Vec3, y: Vec3, z: Vec3, o: Vec3): Mat4 {
   return new Float32Array([
-    x[0], x[1], x[2], 0,
-    y[0], y[1], y[2], 0,
-    z[0], z[1], z[2], 0,
-    o[0], o[1], o[2], 1,
+    x[0],
+    x[1],
+    x[2],
+    0,
+    y[0],
+    y[1],
+    y[2],
+    0,
+    z[0],
+    z[1],
+    z[2],
+    0,
+    o[0],
+    o[1],
+    o[2],
+    1,
   ]);
 }
 
@@ -72,9 +84,18 @@ export function euler(o: Vec3, pitch: number, yaw: number, roll: number): Mat4 {
 
 export function transform(m: Mat4, p: Vec3): Vec3 {
   return [
-    (m[0] as number) * p[0] + (m[4] as number) * p[1] + (m[8] as number) * p[2] + (m[12] as number),
-    (m[1] as number) * p[0] + (m[5] as number) * p[1] + (m[9] as number) * p[2] + (m[13] as number),
-    (m[2] as number) * p[0] + (m[6] as number) * p[1] + (m[10] as number) * p[2] + (m[14] as number),
+    (m[0] as number) * p[0] +
+      (m[4] as number) * p[1] +
+      (m[8] as number) * p[2] +
+      (m[12] as number),
+    (m[1] as number) * p[0] +
+      (m[5] as number) * p[1] +
+      (m[9] as number) * p[2] +
+      (m[13] as number),
+    (m[2] as number) * p[0] +
+      (m[6] as number) * p[1] +
+      (m[10] as number) * p[2] +
+      (m[14] as number),
   ];
 }
 
@@ -82,15 +103,29 @@ export function rotate(m: Mat4, p: Vec3): Vec3 {
   return [
     (m[0] as number) * p[0] + (m[4] as number) * p[1] + (m[8] as number) * p[2],
     (m[1] as number) * p[0] + (m[5] as number) * p[1] + (m[9] as number) * p[2],
-    (m[2] as number) * p[0] + (m[6] as number) * p[1] + (m[10] as number) * p[2],
+    (m[2] as number) * p[0] +
+      (m[6] as number) * p[1] +
+      (m[10] as number) * p[2],
   ];
 }
 
 /** Clip-space x, y in -1..1 and the view depth w. */
 export function projectPoint(vp: Mat4, p: Vec3): [number, number, number] {
-  const x = (vp[0] as number) * p[0] + (vp[4] as number) * p[1] + (vp[8] as number) * p[2] + (vp[12] as number);
-  const y = (vp[1] as number) * p[0] + (vp[5] as number) * p[1] + (vp[9] as number) * p[2] + (vp[13] as number);
-  const w = (vp[3] as number) * p[0] + (vp[7] as number) * p[1] + (vp[11] as number) * p[2] + (vp[15] as number);
+  const x =
+    (vp[0] as number) * p[0] +
+    (vp[4] as number) * p[1] +
+    (vp[8] as number) * p[2] +
+    (vp[12] as number);
+  const y =
+    (vp[1] as number) * p[0] +
+    (vp[5] as number) * p[1] +
+    (vp[9] as number) * p[2] +
+    (vp[13] as number);
+  const w =
+    (vp[3] as number) * p[0] +
+    (vp[7] as number) * p[1] +
+    (vp[11] as number) * p[2] +
+    (vp[15] as number);
   return [x / w, y / w, w];
 }
 

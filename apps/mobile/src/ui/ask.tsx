@@ -43,7 +43,11 @@ export function AskHost() {
     setQueue((all) => all.slice(1));
   };
   return (
-    <Sheet visible={q !== undefined} onClose={() => answer(false)} title={shown?.title}>
+    <Sheet
+      visible={q !== undefined}
+      onClose={() => answer(false)}
+      title={shown?.title}
+    >
       {shown?.message ? <T>{shown.message}</T> : null}
       <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
         <View style={{ flex: 1 }}>

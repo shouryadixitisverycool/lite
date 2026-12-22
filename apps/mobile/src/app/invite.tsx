@@ -13,7 +13,12 @@ import { BodyTouch, stage } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
 import { Bar, Key, T, Wrong } from "@/ui/kit";
 
-const CAMERA: CameraSpec = { at: [0, 0.98, 0], height: 2.15, width: 1.9, pitch: 0.1 };
+const CAMERA: CameraSpec = {
+  at: [0, 0.98, 0],
+  height: 2.15,
+  width: 1.9,
+  pitch: 0.1,
+};
 const GHOST = "someone";
 /** Long enough to see who it was before the crew comes back. */
 const MEET_MS = 1300;
@@ -29,12 +34,18 @@ export default function InviteScreen() {
   const crew = useCrew();
   const { me } = crew;
   const params = useLocalSearchParams<{ server?: string; token?: string }>();
-  const parsed = useMemo(() => parseInviteParams(params, app.session.serverUrl), [params, app.session.serverUrl]);
+  const parsed = useMemo(
+    () => parseInviteParams(params, app.session.serverUrl),
+    [params, app.session.serverUrl],
+  );
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two taps in one frame both see busy false.
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [met, setMet] = useState<{ userId: string; displayName: string } | null>(null);
+  const [met, setMet] = useState<{
+    userId: string;
+    displayName: string;
+  } | null>(null);
   // Leaving mid-request must not drag you home from wherever you went.
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,12 +74,22 @@ export default function InviteScreen() {
       }
       setMet(r.friend);
       slap(me.id, r.friend.userId, 200);
-      timer.current = setTimeout(() => router.dismissTo({ pathname: "/", params: { added: r.friend.displayName } }), stage.calm ? 0 : MEET_MS);
+      timer.current = setTimeout(
+        () =>
+          router.dismissTo({
+            pathname: "/",
+            params: { added: r.friend.displayName },
+          }),
+        stage.calm ? 0 : MEET_MS,
+      );
     });
   };
   const them = met ? crew.personOf(met.userId) : null;
   const figures = useMemo<FigureSpec[]>(() => {
-    const [mine, other] = meeting({ person: me, heat: crew.heatOf(me.id) }, { person: them ?? me, heat: them ? crew.heatOf(them.id) : [] });
+    const [mine, other] = meeting(
+      { person: me, heat: crew.heatOf(me.id) },
+      { person: them ?? me, heat: them ? crew.heatOf(them.id) : [] },
+    );
     if (!mine || !other) return [];
     return [mine, them ? other : { ...other, id: GHOST, ghost: true }];
   }, [crew.heatOf, me, them]);
@@ -76,8 +97,16 @@ export default function InviteScreen() {
   if (!parsed.ok)
     return (
       <Gone
-        title={parsed.reason === "different_server" ? "Another server" : "Broken link"}
-        message={parsed.reason === "different_server" ? `${parsed.message} You're on ${serverHost(app.session.serverUrl)}.` : parsed.message}
+        title={
+          parsed.reason === "different_server"
+            ? "Another server"
+            : "Broken link"
+        }
+        message={
+          parsed.reason === "different_server"
+            ? `${parsed.message} You're on ${serverHost(app.session.serverUrl)}.`
+            : parsed.message
+        }
         action="Your crew"
         onBack={home}
       />
@@ -89,25 +118,62 @@ export default function InviteScreen() {
       camera={CAMERA}
       open={0.64}
       back={false}
-      touch={<BodyTouch id={null} style={styles.fill} label="Someone with a hand up for you" onPerson={accept} onSwipe={accept} />}
+      touch={
+        <BodyTouch
+          id={null}
+          style={styles.fill}
+          label="Someone with a hand up for you"
+          onPerson={accept}
+          onSwipe={accept}
+        />
+      }
       dock={
         met ? undefined : (
           <>
-            <Key icon="close" size={84} label="Not now" disabled={busy} onPress={home} />
+            <Key
+              icon="close"
+              size={84}
+              label="Not now"
+              disabled={busy}
+              onPress={home}
+            />
             <View style={styles.fill}>
-              <Bar tall icon="five" label="Friends" spoken="Accept the friend invite" haptic={null} busy={busy} onPress={accept} />
+              <Bar
+                tall
+                icon="five"
+                label="Friends"
+                spoken="Accept the friend invite"
+                haptic={null}
+                busy={busy}
+                onPress={accept}
+              />
             </View>
           </>
         )
       }
     >
-      <T as="big" numberOfLines={2} style={styles.center} accessibilityRole={met ? "alert" : "header"} accessibilityLabel={met ? `You and ${met.displayName} are friends now` : "Friend invite"}>
+      <T
+        as="big"
+        numberOfLines={2}
+        style={styles.center}
+        accessibilityRole={met ? "alert" : "header"}
+        accessibilityLabel={
+          met ? `You and ${met.displayName} are friends now` : "Friend invite"
+        }
+      >
         {met ? met.displayName : "Friend invite"}
       </T>
-      {!met && <T tone="soft" style={styles.center}>You'll see each other's workouts.</T>}
+      {!met && (
+        <T tone="soft" style={styles.center}>
+          You'll see each other's workouts.
+        </T>
+      )}
       {error && <Wrong>{error}</Wrong>}
     </Place>
   );
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 }, center: { textAlign: "center" } });
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  center: { textAlign: "center" },
+});

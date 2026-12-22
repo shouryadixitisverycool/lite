@@ -18,7 +18,10 @@ const rhythm =
       if (at === 0) play(beat);
       else setTimeout(() => play(beat), at);
   };
-const impact = (style: ImpactFeedbackStyle): Beat => () => impactAsync(style);
+const impact =
+  (style: ImpactFeedbackStyle): Beat =>
+  () =>
+    impactAsync(style);
 const soft = impact(ImpactFeedbackStyle.Soft);
 const light = impact(ImpactFeedbackStyle.Light);
 const medium = impact(ImpactFeedbackStyle.Medium);
@@ -31,14 +34,17 @@ export const Haptic = {
   confirm: rhythm([0, heavy]),
   log: rhythm([0, soft], [95, heavy]),
   undo: rhythm([0, heavy], [95, soft]),
-  success: rhythm([0, light], [70, light], [140, medium], [230, heavy], [330, heavy]),
+  success: rhythm(
+    [0, light],
+    [70, light],
+    [140, medium],
+    [230, heavy],
+    [330, heavy],
+  ),
   slap: rhythm([0, rigid], [60, selectionAsync]),
   touch: rhythm([0, soft]),
   arrive: rhythm([0, medium]),
   turn: rhythm([0, selectionAsync], [45, selectionAsync]),
-  phase: rhythm([
-    0,
-    () => notificationAsync(NotificationFeedbackType.Warning),
-  ]),
+  phase: rhythm([0, () => notificationAsync(NotificationFeedbackType.Warning)]),
   refuse: rhythm([0, () => notificationAsync(NotificationFeedbackType.Error)]),
 };

@@ -104,7 +104,15 @@ export function ProfileSection({
                   setNameError(null);
                 }}
               />
-              <Key icon="check" label="Save name" size={44} tone="solid" haptic={null} busy={nameBusy} onPress={() => void saveName()} />
+              <Key
+                icon="check"
+                label="Save name"
+                size={44}
+                tone="solid"
+                haptic={null}
+                busy={nameBusy}
+                onPress={() => void saveName()}
+              />
             </View>
           ) : undefined
         }

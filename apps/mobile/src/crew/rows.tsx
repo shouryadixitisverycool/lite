@@ -43,10 +43,20 @@ export function BodyRow({
   const inner = (
     <>
       <View style={[styles.body, { width: crop ? size : size * 0.62 }]}>
-        <MiniBody person={person} heat={heat} size={size} crop={crop} {...(side && { side })} />
+        <MiniBody
+          person={person}
+          heat={heat}
+          size={size}
+          crop={crop}
+          {...(side && { side })}
+        />
       </View>
       <View style={styles.words}>
-        <T as="title" numberOfLines={2} style={{ fontSize: 17, lineHeight: 21 }}>
+        <T
+          as="title"
+          numberOfLines={2}
+          style={{ fontSize: 17, lineHeight: 21 }}
+        >
           {title}
         </T>
         {sub ? (
@@ -76,7 +86,14 @@ export function BodyRow({
       </View>
     );
   return (
-    <Press label={label} hint={hint} onPress={onPress} onLongPress={onLongPress} give={0.97} style={styles.row}>
+    <Press
+      label={label}
+      hint={hint}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      give={0.97}
+      style={styles.row}
+    >
       {inner}
     </Press>
   );
@@ -102,7 +119,11 @@ export function Num({
         as={as}
         tone={tone}
         numberOfLines={1}
-        style={as === "big" && value.length > 4 ? { fontSize: 23 } : undefined}
+        style={
+          as === "big" && value.length > 4
+            ? { fontSize: value.length > 5 ? 19 : 23 }
+            : undefined
+        }
       >
         {value}
       </T>
@@ -116,7 +137,13 @@ export function Num({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 72, paddingVertical: 4 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 72,
+    paddingVertical: 4,
+  },
   body: { alignItems: "center" },
   words: { flex: 1, gap: 2 },
   records: { flexDirection: "row", alignItems: "center", gap: 3 },

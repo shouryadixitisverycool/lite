@@ -1,4 +1,9 @@
-import { clearSyncErrors, dismissSyncError, type SyncDiagnostics, type SyncErrorItem } from "@lite/core";
+import {
+  clearSyncErrors,
+  dismissSyncError,
+  type SyncDiagnostics,
+  type SyncErrorItem,
+} from "@lite/core";
 import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -8,7 +13,13 @@ import { Bar, Key, Sheet, T, useRoom } from "@/ui/kit";
 import { Fact } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { useEngineState, useMounted } from "./hooks";
-import { agoLabel, entityLabel, plural, type SyncSummary, syncSummary } from "./logic";
+import {
+  agoLabel,
+  entityLabel,
+  plural,
+  type SyncSummary,
+  syncSummary,
+} from "./logic";
 
 export interface SyncState {
   summary: SyncSummary | null;
@@ -21,7 +32,10 @@ export interface SyncState {
 }
 
 /** Where sync is, for the row that says so and the ring you stand in. */
-export function useSyncState(diag: SyncDiagnostics | null, refresh: () => Promise<void>): SyncState {
+export function useSyncState(
+  diag: SyncDiagnostics | null,
+  refresh: () => Promise<void>,
+): SyncState {
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
@@ -46,14 +60,31 @@ export function useSyncState(diag: SyncDiagnostics | null, refresh: () => Promis
     syncing,
     manual,
     syncNow,
-    ring: { progress: summary?.tone === "ok" || syncing ? 1 : 0.62, tone: "ink", ...(syncing && { pulse: true }) },
+    ring: {
+      progress: summary?.tone === "ok" || syncing ? 1 : 0.62,
+      tone: "ink",
+      ...(syncing && { pulse: true }),
+    },
   };
 }
 
-const TONE_ICON = { ok: "check", busy: "sync", waiting: "sync", error: "offline" } as const;
+const TONE_ICON = {
+  ok: "check",
+  busy: "sync",
+  waiting: "sync",
+  error: "offline",
+} as const;
 
 /** One row that says where sync is. Pressing it syncs, like pulling down does. */
-export function SyncSection({ diag, refresh, sync }: { diag: SyncDiagnostics; refresh: () => Promise<void>; sync: SyncState }) {
+export function SyncSection({
+  diag,
+  refresh,
+  sync,
+}: {
+  diag: SyncDiagnostics;
+  refresh: () => Promise<void>;
+  sync: SyncState;
+}) {
   const { summary, syncing, syncNow } = sync;
   if (!summary) return null;
   return (
@@ -67,7 +98,11 @@ export function SyncSection({ diag, refresh, sync }: { diag: SyncDiagnostics; re
           alarm={summary.tone === "error"}
           hint="Syncs now"
           onPress={syncNow}
-          right={<T as="small" tone="soft">Sync</T>}
+          right={
+            <T as="small" tone="soft">
+              Sync
+            </T>
+          }
         />
       </View>
       {diag.totalErrorCount > 0 && <SyncErrors diag={diag} refresh={refresh} />}
@@ -76,7 +111,13 @@ export function SyncSection({ diag, refresh, sync }: { diag: SyncDiagnostics; re
 }
 
 /** The changes the server refused. */
-function SyncErrors({ diag, refresh }: { diag: SyncDiagnostics; refresh: () => Promise<void> }) {
+function SyncErrors({
+  diag,
+  refresh,
+}: {
+  diag: SyncDiagnostics;
+  refresh: () => Promise<void>;
+}) {
   const room = useRoom();
   const app = useAppStore();
   const [open, setOpen] = useState(false);
@@ -118,11 +159,23 @@ function SyncErrors({ diag, refresh }: { diag: SyncDiagnostics; refresh: () => P
 
   return (
     <>
-      <Fact icon="offline" alarm title={title} sub="Still on this phone" hint="Shows the details" onPress={() => setOpen(true)} />
+      <Fact
+        icon="offline"
+        alarm
+        title={title}
+        sub="Still on this phone"
+        hint="Shows the details"
+        onPress={() => setOpen(true)}
+      />
       <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
-        <T tone="soft">The server refused these. Your data is still on this phone.</T>
+        <T tone="soft">
+          The server refused these. Your data is still on this phone.
+        </T>
         {diag.errors.map((e) => (
-          <View key={e.id} style={[styles.error, { backgroundColor: room.pad }]}>
+          <View
+            key={e.id}
+            style={[styles.error, { backgroundColor: room.pad }]}
+          >
             <View style={styles.words}>
               <T as="num">{entityLabel(e.entity)}</T>
               <T>{e.message}</T>
@@ -145,7 +198,14 @@ function SyncErrors({ diag, refresh }: { diag: SyncDiagnostics; refresh: () => P
             The newest {diag.errors.length} of {diag.totalErrorCount}.
           </T>
         )}
-        <Bar label="Clear all" icon="trash" tone="danger" busy={busy === "all"} disabled={busy !== null && busy !== "all"} onPress={() => void clearAll()} />
+        <Bar
+          label="Clear all"
+          icon="trash"
+          tone="danger"
+          busy={busy === "all"}
+          disabled={busy !== null && busy !== "all"}
+          onPress={() => void clearAll()}
+        />
       </Sheet>
     </>
   );
@@ -153,5 +213,13 @@ function SyncErrors({ diag, refresh }: { diag: SyncDiagnostics; refresh: () => P
 
 const styles = StyleSheet.create({
   words: { flex: 1, gap: 2 },
-  error: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 24, paddingLeft: 18, paddingRight: 8, paddingVertical: 12 },
+  error: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 24,
+    paddingLeft: 18,
+    paddingRight: 8,
+    paddingVertical: 12,
+  },
 });

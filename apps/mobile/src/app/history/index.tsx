@@ -1,4 +1,9 @@
-import { readSelfWorkouts, type SelfWorkoutCursor, type SelfWorkoutSummary, type SqlDatabase } from "@lite/core";
+import {
+  readSelfWorkouts,
+  type SelfWorkoutCursor,
+  type SelfWorkoutSummary,
+  type SqlDatabase,
+} from "@lite/core";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
@@ -19,7 +24,12 @@ import { Haptic } from "@/ui/haptic";
 import { Key, T, useRoom } from "@/ui/kit";
 
 const PAGE_SIZE = 20;
-const CAMERA: CameraSpec = { at: [0, 0.8, -1], height: 3.1, width: 2.5, pitch: 0.3 };
+const CAMERA: CameraSpec = {
+  at: [0, 0.72, -1],
+  height: 3.5,
+  width: 2.5,
+  pitch: 0.3,
+};
 
 interface Loaded {
   workouts: SelfWorkoutSummary[];
@@ -163,23 +173,36 @@ export default function HistoryScreen() {
   };
   loadMoreRef.current = loadMore;
 
-  const ids = (data?.workouts ?? []).flatMap((w) => w.exercisesPreview.map((e) => e.exerciseId)).join();
-  const read = useCallback((db: SqlDatabase) => readMuscles(db, ids === "" ? [] : ids.split(",")), [ids]);
-  const { data: muscles } = useFocusedRead(read, { errorTitle: "Couldn't load history" });
+  const ids = (data?.workouts ?? [])
+    .flatMap((w) => w.exercisesPreview.map((e) => e.exerciseId))
+    .join();
+  const read = useCallback(
+    (db: SqlDatabase) => readMuscles(db, ids === "" ? [] : ids.split(",")),
+    [ids],
+  );
+  const { data: muscles } = useFocusedRead(read, {
+    errorTitle: "Couldn't load history",
+  });
   const figures = useMemo(
     () =>
       lineUp(
         me,
         (data?.workouts ?? []).slice(0, 5).map((w) => ({
           id: w.id,
-          heat: heatOf(w.exercisesPreview.map((e) => ({ ...(muscles?.get(e.exerciseId) ?? { primary: [], secondary: [] }), sets: e.completedSetCount * 1.6 }))),
+          heat: heatOf(
+            w.exercisesPreview.map((e) => ({
+              ...(muscles?.get(e.exerciseId) ?? { primary: [], secondary: [] }),
+              sets: e.completedSetCount * 1.6,
+            })),
+          ),
         })),
       ),
     [data, me, muscles],
   );
   if (!data) return null;
   const months = groupByMonth(data.workouts, (w) => Date.parse(w.startedAt));
-  const open = (id: string) => router.push({ pathname: "/history/[id]", params: { id } });
+  const open = (id: string) =>
+    router.push({ pathname: "/history/[id]", params: { id } });
   return (
     <Place
       person={me}
@@ -219,22 +242,42 @@ export default function HistoryScreen() {
             <Month>
               <View style={[styles.end, { paddingBottom: bottom }]}>
                 {data.nextCursor ? (
-                  <Key icon="down" label="Older workouts" busy={loadingMore} onPress={loadMore} />
+                  <Key
+                    icon="down"
+                    label="Older workouts"
+                    busy={loadingMore}
+                    onPress={loadMore}
+                  />
                 ) : data.workouts.length > 0 ? (
-                  <T as="small" tone="soft">{countLabel(data.workouts.length, "workout")}</T>
+                  <T as="small" tone="soft">
+                    {countLabel(data.workouts.length, "workout")}
+                  </T>
                 ) : null}
               </View>
             </Month>
           }
           renderItem={({ item }) => (
             <Month>
-              <T as="title" accessibilityRole="header">{item.title}</T>
+              <T as="title" accessibilityRole="header">
+                {item.title}
+              </T>
               <Past
                 person={me}
                 nowMs={data.nowMs}
                 onOpen={open}
-                info={(id) => muscles?.get(id) ?? { primary: [], secondary: [] }}
-                workouts={item.items.map((w) => ({ id: w.id, title: w.title, startedAt: w.startedAt, records: w.prCount, work: w.exercisesPreview.map((e) => ({ exerciseId: e.exerciseId, sets: e.completedSetCount })) }))}
+                info={(id) =>
+                  muscles?.get(id) ?? { primary: [], secondary: [] }
+                }
+                workouts={item.items.map((w) => ({
+                  id: w.id,
+                  title: w.title,
+                  startedAt: w.startedAt,
+                  records: w.prCount,
+                  work: w.exercisesPreview.map((e) => ({
+                    exerciseId: e.exerciseId,
+                    sets: e.completedSetCount,
+                  })),
+                }))}
               />
             </Month>
           )}
@@ -246,7 +289,11 @@ export default function HistoryScreen() {
 
 function Month({ children }: { children: React.ReactNode }) {
   const room = useRoom();
-  return <View style={[styles.month, { backgroundColor: room.floor }]}>{children}</View>;
+  return (
+    <View style={[styles.month, { backgroundColor: room.floor }]}>
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

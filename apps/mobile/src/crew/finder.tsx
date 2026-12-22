@@ -1,10 +1,22 @@
 // Finding a lift by touching where it works. Your body on top is the filter,
 // the list below is what's left. Used by the picker, the routine editor and
 // the leaderboard.
-import { EQUIPMENT, type ExerciseItem, equipmentLabel, MUSCLES, muscleLabel, type Uuid } from "@lite/core";
+import {
+  EQUIPMENT,
+  type ExerciseItem,
+  equipmentLabel,
+  MUSCLES,
+  muscleLabel,
+  type Uuid,
+} from "@lite/core";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
 import { FlatList, Keyboard, ScrollView, StyleSheet, View } from "react-native";
-import { isFiltering, NO_FILTER, type PickerFilter, pickerSections } from "@/exercises/logic";
+import {
+  isFiltering,
+  NO_FILTER,
+  type PickerFilter,
+  pickerSections,
+} from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { BodyTouch, Follow, stage } from "@/stage/stage";
@@ -17,9 +29,25 @@ import { Place } from "./place";
 import { BodyRow } from "./rows";
 import { TurnHint } from "./turn-hint";
 
-const CAMERA: CameraSpec = { at: [0, 0.94, 0], height: 1.95, width: 1.2, pitch: 0.08 };
+const CAMERA: CameraSpec = {
+  at: [0, 0.94, 0],
+  height: 1.95,
+  width: 1.2,
+  pitch: 0.08,
+};
 
-export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack, picked, limit, verb, dock }: {
+export function Finder({
+  catalog,
+  startMuscle,
+  onPick,
+  onInfo,
+  onCreate,
+  onBack,
+  picked,
+  limit,
+  verb,
+  dock,
+}: {
   catalog: ExerciseCatalog;
   startMuscle?: string | null | undefined;
   onPick: (item: ExerciseItem) => void;
@@ -35,16 +63,24 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
   dock?: ReactNode;
 }) {
   const { me } = useCrew();
-  const [filter, setFilter] = useState<PickerFilter>({ ...NO_FILTER, muscle: startMuscle ?? null });
+  const [filter, setFilter] = useState<PickerFilter>({
+    ...NO_FILTER,
+    muscle: startMuscle ?? null,
+  });
   const [typing, setTyping] = useState(false);
   const [names, setNames] = useState(false);
   const [turned, setTurned] = useState(false);
   const query = useDeferredValue(filter.query);
-  const update = (patch: Partial<PickerFilter>) => setFilter((f) => ({ ...f, ...patch }));
+  const update = (patch: Partial<PickerFilter>) =>
+    setFilter((f) => ({ ...f, ...patch }));
   const rows = useMemo(() => {
     const seen = new Set<Uuid>();
     // Recent lifts lead, then the rest, each once.
-    return pickerSections(catalog.items, { ...filter, query }, catalog.recentIds)
+    return pickerSections(
+      catalog.items,
+      { ...filter, query },
+      catalog.recentIds,
+    )
       .filter((s) => !(picked && s.key === "archived"))
       .flatMap((s) => s.data)
       .filter((e) => !seen.has(e.id) && seen.add(e.id));
@@ -55,7 +91,16 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
   const figures = useMemo<FigureSpec[]>(() => {
     const heat = [...COLD];
     if (muscle) heat[muscleIndex(muscle)] = 0.9;
-    return [{ id: me.id, person: me, at: [0, 0], heat, map: true, select: muscle ? muscleIndex(muscle) : -1 }];
+    return [
+      {
+        id: me.id,
+        person: me,
+        at: [0, 0],
+        heat,
+        map: true,
+        select: muscle ? muscleIndex(muscle) : -1,
+      },
+    ];
   }, [me, muscle]);
   const touch = (m: number) => {
     const next = MUSCLES[m];
@@ -82,14 +127,45 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
             valueText={muscle ? muscleLabel(muscle) : "Any"}
             onMuscle={touch}
             onSide={() => setTurned(true)}
-            onStep={(d) => touch(((muscle ? muscleIndex(muscle) : d === 1 ? -1 : MUSCLES.length) + d + MUSCLES.length) % MUSCLES.length)}
+            onStep={(d) =>
+              touch(
+                ((muscle
+                  ? muscleIndex(muscle)
+                  : d === 1
+                    ? -1
+                    : MUSCLES.length) +
+                  d +
+                  MUSCLES.length) %
+                  MUSCLES.length,
+              )
+            }
           />
         }
-        over={!turned && !small ? <Follow id={me.id} point="feet" dy={-6} width={60}><TurnHint /></Follow> : null}
+        over={
+          !turned && !small ? (
+            <Follow id={me.id} point="feet" dy={-6} width={60}>
+              <TurnHint />
+            </Follow>
+          ) : null
+        }
         top={
           <>
-            <Key icon="person" label={muscle ? `Muscle: ${muscleLabel(muscle)}. Pick by name` : "Pick a muscle by name"} onPress={() => setNames(true)} />
-            {onCreate && <Key icon="plus" label="New exercise" onPress={() => onCreate(typed)} />}
+            <Key
+              icon="person"
+              label={
+                muscle
+                  ? `Muscle: ${muscleLabel(muscle)}. Pick by name`
+                  : "Pick a muscle by name"
+              }
+              onPress={() => setNames(true)}
+            />
+            {onCreate && (
+              <Key
+                icon="plus"
+                label="New exercise"
+                onPress={() => onCreate(typed)}
+              />
+            )}
           </>
         }
         dock={dock}
@@ -107,13 +183,54 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
                 autoCorrect={false}
                 autoCapitalize="none"
                 returnKeyType="search"
-                right={isFiltering(filter) || filter.mine ? <Key icon="close" size={44} tone="bare" label="Clear search and filters" onPress={() => { setFilter(NO_FILTER); Keyboard.dismiss(); }} /> : null}
+                right={
+                  isFiltering(filter) || filter.mine ? (
+                    <Key
+                      icon="close"
+                      size={44}
+                      tone="bare"
+                      label="Clear search and filters"
+                      onPress={() => {
+                        setFilter(NO_FILTER);
+                        Keyboard.dismiss();
+                      }}
+                    />
+                  ) : null
+                }
               />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.tokens} contentContainerStyle={styles.tokensIn}>
-                {muscle && <Token label={muscleLabel(muscle)} icon="close" spoken={`${muscleLabel(muscle)}. Clear`} selected onPress={() => update({ muscle: null })} />}
-                <Token label="Mine" role="checkbox" spoken="Only exercises you made" selected={filter.mine} onPress={() => update({ mine: !filter.mine })} />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={styles.tokens}
+                contentContainerStyle={styles.tokensIn}
+              >
+                {muscle && (
+                  <Token
+                    label={muscleLabel(muscle)}
+                    icon="close"
+                    spoken={`${muscleLabel(muscle)}. Clear`}
+                    selected
+                    onPress={() => update({ muscle: null })}
+                  />
+                )}
+                <Token
+                  label="Mine"
+                  role="checkbox"
+                  spoken="Only exercises you made"
+                  selected={filter.mine}
+                  onPress={() => update({ mine: !filter.mine })}
+                />
                 {EQUIPMENT.map((e) => (
-                  <Token key={e} role="checkbox" label={equipmentLabel(e)} selected={filter.equipment === e} onPress={() => update({ equipment: filter.equipment === e ? null : e })} />
+                  <Token
+                    key={e}
+                    role="checkbox"
+                    label={equipmentLabel(e)}
+                    selected={filter.equipment === e}
+                    onPress={() =>
+                      update({ equipment: filter.equipment === e ? null : e })
+                    }
+                  />
                 ))}
               </ScrollView>
               {catalog.ready && (
@@ -130,12 +247,25 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
                   ListEmptyComponent={
                     <View style={styles.none}>
                       <T as="title">{typed ? `No "${typed}"` : "None"}</T>
-                      {onCreate && <Bar icon="plus" label={typed ? "Make it" : "New"} spoken={typed ? `Create ${typed}` : "Create an exercise"} onPress={() => onCreate(typed)} />}
+                      {onCreate && (
+                        <Bar
+                          icon="plus"
+                          label={typed ? "Make it" : "New"}
+                          spoken={
+                            typed ? `Create ${typed}` : "Create an exercise"
+                          }
+                          onPress={() => onCreate(typed)}
+                        />
+                      )}
                     </View>
                   }
                   renderItem={({ item }) => {
                     const n = picked?.indexOf(item.id) ?? -1;
-                    const full = picked !== undefined && limit !== undefined && picked.length >= limit && n < 0;
+                    const full =
+                      picked !== undefined &&
+                      limit !== undefined &&
+                      picked.length >= limit &&
+                      n < 0;
                     return (
                       <BodyRow
                         person={me}
@@ -143,14 +273,34 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
                         crop
                         size={54}
                         title={item.name}
-                        sub={[item.equipment ? equipmentLabel(item.equipment) : null, item.source === "custom" ? "yours" : null, item.archived ? "archived" : null].filter(Boolean).join("  ")}
+                        sub={[
+                          item.equipment
+                            ? equipmentLabel(item.equipment)
+                            : null,
+                          item.source === "custom" ? "yours" : null,
+                          item.archived ? "archived" : null,
+                        ]
+                          .filter(Boolean)
+                          .join("  ")}
                         label={`${item.name}${n >= 0 ? `, chosen, number ${n + 1}` : ""}, ${item.primaryMuscles.map(muscleLabel).join(", ")}${recent.has(item.id) ? ", recent" : ""}`}
                         hint={full ? "The routine is full" : verb}
                         onPress={() => onPick(item)}
                         right={
                           <View style={styles.right}>
-                            {picked ? <Order n={n} /> : recent.has(item.id) && !muscle && !typed ? <Recent /> : null}
-                            {onInfo && <Key icon="how" size={44} tone="bare" label={`About ${item.name}`} onPress={() => onInfo(item)} />}
+                            {picked ? (
+                              <Order n={n} />
+                            ) : recent.has(item.id) && !muscle && !typed ? (
+                              <Recent />
+                            ) : null}
+                            {onInfo && (
+                              <Key
+                                icon="how"
+                                size={44}
+                                tone="bare"
+                                label={`About ${item.name}`}
+                                onPress={() => onInfo(item)}
+                              />
+                            )}
                           </View>
                         }
                       />
@@ -162,14 +312,26 @@ export function Finder({ catalog, startMuscle, onPick, onInfo, onCreate, onBack,
           </View>
         )}
       />
-      <MuscleNames visible={names} onClose={() => setNames(false)} chosen={muscle ? [muscle] : []} onPick={(m) => { setNames(false); update({ muscle: muscle === m ? null : m }); }} />
+      <MuscleNames
+        visible={names}
+        onClose={() => setNames(false)}
+        chosen={muscle ? [muscle] : []}
+        onPick={(m) => {
+          setNames(false);
+          update({ muscle: muscle === m ? null : m });
+        }}
+      />
     </>
   );
 }
 
 function Panel({ children }: { children: ReactNode }) {
   const room = useRoom();
-  return <View style={[styles.panel, { backgroundColor: room.floor }]}>{children}</View>;
+  return (
+    <View style={[styles.panel, { backgroundColor: room.floor }]}>
+      {children}
+    </View>
+  );
 }
 function Recent() {
   const room = useRoom();
@@ -178,19 +340,50 @@ function Recent() {
 function Order({ n }: { n: number }) {
   const room = useRoom();
   return (
-    <View style={[styles.order, { backgroundColor: n >= 0 ? room.solid : "transparent", borderColor: n >= 0 ? room.solid : room.soft }]}>
-      {n >= 0 && <T as="num" tone="onSolid">{n + 1}</T>}
+    <View
+      style={[
+        styles.order,
+        {
+          backgroundColor: n >= 0 ? room.solid : "transparent",
+          borderColor: n >= 0 ? room.solid : room.soft,
+        },
+      ]}
+    >
+      {n >= 0 && (
+        <T as="num" tone="onSolid">
+          {n + 1}
+        </T>
+      )}
     </View>
   );
 }
 
 /** Every muscle as a word, for anyone who'd rather not aim at a body. */
-export function MuscleNames({ visible, onClose, chosen, helping = [], onPick }: { visible: boolean; onClose: () => void; chosen: readonly string[]; helping?: readonly string[] | undefined; onPick: (m: string) => void }) {
+export function MuscleNames({
+  visible,
+  onClose,
+  chosen,
+  helping = [],
+  onPick,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  chosen: readonly string[];
+  helping?: readonly string[] | undefined;
+  onPick: (m: string) => void;
+}) {
   return (
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.names}>
         {MUSCLES.map((m) => (
-          <Token key={m} label={`${muscleLabel(m)}${helping.includes(m) ? " ½" : ""}`} role="checkbox" spoken={`${muscleLabel(m)}${helping.includes(m) ? ", helps" : ""}`} selected={chosen.includes(m) || helping.includes(m)} onPress={() => onPick(m)} />
+          <Token
+            key={m}
+            label={`${muscleLabel(m)}${helping.includes(m) ? " ½" : ""}`}
+            role="checkbox"
+            spoken={`${muscleLabel(m)}${helping.includes(m) ? ", helps" : ""}`}
+            selected={chosen.includes(m) || helping.includes(m)}
+            onPress={() => onPick(m)}
+          />
         ))}
       </View>
     </Sheet>
@@ -204,6 +397,13 @@ const styles = StyleSheet.create({
   tokensIn: { gap: 8, paddingHorizontal: 18 },
   none: { gap: 14, paddingVertical: 18 },
   right: { flexDirection: "row", alignItems: "center", gap: 2 },
-  order: { width: 34, height: 34, borderRadius: 17, borderWidth: 2.5, alignItems: "center", justifyContent: "center" },
+  order: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   names: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

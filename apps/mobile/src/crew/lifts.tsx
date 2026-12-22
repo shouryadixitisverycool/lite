@@ -1,5 +1,11 @@
 // The lifts of one workout: a body per lift, then its sets as plain numbers.
-import { type OpenString, resolveExercise, type SetType, type Uuid, type WeightUnit } from "@lite/core";
+import {
+  type OpenString,
+  resolveExercise,
+  type SetType,
+  type Uuid,
+  type WeightUnit,
+} from "@lite/core";
 import { StyleSheet, View } from "react-native";
 import { setValueLabel } from "@/friends/logic";
 import { groupSupersets, noteText, rpeLabel } from "@/friends/stats";
@@ -34,7 +40,16 @@ export interface Lift {
   sets: readonly LiftSet[];
 }
 
-export function Lifts({ person, lifts, unit, onLift, onFive, selfId, focus, nameOf }: {
+export function Lifts({
+  person,
+  lifts,
+  unit,
+  onLift,
+  onFive,
+  selfId,
+  focus,
+  nameOf,
+}: {
   person: Person;
   lifts: readonly Lift[];
   unit: WeightUnit;
@@ -48,15 +63,39 @@ export function Lifts({ person, lifts, unit, onLift, onFive, selfId, focus, name
 }) {
   const room = useRoom();
   return groupSupersets(lifts, (l) => l.supersetGroup).map((g) => (
-    <View key={g.items[0]?.id} style={g.supersetGroup !== null && [styles.super, { borderLeftColor: room.ink }]} {...(g.supersetGroup !== null && { accessibilityLabel: "Superset" })}>
+    <View
+      key={g.items[0]?.id}
+      style={
+        g.supersetGroup !== null && [
+          styles.super,
+          { borderLeftColor: room.ink },
+        ]
+      }
+      {...(g.supersetGroup !== null && { accessibilityLabel: "Superset" })}
+    >
       {g.items.map((l) => {
         const x = resolveExercise(l.exerciseId);
-        const off = focus ? !(x?.primaryMuscles.includes(focus as never) || x?.secondaryMuscles.includes(focus as never)) : false;
+        const off = focus
+          ? !(
+              x?.primaryMuscles.includes(focus as never) ||
+              x?.secondaryMuscles.includes(focus as never)
+            )
+          : false;
         const labels = setLabels(l.sets.map((s) => s.type));
         const note = noteText(l.notes);
         return (
           <View key={l.id} style={{ opacity: off ? 0.35 : 1 }}>
-            <BodyRow person={person} heat={x ? heatForExercise(x) : COLD} crop size={60} title={l.name.replace(/ - .*$/, "")} sub={note} label={`${l.name}${note ? `. ${note}` : ""}`} hint="Opens the lift" onPress={() => onLift(l.exerciseId)} />
+            <BodyRow
+              person={person}
+              heat={x ? heatForExercise(x) : COLD}
+              crop
+              size={60}
+              title={l.name.replace(/ - .*$/, "")}
+              sub={note}
+              label={`${l.name}${note ? `. ${note}` : ""}`}
+              hint="Opens the lift"
+              onPress={() => onLift(l.exerciseId)}
+            />
             <View style={styles.sets}>
               {l.sets.map((s, i) => {
                 const value = setValueLabel(s, unit) || "✓";
@@ -65,21 +104,60 @@ export function Lifts({ person, lifts, unit, onLift, onFive, selfId, focus, name
                 const spoken = `Set ${labels[i]}, ${value}${rpeLabel(s.rpe) ? `, ${rpeLabel(s.rpe)}` : ""}${pr ? `, record: ${s.prKinds.map(prPillLabel).join(", ")}` : ""}${s.by.length > 0 ? `, high fives from ${s.by.map(nameOf).join(", ")}` : ""}`;
                 const face = (
                   <>
-                    {!labels[i]?.match(/^\d+$/) && <T as="small" tone={pr ? "onHeat" : "soft"}>{labels[i]}</T>}
-                    <T as="num" tone={pr ? "onHeat" : "ink"} style={{ fontSize: 17 }}>{value}</T>
-                    {rpeLabel(s.rpe) && <T as="small" tone={pr ? "onHeat" : "soft"}>{`@${rpeLabel(s.rpe)?.replace("RPE ", "")}`}</T>}
-                    {pr && <Icon name="peak" size={18} color="#2B0B00" weight={3} />}
-                    {s.by.map((id) => <ByHead key={id} id={id} />)}
-                    {pr && onFive && !mine && <Icon name="five" size={24} color="#2B0B00" />}
+                    {!labels[i]?.match(/^\d+$/) && (
+                      <T as="small" tone={pr ? "onHeat" : "soft"}>
+                        {labels[i]}
+                      </T>
+                    )}
+                    <T
+                      as="num"
+                      tone={pr ? "onHeat" : "ink"}
+                      style={{ fontSize: 17 }}
+                    >
+                      {value}
+                    </T>
+                    {rpeLabel(s.rpe) && (
+                      <T
+                        as="small"
+                        tone={pr ? "onHeat" : "soft"}
+                      >{`@${rpeLabel(s.rpe)?.replace("RPE ", "")}`}</T>
+                    )}
+                    {pr && (
+                      <Icon name="peak" size={18} color="#2B0B00" weight={3} />
+                    )}
+                    {s.by.map((id) => (
+                      <ByHead key={id} id={id} />
+                    ))}
+                    {pr && onFive && !mine && (
+                      <Icon name="five" size={24} color="#2B0B00" />
+                    )}
                   </>
                 );
-                const look = [styles.set, { backgroundColor: pr ? HEAT : room.pad }];
+                const look = [
+                  styles.set,
+                  { backgroundColor: pr ? HEAT : room.pad },
+                ];
                 return pr && onFive ? (
-                  <Press key={s.id} label={spoken} hint={mine ? "Takes your high five back" : "Gives a high five"} selected={mine} haptic={null} onPress={() => onFive(s, !mine)} style={[...look, { minHeight: 48 }]}>
+                  <Press
+                    key={s.id}
+                    label={spoken}
+                    hint={
+                      mine ? "Takes your high five back" : "Gives a high five"
+                    }
+                    selected={mine}
+                    haptic={null}
+                    onPress={() => onFive(s, !mine)}
+                    style={[...look, { minHeight: 48 }]}
+                  >
                     {face}
                   </Press>
                 ) : (
-                  <View key={s.id} style={look} accessible accessibilityLabel={spoken}>
+                  <View
+                    key={s.id}
+                    style={look}
+                    accessible
+                    accessibilityLabel={spoken}
+                  >
                     {face}
                   </View>
                 );
@@ -104,6 +182,13 @@ function ByHead({ id }: { id: Uuid }) {
 const styles = StyleSheet.create({
   super: { borderLeftWidth: 4, borderRadius: 4, paddingLeft: 12 },
   sets: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
-  set: { flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 20, minHeight: 40, paddingHorizontal: 14 },
+  set: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    borderRadius: 20,
+    minHeight: 40,
+    paddingHorizontal: 14,
+  },
   by: { backgroundColor: "#FFFFFFCC", borderRadius: 13, padding: 3 },
 });

@@ -26,9 +26,14 @@ const rhythm =
       if (at === 0) play(beat);
       else setTimeout(() => play(beat), at);
   };
-const android = (type: AndroidHaptics): Beat => () =>
-  performAndroidHapticsAsync(type);
-const impact = (style: ImpactFeedbackStyle): Beat => () => impactAsync(style);
+const android =
+  (type: AndroidHaptics): Beat =>
+  () =>
+    performAndroidHapticsAsync(type);
+const impact =
+  (style: ImpactFeedbackStyle): Beat =>
+  () =>
+    impactAsync(style);
 
 // SEGMENT_TICK arrived in Android 14, CONFIRM and REJECT in Android 11.
 const tick = android(
@@ -48,7 +53,13 @@ export const Haptic = {
   confirm: rhythm([0, confirm]),
   log: rhythm([0, soft], [95, firm]),
   undo: rhythm([0, firm], [95, soft]),
-  success: rhythm([0, tick], [70, soft], [140, press], [230, firm], [330, firm]),
+  success: rhythm(
+    [0, tick],
+    [70, soft],
+    [140, press],
+    [230, firm],
+    [330, firm],
+  ),
   slap: rhythm([0, firm], [60, tick]),
   touch: rhythm([0, soft]),
   arrive: rhythm([0, press]),

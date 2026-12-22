@@ -130,7 +130,8 @@ export function Place({
               label="Back"
               onPress={
                 onBack ??
-                (() => (router.canGoBack() ? router.back() : router.replace("/")))
+                (() =>
+                  router.canGoBack() ? router.back() : router.replace("/"))
               }
             />
           ) : null}
@@ -147,14 +148,25 @@ function Dock({ children }: { children: ReactNode }) {
   const room = useRoom();
   const { bottom } = useSafeAreaInsets();
   return (
-    <View style={[styles.dock, { backgroundColor: room.floor, paddingBottom: bottom + 14 }]}>
+    <View
+      style={[
+        styles.dock,
+        { backgroundColor: room.floor, paddingBottom: bottom + 14 },
+      ]}
+    >
       {children}
     </View>
   );
 }
 
 /** A heading for a stretch of the floor. Used only where a list needs a name. */
-export function Mark({ children, right }: { children: ReactNode; right?: ReactNode }) {
+export function Mark({
+  children,
+  right,
+}: {
+  children: ReactNode;
+  right?: ReactNode;
+}) {
   return (
     <View style={styles.mark}>
       <View style={styles.markText}>{children}</View>
@@ -193,6 +205,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  mark: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, marginTop: 10 },
+  mark: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 44,
+    marginTop: 10,
+  },
   markText: { flex: 1 },
 });

@@ -14,10 +14,16 @@ import {
   AppState,
   type StyleProp,
   StyleSheet,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
-import { GestureDetector, usePanGesture, useSimultaneousGestures, useTapGesture } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  usePanGesture,
+  useSimultaneousGestures,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import { Haptic } from "@/ui/haptic";
 import { type Scene, stage } from "./engine";
 
@@ -33,7 +39,10 @@ export function useCalm(): boolean {
       if (on) setCalm(v);
     };
     void AccessibilityInfo.isReduceMotionEnabled().then(apply, () => {});
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", apply);
+    const sub = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      apply,
+    );
     return () => {
       on = false;
       sub.remove();
@@ -124,6 +133,7 @@ export function Follow({
   touchable?: boolean | undefined;
   children: ReactNode;
 }) {
+  const { width: screen } = useWindowDimensions();
   const at = useRef(new Animated.ValueXY({ x: -999, y: -999 })).current;
   const last = useRef({ x: -999, y: -999 });
   useEffect(() => {
@@ -133,11 +143,17 @@ export function Follow({
       if (Math.abs(p.x - last.current.x) + Math.abs(p.y - last.current.y) < 0.3)
         return;
       last.current = p;
-      at.setValue(p);
+      // A label at the edge stays readable. Someone off screen keeps theirs off screen too.
+      const half = width / 2 + 6;
+      const x =
+        p.x > 0 && p.x < screen
+          ? Math.max(half - dx, Math.min(screen - half - dx, p.x))
+          : p.x;
+      at.setValue({ x, y: p.y });
     };
     move();
     return stage.onFrame(move);
-  }, [at, id, point]);
+  }, [at, id, point, dx, width, screen]);
   return (
     <Animated.View
       style={[
@@ -241,12 +257,15 @@ export function BodyTouch({
         {...(label && {
           accessible: true,
           accessibilityLabel: label,
-          accessibilityRole: onStep ? ("adjustable" as const) : ("image" as const),
+          accessibilityRole: onStep
+            ? ("adjustable" as const)
+            : ("image" as const),
           ...(valueText && { accessibilityValue: { text: valueText } }),
           ...(actions && {
             accessibilityActions: actions,
-            onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) =>
-              onStep?.(e.nativeEvent.actionName === "increment" ? 1 : -1),
+            onAccessibilityAction: (e: {
+              nativeEvent: { actionName: string };
+            }) => onStep?.(e.nativeEvent.actionName === "increment" ? 1 : -1),
           }),
         })}
       >

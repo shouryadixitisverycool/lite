@@ -3,11 +3,20 @@ import { StyleSheet, View } from "react-native";
 import { useRoom } from "@/ui/kit";
 
 /** The panel. Same colour as the ground, so it's one surface. */
-export function Floor({ children, bottom = 28 }: { children?: ReactNode | undefined; bottom?: number }) {
+export function Floor({
+  children,
+  bottom = 28,
+}: {
+  children?: ReactNode | undefined;
+  bottom?: number;
+}) {
   const room = useRoom();
   return (
     <View
-      style={[styles.floor, { backgroundColor: room.floor, paddingBottom: bottom }]}
+      style={[
+        styles.floor,
+        { backgroundColor: room.floor, paddingBottom: bottom },
+      ]}
     >
       {children}
     </View>

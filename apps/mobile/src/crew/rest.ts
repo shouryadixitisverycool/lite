@@ -1,7 +1,12 @@
 // The rest timer lives outside every screen, so you can walk out of a workout,
 // look at a friend, and it keeps running. It drives the haptics and the lock
 // screen by itself; screens only read it.
-import { type RestPhase, type RestTimer, restState, startRest } from "@lite/core";
+import {
+  type RestPhase,
+  type RestTimer,
+  restState,
+  startRest,
+} from "@lite/core";
 import { useSyncExternalStore } from "react";
 import { Haptic } from "@/ui/haptic";
 import {
@@ -48,7 +53,8 @@ function set(next: RestTimer | null) {
   if (clock !== null) clearInterval(clock);
   clock = next ? setInterval(update, 250) : null;
   // A moved end time needs a new notification, even in the same phase.
-  if (next && now) showRestNotification(next, restState(next, Date.now()).phase);
+  if (next && now)
+    showRestNotification(next, restState(next, Date.now()).phase);
   update();
 }
 

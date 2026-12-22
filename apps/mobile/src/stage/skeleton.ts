@@ -1,4 +1,12 @@
-import { basis, euler, type Mat4, multiply, transform, type Vec3, v3 } from "./math";
+import {
+  basis,
+  euler,
+  type Mat4,
+  multiply,
+  transform,
+  type Vec3,
+  v3,
+} from "./math";
 
 // Bone order matches scripts/build-figure.mjs.
 export const BONES = 14;
@@ -44,28 +52,86 @@ export const ANKLE = 0.085;
  * on the bar while the body moves under it.
  */
 export const POSE_KEYS = [
-  "px", "py", "pz", "pitch", "yaw", "roll",
-  "bend", "twist", "lean",
-  "nod", "look",
-  "hlx", "hly", "hlz", "hrx", "hry", "hrz",
-  "elx", "ely", "elz", "erx", "ery", "erz",
-  "flx", "fly", "flz", "frx", "fry", "frz",
-  "tl", "tr",
-  "klx", "kly", "klz", "krx", "kry", "krz",
+  "px",
+  "py",
+  "pz",
+  "pitch",
+  "yaw",
+  "roll",
+  "bend",
+  "twist",
+  "lean",
+  "nod",
+  "look",
+  "hlx",
+  "hly",
+  "hlz",
+  "hrx",
+  "hry",
+  "hrz",
+  "elx",
+  "ely",
+  "elz",
+  "erx",
+  "ery",
+  "erz",
+  "flx",
+  "fly",
+  "flz",
+  "frx",
+  "fry",
+  "frz",
+  "tl",
+  "tr",
+  "klx",
+  "kly",
+  "klz",
+  "krx",
+  "kry",
+  "krz",
 ] as const;
 export type PoseKey = (typeof POSE_KEYS)[number];
 export type Pose = Record<PoseKey, number>;
 export const POSE_SIZE = POSE_KEYS.length;
 
 const REST: Pose = {
-  px: 0, py: 0.945, pz: 0, pitch: 0, yaw: 0, roll: 0,
-  bend: 0, twist: 0, lean: 0,
-  nod: 0, look: 0,
-  hlx: 0.29, hly: 0.83, hlz: 0.05, hrx: -0.29, hry: 0.83, hrz: 0.05,
-  elx: 0.35, ely: 0, elz: -1, erx: -0.35, ery: 0, erz: -1,
-  flx: 0.125, fly: ANKLE, flz: 0, frx: -0.125, fry: ANKLE, frz: 0,
-  tl: 0, tr: 0,
-  klx: 0.18, kly: 0, klz: 1, krx: -0.18, kry: 0, krz: 1,
+  px: 0,
+  py: 0.945,
+  pz: 0,
+  pitch: 0,
+  yaw: 0,
+  roll: 0,
+  bend: 0,
+  twist: 0,
+  lean: 0,
+  nod: 0,
+  look: 0,
+  hlx: 0.29,
+  hly: 0.83,
+  hlz: 0.05,
+  hrx: -0.29,
+  hry: 0.83,
+  hrz: 0.05,
+  elx: 0.35,
+  ely: 0,
+  elz: -1,
+  erx: -0.35,
+  ery: 0,
+  erz: -1,
+  flx: 0.125,
+  fly: ANKLE,
+  flz: 0,
+  frx: -0.125,
+  fry: ANKLE,
+  frz: 0,
+  tl: 0,
+  tr: 0,
+  klx: 0.18,
+  kly: 0,
+  klz: 1,
+  krx: -0.18,
+  kry: 0,
+  krz: 1,
 };
 
 /** A pose from the few numbers that differ from standing. Side values given as `hand`, `foot`, `elbow` and `knee` mirror. */
@@ -104,7 +170,10 @@ export function pose(
 function solve(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3) {
   const to = v3.sub(target, a);
   const reach = v3.len(to);
-  const d = Math.min(Math.max(reach, Math.abs(l1 - l2) + 0.02), (l1 + l2) * 0.998);
+  const d = Math.min(
+    Math.max(reach, Math.abs(l1 - l2) + 0.02),
+    (l1 + l2) * 0.998,
+  );
   const dir = v3.scale(to, 1 / (reach || 1));
   // The pole, flattened onto the plane the limb bends in.
   let side = v3.sub(pole, v3.scale(dir, v3.dot(pole, dir)));
@@ -150,19 +219,46 @@ const flip = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 export function solveRig(p: Pose): Rig {
   const skin: Mat4[] = new Array(BONES);
   const tmp = new Float32Array(16);
-  const child = (parent: Mat4, from: Vec3, to: Vec3, x: number, y: number, z: number) =>
+  const child = (
+    parent: Mat4,
+    from: Vec3,
+    to: Vec3,
+    x: number,
+    y: number,
+    z: number,
+  ) =>
     new Float32Array(multiply(tmp, parent, euler(v3.sub(to, from), x, y, z)));
 
   const pelvis = euler([p.px, p.py, p.pz], p.pitch, p.yaw, p.roll);
-  const spine = child(pelvis, J.pelvis, J.spine, p.bend * 0.5, p.twist * 0.5, p.lean * 0.5);
-  const chest = child(spine, J.spine, J.chest, p.bend * 0.5, p.twist * 0.5, p.lean * 0.5);
+  const spine = child(
+    pelvis,
+    J.pelvis,
+    J.spine,
+    p.bend * 0.5,
+    p.twist * 0.5,
+    p.lean * 0.5,
+  );
+  const chest = child(
+    spine,
+    J.spine,
+    J.chest,
+    p.bend * 0.5,
+    p.twist * 0.5,
+    p.lean * 0.5,
+  );
   const head = child(chest, J.chest, J.head, p.nod, p.look, 0);
   skin[BONE.pelvis] = unrest(pelvis, J.pelvis);
   skin[BONE.spine] = unrest(spine, J.spine);
   skin[BONE.chest] = unrest(chest, J.chest);
   skin[BONE.head] = unrest(head, J.head);
 
-  const arm = (side: 1 | -1, hand: Vec3, pole: Vec3, up: number, fore: number) => {
+  const arm = (
+    side: 1 | -1,
+    hand: Vec3,
+    pole: Vec3,
+    up: number,
+    fore: number,
+  ) => {
     const rest = side === 1 ? J.shoulder : flip(J.shoulder);
     const shoulder = transform(chest, v3.sub(rest, J.chest));
     const s = solve(shoulder, hand, UPPER_ARM, FOREARM, pole);
@@ -174,15 +270,38 @@ export function solveRig(p: Pose): Rig {
     );
     return s.end;
   };
-  const handL = arm(1, [p.hlx, p.hly, p.hlz], [p.elx, p.ely, p.elz], BONE.armL, BONE.foreL);
-  const handR = arm(-1, [p.hrx, p.hry, p.hrz], [p.erx, p.ery, p.erz], BONE.armR, BONE.foreR);
+  const handL = arm(
+    1,
+    [p.hlx, p.hly, p.hlz],
+    [p.elx, p.ely, p.elz],
+    BONE.armL,
+    BONE.foreL,
+  );
+  const handR = arm(
+    -1,
+    [p.hrx, p.hry, p.hrz],
+    [p.erx, p.ery, p.erz],
+    BONE.armR,
+    BONE.foreR,
+  );
 
-  const leg = (side: 1 | -1, foot: Vec3, pole: Vec3, tilt: number, a: number, b: number, c: number) => {
+  const leg = (
+    side: 1 | -1,
+    foot: Vec3,
+    pole: Vec3,
+    tilt: number,
+    a: number,
+    b: number,
+    c: number,
+  ) => {
     const rest = side === 1 ? J.hip : flip(J.hip);
     const hip = transform(pelvis, v3.sub(rest, J.pelvis));
     const s = solve(hip, foot, THIGH, SHIN, pole);
     skin[a] = unrest(limb(hip, s.mid, s.side), rest);
-    skin[b] = unrest(limb(s.mid, s.end, s.side), side === 1 ? J.knee : flip(J.knee));
+    skin[b] = unrest(
+      limb(s.mid, s.end, s.side),
+      side === 1 ? J.knee : flip(J.knee),
+    );
     // Feet point where the knees do, flattened to the floor unless the body lies down.
     const heading = Math.atan2(pole[0], Math.max(0.2, pole[2]));
     skin[c] = unrest(
@@ -190,8 +309,24 @@ export function solveRig(p: Pose): Rig {
       side === 1 ? J.ankle : flip(J.ankle),
     );
   };
-  leg(1, [p.flx, p.fly, p.flz], [p.klx, p.kly, p.klz], p.tl, BONE.thighL, BONE.shinL, BONE.footL);
-  leg(-1, [p.frx, p.fry, p.frz], [p.krx, p.kry, p.krz], p.tr, BONE.thighR, BONE.shinR, BONE.footR);
+  leg(
+    1,
+    [p.flx, p.fly, p.flz],
+    [p.klx, p.kly, p.klz],
+    p.tl,
+    BONE.thighL,
+    BONE.shinL,
+    BONE.footL,
+  );
+  leg(
+    -1,
+    [p.frx, p.fry, p.frz],
+    [p.krx, p.kry, p.krz],
+    p.tr,
+    BONE.thighR,
+    BONE.shinR,
+    BONE.footR,
+  );
 
   return { skin, handL, handR };
 }

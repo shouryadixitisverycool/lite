@@ -1,5 +1,15 @@
-import { readSelfWorkoutDetail, resolveExerciseName, type SqlDatabase } from "@lite/core";
-import { type Href, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import {
+  MUSCLES,
+  readSelfWorkoutDetail,
+  resolveExerciseName,
+  type SqlDatabase,
+} from "@lite/core";
+import {
+  type Href,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useCrew } from "@/crew/crew-store";
@@ -12,20 +22,28 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { durationLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
-import { longDateLabel, shortDateLabel, vsLastTimeItems } from "@/history/logic";
+import {
+  longDateLabel,
+  shortDateLabel,
+  vsLastTimeItems,
+} from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { confirmAction, notify } from "@/settings/confirm";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { BodyTouch, stage } from "@/stage/stage";
-import { MUSCLES } from "@lite/core";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Act, Bar, Key, Sheet, T, useRoom } from "@/ui/kit";
 import { NoteField, TitleField, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 
-const CAMERA: CameraSpec = { at: [0, 0.98, 0], height: 2.16, width: 1.4, pitch: 0.1 };
+const CAMERA: CameraSpec = {
+  at: [0, 0.98, 0],
+  height: 2.16,
+  width: 1.4,
+  pitch: 0.1,
+};
 
 /** One of your workouts, worn by your body. Straight after finishing, the body celebrates what it earned. */
 export default function SelfWorkoutScreen() {
@@ -36,12 +54,26 @@ export default function SelfWorkoutScreen() {
   const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
   const read = useCallback(
     async (db: SqlDatabase) => {
-      const detail = await readSelfWorkoutDetail(db, { ownerId: app.ownerId, workoutId: id });
-      return detail ? { detail, muscles: await readMuscles(db, detail.entries.map((e) => e.exerciseId)) } : null;
+      const detail = await readSelfWorkoutDetail(db, {
+        ownerId: app.ownerId,
+        workoutId: id,
+      });
+      return detail
+        ? {
+            detail,
+            muscles: await readMuscles(
+              db,
+              detail.entries.map((e) => e.exerciseId),
+            ),
+          }
+        : null;
     },
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load the workout");
+  const { data, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load the workout",
+  );
   const { save, saving } = useSaveAsRoutine(id);
   const [menu, setMenu] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -52,11 +84,28 @@ export default function SelfWorkoutScreen() {
   const { me } = crew;
   const detail = data?.detail;
   const heat = useMemo(
-    () => heatOf((detail?.entries ?? []).map((e) => ({ ...(data?.muscles.get(e.exerciseId) ?? { primary: [], secondary: [] }), sets: e.sets.filter((s) => s.completedAt !== null).length }))),
+    () =>
+      heatOf(
+        (detail?.entries ?? []).map((e) => ({
+          ...(data?.muscles.get(e.exerciseId) ?? {
+            primary: [],
+            secondary: [],
+          }),
+          sets: e.sets.filter((s) => s.completedAt !== null).length,
+        })),
+      ),
     [detail, data?.muscles],
   );
   const figures = useMemo<FigureSpec[]>(
-    () => [{ id: me.id, person: me, at: [0, 0], heat, select: muscle ? muscleIndex(muscle) : -1 }],
+    () => [
+      {
+        id: me.id,
+        person: me,
+        at: [0, 0],
+        heat,
+        select: muscle ? muscleIndex(muscle) : -1,
+      },
+    ],
     [heat, me, muscle],
   );
   const cheered = useRef(false);
@@ -65,30 +114,54 @@ export default function SelfWorkoutScreen() {
     if (!detail || fresh !== "1" || cheered.current) return;
     cheered.current = true;
     Haptic.success();
-    const t = setTimeout(() => stage.play(me.id, "cheer", 0.7, records > 0 ? 5 : 2), 350);
+    const t = setTimeout(
+      () => stage.play(me.id, "cheer", 0.7, records > 0 ? 5 : 2),
+      350,
+    );
     return () => clearTimeout(t);
   }, [detail, fresh, me.id, records]);
 
-  const goBack = () => (router.canGoBack() ? router.back() : router.replace("/history"));
+  const goBack = () =>
+    router.canGoBack() ? router.back() : router.replace("/history");
   if (data === undefined || left.current) return null;
-  if (data === null || !detail) return <Gone title="This workout is gone" message="It was deleted, maybe on another device." onBack={goBack} />;
+  if (data === null || !detail)
+    return (
+      <Gone
+        title="This workout is gone"
+        message="It was deleted, maybe on another device."
+        onBack={goBack}
+      />
+    );
   const { workout } = detail;
   if (workout.finishedAt === null)
-    return <Gone title="You're still training" action="Back to it" onBack={() => router.dismissTo("/workout" as Href)} />;
+    return (
+      <Gone
+        title="You're still training"
+        action="Back to it"
+        onBack={() => router.dismissTo("/workout" as Href)}
+      />
+    );
 
   const edits = workoutEdits(app);
   const write = (fn: Parameters<typeof writeLocal>[1]) =>
-    writeLocal(app, fn).then(refresh).then(
-      () => true,
-      (e: unknown) => {
-        notify("Couldn't save", String(e));
-        return false;
-      },
-    );
+    writeLocal(app, fn)
+      .then(refresh)
+      .then(
+        () => true,
+        (e: unknown) => {
+          notify("Couldn't save", String(e));
+          return false;
+        },
+      );
   const name = workout.title.trim() || "Workout";
   const remove = async () => {
     setMenu(false);
-    const ok = await confirmAction({ title: "Delete workout?", message: `"${name}" and its ${countLabel(detail.completedSetCount, "set")}. Records are worked out again. You can't undo this.`, confirm: "Delete", destructive: true });
+    const ok = await confirmAction({
+      title: "Delete workout?",
+      message: `"${name}" and its ${countLabel(detail.completedSetCount, "set")}. Records are worked out again. You can't undo this.`,
+      confirm: "Delete",
+      destructive: true,
+    });
     if (!ok) return;
     drafts.drop();
     setDeleting(true);
@@ -124,33 +197,78 @@ export default function SelfWorkoutScreen() {
           onMuscle={(m) => {
             Haptic.touch();
             stage.pump(me.id, [m], 0.6);
-            setMuscle((old) => (old === MUSCLES[m] ? null : (MUSCLES[m] ?? null)));
+            setMuscle((old) =>
+              old === MUSCLES[m] ? null : (MUSCLES[m] ?? null),
+            );
           }}
         />
       }
-      top={<Key icon="more" label="Workout options" onPress={() => setMenu(true)} />}
+      top={
+        <Key
+          icon="more"
+          label="Workout options"
+          onPress={() => setMenu(true)}
+        />
+      }
     >
       <View style={styles.row}>
         <View style={styles.fill}>
-          <T as="big" numberOfLines={1} accessibilityRole="header">{name}</T>
-          <T as="small" tone="soft" accessibilityLabel={longDateLabel(Date.parse(workout.startedAt)) ?? undefined}>
-            {[shortDateLabel(Date.parse(workout.startedAt), nowMs), durationLabel(detail.durationMs)].filter(Boolean).join("  ")}
+          <T as="big" numberOfLines={1} accessibilityRole="header">
+            {name}
+          </T>
+          <T
+            as="small"
+            tone="soft"
+            accessibilityLabel={
+              longDateLabel(Date.parse(workout.startedAt)) ?? undefined
+            }
+          >
+            {[
+              shortDateLabel(Date.parse(workout.startedAt), nowMs),
+              durationLabel(detail.durationMs),
+            ]
+              .filter(Boolean)
+              .join("  ")}
           </T>
         </View>
         {records > 0 && <Records n={records} />}
       </View>
       <View style={styles.row}>
-        {volume && <Num value={volume.split(" ")[0] ?? ""} unit={app.weightUnit} label={`Lifted ${volume}`} />}
-        <Num value={String(detail.completedSetCount)} unit="sets" label={countLabel(detail.completedSetCount, "set")} />
-        <Num value={String(detail.totalCompletedReps)} unit="reps" label={countLabel(detail.totalCompletedReps, "rep")} />
+        {volume && (
+          <Num
+            value={volume.split(" ")[0] ?? ""}
+            unit={app.weightUnit}
+            label={`Lifted ${volume}`}
+          />
+        )}
+        <Num
+          value={String(detail.completedSetCount)}
+          unit="sets"
+          label={countLabel(detail.completedSetCount, "set")}
+        />
+        <Num
+          value={String(detail.totalCompletedReps)}
+          unit="reps"
+          label={countLabel(detail.totalCompletedReps, "rep")}
+        />
       </View>
       {vs && (
-        <View style={styles.vs} accessible accessibilityLabel={`Against ${vs.previousTitle || "last time"}, ${shortDateLabel(Date.parse(vs.previousStartedAt), nowMs)}: ${items.map((i) => `${i.label} ${i.value}`).join(", ")}`}>
+        <View
+          style={styles.vs}
+          accessible
+          accessibilityLabel={`Against ${vs.previousTitle || "last time"}, ${shortDateLabel(Date.parse(vs.previousStartedAt), nowMs)}: ${items.map((i) => `${i.label} ${i.value}`).join(", ")}`}
+        >
           <Against />
           {items.map((i) => (
             <View key={i.label} style={styles.fill}>
-              <T as="num" numberOfLines={1}>{i.value}</T>
-              <T as="small" tone="soft" numberOfLines={1}>{i.label.toLowerCase()}</T>
+              <T as="num" numberOfLines={1}>
+                {i.value.replace(/ (kg|lb)$/, "")}
+              </T>
+              <T as="small" tone="soft" numberOfLines={1}>
+                {/ (kg|lb)$/.test(i.value)
+                  ? app.weightUnit
+                  : i.label.toLowerCase()}
+              </T>
             </View>
           ))}
         </View>
@@ -162,22 +280,64 @@ export default function SelfWorkoutScreen() {
         selfId={app.ownerId}
         focus={muscle}
         nameOf={(u) => detail.ownerNames[u] ?? "a friend"}
-        onLift={(x) => router.push({ pathname: "/exercises/[id]", params: { id: x } })}
+        onLift={(x) =>
+          router.push({ pathname: "/exercises/[id]", params: { id: x } })
+        }
         lifts={detail.entries.map((e) => ({
           id: e.id,
           exerciseId: e.exerciseId,
-          name: e.exerciseName ?? resolveExerciseName(e.exerciseId, detail.customExerciseNames) ?? "Unknown exercise",
+          name:
+            e.exerciseName ??
+            resolveExerciseName(e.exerciseId, detail.customExerciseNames) ??
+            "Unknown exercise",
           notes: e.notes,
           supersetGroup: e.supersetGroup,
-          sets: e.sets.map((s) => ({ ...s, by: s.reactions.map((r) => r.reactorId) })),
+          sets: e.sets.map((s) => ({
+            ...s,
+            by: s.reactions.map((r) => r.reactorId),
+          })),
         }))}
       />
-      {fresh === "1" && <Bar icon="check" label="Done" onPress={() => router.dismissTo("/")} />}
+      {fresh === "1" && (
+        <Bar icon="check" label="Done" onPress={() => router.dismissTo("/")} />
+      )}
       <Sheet visible={menu} onClose={() => setMenu(false)} title={name}>
-        <TitleField value={workout.title} drafts={drafts} onDraftChange={(t) => { title.current = t; }} onCommit={(t) => write((tx) => edits.meta(tx, workout.id, { title: t }))} />
-        <NoteField value={workout.notes ?? ""} label="Workout note" drafts={drafts} onCommit={(t) => write((tx) => edits.meta(tx, workout.id, { notes: cleanNotes(t) }))} />
-        <Act icon="save" label="Save as routine" busy={saving} disabled={deleting || detail.completedSetCount === 0} onPress={() => { drafts.flush(); setMenu(false); save(title.current?.trim() || name); }} />
-        <Act icon="trash" label="Delete workout" danger disabled={deleting || saving} onPress={() => void remove()} />
+        <TitleField
+          value={workout.title}
+          drafts={drafts}
+          onDraftChange={(t) => {
+            title.current = t;
+          }}
+          onCommit={(t) =>
+            write((tx) => edits.meta(tx, workout.id, { title: t }))
+          }
+        />
+        <NoteField
+          value={workout.notes ?? ""}
+          label="Workout note"
+          drafts={drafts}
+          onCommit={(t) =>
+            write((tx) => edits.meta(tx, workout.id, { notes: cleanNotes(t) }))
+          }
+        />
+        <Act
+          icon="save"
+          label="Save as routine"
+          busy={saving}
+          disabled={deleting || detail.completedSetCount === 0}
+          onPress={() => {
+            drafts.flush();
+            setMenu(false);
+            save(title.current?.trim() || name);
+          }}
+        />
+        <Act
+          icon="trash"
+          label="Delete workout"
+          danger
+          disabled={deleting || saving}
+          onPress={() => void remove()}
+        />
       </Sheet>
     </Place>
   );
@@ -186,9 +346,15 @@ export default function SelfWorkoutScreen() {
 function Records({ n }: { n: number }) {
   const room = useRoom();
   return (
-    <View style={styles.records} accessible accessibilityLabel={countLabel(n, "record")}>
+    <View
+      style={styles.records}
+      accessible
+      accessibilityLabel={countLabel(n, "record")}
+    >
       <Icon name="peak" size={30} color={room.heatInk} weight={3} />
-      <T as="big" tone="heat">{n}</T>
+      <T as="big" tone="heat">
+        {n}
+      </T>
     </View>
   );
 }

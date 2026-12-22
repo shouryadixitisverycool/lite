@@ -1,12 +1,42 @@
-import { createLocalWriter, MAX_DISPLAY_NAME_LENGTH, type WeightUnit } from "@lite/core";
+import {
+  createLocalWriter,
+  MAX_DISPLAY_NAME_LENGTH,
+  type WeightUnit,
+} from "@lite/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { type DeviceInfo, type Session, signIn, signUp } from "@/account/client";
-import { clearProfilePending, localDataOwner, markProfilePending, markSplashSeen, saveSession, setLocalDataOwner, splashSeen } from "@/account/session-store";
-import { heatOf } from "@/crew/heat";
+import {
+  type DeviceInfo,
+  type Session,
+  signIn,
+  signUp,
+} from "@/account/client";
+import {
+  clearProfilePending,
+  localDataOwner,
+  markProfilePending,
+  markSplashSeen,
+  saveSession,
+  setLocalDataOwner,
+  splashSeen,
+} from "@/account/session-store";
 import { Floor } from "@/crew/floor";
-import { countPendingChanges, readSyncedUserId, sameOwner, serverKey, wipeLocalData } from "@/data/account-switch";
+import { heatOf } from "@/crew/heat";
+import {
+  countPendingChanges,
+  readSyncedUserId,
+  sameOwner,
+  serverKey,
+  wipeLocalData,
+} from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
 import { confirmAction } from "@/settings/confirm";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
@@ -16,8 +46,8 @@ import { Haptic } from "@/ui/haptic";
 import { Bar, Field, InRoom, Pick, Wrong } from "@/ui/kit";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { createAccountSubmit } from "./account-submit";
-import { Splash } from "./splash";
 import { NEWCOMER, NEWCOMER_ID } from "./newcomer";
+import { Splash } from "./splash";
 
 const device: DeviceInfo = {
   name:
@@ -88,16 +118,41 @@ export function Onboarding({
 }
 
 /** Your body at the top, a few fields under it. Outside the app proper, so it can't use a Place. */
-function Doorstep({ figures, camera, open, children }: { figures: readonly FigureSpec[]; camera: CameraSpec; open: number; children: ReactNode }) {
+function Doorstep({
+  figures,
+  camera,
+  open,
+  children,
+}: {
+  figures: readonly FigureSpec[];
+  camera: CameraSpec;
+  open: number;
+  children: ReactNode;
+}) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const room = useRoomColors(NEWCOMER);
   const window = Math.round(height * open);
-  useSceneNow(useMemo(() => ({ figures, camera, room, inset: { top: insets.top + 12, bottom: height - window - 26 } }), [figures, camera, room, insets.top, height, window]));
+  useSceneNow(
+    useMemo(
+      () => ({
+        figures,
+        camera,
+        room,
+        inset: { top: insets.top + 12, bottom: height - window - 26 },
+      }),
+      [figures, camera, room, insets.top, height, window],
+    ),
+  );
   return (
     <InRoom person={NEWCOMER}>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
-        <ScrollView style={styles.fill} contentContainerStyle={{ minHeight: height }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.fill}
+          contentContainerStyle={{ minHeight: height }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={{ height: window }} />
           <Floor bottom={insets.bottom + 28}>{children}</Floor>
         </ScrollView>
@@ -105,18 +160,40 @@ function Doorstep({ figures, camera, open, children }: { figures: readonly Figur
     </InRoom>
   );
 }
-const BUST: CameraSpec = { at: [0, 1.42, 0], height: 1.05, width: 1.2, pitch: 0.06 };
-const WHOLE: CameraSpec = { at: [0, 0.94, 0], height: 2.0, width: 1.2, pitch: 0.1 };
+const BUST: CameraSpec = {
+  at: [0, 1.42, 0],
+  height: 1.05,
+  width: 1.2,
+  pitch: 0.06,
+};
+const WHOLE: CameraSpec = {
+  at: [0, 0.94, 0],
+  height: 2.0,
+  width: 1.2,
+  pitch: 0.1,
+};
 
 // shortcut: joining takes a server invite code only. The friend invite deep link (lite://invite) comes later, once UI.md open question 1 is settled.
-function Account({ local, signInAgain, onSignedIn }: { local: LocalDb; signInAgain: boolean; onSignedIn: (session: Session, created: boolean) => void }) {
+function Account({
+  local,
+  signInAgain,
+  onSignedIn,
+}: {
+  local: LocalDb;
+  signInAgain: boolean;
+  onSignedIn: (session: Session, created: boolean) => void;
+}) {
   const [creating, setCreating] = useState(!signInAgain);
   const [serverUrl, setServerUrl] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(signInAgain ? "Your sign-in expired. Sign in again to sync. Workouts on this phone stay." : null);
+  const [error, setError] = useState<string | null>(
+    signInAgain
+      ? "Your sign-in expired. Sign in again to sync. Workouts on this phone stay."
+      : null,
+  );
 
   // useState keeps one submitter, and the session it registered, across renders.
   const [submitter] = useState(() =>
@@ -179,7 +256,17 @@ function Account({ local, signInAgain, onSignedIn }: { local: LocalDb; signInAga
   };
 
   // A hand up for someone new, at ease for someone back.
-  const figures = useMemo<FigureSpec[]>(() => [{ id: NEWCOMER_ID, person: NEWCOMER, at: [0, 0], move: creating ? "offer" : "idle" }], [creating]);
+  const figures = useMemo<FigureSpec[]>(
+    () => [
+      {
+        id: NEWCOMER_ID,
+        person: NEWCOMER,
+        at: [0, 0],
+        move: creating ? "offer" : "idle",
+      },
+    ],
+    [creating],
+  );
   return (
     <Doorstep figures={figures} camera={BUST} open={0.36}>
       <Pick
@@ -189,25 +276,84 @@ function Account({ local, signInAgain, onSignedIn }: { local: LocalDb; signInAga
           setCreating(v === "new");
           setError(null);
         }}
-        options={[{ value: "new", label: "I'm new", spoken: "Create an account" }, { value: "back", label: "Sign in" }]}
+        options={[
+          { value: "new", label: "I'm new", spoken: "Create an account" },
+          { value: "back", label: "Sign in" },
+        ]}
       />
       {error && <Wrong>{error}</Wrong>}
-      <Line label="Server" icon="server" value={serverUrl} onChangeText={setServerUrl} placeholder="https://lite.example.com" keyboardType="url" />
-      {creating && <Line label="Invite code" icon="link" value={inviteCode} onChangeText={setInviteCode} />}
-      <Line label="Username" icon="person" value={username} onChangeText={setUsername} autoComplete="username" />
-      <Line label="Password" icon="lock" value={password} onChangeText={setPassword} secureTextEntry autoComplete={creating ? "new-password" : "current-password"} returnKeyType="go" onSubmitEditing={() => void submit()} />
-      <Bar tall icon="next" label={creating ? "Join" : "Sign in"} spoken={creating ? "Create account" : "Sign in"} busy={busy} onPress={() => void submit()} />
+      <Line
+        label="Server"
+        icon="server"
+        value={serverUrl}
+        onChangeText={setServerUrl}
+        placeholder="https://lite.example.com"
+        keyboardType="url"
+      />
+      {creating && (
+        <Line
+          label="Invite code"
+          icon="link"
+          value={inviteCode}
+          onChangeText={setInviteCode}
+        />
+      )}
+      <Line
+        label="Username"
+        icon="person"
+        value={username}
+        onChangeText={setUsername}
+        autoComplete="username"
+      />
+      <Line
+        label="Password"
+        icon="lock"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete={creating ? "new-password" : "current-password"}
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+      />
+      <Bar
+        tall
+        icon="next"
+        label={creating ? "Join" : "Sign in"}
+        spoken={creating ? "Create account" : "Sign in"}
+        busy={busy}
+        onPress={() => void submit()}
+      />
     </Doorstep>
   );
 }
 
-const Line = (props: React.ComponentProps<typeof Field>) => <Field autoCapitalize="none" autoCorrect={false} returnKeyType="next" {...props} />;
+const Line = (props: React.ComponentProps<typeof Field>) => (
+  <Field
+    autoCapitalize="none"
+    autoCorrect={false}
+    returnKeyType="next"
+    {...props}
+  />
+);
 
 const confirmDataLoss = (pending: number): Promise<boolean> =>
-  confirmAction({ title: "Sign in to a different account?", message: `${pending} ${pending === 1 ? "change hasn't" : "changes haven't"} synced and will be lost.`, confirm: "Sign in", destructive: true });
+  confirmAction({
+    title: "Sign in to a different account?",
+    message: `${pending} ${pending === 1 ? "change hasn't" : "changes haven't"} synced and will be lost.`,
+    confirm: "Sign in",
+    destructive: true,
+  });
 
 /** Two questions, written as a profile patch through the store and outbox like any local change. */
-function Profile({ local, session, onDone }: { local: LocalDb; session: Session; onDone: (session: Session) => void }) {
+function Profile({
+  local,
+  session,
+  onDone,
+}: {
+  local: LocalDb;
+  session: Session;
+  onDone: (session: Session) => void;
+}) {
   const [name, setName] = useState(session.user.username);
   const [unit, setUnit] = useState<WeightUnit>("kg");
   const [error, setError] = useState<string | null>(null);
@@ -216,7 +362,8 @@ function Profile({ local, session, onDone }: { local: LocalDb; session: Session;
   const save = async () => {
     if (busy) return;
     const displayName = name.trim();
-    if (!displayName) return setError("Your friends need something to call you.");
+    if (!displayName)
+      return setError("Your friends need something to call you.");
     const writer = createLocalWriter({
       ownerId: session.user.id,
       generateId: local.newId,
@@ -236,10 +383,35 @@ function Profile({ local, session, onDone }: { local: LocalDb; session: Session;
     onDone(session);
   };
 
-  const figures = useMemo<FigureSpec[]>(() => [{ id: NEWCOMER_ID, person: NEWCOMER, at: [0, 0], move: "idle", heat: heatOf([]) }], []);
+  const figures = useMemo<FigureSpec[]>(
+    () => [
+      {
+        id: NEWCOMER_ID,
+        person: NEWCOMER,
+        at: [0, 0],
+        move: "idle",
+        heat: heatOf([]),
+      },
+    ],
+    [],
+  );
   return (
     <Doorstep figures={figures} camera={WHOLE} open={0.5}>
-      <Field label="Your name" accessibilityLabel="Name your friends see" value={name} onChangeText={(t) => { setName(t); setError(null); }} maxLength={MAX_DISPLAY_NAME_LENGTH} autoCapitalize="words" autoCorrect={false} returnKeyType="go" onSubmitEditing={() => void save()} style={styles.name} />
+      <Field
+        label="Your name"
+        accessibilityLabel="Name your friends see"
+        value={name}
+        onChangeText={(t) => {
+          setName(t);
+          setError(null);
+        }}
+        maxLength={MAX_DISPLAY_NAME_LENGTH}
+        autoCapitalize="words"
+        autoCorrect={false}
+        returnKeyType="go"
+        onSubmitEditing={() => void save()}
+        style={styles.name}
+      />
       <Pick
         label="Weights in"
         value={unit}
@@ -247,10 +419,20 @@ function Profile({ local, session, onDone }: { local: LocalDb; session: Session;
           setUnit(u);
           stage.twirl(NEWCOMER_ID, u === "kg" ? -1 : 1);
         }}
-        options={[{ value: "kg", label: "kg", spoken: "Kilograms" }, { value: "lb", label: "lb", spoken: "Pounds" }]}
+        options={[
+          { value: "kg", label: "kg", spoken: "Kilograms" },
+          { value: "lb", label: "lb", spoken: "Pounds" },
+        ]}
       />
       {error && <Wrong>{error}</Wrong>}
-      <Bar tall icon="check" label="That's me" haptic={null} busy={busy} onPress={() => void save()} />
+      <Bar
+        tall
+        icon="check"
+        label="That's me"
+        haptic={null}
+        busy={busy}
+        onPress={() => void save()}
+      />
     </Doorstep>
   );
 }

@@ -7,8 +7,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { type AppStore, useAppStore } from "@/data/app-store";
-import type { SyncLoop } from "@/sync/sync-loop";
 import { confirmAction, notify } from "@/settings/confirm";
+import type { SyncLoop } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { acceptFriendInvite, unfriendUser } from "./client";
 

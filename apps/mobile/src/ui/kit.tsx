@@ -60,13 +60,33 @@ export function InRoom({
 
 const TYPE = {
   /** The one number a screen is about. */
-  huge: { fontFamily: "AnybodyWide", fontSize: 60, lineHeight: 62, letterSpacing: -2 },
+  huge: {
+    fontFamily: "AnybodyWide",
+    fontSize: 60,
+    lineHeight: 62,
+    letterSpacing: -2,
+  },
   /** A name, or a set. */
-  big: { fontFamily: "AnybodyWide", fontSize: 30, lineHeight: 34, letterSpacing: -0.8 },
-  title: { fontFamily: "AnybodyWide", fontSize: 19, lineHeight: 24, letterSpacing: -0.3 },
+  big: {
+    fontFamily: "AnybodyWide",
+    fontSize: 30,
+    lineHeight: 34,
+    letterSpacing: -0.8,
+  },
+  title: {
+    fontFamily: "AnybodyWide",
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+  },
   num: { fontFamily: "AnybodyBold", fontSize: 19, lineHeight: 24 },
   text: { fontFamily: "AnybodyText", fontSize: 16, lineHeight: 22 },
-  small: { fontFamily: "AnybodyNarrow", fontSize: 15, lineHeight: 18, letterSpacing: 0.2 },
+  small: {
+    fontFamily: "AnybodyNarrow",
+    fontSize: 15,
+    lineHeight: 18,
+    letterSpacing: 0.2,
+  },
 } as const satisfies Record<string, TextStyle>;
 export type TypeName = keyof typeof TYPE;
 export type Tone = "ink" | "soft" | "heat" | "onHeat" | "onSolid";
@@ -188,7 +208,13 @@ export function Key({
   const room = useRoom();
   const on = tone === "solid" || rest.selected === true;
   const bg =
-    tone === "heat" ? HEAT : on ? room.solid : tone === "bare" ? "transparent" : room.pad;
+    tone === "heat"
+      ? HEAT
+      : on
+        ? room.solid
+        : tone === "bare"
+          ? "transparent"
+          : room.pad;
   const ink = tone === "heat" ? ON_HEAT : on ? room.onSolid : room.ink;
   return (
     <Press
@@ -237,7 +263,9 @@ export function Bar({
 > & { spoken?: string }) {
   const room = useRoom();
   const { spoken, style, ...press } = rest;
-  const bg = { solid: room.solid, pad: room.pad, heat: HEAT, danger: room.pad }[tone];
+  const bg = { solid: room.solid, pad: room.pad, heat: HEAT, danger: room.pad }[
+    tone
+  ];
   const ink = {
     solid: room.onSolid,
     pad: room.ink,
@@ -252,7 +280,11 @@ export function Bar({
       {...press}
       style={[
         styles.bar,
-        { backgroundColor: bg, minHeight: tall ? 84 : 60, borderRadius: tall ? 30 : 24 },
+        {
+          backgroundColor: bg,
+          minHeight: tall ? 84 : 60,
+          borderRadius: tall ? 30 : 24,
+        },
         style,
       ]}
     >
@@ -266,7 +298,10 @@ export function Bar({
               <RNText
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.3}
-                style={[label.length > 15 ? TYPE.num : TYPE.title, { color: ink, flexShrink: 1 }]}
+                style={[
+                  label.length > 15 ? TYPE.num : TYPE.title,
+                  { color: ink, flexShrink: 1 },
+                ]}
               >
                 {label}
               </RNText>
@@ -335,17 +370,30 @@ export function Pick<V extends string>({
 }: {
   label: string;
   value: V;
-  options: readonly { value: V; label: string; spoken?: string | undefined; icon?: IconName }[];
+  options: readonly {
+    value: V;
+    label: string;
+    spoken?: string | undefined;
+    icon?: IconName;
+  }[];
   onChange: (v: V) => void;
 }) {
   const room = useRoom();
   const [width, setWidth] = useState(0);
-  const at = Math.max(0, options.findIndex((o) => o.value === value));
+  const at = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
   const cell = width / options.length;
   const x = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (stage.calm || width === 0) return x.setValue(at * cell);
-    Animated.spring(x, { toValue: at * cell, speed: 24, bounciness: 8, useNativeDriver: true }).start();
+    Animated.spring(x, {
+      toValue: at * cell,
+      speed: 24,
+      bounciness: 8,
+      useNativeDriver: true,
+    }).start();
   }, [at, cell, width, x]);
   const live = useRef({ cell, options, value, onChange });
   live.current = { cell, options, value, onChange };
@@ -356,11 +404,18 @@ export function Pick<V extends string>({
         Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderMove: (_, g) => {
         const l = live.current;
-        const from = Math.max(0, l.options.findIndex((o) => o.value === l.value));
-        const base = (dragFrom.current ??= from);
+        const from = Math.max(
+          0,
+          l.options.findIndex((o) => o.value === l.value),
+        );
+        dragFrom.current ??= from;
+        const base = dragFrom.current;
         const i = Math.max(
           0,
-          Math.min(l.options.length - 1, base + Math.round(g.dx / (l.cell || 1))),
+          Math.min(
+            l.options.length - 1,
+            base + Math.round(g.dx / (l.cell || 1)),
+          ),
         );
         const next = l.options[i];
         if (next && next.value !== l.value) {
@@ -387,7 +442,11 @@ export function Pick<V extends string>({
       <Animated.View
         style={[
           styles.pickAt,
-          { width: cell, backgroundColor: room.solid, transform: [{ translateX: x }] },
+          {
+            width: cell,
+            backgroundColor: room.solid,
+            transform: [{ translateX: x }],
+          },
         ]}
       />
       {options.map((o) => {
@@ -408,7 +467,10 @@ export function Pick<V extends string>({
           >
             {o.icon && <Icon name={o.icon} size={20} color={ink} />}
             {o.label !== "" && (
-              <RNText style={[TYPE.small, { color: ink }]} maxFontSizeMultiplier={1.3}>
+              <RNText
+                style={[TYPE.small, { color: ink }]}
+                maxFontSizeMultiplier={1.3}
+              >
                 {o.label}
               </RNText>
             )}
@@ -439,7 +501,10 @@ export function Field({
       <View
         style={[
           styles.field,
-          { backgroundColor: room.pad, borderColor: error ? HEAT : on ? room.ink : room.pad },
+          {
+            backgroundColor: room.pad,
+            borderColor: error ? HEAT : on ? room.ink : room.pad,
+          },
           input.multiline && { alignItems: "flex-start", paddingTop: 6 },
         ]}
       >
@@ -521,13 +586,21 @@ export function Sheet({
     if (visible) {
       setMounted(true);
       if (stage.calm) y.setValue(0);
-      else Animated.spring(y, { toValue: 0, speed: 18, bounciness: 5, useNativeDriver: true }).start();
+      else
+        Animated.spring(y, {
+          toValue: 0,
+          speed: 18,
+          bounciness: 5,
+          useNativeDriver: true,
+        }).start();
       return;
     }
     if (stage.calm) return setMounted(false);
-    Animated.timing(y, { toValue: height, duration: 180, useNativeDriver: true }).start(() =>
-      setMounted(false),
-    );
+    Animated.timing(y, {
+      toValue: height,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => setMounted(false));
   }, [visible, height, y]);
   const close = useRef(onClose);
   close.current = onClose;
@@ -539,17 +612,32 @@ export function Sheet({
         if (g.dy > 90 || g.vy > 0.8) {
           Haptic.tick();
           close.current();
-        } else Animated.spring(y, { toValue: 0, speed: 20, bounciness: 6, useNativeDriver: true }).start();
+        } else
+          Animated.spring(y, {
+            toValue: 0,
+            speed: 20,
+            bounciness: 6,
+            useNativeDriver: true,
+          }).start();
       },
     }),
   ).current;
   if (!mounted && !visible) return null;
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
       <GestureHandlerRootView style={styles.fill}>
         <RoomContext value={room}>
           <Pressable
-            style={[StyleSheet.absoluteFill, { backgroundColor: room.shadow, opacity: 0.6 }]}
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: room.shadow, opacity: 0.6 },
+            ]}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Close"
@@ -624,15 +712,23 @@ export function Act({
       disabled={disabled}
       busy={busy}
       give={0.97}
-      style={[styles.act, { backgroundColor: selected ? room.solid : room.pad }]}
+      style={[
+        styles.act,
+        { backgroundColor: selected ? room.solid : room.pad },
+      ]}
     >
       {icon && <Icon name={icon} color={ink} size={22} />}
-      <RNText style={[TYPE.num, { color: ink, flex: 1, fontSize: 17 }]} numberOfLines={2}>
+      <RNText
+        style={[TYPE.num, { color: ink, flex: 1, fontSize: 17 }]}
+        numberOfLines={2}
+      >
         {label}
       </RNText>
       {busy ? <ActivityIndicator color={ink} /> : null}
       {right ? (
-        <RNText style={[TYPE.small, { color: selected ? ink : room.soft }]}>{right}</RNText>
+        <RNText style={[TYPE.small, { color: selected ? ink : room.soft }]}>
+          {right}
+        </RNText>
       ) : null}
       {selected && <Icon name="check" color={ink} size={20} />}
     </Press>
@@ -659,8 +755,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 7,
   },
-  pick: { flexDirection: "row", borderRadius: 24, overflow: "hidden", minHeight: 48 },
-  pickAt: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 24 },
+  pick: {
+    flexDirection: "row",
+    borderRadius: 24,
+    overflow: "hidden",
+    minHeight: 48,
+  },
+  pickAt: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 24,
+  },
   pickCell: {
     flex: 1,
     minHeight: 48,
@@ -692,7 +799,13 @@ const styles = StyleSheet.create({
   },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   grab: { paddingTop: 12, paddingBottom: 14, gap: 14 },
-  grabber: { width: 44, height: 5, borderRadius: 3, alignSelf: "center", opacity: 0.35 },
+  grabber: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    alignSelf: "center",
+    opacity: 0.35,
+  },
   act: {
     flexDirection: "row",
     alignItems: "center",

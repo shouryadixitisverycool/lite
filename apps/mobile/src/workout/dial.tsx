@@ -1,6 +1,6 @@
 // A number you change by dragging it. Up is more. The arrows do the same for a
 // tap or a hold, and tapping the number opens a pad to type it.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PanResponder, Pressable, StyleSheet, View } from "react-native";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -59,12 +59,15 @@ export function Dial(props: DialProps) {
   commitRef.current = commit;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dy) > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderGrant: () => {
         base.current = now.current;
       },
       onPanResponderMove: (_, g) =>
-        setRef.current(live.current.step(base.current, Math.round(-g.dy / STEP_PX))),
+        setRef.current(
+          live.current.step(base.current, Math.round(-g.dy / STEP_PX)),
+        ),
       onPanResponderRelease: () => commitRef.current(),
       onPanResponderTerminate: () => commitRef.current(),
       onPanResponderTerminationRequest: () => false,
@@ -72,11 +75,11 @@ export function Dial(props: DialProps) {
   ).current;
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stop = () => {
+  const stop = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
-  };
-  useEffect(() => stop, []);
+  }, []);
+  useEffect(() => stop, [stop]);
   const hold = (n: 1 | -1) => {
     let fired = 0;
     const go = () => {
@@ -99,7 +102,12 @@ export function Dial(props: DialProps) {
       importantForAccessibility="no-hide-descendants"
       testID={`${props.name} ${n === 1 ? "more" : "less"}`}
     >
-      <Icon name={n === 1 ? "up" : "down"} size={26} color={room.ink} weight={3} />
+      <Icon
+        name={n === 1 ? "up" : "down"}
+        size={26}
+        color={room.ink}
+        weight={3}
+      />
     </Pressable>
   );
 
@@ -107,7 +115,10 @@ export function Dial(props: DialProps) {
   const text = props.format(shown);
   const soft = props.suggested && draft === null;
   return (
-    <View style={[styles.dial, { backgroundColor: room.pad }]} {...pan.panHandlers}>
+    <View
+      style={[styles.dial, { backgroundColor: room.pad }]}
+      {...pan.panHandlers}
+    >
       {arrow(1)}
       <Pressable
         onPress={() => {
@@ -119,7 +130,11 @@ export function Dial(props: DialProps) {
         accessibilityLabel={props.name}
         accessibilityHint="Double tap to type"
         accessibilityValue={{ text: soft ? `${text}, from last time` : text }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }, { name: "activate" }]}
+        accessibilityActions={[
+          { name: "increment" },
+          { name: "decrement" },
+          { name: "activate" },
+        ]}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;
           if (a === "activate") return setTyping(true);
@@ -132,7 +147,16 @@ export function Dial(props: DialProps) {
           tone={soft ? "soft" : "ink"}
           numberOfLines={1}
           maxFontSizeMultiplier={1}
-          style={{ fontSize: text.length > 4 ? 34 : text.length > 3 ? 40 : text.length > 2 ? 48 : 60 }}
+          style={{
+            fontSize:
+              text.length > 4
+                ? 34
+                : text.length > 3
+                  ? 40
+                  : text.length > 2
+                    ? 48
+                    : 60,
+          }}
         >
           {text}
         </T>
@@ -163,17 +187,49 @@ export function Dial(props: DialProps) {
 }
 
 /** Big keys, never the system keyboard. */
-function Pad({ open, title, initial, decimal, onClose, onDone }: { open: boolean; title: string; initial: string; decimal: boolean; onClose: () => void; onDone: (text: string) => void }) {
+function Pad({
+  open,
+  title,
+  initial,
+  decimal,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  title: string;
+  initial: string;
+  decimal: boolean;
+  onClose: () => void;
+  onDone: (text: string) => void;
+}) {
   const room = useRoom();
   const [pad, setPad] = useState<PadState>({ draft: initial, fresh: true });
   // biome-ignore lint/correctness/useExhaustiveDependencies: starts over each time it opens
   useEffect(() => {
     if (open) setPad({ draft: initial === "–" ? "" : initial, fresh: true });
   }, [open]);
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", decimal ? "." : "", "0", "⌫"];
+  const keys = [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    decimal ? "." : "",
+    "0",
+    "⌫",
+  ];
   return (
     <Sheet visible={open} onClose={onClose} title={title}>
-      <T as="huge" tone={pad.fresh ? "soft" : "ink"} style={{ textAlign: "center" }} accessibilityLiveRegion="polite">
+      <T
+        as="huge"
+        tone={pad.fresh ? "soft" : "ink"}
+        style={{ textAlign: "center" }}
+        accessibilityLiveRegion="polite"
+      >
         {pad.draft || "0"}
       </T>
       <View style={styles.keys}>
@@ -187,23 +243,42 @@ function Pad({ open, title, initial, decimal, onClose, onDone }: { open: boolean
                 onPress={() => setPad((p) => padPress(p, k))}
                 style={[styles.keyFace, { backgroundColor: room.pad }]}
               >
-                {k === "⌫" ? <Icon name="back" color={room.ink} /> : <T as="big">{k}</T>}
+                {k === "⌫" ? (
+                  <Icon name="back" color={room.ink} />
+                ) : (
+                  <T as="big">{k}</T>
+                )}
               </Press>
             </View>
           ),
         )}
       </View>
-      <Bar icon="check" label="Set" haptic="confirm" onPress={() => onDone(pad.draft)} />
+      <Bar
+        icon="check"
+        label="Set"
+        haptic="confirm"
+        onPress={() => onDone(pad.draft)}
+      />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  dial: { flex: 1, borderRadius: 32, alignItems: "stretch", overflow: "hidden" },
+  dial: {
+    flex: 1,
+    borderRadius: 32,
+    alignItems: "stretch",
+    overflow: "hidden",
+  },
   arrow: { height: 42, alignItems: "center", justifyContent: "center" },
   number: { alignItems: "center", justifyContent: "center", height: 82 },
   unit: { flexDirection: "row", alignItems: "center", gap: 4, height: 18 },
   keys: { flexDirection: "row", flexWrap: "wrap" },
   key: { width: "33.33%", padding: 4 },
-  keyFace: { height: 62, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  keyFace: {
+    height: 62,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

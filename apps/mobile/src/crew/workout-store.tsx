@@ -37,15 +37,17 @@ export function WorkoutProvider({ children }: { children: ReactNode }) {
   const ticket = useRef(0);
   const refresh = useCallback(() => {
     const mine = ++ticket.current;
-    return app.store.read((db) => readActiveWorkout(db, app.ownerId)).then(
-      (v) => {
-        if (mine !== ticket.current) return;
-        // Finished or discarded here or on another phone: nothing to rest for.
-        if (v === null) rest.stop();
-        setView(v);
-      },
-      (e: unknown) => notify("Couldn't load your workout", String(e)),
-    );
+    return app.store
+      .read((db) => readActiveWorkout(db, app.ownerId))
+      .then(
+        (v) => {
+          if (mine !== ticket.current) return;
+          // Finished or discarded here or on another phone: nothing to rest for.
+          if (v === null) rest.stop();
+          setView(v);
+        },
+        (e: unknown) => notify("Couldn't load your workout", String(e)),
+      );
   }, [app]);
   // Every move between screens re-reads: a routine, a copy or the picker may have changed it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the path is the trigger

@@ -135,17 +135,21 @@ export function CrewProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Crew>(() => {
     const all = data?.overview.friends ?? [];
     // Colours come from everyone, hidden or not, so nobody changes colour when someone leaves.
-    const cast = castCrew(app.ownerId, all.map((f) => f.owner.userId));
+    const cast = castCrew(
+      app.ownerId,
+      all.map((f) => f.owner.userId),
+    );
     const me = cast.get(app.ownerId) as Person;
     return {
       ready: data !== null,
       me,
-      personOf: (id) =>
-        cast.get(id) ?? (castCrew(id, []).get(id) as Person),
+      personOf: (id) => cast.get(id) ?? (castCrew(id, []).get(id) as Person),
       heatOf: (id) => data?.heat.get(id) ?? COLD,
       friends: all.filter((f) => !hidden.has(f.owner.userId)),
       overview: data?.overview ?? null,
-      reactions: (data?.reactions ?? []).filter((r) => !hidden.has(r.reactorId)),
+      reactions: (data?.reactions ?? []).filter(
+        (r) => !hidden.has(r.reactorId),
+      ),
       nowMs: data?.nowMs ?? Date.now(),
       refresh,
     };
