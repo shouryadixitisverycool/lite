@@ -831,6 +831,35 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRow("Push A")).toBeTruthy();
   });
 
+  it("fills the other sets from the first one as it's typed, and saves them", async () => {
+    const router = await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+    const weight = (n: number) =>
+      screen.getByLabelText(`${BENCH} set ${n} weight in kg`);
+    await screen.findByLabelText("Routine name");
+    await fireEvent.changeText(weight(2), "55");
+    await fireEvent.changeText(weight(1), "70");
+    expect([1, 2, 3].map((n) => weight(n).props.value)).toEqual([
+      "70",
+      "55",
+      "70",
+    ]);
+    await fireEvent.changeText(
+      screen.getByLabelText(`${BENCH} set 1 reps`),
+      "5",
+    );
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(
+      routineRow("Push").exercises[0]?.sets.map((s) => [s.weightG, s.reps]),
+    ).toEqual([
+      [70000, 5],
+      [55000, 5],
+      [70000, 5],
+    ]);
+  });
+
   it("duplicates, moves and deletes routines from the card menu", async () => {
     await openRoutines();
 

@@ -24,6 +24,15 @@ Every app in the research shows the same row: last time's values greyed out, and
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
+## Planning sets in a routine
+
+- Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
+- A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
+- A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
+- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
+- Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
+- The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
+
 ## Entering weight and reps: `NumberStepper`
 
 Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
@@ -153,7 +162,7 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- Routines and the routine editor.
+- Routines and the rest of the routine editor.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions
