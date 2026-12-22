@@ -158,6 +158,17 @@ export function setFields(kind: string): { weight: boolean; reps: boolean } {
   }
 }
 
+/** The columns the first set of a type fills in the later sets of that type. */
+export type FillColumn = "weight" | "reps";
+
+/**
+ * How a field relates to its lead, the first set of the same type.
+ * - `follows`: takes whatever is typed in the lead.
+ * - `differs`: loaded or copied with its own value, so typing in the lead leaves it alone.
+ * - `typed`: the user typed here. Nothing overwrites it, even when it equals the lead.
+ */
+export type FillState = "follows" | "differs" | "typed";
+
 /** A planned set as the editor holds it: weight and reps as typed text. */
 export interface DraftSet {
   key: string;
@@ -174,6 +185,8 @@ export interface DraftSet {
    * converting back could move an untouched weight by a gram or two.
    */
   loadedWeight: { text: string; grams: number } | null;
+  /** Editor state only. It is never saved. */
+  fill: Record<FillColumn, FillState>;
 }
 
 export interface DraftExercise {
@@ -225,19 +238,22 @@ export function draftFromRoutine(
       supersetGroup: e.supersetGroup,
       restSeconds: e.restSeconds,
       notes: e.notes ?? "",
-      sets: e.sets.map((s) => {
-        const weight = weightText(s.weightG, unit);
-        return {
-          key: draftKey(),
-          type: s.type,
-          weight,
-          reps: s.reps === null ? "" : String(s.reps),
-          durationS: s.durationS,
-          distanceM: s.distanceM,
-          loadedWeight:
-            s.weightG === null ? null : { text: weight, grams: s.weightG },
-        };
-      }),
+      sets: linkSets(
+        e.sets.map((s) => {
+          const weight = weightText(s.weightG, unit);
+          return {
+            key: draftKey(),
+            type: s.type,
+            weight,
+            reps: s.reps === null ? "" : String(s.reps),
+            durationS: s.durationS,
+            distanceM: s.distanceM,
+            loadedWeight:
+              s.weightG === null ? null : { text: weight, grams: s.weightG },
+            fill: { weight: "follows", reps: "follows" },
+          };
+        }),
+      ),
     })),
   };
 }
@@ -257,7 +273,99 @@ export function newSet(previous?: DraftSet): DraftSet {
     durationS: previous && timingInRange(previous) ? previous.durationS : null,
     distanceM: previous && timingInRange(previous) ? previous.distanceM : null,
     loadedWeight: previous?.loadedWeight ?? null,
+    fill: { weight: "follows", reps: "follows" },
   };
+}
+
+/** The first set of the same type, or null when the set at `index` is the first. */
+function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
+  const set = sets[index];
+  const lead = sets.find((s) => s.type === set?.type);
+  return lead === undefined || lead === set ? null : lead;
+}
+
+/**
+ * Works out what follows what after sets load, go or change type. Only sets
+ * with a new lead are looked at again: their fields follow it when they're
+ * empty or equal to it. Values never change here, and typed fields stay typed.
+ */
+function linkSets(
+  sets: DraftSet[],
+  before: readonly DraftSet[] = [],
+): DraftSet[] {
+  const oldLeads = new Map(
+    before.map((s, i) => [s.key, leadOf(before, i)?.key]),
+  );
+  return sets.map((s, i) => {
+    const lead = leadOf(sets, i);
+    if (lead === null || lead.key === oldLeads.get(s.key)) return s;
+    const link = (column: FillColumn): FillState => {
+      if (s.fill[column] === "typed") return "typed";
+      return s[column] === "" || s[column] === lead[column]
+        ? "follows"
+        : "differs";
+    };
+    return { ...s, fill: { weight: link("weight"), reps: link("reps") } };
+  });
+}
+
+/**
+ * Types `text` into one field. In the first set of a type, it also fills that
+ * column in the later sets of the type that still follow it, so a warm-up
+ * never fills working sets. Clearing the field clears them too.
+ */
+export function typeInSet(
+  sets: readonly DraftSet[],
+  key: string,
+  column: FillColumn,
+  text: string,
+): DraftSet[] {
+  const index = sets.findIndex((s) => s.key === key);
+  const edited = sets[index];
+  if (edited === undefined) return [...sets];
+  const leads = leadOf(sets, index) === null;
+  return sets.map((s) => {
+    if (s === edited)
+      return { ...s, [column]: text, fill: { ...s.fill, [column]: "typed" } };
+    if (!leads || s.type !== edited.type || s.fill[column] !== "follows")
+      return s;
+    return column === "weight"
+      ? // With the lead's stored grams, so the same text saves as the same weight.
+        { ...s, weight: text, loadedWeight: edited.loadedWeight }
+      : { ...s, reps: text };
+  });
+}
+
+/** Adds a copy of the last set. The copy follows the lead only if the last set did. */
+export function addSet(sets: readonly DraftSet[]): DraftSet[] {
+  const last = sets.at(-1);
+  const added = newSet(last);
+  const next = [...sets, added];
+  if (
+    last === undefined ||
+    last.type !== added.type ||
+    leadOf(sets, sets.length - 1) === null
+  )
+    return linkSets(next, sets);
+  return [...sets, { ...added, fill: last.fill }];
+}
+
+export function removeSet(sets: readonly DraftSet[], key: string): DraftSet[] {
+  return linkSets(
+    sets.filter((s) => s.key !== key),
+    sets,
+  );
+}
+
+export function changeSetType(
+  sets: readonly DraftSet[],
+  key: string,
+  type: string,
+): DraftSet[] {
+  return linkSets(
+    sets.map((s) => (s.key === key ? { ...s, type } : s)),
+    sets,
+  );
 }
 
 /** A just-picked exercise starts with three empty working sets. */
@@ -571,7 +679,7 @@ export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
     ...d,
     exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
       ...e,
-      sets: sets.map(({ key: _s, ...s }) => s),
+      sets: sets.map(({ key: _s, fill: _f, ...s }) => s),
     })),
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
