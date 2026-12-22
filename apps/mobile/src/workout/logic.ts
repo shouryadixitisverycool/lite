@@ -30,6 +30,22 @@ export function hintFor(
   return hint;
 }
 
+/** A set's time in seconds. 0 isn't a time, so it counts as none. */
+export type SetTime = { durationS: number | null };
+
+/** The hint for a timed set, by the same rule as `hintFor`: the set above, or last time's first set for the first one. */
+export function timeHint(
+  index: number,
+  lastTime: readonly SetTime[],
+  sets: readonly SetTime[],
+): number | null {
+  for (let i = index - 1; i >= 0; i--) {
+    const above = sets[i]?.durationS;
+    if (above) return above;
+  }
+  return lastTime[0]?.durationS || null;
+}
+
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */
 export function fillFromHint(
   set: WeightReps,

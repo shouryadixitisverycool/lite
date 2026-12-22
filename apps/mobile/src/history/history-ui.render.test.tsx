@@ -646,6 +646,31 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
+  it("shows the best time in the picked range for a timed exercise", async () => {
+    const plank = exerciseId("Plank");
+    net.server.workouts.push(
+      ...(
+        [
+          ["Core", 1, 72],
+          ["Old core", 400, 95],
+        ] as const
+      ).map(([title, daysAgo, durationS]) => {
+        const w = finished(title, daysAgo, [[plank, 0, 0]]);
+        const only = w.entries[0]?.sets[0];
+        if (!only) throw new Error("fixture");
+        Object.assign(only, { weightG: null, reps: null, durationS });
+        return w;
+      }),
+    );
+    await open(`/exercises/${plank}`);
+    expect(
+      await screen.findByLabelText("Best time in the last 6 months: 1:12"),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "All" }));
+    expect(await screen.findByLabelText("Best time: 1:35")).toBeTruthy();
+  });
+
   it("shows an empty progress card for an exercise you haven't logged", async () => {
     seedHistory();
     const unlogged = LIBRARY_EXERCISES.find(

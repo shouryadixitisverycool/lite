@@ -13,4 +13,6 @@ export const Haptic: {
   success(): void;
   /** The rest timer changes phase. */
   phase(): void;
+  /** A timed set starts counting. A real vibration, because the phone may be on the floor. */
+  start(): void;
 };

@@ -7,7 +7,8 @@ import {
   setVolumeG,
   type WeightUnit,
 } from "@lite/core";
-import type { WeightReps } from "./logic";
+import type { SetTime, WeightReps } from "./logic";
+import { timeLabel } from "./stopwatch";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
@@ -51,18 +52,25 @@ export function dialCentre(minutes: number): { value: string; unit: string } {
 export const thousands = (n: number) =>
   String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-/** The record kinds the summary draws, in core's order. Duration and distance have no UI yet. */
-const SHOWN: readonly PrKind[] = ["weight", "oneRm", "volume", "reps"];
+/** The record kinds the summary draws, in core's order. Distance has no UI yet. */
+const SHOWN: readonly PrKind[] = [
+  "weight",
+  "oneRm",
+  "volume",
+  "reps",
+  "duration",
+];
 const LABELS: Record<string, string> = {
   weight: "Weight",
   oneRm: "Estimated max",
   volume: "Set volume",
   reps: "Reps",
+  duration: "Time",
 };
 
 /** The best of each metric over logged sets, in core's units (`oneRm` is grams × 30 Epley, see `ExercisePrBests`). `sides` is the entry's `effectiveSides` and only counts toward volume. */
 export function bestsOf(
-  sets: readonly WeightReps[],
+  sets: readonly (WeightReps & Partial<SetTime>)[],
   sides: Sides,
 ): ExercisePrBests {
   const max = (xs: number[]) => (xs.length ? Math.max(...xs) : null);
@@ -79,7 +87,7 @@ export function bestsOf(
     ),
     volume: max(wr.map((s) => setVolumeG(s, sides))),
     reps: max(sets.flatMap((s) => (s.reps && s.reps > 0 ? [s.reps] : []))),
-    duration: null,
+    duration: max(sets.flatMap((s) => (s.durationS ? [s.durationS] : []))),
     distance: null,
   };
 }
@@ -103,6 +111,7 @@ export function recordRows(
   const show = (kind: PrKind, v: number | null): string | null => {
     if (v === null) return null;
     if (kind === "reps") return String(v);
+    if (kind === "duration") return timeLabel(v);
     if (kind === "oneRm") return String(Math.round(gramsToUnit(v / 30, unit)));
     if (kind === "volume") return thousands(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
@@ -116,7 +125,7 @@ export function recordRows(
         label: LABELS[kind] ?? kind,
         before: show(kind, before[kind]),
         after: now,
-        unit: kind === "reps" ? "reps" : unit,
+        unit: kind === "reps" ? "reps" : kind === "duration" ? "" : unit,
       },
     ];
   });

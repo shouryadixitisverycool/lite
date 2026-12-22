@@ -7,7 +7,7 @@ import {
   notificationAsync,
   performAndroidHapticsAsync,
 } from "expo-haptics";
-import { Platform } from "react-native";
+import { Platform, Vibration } from "react-native";
 
 const api = typeof Platform.Version === "number" ? Platform.Version : 0;
 
@@ -34,4 +34,6 @@ export const Haptic = {
   success: () =>
     play(() => notificationAsync(NotificationFeedbackType.Success)),
   phase: android(AndroidHaptics.Long_Press),
+  // As long as one pulse of the rest alert.
+  start: () => Vibration.vibrate(300),
 };

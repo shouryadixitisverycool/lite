@@ -1,14 +1,15 @@
 import type { SqlDatabase, Uuid } from "@lite/core";
 import { readLastTime } from "./last-time";
-import type { WeightReps } from "./logic";
+import type { SetTime, WeightReps } from "./logic";
 
-export type SetRow = WeightReps & {
-  id: Uuid;
-  type: string;
-  completedAt: string | null;
-  /** The PRs this set holds right now. Recomputes change them; only a live tap celebrates. */
-  prKinds: string[];
-};
+export type SetRow = WeightReps &
+  SetTime & {
+    id: Uuid;
+    type: string;
+    completedAt: string | null;
+    /** The PRs this set holds right now. Recomputes change them; only a live tap celebrates. */
+    prKinds: string[];
+  };
 
 export interface EntryView {
   id: Uuid;
@@ -16,7 +17,7 @@ export interface EntryView {
   restSeconds: number | null;
   notes: string | null;
   sets: SetRow[];
-  lastTime: WeightReps[];
+  lastTime: (WeightReps & SetTime)[];
   /** When last time's workout started, or null with no last time. */
   lastTimeAtMs: number | null;
 }
@@ -74,7 +75,7 @@ export async function readActiveWorkout(
   const sets = await db.all<
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
   >(
-    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, completed_at AS completedAt,
+    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
        pr_kinds_json AS prKinds
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],

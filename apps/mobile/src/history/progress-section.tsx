@@ -9,7 +9,13 @@ import { Segmented } from "@/friends/components";
 import { countLabel, groupDigits } from "@/friends/stats";
 import { Chip } from "@/ui/chip";
 import { Text, themedStyles } from "@/ui/theme";
-import { availableMetrics, METRIC_LABELS, type ProgressMetric } from "./chart";
+import {
+  availableMetrics,
+  formatMetric,
+  METRIC_LABELS,
+  metricValue,
+  type ProgressMetric,
+} from "./chart";
 import { ProgressChart } from "./components";
 import { compactVolume, roundOneRm, weightOrDash } from "./logic";
 
@@ -67,6 +73,11 @@ export function ExerciseProgress({
   const metric =
     picked !== null && metrics.includes(picked) ? picked : metrics[0];
   const weighted = summary.bestOneRmG !== null || summary.bestWeightG !== null;
+  // The all-time summary has no time, so this is the best one in the picked range.
+  const bestTimeS =
+    !weighted && metrics.includes("duration") && !metrics.includes("distance")
+      ? Math.max(...points.map((p) => metricValue(p, "duration") ?? 0))
+      : null;
   const cards = [
     ...(weighted
       ? [
@@ -84,6 +95,17 @@ export function ExerciseProgress({
               summary.bestSetVolumeG !== null
                 ? compactVolume(summary.bestSetVolumeG, unit)
                 : "–",
+          },
+        ]
+      : []),
+    ...(bestTimeS !== null
+      ? [
+          {
+            label:
+              range === "all"
+                ? "Best time"
+                : `Best time in ${RANGE_NAMES[range]}`,
+            value: formatMetric(bestTimeS, "duration", unit),
           },
         ]
       : []),

@@ -35,6 +35,7 @@ import {
   type AlertButton,
   AppState,
   DeviceEventEmitter,
+  Vibration,
 } from "react-native";
 import * as readWorkout from "@/workout/read-workout";
 
@@ -1242,6 +1243,340 @@ describe("active workout", () => {
       await tick(1_000);
       expect(screen.getByLabelText("Ready")).toBeTruthy();
       expect(haptics()).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("timed sets", () => {
+    const PLANK = exerciseId("Plank");
+    const PLANK_1 = SET_DONE;
+    const PLANK_2 = SET_HEAVY;
+    const PLANK_3 = SET_EMPTY;
+    const timed = (
+      id: Uuid,
+      position: number,
+      durationS: number | null,
+      doneMinAgo: number | null,
+    ) => ({ ...set(id, position, null, null, doneMinAgo), durationS });
+    let vibrate: jest.SpiedFunction<typeof Vibration.vibrate>;
+
+    /** Today: a plank with 1:05 logged and two planned sets, then rows. Last week: 0:50, 1:00, none. */
+    beforeEach(() => {
+      const last = lastWeek();
+      const today = active();
+      const start = 7 * 24 * 60;
+      for (const [w, sets] of [
+        [
+          last,
+          [
+            timed("0193c8a1-0000-7000-8000-0000000000b2", 0, 50, start - 10),
+            timed("0193c8a1-0000-7000-8000-0000000000b3", 1, 60, start - 15),
+          ],
+        ],
+        [
+          today,
+          [
+            timed(PLANK_1, 0, 65, 10),
+            timed(PLANK_2, 1, null, null),
+            timed(PLANK_3, 2, null, null),
+          ],
+        ],
+      ] as const) {
+        const entry = w.entries[0];
+        if (!entry) throw new Error("no entry");
+        entry.exerciseId = PLANK;
+        entry.sets = [...sets];
+      }
+      net.server.workouts = [last, today];
+      vibrate = jest.spyOn(Vibration, "vibrate").mockImplementation(() => {});
+      vibrate.mockClear();
+    });
+
+    const press = (name: string | RegExp) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const check = (name = "This set done") =>
+      fireEvent.press(screen.getByRole("checkbox", { name }));
+    const stored = (id: Uuid = PLANK_2) =>
+      row(
+        "SELECT duration_s AS s, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+        id,
+      );
+    /** Start, the five seconds, then `seconds` of plank. */
+    const run = async (seconds: number) => {
+      await press("Start");
+      await tick(5_000 + seconds * 1000);
+    };
+
+    it("shows the hint, last time and no weight, and logs the hint in one tap", async () => {
+      await open();
+      expect(
+        screen.getByRole("button", { name: "Time 1 minute 5 seconds" }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Last time 1 minute")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Weight/ })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /^Set 1, 1 minute 5 seconds/ }),
+      ).toBeTruthy();
+      await check();
+      await waitFor(() => expect(stored()).toEqual({ s: 65, done: 1 }));
+      expect(row("SELECT reps FROM sets WHERE id = ?", PLANK_2)).toEqual({
+        reps: null,
+      });
+      // The rest starts and the deck moves on, as for any set.
+      expect(
+        await screen.findByRole("button", { name: "Skip rest" }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("offers Start, not Start again, on a time that came from a routine", async () => {
+      const planned = net.server.workouts[1]?.entries[0]?.sets[1];
+      if (!planned) throw new Error("no set");
+      planned.durationS = 75;
+      await open();
+      expect(
+        screen.getByRole("button", { name: "Time 1 minute 15 seconds" }),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+    });
+
+    it("asks for a time when there's none to log", async () => {
+      const today = net.server.workouts[1]?.entries[0];
+      if (!today) throw new Error("no entry");
+      today.exerciseId = exerciseId("Side Bridge");
+      today.sets = [timed(PLANK_2, 0, null, null)];
+      const rows = net.server.workouts[1]?.entries[1];
+      if (!rows) throw new Error("no entry");
+      rows.sets = [
+        set(SET_ROW, 0, 60, 8, 4),
+        set("0193c8a1-0000-7000-8000-0000000000f5", 1, null, null, null),
+        set("0193c8a1-0000-7000-8000-0000000000f6", 2, null, null, null),
+      ];
+      await open();
+      expect(
+        await screen.findByRole("button", { name: "Time 0 seconds" }),
+      ).toBeTruthy();
+      await check();
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenLastCalledWith(
+          "Add a time first",
+          expect.anything(),
+        ),
+      );
+      expect(stored()).toEqual({ s: null, done: 0 });
+    });
+
+    it("counts down, vibrates once, then counts up in the deck and the row until Stop", async () => {
+      await open();
+      await press("Start");
+      expect(screen.getByRole("timer", { name: "Starts in 5" })).toBeTruthy();
+      expect(screen.getByText("Get ready")).toBeTruthy();
+      await tick(4_000);
+      expect(screen.getByRole("timer", { name: "Starts in 1" })).toBeTruthy();
+      expect(vibrate).not.toHaveBeenCalled();
+      // Nothing to log yet, from either check.
+      await check();
+      await check("Set 2 done");
+      expect(stored()).toEqual({ s: null, done: 0 });
+      await tick(1_000);
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      await tick(72_000);
+      expect(
+        screen.getByRole("timer", { name: "Time 1 minute 12 seconds" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Set 2, 1 minute 12 seconds" }),
+      ).toBeTruthy();
+      await press("Stop");
+      await waitFor(() => expect(stored()).toEqual({ s: 72, done: 0 }));
+      expect(
+        await screen.findByLabelText("Last time 1 minute, 12 s longer"),
+      ).toBeTruthy();
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      // Start again replaces it, and only once there is a new time.
+      await press("Start again");
+      await press("Cancel the stopwatch");
+      expect(stored()).toEqual({ s: 72, done: 0 });
+      await press("Start again");
+      await tick(35_000);
+      await press("Stop");
+      await waitFor(() => expect(stored()).toEqual({ s: 30, done: 0 }));
+      expect(
+        screen.getByLabelText("Last time 1 minute, 30 s shorter"),
+      ).toBeTruthy();
+    });
+
+    it("cancels the countdown without a time or a vibration", async () => {
+      await open();
+      await press("Start");
+      await tick(3_000);
+      await press("Cancel the stopwatch");
+      await tick(10_000);
+      expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+      expect(stored()).toEqual({ s: null, done: 0 });
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(mockKvStore.has("stopwatch")).toBe(false);
+    });
+
+    it.each(["This set done", "Set 2 done"])(
+      "stops and logs in one tap on %s, then moves on and rests",
+      async (name) => {
+        await open();
+        await run(42);
+        await check(name);
+        await waitFor(() => expect(stored()).toEqual({ s: 42, done: 1 }));
+        expect(
+          await screen.findByRole("button", { name: "Skip rest" }),
+        ).toBeTruthy();
+        expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+        // The next hint is the set above.
+        expect(
+          screen.getByRole("button", { name: "Time 42 seconds" }),
+        ).toBeTruthy();
+        expect(mockKvStore.has("stopwatch")).toBe(false);
+      },
+    );
+
+    it("ends a running rest on Start", async () => {
+      await open();
+      await check();
+      await screen.findByRole("button", { name: "Skip rest" });
+      await press("Start");
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(mockKvStore.has("rest")).toBe(false);
+    });
+
+    it("keeps running when the time can't be saved", async () => {
+      await open();
+      await run(20);
+      db().exec(
+        "CREATE TRIGGER full BEFORE UPDATE OF duration_s ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await press("Stop");
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      db().exec("DROP TRIGGER full");
+      await tick(10_000);
+      await press("Stop");
+      await waitFor(() => expect(stored()).toEqual({ s: 30, done: 0 }));
+    });
+
+    it.each([
+      ["another set", /^Set 3, \d/, "Set 3 of 3"],
+      ["another exercise", new RegExp(`^${ROW_NAME}, 0 of 1`), "Set 1 of 1"],
+      ["Add set", "Add set", "Set 4 of 4"],
+    ])("stops and keeps the time on a move to %s", async (_, name, deck) => {
+      await open();
+      await run(42);
+      await press(name);
+      await waitFor(() => expect(stored()).toEqual({ s: 42, done: 0 }));
+      expect(await screen.findByLabelText(deck)).toBeTruthy();
+      expect(mockKvStore.has("stopwatch")).toBe(false);
+    });
+
+    it("stops and keeps the time on Finish, which drops the unlogged set as usual", async () => {
+      await open();
+      await run(42);
+      await press("Finish");
+      expect(await screen.findByTestId("finish-sheet")).toBeTruthy();
+      expect(stored()).toEqual({ s: 42, done: 0 });
+      expect(
+        screen.getByText("3 planned sets weren't done and will be dropped."),
+      ).toBeTruthy();
+    });
+
+    it("runs on off the workout screen, in the bar and through a restart", async () => {
+      const router = await open();
+      await run(10);
+      await press("Leave workout");
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      expect(
+        (await screen.findByTestId("workout-bar")).props.accessibilityLabel,
+      ).toMatch(/, stopwatch at 10 seconds$/);
+      await cleanup();
+      await tick(50_000);
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      expect(
+        await screen.findByRole("timer", {
+          name: /^Time 1 minute( [12] seconds?)?$/,
+        }),
+      ).toBeTruthy();
+      // The set being timed is in the deck.
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      await press("Stop");
+      await waitFor(() =>
+        expect(stored()).toEqual({ s: expect.anything(), done: 0 }),
+      );
+      expect((stored() as { s: number }).s).toBeGreaterThanOrEqual(60);
+    });
+
+    it("forgets the stopwatch on Discard", async () => {
+      await open();
+      await run(10);
+      await press("Workout options");
+      await press("Discard workout");
+      await pressAlert(alertSpy, "Discard");
+      await screen.findByRole("button", { name: "Start empty workout" });
+      expect(mockKvStore.has("stopwatch")).toBe(false);
+    });
+
+    it("forgets the stopwatch when the sign-in ends", async () => {
+      await open();
+      await run(10);
+      net.server.pushFails = 401;
+      await fireEvent.changeText(
+        screen.getByLabelText("Workout title"),
+        "Core",
+      );
+      await fireEvent(screen.getByLabelText("Workout title"), "blur");
+      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      await waitFor(() => expect(mockKvStore.has("stopwatch")).toBe(false));
+    });
+
+    it("ends the stopwatch when its set is deleted", async () => {
+      await open();
+      await run(10);
+      await press("Set 2, Normal");
+      await press("Delete set");
+      await waitFor(() => expect(mockKvStore.has("stopwatch")).toBe(false));
+      expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+    });
+
+    it("types a time from the right, in place of the button", async () => {
+      await open();
+      await press("Time 1 minute 5 seconds");
+      expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+      for (const key of ["1", "1", "0"]) await press(key);
+      expect(screen.getByText("1:10")).toBeTruthy();
+      await press("Done");
+      await waitFor(() => expect(stored()).toEqual({ s: 70, done: 0 }));
+      expect(screen.getByLabelText("Last time 1 minute, 10 s longer"));
+    });
+
+    it("saves the typed time on Back and on the check, and refuses 0:00", async () => {
+      await open();
+      await press("Time 1 minute 5 seconds");
+      await press("0");
+      expect(
+        screen.getByRole("checkbox", { name: "This set done" }).props
+          .accessibilityState,
+      ).toMatchObject({ disabled: true });
+      await press("Finish");
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Can't save that time",
+        expect.anything(),
+      );
+      await press("Delete");
+      for (const key of ["4", "5"]) await press(key);
+      await act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
+      await waitFor(() => expect(stored()).toEqual({ s: 45, done: 0 }));
+      await press("Time 45 seconds");
+      for (const key of ["9", "0"]) await press(key);
+      await check();
+      await waitFor(() => expect(stored()).toEqual({ s: 90, done: 1 }));
     });
   });
 

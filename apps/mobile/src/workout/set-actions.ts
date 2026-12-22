@@ -1,5 +1,6 @@
 import {
   assertRepsLogged,
+  getLibraryExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
@@ -13,7 +14,8 @@ import {
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor, MAX_REPS, type WeightReps } from "./logic";
+import { fillFromHint, hintFor, MAX_REPS, timeHint } from "./logic";
+import { MAX_TIME_S } from "./stopwatch";
 
 /**
  * Thrown by a set edit that reached a finished workout, e.g. a tap queued
@@ -23,6 +25,13 @@ import { fillFromHint, hintFor, MAX_REPS, type WeightReps } from "./logic";
 export class WorkoutFinishedError extends Error {
   constructor() {
     super("The workout is already finished");
+  }
+}
+
+/** Thrown by `completeSet` when a timed set still has no time after the hint. */
+export class TimeMissingError extends Error {
+  constructor() {
+    super("Add a time before marking the set done");
   }
 }
 
@@ -54,6 +63,8 @@ export interface SetActions {
   /**
    * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
    * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
+   * A set of a `duration` exercise takes only a time from its hint (`timeHint`), and throws
+   * `TimeMissingError` when that leaves it without one.
    * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
    * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
    * nothing when the set was already done, e.g. a second tap before the screen re-read.
@@ -67,6 +78,8 @@ export interface SetActions {
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
   /** Saves the chosen count, at most `MAX_REPS`. */
   setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
+  /** Saves a timed set's seconds, from 1 to `MAX_TIME_S`. */
+  setTime(tx: SyncStoreTx, setId: Uuid, durationS: number): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
@@ -101,6 +114,10 @@ export function createSetActions(options: {
       throw new WorkoutFinishedError();
     return set;
   };
+
+  const isTimed = async (tx: SyncStoreTx, exerciseId: Uuid) =>
+    (getLibraryExercise(exerciseId) ?? (await tx.getCustomExercise(exerciseId)))
+      ?.kind === "duration";
 
   const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
     readPriorExercisePrBests(db, query);
@@ -147,9 +164,14 @@ export function createSetActions(options: {
       // A completed set stays as it is, so a double tap keeps its time and
       // earns nothing twice.
       if (set.completedAt !== null) return null;
-      let fill: Partial<WeightReps> = {};
+      let fill: Partial<Pick<typeof set, "weightG" | "reps" | "durationS">> =
+        {};
       const entry = await tx.getEntry(set.entryId);
-      if ((set.weightG === null || set.reps === null) && entry) {
+      const timed = entry !== null && (await isTimed(tx, entry.exerciseId));
+      const missing = timed
+        ? !set.durationS
+        : set.weightG === null || set.reps === null;
+      if (missing && entry) {
         const siblings = (await tx.listSetsByEntry(set.entryId)).sort(
           (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
         );
@@ -160,7 +182,11 @@ export function createSetActions(options: {
           entry.exerciseId,
           set.workoutId,
         );
-        fill = fillFromHint(set, hintFor(index, lastTime, siblings));
+        if (timed) {
+          const durationS = timeHint(index, lastTime, siblings);
+          if (durationS === null) throw new TimeMissingError();
+          fill = { durationS };
+        } else fill = fillFromHint(set, hintFor(index, lastTime, siblings));
       }
       await assertRepsLogged(tx, set.entryId, fill.reps ?? set.reps);
       return patchSetAndRecomputeExercisePrs(tx, writer, set, {
@@ -196,6 +222,17 @@ export function createSetActions(options: {
       if (reps === set.reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { reps: Math.min(MAX_REPS, reps) },
+        alwaysIncludePrKinds: false,
+        loadPriorBest,
+        loadExerciseWorkoutsFrom,
+      });
+    },
+
+    async setTime(tx, setId, durationS) {
+      const set = await openSet(tx, setId);
+      if (durationS === set.durationS) return;
+      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+        patch: { durationS: Math.min(MAX_TIME_S, Math.max(1, durationS)) },
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,

@@ -12,7 +12,11 @@ import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { readActiveWorkout } from "./read-workout";
-import { createSetActions, WorkoutFinishedError } from "./set-actions";
+import {
+  createSetActions,
+  TimeMissingError,
+  WorkoutFinishedError,
+} from "./set-actions";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const BENCH: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
@@ -69,7 +73,16 @@ async function setup() {
   const run = <T>(fn: Parameters<typeof store.transaction<T>>[0]) =>
     store.transaction(fn);
   const read = () => store.read((d) => readActiveWorkout(d, ME));
-  return { workout, getSet, run, actions, read };
+  const { patchSet, createCustomExercise } = writer;
+  return {
+    workout,
+    getSet,
+    run,
+    actions,
+    read,
+    patchSet,
+    createCustomExercise,
+  };
 }
 
 const NOW = "2026-12-16T09:30:00.000Z";
@@ -253,6 +266,112 @@ describe("completeSet, which workout is last time", () => {
       reps: null,
       completedAt: NOW,
     });
+  });
+});
+
+describe("timed sets", () => {
+  const kindId = (kind: string) => {
+    const e = LIBRARY_EXERCISES.find((x) => x.kind === kind);
+    if (!e) throw new Error(`no ${kind} exercise`);
+    return e.id;
+  };
+  const PLANK = kindId("duration");
+  const FIRST = "2026-12-10T09:00:00.000Z";
+  const TODAY = "2026-12-16T09:00:00.000Z";
+  const empty: [null, null, boolean] = [null, null, false];
+
+  /** Last week's logged plank of `seconds`, then today's with `count` empty sets. */
+  async function plank(seconds: number | null, count: number, kind = PLANK) {
+    const t = await setup();
+    if (seconds !== null) {
+      const before = await t.workout(FIRST, [[kind, [empty]]]);
+      const id = before.setIds[0]?.[0] as Uuid;
+      await t.run((tx) => t.actions.setTime(tx, id, seconds));
+      await t.run(async (tx) => {
+        await t.actions.completeSet(tx, id, FIRST);
+        await t.actions.finishWorkout(tx, before.workoutId, FIRST);
+      });
+    }
+    const today = await t.workout(TODAY, [
+      [kind, Array.from({ length: count }, () => empty)],
+    ]);
+    return { t, ids: today.setIds[0] as Uuid[] };
+  }
+
+  it("logs last time's first time on the first set, then the set above", async () => {
+    const { t, ids } = await plank(60, 2);
+    const [one, two] = ids as [Uuid, Uuid];
+    await t.run((tx) => t.actions.completeSet(tx, two, NOW));
+    expect(await t.getSet(two)).toMatchObject({
+      durationS: 60,
+      weightG: null,
+      reps: null,
+      completedAt: NOW,
+    });
+    await t.run((tx) => t.actions.uncompleteSet(tx, two));
+    await t.run((tx) => t.actions.setTime(tx, one, 65));
+    // Undone, the time it logged is its own and wins over the set above.
+    await t.run((tx) => t.actions.completeSet(tx, two, NOW));
+    expect(await t.getSet(two)).toMatchObject({ durationS: 60 });
+  });
+
+  it("earns a time PR when it beats every earlier time", async () => {
+    const { t, ids } = await plank(60, 1);
+    const id = ids[0] as Uuid;
+    await t.run((tx) => t.actions.setTime(tx, id, 72));
+    expect(await t.run((tx) => t.actions.completeSet(tx, id, NOW))).toEqual([
+      "duration",
+    ]);
+  });
+
+  it.each([
+    ["nothing", null],
+    ["zero", 0],
+  ])("won't log a set whose time is %s with no hint", async (_, stored) => {
+    const { t, ids } = await plank(null, 1);
+    const id = ids[0] as Uuid;
+    if (stored !== null)
+      await t.run((tx) => t.patchSet(tx, id, { durationS: stored }));
+    await expect(
+      t.run((tx) => t.actions.completeSet(tx, id, NOW)),
+    ).rejects.toThrow(TimeMissingError);
+    expect(await t.getSet(id)).toMatchObject({ completedAt: null });
+  });
+
+  it("knows a custom timed exercise too", async () => {
+    const t = await setup();
+    const custom = nextId();
+    await t.run((tx) =>
+      t.createCustomExercise(tx, custom, {
+        name: "Wall sit",
+        kind: "duration",
+      }),
+    );
+    const today = await t.workout(TODAY, [[custom, [empty]]]);
+    const id = today.setIds[0]?.[0] as Uuid;
+    await expect(
+      t.run((tx) => t.actions.completeSet(tx, id, NOW)),
+    ).rejects.toThrow(TimeMissingError);
+  });
+
+  it("leaves weighted and distance timed exercises as they were", async () => {
+    for (const kind of ["weightDuration", "distanceDuration"]) {
+      const { t, ids } = await plank(60, 1, kindId(kind));
+      const id = ids[0] as Uuid;
+      await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+      expect(await t.getSet(id)).toMatchObject({
+        durationS: null,
+        completedAt: NOW,
+      });
+    }
+  });
+
+  it("reads each set's time and last time's for the screen", async () => {
+    const { t, ids } = await plank(60, 1);
+    await t.run((tx) => t.actions.setTime(tx, ids[0] as Uuid, 72));
+    const entry = (await t.read())?.entries[0];
+    expect(entry?.sets[0]?.durationS).toBe(72);
+    expect(entry?.lastTime[0]?.durationS).toBe(60);
   });
 });
 
@@ -719,6 +838,7 @@ describe("readActiveWorkout", () => {
         id: today.setIds[0]![0],
         type: "normal",
         weightG: null,
+        durationS: null,
         reps: null,
         completedAt: null,
         prKinds: [],
@@ -727,6 +847,7 @@ describe("readActiveWorkout", () => {
         id: today.setIds[0]![1],
         type: "normal",
         weightG: 70_000,
+        durationS: null,
         reps: 5,
         completedAt: "2026-12-16T09:00:00.000Z",
         prKinds: [],
@@ -740,8 +861,8 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.notes).toBeNull();
     const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8, startedAtMs: lastAt },
-      { weightG: 62_500, reps: 6, startedAtMs: lastAt },
+      { weightG: 60_000, reps: 8, durationS: null, startedAtMs: lastAt },
+      { weightG: 62_500, reps: 6, durationS: null, startedAtMs: lastAt },
     ]);
     expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
