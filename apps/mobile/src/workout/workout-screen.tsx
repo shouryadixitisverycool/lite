@@ -26,6 +26,7 @@ import {
 } from "react";
 import {
   KeyboardAvoidingView,
+  type LayoutChangeEvent,
   Modal,
   Pressable as NativePressable,
   ScrollView,
@@ -82,6 +83,7 @@ import {
   progress,
   repWindow,
   setLabels,
+  shownWeightG,
   timeHint,
   type WeightReps,
 } from "./logic";
@@ -102,6 +104,7 @@ import {
   timeDifference,
   timeLabel,
 } from "./stopwatch";
+import { revealSet, useRevealAdded } from "./use-reveal-added";
 
 const now = () => new Date().toISOString();
 
@@ -178,6 +181,7 @@ export function WorkoutScreen({
   // Bumped to open and focus the workout notes field.
   const [notesFocus, setNotesFocus] = useState(0);
   const drafts = useDrafts();
+  const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   // Sets whose check is being written.
@@ -646,6 +650,7 @@ export function WorkoutScreen({
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
       <KeyboardAvoidingView style={styles.grow} behavior="padding">
         <ScrollView
+          {...added.list}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
@@ -685,6 +690,7 @@ export function WorkoutScreen({
                 key={entry.id}
                 app={app}
                 entry={entry}
+                onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
                 deckSetId={target.setId}
                 stopwatch={timing}
@@ -726,7 +732,7 @@ export function WorkoutScreen({
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
                   Haptic.tap();
-                  const setId = app.newId();
+                  const setId = revealSet(app.newId());
                   // The deck moves to the new set once it's saved (spec, "Add set").
                   void write((tx) =>
                     app.actions.addSet(tx, entry.id, setId),
@@ -740,6 +746,7 @@ export function WorkoutScreen({
                 key={entry.id}
                 app={app}
                 entry={entry}
+                onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
                 onOpen={() =>
                   void pick({
@@ -1079,23 +1086,19 @@ function ClosedEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
+  onLayout(e: LayoutChangeEvent): void;
   onOpen(): void;
 }) {
   const styles = useStyles();
   const { entry, app } = props;
   const name = props.exercise?.name ?? "Unknown exercise";
-  const first = entry.sets[0];
   const timed = isTimed(props.exercise);
-  const weightG =
-    first && !timed
-      ? (first.weightG ??
-        hintFor(0, entry.lastTime, entry.sets)?.weightG ??
-        null)
-      : null;
+  const weightG = timed ? null : shownWeightG(entry.lastTime, entry.sets);
   const logged = entry.sets.filter((s) => s.completedAt !== null).length;
   return (
     <Pressable
       feedback="dim"
+      onLayout={props.onLayout}
       onPress={props.onOpen}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${logged} of ${entry.sets.length} sets logged`}
@@ -1143,6 +1146,7 @@ function OpenEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
+  onLayout(e: LayoutChangeEvent): void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1179,7 +1183,7 @@ function OpenEntry(props: {
       ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
       : null;
   return (
-    <View style={styles.open}>
+    <View style={styles.open} onLayout={props.onLayout}>
       <View style={styles.openHead}>
         <Pressable
           feedback="dim"

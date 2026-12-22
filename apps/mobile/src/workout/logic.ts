@@ -30,6 +30,22 @@ export function hintFor(
   return hint;
 }
 
+/**
+ * The weight a closed exercise shows: its first working set's, or that set's
+ * hint. With only warm-ups, the first warm-up's.
+ */
+export function shownWeightG(
+  lastTime: readonly WeightReps[],
+  sets: readonly (WeightReps & { type: string })[],
+): number | null {
+  const i = Math.max(
+    0,
+    sets.findIndex((s) => s.type !== "warmup"),
+  );
+  if (!sets[i]) return null;
+  return sets[i].weightG ?? hintFor(i, lastTime, sets)?.weightG ?? null;
+}
+
 /** A set's time in seconds. 0 isn't a time, so it counts as none. */
 export type SetTime = { durationS: number | null };
 

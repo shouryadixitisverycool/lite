@@ -13,6 +13,7 @@ import {
   longDateLabel,
   moveEntry,
   nextSetType,
+  otherMonthLabel,
   prBadgeLabel,
   prBannerTitle,
   reactorNames,
@@ -90,6 +91,14 @@ describe("date labels", () => {
     expect(longDateLabel(local(2026, 12, 16, 7, 5))).toBe(
       "Wednesday, 16 December 2026 at 07:05",
     );
+  });
+
+  it("names the month only when it isn't this one", () => {
+    const now = local(2026, 12, 1);
+    expect(otherMonthLabel(local(2026, 12, 1, 0), now)).toBeNull();
+    expect(otherMonthLabel(local(2026, 11, 30), now)).toBe("Nov");
+    expect(otherMonthLabel(local(2025, 12, 18), now)).toBe("Dec 2025");
+    expect(otherMonthLabel(Number.NaN, now)).toBeNull();
   });
 });
 

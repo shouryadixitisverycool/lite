@@ -27,13 +27,16 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import {
   AccessibilityInfo,
   Alert,
   type AlertButton,
   AppState,
+  StyleSheet,
 } from "react-native";
+import * as safeArea from "react-native-safe-area-context";
 import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -450,6 +453,63 @@ describe("home, history and progress", () => {
     expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
     // Push, Pull and Legs still fill the three rows.
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
+  });
+
+  it("adds the month in Recent to a workout from an earlier one", async () => {
+    net.server.workouts.push(
+      finished("Push", 1, [[BENCH, 100, 5]]),
+      finished("May legs", 20, [[SQUAT, 120, 5]]),
+    );
+    await open("/");
+    const may = await screen.findByRole("button", { name: /^May legs, / });
+    expect(within(may).getByText("May")).toBeTruthy();
+    const push = screen.getByRole("button", { name: /^Push, / });
+    expect(within(push).queryByText("Jun")).toBeNull();
+  });
+
+  it("leaves the bottom inset under Start to the tab bar", async () => {
+    jest
+      .spyOn(safeArea, "useSafeAreaInsets")
+      .mockReturnValue({ top: 0, right: 0, bottom: 34, left: 0 });
+    await open("/");
+    const start = await screen.findByRole("button", {
+      name: "Start empty workout",
+    });
+    const padding = () =>
+      StyleSheet.flatten(start.parent?.props.style).paddingBottom;
+    expect(padding()).toBe(16);
+    // The add-friend sheet shows home under it, without the tab bar.
+    await act(() => expoRouter.push("/add-friend"));
+    expect(padding()).toBe(50);
+  });
+
+  it("leaves exercises with nothing logged off a finished workout, unless they have a note", async () => {
+    const push = finished("Push", 1, [
+      [BENCH, 100, 5],
+      [CURL, 30, 10],
+      [ROW, 70, 8],
+    ]);
+    const [, curl, rowEntry] = push.entries;
+    if (!curl || !rowEntry) throw new Error("fixture");
+    curl.sets = [];
+    rowEntry.sets = [];
+    rowEntry.notes = "Skipped, sore back";
+    net.server.workouts.push(push);
+    await open(`/history/${push.id}`);
+    expect(
+      await screen.findByRole("button", { name: BENCH_NAME }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Barbell Curl")).toBeNull();
+    expect(screen.getByText("Bent Over Barbell Row")).toBeTruthy();
+    expect(screen.getByText("Skipped, sore back")).toBeTruthy();
+  });
+
+  it("says a link to no screen doesn't work, and goes home from it", async () => {
+    const router = await open("/no/such/screen");
+    expect(await screen.findByText("This link doesn't work")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(await screen.findByText("This week")).toBeTruthy();
   });
 
   it("leaves a workout finished with no sets out of History", async () => {

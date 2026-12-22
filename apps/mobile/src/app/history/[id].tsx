@@ -212,6 +212,10 @@ export default function SelfWorkoutScreen() {
     entry.exerciseName ??
     data.customExerciseNames[entry.exerciseId] ??
     "Unknown exercise";
+  // As on home, an exercise with nothing logged stays out, unless its note has something to say.
+  const shown = data.entries.filter(
+    (e) => e.sets.some((s) => s.completedAt !== null) || noteText(e.notes),
+  );
   const records = data.entries.flatMap((e) => {
     const before = data.before[e.id];
     if (!before) return [];
@@ -358,7 +362,7 @@ export default function SelfWorkoutScreen() {
             />
           </View>
 
-          {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
+          {groupSupersets(shown, (e) => e.supersetGroup).map((group) => {
             const blocks = group.items.map((entry) => (
               <ExerciseBlock
                 key={entry.id}

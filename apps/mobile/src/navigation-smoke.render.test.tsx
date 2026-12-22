@@ -23,7 +23,7 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert } from "react-native";
+import { AccessibilityInfo, Alert, TextInput } from "react-native";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -323,6 +323,21 @@ describe("navigation render smoke test", () => {
 
     // 2. Onboarding account creation form.
     expect(await screen.findByText("Create your account")).toBeTruthy();
+    // The keyboard's next key goes down the fields. Jest's TextInput has one mock `focus` for all of them.
+    const focus = (TextInput as unknown as { prototype: { focus: jest.Mock } })
+      .prototype.focus;
+    for (const [from, to] of [
+      ["Server URL", "Invite code"],
+      ["Invite code", "Username"],
+      ["Username", "Password"],
+    ] as const) {
+      const field = screen.getByLabelText(from);
+      expect(field.props.returnKeyType).toBe("next");
+      await fireEvent(field, "submitEditing");
+      expect(focus.mock.contexts.at(-1)).toMatchObject({
+        props: { accessibilityLabel: to },
+      });
+    }
     await fireEvent.changeText(screen.getByLabelText("Server URL"), SERVER_URL);
     await fireEvent.changeText(
       screen.getByLabelText("Invite code"),

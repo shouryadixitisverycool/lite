@@ -36,6 +36,7 @@ import {
   Animated,
   AppState,
   DeviceEventEmitter,
+  ScrollView,
   Vibration,
 } from "react-native";
 import { Haptic } from "@/ui/haptic";
@@ -2066,6 +2067,78 @@ describe("active workout", () => {
           .get(BENCH_ENTRY),
       ).toEqual({ weightG: 90_000, reps: 5 }),
     );
+  });
+
+  it("scrolls to a set or an exercise added under the deck, not to one another phone adds", async () => {
+    await open();
+    // Jest's ScrollView has one mock `scrollTo` for every list.
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    scrollTo.mockClear();
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 390, height } },
+    });
+    const list = () => screen.getByTestId("workout-list");
+    const bench = () => {
+      const head = screen.getByRole("button", {
+        name: `${BENCH_NAME} options`,
+      }).parent;
+      if (!head?.parent) throw new Error("no open exercise");
+      return head.parent;
+    };
+    await fireEvent(bench(), "layout", layout(0, 380));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // The exercise's layout comes before the list's, which the deck just made smaller.
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    await screen.findByRole("button", { name: "Set 4, 90 × 5" });
+    await fireEvent(bench(), "layout", layout(0, 432));
+    await fireEvent(list(), "layout", layout(0, 400));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo.mock.calls).toEqual([[{ y: 32 }]]);
+    await fireEvent.scroll(list(), {
+      nativeEvent: { contentOffset: { x: 0, y: 32 } },
+    });
+
+    // Leaving the picker without a pick, then a set another phone adds, which changes the height too.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await screen.findByLabelText("Search exercises");
+    await act(() => expoRouter.back());
+    const more = active();
+    more.updatedAt = ago(0);
+    more.entries[1]?.sets.push(
+      set("0193c8a1-0000-7000-8000-0000000000f9", 1, null, null, null),
+    );
+    net.server.next = [more];
+    await net.changed();
+    const rows = await screen.findByRole("button", {
+      name: `${ROW_NAME}, 0 of 2 sets logged`,
+    });
+    await fireEvent(rows, "layout", layout(432, 61));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell curl",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Barbell Curl, / }),
+    );
+    const curl = await screen.findByRole("button", {
+      name: "Barbell Curl, 0 of 1 sets logged",
+    });
+    await fireEvent(curl, "layout", layout(493, 61));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 154 });
   });
 
   it("says when the server can't be reached, with the count waiting", async () => {
