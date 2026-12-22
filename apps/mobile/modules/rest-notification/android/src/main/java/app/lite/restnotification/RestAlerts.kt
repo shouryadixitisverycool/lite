@@ -24,10 +24,6 @@ private const val STOP_ACTION = "app.lite.rest.STOP"
 private const val MORE_ACTION = "app.lite.rest.MORE"
 /** Tells a running JS to read the change. In src/ui/rest-notification.android.ts too. */
 private const val CHANGED_EVENT = "restNotificationChanged"
-/** Two short pulses. The gap at the end keeps a repeat from running into them. */
-private val SHORT_VIBRATION = longArrayOf(0, 300, 200, 300, 700)
-/** Three of a second each, with the gap at the start. */
-private val LONG_VIBRATION = longArrayOf(300, 1000, 300, 1000, 300, 1000)
 
 /**
  * Keeps the notification on the rest's current phase without JS. An alarm starts [RestAlarmReceiver]
@@ -178,7 +174,7 @@ internal object RestAlerts {
       .setSilent(!alert)
       // Before channels (Android 7), the notification carries these three.
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setVibrate(if (alerts.vibration) pattern(alerts) else null)
+      .setVibrate(if (alerts.vibration) alerts.pattern else null)
       .setSound(if (alerts.sound) Settings.System.DEFAULT_NOTIFICATION_URI else null)
       .setShowWhen(true)
       .setWhen(if (rest.countUp) rest.startedAt else if (resting) rest.endsAt else rest.overAt)
@@ -207,9 +203,6 @@ internal object RestAlerts {
     PendingIntent.FLAG_IMMUTABLE
   )
 
-  private fun pattern(alerts: AlertSettings) =
-    if (alerts.longVibration) LONG_VIBRATION else SHORT_VIBRATION
-
   /** Made when first used, so Android's settings list only the ones someone picked. */
   private fun createChannel(manager: NotificationManagerCompat, alerts: AlertSettings) {
     if (manager.getNotificationChannelCompat(alerts.channelId) != null) return
@@ -223,7 +216,7 @@ internal object RestAlerts {
       .setName(alerts.channelName)
     // Someone may have turned off only the vibration of the one before.
     val vibrated = manager.getNotificationChannelCompat(OLD_CHANNEL_IDS.last())?.shouldVibrate()
-    if (alerts.vibration && vibrated != false) channel.setVibrationPattern(pattern(alerts))
+    if (alerts.vibration && vibrated != false) channel.setVibrationPattern(alerts.pattern)
     // Without this line a channel gets the phone's notification sound.
     if (!alerts.sound) channel.setSound(null, null)
     manager.createNotificationChannel(channel.build())

@@ -130,6 +130,13 @@ class RestTest {
   }
 
   @Test
+  fun `it vibrates in two short pulses, or three long ones when picked`() {
+    fun pulses(alerts: AlertSettings) = alerts.pattern.filterIndexed { i, _ -> i % 2 == 1 }
+    assertEquals(listOf(300L, 300L), pulses(AlertSettings()))
+    assertEquals(listOf(1000L, 1000L, 1000L), pulses(AlertSettings(longVibration = true)))
+  }
+
+  @Test
   fun `the notification alerts with the app in front only when a haptic is not enough`() {
     assertFalse(AlertSettings().alertsInFront)
     assertTrue(AlertSettings(sound = true, vibration = false).alertsInFront)

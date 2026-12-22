@@ -88,6 +88,11 @@ internal data class RestState(val rest: Rest?, val change: RestChange?) {
     if (saved == change) copy(change = null) else this
 }
 
+/** Two short pulses. The gap at the end keeps a repeat from running into them. */
+private val SHORT_VIBRATION = longArrayOf(0, 300, 200, 300, 700)
+/** Three of a second each, with the gap at the start. */
+private val LONG_VIBRATION = longArrayOf(300, 1000, 300, 1000, 300, 1000)
+
 /** How a phase alerts, from the app's Settings. The defaults match src/workout/rest-settings.ts. */
 internal data class AlertSettings(
   val sound: Boolean = false,
@@ -112,6 +117,9 @@ internal data class AlertSettings(
     !inFront || alertsInFront -> Announce.ALERT
     else -> Announce.SILENT
   }
+
+  /** Off and on in turn, in ms. Only for `vibration`. */
+  val pattern get() = if (longVibration) LONG_VIBRATION else SHORT_VIBRATION
 
   /** Android fixes a channel's sound and vibration when it is made, so each mix has its own. */
   val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") +

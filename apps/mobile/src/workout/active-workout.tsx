@@ -260,10 +260,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     if (!latestSettings.current?.on && latestRest.current)
       setRest(latestRest.current.workoutId, null);
   }, [restLoaded, setRest, setRestSettings]);
-  // Until they're read, the notification keeps the ones it has.
+  // Until they're read, the notification keeps the ones it has. Only on a change of these four, because it ends a ring.
+  const { sound, vibration, longVibration, keepRinging } = restSettings;
   useEffect(() => {
-    if (savedSettings) setRestAlerts(savedSettings);
-  }, [savedSettings]);
+    if (restLoaded)
+      setRestAlerts({ sound, vibration, longVibration, keepRinging });
+  }, [restLoaded, sound, vibration, longVibration, keepRinging]);
 
   const refresh = useCallback(
     () =>

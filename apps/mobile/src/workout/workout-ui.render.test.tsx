@@ -1194,6 +1194,10 @@ describe("active workout", () => {
           expect(alerts()).toEqual([false, true, false, false]),
         );
         await openSettings();
+        // It ends a ring, so another setting mustn't call it.
+        mockRestNotification.setAlerts.mockClear();
+        await flip("Keep screen on");
+        expect(alerts()).toBeUndefined();
         await flip("Long vibration");
         expect(alerts()).toEqual([false, true, true, false]);
         await flip("Long vibration");
