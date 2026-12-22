@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 
-// The chosen direction (SPEC call 98). The others are "cell" and "wordmark".
-const MARK = "barbell";
+// The chosen direction (SPEC call 98). The others are "barbell" and "cell".
+const MARK = "wordmark";
 const DIRECTIONS = ["barbell", "cell", "wordmark"];
 const BG = "#F2F2F2";
 const INK = "#111111";
@@ -44,7 +44,7 @@ const write = (path, svgText, size) =>
 const mark = body(MARK);
 write("images/icon.png", svg(mark, VISIBLE, BG), 1024);
 write("images/android-icon-foreground.png", svg(mark, FULL), 1024);
-// shortcut: monochrome reuses the mark's shape, right only for a one-colour mark like the barbell; a two-colour mark needs its own cut-out SVG.
+// Android tints this by its alpha and ignores colour. That works while the mark's colours don't overlap; the cell's check would need a cut-out.
 write("images/android-icon-monochrome.png", svg(mark, FULL), 1024);
 write("images/splash-icon.png", svg(mark, VISIBLE), 512);
 write(
