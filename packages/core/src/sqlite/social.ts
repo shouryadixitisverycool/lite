@@ -2,7 +2,11 @@ import { getLibraryExerciseName } from "../library/catalog.ts";
 import { displayReactionEmoji } from "../protocol/reactions.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
-import { readAllOwners, readSocialByWorkout } from "./friends-internal.ts";
+import {
+  addAuthorNames,
+  readAllOwners,
+  readSocialByWorkout,
+} from "./friends-internal.ts";
 import { commentCodec, selectSql, workoutCodec } from "./rows.ts";
 
 const DEFAULT_ACTIVITY_LIMIT = 30;
@@ -83,7 +87,16 @@ export async function readWorkoutSocial(
   const onSets = Array.from(social?.reactionsBySet ?? [])
     .filter(([setId]) => doneSets.has(setId))
     .flatMap(([, list]) => list);
-  const reactions = [...(social?.workoutReactions ?? []), ...onSets].map(
+  const storedReactions = [...(social?.workoutReactions ?? []), ...onSets];
+  const storedComments = (
+    await db.all(
+      `${selectSql(commentCodec)} WHERE workout_id = ? ORDER BY created_at_ms IS NULL, created_at_ms, id`,
+      [workoutId],
+    )
+  ).map(commentCodec.decode);
+  await addAuthorNames(db, ownerNames, [...storedReactions, ...storedComments]);
+
+  const reactions = storedReactions.map(
     (r): WorkoutReactionView => ({
       id: r.id,
       authorId: r.ownerId,
@@ -95,24 +108,17 @@ export async function readWorkoutSocial(
     }),
   );
 
-  const comments = (
-    await db.all(
-      `${selectSql(commentCodec)} WHERE workout_id = ? ORDER BY created_at_ms IS NULL, created_at_ms, id`,
-      [workoutId],
-    )
-  )
-    .map(commentCodec.decode)
-    .map(
-      (c): WorkoutCommentView => ({
-        id: c.id,
-        authorId: c.ownerId,
-        displayName: ownerNames[c.ownerId] ?? null,
-        isSelf: c.ownerId === viewerId,
-        text: c.text,
-        createdAt: c.createdAt,
-        canDelete: isOwnWorkout || c.ownerId === viewerId,
-      }),
-    );
+  const comments = storedComments.map(
+    (c): WorkoutCommentView => ({
+      id: c.id,
+      authorId: c.ownerId,
+      displayName: ownerNames[c.ownerId] ?? null,
+      isSelf: c.ownerId === viewerId,
+      text: c.text,
+      createdAt: c.createdAt,
+      canDelete: isOwnWorkout || c.ownerId === viewerId,
+    }),
+  );
 
   return {
     workoutId,

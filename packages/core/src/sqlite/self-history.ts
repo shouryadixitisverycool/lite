@@ -26,6 +26,7 @@ import {
 } from "./friend-profile.ts";
 import { localDayBoundaries } from "./friends.ts";
 import {
+  addAuthorNames,
   computePrimaryMuscles,
   computeTotalVolumeG,
   type EntrySides,
@@ -904,6 +905,11 @@ export async function readSelfWorkoutDetail(
     rawEntries.map((entry) => entry.exerciseId),
   );
   const { ownerNames } = ownersResult;
+  await addAuthorNames(
+    db,
+    ownerNames,
+    Array.from(reactionsBySet.values()).flat(),
+  );
   const ownerIdLower = ownerId.toLowerCase();
 
   const completedEntryExerciseIds: Uuid[] = [];

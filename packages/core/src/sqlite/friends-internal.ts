@@ -192,7 +192,7 @@ export function decodeOwnerRow(row: OwnerRow): PullOwner {
 }
 
 export async function readAllOwners(db: SqlDatabase): Promise<{
-  /** Names of owners and of anyone else whose reactions or comments are here. */
+  /** Only people in `owners`. `addAuthorNames` adds the rest. */
   ownerNames: Record<Uuid, string>;
   friends: PullOwner[];
   allOwners: PullOwner[];
@@ -201,12 +201,6 @@ export async function readAllOwners(db: SqlDatabase): Promise<{
     "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
   );
   const ownerNames: Record<Uuid, string> = {};
-  // People who only reacted or commented. An owner's own row wins.
-  const people = await db.all<{ user_id: string; display_name: string }>(
-    "SELECT user_id, display_name FROM people",
-  );
-  for (const p of people)
-    ownerNames[String(p.user_id)] = String(p.display_name);
   const friends: PullOwner[] = [];
   const allOwners: PullOwner[] = [];
   for (const row of rows) {
@@ -218,6 +212,44 @@ export async function readAllOwners(db: SqlDatabase): Promise<{
     }
   }
   return { ownerNames, friends, allOwners };
+}
+
+/**
+ * Adds names to `ownerNames` for authors of reactions and comments who aren't
+ * in `owners`. Looks up only the authors given.
+ */
+export async function addAuthorNames(
+  db: SqlDatabase,
+  ownerNames: Record<Uuid, string>,
+  written: Iterable<{ ownerId: Uuid }>,
+): Promise<void> {
+  const missing = new Set<Uuid>();
+  for (const { ownerId } of written) {
+    if (!Object.hasOwn(ownerNames, ownerId)) missing.add(ownerId);
+  }
+  const ids = Array.from(missing);
+  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + LOOKUP_CHUNK_SIZE);
+    const people = await db.all<{ user_id: string; display_name: string }>(
+      `SELECT user_id, display_name FROM people WHERE user_id IN (${chunk.map(() => "?").join(", ")})`,
+      chunk,
+    );
+    for (const p of people)
+      ownerNames[String(p.user_id)] = String(p.display_name);
+  }
+}
+
+/** Every reaction that friend summaries and PR sets show. */
+export function shownReactions(
+  summaries: readonly (FriendWorkoutSummary | null)[],
+  prSets: readonly FriendPrSet[] = [],
+): StoredReaction[] {
+  return [
+    ...prSets.flatMap((p) => p.reactions),
+    ...summaries.flatMap((s) =>
+      s ? [...s.workoutReactions, ...s.prSets.flatMap((p) => p.reactions)] : [],
+    ),
+  ];
 }
 
 export async function loadWorkoutDetails(

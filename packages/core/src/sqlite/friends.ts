@@ -14,6 +14,7 @@ import type {
 } from "../sync/store.ts";
 import type { SqlDatabase } from "./driver.ts";
 import {
+  addAuthorNames,
   buildSummaryFromParts,
   computePrimaryMuscles,
   computeTotalVolumeG,
@@ -31,6 +32,7 @@ import {
   readPrSetsForDetails,
   readServerClockOffsetMs,
   readSocialByWorkout,
+  shownReactions,
   type WorkoutSocial,
 } from "./friends-internal.ts";
 import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
@@ -127,7 +129,7 @@ export interface FriendsOverview {
   customExerciseNames: Record<Uuid, string>;
   /**
    * Display names keyed by user id: everyone in `owners` (including self), and
-   * anyone else who reacted or commented on a workout you can see.
+   * anyone else whose reactions are in this result.
    */
   ownerNames: Record<Uuid, string>;
 }
@@ -177,7 +179,7 @@ export interface FriendWorkoutDetail {
   customExerciseNames: Record<Uuid, string>;
   /**
    * Display names keyed by user id: everyone in `owners` (including self), and
-   * anyone else who reacted or commented on a workout you can see.
+   * anyone else whose reactions are in this result.
    */
   ownerNames: Record<Uuid, string>;
 }
@@ -371,6 +373,14 @@ export async function readFriendsOverview(
       : null,
     trainedDays: draft.trainedDays,
   }));
+  await addAuthorNames(
+    db,
+    ownerNames,
+    shownReactions(
+      friends.map((f) => f.lastWorkout),
+      friends.flatMap((f) => f.livePrSets),
+    ),
+  );
 
   return {
     serverClockOffsetMs,
@@ -458,6 +468,11 @@ export async function readFriendWorkoutDetail(
       })),
     };
   });
+  await addAuthorNames(
+    db,
+    ownerNames,
+    Array.from(reactionsBySet.values()).flat(),
+  );
 
   const totalVolumeG = computeTotalVolumeG(
     visibleEntries,
