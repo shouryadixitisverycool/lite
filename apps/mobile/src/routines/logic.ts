@@ -166,6 +166,7 @@ export type FillColumn = "weight" | "reps";
  * - `follows`: empty or equal to the lead, so it takes whatever is typed there.
  * - `filled`: typing in the lead filled it. It also follows the next lead if this one goes.
  * - `differs`: loaded or copied with its own value, so typing in the lead leaves it alone.
+ *   A copy of a field cleared by hand is one of these, and stays empty.
  * - `typed`: the user typed here. Nothing overwrites it, even when it equals the lead.
  */
 export type FillState = "follows" | "filled" | "differs" | "typed";
@@ -286,7 +287,7 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
 }
 
 /**
- * Works out what follows what after sets load, go or change type. Only sets
+ * Works out what follows what after sets load, join, go or change type. Only sets
  * with a new lead are looked at again. A filled field keeps following when its
  * lead goes and the next set of the type takes over. Any other field follows
  * if it's empty or equal to the new lead. Values never change here, and typed
@@ -339,26 +340,40 @@ export function typeInSet(
     if (state !== "follows" && state !== "filled") return s;
     const fill: DraftSet["fill"] = { ...s.fill, [column]: "filled" };
     return column === "weight"
-      ? // With the lead's stored grams, so the same text saves as the same weight.
-        { ...s, weight: text, loadedWeight: edited.loadedWeight, fill }
+      ? {
+          ...s,
+          weight: text,
+          // With the lead's stored grams if they're for this text, so both save the same weight.
+          loadedWeight:
+            edited.loadedWeight?.text === text
+              ? edited.loadedWeight
+              : s.loadedWeight,
+          fill,
+        }
       : { ...s, reps: text, fill };
   });
 }
 
-/** Adds a copy of the last set. The copy follows the lead only if the last set did. */
+/**
+ * Adds a copy of the last set. The copy follows the lead if the last set did,
+ * or if the last set is the lead. A warm-up's copy is a working set, so it
+ * follows the first working set only if it's empty or equal to it.
+ */
 export function addSet(sets: readonly DraftSet[]): DraftSet[] {
   const last = sets.at(-1);
   const added = newSet(last);
   const next = [...sets, added];
-  if (
-    last === undefined ||
-    last.type !== added.type ||
-    leadOf(sets, sets.length - 1) === null
-  )
+  if (last === undefined || last.type !== added.type)
     return linkSets(next, sets);
+  const lastLeads = leadOf(sets, sets.length - 1) === null;
   // Nobody typed in the copy itself.
-  const copied = (column: FillColumn): FillState =>
-    last.fill[column] === "typed" ? "differs" : last.fill[column];
+  const copied = (column: FillColumn): FillState => {
+    const from = last.fill[column];
+    // A number typed in this session fills the copy, as if the copy had been there.
+    if (lastLeads)
+      return from === "typed" || from === "filled" ? "filled" : "follows";
+    return from === "typed" ? "differs" : from;
+  };
   return [
     ...sets,
     { ...added, fill: { weight: copied("weight"), reps: copied("reps") } },

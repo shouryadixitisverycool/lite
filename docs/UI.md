@@ -29,7 +29,7 @@ Every app in the research shows the same row: last time's values greyed out, and
 - Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
 - A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
 - A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
-- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set.
+- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
