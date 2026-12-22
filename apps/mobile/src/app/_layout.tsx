@@ -69,6 +69,8 @@ export default function RootLayout() {
                     headerShown: false,
                   }}
                 />
+                {/* The rest notification opens it by link, which would push a second one over the open one. */}
+                <Stack.Screen name="workout" dangerouslySingular />
                 {/* The picker slides up over the workout. Details and the editor push on top of it. */}
                 <Stack.Screen
                   name="exercises/index"

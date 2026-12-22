@@ -7,6 +7,8 @@ export interface SavedRest {
   /** The set that started it. Null when a preset did, or an older version saved it. */
   setId: Uuid | null;
   timer: RestTimer;
+  /** Names that set on the lock screen: "Bench press, set 2". */
+  label?: string | undefined;
 }
 
 /** A rest is forgotten this long after it was over, in the app and on the lock screen. */
@@ -40,7 +42,7 @@ function parseRest(json: string | null, nowMs: number): SavedRest | null {
   } catch {
     return null;
   }
-  const { workoutId, setId, timer } = value ?? {};
+  const { workoutId, setId, timer, label } = value ?? {};
   if (typeof workoutId !== "string" || !timer) return null;
   const { startedAt, endsAt, readyMs } = timer;
   if (![startedAt, endsAt, readyMs].every(Number.isFinite)) return null;
@@ -49,5 +51,21 @@ function parseRest(json: string | null, nowMs: number): SavedRest | null {
     workoutId,
     setId: typeof setId === "string" ? setId : null,
     timer: { startedAt, endsAt, readyMs },
+    ...(typeof label === "string" && { label }),
   };
+}
+
+/** The rest after Stop (null) or "+1 min" on the notification. The same rest if the change is about another one. */
+export function applyRestChange(
+  rest: SavedRest | null,
+  change: { startedAt: number; fromEndsAt: number; endsAt: number | null },
+): SavedRest | null {
+  if (
+    rest?.timer.startedAt !== change.startedAt ||
+    rest.timer.endsAt !== change.fromEndsAt
+  )
+    return rest;
+  return change.endsAt === null
+    ? null
+    : { ...rest, timer: { ...rest.timer, endsAt: change.endsAt } };
 }

@@ -1,6 +1,6 @@
 import { startRest } from "@lite/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadRest, saveRest } from "./saved-rest";
+import { applyRestChange, loadRest, saveRest } from "./saved-rest";
 
 const kv = vi.hoisted(() => new Map<string, string>());
 /** How long the next write takes, in turns of the event loop. */
@@ -45,6 +45,13 @@ describe("saved rest", () => {
     expect(await loadRest(T0)).toEqual({ workoutId, setId: null, timer });
   });
 
+  it("keeps the set's label, and ignores one that isn't text", async () => {
+    await saveRest({ ...rest, label: "Bench press, set 2" });
+    expect((await loadRest(T0))?.label).toBe("Bench press, set 2");
+    kv.set("rest", JSON.stringify({ ...rest, label: 2 }));
+    expect(await loadRest(T0)).toEqual(rest);
+  });
+
   it("drops a rest that was over half an hour ago", async () => {
     await saveRest(rest);
     // Over at 3:00.
@@ -81,5 +88,34 @@ describe("saved rest", () => {
     void saveRest(null);
     expect(await loadRest(T0)).toBeNull();
     expect(kv.size).toBe(0);
+  });
+});
+
+describe("a press on the notification", () => {
+  const { startedAt, endsAt: fromEndsAt } = rest.timer;
+
+  it("ends the rest, or moves its end and keeps the rest of it", () => {
+    expect(
+      applyRestChange(rest, { startedAt, fromEndsAt, endsAt: null }),
+    ).toBeNull();
+    expect(
+      applyRestChange(rest, {
+        startedAt,
+        fromEndsAt,
+        endsAt: fromEndsAt + MIN,
+      }),
+    ).toEqual({
+      ...rest,
+      timer: { ...rest.timer, endsAt: fromEndsAt + MIN },
+    });
+  });
+
+  it("leaves a newer rest, a changed one and no rest alone", () => {
+    const stop = { startedAt, fromEndsAt, endsAt: null };
+    expect(applyRestChange(rest, { ...stop, startedAt: startedAt - MIN })).toBe(
+      rest,
+    );
+    expect(applyRestChange(rest, { ...stop, fromEndsAt: 1 })).toBe(rest);
+    expect(applyRestChange(null, stop)).toBeNull();
   });
 });

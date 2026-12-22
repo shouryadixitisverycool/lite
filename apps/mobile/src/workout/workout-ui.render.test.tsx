@@ -48,11 +48,14 @@ const mockRestNotification = {
       overAt: number,
       goneAt: number,
       countUp: boolean,
+      label: string,
     ) => void
   >(),
   hide: jest.fn(),
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
+  pendingChange: jest.fn(() => ""),
+  acknowledge: jest.fn<(change: string) => void>(),
 };
 (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
@@ -381,6 +384,15 @@ async function pressAlert(
     onPress();
   });
 }
+
+// expo-router copies expo-linking on its first render, so this replaces its test kit's empty one before any test.
+const linkListeners = new Set<(event: { url: string }) => void>();
+Object.assign(require("expo-linking"), {
+  addEventListener: (_: "url", listener: (event: { url: string }) => void) => {
+    linkListeners.add(listener);
+    return { remove: () => linkListeners.delete(listener) };
+  },
+});
 
 describe("active workout", () => {
   let consoleErrors: string[] = [];
@@ -954,6 +966,7 @@ describe("active workout", () => {
       expect.any(Number),
       expect.any(Number),
       false,
+      expect.any(String),
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -995,6 +1008,7 @@ describe("active workout", () => {
       end + 90_000,
       expect.any(Number),
       true,
+      expect.any(String),
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -1012,6 +1026,7 @@ describe("active workout", () => {
       end + 90_000,
       expect.any(Number),
       true,
+      expect.any(String),
     );
   });
 
@@ -1106,6 +1121,123 @@ describe("active workout", () => {
       expect(mockRestNotification.hide).toHaveBeenCalledTimes(hidden + 1);
       await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
       expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+    });
+
+    describe("the notification's buttons", () => {
+      /** Presses a button on the notification, as RestAlerts.kt reports it. */
+      const press = async (change: object, running = true) => {
+        const json = JSON.stringify(change);
+        mockRestNotification.pendingChange.mockReturnValue(json);
+        mockRestNotification.acknowledge.mockImplementation((id) => {
+          if (id === json)
+            mockRestNotification.pendingChange.mockReturnValue("");
+        });
+        if (running)
+          await act(async () => {
+            DeviceEventEmitter.emit("restNotificationChanged");
+          });
+        return json;
+      };
+      beforeEach(() => {
+        mockRestNotification.pendingChange.mockReset().mockReturnValue("");
+        mockRestNotification.acknowledge.mockReset();
+      });
+
+      it("names the exercise and set, and keeps the name when the rest moves", async () => {
+        await open();
+        await logSet2();
+        const label = () => mockRestNotification.show.mock.lastCall?.[5];
+        expect(label()).toMatch(/^.+, set \d$/);
+        const first = label();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "15 seconds more" }),
+        );
+        expect(label()).toBe(first);
+      });
+
+      it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        mockRestNotification.acknowledge.mockImplementation(() => {});
+        const json = await press({
+          startedAt,
+          fromEndsAt: endsAt,
+          endsAt: endsAt + MIN,
+        });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+        );
+        expect(saved().timer.endsAt).toBe(endsAt + MIN);
+        expect(shown().endsAt).toBe(endsAt + MIN);
+        expect(shown().overAt).toBe(endsAt + MIN + 90_000);
+        expect(screen.getByLabelText(/^Resting 2:/)).toBeTruthy();
+      });
+
+      it("ends the rest on Stop", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        await press({ startedAt, fromEndsAt: endsAt, endsAt: null });
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      });
+
+      it("ignores a press on a rest that a newer one replaced", async () => {
+        await open();
+        await logSet2();
+        const { startedAt, endsAt } = shown();
+        await press({
+          startedAt: startedAt - 60_000,
+          fromEndsAt: endsAt,
+          endsAt: null,
+        });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalled(),
+        );
+        expect(shown().endsAt).toBe(endsAt);
+        expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      });
+
+      it.each([
+        ["+1 min", NOW + 130_000],
+        ["Stop", null],
+      ])(
+        "catches up on %s pressed while the app was closed",
+        async (_, endsAt) => {
+          save({});
+          await press(
+            { startedAt: NOW - 20_000, fromEndsAt: NOW + 70_000, endsAt },
+            false,
+          );
+          jest.useFakeTimers({ now: NOW });
+          await renderRouter("./src/app", { initialUrl: "/workout" });
+          await waitFor(() =>
+            expect(mockRestNotification.acknowledge).toHaveBeenCalledTimes(1),
+          );
+          expect(saved()?.timer.endsAt ?? null).toBe(endsAt);
+          await screen.findByRole("button", { name: "Finish" });
+          expect(
+            screen.queryAllByRole("button", { name: "Skip rest" }),
+          ).toHaveLength(endsAt === null ? 0 : 1);
+        },
+      );
+
+      it("opens the workout on a tap, without a second one on the stack", async () => {
+        const app = await open();
+        const tap = () =>
+          act(async () => {
+            for (const open of linkListeners) open({ url: "lite://workout" });
+          });
+        await act(async () => expoRouter.push("/settings"));
+        await tap();
+        await waitFor(() => expect(app.getPathname()).toBe("/workout"));
+        const stack = () =>
+          JSON.stringify(app.getRouterState()).match(/"name":"workout"/g);
+        expect(stack()).toHaveLength(1);
+        await tap();
+        expect(stack()).toHaveLength(1);
+      });
     });
 
     it("moves the alarm to the rest of the next logged set", async () => {
