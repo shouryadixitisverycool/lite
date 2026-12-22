@@ -31,7 +31,7 @@ If Ana and Cal aren't friends and both react to Ben's workout, Cal gets exactly 
 - Ana's user ID and display name.
 - For each of Ana's reactions and comments on workouts Cal can see: its ID, the workout and set it's on, the emoji or the text, and the server times.
 
-Cal gets nothing else. Ana isn't in Cal's `owners`, has no cursor entry, sends Cal no live message, and doesn't appear on Cal's friends screen, leaderboards or comparisons. Cal learns nothing about Ana's workouts, unit, friends or activity elsewhere. The user ID opens nothing, because every route and every push checks friendship.
+Cal gets nothing else. Ana isn't in Cal's `owners`, has no cursor entry, sends Cal no live message, and doesn't appear on Cal's friends screen, leaderboards or comparisons. Cal learns nothing about Ana's workouts, unit, friends or activity elsewhere. The user ID opens no data, because every route and every push checks friendship. [Known limits](#known-limits) has one exception about imported workouts.
 
 A display name is needed to show who reacted. By reacting, you show your name to the workout owner's friends. That's the trade this feature makes.
 
@@ -49,7 +49,9 @@ A display name is needed to show who reacted. By reacting, you show your name to
 One person has at most one reaction per set and one per workout. The ID enforces it:
 
 - Set: `uuidv5(NS_REACTION, reactorUserId + ":" + setId)`, unchanged.
-- Workout: `uuidv5(NS_REACTION, reactorUserId + ":workout:" + workoutId)`. The server recomputes this one and rejects any other ID with `invalid`.
+- Workout: `uuidv5(NS_REACTION, reactorUserId + ":workout:" + workoutId)`.
+
+The server recomputes the ID when a reaction is created and rejects any other with `invalid`. Every released app already sends the right one.
 
 Picking another emoji patches the same row. Rows from before this change read as 👏. You can't react to your own workout or set.
 
@@ -64,12 +66,13 @@ A new entity, `comment`.
 | `workoutId` | UUID | yes | Immutable. A workout you can see that isn't private. Your own counts. |
 | `text` | string, 1 to 500 chars | yes | Immutable. Plain text. Not only whitespace. |
 
-Pull also returns `targetOwnerId`, `createdAt` and `updatedAt`. `createdAt` is server time, so a phone with a wrong clock can't put a comment in the future. A comment written offline gets the time it reached the server.
+Pull also returns the author's `ownerId` and `createdAt`. `createdAt` is server time, so a phone with a wrong clock can't put a comment in the future. A comment written offline gets the time it reached the server.
 
 - The ID is a UUIDv7 from the author's device.
 - There is no editing. Delete it and write another.
 - `delete` is allowed for the comment's author and for the workout's owner. It's the one case where someone other than the row's owner may write it. Anyone else gets `forbidden`. Deleting is final, and the server blanks the text.
-- One person can write at most 100 comments on one workout, counting deleted ones. The next is rejected with `invalid`. Unfriending removes everything someone wrote, so this only has to stop a runaway client.
+- One person can write at most 50 comments on one workout, counting deleted ones. The next is rejected with `invalid`. Unfriending removes everything someone wrote, so this only has to stop a runaway client.
+- If the server rejects a new comment with `forbidden` or `invalid`, usually the workout went private, was deleted, or the friendship ended before the comment arrived. The app deletes its copy and tells the author it wasn't posted, because they'd notice losing what they typed. A rejected reaction still disappears without a message.
 
 ## Private workouts
 
@@ -78,16 +81,16 @@ Pull also returns `targetOwnerId`, `createdAt` and `updatedAt`. `createdAt` is s
 While a workout is private, the server:
 
 - never sends it, its entries, its sets, or any reaction or comment on it to anyone but the owner.
-- sends friends no `changed` message for a push that only touches it, and doesn't move the `rev` that friends see. Otherwise a friend could watch you train by watching the counter.
-- rejects new reactions and comments on it with `invalid` and the same message as for a deleted workout. That includes the owner's own comments, since nobody else could read them. Reactions and comments from before stay visible to the owner.
+- sends friends no `changed` message for a push that only touches it, and doesn't move the counter that friends see. Otherwise a friend could watch you train by watching the counter.
+- rejects new reactions and comments on it. That includes the owner's own comments, since nobody else could read them. Ones from before stay visible to the owner.
 
 **Turning it on** sends friends a workout tombstone. Their phones delete the workout, its children, and the reactions and comments on it.
 
-**Turning it off** sends the workout again as a changed row, and restamps the reactions and comments on it so they come back too.
+**Turning it off** sends the workout again with everything on it.
 
 **A workout that was never visible leaves no trace.** Friends get no tombstone for it, not even when it's deleted. A UUIDv7 ID contains its creation time, so a tombstone alone would say when you trained.
 
-**Custom exercises.** Friends used to get all of yours. Now they get one once a workout they can see has a completed set of it. Otherwise the name of an exercise used only in a private workout would leak. If that workout later goes private, phones that already have the exercise keep its definition. No screen shows it without a workout.
+**Custom exercises.** Friends used to get all of yours. Now they get one only with a workout they can see that has a completed set of it, on every client version. Otherwise the name of an exercise used only in a private workout would leak. If the workout goes private later, phones that already have the exercise keep its definition, but no screen shows it without a workout. A friend you add after that never gets it.
 
 ### In your own app
 
@@ -97,73 +100,123 @@ A private workout counts in your history, streaks, stats and PRs like any other.
 
 ### Offline
 
-Ops go out in order and a long outbox takes several pushes. Say you log a workout offline, then mark it private. If the create went out first as visible, friends could pull it before the patch arrived. So when `core` sets `private: true`, it also rewrites that workout's pending `workout` ops to say `private: true`, in the same transaction, and then appends the patch as usual. This is the one exception to "never edit pending ops". It's safe if the op is already in flight, because a retry has the same `opId` and the patch still follows.
+Ops go out in order, and a long outbox takes several pushes. Say you log sets offline and then mark the workout private. If the patch waited its turn at the end, friends could pull those sets before it arrived.
 
-What can't be enforced: a phone that's offline keeps its copy until it next syncs, the same as for unfriending.
+So when `core` sets `private: true`, in one transaction it:
+
+1. puts the `private: true` patch at the front of the outbox. It depends on nothing else there.
+2. if the workout's create is still pending, adds `private: true` to it and moves it to the front, before the patch.
+3. changes any `private: false` in that workout's pending ops to `true`, so an older toggle can't undo the new one.
+
+This is the one exception to "never reorder, merge or edit pending ops". It's safe if an op is already in flight. A retry has the same `opId`, and the patch still follows. Setting `private: false` is an ordinary patch at the end.
 
 ## How it travels
 
 Reactions used to travel in the reactor's stream, stamped with the reactor's `rev`. That can't work for a group: Cal has no cursor for Ana.
 
-Now reactions and comments travel in the **workout owner's** stream. Cal already pulls Ben's stream, so Ben's friends get them, a new friend's first pull includes them, and dropping Ben from `owners` drops them. The visibility rule falls out of the cursor we already have.
+Now reactions and comments are **part of the workout**, like its entries and sets. Pull sends a workout whole, with everything on it, and the phone replaces its copy. So the visibility rule needs no code of its own: whoever gets the workout gets what's on it, and whoever loses the workout loses all of it. A removed reaction or deleted comment is just missing from the next copy, so it needs no tombstone.
 
-### Push
-
-Writing a reaction or comment takes the next `rev` of the author, as every push does, and also the next `rev` of the workout's owner. The row is stamped with both. `rev` is the author's. `target_rev` is the owner's, and it orders the row in the owner's stream.
-
-The push locks the `sync_state` rows of the author and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. Accepting an invite and unfriending lock the same way, so there is no deadlock. The lock also means a reaction and a "make private" on the same workout can't pass each other.
+The cost is sending the workout again when someone reacts. That's at most a few KiB, the same as when a set changes.
 
 ### Two counters
 
-`sync_state` gets `friend_rev`: the owner's `rev` at their last change a friend could see. A friend's pull uses `friend_rev` as the tip for that owner. Your own pull still uses `rev`.
+`sync_state` gets `friend_rev`, a second counter per user. It goes up by one for each push that changes something friends can see. A friend's pull uses it as the tip for that owner, whatever protocol version the friend's app speaks. Your own pull still uses `rev`.
+
+It has to be a separate count. If it copied `rev`, a jump from 100 to 126 would tell friends about 25 hidden pushes.
+
+These move the owner's `friend_rev`:
+
+- a change to a visible workout, including a reaction or comment on it by anyone.
+- a workout becoming visible, going private, or being deleted while visible.
+- an edit to a custom exercise that a visible workout uses.
+
+Routines, body weight, the profile, a new friendship and anything on a hidden workout don't. A display name doesn't need it, because `owners` is in every response. Reacting doesn't move the reactor's own `friend_rev`, so Dee can't tell that Ana reacted.
 
 `workouts` gets `friend_rev`, the workout's place in the stream friends read:
 
 | Change | `workouts.friend_rev` |
 |---|---|
-| Any change while visible | The new `rev` |
-| Goes private or is deleted while visible | The new `rev`. This is the tombstone, and it stays there. |
+| Any change while visible | The owner's new `friend_rev` |
+| Goes private or is deleted while visible | The owner's new `friend_rev`. This is the tombstone, and it stays there. |
 | Any change while hidden | Unchanged. `NULL` if it was never visible. |
-| Becomes visible | The new `rev` |
+| Becomes visible | The owner's new `friend_rev` |
 
-A trigger on `workouts` keeps this, so no write path can forget it. `custom_exercises.friend_rev` is `NULL` until the exercise is first shared.
+The server compares the workout before and after the whole push, not after each op. A workout created visible and made private in one push was never visible to anyone, so it gets no tombstone.
+
+### Push
+
+A reaction or comment takes the next `rev` of its author and of the workout's owner, and bumps the workout like a set does. It does not change the workout's `updatedAt`, or a clap on an abandoned workout would show its owner as training now.
+
+The push locks the `sync_state` rows of the author and of every friend whose workouts it touches, in user ID order in one statement, before it loads anything it checks. Friendship, `private` and `deleted` are all checked under those locks. Accepting an invite and unfriending lock the same way, so there is no deadlock. A reaction and a "make private" on the same workout can't pass each other.
+
+A reaction or comment on a workout you can't see is `forbidden`, with one message. It's the same whether the workout is private, deleted, someone else's, or doesn't exist.
+
+Taking something back always works. `removed: true` on your own reaction and deleting a comment you may delete are accepted while the workout is hidden or deleted. Otherwise something you removed would return when the workout does.
 
 ### Friendship start
 
-`friendships` gets `since_rev`, the friend's `rev` when the friendship began. Friends get tombstones only above it, so you never hear about something that went away before you were friends.
+`friendships` gets `since_rev`, the friend's `friend_rev` when the friendship began. Accepting an invite and registering with someone's code both set it. Friends get tombstones only above it, so you never hear about something that went away before you were friends.
 
-A cursor entry for a friend that's older than `since_rev` comes from an earlier friendship with the same person. The device missed the unfriending, and may hold rows whose tombstones it will never get. The server answers with `reset: true`. A first pull that's still part-way through also has a cursor below `since_rev`, so the server marks that case in the cursor.
+The cursor stores it for each friend: `"s": {"<friendUserId>": 250}`, left out when it's 0. If it doesn't match the current friendship, the entry comes from an earlier friendship with the same person. The device missed the unfriending and may hold rows whose tombstones it will never get, so the server answers `reset: true`. The check comes before the fast path.
+
+A phone can also lose its cursor by updating the app, and then the server can't tell. So the client compares `friendsSince` for each friend with the one it stored. If it changed, the client deletes that friend's rows before it applies the page.
+
+### Unfriending
+
+In the same transaction that ends the friendship, the server sets `removed` on every reaction and deletes every comment that either person wrote on the other's workouts. It bumps those workouts, so each side's other friends get them again without the ex-friend's rows. None of it comes back if the two become friends again.
 
 ### Pull
 
-For clients on version 3:
+For clients on version 3, each of `workouts[]` has:
 
-- `workouts[].private` on every workout. Always `false` on a friend's.
-- `reactions[]` holds set and workout reactions, with `emoji` and a nullable `setId`.
-- `comments[]` is new.
-- `people[]` is new: `{userId, displayName}` for each author of a reaction or comment on this page. Clients store it apart from `owners`, use the `owners` name when there is one, and drop people who have no rows left. If a non-friend changes their name, you see it when their next reaction or comment arrives.
-- A removed reaction or deleted comment is a tombstone in `deleted`, `{entity: "reaction" | "comment", id, ownerId}`. `ownerId` is the workout's owner, because the row belongs to that stream.
+- `private`. Always `false` on a friend's.
+- `reactions`: `{id, ownerId, setId, emoji, updatedAt}` for each active one. A reaction on a set is left out unless the set is done and in this copy.
+- `comments`: `{id, ownerId, text, createdAt}`, oldest first.
 
-Clients on versions 1 and 2 can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. So the server keeps giving them what they had: set reactions only, in the reactor's stream, to the reactor and the workout's owner. They get no comments. Private workouts are hidden from friends whatever version anyone runs.
+The page also has `people`: `{userId, displayName}` for each author on it. Clients store it apart from `owners`, use the `owners` name when there is one, and drop people who have no rows left. If a non-friend changes their name, you see it the next time a workout they wrote on is sent.
+
+The top-level `reactions` list is always empty for version 3.
+
+**Custom exercises.** With a friend's workouts, the server sends the custom exercises that the entries in this copy use. If the owner edits one, friends get it again only while a visible workout uses it.
+
+**Versions 1 and 2** can't store a reaction without a `setId`, and they delete rows from people who aren't in `owners`. The server keeps giving them the top-level `reactions` list: your own set reactions on friends' sets as before, and with each of your workouts, all the set reactions on it, removed ones included. They get no `private`, comments or `people`. Everything about hidden workouts, `friend_rev`, tombstones and custom exercises applies to them in full.
 
 ### Applying a page
 
-- A workout tombstone also deletes the reactions and comments on that workout.
-- "Delete every local row whose owner isn't in `owners`" uses `targetOwnerId` for reactions and comments.
+- Reactions and comments follow the workout replacement rule for sets: delete local ones missing from the copy unless they have a pending op.
+- A workout tombstone deletes the reactions and comments on it. A pending reaction or comment never keeps a friend's workout alive, through a tombstone or a reset.
+- "Delete every local row whose owner isn't in `owners`" goes by the workout's owner for reactions and comments, not the author.
 
 ### Live
 
 After a push commits, `changed` goes to:
 
 - the author's other devices, as before.
-- the author's friends, only if the push changed something friends can see.
-- for a reaction or comment, the workout owner's devices and the owner's friends, with `owner` set to the workout's owner. It never names the author.
+- the author's friends, only if the push moved the author's `friend_rev` or changed their display name.
+- for a reaction or comment, the workout owner's devices, and the owner's friends if the workout is visible. `owner` is the workout's owner. It never names the author.
 
-An unfriending that removed reactions or comments nudges each side's remaining friends too.
+An unfriending that removed something nudges each side's remaining friends too.
 
 ## Unread activity
 
-The app shows one list of reactions and comments on your workouts. What you've seen is one server timestamp stored on the device and never synced. An item is unread if it's newer. Writes to one owner's stream are serialized, so a later arrival never has an earlier time. The first full sync on a phone sets the marker to that page's `serverTime`, so old items don't show up as unread.
+The app shows one list of reactions and comments on your workouts. What you've seen is one server timestamp stored on the device and never synced. An item is unread if it's newer. Pushes to one owner's workouts are serialized, so a later arrival never has an earlier time. When the first full sync on a phone ends, the marker is set to the newest item it brought, so old items don't show up as unread.
+
+## Migration
+
+One migration adds the columns and tables. Workout reactions get their own table, because the previous release can't read a `reactions` row without a `set_id`.
+
+- `sync_state.friend_rev` and `workouts.friend_rev` start equal to `rev`, so cursors that phones already hold stay valid.
+- `friendships.since_rev` starts at 0, so existing friends still get every tombstone they're owed.
+- Existing set reactions become visible to all of the workout owner's friends. They were made when only the owner could see them. We accept that for claps on PR sets.
+
+**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it.
+
+**Restoring a backup** taken before a workout was made private makes it visible again. Check with the group after a restore.
+
+## Known limits
+
+- A phone that's offline keeps its copy until it next syncs, the same as for unfriending.
+- IDs of imported Hevy workouts are a hash of the owner's user ID, the start time and the title. Someone with an account on the server who knows the user ID and guesses both exactly can test whether that workout exists, because creating a row with a taken ID fails. They learn nothing else about it. This was already true for friends. Now it's also true for people who share a friend, since they learn the user ID. A secret salt in import IDs would close it, but it would break "importing twice changes nothing" for everyone who has already imported.
 
 ## Is this breaking?
 
@@ -172,5 +225,3 @@ No. `protocolVersion` goes to 3 and `minProtocolVersion` stays. By the [rule](..
 - An old app shows your own private workout without a mark. The server still hides it from friends.
 - An old app toggling a reaction patches only `removed`, so the emoji stays.
 - An old app shows 👏 for every set reaction, and no workout reactions or comments. It shows less, not something false.
-
-**Rolling the server back** to a version before this one is safe for the data but not for privacy. The old server doesn't know the `private` column and would send private workouts to friends. Don't roll back once someone has used it.
