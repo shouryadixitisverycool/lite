@@ -510,6 +510,45 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     expect(inspect.getOutbox()).toEqual([]);
   });
 
+  it.each([1, 2])(
+    "doesn't hand back a refused comment its author deleted, with %i of its 2 ops sent",
+    async (sentCount) => {
+      const { store, inspect } = await open();
+      await applyPage(store, page({ workouts: [workout(0x100, BEN)] }), true);
+      await store.transaction(async (tx) => {
+        const { id } = await addComment(tx, calWriter, {
+          workoutId: u(0x100),
+          text: "Never mind",
+        });
+        await deleteComment(tx, calWriter, id);
+      });
+      expect(inspect.getOutbox()).toHaveLength(2);
+      const sent = inspect.getOutbox().slice(0, sentCount);
+      const outcome = await store.transaction((tx) =>
+        applyPushResponseInTx(
+          tx,
+          sent,
+          {
+            rev: 1,
+            results: sent.map(
+              (o): PushOpResult => ({
+                opId: o.opId,
+                status: "rejected",
+                code: "forbidden",
+                message: "workout is not available",
+                current: null,
+              }),
+            ),
+          },
+          { selfUserId: CAL, nowMs: NOW_MS, generateId: () => u(0x900) },
+        ),
+      );
+      expect(outcome.notices).toEqual([]);
+      expect(outcome.syncErrorCount).toBe(0);
+      expect(inspect.getOutbox()).toEqual([]);
+    },
+  );
+
   it("keeps a comment the server refused to delete", async () => {
     const { store, inspect } = await open();
     const theirs = workout(0x100, BEN, {

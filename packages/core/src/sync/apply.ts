@@ -1050,6 +1050,12 @@ export async function applyPushResponseInTx(
   const hevySkippedSet = new Set<Uuid>(meta.hevyDeletedSkippedIds);
   const noticedWorkouts = new Set<Uuid>();
   let hevySkippedChanged = false;
+  // Nobody wants the text back of a comment they deleted themselves.
+  const deletedComments = new Set(
+    (rejectedPairs.length > 0 ? [...sentBatch, ...(await tx.listOutbox())] : [])
+      .filter((op) => op.entity === "comment" && op.kind === "delete")
+      .map((op) => op.rowId),
+  );
 
   const ordinaryRejections: Array<{
     sentOp: OutboxEntry;
@@ -1111,11 +1117,6 @@ export async function applyPushResponseInTx(
         await deleteWorkoutSocialRows(tx, targetId);
         await tx.deleteWorkout(targetId);
 
-        const deletedComments = new Set(
-          remainingOutbox
-            .filter((op) => op.entity === "comment" && op.kind === "delete")
-            .map((op) => op.rowId),
-        );
         for (const pendingOp of remainingOutbox) {
           // These never reach the server, so no rejection will hand the text back.
           const { workoutId, text } = pendingOp.fields ?? {};
@@ -1209,7 +1210,11 @@ export async function applyPushResponseInTx(
       await tx.deleteOutboxByRowIds([sentOp.rowId]);
       await tx.deleteComment(sentOp.rowId);
       const { workoutId, text } = sentOp.fields ?? {};
-      if (typeof workoutId === "string" && typeof text === "string") {
+      if (
+        typeof workoutId === "string" &&
+        typeof text === "string" &&
+        !deletedComments.has(sentOp.rowId)
+      ) {
         outcome.notices.push({ type: "commentNotPosted", workoutId, text });
       }
       continue;
