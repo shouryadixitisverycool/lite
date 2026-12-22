@@ -496,7 +496,7 @@ describe("routines, folders and the tab bar", () => {
     if (seeded) Object.assign(net.state, seededRows());
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start workout");
+    await findButton("Start empty workout");
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     if (seeded) await findButton(/^Push, /);
@@ -507,7 +507,7 @@ describe("routines, folders and the tab bar", () => {
   it("shows the tab bar on the four tabs, swaps tabs without stacking them, and hides it on pushed screens", async () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start workout");
+    await findButton("Start empty workout");
     expect(tabBarShown()).toBe(true);
     expect(tabSelected("Workout")).toBe(true);
     expect(tabSelected("Routines")).toBe(false);
@@ -536,7 +536,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(tab("Workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await findButton("Start workout")).toBeTruthy();
+    expect(await findButton("Start empty workout")).toBeTruthy();
 
     // A pushed screen hides the bar; going back shows it again.
     await act(() => expoRouter.push("/exercises"));
@@ -928,7 +928,7 @@ describe("routines, folders and the tab bar", () => {
     Object.assign(net.state, seededRows());
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start workout");
+    await findButton("Start empty workout");
     mockFailRoutineReads = true;
     await fireEvent.press(tab("Routines"));
     expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
