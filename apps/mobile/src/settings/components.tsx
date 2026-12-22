@@ -211,21 +211,17 @@ export function CountRow({
 const useStyles = themedStyles((c) => ({
   section: { gap: 8 },
   sectionTitle: {
-    fontSize: 13,
+    fontSize: 18,
     fontWeight: "600",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: c.muted,
     paddingHorizontal: 4,
   },
-  card: { borderRadius: 16, backgroundColor: c.surface, overflow: "hidden" },
+  card: { borderRadius: 8, backgroundColor: c.surface, overflow: "hidden" },
   footer: { fontSize: 13, color: c.muted, paddingHorizontal: 4 },
   block: { padding: 16, gap: 12 },
   divider: {
     height: 1,
     marginLeft: 16,
-    backgroundColor: c.secondary,
-    opacity: 0.6,
+    backgroundColor: c.line,
   },
   row: {
     minHeight: 56,
@@ -241,7 +237,7 @@ const useStyles = themedStyles((c) => ({
   rowSubtitle: { fontSize: 13, color: c.muted },
   chevron: { fontSize: 22, color: c.muted, marginTop: -2 },
   note: {
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: c.secondary,
@@ -260,7 +256,7 @@ const useStyles = themedStyles((c) => ({
   toggle: {
     width: 52,
     height: 32,
-    borderRadius: 16,
+    borderRadius: 8,
     padding: 4,
     justifyContent: "center",
     backgroundColor: c.secondary,
@@ -271,14 +267,14 @@ const useStyles = themedStyles((c) => ({
   thumb: {
     width: 16,
     height: 16,
-    borderRadius: 8,
+    borderRadius: 4,
     marginLeft: 2,
     backgroundColor: c.muted,
   },
   thumbOn: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 4,
     marginLeft: 18,
     backgroundColor: c.onPrimary,
   },

@@ -158,7 +158,7 @@ const useStyles = themedStyles((c) => ({
   label: { fontSize: 13, color: c.muted },
   input: {
     minHeight: 48,
-    borderRadius: 12,
+    borderRadius: 8,
     paddingHorizontal: 14,
     fontSize: 16,
     color: c.text,

@@ -188,7 +188,7 @@ const useStyles = themedStyles((c) => ({
     flexDirection: "row",
     backgroundColor: c.surface,
     borderTopWidth: 1,
-    borderTopColor: c.secondary,
+    borderTopColor: c.line,
   },
   tab: {
     flex: 1,
@@ -203,11 +203,11 @@ const useStyles = themedStyles((c) => ({
   pill: {
     width: 56,
     height: 30,
-    borderRadius: 15,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   pillOn: { backgroundColor: c.secondary },
-  label: { fontSize: 12, fontWeight: "500", color: c.muted },
+  label: { fontSize: 13, fontWeight: "500", color: c.muted },
   labelOn: { fontWeight: "700", color: c.text },
 }));

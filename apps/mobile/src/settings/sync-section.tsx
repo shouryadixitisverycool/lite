@@ -191,7 +191,7 @@ const useStyles = themedStyles((c) => ({
   errorBadge: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: 8,
     overflow: "hidden",
     textAlign: "center",
     lineHeight: 24,
@@ -207,11 +207,11 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 8,
     backgroundColor: c.background,
   },
   errorEntity: { fontSize: 15, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
-  code: { fontSize: 12, color: c.muted },
+  code: { fontSize: 13, color: c.muted },
   clearRow: { flexDirection: "row", justifyContent: "flex-end" },
 }));

@@ -107,7 +107,7 @@ const useStyles = themedStyles((c) => ({
   avatar: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.primary,

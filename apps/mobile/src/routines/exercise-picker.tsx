@@ -270,7 +270,7 @@ const useStyles = themedStyles((c) => ({
   check: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: 8,
     borderWidth: 2,
     borderColor: c.secondary,
     alignItems: "center",

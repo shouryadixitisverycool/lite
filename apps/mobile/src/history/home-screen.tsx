@@ -27,7 +27,6 @@ const REACTION_GROUPS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
-/** The routines tab ships in a sibling PR; until then the link opens the not-found screen. */
 const ROUTINES_HREF = "/routines" as Href;
 
 /**
