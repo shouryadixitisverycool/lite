@@ -41,6 +41,7 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import { revealSet } from "@/workout/use-reveal-added";
 
 /**
  * Creates a custom exercise, or edits one with `id`. From the picker it gets
@@ -330,7 +331,7 @@ async function saveDraft(
     // A finished workout keeps the new exercise; it just isn't added.
     return app.actions.addExercise(tx, addTo, id, {
       entryId: app.newId(),
-      setId: app.newId(),
+      setId: revealSet(app.newId()),
     });
   });
 }

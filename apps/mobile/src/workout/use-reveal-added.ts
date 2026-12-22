@@ -1,3 +1,4 @@
+import type { Uuid } from "@lite/core";
 import { useRef } from "react";
 import type {
   LayoutChangeEvent,
@@ -6,22 +7,25 @@ import type {
   ScrollViewInstance,
 } from "react-native";
 
-interface Entry {
-  sets: readonly { id: string }[];
+// The set last added on this phone, until the workout's list shows it.
+let wanted: Uuid | null = null;
+
+/** Marks a set about to be added, also an exercise's first, for the list to scroll to. Returns its id. */
+export function revealSet(id: Uuid): Uuid {
+  wanted = id;
+  return id;
 }
 
 /**
  * Scrolls a set or exercise you added into view when it lands below the list's
- * edge. Spread `list` on the ScrollView, call `expectSet` before the add, and
- * give each entry in the list `onEntryLayout`. A set that another device adds
+ * edge. Spread `list` on the ScrollView, give each entry in it `onEntryLayout`,
+ * and pass the new set's id through `revealSet`. A set that another device adds
  * doesn't move the list.
  */
 export function useRevealAdded() {
   const ref = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
   const height = useRef(0);
-  // The sets there were before the add, until the new one shows up.
-  const before = useRef<ReadonlySet<string> | null>(null);
   return {
     list: {
       testID: "workout-list",
@@ -34,13 +38,12 @@ export function useRevealAdded() {
         height.current = e.nativeEvent.layout.height;
       },
     },
-    expectSet: (entries: readonly Entry[]) => {
-      before.current = new Set(entries.flatMap((e) => e.sets.map((s) => s.id)));
-    },
-    onEntryLayout: (entry: Entry, e: LayoutChangeEvent) => {
-      const known = before.current;
-      if (!known || entry.sets.every((s) => known.has(s.id))) return;
-      before.current = null;
+    onEntryLayout: (
+      entry: { sets: readonly { id: Uuid }[] },
+      e: LayoutChangeEvent,
+    ) => {
+      if (!entry.sets.some((s) => s.id === wanted)) return;
+      wanted = null;
       const { y, height: entryHeight } = e.nativeEvent.layout;
       // The new set can bring the deck with it, and the list's own smaller size may come after this one.
       requestAnimationFrame(() => {

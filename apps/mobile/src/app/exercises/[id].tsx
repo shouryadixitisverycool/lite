@@ -21,6 +21,7 @@ import { useSelfRead } from "@/history/use-self-read";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
+import { revealSet } from "@/workout/use-reveal-added";
 
 /**
  * One exercise: your progress and all-time bests, muscles, equipment and the
@@ -104,7 +105,7 @@ export default function ExerciseDetailsScreen() {
         writeLocal(app, (tx) =>
           app.actions.addExercise(tx, workoutId, exercise.id, {
             entryId: app.newId(),
-            setId: app.newId(),
+            setId: revealSet(app.newId()),
           }),
         ),
       (added) => {

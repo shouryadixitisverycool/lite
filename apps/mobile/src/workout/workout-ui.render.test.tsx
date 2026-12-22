@@ -2101,7 +2101,13 @@ describe("active workout", () => {
       nativeEvent: { contentOffset: { x: 0, y: 32 } },
     });
 
-    // A set another phone adds changes the height too.
+    // Leaving the picker without a pick, then a set another phone adds, which changes the height too.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await screen.findByLabelText("Search exercises");
+    await act(() => expoRouter.back());
     const more = active();
     more.updatedAt = ago(0);
     more.entries[1]?.sets.push(

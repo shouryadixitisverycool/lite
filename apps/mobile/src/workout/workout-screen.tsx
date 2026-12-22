@@ -104,7 +104,7 @@ import {
   timeDifference,
   timeLabel,
 } from "./stopwatch";
-import { useRevealAdded } from "./use-reveal-added";
+import { revealSet, useRevealAdded } from "./use-reveal-added";
 
 const now = () => new Date().toISOString();
 
@@ -406,10 +406,8 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
-  const addExercise = () => {
-    added.expectSet(view.entries);
+  const addExercise = () =>
     router.push({ pathname: "/exercises", params: { workoutId } });
-  };
 
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
@@ -734,8 +732,7 @@ export function WorkoutScreen({
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
                   Haptic.tap();
-                  const setId = app.newId();
-                  added.expectSet(view.entries);
+                  const setId = revealSet(app.newId());
                   // The deck moves to the new set once it's saved (spec, "Add set").
                   void write((tx) =>
                     app.actions.addSet(tx, entry.id, setId),
