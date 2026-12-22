@@ -91,10 +91,7 @@ internal object RestAlerts {
       now < rest.endsAt -> rest.endsAt
       else -> rest.overAt
     }
-    // Only Android 12 and 12L let the user turn exact alarms off. The alert may then be late.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms())
-      alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-    else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+    alarms.setExactOrLate(at, pending)
   }
 
   private fun notify(context: Context, rest: Rest, now: Long, vibrate: Boolean) {
@@ -150,6 +147,13 @@ internal object RestAlerts {
     )
     manager.deleteNotificationChannel(OLD_CHANNEL_ID)
   }
+}
+
+/** Only Android 12 and 12L let the user turn exact alarms off. The alert may then be late. */
+internal fun AlarmManager.setExactOrLate(at: Long, pending: PendingIntent) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms())
+    setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+  else setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
 }
 
 /** Runs when a phase begins. */

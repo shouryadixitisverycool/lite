@@ -13,6 +13,8 @@ const native = requireOptionalNativeModule<{
     countUp: boolean,
   ): void;
   hide(): void;
+  setStartAlarm(at: number): void;
+  cancelStartAlarm(): void;
 }>("RestNotification");
 
 export function showRestNotification(
@@ -31,6 +33,14 @@ export function showRestNotification(
 
 export function hideRestNotification() {
   native?.hide();
+}
+
+export function setStartAlarm(at: number) {
+  native?.setStartAlarm(at);
+}
+
+export function cancelStartAlarm() {
+  native?.cancelStartAlarm();
 }
 
 // Onboarding asks once, on "Get started" (docs/UI.md, "Onboarding"), not mid-set.
