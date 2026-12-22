@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
@@ -27,6 +28,7 @@ import {
 } from "@/ui/rest-notification";
 import { readActiveWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
+import { loadRest, type SavedRest, saveRest } from "./saved-rest";
 
 /** What the app outside the workout screen needs to know about the open workout. */
 export interface RunningWorkout {
@@ -41,7 +43,8 @@ interface ActiveWorkoutState {
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
   rest: RestTimer | null;
-  setRest(timer: RestTimer | null): void;
+  /** Starts, moves or ends (null) the rest of `workoutId`. */
+  setRest(workoutId: Uuid, timer: RestTimer | null): void;
   /** Which way every rest time counts, from Settings. */
   restDirection: RestDirection;
   setRestDirection(direction: RestDirection): void;
@@ -85,18 +88,30 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [workout, setWorkout] = useState<RunningWorkout | null | undefined>(
     undefined,
   );
-  // shortcut: the rest timer lives in memory, so restarting the app drops it. Persist endsAt if that matters on a phone.
-  const [rest, setRest] = useState<RestTimer | null>(null);
+  const [savedRest, setSavedRest] = useState<SavedRest | null>(null);
   // Null until read. A choice made before the read lands wins over it.
   const [savedDirection, setSavedDirection] = useState<RestDirection | null>(
     null,
   );
   const restDirection = savedDirection ?? "down";
+  const [restLoaded, setRestLoaded] = useState(false);
   useEffect(() => {
-    loadRestDirection().then(
-      (d) => setSavedDirection((current) => current ?? d),
-      () => {}, // Unreadable: it counts down, as by default.
-    );
+    void Promise.all([
+      loadRestDirection().then(
+        (d) => setSavedDirection((current) => current ?? d),
+        () => {}, // Unreadable: it counts down, as by default.
+      ),
+      loadRest().then(
+        (r) => setSavedRest((current) => current ?? r),
+        () => {}, // Unreadable: no rest.
+      ),
+    ]).then(() => setRestLoaded(true));
+  }, []);
+  const setRest = useCallback((workoutId: Uuid, timer: RestTimer | null) => {
+    const next = timer && { workoutId, timer };
+    setSavedRest(next);
+    // Failing only means a restart forgets this rest, not worth an alert mid-set.
+    saveRest(next).catch(() => {});
   }, []);
   const setRestDirection = useCallback((d: RestDirection) => {
     setSavedDirection(d);
@@ -132,10 +147,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   );
   // A workout that ended, here or on another device, takes its rest with it,
   // even when the same sync brought the next one.
-  const workoutId = workout?.id;
-  useEffect(() => {
-    if (workoutId) return () => setRest(null);
-  }, [workoutId]);
+  const rest =
+    savedRest && savedRest.workoutId === workout?.id ? savedRest.timer : null;
 
   const value = useMemo(
     () => ({
@@ -147,21 +160,28 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setRestDirection,
       screenOnStack,
     }),
-    [workout, refresh, rest, restDirection, setRestDirection],
+    [workout, refresh, rest, setRest, restDirection, setRestDirection],
   );
   return (
     <Context.Provider value={value}>
       {children}
-      <RestAlerts timer={rest} direction={restDirection} />
+      {/* Until both are read, a rest from before a restart keeps its alarm. */}
+      {restLoaded && workout !== undefined && (
+        <RestAlerts timer={rest} direction={restDirection} />
+      )}
     </Context.Provider>
   );
 }
 
 /**
- * Plays one haptic per phase change of the same timer and keeps the lock-screen
- * notification on the current phase, on any screen. A new or adjusted timer, or
- * a new direction, only reposts the notification. Its own element, so the
- * 250 ms tick re-renders nothing else.
+ * Keeps the lock-screen notification and its alarm on this timer, on any screen,
+ * and plays one haptic per phase change while the app is in front. When it isn't,
+ * the alarm vibrates instead. A new or adjusted timer, or a new direction, only
+ * moves the notification and the alarm. Its own element, so the 250 ms tick
+ * re-renders nothing else.
+ *
+ * Unmounting leaves both alone, because closing the app mustn't end the rest.
+ * Signing out ends it in AppStoreProvider.
  */
 function RestAlerts({
   timer,
@@ -178,14 +198,27 @@ function RestAlerts({
   }, [timer]);
   const phase = timer ? restState(timer, Date.now()).phase : undefined;
 
-  const shown = useRef<{
-    timer: RestTimer;
-    phase: RestPhase;
-    direction: RestDirection;
-  } | null>(null);
+  // When the app last came to the front. A phase that changed before that had its alert from the alarm.
+  const inFrontSince = useRef(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    const track = (s: typeof AppState.currentState) => {
+      inFrontSince.current =
+        s === "active" ? Date.now() : Number.POSITIVE_INFINITY;
+    };
+    track(AppState.currentState);
+    const sub = AppState.addEventListener("change", track);
+    return () => sub.remove();
+  }, []);
+
+  // Undefined until the first run, which also clears what an ended rest left on the lock screen.
+  const shown = useRef<
+    | { timer: RestTimer; phase: RestPhase; direction: RestDirection }
+    | null
+    | undefined
+  >(undefined);
   useEffect(() => {
     if (!timer || !phase) {
-      if (shown.current) hideRestNotification();
+      if (shown.current !== null) hideRestNotification();
       shown.current = null;
       return;
     }
@@ -193,14 +226,11 @@ function RestAlerts({
     const phaseChanged = prev?.timer === timer && prev.phase !== phase;
     if (prev?.timer === timer && !phaseChanged && prev.direction === direction)
       return;
-    if (phaseChanged) Haptic.phase();
+    const changedAt =
+      phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
+    if (phaseChanged && changedAt >= inFrontSince.current) Haptic.phase();
     shown.current = { timer, phase, direction };
-    showRestNotification(timer, phase, direction);
+    showRestNotification(timer, direction);
   }, [timer, phase, direction]);
-  // The timer lives in memory, so a notification still up at mount was left by a killed app.
-  useEffect(() => {
-    hideRestNotification();
-    return hideRestNotification;
-  }, []);
   return null;
 }

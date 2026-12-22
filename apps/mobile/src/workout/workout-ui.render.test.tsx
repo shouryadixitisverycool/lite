@@ -41,7 +41,13 @@ import * as readWorkout from "@/workout/read-workout";
 // The Android notification's native module. The app looks it up here on first import.
 const mockRestNotification = {
   show: jest.fn<
-    (title: string, whenMs: number, down: boolean, timeoutMs: number) => void
+    (
+      startedAt: number,
+      endsAt: number,
+      overAt: number,
+      goneAt: number,
+      countUp: boolean,
+    ) => void
   >(),
   hide: jest.fn(),
 };
@@ -263,7 +269,7 @@ function installFakeServer() {
     /** Rows the next pull after the first one brings, once. */
     next: [] as PullWorkout[],
     /** How pushes fail: no answer at all, or a 4xx that blocks sync. */
-    pushFails: null as "network" | 422 | null,
+    pushFails: null as "network" | 401 | 422 | null,
     profile: null as PullResponse["profile"],
   };
   const unhandled: string[] = [];
@@ -290,6 +296,8 @@ function installFakeServer() {
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         if (server.pushFails === "network")
           throw new TypeError("Network request failed");
+        if (server.pushFails === 401)
+          return json(401, { error: "unauthorized", message: "Signed out" });
         if (server.pushFails === 422)
           return json(422, { error: "invalid_batch", message: "Bad batch" });
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
@@ -926,10 +934,11 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting 1:(30|29)$/ });
     expect(mockRestNotification.show).toHaveBeenLastCalledWith(
-      "Resting",
       expect.any(Number),
-      true,
       expect.any(Number),
+      expect.any(Number),
+      expect.any(Number),
+      false,
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -945,9 +954,9 @@ describe("active workout", () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting for 0:0[01]$/ });
-    const [title, start = 0, countDown] =
+    const [start = 0, end = 0, , , countUp] =
       mockRestNotification.show.mock.lastCall ?? [];
-    expect([title, countDown]).toEqual(["Resting", false]);
+    expect(countUp).toBe(true);
     expect(start).toBeGreaterThanOrEqual(NOW);
 
     await tick(20_000);
@@ -966,10 +975,11 @@ describe("active workout", () => {
       screen.getByText(/^1:3[56]$/),
     );
     expect(mockRestNotification.show).toHaveBeenLastCalledWith(
-      "Ready",
       start,
-      false,
+      end,
+      end + 90_000,
       expect.any(Number),
+      true,
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -982,10 +992,11 @@ describe("active workout", () => {
       screen.getByText(/^3:0[56]$/),
     );
     expect(mockRestNotification.show).toHaveBeenLastCalledWith(
-      "Rest over",
       start,
-      false,
+      end,
+      end + 90_000,
       expect.any(Number),
+      true,
     );
   });
 
@@ -1003,6 +1014,235 @@ describe("active workout", () => {
     expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
     await tick(15_000);
     expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
+  });
+
+  describe("rest alerts", () => {
+    const haptics = () =>
+      (require("expo-haptics") as { performAndroidHapticsAsync: jest.Mock })
+        .performAndroidHapticsAsync;
+    const logSet2 = async () => {
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await screen.findByRole("button", { name: "Skip rest" });
+    };
+    /** What the last call put on the lock screen and in the alarm. */
+    const shown = () => {
+      const [startedAt, endsAt, overAt, goneAt, countUp] =
+        mockRestNotification.show.mock.lastCall ?? [];
+      if (startedAt === undefined || !endsAt || !overAt || !goneAt)
+        throw new Error("no rest shown");
+      return { startedAt, endsAt, overAt, goneAt, countUp };
+    };
+    const saved = () => JSON.parse(mockKvStore.get("rest") ?? "null");
+    const MIN = 60_000;
+    const save = (over: object, timer: object = {}) =>
+      mockKvStore.set(
+        "rest",
+        JSON.stringify({
+          workoutId: ACTIVE,
+          timer: {
+            startedAt: NOW - 20_000,
+            endsAt: NOW + 70_000,
+            readyMs: 90_000,
+            ...timer,
+          },
+          ...over,
+        }),
+      );
+    /** Sends the app to the back or the front, as Android does. */
+    const appState = async (state: "active" | "background") => {
+      (AppState as { currentState: unknown }).currentState = state;
+      await act(async () => {
+        for (const [event, handler] of appStateSpy.mock.calls)
+          if (event === "change") handler(state);
+      });
+    };
+    let appStateSpy: jest.SpiedFunction<typeof AppState.addEventListener>;
+
+    beforeEach(() => {
+      mockRestNotification.show.mockClear();
+      mockRestNotification.hide.mockClear();
+      haptics().mockClear();
+      appStateSpy = jest.spyOn(AppState, "addEventListener");
+    });
+
+    it("moves the alarm with −15, +15 and a preset, and cancels it on Skip", async () => {
+      await open();
+      await logSet2();
+      const first = shown();
+      expect(first.endsAt - first.startedAt).toBe(90_000);
+      expect(first.overAt - first.endsAt).toBe(90_000);
+      expect(first.goneAt - first.overAt).toBe(30 * MIN);
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "15 seconds more" }),
+      );
+      expect(shown()).toEqual({
+        ...first,
+        endsAt: first.endsAt + 15_000,
+        overAt: first.overAt + 15_000,
+        goneAt: first.goneAt + 15_000,
+      });
+      await fireEvent.press(
+        screen.getByRole("button", { name: "15 seconds less" }),
+      );
+      expect(shown()).toEqual(first);
+
+      await fireEvent.press(restTime(/^Resting 1:/));
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Rest 3 minutes" }),
+      );
+      expect(shown().endsAt).toBeGreaterThanOrEqual(NOW + 3 * MIN);
+      expect(shown().startedAt).toBe(first.startedAt);
+      expect(saved().timer.endsAt).toBe(shown().endsAt);
+
+      const hidden = mockRestNotification.hide.mock.calls.length;
+      await fireEvent.press(screen.getByRole("button", { name: "Skip rest" }));
+      expect(mockRestNotification.hide).toHaveBeenCalledTimes(hidden + 1);
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+      expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+    });
+
+    it("moves the alarm to the rest of the next logged set", async () => {
+      await open();
+      await logSet2();
+      const first = shown();
+      await tick(20_000);
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 3 done" }),
+      );
+      await waitFor(() =>
+        expect(shown().startedAt).toBeGreaterThanOrEqual(
+          first.startedAt + 20_000,
+        ),
+      );
+    });
+
+    it.each(["Finish", "Discard"])("cancels the alarm on %s", async (way) => {
+      await open();
+      await logSet2();
+      mockRestNotification.hide.mockClear();
+      if (way === "Finish") {
+        await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+        await fireEvent.press(
+          within(screen.getByTestId("finish-sheet")).getByRole("button", {
+            name: "Finish",
+          }),
+        );
+      } else {
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Workout options" }),
+        );
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Discard workout" }),
+        );
+        await pressAlert(alertSpy, "Discard");
+      }
+      await waitFor(() => expect(mockRestNotification.hide).toHaveBeenCalled());
+      const shows = mockRestNotification.show.mock.calls.length;
+      await tick(4 * MIN);
+      expect(mockRestNotification.show).toHaveBeenCalledTimes(shows);
+      expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+    });
+
+    it("cancels the alarm and forgets the rest when the sign-in ends", async () => {
+      await open();
+      await logSet2();
+      mockRestNotification.hide.mockClear();
+      net.server.pushFails = 401;
+      await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(mockRestNotification.hide).toHaveBeenCalled();
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+    });
+
+    it("comes back with the right time after a restart, and keeps its alarm meanwhile", async () => {
+      await open();
+      await logSet2();
+      const before = shown();
+      await tick(20_000);
+      mockRestNotification.hide.mockClear();
+      mockRestNotification.show.mockClear();
+      await cleanup();
+      // Closing the app must not end the rest.
+      expect(mockRestNotification.hide).not.toHaveBeenCalled();
+
+      await tick(30_000);
+      await renderRouter("./src/app", { initialUrl: "/" });
+      expect(
+        await screen.findByRole("button", { name: /^Resting 0:(40|39|38)$/ }),
+      ).toBeTruthy();
+      expect(shown()).toEqual(before);
+      expect(mockRestNotification.hide).not.toHaveBeenCalled();
+      expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+      // It alerts in front as usual.
+      await tick(45_000);
+      expect(haptics().mock.calls).toEqual([["Long_Press"]]);
+    });
+
+    it("comes back ready without a haptic when the phase changed while the app was closed", async () => {
+      save({}, { startedAt: NOW - 100_000, endsAt: NOW - 10_000 });
+      await open();
+      expect(await screen.findByLabelText("Ready")).toBeTruthy();
+      await tick(1_000);
+      expect(haptics()).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "was over long ago",
+        () =>
+          save(
+            {},
+            { startedAt: NOW - 63 * MIN, endsAt: NOW - 60 * MIN, readyMs: 60 },
+          ),
+      ],
+      [
+        "belongs to a workout that isn't open",
+        () => save({ workoutId: "0193c8a1-0000-7000-8000-0000000000b0" }),
+      ],
+      ["can't be read", () => mockKvStore.set("rest", "{oops")],
+    ])("doesn't bring back a rest that %s", async (_, write) => {
+      write();
+      await open();
+      await tick(4 * MIN);
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(mockRestNotification.show).not.toHaveBeenCalled();
+      // Anything the old rest left on the lock screen goes, with its alarm.
+      expect(mockRestNotification.hide).toHaveBeenCalled();
+      expect(haptics()).not.toHaveBeenCalled();
+    });
+
+    it("leaves the alert to the alarm while the app is in the background", async () => {
+      await open();
+      await logSet2();
+      haptics().mockClear();
+      await tick(10_000);
+      await appState("background");
+      await tick(85_000);
+      await appState("active");
+      await tick(1_000);
+      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      expect(haptics()).not.toHaveBeenCalled();
+      // In front again for the next phase, so the app plays that one, once.
+      await tick(90_000);
+      expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
+      expect(haptics().mock.calls).toEqual([["Long_Press"]]);
+    });
+
+    it("stays quiet when Android paused the app's timers past the phase change", async () => {
+      await open();
+      await logSet2();
+      haptics().mockClear();
+      await appState("background");
+      // No timer runs while paused, so the first tick back sees the change.
+      jest.setSystemTime(Date.now() + 100_000);
+      await appState("active");
+      await tick(1_000);
+      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      expect(haptics()).not.toHaveBeenCalled();
+    });
   });
 
   it("switches a running rest from Settings at once, and remembers it after a restart", async () => {
@@ -1025,8 +1265,8 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
     // One repost with the new direction, and no phase haptic for it.
-    expect(mockRestNotification.show.mock.calls.map((c) => c[2])).toEqual([
-      false,
+    expect(mockRestNotification.show.mock.calls.map((c) => c[4])).toEqual([
+      true,
     ]);
     expect(haptics.performAndroidHapticsAsync).not.toHaveBeenCalled();
 

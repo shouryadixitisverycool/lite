@@ -1,0 +1,79 @@
+import { startRest } from "@lite/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { loadRest, saveRest } from "./saved-rest";
+
+const kv = vi.hoisted(() => new Map<string, string>());
+/** How long the next write takes, in turns of the event loop. */
+const slow = vi.hoisted(() => ({ turns: 0 }));
+vi.mock("expo-sqlite/kv-store", () => {
+  const wait = async () => {
+    const turns = slow.turns;
+    slow.turns = 0;
+    for (let i = 0; i < turns; i++) await new Promise((r) => setTimeout(r));
+  };
+  return {
+    default: {
+      getItem: async (key: string) => kv.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        await wait();
+        kv.set(key, value);
+      },
+      removeItem: async (key: string) => {
+        await wait();
+        kv.delete(key);
+      },
+    },
+  };
+});
+
+const T0 = Date.parse("2026-06-17T12:00:00.000Z");
+const MIN = 60_000;
+const rest = { workoutId: "w1", timer: startRest(T0, 90) };
+
+beforeEach(() => kv.clear());
+
+describe("saved rest", () => {
+  it("gives back a rest that is running, ready or just over", async () => {
+    await saveRest(rest);
+    for (const at of [T0 + 20_000, T0 + 2 * MIN, T0 + 5 * MIN])
+      expect(await loadRest(at)).toEqual(rest);
+  });
+
+  it("drops a rest that was over half an hour ago", async () => {
+    await saveRest(rest);
+    // Over at 3:00.
+    expect(await loadRest(T0 + 33 * MIN - 1)).toEqual(rest);
+    expect(await loadRest(T0 + 33 * MIN)).toBeNull();
+  });
+
+  it("has nothing after the rest was cleared, or before the first one", async () => {
+    expect(await loadRest(T0)).toBeNull();
+    await saveRest(rest);
+    await saveRest(null);
+    expect(await loadRest(T0)).toBeNull();
+  });
+
+  it.each([
+    "",
+    "null",
+    "not json",
+    "[]",
+    '"rest"',
+    '{"workoutId":"w1"}',
+    '{"workoutId":"w1","timer":null}',
+    `{"workoutId":"w1","timer":{"startedAt":${T0},"endsAt":"soon","readyMs":90000}}`,
+    `{"workoutId":"w1","timer":{"startedAt":${T0},"endsAt":${T0}}}`,
+    `{"timer":{"startedAt":${T0},"endsAt":${T0},"readyMs":90000}}`,
+  ])("reads the unusable value %j as no rest", async (value) => {
+    kv.set("rest", value);
+    expect(await loadRest(T0)).toBeNull();
+  });
+
+  it("keeps the last of two quick changes, even when the first write is slow", async () => {
+    slow.turns = 3;
+    void saveRest(rest);
+    void saveRest(null);
+    expect(await loadRest(T0)).toBeNull();
+    expect(kv.size).toBe(0);
+  });
+});

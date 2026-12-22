@@ -45,7 +45,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Crossing a plate pair (barbell) | Firmer click |
 | Reaching last time's weight | Confirm |
 | Set done | Confirm |
-| Rest timer phase change | One per phase |
+| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front |
 | PR | Success |
 
 Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps each to the platform's effect. Ischys's `haptics.ts` (MIT) already maps semantic haptics to Android system effects, so the Android kit file starts from it.
@@ -61,6 +61,10 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
+- The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and vibrates each time (two pulses, no sound). That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead, so each phase alerts once. The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
+- Without notification permission nothing alerts in the background. The timer in the app works the same.
+- The running rest stays on the phone and doesn't sync. Reopening the app brings it back with the right time, unless its workout is no longer open or the rest was over more than 30 minutes ago. The notification goes away then too. Signing out ends it.
+- Force-stopping the app in Android's settings, or restarting the phone, cancels the alarm. Opening the app sets it again.
 
 ## The PR moment
 

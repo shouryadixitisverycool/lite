@@ -66,7 +66,7 @@ The network is never on the path of logging a set.
 
 1. Tap "set done". The UI updates in the same frame.
 2. One SQLite transaction writes the set and appends a row to the `outbox` table.
-3. The rest timer starts locally and a local notification is scheduled for when it ends.
+3. The rest timer starts locally. On Android its notification appears, and an exact alarm vibrates when the rest ends, even if the app is closed.
 4. `core` checks for a PR against local history.
 5. The sync client sends outbox rows in the background.
 
