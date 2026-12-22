@@ -475,6 +475,28 @@ describe("volume PRs", () => {
         { exerciseId, sides: 1, sets: [[10_000, 15]] },
       ]);
       const hooks = createSqliteHevyPrHooks(db, SAM);
+
+      // The per-set hook, judging day 7's set the way an import does: 150,000
+      // on one arm against day 6's 200,000 on two.
+      const computed = await store.transaction(async (tx) =>
+        hooks.computePrKinds(tx, {
+          setId: nextId(),
+          workoutId: c.workoutId,
+          entryId: c.entryIds[0] as Uuid,
+          exerciseId,
+          customExerciseKind: null,
+          workoutStartedAt: "2026-12-07T09:00:00.000Z",
+          completedAt: "2026-12-07T09:00:00.000Z",
+          type: "normal",
+          weightG: 10_000,
+          reps: 16,
+          durationS: null,
+          distanceM: null,
+          rpe: null,
+        }),
+      );
+      expect(computed).toEqual(["oneRm", "reps"]);
+
       // From day 5, and from day 7 with days 5 and 6 as the SQL baseline.
       for (const [from, expected] of [
         [
