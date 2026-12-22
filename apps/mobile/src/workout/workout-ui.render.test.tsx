@@ -639,6 +639,30 @@ describe("active workout", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("keeps the set tapped last when the pad is slow to save", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 90 kg" }));
+    for (const key of ["1", "0", "0"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    let finishRead = () => {};
+    const read = readWorkout.readActiveWorkout;
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        return read(...args);
+      });
+    await fireEvent.press(screen.getByRole("button", { name: /^Set 3, \d/ }));
+    await fireEvent.press(screen.getByRole("button", { name: /^Set 1, \d/ }));
+    await act(async () => finishRead());
+    expect(await screen.findByLabelText("Set 1 of 3")).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 100_000,
+    });
+  });
+
   it("saves the number on the pad before Finish, and stops if it can't", async () => {
     await open();
     const type100 = async () => {
