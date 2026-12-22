@@ -180,7 +180,7 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const pad = useRef<PadHandle>(null);
-  const { rest, setRest, restDirection, stopwatch, setStopwatch } =
+  const { rest, setRest, endRestOf, restDirection, stopwatch, setStopwatch } =
     useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
@@ -418,7 +418,9 @@ export function WorkoutScreen({
 
   async function toggleNow(entry: EntryView, set: SetRow, fromDeck: boolean) {
     if (set.completedAt !== null) {
-      await write((tx) => app.actions.uncompleteSet(tx, set.id));
+      const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
+      // Its rest goes with it. The rest after a later set stays.
+      if (saved) endRestOf(set.id);
       return;
     }
     const out: { earned: PrKind[] | null } = { earned: null };
@@ -437,7 +439,7 @@ export function WorkoutScreen({
       entry.sets.indexOf(set),
       entry.restSeconds,
     );
-    setRest(workoutId, s === null ? null : startRest(Date.now(), s));
+    setRest(workoutId, s === null ? null : startRest(Date.now(), s), set.id);
     if (earned.length > 0) {
       prSeq.current += 1;
       setPr({

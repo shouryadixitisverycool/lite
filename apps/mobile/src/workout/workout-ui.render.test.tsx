@@ -1120,6 +1120,75 @@ describe("active workout", () => {
       );
     });
 
+    it("ends the rest when the set that started it is unticked, also after a restart", async () => {
+      await open();
+      await logSet2();
+      // A moved rest still belongs to its set.
+      await fireEvent.press(
+        screen.getByRole("button", { name: "15 seconds more" }),
+      );
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Skip rest" });
+      mockRestNotification.hide.mockClear();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(mockRestNotification.hide).toHaveBeenCalled();
+    });
+
+    it("keeps the rest when an earlier set is unticked", async () => {
+      await open();
+      await logSet2();
+      const before = shown();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 1 done" }),
+      );
+      await screen.findByText(/ 1 of 4 sets/);
+      expect(
+        screen.getByRole("checkbox", { name: "Set 1 done" }),
+      ).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      expect(shown()).toEqual(before);
+    });
+
+    it("keeps the next set's rest when the set before is unticked while it saves", async () => {
+      await open();
+      await logSet2();
+      const first = shown();
+      await tick(20_000);
+      // In one act, so the second tap comes after the new rest started and before React drew it.
+      const [next, before] = ["Set 3 done", "Set 2 done"].map((name) =>
+        screen.getByRole("checkbox", { name }),
+      );
+      await act(async () => {
+        next?.props.onClick({});
+        for (
+          let i = 0;
+          i < 200 && saved()?.timer.startedAt === first.startedAt;
+          i++
+        )
+          await Promise.resolve();
+        expect(saved()?.timer.startedAt).not.toBe(first.startedAt);
+        before?.props.onClick({});
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        ).not.toBeChecked(),
+      );
+      expect(
+        screen.getByRole("checkbox", { name: "Set 3 done" }),
+      ).toBeChecked();
+      expect(shown().startedAt).toBeGreaterThanOrEqual(
+        first.startedAt + 20_000,
+      );
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      expect(saved()).not.toBeNull();
+    });
+
     it.each(["Finish", "Discard"])("cancels the alarm on %s", async (way) => {
       await open();
       await logSet2();

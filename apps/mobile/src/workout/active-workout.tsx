@@ -51,8 +51,10 @@ interface ActiveWorkoutState {
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
   rest: RestTimer | null;
-  /** Starts, moves or ends (null) the rest of `workoutId`. */
-  setRest(workoutId: Uuid, timer: RestTimer | null): void;
+  /** Starts, moves or ends (null) the rest of `workoutId`. `setId` is the set that starts it. Without one, the rest keeps its set. */
+  setRest(workoutId: Uuid, timer: RestTimer | null, setId?: Uuid): void;
+  /** Ends the rest if this set started it. */
+  endRestOf(setId: Uuid): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
   stopwatch: Stopwatch | null;
   /** Starts the stopwatch, or ends it (null). The one that ran before it ends without saving its time. */
@@ -101,6 +103,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     undefined,
   );
   const [savedRest, setSavedRest] = useState<SavedRest | null>(null);
+  // The same, before the next render: a set's save can end after the next set started its rest.
+  const latestRest = useRef<SavedRest | null>(null);
   // Null until read. A choice made before the read lands wins over it.
   const [savedDirection, setSavedDirection] = useState<RestDirection | null>(
     null,
@@ -118,7 +122,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         () => {}, // Unreadable: it counts down, as by default.
       ),
       loadRest().then(
-        (r) => setSavedRest((current) => current ?? r),
+        (r) => {
+          latestRest.current ??= r;
+          setSavedRest(latestRest.current);
+        },
         () => {}, // Unreadable: no rest.
       ),
     ]).then(() => setRestLoaded(true));
@@ -128,12 +135,27 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       () => {}, // Unreadable: no stopwatch.
     );
   }, []);
-  const setRest = useCallback((workoutId: Uuid, timer: RestTimer | null) => {
-    const next = timer && { workoutId, timer };
-    setSavedRest(next);
-    // Failing only means a restart forgets this rest, not worth an alert mid-set.
-    saveRest(next).catch(() => {});
-  }, []);
+  const setRest = useCallback(
+    (workoutId: Uuid, timer: RestTimer | null, setId?: Uuid) => {
+      const next = timer && {
+        workoutId,
+        setId: setId ?? latestRest.current?.setId ?? null,
+        timer,
+      };
+      latestRest.current = next;
+      setSavedRest(next);
+      // Failing only means a restart forgets this rest, not worth an alert mid-set.
+      saveRest(next).catch(() => {});
+    },
+    [],
+  );
+  const endRestOf = useCallback(
+    (setId: Uuid) => {
+      const current = latestRest.current;
+      if (current?.setId === setId) setRest(current.workoutId, null);
+    },
+    [setRest],
+  );
   const setStopwatch = useCallback((next: Stopwatch | null) => {
     setSavedStopwatch(next);
     // Failing only means a restart forgets this time, not worth an alert mid-set.
@@ -202,6 +224,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       refresh,
       rest,
       setRest,
+      endRestOf,
       stopwatch,
       setStopwatch,
       restDirection,
@@ -213,6 +236,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       refresh,
       rest,
       setRest,
+      endRestOf,
       stopwatch,
       setStopwatch,
       restDirection,
