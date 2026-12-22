@@ -62,6 +62,14 @@ const SPOTS: readonly (readonly [number, number])[] = [
   [0.54, -4.6],
 ];
 const MINE: readonly [number, number] = [0, 0.75];
+/** Where the nth person stands. Past the hand-placed spots the crowd goes on in rows. */
+const placeOf = (n: number): readonly [number, number] =>
+  SPOTS[n] ?? [
+    (((n - SPOTS.length) % 4) - 1.5) * 1.08,
+    -5.8 - Math.floor((n - SPOTS.length) / 4) * 1.2,
+  ];
+/** How long you stand together after walking up, hands meeting included. */
+const MEET_MS = 2100;
 const EMPTY = "empty-spot";
 const ACTIVITY_DAYS = 14;
 
@@ -95,6 +103,16 @@ export default function CrewScreen() {
   const { added } = useLocalSearchParams<{ added?: string }>();
   const [near, setNear] = useState<string | null>(null);
   const [meet, setMeet] = useState<string | null>(null);
+  // Hands met, then both of you go back to what you were doing.
+  useEffect(() => {
+    if (meet === null) return;
+    const t = setTimeout(() => setMeet(null), MEET_MS);
+    return () => clearTimeout(t);
+  }, [meet]);
+  /** When you last answered each friend, while other hands are still up. */
+  const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(
+    new Map(),
+  );
   const [seenAt, setSeenAt] = useState(Number.POSITIVE_INFINITY);
   useEffect(() => {
     void reactionsSeenAt().then(setSeenAt, () => setSeenAt(0));
@@ -122,10 +140,14 @@ export default function CrewScreen() {
     () =>
       new Set(
         crew.reactions
-          .filter((r) => Date.parse(r.updatedAt ?? "") > seenAt)
+          .filter(
+            (r) =>
+              Date.parse(r.updatedAt ?? "") >
+              Math.max(seenAt, answered.get(r.reactorId) ?? 0),
+          )
           .map((r) => r.reactorId),
       ),
-    [crew.reactions, seenAt],
+    [answered, crew.reactions, seenAt],
   );
   const order = useMemo(
     () => [me.id, ...people.map((f) => f.owner.userId), EMPTY],
@@ -144,15 +166,14 @@ export default function CrewScreen() {
     : null;
   const figures = useMemo<FigureSpec[]>(() => {
     const spotOf = (id: string) =>
-      id === me.id
-        ? MINE
-        : (SPOTS[(order.indexOf(id) - 1) % SPOTS.length] ?? MINE);
+      id === me.id ? MINE : placeOf(order.indexOf(id) - 1);
     const out: FigureSpec[] = [];
     if (meet !== null && order.includes(meet)) {
       const pair = meeting(
         { person: me, heat: crew.heatOf(me.id) },
         { person: personOf(meet), heat: crew.heatOf(meet) },
         spotOf(meet),
+        spotOf(meet)[0] < MINE[0] ? "right" : "left",
       );
       out.push(...pair);
     } else {
@@ -211,16 +232,16 @@ export default function CrewScreen() {
     });
     const host = out.find((f) => f.id === at);
     if (!host) return out;
-    // Whoever is in the way steps aside. People further back stay put.
-    const clear = meet === at ? 1.7 : 1.35;
+    // Whoever is in the way steps aside. People further back stay put, except
+    // behind two people meeting, where only their hands should catch the eye.
+    const met = meet === at;
+    const [cx, cz] = met ? spotOf(host.id) : host.at;
+    const clear = met ? 1.9 : 1.35;
     return out.map((f) => {
-      const dx = f.at[0] - host.at[0];
-      if (f === host || (f.id === me.id && meet === at)) return f;
-      if (f.at[1] < host.at[1] - 0.3 || Math.abs(dx) >= clear) return f;
-      return {
-        ...f,
-        at: [host.at[0] + (dx < 0 ? -clear : clear), f.at[1]] as const,
-      };
+      const dx = f.at[0] - cx;
+      if (f === host || (f.id === me.id && met)) return f;
+      if ((!met && f.at[1] < cz - 0.3) || Math.abs(dx) >= clear) return f;
+      return { ...f, at: [cx + (dx < 0 ? -clear : clear), f.at[1]] as const };
     });
   }, [
     app.ownerId,
@@ -253,9 +274,7 @@ export default function CrewScreen() {
     }
     const f = figures.find((x) => x.id === at);
     const [x, z] =
-      meet === at
-        ? (SPOTS[(order.indexOf(at) - 1) % SPOTS.length] ?? MINE)
-        : (f?.at ?? MINE);
+      meet === at ? placeOf(order.indexOf(at) - 1) : (f?.at ?? MINE);
     const tall = moveOf(f?.move ?? "idle").tall ?? 1.86;
     return {
       at: [x, Math.max(0.85, tall / 2), z],
@@ -281,6 +300,7 @@ export default function CrewScreen() {
         ...crew.reactions.map((r) => Date.parse(r.updatedAt ?? "") || 0),
       );
       // Only this friend's hand goes down; others keep theirs up until you get to them.
+      setAnswered((a) => new Map(a).set(id, newest));
       if (hands.size === 1) {
         setSeenAt(newest);
         void markReactionsSeen(newest).catch(() => {});

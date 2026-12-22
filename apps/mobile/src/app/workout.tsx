@@ -425,11 +425,14 @@ function Training({
 
   const swipe = useRef(goBy);
   swipe.current = goBy;
+  // A browser still clicks what a swipe started on. A phone cancels it by itself.
+  const swipedAt = useRef(0);
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) =>
         Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderRelease: (_, g) => {
+        swipedAt.current = Date.now();
         if (Math.abs(g.dx) > 40) swipe.current(g.dx < 0 ? 1 : -1);
       },
     }),
@@ -542,12 +545,13 @@ function Training({
                   label={name}
                   hint="Opens its page"
                   give={0.98}
-                  onPress={() =>
+                  onPress={() => {
+                    if (Date.now() - swipedAt.current < 80) return;
                     router.push({
                       pathname: "/exercises/[id]",
                       params: { id: entry.exerciseId },
-                    })
-                  }
+                    });
+                  }}
                   style={styles.name}
                 >
                   <T

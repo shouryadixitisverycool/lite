@@ -109,7 +109,11 @@ export function T({
     <RNText
       maxFontSizeMultiplier={as === "huge" || as === "big" ? 1.15 : 1.5}
       {...rest}
-      style={[TYPE[as], { color, fontVariant: ["tabular-nums"] }, style]}
+      style={[
+        TYPE[as],
+        { color, fontVariant: ["tabular-nums"], userSelect: "none" },
+        style,
+      ]}
     />
   );
 }

@@ -6,7 +6,7 @@ import {
 } from "@lite/core";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { type ScrollViewInstance, StyleSheet, View } from "react-native";
 import { useCrew } from "@/crew/crew-store";
 import { Gone } from "@/crew/gone";
 import { heatOf, muscleIndex, readMuscles } from "@/crew/heat";
@@ -87,6 +87,7 @@ export default function FriendWorkoutScreen() {
   const lift = latest ? resolveExercise(latest) : null;
   const move = moveFor(lift);
   const before = useRef<number | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => {
     if (!detail) return;
     if (before.current !== null && count > before.current) {
@@ -166,6 +167,7 @@ export default function FriendWorkoutScreen() {
   }));
   return (
     <Place
+      scrollRef={scroll}
       person={person}
       figures={figures}
       camera={camera}
@@ -279,6 +281,8 @@ export default function FriendWorkoutScreen() {
           });
           setFive(on);
           if (on) {
+            // The set is down the page; the hands meet at the top of it.
+            scroll.current?.scrollTo({ y: 0, animated: !stage.calm });
             slap(me.id, person.id, 550);
             setTimeout(() => setFive(false), 2600);
           }

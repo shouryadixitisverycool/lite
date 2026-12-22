@@ -9,7 +9,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useCrew } from "@/crew/crew-store";
 import { heatForExercise } from "@/crew/heat";
@@ -160,9 +160,13 @@ export default function LeaderboardsScreen() {
     return [];
   }, [app.ownerId, fresh, hidden, unit]);
 
+  // While the next board loads people stay where they are, then walk to their new places.
+  const last = useRef(standing);
+  if (fresh) last.current = standing;
+  const posed = last.current;
   const figures = useMemo<FigureSpec[]>(
     () =>
-      standing.slice(0, PLACES.length).map((s, i) => ({
+      posed.slice(0, PLACES.length).map((s, i) => ({
         id: s.id,
         person: crew.personOf(s.id),
         at: PLACES[i] ?? [0, 0],
@@ -173,27 +177,27 @@ export default function LeaderboardsScreen() {
         move: i === 0 && s.height > 0 ? "cheer" : "idle",
         hold: 0,
       })),
-    [crew.heatOf, crew.personOf, standing],
+    [crew.heatOf, crew.personOf, posed],
   );
   const camera = useMemo<CameraSpec>(
     () => ({
       at: [
-        standing.length === 2 ? -0.42 : standing.length === 4 ? -0.3 : 0,
-        1.42,
+        posed.length === 2 ? -0.42 : posed.length === 4 ? -0.3 : 0,
+        1.7,
         -0.2,
       ],
-      height: 3.15,
+      height: 3.55,
       width:
-        standing.length > 4
+        posed.length > 4
           ? 4.1
-          : standing.length > 3
+          : posed.length > 3
             ? 3.45
-            : standing.length > 2
-              ? 2.5
-              : 1.9,
+            : posed.length > 2
+              ? 3.1
+              : 2.3,
       pitch: 0.16,
     }),
-    [standing.length],
+    [posed.length],
   );
   const quick = [
     ...new Set([

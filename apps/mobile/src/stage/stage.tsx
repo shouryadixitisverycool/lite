@@ -232,6 +232,8 @@ export function BodyTouch({
   const tap = useTapGesture({
     runOnJS: true,
     maxDuration: 400,
+    // A quick flick is a turn or a swipe, never a tap on whatever it started on.
+    maxDistance: 12,
     onDeactivate: (e) => {
       const hit = stage.pick(
         e.absoluteX,

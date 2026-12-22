@@ -133,6 +133,8 @@ function Doorstep({
   const insets = useSafeAreaInsets();
   const room = useRoomColors(NEWCOMER);
   const window = Math.round(height * open);
+  // The splash may have left you with your back turned.
+  useEffect(() => stage.unspin(NEWCOMER.id), []);
   useSceneNow(
     useMemo(
       () => ({
