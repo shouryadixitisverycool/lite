@@ -9,7 +9,7 @@ module.exports = {
   // renderRouter lazily transforms src/app/* and @lite/core inside the test body,
   // which can approach Jest's 5 s default on a cold cache.
   testTimeout: 30_000,
-  resolver: "react-native-worklets/jest/resolver",
+  resolver: "<rootDir>/jest.resolver.cjs",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.cjs"],
   cacheDirectory: "<rootDir>/.jest-cache",
 };

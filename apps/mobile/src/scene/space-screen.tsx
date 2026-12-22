@@ -534,22 +534,20 @@ export function SpaceScreen() {
             added={added}
             people={people}
           />
-          {people && (
-            <Lanes
-              friends={friends}
-              data={data}
-              tilt={tilt}
-              up={up}
-              floorY={floorY}
-              top={top}
-              nowMs={nowMs + data.offsetMs}
-              refresh={refresh}
-              onRaise={() => {
-                Haptic.zoomOut();
-                raise(!up);
-              }}
-            />
-          )}
+          <Lanes
+            friends={friends}
+            data={data}
+            tilt={tilt}
+            up={up}
+            floorY={floorY}
+            top={top}
+            nowMs={nowMs + data.offsetMs}
+            refresh={refresh}
+            onRaise={() => {
+              Haptic.zoomOut();
+              raise(!up);
+            }}
+          />
           <Dock
             bottom={height - sceneH}
             training={training}

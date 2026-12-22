@@ -7,7 +7,7 @@ import {
   type SyncStoreTx,
   type Uuid,
 } from "@lite/core";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -41,6 +41,9 @@ import { type RestTimer, startRest, useRestSignals } from "./rest";
 import { WorkoutFinishedError } from "./set-actions";
 
 const now = () => new Date().toISOString();
+
+/** How long a new record stays up. */
+const PR_MS = 6_000;
 
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
@@ -249,6 +252,8 @@ function useSession(
 ): Session | null {
   const app = useAppStore();
   const router = useRouter();
+  const path = useRef("");
+  path.current = usePathname();
   const edits = useMemo(() => workoutEdits(app), [app]);
   const drafts = useDrafts();
   const [pending, setPending] = useState<ReadonlyMap<Uuid, Pending>>(new Map());
@@ -318,6 +323,19 @@ function useSession(
       setPr(null);
   }, [pr, view]);
 
+  // Discarding drops unsaved text. The fields unmount after the workout is
+  // gone, so saving starts again with the next workout, not before.
+  const openId = view?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workout changes
+  useEffect(() => drafts.keep(), [openId, drafts]);
+
+  // Then it gets out of the way of the next set.
+  useEffect(() => {
+    if (!pr) return;
+    const t = setTimeout(() => setPr(null), PR_MS);
+    return () => clearTimeout(t);
+  }, [pr]);
+
   return useMemo<Session | null>(() => {
     if (!view) return null;
     const workoutId = view.id;
@@ -345,7 +363,6 @@ function useSession(
       void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
         // Still here, so later edits save as usual.
         if (!saved) return drafts.keep();
-        drafts.keep();
         setRest(null);
         setPr(null);
         setFocused(null);
@@ -518,6 +535,8 @@ function useSession(
             setPr(null);
             setFocused(null);
             Haptic.land();
+            // You went somewhere else while it saved. Don't cover that.
+            if (path.current !== "/") return;
             router.push({
               pathname: "/history/[id]",
               params: { id: workoutId, fresh: "1" },

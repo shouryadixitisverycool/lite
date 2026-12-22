@@ -62,6 +62,8 @@ export function Lanes({
   onRaise: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
+  const router = useRouter();
   const live = friends.filter(
     (f) => f.overview.activity.kind === "training_now",
   );
@@ -85,6 +87,11 @@ export function Lanes({
           }
           style={styles.handleRow}
         >
+          {!up && friends.length === 0 && (
+            <View style={[styles.initial, styles.nobody]}>
+              <Glyph name="plus" size={16} />
+            </View>
+          )}
           {!up &&
             friends.slice(0, 4).map((f) => {
               const on = f.overview.activity.kind === "training_now";
@@ -114,6 +121,24 @@ export function Lanes({
         importantForAccessibility={up ? "auto" : "no-hide-descendants"}
         aria-hidden={!up}
       >
+        {friends.length === 0 && (
+          <Pressable
+            onPress={() => router.push("/add-friend")}
+            accessibilityRole="button"
+            accessibilityLabel="Add your first friend"
+            style={[
+              styles.ghost,
+              {
+                top:
+                  lanePlace(1, 2, 1, floorY, top).y - laneGap(2, floorY, top),
+                height: laneGap(2, floorY, top),
+              },
+            ]}
+          >
+            <Glyph name="person" size={30} color={c.muted} />
+            <Glyph name="plus" size={22} color={c.muted} />
+          </Pressable>
+        )}
         {friends.map((f, i) => (
           <Row
             key={f.overview.owner.userId}
@@ -283,6 +308,25 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
+  },
+  nobody: {
+    backgroundColor: "transparent",
+    borderWidth: 2,
+    borderStyle: "dashed",
+    borderColor: c.muted,
+  },
+  // Where a friend would stand.
+  ghost: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    borderWidth: 2,
+    borderStyle: "dashed",
+    borderColor: c.muted,
   },
   initialOn: { backgroundColor: c.success, height: 34 },
   initialText: { fontSize: 17, lineHeight: 20, fontWeight: "800" },

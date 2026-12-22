@@ -28,12 +28,8 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  type AlertButton,
-  AppState,
-} from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
+import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -298,6 +294,7 @@ function installFakeServer() {
         };
         return json(200, res);
       }
+      if (url.pathname === "/v1/devices") return json(200, { devices: [] });
       unhandled.push(`${method} ${input}`);
       throw new Error(`Unhandled fetch ${method} ${input}`);
     },
@@ -334,23 +331,12 @@ const row = (sql: string, ...params: string[]) =>
     .prepare(sql)
     .get(...params);
 
-/** Presses the button named `text` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
+/** Answers the open question by pressing one of its buttons. */
+const answer = async (text: string) =>
+  fireEvent.press(await screen.findByRole("button", { name: text }));
 
 describe("active workout", () => {
   let consoleErrors: string[] = [];
-  let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
 
@@ -377,7 +363,7 @@ describe("active workout", () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
-    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    alertStore.reset();
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       consoleErrors.push(format(...args));
@@ -407,15 +393,104 @@ describe("active workout", () => {
       throw new Error(`Unhandled fetches:\n${unhandled.join("\n")}`);
   });
 
+  /** Opens the app on the set in hand. */
   async function open() {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText("1/4 sets")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Log set 2" }),
+    ).toBeTruthy();
     return router;
   }
 
-  it("edits the title and notes, reorders exercises, overrides rest and adds an exercise note", async () => {
+  /** Steps through the zoom control. */
+  async function zoom(to: "Set" | "Lift" | "Session" | "Week" | "Year") {
+    await fireEvent.press(screen.getByRole("tab", { name: `${to} view` }));
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+  }
+
+  async function openSession() {
+    const router = await open();
+    await zoom("Session");
+    expect(await screen.findByText("1/4")).toBeTruthy();
+    return router;
+  }
+
+  const menuFor = async (name: string) =>
+    fireEvent.press(screen.getByRole("button", { name: `${name} options` }));
+
+  const savedSet = (id: Uuid) =>
+    row(
+      "SELECT weight_g, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+      id,
+    );
+
+  it("logs a planned set in one press, starts the rest and moves to the next set", async () => {
     await open();
+    expect(screen.getByLabelText("Weight").props.accessibilityValue.text).toBe(
+      "90 kilograms, 35 per side",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 2" }));
+    // On screen before the save lands.
+    expect(screen.getByRole("button", { name: "Log set 3" })).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest, .*Tap to skip$/)).toBeTruthy();
+    await waitFor(() =>
+      expect(savedSet(SET_HEAVY)).toEqual({
+        weight_g: 90_000,
+        reps: 5,
+        done: 1,
+      }),
+    );
+
+    // The empty third set takes over what you just did, and saves it.
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 3" }));
+    await waitFor(() =>
+      expect(savedSet(SET_EMPTY)).toEqual({
+        weight_g: 90_000,
+        reps: 5,
+        done: 1,
+      }),
+    );
+
+    await fireEvent.press(screen.getByLabelText(/^Rest, .*Tap to skip$/));
+    expect(await screen.findByLabelText("Start a rest")).toBeTruthy();
+  });
+
+  it("steps weight and reps without a gesture, types exact numbers, and undoes a set", async () => {
+    await open();
+    const step = (label: string, actionName: string) =>
+      fireEvent(screen.getByLabelText(label), "accessibilityAction", {
+        nativeEvent: { actionName },
+      });
+    await step("Reps", "increment");
+    await waitFor(() =>
+      expect(savedSet(SET_HEAVY)).toMatchObject({ reps: 6 }),
+    );
+    await step("Weight", "decrement");
+    await waitFor(() =>
+      expect(Number(savedSet(SET_HEAVY)?.weight_g)).toBeLessThan(90_000),
+    );
+
+    await fireEvent.press(screen.getByLabelText("Weight"));
+    for (const k of ["8", "2", ".", "5"])
+      await fireEvent.press(screen.getByRole("button", { name: k }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(savedSet(SET_HEAVY)).toMatchObject({ weight_g: 82_500 }),
+    );
+
+    // Back to the first set, already logged, from the row of sets.
+    await fireEvent(screen.getByLabelText("Sets"), "accessibilityAction", {
+      nativeEvent: { actionName: "decrement" },
+    });
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Undo set 1" }),
+    );
+    await waitFor(() => expect(savedSet(SET_DONE)).toMatchObject({ done: 0 }));
+  });
+
+  it("edits the title and notes, reorders exercises, overrides rest and adds an exercise note", async () => {
+    await openSession();
 
     const title = screen.getByLabelText("Workout title");
     await fireEvent.changeText(title, "Upper A");
@@ -426,9 +501,8 @@ describe("active workout", () => {
       }),
     );
 
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add workout notes" }),
-    );
+    await menuFor(BENCH_NAME);
+    await fireEvent.press(screen.getByRole("button", { name: "Workout note" }));
     const notes = await screen.findByLabelText("Workout notes");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
@@ -439,9 +513,7 @@ describe("active workout", () => {
     );
 
     // Bench is first, so it can only move down.
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
-    );
+    await menuFor(BENCH_NAME);
     expect(
       screen.getByRole("button", { name: `Move ${BENCH_NAME} up` }).props
         .accessibilityState,
@@ -460,11 +532,11 @@ describe("active workout", () => {
     );
 
     // Rest override, from the exercise's menu.
+    await menuFor(ROW_NAME);
+    await fireEvent.press(screen.getByRole("button", { name: "Rest length" }));
     await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME} options` }),
+      await screen.findByRole("button", { name: "Rest 2:00" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Rest timer" }));
-    await fireEvent.press(await screen.findByRole("button", { name: "2:00" }));
     await waitFor(() =>
       expect(
         row(
@@ -473,15 +545,11 @@ describe("active workout", () => {
         ),
       ).toEqual({ rest_seconds: 120 }),
     );
-    expect(await screen.findByText(/Rest 2:00$/)).toBeTruthy();
+    expect(await screen.findByText("2:00")).toBeTruthy();
 
     // An exercise note.
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME} options` }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add exercise note" }),
-    );
+    await menuFor(ROW_NAME);
+    await fireEvent.press(screen.getByRole("button", { name: "Note" }));
     const note = await screen.findByLabelText(`${ROW_NAME} note`);
     await fireEvent.changeText(note, "Strap on");
     await fireEvent(note, "blur");
@@ -492,12 +560,13 @@ describe("active workout", () => {
     );
   });
 
-  it("changes a set's type from its badge and deletes a set", async () => {
+  it("changes a set's type and deletes a set", async () => {
     await open();
-
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Set 2, Normal" }),
-    );
+    const options = () =>
+      fireEvent.press(
+        screen.getByRole("button", { name: "Set, rest and exercise options" }),
+      );
+    await options();
     expect(
       screen.getByRole("button", { name: "Normal" }).props.accessibilityState,
     ).toMatchObject({ selected: true });
@@ -509,178 +578,163 @@ describe("active workout", () => {
     );
     // Warm-ups get a W, and the next normal set counts on from 1.
     expect(
-      await screen.findByRole("button", { name: "Set W, Warm-up" }),
+      await screen.findByRole("button", { name: "Log set W" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Set 2, Normal" })).toBeTruthy();
 
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Set 2, Normal" }),
-    );
+    await options();
     await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
+    await answer("Delete");
     await waitFor(() =>
       expect(
-        row("SELECT id FROM sets WHERE id = ?", SET_EMPTY),
+        row("SELECT id FROM sets WHERE id = ?", SET_HEAVY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText("1/3 sets")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Log set 2" }),
+    ).toBeTruthy();
 
-    // A logged set asks first. Bench's set 1 is the first "Set 1" (rows has one too).
-    const [benchSet1] = screen.getAllByRole("button", {
-      name: "Set 1, Normal",
-    });
-    if (!benchSet1) throw new Error("no bench set 1");
-    await fireEvent.press(benchSet1);
-    await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete this set?",
-      "It's logged, and you can't undo this.",
-      expect.anything(),
-      expect.anything(),
+    // A logged set says so.
+    await zoom("Session");
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 1, 80 kg × 5, done" }),
     );
-    await pressAlert(alertSpy, "Delete");
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    await options();
+    await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
+    expect(await screen.findByText("Delete this set?")).toBeTruthy();
+    expect(screen.getByText("It's logged. No undo.")).toBeTruthy();
+    await answer("Delete");
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
     );
-    expect(await screen.findByText("0/2 sets")).toBeTruthy();
+    await zoom("Session");
+    expect(await screen.findByText("0/2")).toBeTruthy();
+  });
+
+  it("deletes on a full hold without asking, and does nothing when let go early", async () => {
+    await openSession();
+    const hold = screen.getByRole("button", { name: "Discard workout" });
+    await fireEvent(hold, "pressIn");
+    await act(() => jest.advanceTimersByTimeAsync(400));
+    await fireEvent(hold, "pressOut");
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeTruthy();
+
+    await fireEvent(hold, "pressIn");
+    await act(() => jest.advanceTimersByTimeAsync(800));
+    await waitFor(() =>
+      expect(
+        row("SELECT id FROM workouts WHERE id = ?", ACTIVE),
+      ).toBeUndefined(),
+    );
+    expect(screen.queryByText("Discard workout?")).toBeNull();
   });
 
   it("asks before removing an exercise with logged sets", async () => {
-    await open();
+    await openSession();
     // A note typed but never blurred goes with the exercise, without an error.
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add exercise note" }),
-    );
+    await menuFor(BENCH_NAME);
+    await fireEvent.press(screen.getByRole("button", { name: "Note" }));
     await fireEvent.changeText(
       await screen.findByLabelText(`${BENCH_NAME} note`),
       "Typed, then removed",
     );
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
-    );
+    await menuFor(BENCH_NAME);
     await fireEvent.press(
       screen.getByRole("button", { name: `Remove ${BENCH_NAME}` }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      `Remove ${BENCH_NAME}?`,
-      "Its 1 logged set will be deleted.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Remove");
+    expect(await screen.findByText(`Remove ${BENCH_NAME}?`)).toBeTruthy();
+    expect(screen.getByText("Deletes 1 logged set.")).toBeTruthy();
+    await answer("Remove");
     await waitFor(() =>
       expect(
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText("0/1 sets")).toBeTruthy();
-    expect(alertSpy).not.toHaveBeenCalledWith(
-      "Couldn't save",
-      expect.anything(),
-    );
+    expect(await screen.findByText("0/1")).toBeTruthy();
+    expect(screen.queryByText("Couldn't save")).toBeNull();
 
     // Rows has nothing logged, so it goes without asking.
-    const alerts = alertSpy.mock.calls.length;
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME} options` }),
-    );
+    await menuFor(ROW_NAME);
     await fireEvent.press(
       screen.getByRole("button", { name: `Remove ${ROW_NAME}` }),
     );
-    expect(await screen.findByText("Empty workout")).toBeTruthy();
-    expect(alertSpy.mock.calls.length).toBe(alerts);
+    expect(await screen.findByText("0/0")).toBeTruthy();
+    expect(screen.queryByText(`Remove ${ROW_NAME}?`)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
   });
 
+  const RECORD = /^(New .* PRs?|\d+ new PRs)$/;
+
   it("celebrates a PR from a live tap, and never from a pull", async () => {
-    const haptics = require("expo-haptics") as {
-      notificationAsync: jest.Mock;
-    };
     await open();
-    expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
+    expect(screen.queryByText(RECORD)).toBeNull();
 
     // 90 kg × 5 beats last week's 80 kg × 5.
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 2" }));
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
-    expect(
-      screen.getByText(`${BENCH_NAME} · 90 kg × 5 · e1RM 105 kg`),
-    ).toBeTruthy();
-    expect(screen.getByLabelText("PR: Weight, e1RM, Volume")).toBeTruthy();
-    expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
+    await fireEvent.press(screen.getByLabelText("3 new PRs. Tap to dismiss"));
+    expect(screen.queryByText(RECORD)).toBeNull();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
-    expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
-
-    // Another phone gives the first set a PR. The badge shows; the banner doesn't.
+    // Another phone gives the first set a PR. The set shows it, without a party.
     net.server.next = [
       { ...active(["reps"]), updatedAt: new Date(NOW + 1000).toISOString() },
     ];
     await net.changed();
-    await waitFor(() => expect(screen.getByLabelText("PR: Reps")).toBeTruthy());
-    expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
+    await zoom("Session");
+    expect(
+      await screen.findByRole("button", {
+        name: "Set 1, 80 kg × 5, done, record",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(RECORD)).toBeNull();
   });
 
-  it("hides the PR banner on its own after a few seconds", async () => {
+  it("hides the PR on its own after a few seconds", async () => {
     await open();
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 2" }));
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(6_500));
-    expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
+    expect(screen.queryByText(RECORD)).toBeNull();
   });
 
   it("finishes after naming the sets it drops, then opens the summary", async () => {
-    const router = await open();
+    const router = await openSession();
     // A note typed with the keyboard still up, never blurred, still saves.
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add workout notes" }),
-    );
+    await menuFor(BENCH_NAME);
+    await fireEvent.press(screen.getByRole("button", { name: "Workout note" }));
     await fireEvent.changeText(
       await screen.findByLabelText("Workout notes"),
       "Typed then finished",
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Workout options" }),
-    );
-    await fireEvent.press(
       screen.getByRole("button", { name: "Finish workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Finish workout?",
-      "Finish and drop 3 sets you didn't do?",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Finish");
+    expect(await screen.findByText("Finish and drop 3 sets?")).toBeTruthy();
+    await answer("Finish");
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
     );
-    expect(await screen.findByText("vs last time")).toBeTruthy();
     expect(
       row(
-        "SELECT finished_at IS NOT NULL AS done FROM workouts WHERE id = ?",
+        "SELECT finished_at IS NOT NULL AS done, notes FROM workouts WHERE id = ?",
         ACTIVE,
       ),
-    ).toEqual({ done: 1 });
-    expect(row("SELECT notes FROM workouts WHERE id = ?", ACTIVE)).toEqual({
-      notes: "Typed then finished",
-    });
+    ).toEqual({ done: 1, notes: "Typed then finished" });
   });
 
   it("finishes without covering a screen the user opened meanwhile", async () => {
-    const router = await open();
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Workout options" }),
-    );
+    const router = await openSession();
     await fireEvent.press(
       screen.getByRole("button", { name: "Finish workout" }),
     );
+    expect(await screen.findByText("Finish and drop 3 sets?")).toBeTruthy();
     // The user moves on before the finish lands, as a slow write lets them.
     await act(async () => {
       expoRouter.push("/exercises");
     });
     await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
-    await pressAlert(alertSpy, "Finish");
+    await answer("Finish");
     await waitFor(() =>
       expect(
         row(
@@ -693,8 +747,8 @@ describe("active workout", () => {
     expect(router.getPathname()).toBe("/exercises");
   });
 
-  it("discards the workout after confirming and goes back to Home", async () => {
-    await open();
+  it("discards the workout after confirming and goes back out to today", async () => {
+    await openSession();
     // A title typed but never blurred goes with the workout, without an error.
     await fireEvent.changeText(
       screen.getByLabelText("Workout title"),
@@ -703,20 +757,31 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Discard workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard workout?",
-      "This deletes the workout and its 1 logged set. You can't undo this.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Discard");
+    expect(await screen.findByText("Discard workout?")).toBeTruthy();
+    expect(screen.getByText("Deletes 1 logged set. No undo.")).toBeTruthy();
+    await answer("Discard");
     expect(
-      await screen.findByRole("button", { name: "Start empty workout" }),
+      await screen.findByRole("button", { name: "Start an empty workout" }),
     ).toBeTruthy();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();
-    expect(alertSpy).not.toHaveBeenCalledWith(
-      "Couldn't save",
-      expect.anything(),
+    expect(screen.queryByText("Couldn't save")).toBeNull();
+  });
+
+  it("keeps the rest running on other screens, one press from the set", async () => {
+    const router = await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 2" }));
+    await act(async () => {
+      expoRouter.push("/settings");
+    });
+    await waitFor(() => expect(router.getPathname()).toBe("/settings"));
+    await act(() => jest.advanceTimersByTimeAsync(10_000));
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Back to your workout, rest 1:/ }),
     );
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(
+      await screen.findByRole("button", { name: "Log set 3" }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest, .*Tap to skip$/)).toBeTruthy();
   });
 });
