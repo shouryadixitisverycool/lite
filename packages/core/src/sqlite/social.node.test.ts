@@ -466,6 +466,83 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     expect(inspect.getOutbox()).toEqual([]);
   });
 
+  it("drops a refused reaction and the change after it without a sync error", async () => {
+    const { store, inspect } = await open();
+    await applyPage(store, page({ workouts: [workout(0x100, BEN)] }), true);
+    const tap = { ownerId: CAL, targetOwnerId: BEN, workoutId: u(0x100) };
+    await store.transaction(async (tx) => {
+      await toggleReaction(tx, calWriter, tap);
+      await toggleReaction(tx, calWriter, { ...tap, emoji: "🔥" });
+    });
+    const sent = inspect.getOutbox();
+    expect(sent).toHaveLength(2);
+    const outcome = await store.transaction((tx) =>
+      applyPushResponseInTx(
+        tx,
+        sent,
+        {
+          rev: 1,
+          results: sent.map(
+            (o, i): PushOpResult => ({
+              opId: o.opId,
+              status: "rejected",
+              code: i === 0 ? "forbidden" : "not_found",
+              message: "refused",
+              current: null,
+            }),
+          ),
+        },
+        { selfUserId: CAL, nowMs: NOW_MS, generateId: () => u(0x900) },
+      ),
+    );
+    expect(outcome.syncErrorCount).toBe(0);
+    expect(inspect.listReactions()).toEqual([]);
+    expect(inspect.getOutbox()).toEqual([]);
+  });
+
+  it("still takes a reaction back after the server refused a change to it", async () => {
+    const { store, inspect } = await open();
+    await applyPage(
+      store,
+      page({
+        workouts: [workout(0x100, BEN, { reactions: [clap(CAL, u(0x100))] })],
+      }),
+      true,
+    );
+    const tap = { ownerId: CAL, targetOwnerId: BEN, workoutId: u(0x100) };
+    await store.transaction((tx) =>
+      toggleReaction(tx, calWriter, { ...tap, emoji: "🔥" }),
+    );
+    const sent = inspect.getOutbox();
+    // Taken back while that push is out.
+    await store.transaction((tx) =>
+      toggleReaction(tx, calWriter, { ...tap, emoji: "🔥" }),
+    );
+    await store.transaction((tx) =>
+      applyPushResponseInTx(
+        tx,
+        sent,
+        {
+          rev: 1,
+          results: sent.map(
+            (o): PushOpResult => ({
+              opId: o.opId,
+              status: "rejected",
+              code: "forbidden",
+              message: "workout is not available",
+              current: null,
+            }),
+          ),
+        },
+        { selfUserId: CAL, nowMs: NOW_MS, generateId: () => u(0x900) },
+      ),
+    );
+    expect(inspect.listReactions()).toEqual([]);
+    expect(inspect.getOutbox().map((o) => o.fields)).toEqual([
+      { removed: true },
+    ]);
+  });
+
   it("hands back a comment still in the outbox when its workout turns out to be deleted", async () => {
     const { store, inspect } = await open();
     await applyPage(store, page({ workouts: [workout(0x100, CAL)] }), true);

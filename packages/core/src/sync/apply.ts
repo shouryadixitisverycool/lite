@@ -817,6 +817,14 @@ export interface ApplyPushResponseOptions {
   generateId: () => Uuid;
 }
 
+/** A change that only removes a reaction, which the server always accepts. */
+function isReactionTakeBack(op: OutboxEntry): boolean {
+  return (
+    op.fields?.removed === true &&
+    Object.keys(op.fields).every((key) => key === "removed")
+  );
+}
+
 /**
  * Applies a push response in one atomic transaction in strict phases:
  * 1. Delete every outbox row whose op came back applied, duplicate, or rejected.
@@ -1178,7 +1186,10 @@ export async function applyPushResponseInTx(
 
     if (
       sentOp.entity === "reaction" &&
-      (result.code === "forbidden" || result.code === "invalid")
+      // `not_found` is a change to a reaction whose create was just refused.
+      (result.code === "forbidden" ||
+        result.code === "invalid" ||
+        result.code === "not_found")
     ) {
       // Check whether a newer independent reaction create is queued for the same row.
       const remaining = await tx.listOutbox();
@@ -1190,8 +1201,14 @@ export async function applyPushResponseInTx(
           typeof op.fields.workoutId === "string",
       );
       if (!hasNewerFullCreate) {
-        if (rowOps.length > 0) {
-          await tx.deleteOutboxByOpIds(rowOps.map((op) => op.opId));
+        // After a refused change the old reaction is still on the server, so a
+        // queued take-back must go out, or it returns with the workout.
+        const wasChange = typeof sentOp.fields?.workoutId !== "string";
+        const toDrop = rowOps.filter(
+          (op) => !(wasChange && isReactionTakeBack(op)),
+        );
+        if (toDrop.length > 0) {
+          await tx.deleteOutboxByOpIds(toDrop.map((op) => op.opId));
         }
         await tx.deleteReaction(sentOp.rowId);
       }

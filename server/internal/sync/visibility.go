@@ -25,7 +25,8 @@ type counters struct {
 }
 
 // socialOwners returns the friends whose workouts the reaction and comment ops
-// touch. It runs before any lock is held: a workout's owner never changes, and
+// touch. It sets the statement timeout, being the first query of its push. It
+// runs before any lock is held: a workout's owner never changes, and
 // applying the ops checks everything again under the locks.
 func socialOwners(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsedOp) ([]uuid.UUID, error) {
 	var workoutIDs, rowIDs []uuid.UUID
@@ -42,7 +43,9 @@ func socialOwners(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsed
 	if len(rowIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx,
+	b := &pgx.Batch{}
+	b.Queue("SET LOCAL statement_timeout = '5000ms'")
+	b.Queue(
 		// ANY (ARRAY(...)) rather than IN, so every plan looks workouts up by ID.
 		`SELECT DISTINCT w.owner_id
 		 FROM workouts w JOIN friendships f ON f.user_id = $1 AND f.friend_id = w.owner_id
@@ -52,10 +55,20 @@ func socialOwners(ctx context.Context, tx pgx.Tx, userID uuid.UUID, ops []parsed
 		   UNION SELECT workout_id FROM workout_reactions WHERE id = ANY($3)
 		   UNION SELECT workout_id FROM comments WHERE id = ANY($3)))`,
 		userID, workoutIDs, rowIDs)
+	br := tx.SendBatch(ctx, b)
+	defer func() { _ = br.Close() }()
+	if _, err := br.Exec(); err != nil {
+		return nil, err
+	}
+	rows, err := br.Query()
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	owners, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	return owners, br.Close()
 }
 
 // workoutForSocial returns the workout if userID may add a reaction or comment
