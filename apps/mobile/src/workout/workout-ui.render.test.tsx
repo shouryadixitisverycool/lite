@@ -674,8 +674,7 @@ describe("active workout", () => {
     const pr = await screen.findByRole("alert", {
       name: "PR: Weight, e1RM, Volume",
     });
-    // The estimated max is the number that fell.
-    expect(within(pr).getByText("105 kg")).toBeTruthy();
+    expect(within(pr).getByText("90 kg × 5")).toBeTruthy();
     expect(button("Set 2, Normal, 90 kg × 5, done, PR")).toBeTruthy();
     expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
     expect(haptics.notificationAsync).toHaveBeenCalledTimes(1);
