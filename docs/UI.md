@@ -79,6 +79,9 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
+| Routine card picked up | Firmer click |
+| Dragged card enters another folder | Tick |
+| Dragged card dropped and saved | Confirm |
 
 - One haptic per tap. When the result plays its own, like a save's confirm, the button stays quiet (`haptic="none"`).
 - Silent: rows, cards and links that only open another screen, back, scrolling, typing on the system keyboard, and anything you didn't do, such as sync or a friend's change.

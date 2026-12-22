@@ -207,6 +207,7 @@ export function useRoutineActions(onChanged: () => unknown) {
     [app, write, failed, onChanged],
   );
 
+  /** Whether it saved. False also when another write was in the way. */
   const move = useCallback(
     async (routineId: Uuid, folderId: Uuid | null) => {
       const r = await write(
@@ -219,8 +220,12 @@ export function useRoutineActions(onChanged: () => unknown) {
           }),
         onChanged,
       );
-      if (r === null) return;
-      if (!r.ok) return failed("Couldn't move the routine", r.error);
+      if (r === null) return false;
+      if (!r.ok) {
+        failed("Couldn't move the routine", r.error);
+        return false;
+      }
+      return true;
     },
     [app, write, failed, onChanged],
   );
