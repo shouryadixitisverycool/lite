@@ -180,6 +180,7 @@ jest.mock("expo-file-system", () => ({
 const NOW = Date.parse("2026-06-15T12:00:00.000Z");
 const SERVER_URL = "https://lite.example.test";
 const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";
+const OTHER_USER_ID: Uuid = "0193c8a1-0000-7000-8000-0000000000ff";
 const DEVICE_ID: Uuid = "0193c8a1-0000-7000-8000-000000000002";
 const IPAD_ID: Uuid = "0193c8a1-0000-7000-8000-000000000003";
 const LITE_WORKOUT: Uuid = "0193c8a1-0000-7000-8000-0000000000b1";
@@ -259,6 +260,8 @@ function installFakeServer() {
     logoutStatus: 204 as 204 | 401,
     /** Logout revokes the token, then the connection drops before the reply. */
     revokeThenFail: false,
+    /** Whose account a sign-in and the pulls answer for. */
+    userId: USER_ID,
     /** 404 is a server from before push. */
     push: {
       status: 200,
@@ -335,7 +338,7 @@ function installFakeServer() {
           serverTime: new Date().toISOString(),
           owners: [
             {
-              userId: USER_ID,
+              userId: server.userId,
               self: true,
               displayName: "alex",
               friendsSince: null,
@@ -393,6 +396,16 @@ function installFakeServer() {
         Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
         return json(200, {});
       }
+      if (url.pathname === "/v1/login" && method === "POST")
+        return json(200, {
+          user: {
+            id: server.userId,
+            username: "alex",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+          deviceId: DEVICE_ID,
+          token: "test-token",
+        });
       if (url.pathname === "/v1/logout" && method === "POST") {
         if (server.revokeThenFail) {
           // The token is gone, but the reply never arrives.
@@ -771,6 +784,41 @@ describe("settings and Hevy import", () => {
       expect(mockKvStore.get("restSettings")).toBe(rests);
       expect(mockSecureStore.has("session")).toBe(false);
     });
+
+    it.each([
+      ["keeps", "the same account", USER_ID, { [LITE_WORKOUT]: 60 }],
+      ["forgets", "another account", OTHER_USER_ID, {}],
+    ])(
+      "%s the rests of exercises when %s signs in after an expired sign-in",
+      async (_, __, userId, exercises) => {
+        mockSecureStore.delete("session");
+        mockKvStore.set(
+          "localDataOwner",
+          JSON.stringify({ userId: USER_ID, serverUrl: SERVER_URL }),
+        );
+        mockKvStore.set(
+          "restSettings",
+          JSON.stringify({ sound: true, exercises: { [LITE_WORKOUT]: 60 } }),
+        );
+        net.server.userId = userId;
+        await open("/settings");
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "I have an account" }),
+        );
+        for (const [label, text] of [
+          ["Server URL", SERVER_URL],
+          ["Username", "alex"],
+          ["Password", "correct-horse-battery"],
+        ] as const)
+          await fireEvent.changeText(screen.getByLabelText(label), text);
+        await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+
+        await waitFor(() => expect(mockSecureStore.has("session")).toBe(true));
+        const kept = JSON.parse(mockKvStore.get("restSettings") ?? "");
+        expect(kept.exercises).toEqual(exercises);
+        expect(kept.sound).toBe(true);
+      },
+    );
 
     it("stays signed in when you cancel an offline sign-out", async () => {
       await open("/settings");

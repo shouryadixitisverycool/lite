@@ -50,7 +50,7 @@ export const loadRestSettings = () => inOrder(read);
 export const saveRestSettings = (settings: RestSettings) =>
   inOrder(() => write(settings));
 
-/** For signing out: the next account starts without them. The other settings belong to the phone. */
+/** For signing out or in to another account, which starts without them. The other settings belong to the phone. */
 export const forgetExerciseRests = () =>
   inOrder(async () => {
     const settings = await read();
