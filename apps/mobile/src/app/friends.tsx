@@ -862,7 +862,11 @@ function WeekStrip({
           {f.trainedDays.map((trained, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
             <View key={i} style={styles.cellBox}>
-              <View style={[styles.day, trained && styles.dayOn]} />
+              {/* Not collapsable, so a day that fills in later keeps its radius (see AppTabBar). */}
+              <View
+                collapsable={false}
+                style={[styles.day, trained && styles.dayOn]}
+              />
             </View>
           ))}
         </Pressable>
