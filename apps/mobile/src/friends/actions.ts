@@ -6,9 +6,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import type { SyncLoop } from "@/sync/sync-loop";
+import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 import { acceptFriendInvite, unfriendUser } from "./client";
 

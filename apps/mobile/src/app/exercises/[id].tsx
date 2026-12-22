@@ -9,7 +9,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -19,6 +19,7 @@ import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
 import { useSelfRead } from "@/history/use-self-read";
+import { Alert } from "@/ui/alert";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";

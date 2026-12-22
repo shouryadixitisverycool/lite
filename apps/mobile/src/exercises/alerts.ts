@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { Alert } from "@/ui/alert";
 
 export const WORKOUT_FINISHED_TITLE = "Workout already finished";
 

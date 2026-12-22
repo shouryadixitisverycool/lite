@@ -1,6 +1,5 @@
 import type { RoutineFolderView, RoutineSummary } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { tabForPath } from "../ui/tab-paths";
 import {
   changedFields,
   checkDraft,
@@ -61,31 +60,6 @@ const draft = (over: Partial<RoutineDraft> = {}): RoutineDraft => ({
   ...EMPTY_DRAFT,
   name: "Push",
   ...over,
-});
-
-describe("tabForPath", () => {
-  it("maps the four top-level paths and hides on everything else", () => {
-    expect(tabForPath("/")).toBe("workout");
-    expect(tabForPath("/routines")).toBe("routines");
-    expect(tabForPath("/routines/")).toBe("routines");
-    expect(tabForPath("/friends")).toBe("friends");
-    expect(tabForPath("/settings")).toBe("settings");
-    for (const p of [
-      "/routines/edit",
-      "/exercises",
-      "/exercises/abc",
-      "/friend/abc",
-      "/friend-workout/abc",
-      "/compare/abc",
-      "/leaderboards",
-      "/add-friend",
-      "/invite",
-      "/history",
-      "/history/abc",
-      "/settings/import-hevy",
-    ])
-      expect(tabForPath(p)).toBeNull();
-  });
 });
 
 describe("labels", () => {

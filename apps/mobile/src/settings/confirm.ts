@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { Alert } from "@/ui/alert";
 
 export interface ConfirmOptions {
   title: string;

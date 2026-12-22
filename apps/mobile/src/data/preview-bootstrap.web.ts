@@ -10,6 +10,7 @@ import { seedFakeFriends } from "@/friends/dev-seed";
 import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
 import type { PreviewBootstrap } from "./preview-bootstrap";
+import { seedPreviewRoutines, seedPreviewYears } from "./preview-seed.web";
 
 const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
 const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
@@ -238,6 +239,19 @@ export async function bootstrapWebPreview(
       syncError: false,
     });
     await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    // `&years=3` adds that much history of your own, to look at the year zoom.
+    const params = new URLSearchParams(
+      typeof window === "undefined" ? "" : window.location.search,
+    );
+    if (params.get("empty") !== "1") {
+      await seedPreviewYears(
+        tx,
+        PREVIEW_USER_ID,
+        nowMs,
+        Math.min(10, Number(params.get("years") ?? 1) || 0),
+      );
+      await seedPreviewRoutines(tx, PREVIEW_USER_ID);
+    }
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
     }

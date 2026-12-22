@@ -1,11 +1,20 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import {
+  BarlowCondensed_500Medium,
+  BarlowCondensed_600SemiBold,
+  BarlowCondensed_800ExtraBold,
+} from "@expo-google-fonts/barlow-condensed";
+import { useFonts } from "expo-font";
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AppStoreProvider } from "@/data/app-store";
-import { AppTabBar } from "@/ui/app-tab-bar";
+import { Satellite } from "@/scene/satellite";
+import { AskHost } from "@/space/ask";
+import { ZoomStack } from "@/space/zoom-stack";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
-import { isTabRoute } from "@/ui/tab-paths";
 import { useColors } from "@/ui/theme";
+import { ActiveWorkoutProvider } from "@/workout/session";
 
 // A deep link like lite://invite opens with home underneath, so back works.
 export const unstable_settings = { anchor: "index" };
@@ -14,6 +23,12 @@ export default function RootLayout() {
   const c = useColors();
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   useDocumentColorScheme(scheme, c.background);
+  // A font that fails to load falls back to the system's. Never a blank app.
+  const [loaded, failed] = useFonts({
+    BarlowCondensed_500Medium,
+    BarlowCondensed_600SemiBold,
+    BarlowCondensed_800ExtraBold,
+  });
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
@@ -26,36 +41,22 @@ export default function RootLayout() {
     },
   };
   return (
-    <ThemeProvider value={theme}>
-      <StatusBar style="auto" />
-      {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
-      <View style={{ flex: 1, backgroundColor: c.background }}>
-        {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
-        <AppStoreProvider footer={<AppTabBar />}>
-          {/* Card by default, so a screen opened over the add-friend modal (a deep link) is a normal screen, not another modal.
-              Tab screens fade in and have no back arrow or swipe: the tab bar moves between them, and back goes home. */}
-          <Stack
-            screenOptions={({ route }) => ({
-              presentation: "card",
-              ...(isTabRoute(route.name) && {
-                animation: "fade",
-                headerBackVisible: false,
-                gestureEnabled: false,
-              }),
-            })}
-          >
-            <Stack.Screen
-              name="add-friend"
-              options={{ presentation: "modal" }}
-            />
-            {/* The picker slides up over the workout. Details and the editor push on top of it. */}
-            <Stack.Screen
-              name="exercises/index"
-              options={{ presentation: "modal" }}
-            />
-          </Stack>
-        </AppStoreProvider>
-      </View>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={theme}>
+        <StatusBar style="auto" />
+        {/* Onboarding renders outside the stack, so the root view carries the air too. */}
+        <View style={{ flex: 1, backgroundColor: c.background }}>
+          {(loaded || failed) && (
+            <AppStoreProvider>
+              <ActiveWorkoutProvider>
+                <ZoomStack />
+                <Satellite />
+              </ActiveWorkoutProvider>
+            </AppStoreProvider>
+          )}
+          <AskHost />
+        </View>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

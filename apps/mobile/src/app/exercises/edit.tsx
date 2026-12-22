@@ -11,7 +11,6 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
@@ -35,6 +34,7 @@ import {
   toggleMuscle,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { Alert } from "@/ui/alert";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";

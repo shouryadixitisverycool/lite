@@ -1,8 +1,9 @@
 import type { SqlDatabase } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { Alert } from "@/ui/alert";
 
 export interface FocusedRead<T> {
   /** Undefined until the first read lands. */

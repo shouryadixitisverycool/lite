@@ -15,9 +15,9 @@ import {
 } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 
 /** What's saving, so its button can show busy. One write at a time. */

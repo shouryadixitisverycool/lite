@@ -1,0 +1,359 @@
+import {
+  Canvas,
+  createPicture,
+  Picture,
+  type SkFont,
+  Skia,
+  type SkPathBuilder,
+  useFont,
+} from "@shopify/react-native-skia";
+import { memo, useMemo } from "react";
+import { type SharedValue, useDerivedValue } from "react-native-reanimated";
+import { useColors } from "@/ui/theme";
+import { HAZE, makeBrushes, quad } from "./draw";
+import type { Plan, Tower } from "./timeline-data";
+import {
+  dayX,
+  lanePlace,
+  lowerBound,
+  pixelsPerDay,
+  planDay,
+  slabHeight,
+} from "./view-model";
+
+const FONT = require("@expo-google-fonts/barlow-condensed/600SemiBold/BarlowCondensed_600SemiBold.ttf");
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const DAYS = "SMTWTFS";
+const DAY_MS = 86_400_000;
+
+/** One row of days on the ground: a letter a day up close, a month name far out. */
+export interface Tick {
+  day: number;
+  text: string;
+  kind: "day" | "month" | "year";
+}
+
+/** Labels for every day the camera can reach. UTC maths on local day numbers, so DST can't shift them. */
+export function makeTicks(from: number, to: number): Tick[] {
+  const ticks: Tick[] = [];
+  for (let d = Math.floor(from); d <= to; d++) {
+    const date = new Date(d * DAY_MS);
+    const first = date.getUTCDate() === 1;
+    if (first)
+      ticks.push({
+        day: d,
+        text: MONTHS[date.getUTCMonth()] ?? "",
+        kind: "month",
+      });
+    if (first && date.getUTCMonth() === 0)
+      ticks.push({ day: d, text: String(date.getUTCFullYear()), kind: "year" });
+    ticks.push({
+      day: d,
+      text: `${DAYS[date.getUTCDay()]}${date.getUTCDate()}`,
+      kind: "day",
+    });
+  }
+  return ticks;
+}
+
+/**
+ * Everyone's training on one ground, in one-point perspective. Your towers
+ * stand in front; friends' stand behind on the same days. It redraws only
+ * when the camera moves, so a still screen costs nothing.
+ */
+export const Timeline = memo(function Timeline({
+  lanes,
+  plans,
+  runs,
+  slab: near,
+  today,
+  cam,
+  level,
+  tilt,
+  width,
+  height,
+  floorY,
+  top,
+}: {
+  /** Yours first. Each sorted by day. */
+  lanes: readonly (readonly Tower[])[];
+  plans: readonly Plan[];
+  /** Unbroken stretches of trained weeks, in days. */
+  runs: readonly [number, number][];
+  /** Height of one set up close. */
+  slab: number;
+  today: number;
+  cam: SharedValue<number>;
+  level: SharedValue<number>;
+  tilt: SharedValue<number>;
+  width: number;
+  height: number;
+  floorY: number;
+  top: number;
+}) {
+  const c = useColors();
+  const brushes = useMemo(() => makeBrushes(c), [c]);
+  const small = useFont(FONT, 15);
+  const big = useFont(FONT, 19);
+  const days = useMemo(() => lanes.map((l) => l.map((t) => t.day)), [lanes]);
+  const ticks = useMemo(() => {
+    const first = Math.min(today - 40, ...days.map((d) => d[0] ?? today));
+    return makeTicks(first - 40, today + 10);
+  }, [days, today]);
+  const tickDays = useMemo(() => ticks.map((t) => t.day), [ticks]);
+
+  const picture = useDerivedValue(() => {
+    const L = level.value;
+    const at = cam.value;
+    const u = tilt.value;
+    const ppd = pixelsPerDay(L, width);
+    const slab = slabHeight(L, near);
+    const eyeX = width / 2;
+    const eyeY = floorY - 330 + 330 * 0.4 * u;
+    const k = 0.075 * (1 - u * 0.4);
+    const far = Math.min(1, Math.max(0, L - 3));
+
+    return createPicture((canvas) => {
+      // The ground, running back to the horizon.
+      const horizon = floorY - 200 - (floorY - top - 200) * u;
+      const ground = Skia.PathBuilder.Make();
+      quad(ground, 0, horizon, width, horizon, width, height, 0, height);
+      canvas.drawPath(ground.build(), brushes.floor);
+
+      // Mondays, as lines that converge. They fade out as weeks get narrow.
+      if (ppd > 9) {
+        const lines = Skia.PathBuilder.Make();
+        const span = width / ppd;
+        for (let d = Math.ceil(at - span); d < at + span; d++) {
+          if ((((d + 3) % 7) + 7) % 7 !== 0) continue;
+          const x = width / 2 + (d - at) * ppd;
+          const spread = 1 + (height - floorY) / 330;
+          const back = 1 - (floorY - horizon) / 330;
+          const tx = eyeX + (x - eyeX) * (Math.max(0.2, back) * (1 - u) + u);
+          lines.moveTo(eyeX + (x - eyeX) * (spread * (1 - u) + u), height);
+          lines.lineTo(x, floorY);
+          lines.lineTo(tx, horizon);
+        }
+        canvas.drawPath(lines.build(), brushes.floorLine);
+      }
+
+      // Today: the tile the next workout will stand on.
+      {
+        const w = Math.max(3, ppd * 0.72);
+        const x = width / 2 + (today - at) * ppd;
+        const b = Skia.PathBuilder.Make();
+        const by = floorY + (eyeY - floorY) * k * 1.4;
+        const bx = (v: number) => v + (eyeX - v) * k * 1.4;
+        const l = x - w / 2;
+        const r = x + w / 2;
+        quad(b, l, floorY, bx(l), by, bx(r), by, r, floorY);
+        canvas.drawPath(b.build(), ppd > 9 ? brushes.inkLine : brushes.ink);
+      }
+
+      for (let i = lanes.length - 1; i >= 0; i--) {
+        const lane = lanes[i];
+        const laneDays = days[i];
+        if (!lane || !laneDays) continue;
+        const p = lanePlace(i, lanes.length, u, floorY, top);
+        const depth = p.scale + (1 - p.scale) * u;
+        const reach = width / 2 / (ppd * depth) + 1;
+        const from = lowerBound(laneDays, at - reach);
+        const to = lowerBound(laneDays, at + reach);
+        const w = Math.max(1.6, Math.min(46, ppd * 0.66)) * p.scale ** 0.6;
+        const h = slab * p.scale;
+        const deep = w > 7;
+
+        if (u > 0.02 && i > 0) {
+          const line = Skia.PathBuilder.Make();
+          line.moveTo(0, p.y).lineTo(width, p.y);
+          brushes.floorLine.setAlphaf(u);
+          canvas.drawPath(line.build(), brushes.floorLine);
+          brushes.floorLine.setAlphaf(1);
+        }
+
+        const fronts: (SkPathBuilder | undefined)[] = [];
+        const sides: (SkPathBuilder | undefined)[] = [];
+        const lids: (SkPathBuilder | undefined)[] = [];
+        const caps = Skia.PathBuilder.Make();
+        const joints = Skia.PathBuilder.Make();
+        for (let n = from; n < to; n++) {
+          const t = lane[n];
+          if (!t) continue;
+          const x = dayX(t.day, at, ppd, width, p.scale, u);
+          const l = x - w / 2;
+          const r = x + w / 2;
+          let y = p.y;
+          let last = 0;
+          for (const s of t.segments) {
+            const sh = s.sets * h;
+            const y0 = y - sh;
+            last = s.group;
+            fronts[s.group] ??= Skia.PathBuilder.Make();
+            fronts[s.group]?.addRect(Skia.XYWHRect(l, y0, w, sh));
+            if (deep && (r < eyeX || l > eyeX)) {
+              const e = r < eyeX ? r : l;
+              const ex = e + (eyeX - e) * k;
+              sides[s.group] ??= Skia.PathBuilder.Make();
+              quad(
+                sides[s.group] as SkPathBuilder,
+                e,
+                y0,
+                ex,
+                y0 + (eyeY - y0) * k,
+                ex,
+                y + (eyeY - y) * k,
+                e,
+                y,
+              );
+            }
+            if (h > 6)
+              for (let j = 1; j < s.sets; j++)
+                joints.addRect(Skia.XYWHRect(l, y - j * h - 0.5, w, 1));
+            // Records sit at the top of their exercise.
+            if (s.prs > 0)
+              caps.addRect(
+                Skia.XYWHRect(l, y0, w, Math.max(1.6, Math.min(h, 5) * s.prs)),
+              );
+            y = y0;
+          }
+          if (deep && y > eyeY && t.segments.length > 0) {
+            const by = y + (eyeY - y) * k;
+            lids[last] ??= Skia.PathBuilder.Make();
+            quad(
+              lids[last] as SkPathBuilder,
+              l,
+              y,
+              l + (eyeX - l) * k,
+              by,
+              r + (eyeX - r) * k,
+              by,
+              r,
+              y,
+            );
+          }
+        }
+        const hues = brushes.hazy[Math.round((1 - p.solid) * HAZE)];
+        for (let g = 0; g < brushes.hues.length; g++) {
+          const hue = hues?.[g];
+          if (!hue) continue;
+          const side = sides[g];
+          const lid = lids[g];
+          const front = fronts[g];
+          if (side) canvas.drawPath(side.build(), hue.side);
+          if (lid) canvas.drawPath(lid.build(), hue.top);
+          if (front) canvas.drawPath(front.build(), hue.front);
+        }
+        if (h > 6) {
+          brushes.ink.setAlphaf(0.16 * p.solid);
+          canvas.drawPath(joints.build(), brushes.ink);
+          brushes.ink.setAlphaf(1);
+        }
+        brushes.cap.setAlphaf(p.solid);
+        canvas.drawPath(caps.build(), brushes.cap);
+        brushes.cap.setAlphaf(1);
+      }
+
+      // Plans: hollow, because nobody has lifted them yet.
+      const planned = 1 - Math.min(1, far * 3);
+      if (planned > 0 && u < 0.5)
+        for (let i = 0; i < plans.length; i++) {
+          const plan = plans[i];
+          if (!plan) continue;
+          const x = width / 2 + (planDay(today, i) - at) * ppd;
+          if (x < -90 || x > width + 90) continue;
+          const w = ppd * 1.35;
+          const l = x - w / 2;
+          let y = floorY;
+          for (const s of plan.segments) {
+            const hue = brushes.hues[s.group];
+            const sh = s.sets * slab;
+            if (hue) {
+              const a = planned * (1 - u * 2);
+              hue.front.setAlphaf(0.16 * a);
+              hue.line.setAlphaf(a);
+              const box = Skia.XYWHRect(l + 1, y - sh + 1, w - 2, sh - 2);
+              canvas.drawRect(box, hue.front);
+              canvas.drawRect(box, hue.line);
+              hue.front.setAlphaf(1);
+              hue.line.setAlphaf(1);
+            }
+            y -= sh;
+          }
+        }
+
+      // The streak: ground that hasn't broken.
+      const bar = Skia.PathBuilder.Make();
+      for (const [a, b] of runs) {
+        const x1 = Math.max(-4, width / 2 + (a - at) * ppd + 1);
+        const x2 = Math.min(
+          width + 4,
+          width / 2 + (Math.min(b, today + 0.5) - at) * ppd - 1,
+        );
+        if (x2 > x1) bar.addRect(Skia.XYWHRect(x1, floorY + 34, x2 - x1, 5));
+      }
+      canvas.drawPath(bar.build(), brushes.ink);
+
+      drawTicks(
+        canvas,
+        ticks,
+        tickDays,
+        at,
+        ppd,
+        width,
+        floorY,
+        small,
+        big,
+        brushes.ink,
+        brushes.muted,
+        Math.floor(today),
+      );
+    });
+  });
+
+  return (
+    <Canvas style={{ width, height }} pointerEvents="none">
+      <Picture picture={picture} />
+    </Canvas>
+  );
+});
+
+function drawTicks(
+  canvas: Parameters<Parameters<typeof createPicture>[0]>[0],
+  ticks: readonly Tick[],
+  tickDays: readonly number[],
+  at: number,
+  ppd: number,
+  width: number,
+  floorY: number,
+  small: SkFont | null,
+  big: SkFont | null,
+  ink: ReturnType<typeof Skia.Paint>,
+  muted: ReturnType<typeof Skia.Paint>,
+  todayStart: number,
+) {
+  "worklet";
+  if (!small || !big) return;
+  const reach = width / 2 / ppd + 40;
+  const from = lowerBound(tickDays, at - reach);
+  const dayFade = Math.min(1, Math.max(0, (ppd - 22) / 16));
+  for (let i = from; i < ticks.length; i++) {
+    const t = ticks[i];
+    if (!t) continue;
+    const x = width / 2 + (t.day - at) * ppd;
+    if (x > width + 20) break;
+    if (t.kind === "day") {
+      // Nothing past tomorrow has a date: plans don't.
+      if (dayFade <= 0 || t.day > todayStart) continue;
+      const paint = t.day === todayStart ? ink : muted;
+      paint.setAlphaf(dayFade);
+      const tw = small.measureText(t.text).width;
+      canvas.drawText(t.text, x + (ppd - tw) / 2, floorY + 24, paint, small);
+      paint.setAlphaf(1);
+    } else if (t.kind === "month") {
+      if (dayFade >= 1 || ppd < 0.55) continue;
+      muted.setAlphaf(1 - dayFade);
+      canvas.drawText(t.text, x, floorY + 24, muted, small);
+      muted.setAlphaf(1);
+    } else if (ppd < 6) canvas.drawText(t.text, x, floorY + 62, ink, big);
+  }
+}

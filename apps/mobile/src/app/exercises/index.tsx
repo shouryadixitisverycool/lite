@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, Pressable, SectionList, View } from "react-native";
+import { Keyboard, Pressable, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -34,6 +34,7 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { Alert } from "@/ui/alert";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";

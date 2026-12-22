@@ -12,13 +12,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { AppState, RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -54,6 +48,7 @@ import {
   rpeLabel,
   volumeLabel,
 } from "@/friends/stats";
+import { Alert } from "@/ui/alert";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 

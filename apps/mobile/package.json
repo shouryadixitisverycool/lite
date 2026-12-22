@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "SEE LICENSE IN ../../LICENSE",
-  "main": "expo-router/entry",
+  "main": "index",
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
@@ -14,13 +14,17 @@
     "test:render": "jest --runInBand"
   },
   "dependencies": {
+    "@expo-google-fonts/barlow-condensed": "^0.4.1",
     "@expo/metro-runtime": "~58.0.19",
     "@lite/core": "workspace:*",
+    "@shopify/react-native-skia": "2.14.0",
+    "canvaskit-wasm": "0.41.0",
     "expo": "~58.1.3",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.18",
+    "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.1.0",
@@ -32,9 +36,13 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
     "react-native-web": "~0.21.4",
+    "react-native-worklets": "0.13.0",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {

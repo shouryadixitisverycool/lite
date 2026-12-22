@@ -1,9 +1,9 @@
 import { type ReadRoutinesResult, readRoutines } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { cycleChangedRows } from "@/sync/sync-loop";
+import { Alert } from "@/ui/alert";
 
 export interface RoutineList {
   /** Undefined until the first read lands. */

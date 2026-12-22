@@ -6,7 +6,6 @@ import {
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -37,6 +36,7 @@ import {
   wipeLocalData,
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
+import { Alert } from "@/ui/alert";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
