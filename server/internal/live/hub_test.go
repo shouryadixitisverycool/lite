@@ -13,6 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+
+	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
 type wsReader struct {
@@ -128,7 +130,7 @@ func TestHubCoalescingAndRouting(t *testing.T) {
 
 	for _, c := range []*wsReader{samC1, samC2, riaC} {
 		msg := c.next(t, 2*time.Second)
-		if msg["t"] != "hello" || msg["v"] != float64(1) {
+		if msg["t"] != "hello" || msg["v"] != float64(version.ProtocolVersion) {
 			t.Fatalf("unexpected hello: %v", msg)
 		}
 	}

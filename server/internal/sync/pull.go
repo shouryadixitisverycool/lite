@@ -484,7 +484,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, me, owner uuid.UUID, isSelf
 			 FROM workouts WHERE owner_id = $1 AND rev > $2 ORDER BY rev, id LIMIT $3`,
 			owner, afterRev, WorkoutChunkSize+1)
 		b.Queue(
-			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived
+			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
 			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev > $2 ORDER BY rev, id LIMIT $3`,
 			owner, afterRev, EntityChunkSize+1)
 		if isSelf {
@@ -520,7 +520,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, me, owner uuid.UUID, isSelf
 			 FROM workouts WHERE owner_id = $1 AND rev = $2 ORDER BY id`,
 			owner, exactRev)
 		b.Queue(
-			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived
+			`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
 			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev = $2 ORDER BY id`,
 			owner, exactRev)
 		if isSelf {
@@ -647,7 +647,7 @@ func scanChunkCustomExercises(br pgx.BatchResults, dst *[]revCustomExercise) err
 		if err := rows.Scan(
 			&rce.row.ID, &rce.row.OwnerID, &rce.rev, &updatedAt,
 			&rce.row.Name, &rce.row.Kind, &rce.row.Equipment,
-			&rce.row.PrimaryMuscles, &rce.row.SecondaryMuscles, &rce.row.Archived,
+			&rce.row.PrimaryMuscles, &rce.row.SecondaryMuscles, &rce.row.Archived, &rce.row.Sides,
 		); err != nil {
 			rows.Close()
 			return err
@@ -853,7 +853,7 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 
 	b := &pgx.Batch{}
 	b.Queue(
-		`SELECT id, workout_id, exercise_id, position, superset_group, rest_seconds, notes
+		`SELECT id, workout_id, exercise_id, position, superset_group, rest_seconds, sides, notes
 		 FROM exercise_entries
 		 WHERE workout_id = ANY($1) AND NOT deleted
 		 ORDER BY position, id`, ids)
@@ -887,7 +887,7 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, workouts []Workout, i
 		var er entryRow
 		if err := entryRows.Scan(
 			&er.entry.ID, &er.workoutID, &er.entry.ExerciseID, &er.entry.Position,
-			&er.entry.SupersetGroup, &er.entry.RestSeconds, &er.entry.Notes,
+			&er.entry.SupersetGroup, &er.entry.RestSeconds, &er.entry.Sides, &er.entry.Notes,
 		); err != nil {
 			entryRows.Close()
 			_ = br.Close()

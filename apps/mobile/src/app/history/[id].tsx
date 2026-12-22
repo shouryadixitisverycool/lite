@@ -8,9 +8,14 @@ import {
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import {
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -31,10 +36,11 @@ import {
 } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
-import { NotesInput, TitleInput } from "@/workout/components";
+import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
 import { PrArrow } from "@/workout/pr-mark";
@@ -59,6 +65,7 @@ export default function SelfWorkoutScreen() {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { id, done } = useLocalSearchParams<{ id: string; done?: string }>();
   const afterFinish = done === "1";
@@ -87,8 +94,18 @@ export default function SelfWorkoutScreen() {
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
-  // Set once the delete lands, so the "gone" card doesn't flash while leaving.
+  // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const drafts = useDrafts();
+  // The title as typed, so "Save as routine" names the routine what the field shows.
+  const titleDraft = useRef<string | null>(null);
 
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
@@ -132,38 +149,54 @@ export default function SelfWorkoutScreen() {
 
   const unit = app.weightUnit;
   const edits = workoutEdits(app);
+  // Resolves false if the save failed, so the field goes back to the saved text.
   const write = (fn: Parameters<typeof writeLocal>[1]) =>
     writeLocal(app, fn)
       .then(refresh)
-      .catch((e: unknown) => Alert.alert("Couldn't save", String(e)));
-  const title = workout.title.trim() || "Workout";
-
-  const remove = () =>
-    Alert.alert(
-      "Delete workout?",
-      `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            setDeleting(true);
-            void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
-              () => {
-                Haptic.confirm();
-                left.current = true;
-                goBack();
-              },
-              (e: unknown) => {
-                setDeleting(false);
-                Alert.alert("Couldn't delete workout", String(e));
-              },
-            );
-          },
+      .then(
+        () => true,
+        (e: unknown) => {
+          notify("Couldn't save", String(e));
+          return false;
         },
-      ],
+      );
+  const title = workout.title.trim() || "Workout";
+  const saveAsRoutine = () => {
+    // A title typed with the keyboard still up saves first, and names the routine.
+    drafts.flush();
+    save(titleDraft.current?.trim() || title);
+  };
+
+  const deleteNow = () => {
+    // Edits to a workout being deleted don't need saving.
+    drafts.drop();
+    setDeleting(true);
+    void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
+      () => {
+        Haptic.confirm();
+        // Already left by a back swipe, or another screen is on top: popping now
+        // would leave the wrong screen, so coming back shows the "gone" card instead.
+        if (!mounted.current || !navigation.isFocused()) return;
+        left.current = true;
+        goBack();
+      },
+      (e: unknown) => {
+        if (!mounted.current) return;
+        // Still here, so later edits save as usual.
+        drafts.keep();
+        setDeleting(false);
+        notify("Couldn't delete workout", String(e));
+      },
     );
+  };
+  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
+  const remove = () =>
+    void confirmAction({
+      title: "Delete workout?",
+      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      confirm: "Delete",
+      destructive: true,
+    }).then((ok) => ok && deleteNow());
 
   const startMs = Date.parse(workout.startedAt);
   const endMs = startMs + (data.durationMs ?? 0);
@@ -198,8 +231,12 @@ export default function SelfWorkoutScreen() {
         <View style={styles.pad}>
           <TitleInput
             value={workout.title}
+            drafts={drafts}
+            onDraftChange={(t) => {
+              titleDraft.current = t;
+            }}
             onCommit={(t) =>
-              void write((tx) => edits.meta(tx, workout.id, { title: t }))
+              write((tx) => edits.meta(tx, workout.id, { title: t }))
             }
           />
           <Text role="small">{longDateLabel(startMs)}</Text>
@@ -293,8 +330,9 @@ export default function SelfWorkoutScreen() {
             value={workout.notes ?? ""}
             placeholder="Add notes about this workout"
             label="Workout notes"
+            drafts={drafts}
             onCommit={(text) =>
-              void write((tx) =>
+              write((tx) =>
                 edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
               )
             }
@@ -330,7 +368,7 @@ export default function SelfWorkoutScreen() {
             label="Save as routine"
             busy={saving}
             disabled={deleting || data.completedSetCount === 0}
-            onPress={() => save(title)}
+            onPress={saveAsRoutine}
           />
           <Button
             label="Delete workout"

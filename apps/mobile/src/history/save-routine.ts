@@ -5,10 +5,10 @@ import {
   type Uuid,
 } from "@lite/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { routineSavedMessage } from "@/friends/stats";
+import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
 
 /**
@@ -47,18 +47,18 @@ export function useSaveAsRoutine(workoutId: Uuid) {
           (result) => {
             if (!mounted.current) return;
             Haptic.confirm();
-            Alert.alert("Saved as routine", routineSavedMessage(name, result));
+            notify("Saved as routine", routineSavedMessage(name, result));
           },
           (e: unknown) => {
             if (!mounted.current) return;
             if (e instanceof EmptySourceWorkoutError)
-              Alert.alert(
+              notify(
                 "Nothing to save",
                 "This workout has no done sets to turn into a routine.",
               );
             else if (e instanceof SourceWorkoutNotFoundError)
-              Alert.alert("Workout not found", "It was deleted.");
-            else Alert.alert("Couldn't save routine", String(e));
+              notify("Workout not found", "It was deleted.");
+            else notify("Couldn't save routine", String(e));
           },
         )
         .finally(() => {

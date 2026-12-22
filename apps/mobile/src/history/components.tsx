@@ -237,7 +237,8 @@ export function ProgressChart({
 }) {
   const styles = useStyles();
   const [width, setWidth] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
+  // By workout, not index, so a new range or metric never highlights another session.
+  const [selected, setSelected] = useState<string | null>(null);
   const series = points.map((p) => ({
     timeMs: Date.parse(p.startedAt),
     value: metricValue(p, metric),
@@ -251,9 +252,13 @@ export function ProgressChart({
   // Selection, the headline and the spoken summary come from the data, so
   // they're right before the plot has measured its width.
   const valid = series
-    .map((s, index) => ({ index, value: s.value }))
-    .filter((s): s is { index: number; value: number } => s.value !== null);
-  const pick = valid.find((p) => p.index === selected) ?? valid.at(-1);
+    .map((s, index) => ({ index, value: s.value, timeMs: s.timeMs }))
+    .filter(
+      (s): s is { index: number; value: number; timeMs: number } =>
+        s.value !== null && Number.isFinite(s.timeMs),
+    );
+  const pick =
+    valid.find((p) => points[p.index]?.workoutId === selected) ?? valid.at(-1);
   const pickPoint = pick ? points[pick.index] : undefined;
   const change = rangeChange(series.map((s) => s.value));
   const first = valid[0];
@@ -293,16 +298,19 @@ export function ProgressChart({
           </View>
         )}
       </View>
-      <View
-        style={styles.plot}
-        onLayout={onLayout}
-        accessible
-        accessibilityLabel={
-          first && last
-            ? `${label} chart, ${countLabel(valid.length, "session")}, from ${formatMetric(first.value, metric, unit)} to ${formatMetric(last.value, metric, unit)}`
-            : `${label} chart, no sessions`
-        }
-      >
+      <View style={styles.plot} onLayout={onLayout}>
+        {/* The spoken summary sits behind the points instead of wrapping
+            them, so screen readers can still reach each point. */}
+        <View
+          style={styles.summary}
+          pointerEvents="none"
+          accessible
+          accessibilityLabel={
+            first && last
+              ? `${label} chart, ${countLabel(valid.length, "session")}, from ${formatMetric(first.value, metric, unit)} to ${formatMetric(last.value, metric, unit)}`
+              : `${label} chart, no sessions`
+          }
+        />
         {/* Three guide lines: top, middle and bottom of the range. */}
         {[0, 0.5, 1].map((f) => (
           <View
@@ -343,7 +351,7 @@ export function ProgressChart({
           return (
             <Pressable
               key={p.index}
-              onPress={() => setSelected(p.index)}
+              onPress={() => setSelected(point?.workoutId ?? null)}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel={`${formatMetric(p.value, metric, unit)}${
@@ -428,6 +436,7 @@ const useStyles = themedStyles((c) => ({
   },
   changeText: { fontSize: 14, fontWeight: "600" },
   plot: { height: CHART_HEIGHT, position: "relative" },
+  summary: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   grid: {
     position: "absolute",
     left: 0,

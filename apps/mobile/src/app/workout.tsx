@@ -65,7 +65,10 @@ export default function WorkoutRoute() {
   // "Unknown exercise" with barbell steps until its read lands.
   if (!view || !catalog.ready) return null;
   return (
+    // Keyed by workout, so a workout swapped in by sync gets fresh fields and a
+    // draft typed into the old one can't be saved onto the new one.
     <WorkoutScreen
+      key={view.id}
       view={view}
       refresh={refresh}
       catalog={catalog}

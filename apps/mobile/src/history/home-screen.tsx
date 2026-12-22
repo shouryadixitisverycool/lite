@@ -5,7 +5,7 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { type Href, Stack, useRouter } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -27,6 +27,7 @@ const REACTION_GROUPS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
+/** Pushed like the tab bar does from home, so back returns here. Cast like the tab bar's paths. */
 const ROUTINES_HREF = "/routines" as Href;
 
 /**
@@ -60,12 +61,18 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
     }),
     [app.ownerId],
   );
-  const { data, nowMs } = useSelfRead(read, "Couldn't load home");
+  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load home");
+  // Server time, the same clock core used for the streak and trained days.
+  const serverNow = nowMs + (data?.home.serverClockOffsetMs ?? 0);
+  // The date, the week and the streak move on when the day does.
+  useEffect(() => {
+    const midnight = new Date(serverNow).setHours(24, 0, 0, 0);
+    const t = setTimeout(refresh, midnight - serverNow);
+    return () => clearTimeout(t);
+  }, [serverNow, refresh]);
   const header = <Stack.Screen options={{ headerShown: false }} />;
   if (!data) return header;
   const { home } = data;
-  // Server time, the same clock core used for the streak and trained days.
-  const serverNow = nowMs + home.serverClockOffsetMs;
   const days = weekStrip(home.trainedDays, serverNow);
   const trainedThisWeek = days.filter((d) => d.trained).length;
   // A workout finished with nothing logged says nothing here.
@@ -161,7 +168,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           <Text role="heading" style={styles.flex} accessibilityRole="header">
             Recent
           </Text>
-          {recent.length > 0 && (
+          {home.stats.totalWorkouts > 0 && (
             <View style={styles.flush}>
               <Button
                 label="All workouts"
@@ -173,7 +180,11 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
         </View>
         {recent.length === 0 ? (
           <View style={styles.firstRun}>
-            <Text role="small">Your workouts show up here</Text>
+            <Text role="small">
+              {home.stats.totalWorkouts > 0
+                ? "Nothing logged in your latest workouts"
+                : "Your workouts show up here"}
+            </Text>
             {data.friends === 0 && (
               <Button
                 label="Invite a friend"
