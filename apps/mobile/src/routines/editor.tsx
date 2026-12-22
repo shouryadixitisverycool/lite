@@ -181,8 +181,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 style={[
                   styles.colSet,
                   styles.badge,
-                  (s.type === "failure" || invalid.has("type")) &&
-                    styles.invalid,
+                  invalid.has("type") && styles.invalid,
                 ]}
               >
                 <Text

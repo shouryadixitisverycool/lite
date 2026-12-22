@@ -4,7 +4,6 @@ import {
   AccessibilityInfo,
   ScrollView,
   type ScrollViewInstance,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { Button } from "@/ui/button";
@@ -143,7 +142,6 @@ export function ReorderForm({
   onClose: () => void;
 }) {
   const styles = useStyles();
-  const { height } = useWindowDimensions();
   const [picked, setPicked] = useState(initialKey);
   const index = exercises.findIndex((e) => e.key === picked);
   const list = useRef<ScrollViewInstance>(null);
@@ -162,15 +160,11 @@ export function ReorderForm({
     );
   };
   return (
-    <View style={styles.form}>
+    <View style={[styles.form, styles.shrink]}>
       <Text style={styles.title} accessibilityRole="header">
         Reorder
       </Text>
-      <ScrollView
-        ref={list}
-        nestedScrollEnabled
-        style={{ maxHeight: height * 0.45 }}
-      >
+      <ScrollView ref={list} style={styles.list}>
         {exercises.map((e, i) => {
           const selected = e.key === picked;
           return (
@@ -244,4 +238,7 @@ const useStyles = themedStyles((c) => ({
   rowNamePicked: { fontWeight: "700" },
   buttons: { flexDirection: "row", gap: 8 },
   grow: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  // Takes what the title and buttons leave of the sheet.
+  list: { flexGrow: 0, flexShrink: 1 },
 }));

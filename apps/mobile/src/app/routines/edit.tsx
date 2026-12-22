@@ -144,6 +144,8 @@ export default function RoutineEditorScreen() {
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
   const sheetSeq = useRef(0);
   const openSheet = useCallback((s: EditorSheet) => {
+    // A keyboard that's already up would cover the sheet's lower buttons.
+    Keyboard.dismiss();
     sheetSeq.current += 1;
     setSheet({ ...s, seq: sheetSeq.current });
   }, []);
@@ -529,7 +531,7 @@ export default function RoutineEditorScreen() {
         <ScrollView
           ref={scroll}
           onScroll={keyboard.onScroll}
-          onContentSizeChange={keyboard.reveal}
+          onContentSizeChange={keyboard.onContentSizeChange}
           scrollEventThrottle={16}
           contentContainerStyle={styles.screen}
           keyboardShouldPersistTaps="handled"
@@ -628,7 +630,8 @@ export default function RoutineEditorScreen() {
             { paddingBottom: 8 + (keyboard.open ? 0 : bottom) },
           ]}
         >
-          {problems.length > 0 && (
+          {/* A deleted folder is already cleared, so there is nothing to fix. */}
+          {problems.some((p) => p.field.kind !== "folder") && (
             <FieldError
               message={
                 problemsFor("exercises")[0] ?? "Fix the marked fields to save."
@@ -657,7 +660,11 @@ export default function RoutineEditorScreen() {
           </View>
         </View>
       )}
-      <Sheet visible={sheet !== null} onClose={closeSheet}>
+      <Sheet
+        visible={sheet !== null}
+        scrolls={shownSheet?.kind !== "reorder"}
+        onClose={closeSheet}
+      >
         {shownSheet?.kind === "folder" && (
           <FolderActions
             folders={folders}

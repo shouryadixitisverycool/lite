@@ -55,6 +55,23 @@ it("forgets the old position when the list mounts again", async () => {
   expect(scrollTo).toHaveBeenCalledWith({ y: 84 });
 });
 
+it("follows a field that grows, but not a change elsewhere in the list", async () => {
+  let height = 48;
+  const field = {
+    measureInWindow: (
+      done: (x: number, y: number, w: number, h: number) => void,
+    ) => done(0, 316, 300, height),
+  } as unknown as HostInstance;
+  const { room, scrollTo } = await setup(field);
+  room.reveal();
+  expect(scrollTo).not.toHaveBeenCalled();
+  height = 68;
+  room.onContentSizeChange();
+  expect(scrollTo).toHaveBeenCalledWith({ y: 520 });
+  room.onContentSizeChange();
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+});
+
 it("scrolls when the keyboard opens", async () => {
   const add = jest.spyOn(Keyboard, "addListener");
   const { scrollTo } = await setup(box(400, 48));

@@ -207,10 +207,13 @@ export interface SheetAction {
  */
 export function Sheet({
   visible,
+  scrolls = true,
   onClose,
   children,
 }: {
   visible: boolean;
+  /** False for content that has its own list and shrinks it to fit, so the buttons under the list stay put. */
+  scrolls?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -239,13 +242,17 @@ export function Sheet({
           accessibilityViewIsModal
         >
           <View style={styles.grabber} />
-          <ScrollView
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.sheetContent}
-          >
-            {children}
-          </ScrollView>
+          {scrolls ? (
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.sheetContent}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.sheetFixed}>{children}</View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -586,6 +593,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
   },
   sheetContent: { flexGrow: 0 },
+  sheetFixed: { flexShrink: 1 },
   sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
   cancelRow: { justifyContent: "center", marginTop: 4 },
   cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },

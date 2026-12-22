@@ -35,9 +35,9 @@ import {
   type AlertButton,
   AppState,
   type AppStateStatus,
-  StyleSheet,
   Dimensions,
   Keyboard,
+  StyleSheet,
   TextInput,
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
@@ -966,6 +966,24 @@ describe("routines, folders and the tab bar", () => {
     );
     expect(dismiss).toHaveBeenCalled();
     expect(screen.getByText("Weight must be a number.")).toBeTruthy();
+  });
+
+  it("closes the keyboard before any sheet opens", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    for (const [opener, close] of [
+      [/^Folder, /, "Cancel"],
+      [new RegExp(`^Rest for ${BENCH}`), "Cancel"],
+      [new RegExp(`^${BENCH} set 1, `), "Cancel"],
+      [`Options for ${BENCH}`, "Cancel"],
+    ] as const) {
+      dismiss.mockClear();
+      await fireEvent.press(button(opener));
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      await fireEvent.press(button(close));
+    }
   });
 
   it("hides the bottom bar while the keyboard is up on a short screen only", async () => {
