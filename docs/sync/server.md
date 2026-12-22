@@ -216,7 +216,8 @@ SELECT * FROM routines         WHERE owner_id = $x AND rev > $c ORDER BY rev LIM
 SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 -- self, versions 1 and 2 only, without those on private workouts:
-SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c
+  AND (SELECT NOT private FROM workouts w WHERE w.id = workout_id) ORDER BY rev LIMIT 201;
 -- friends. A hidden workout becomes a tombstone, if it went away after the friendship began:
 SELECT *, private OR deleted AS gone FROM workouts
 WHERE owner_id = $x AND friend_rev > $c AND (NOT (private OR deleted) OR friend_rev > $since)

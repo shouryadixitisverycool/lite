@@ -468,7 +468,9 @@ describe("who sees reactions, comments and private workouts", {
 
     await cal.write((tx, w) => deleteComment(tx, w, extra[0] as Uuid));
     await ben.write((tx, w) => deleteComment(tx, w, extra[1] as Uuid));
-    // Ana tries Cal's first comment. It must survive, on Ana's phone too.
+    await syncAll(cal, ben, ana);
+    // Ana tries Cal's first comment. It must survive, on Ana's phone too, where
+    // nothing else changed and the next pull brings nothing.
     await sendRaw(ana, "comment", calComment, null);
     await syncAll(cal, ben, ana, cal, ben);
     for (const d of [ben, ana, cal]) {

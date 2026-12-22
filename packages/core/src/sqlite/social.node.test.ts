@@ -466,6 +466,49 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     expect(inspect.getOutbox()).toEqual([]);
   });
 
+  it("keeps a comment the server refused to delete", async () => {
+    const { store, inspect } = await open();
+    const theirs = workout(0x100, BEN, {
+      comments: [said(0x110, BEN, "mine", -20)],
+    });
+    await applyPage(store, page({ workouts: [theirs] }), true);
+    // deleteComment refuses this, so queue it by hand.
+    await store.transaction((tx) =>
+      tx.appendOutbox({
+        opId: u(0x800),
+        entity: "comment",
+        rowId: u(0x110),
+        kind: "delete",
+        fields: null,
+        parentWorkoutId: null,
+        parentEntryId: null,
+        createdAt: NOW_MS,
+      }),
+    );
+    const outcome = await store.transaction((tx) =>
+      applyPushResponseInTx(
+        tx,
+        inspect.getOutbox(),
+        {
+          rev: 1,
+          results: [
+            {
+              opId: u(0x800),
+              status: "rejected",
+              code: "forbidden",
+              message: "not your comment",
+              current: null,
+            },
+          ],
+        },
+        { selfUserId: CAL, nowMs: NOW_MS, generateId: () => u(0x900) },
+      ),
+    );
+    expect(outcome.notices).toEqual([]);
+    expect(inspect.listComments().map((c) => c.id)).toEqual([u(0x110)]);
+    expect(inspect.getOutbox()).toEqual([]);
+  });
+
   it("starts with nothing unread, then only what's new", async () => {
     const { store, inspect } = await open();
     const old = workout(0x100, CAL, {

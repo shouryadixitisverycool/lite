@@ -290,8 +290,8 @@ If the server can't parse the cursor, or its `v` is unknown, it answers as if no
 
 In one SQLite transaction:
 
-1. If a friend's `friendsSince` isn't the one stored, delete that friend's rows. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to.
-2. Delete every local row whose owner isn't in `owners`. For a reaction or comment, the workout's owner counts, not the author. This is how unfriending clears data. Do it on every page.
+1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to.
+2. Delete every local row whose owner isn't in `owners`, or is a friend whose `friendsSince` isn't the one stored. For a reaction or comment, the workout's owner counts, not the author. This is how unfriending clears data. Do it on every page.
 3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ignore unknown IDs.
 4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally).
 5. Save `cursor`, `owners`, `people` and the clock offset.

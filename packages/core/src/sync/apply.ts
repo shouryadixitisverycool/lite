@@ -1182,6 +1182,11 @@ export async function applyPushResponseInTx(
       sentOp.entity === "comment" &&
       (result.code === "forbidden" || result.code === "invalid")
     ) {
+      // After a refused delete the comment is still on the server, and no pull
+      // would bring it back until the workout changes. So keep the local one.
+      if (sentOp.kind === "delete") {
+        continue;
+      }
       await tx.deleteOutboxByRowIds([sentOp.rowId]);
       await tx.deleteComment(sentOp.rowId);
       const { workoutId, text } = sentOp.fields ?? {};

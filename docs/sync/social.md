@@ -72,7 +72,7 @@ Pull also returns the author's `ownerId` and `createdAt`. `createdAt` is server 
 - There is no editing. Delete it and write another.
 - `delete` is allowed for the comment's author and for the workout's owner. It's the one case where someone other than the row's owner may write it. Anyone else gets `forbidden`. Deleting is final, and the server blanks the text.
 - One person can write at most 50 comments on one workout, counting deleted ones. The next is rejected with `invalid`. Unfriending removes everything someone wrote, so this only has to stop a runaway client.
-- If the server rejects a new comment with `forbidden` or `invalid`, usually the workout went private, was deleted, or the friendship ended before the comment arrived. The app deletes its copy and tells the author it wasn't posted, because they'd notice losing what they typed. A rejected reaction still disappears without a message.
+- If the server rejects a new comment with `forbidden` or `invalid`, usually the workout went private, was deleted, or the friendship ended before the comment arrived. The app deletes its copy and tells the author it wasn't posted, because they'd notice losing what they typed. A rejected reaction still disappears without a message. A rejected delete leaves the comment where it is.
 
 ## Private workouts
 
