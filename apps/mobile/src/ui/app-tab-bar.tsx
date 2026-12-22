@@ -46,7 +46,11 @@ export function AppTabBar() {
             }}
             style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
           >
-            <View style={[styles.pill, selected && styles.pillOn]}>
+            {/* Android drops a view with no background, then builds it from the new background alone, without the radius. */}
+            <View
+              collapsable={false}
+              style={[styles.pill, selected && styles.pillOn]}
+            >
               <TabIcon
                 tab={tab.key}
                 color={tint}

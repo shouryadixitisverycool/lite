@@ -5,6 +5,7 @@ import {
   type CreateInviteResponse,
   type FetchLike,
   type FetchResponseLike,
+  type InvitePreviewResponse,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
   parseRetryAfterMs,
@@ -73,6 +74,33 @@ export async function createFriendInvite(
   return mapError(res);
 }
 
+/** Looks up who made a friend invite, without accepting it (`GET /v1/invites/{token}`). */
+export async function getFriendInvite(
+  opts: FriendsApiOptions & { token: string },
+): Promise<FriendsApiResult<InvitePreviewResponse>> {
+  const token = opts.token.trim();
+  if (!token) {
+    return {
+      ok: false,
+      kind: "invite_not_found",
+      message: INVITE_NOT_FOUND_MESSAGE,
+    };
+  }
+  const res = await send(
+    opts,
+    "GET",
+    `/v1/invites/${encodeURIComponent(token)}`,
+  );
+  if (!res) return unreachableError();
+  const inviter = isRecord(res.json)
+    ? parseFriend(res.json.inviter)
+    : undefined;
+  if (res.status >= 200 && res.status < 300 && inviter) {
+    return { ok: true, inviter };
+  }
+  return mapError(res);
+}
+
 /** Redeems a friend invite token (`POST /v1/invites/{token}/accept`). */
 export async function acceptFriendInvite(
   opts: FriendsApiOptions & { token: string },
@@ -91,21 +119,9 @@ export async function acceptFriendInvite(
     `/v1/invites/${encodeURIComponent(token)}/accept`,
   );
   if (!res) return unreachableError();
-  if (
-    res.status >= 200 &&
-    res.status < 300 &&
-    isRecord(res.json) &&
-    isRecord(res.json.friend) &&
-    isNonEmptyString(res.json.friend.userId) &&
-    typeof res.json.friend.displayName === "string"
-  ) {
-    return {
-      ok: true,
-      friend: {
-        userId: res.json.friend.userId,
-        displayName: res.json.friend.displayName,
-      },
-    };
+  const friend = isRecord(res.json) ? parseFriend(res.json.friend) : undefined;
+  if (res.status >= 200 && res.status < 300 && friend) {
+    return { ok: true, friend };
   }
   return mapError(res);
 }
@@ -166,7 +182,7 @@ const SERVER_URL_RE = /^https?:\/\/[^/\s?#]+$/i;
 
 async function send(
   opts: FriendsApiOptions,
-  method: "POST" | "DELETE",
+  method: "GET" | "POST" | "DELETE",
   path: string,
 ): Promise<Reply | undefined> {
   const base = opts.session.serverUrl.trim().replace(/\/+$/, "");
@@ -317,6 +333,19 @@ function rateLimitedMessage(retryAfterMs: number | null): string {
   }
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60_000));
   return `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+}
+
+function parseFriend(
+  value: unknown,
+): AcceptInviteResponse["friend"] | undefined {
+  if (
+    isRecord(value) &&
+    isNonEmptyString(value.userId) &&
+    typeof value.displayName === "string"
+  ) {
+    return { userId: value.userId, displayName: value.displayName };
+  }
+  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

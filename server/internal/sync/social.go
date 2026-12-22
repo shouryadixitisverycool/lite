@@ -82,6 +82,42 @@ func (s *Service) CreateInvite(ctx context.Context, inviterID uuid.UUID, origin 
 	}, nil
 }
 
+// GetInvite returns who made a friend invite, so the app can name them before
+// the caller accepts. Errors match AcceptInvite: unknown is ErrInviteNotFound,
+// expired or used by someone else is ErrInviteExpired.
+func (s *Service) GetInvite(ctx context.Context, callerID uuid.UUID, token string) (InvitePreview, error) {
+	if !WellFormedInviteToken(token) {
+		return InvitePreview{}, ErrInviteNotFound
+	}
+	var inviter FriendInfo
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := setLocalStatementTimeout(ctx, tx); err != nil {
+			return err
+		}
+		var inviterID uuid.UUID
+		var expiresAt time.Time
+		var acceptedBy *uuid.UUID
+		err := tx.QueryRow(ctx,
+			`SELECT inviter_id, expires_at, accepted_by FROM invites WHERE token_hash = $1`,
+			hashToken(token)).Scan(&inviterID, &expiresAt, &acceptedBy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInviteNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !s.now().UTC().Before(expiresAt) || (acceptedBy != nil && *acceptedBy != callerID) {
+			return ErrInviteExpired
+		}
+		inviter, err = loadFriendInfo(ctx, tx, inviterID)
+		return err
+	})
+	if err != nil {
+		return InvitePreview{}, err
+	}
+	return InvitePreview{Inviter: inviter}, nil
+}
+
 // AcceptInvite redeems a friend invite in a READ COMMITTED transaction so
 // concurrent retries from the same caller see the committed accepted_by and
 // answer 200 idempotently.

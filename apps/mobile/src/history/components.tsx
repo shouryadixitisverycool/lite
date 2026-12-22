@@ -84,6 +84,8 @@ export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
         {days.map((d) => (
           <View
             key={d.date}
+            // So a day that fills in later keeps its radius on Android (see AppTabBar).
+            collapsable={false}
             style={[
               styles.weekDay,
               d.trained && styles.weekDayOn,

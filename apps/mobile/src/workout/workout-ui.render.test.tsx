@@ -572,6 +572,43 @@ describe("active workout", () => {
     });
   });
 
+  it("keeps the rep strip still under taps, and moves it for a number outside it", async () => {
+    await open();
+    // Rows have no last time and no reps, so the strip starts around 8.
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "– reps" }),
+    );
+    const strip = () =>
+      screen
+        .getAllByRole("button", { name: /^\d+ reps$/ })
+        .filter((b) => b.props.accessibilityHint === undefined)
+        .map((b) => Number.parseInt(b.props.accessibilityLabel, 10));
+    expect(strip()).toEqual([6, 7, 8, 9, 10]);
+    await fireEvent.press(screen.getByRole("button", { name: "10 reps" }));
+    await waitFor(() =>
+      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
+        reps: 10,
+      }),
+    );
+    expect(strip()).toEqual([6, 7, 8, 9, 10]);
+
+    // 12 on the pad is outside, so the strip follows it and then stays there.
+    await fireEvent.press(screen.getByHintText("Opens the number pad"));
+    for (const key of ["1", "2", "Done"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    await waitFor(() => expect(strip()).toEqual([10, 11, 12, 13, 14]));
+    await fireEvent.press(screen.getByRole("button", { name: "14 reps" }));
+    await waitFor(() =>
+      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
+        reps: 14,
+      }),
+    );
+    expect(strip()).toEqual([10, 11, 12, 13, 14]);
+  });
+
   it.each(["This set done", "Set 2 done"])(
     "logs the number on the pad when %s is ticked before Done",
     async (check) => {

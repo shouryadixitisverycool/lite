@@ -249,6 +249,7 @@ function initialServer() {
     owners,
     workouts: [miraLive, junDone],
     customExercises: [zercher],
+    invitePreviewStatus: 200,
     /** How far the server's clock runs ahead of the device's. */
     clockOffsetMs: 0,
     /** When set, accept responses wait for it, so a test can tap twice mid-request. */
@@ -365,6 +366,14 @@ function installFakeServer() {
           code: "LIFT-2026",
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
+      const preview = /^\/v1\/invites\/([^/]+)$/.exec(url.pathname);
+      if (preview && method === "GET") {
+        if (decodeURIComponent(preview[1] ?? "") !== INVITE_TOKEN)
+          return json(404, { error: "invite_not_found" });
+        if (server.invitePreviewStatus !== 200)
+          return json(server.invitePreviewStatus, { error: "invite_expired" });
+        return json(200, { inviter: server.inviter });
+      }
       const accept = /^\/v1\/invites\/([^/]+)\/accept$/.exec(url.pathname);
       if (accept && method === "POST") {
         if (server.holdAccept) await server.holdAccept;
@@ -1064,9 +1073,18 @@ describe("friends and live follow-along", () => {
     ).toBeTruthy();
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
 
+    expect(net.calls.some((c) => c.startsWith("GET /v1/invites/"))).toBe(false);
+
+    // A whole link names who it's from before you accept. A half-typed code asks nothing.
+    await fireEvent.changeText(input, INVITE_TOKEN.slice(0, 42));
     await fireEvent.changeText(input, link);
+    expect(await screen.findByText("Sam wants to be friends")).toBeTruthy();
+    expect(net.calls.filter((c) => c.startsWith("GET /v1/invites/"))).toEqual([
+      `GET /v1/invites/${INVITE_TOKEN}`,
+    ]);
     await fireEvent.press(acceptButton());
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(screen.queryByText("Sam wants to be friends")).toBeNull();
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
 
     // Done goes back, and the pull after accepting lists Sam.
@@ -1080,6 +1098,8 @@ describe("friends and live follow-along", () => {
     const router = await open(
       `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
     );
+    expect(await screen.findByText("Sam wants to be friends")).toBeTruthy();
+    expect(net.calls).toContain(`GET /v1/invites/${INVITE_TOKEN}`);
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
@@ -1104,6 +1124,22 @@ describe("friends and live follow-along", () => {
     expect(
       await screen.findByText("You and Samira are now friends"),
     ).toBeTruthy();
+  });
+
+  it("still lets you accept when the inviter lookup fails", async () => {
+    net.server.invitePreviewStatus = 410;
+    const router = await open(
+      `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+    );
+    await waitFor(() =>
+      expect(net.calls).toContain(`GET /v1/invites/${INVITE_TOKEN}`),
+    );
+    expect(screen.getByText("Accept friend invite?")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Accept invite" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("refuses a deep link for another server", async () => {

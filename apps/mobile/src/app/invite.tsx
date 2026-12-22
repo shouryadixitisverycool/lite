@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
 import { parseInviteParams } from "@/friends/invite-link";
 import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
@@ -22,6 +22,7 @@ export default function InviteScreen() {
     () => parseInviteParams(params, app.session.serverUrl),
     [params, app.session.serverUrl],
   );
+  const inviter = useInviterName(parsed.ok ? parsed.token : null);
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two taps in one frame both see busy false.
   const sending = useRef(false);
@@ -64,7 +65,11 @@ export default function InviteScreen() {
       {parsed.ok ? (
         <>
           <View style={styles.top}>
-            <Text role="title">Accept friend invite?</Text>
+            <Text role="title">
+              {inviter
+                ? `${inviter} wants to be friends`
+                : "Accept friend invite?"}
+            </Text>
             <Text role="small">{host}</Text>
             {error && (
               <Text style={styles.error} accessibilityRole="alert">

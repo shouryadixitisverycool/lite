@@ -1143,6 +1143,11 @@ function Deck(props: {
   const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
   const reps = set.reps ?? hint?.reps ?? null;
+  // The strip keeps its place while the reps are on it, so a tap never moves the numbers under a finger.
+  const [stripAt, setStripAt] = useState(hint?.reps ?? reps ?? 8);
+  const strip = repWindow(stripAt, reps);
+  const stripMiddle = strip[2] ?? stripAt;
+  if (stripMiddle !== stripAt) setStripAt(stripMiddle);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
   const weightG = live ?? storedG;
@@ -1334,7 +1339,7 @@ function Deck(props: {
             />
           ) : (
             <View style={styles.repStrip}>
-              {repWindow(hint?.reps ?? reps ?? 8, reps).map((n) => (
+              {strip.map((n) => (
                 <Pressable
                   key={n}
                   style={[styles.rep, n === reps && styles.repOn]}

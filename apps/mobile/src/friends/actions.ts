@@ -10,7 +10,7 @@ import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import type { SyncLoop } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
-import { acceptFriendInvite, unfriendUser } from "./client";
+import { acceptFriendInvite, getFriendInvite, unfriendUser } from "./client";
 
 export interface ReactionTarget {
   targetOwnerId: Uuid;
@@ -233,6 +233,38 @@ export async function acceptInvite(app: AppStore, token: string) {
     void app.sync.engine.requestCycle("manual_refresh");
   }
   return result;
+}
+
+/** Every friend invite token is 32 random bytes in base64url (docs/sync/push-pull.md). */
+const INVITE_TOKEN_LENGTH = 43;
+
+/**
+ * The display name of whoever made the invite, or null while loading or if
+ * the lookup fails. Accepting never waits on it. A token of the wrong length
+ * is never looked up, so typing a code by hand makes one request, not one per key.
+ */
+export function useInviterName(token: string | null): string | null {
+  const app = useAppStore();
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    setName(null);
+    if (token?.length !== INVITE_TOKEN_LENGTH) return;
+    let live = true;
+    void getFriendInvite({ session: app.session, token }).then((r) => {
+      // Your own link keeps the plain title; accepting it explains why it fails.
+      if (
+        live &&
+        r.ok &&
+        r.inviter.displayName &&
+        r.inviter.userId !== app.session.user.id
+      )
+        setName(r.inviter.displayName);
+    });
+    return () => {
+      live = false;
+    };
+  }, [app.session, token]);
+  return name;
 }
 
 /** "lite.example.com" from "https://lite.example.com". */

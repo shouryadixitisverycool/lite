@@ -4,6 +4,7 @@ import {
   createFriendInvite,
   createServerInvite,
   type FriendsApiErrorKind,
+  getFriendInvite,
   unfriendUser,
 } from "./client";
 
@@ -119,6 +120,71 @@ describe("createFriendInvite", () => {
       kind: "server_error",
       message: "Something went wrong on the server. Try again.",
     });
+  });
+});
+
+describe("getFriendInvite", () => {
+  it("GETs /v1/invites/{token} with auth and returns the inviter", async () => {
+    const server = fakeServer({
+      [`GET /v1/invites/${VALID_TOKEN}`]: {
+        status: 200,
+        body: { inviter: { userId: FRIEND_ID, displayName: "Ria" } },
+      },
+    });
+
+    const result = await getFriendInvite({
+      session: SESSION,
+      token: ` ${VALID_TOKEN} `,
+      fetch: server.fetch,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      inviter: { userId: FRIEND_ID, displayName: "Ria" },
+    });
+    expect(server.calls[0]).toMatchObject({
+      method: "GET",
+      headers: {
+        Authorization: "Bearer secret-bearer-token",
+        "X-Lite-Protocol": "1",
+      },
+    });
+  });
+
+  it("maps 410 invite_expired and a malformed 200", async () => {
+    const gone = await getFriendInvite({
+      session: SESSION,
+      token: VALID_TOKEN,
+      fetch: fakeServer({
+        [`GET /v1/invites/${VALID_TOKEN}`]: {
+          status: 410,
+          body: { error: "invite_expired" },
+        },
+      }).fetch,
+    });
+    expect(gone.ok).toBe(false);
+    if (!gone.ok) expect(gone.kind).toBe("invite_expired");
+
+    const bad = await getFriendInvite({
+      session: SESSION,
+      token: VALID_TOKEN,
+      fetch: fakeServer({
+        [`GET /v1/invites/${VALID_TOKEN}`]: { status: 200, body: {} },
+      }).fetch,
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.kind).toBe("server_error");
+  });
+
+  it("rejects an empty token without fetching", async () => {
+    const server = fakeServer({});
+    const result = await getFriendInvite({
+      session: SESSION,
+      token: "  ",
+      fetch: server.fetch,
+    });
+    expect(result.ok).toBe(false);
+    expect(server.calls).toHaveLength(0);
   });
 });
 
