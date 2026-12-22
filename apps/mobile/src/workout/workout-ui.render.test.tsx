@@ -1234,6 +1234,22 @@ describe("active workout", () => {
         ]);
       });
 
+      it("leaves a phase that begins in the background to the alarm", async () => {
+        await open();
+        await logSet2();
+        await appState("background");
+        mockRestNotification.show.mockClear();
+        await tick(91_000);
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        await appState("active");
+        await tick(500);
+        expect(mockRestNotification.show).toHaveBeenCalled();
+        expect(mockRestNotification.show.mock.calls.some((c) => c[6])).toBe(
+          false,
+        );
+        expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+      });
+
       it("keeps the saved settings under a change made before they're read", async () => {
         set({ defaultSeconds: 135, sound: true });
         const storage = require("expo-sqlite/kv-store").default as {

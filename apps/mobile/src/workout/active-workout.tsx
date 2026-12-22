@@ -146,16 +146,11 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   >(undefined);
   useEffect(() => {
     void Promise.all([
+      loadRestSettings().catch(() => REST_SETTINGS),
       loadRestDirection().then(
         (d) => setSavedDirection((current) => current ?? d),
         () => {}, // Unreadable: it counts down, as by default.
       ),
-      loadRestSettings()
-        .catch(() => REST_SETTINGS)
-        .then((s) => {
-          latestSettings.current = s;
-          setSavedSettings(s);
-        }),
       loadRest(Date.now(), readRestChange()).then(
         (r) => {
           latestRest.current ??= r;
@@ -163,7 +158,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         },
         () => {}, // Unreadable: no rest.
       ),
-    ]).then(() => setRestLoaded(true));
+    ]).then(([settings]) => {
+      // Last, so a change from Settings always finds the saved rest it may have to end.
+      latestSettings.current = settings;
+      setSavedSettings(settings);
+      setRestLoaded(true);
+    });
     loadStopwatch().then(
       (s) =>
         setSavedStopwatch((current) => (current === undefined ? s : current)),
@@ -454,6 +454,9 @@ function RestAlerts({
     const prev = shown.current;
     const phaseChanged = prev?.timer === timer && prev.phase !== phase;
     if (prev?.timer === timer && !phaseChanged && prev.direction === direction)
+      return;
+    // Something else re-rendered this in the background. The alarm announces the phase, maybe late.
+    if (phaseChanged && inFrontSince.current === Number.POSITIVE_INFINITY)
       return;
     const changedAt =
       phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;

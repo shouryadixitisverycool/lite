@@ -52,7 +52,7 @@ internal object RestAlerts {
       if (began && rest != null) store.alerts.announce(inFront = true, posted = isPosted(rest))
       else Announce.SILENT
     if (announce != Announce.NOTHING) show(context, store, rest, announce == Announce.ALERT)
-    return began && store.alerts.vibration && store.alerts.alertsInFront && canAlert(context, store.alerts)
+    return began && store.alerts.vibration && store.alerts.alertsInFront && canVibrate(context, store.alerts)
   }
 
   private fun show(context: Context, store: RestStore, rest: Rest?, alert: Boolean) {
@@ -102,11 +102,13 @@ internal object RestAlerts {
       it.id == NOTIFICATION_ID && it.notification.flags and Notification.FLAG_INSISTENT != 0
     }
 
-  private fun canAlert(context: Context, alerts: AlertSettings): Boolean {
+  /** False when the user turned it off in Android's settings. */
+  private fun canVibrate(context: Context, alerts: AlertSettings): Boolean {
     val manager = NotificationManagerCompat.from(context)
-    val importance = manager.getNotificationChannelCompat(alerts.channelId)?.importance
-    return manager.areNotificationsEnabled() &&
-      (importance == null || importance >= NotificationManagerCompat.IMPORTANCE_DEFAULT)
+    if (!manager.areNotificationsEnabled()) return false
+    // None before Android 8, where the notification itself vibrates.
+    val channel = manager.getNotificationChannelCompat(alerts.channelId) ?: return true
+    return channel.shouldVibrate() && channel.importance >= NotificationManagerCompat.IMPORTANCE_DEFAULT
   }
 
   /** Stop or "+1 min" on the notification. */
