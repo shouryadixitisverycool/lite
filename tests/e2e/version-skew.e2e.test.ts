@@ -15,6 +15,7 @@ import {
 import { api, Device, type Session, WireLog, waitFor } from "./client.ts";
 import { type Stack, startStack } from "./harness.ts";
 
+const PASSWORD = "correct horse battery staple";
 const databaseUrl = process.env.LITE_TEST_DATABASE_URL;
 const oldServerBin = process.env.LITE_E2E_OLD_SERVER_BIN;
 const OLD = WEEKDAYS_PROTOCOL_VERSION - 1;
@@ -29,7 +30,7 @@ async function register(
     body: {
       inviteCode: await stack.adminInvite(),
       username,
-      password: "correct horse battery staple",
+      password: PASSWORD,
       device: { name: `${username} phone`, platform: "android" },
     },
   });
@@ -140,7 +141,17 @@ describe("this app on an older server", {
   test("everything but the days syncs, and the days follow once it's updated", async () => {
     const wire = new WireLog();
     const phone = await register(stack, wire, "bob");
-    const tablet = new Device(stack.baseUrl, wire, "tablet", phone.session);
+    // Its own sign-in: the server doesn't nudge the device that pushed.
+    const login = await api<Session>(stack.baseUrl, "POST", "/v1/login", {
+      protocol: String(OLD),
+      body: {
+        username: "bob",
+        password: PASSWORD,
+        device: { name: "bob tablet", platform: "android" },
+      },
+    });
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+    const tablet = new Device(stack.baseUrl, wire, "tablet", login.body);
     devices.push(phone, tablet);
 
     const id = uuidv7();

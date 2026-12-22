@@ -2,6 +2,7 @@ import {
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
+  WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type {
@@ -852,10 +853,45 @@ function isReactionTakeBack(op: OutboxEntry): boolean {
 }
 
 /**
+ * Queues a whole routine ahead of its other ops. A server restored from a
+ * backup can lack a routine that a pending op, such as held weekdays, kept on
+ * this device through the reset. A failed create marks the row `sync_error`,
+ * so this can't repeat forever.
+ */
+async function requeueRoutineCreate(
+  tx: SyncStoreTx,
+  routine: StoredRoutine,
+  options: ApplyPushResponseOptions,
+): Promise<void> {
+  const { id, name, folderId, position, notes, exercises, weekdays } = routine;
+  const op = {
+    entity: "routine",
+    rowId: id,
+    kind: "upsert",
+    createdAt: options.nowMs,
+  } as const;
+  // Each goes to the front, so the create is queued last.
+  if (weekdays.length > 0) {
+    await tx.prependOutbox({
+      ...op,
+      opId: options.generateId(),
+      fields: { weekdays },
+      minProtocol: WEEKDAYS_PROTOCOL_VERSION,
+    });
+  }
+  await tx.prependOutbox({
+    ...op,
+    opId: options.generateId(),
+    fields: { name, folderId, position, notes, exercises },
+  });
+}
+
+/**
  * Applies a push response in one atomic transaction in strict phases:
  * 1. Delete every outbox row whose op came back applied, duplicate, or rejected.
- * 2. Process `deleted` rejections (cascading local deletes and pending child outbox drops)
- *    and expected reaction `forbidden`/`invalid` rejections.
+ * 2. Process `deleted` rejections (cascading local deletes and pending child outbox drops),
+ *    expected reaction `forbidden`/`invalid` rejections, and `not_found` on a routine edit,
+ *    which queues the whole routine again.
  * 3. Mark ALL remaining ordinary rejected rows `sync_error = true` and append their
  *    `sync_errors` records BEFORE applying any `current` snapshot, so multiple rejected
  *    creates in the same workout all survive whole-workout replacement.
@@ -1096,7 +1132,10 @@ export async function applyPushResponseInTx(
     result: PushOpRejectedResult;
   }> = [];
 
-  // Phase 2: authoritative `deleted` rejections and expected reaction rejections.
+  const requeuedRoutines = new Set<Uuid>();
+
+  // Phase 2: authoritative `deleted` rejections, expected reaction rejections,
+  // and routines the server lost.
   for (const pair of rejectedPairs) {
     const { sentOp, result } = pair;
 
@@ -1261,6 +1300,22 @@ export async function applyPushResponseInTx(
         outcome.notices.push({ type: "commentNotPosted", workoutId, text });
       }
       continue;
+    }
+
+    if (
+      sentOp.entity === "routine" &&
+      sentOp.kind === "upsert" &&
+      result.code === "not_found"
+    ) {
+      if (requeuedRoutines.has(sentOp.rowId)) {
+        continue;
+      }
+      const routine = await tx.getRoutine(sentOp.rowId);
+      if (routine && !routine.syncError) {
+        await requeueRoutineCreate(tx, routine, options);
+        requeuedRoutines.add(routine.id);
+        continue;
+      }
     }
 
     ordinaryRejections.push(pair);

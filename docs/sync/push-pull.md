@@ -60,7 +60,7 @@ Rules for `core`:
 1. Every local change writes the row and appends its operation in **one SQLite transaction**. Never one without the other.
 2. The op's `fields` holds only the fields that change. Creating a row includes all its required fields.
 3. Changes that happen together go in one transaction, with one op per row. Finishing a workout is one op on the workout plus one delete per incomplete set (decision 11).
-4. Never reorder, merge or edit pending ops in month one. Send them in `seq` order. A UI that changes a value many times (a stepper) writes once when the user commits the value, not on every tick. There are two exceptions. Marking a workout private goes to the front, because the patch has to arrive before the sets it hides. See [offline](social.md#offline). An op the server is too old for waits while later ones pass it. See [a server older than the app](../sync-protocol.md#a-server-older-than-the-app).
+4. Never reorder, merge or edit pending ops in month one. Send them in `seq` order. A UI that changes a value many times (a stepper) writes once when the user commits the value, not on every tick. There are two exceptions. Marking a workout private goes to the front, because the patch has to arrive before the sets it hides. See [offline](social.md#offline). An op the server is too old for waits while later ones pass it, and deleting the routine on this device drops it. See [a server older than the app](../sync-protocol.md#a-server-older-than-the-app).
 5. When an app update changes the shape of an op (a breaking protocol change), the app's SQLite migration rewrites pending outbox rows to the new shape. If it can't, it drops them and records each in `sync_errors`.
 
 ## The sync loop
@@ -162,9 +162,10 @@ A rejection means the device's copy of the row is wrong. The client makes its co
 | `forbidden`, `invalid` or `not_found` on a `reaction` | Expected race (the friendship ended, or the workout or set was deleted, hidden or un-completed). Delete the local reaction and its queued ops. If the refused op was a change to an existing reaction, keep a queued `removed: true`, or the old reaction would come back with the workout. Say nothing. |
 | `forbidden` or `invalid` on a new `comment` | Usually the same race. Delete the local comment and tell the author it wasn't posted. |
 | `forbidden` or `invalid` on a `comment` delete | The comment is still on the server. Leave the local one where it is. Say nothing. |
+| `not_found` on a `routine` edit | A server restored from a backup lost the routine, and a pending op kept it here through the `reset`. Queue the whole routine at the front of the outbox, then its weekdays in their own op. If that create is refused too, or the row already has `sync_error = 1`, treat it as anything else. |
 | Anything else | A bug. First mark the local row `sync_error = 1` and add a line to the `sync_errors` table with the code and message. Then, if `current` is not null, apply it the same way as a pull, with the [pending-op rules](#pending-ops-win-locally). Since replacement keeps `sync_error` rows, a rejected new set survives even though `current` doesn't contain it. No data is lost. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
 
-A rejected op is never retried. It would get the same answer.
+The client never sends a rejected op again. It would get the same answer.
 
 ## Pull
 
@@ -294,7 +295,7 @@ In one SQLite transaction:
 
 1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to.
 2. Delete every local row whose owner isn't in `owners`, or is a friend whose `friendsSince` isn't the one stored. For a reaction or comment, the workout's owner counts, not the author. This is how unfriending clears data. Do it on every page.
-3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ignore unknown IDs.
+3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ops that wait for [a newer server](../sync-protocol.md#a-server-older-than-the-app) don't count, and go with the row. Ignore unknown IDs.
 4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally).
 5. Save `cursor`, `owners`, `people` and the clock offset.
 

@@ -92,6 +92,18 @@ class VersionedServer {
               current: current ? this.wire(current) : null,
             };
           }
+          if (
+            !current &&
+            !["name", "position", "exercises"].every((key) => key in fields)
+          ) {
+            return {
+              opId: op.opId,
+              status: "rejected" as const,
+              code: "not_found" as const,
+              message: "routine not found",
+              current: null,
+            };
+          }
           this.routines.set(op.id, {
             id: op.id,
             ownerId: SAM,
@@ -369,6 +381,49 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(daysOf(store, kept)).toEqual([1]);
       expect(daysOf(store, lost)).toEqual([2]);
       expect(store.getOutbox()).toHaveLength(2);
+
+      // The restored server gets the whole routine once it takes the days.
+      server.version = N;
+      engine.noteServerVersion(N);
+      await engine.runCycle();
+      await engine.runCycle();
+      expect(server.routines.get(kept)?.weekdays).toEqual([1]);
+      expect(server.routines.get(lost)).toMatchObject({
+        name: "Push",
+        weekdays: [2],
+      });
+      expect(store.getOutbox()).toEqual([]);
+      expect(store.getSyncErrors()).toEqual([]);
+    });
+
+    it("sends a routine the server lost again when it's edited, and keeps the days waiting", async () => {
+      const { store, server, engine } = await setup(N - 1);
+      const id = await addRoutine(store, [2]);
+      await engine.runCycle();
+      server.epoch = 2;
+      server.routines.delete(id);
+      await engine.runCycle();
+      await store.transaction((tx) =>
+        writer.patchRoutine(tx, id, { name: "Pull" }),
+      );
+      await store.transaction((tx) =>
+        writer.patchRoutine(tx, id, { position: 4 }),
+      );
+      await engine.runCycle();
+      expect(server.routines.get(id)).toMatchObject({
+        name: "Pull",
+        position: 4,
+      });
+      expect(store.getSyncErrors()).toEqual([]);
+      expect(daysOf(store, id)).toEqual([2]);
+      expect(store.getOutbox().every((op) => op.minProtocol === N)).toBe(true);
+
+      server.version = N;
+      engine.noteServerVersion(N);
+      await engine.runCycle();
+      await engine.runCycle();
+      expect(server.routines.get(id)?.weekdays).toEqual([2]);
+      expect(store.getOutbox()).toEqual([]);
     });
 
     it("drops held ops with the routine on a local delete", async () => {
@@ -477,6 +532,30 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       expect(store.getSyncErrors()).toEqual([]);
     });
 
+    it("sends the days on the hello after a mixed deploy ends", async () => {
+      const { store, server, engine } = await setup(N);
+      const id = await addRoutine(store, [1]);
+      server.version = N - 1;
+      server.metaVersion = N;
+      expect(await engine.runCycle()).toEqual(ok);
+      expect(engine.getState().negotiatedVersion).toBe(N - 1);
+      expect(server.routines.get(id)?.weekdays).toEqual([]);
+
+      server.version = N;
+      engine.noteServerVersion(N);
+      await engine.runCycle();
+      await engine.runCycle();
+      expect(engine.getState().negotiatedVersion).toBe(N);
+      expect(server.routines.get(id)?.weekdays).toEqual([1]);
+      expect(store.getOutbox()).toEqual([]);
+
+      // Nothing left to raise, so another hello asks nothing.
+      const { metaCalls } = server;
+      engine.noteServerVersion(N);
+      await engine.runCycle();
+      expect(server.metaCalls).toBe(metaCalls);
+    });
+
     it("pulls in full at most once an hour when meta and push disagree", async () => {
       const { server, engine, clock } = await setup(N);
       server.version = N - 1;
@@ -490,6 +569,14 @@ export function defineWeekdaysSuite(harness: EngineSuiteHarness): void {
       }
       expect(server.pullCursors.filter((c) => c === null)).toHaveLength(1);
       expect(server.pullVersions.filter((v) => v === N)).toHaveLength(2);
+
+      // Nor does each hello from a server that's still on the older version.
+      for (let i = 0; i < 5; i++) {
+        engine.noteServerVersion(N - 1);
+        engine.trigger("foreground");
+        await flush();
+      }
+      expect(server.pullCursors.filter((c) => c === null)).toHaveLength(1);
 
       clock.ms += HOUR + 1;
       engine.trigger("foreground");

@@ -966,7 +966,7 @@ func TestRoutineWeekdays(t *testing.T) {
 
 	// Older apps still sync. Editing, moving and reordering keep the days, and
 	// a routine they create is unscheduled.
-	for _, proto := range []string{"1", "2"} {
+	for _, proto := range []string{"1", "2", "3"} {
 		e.proto = proto
 		folder := newUUID()
 		r := e.push(tok, []map[string]any{{"opId": newUUID(), "entity": "routineFolder", "id": folder, "kind": "upsert", "fields": map[string]any{"name": "Split", "position": 0}}})

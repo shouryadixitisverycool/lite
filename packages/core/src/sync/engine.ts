@@ -740,17 +740,20 @@ export class SyncEngine {
 
   /**
    * Call with `v` from a live `hello`, before the nudge it causes. A version
-   * that differs from the last one seen makes the next cycle re-check meta.
+   * that differs from the last one seen, or is above the one in use, makes the
+   * next cycle re-check meta. The second case is a finished rolling deploy:
+   * meta named the new version while push still refused it.
    */
   noteServerVersion(version: number): void {
     if (this.metaRequestsInFlight > 0) {
       this.helloVersionDuringMeta = version;
       return;
     }
-    if (this.negotiated !== null && version <= this.negotiated) {
-      this.loweredByError = false;
-    }
-    if (version !== this.seenServerVersion) {
+    if (
+      version !== this.seenServerVersion ||
+      (this.negotiated !== null &&
+        Math.min(version, this.protocolVersion) > this.negotiated)
+    ) {
       this.seenServerVersion = version;
       this.metaStaleMarks += 1;
     }
