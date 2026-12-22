@@ -83,8 +83,8 @@ const TYPE = {
   text: { fontFamily: "AnybodyText", fontSize: 16, lineHeight: 22 },
   small: {
     fontFamily: "AnybodyNarrow",
-    fontSize: 15,
-    lineHeight: 18,
+    fontSize: 16.5,
+    lineHeight: 20,
     letterSpacing: 0.2,
   },
 } as const satisfies Record<string, TextStyle>;
@@ -612,6 +612,8 @@ export function Sheet({
   close.current = onClose;
   const pan = useRef(
     PanResponder.create({
+      // A Modal takes every touch nobody claims at the start, and never gives it back.
+      onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && g.dy > Math.abs(g.dx),
       onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
       onPanResponderRelease: (_, g) => {

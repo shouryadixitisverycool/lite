@@ -57,6 +57,13 @@ describe("onboarding", () => {
     if (add) await fireEvent.press(add);
     await type("Search", "barbell squat");
     await press(/^Barbell Squat, Quadriceps/);
+    // Nothing to go on yet, so the first press asks how many reps.
+    await press(/^Log set 1/);
+    await press("5");
+    await press("Set");
+    await waitFor(() =>
+      expect(row("SELECT reps FROM sets")).toMatchObject({ reps: 5 }),
+    );
     await press(/^Log set 1/);
     await screen.findByRole("button", { name: /^Skip rest/ });
     expect(mockShow).toHaveBeenCalled();

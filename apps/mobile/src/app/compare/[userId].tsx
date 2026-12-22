@@ -53,6 +53,8 @@ const CAMERA: CameraSpec = {
   pitch: 0.1,
 };
 const SHOWN = 6;
+type Measure =
+  "workoutCount" | "durationMs" | "totalVolumeG" | "totalCompletedSets";
 
 /** You and a friend, side by side. Touch a muscle and both answer. */
 export default function CompareScreen() {
@@ -64,6 +66,7 @@ export default function CompareScreen() {
   const [muscle, setMuscle] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [back, setBack] = useState(false);
+  const [measure, setMeasure] = useState<Measure | null>(null);
   const read = useCallback(
     (db: SqlDatabase, nowMs: number) =>
       readFriendCompare(db, {
@@ -82,6 +85,26 @@ export default function CompareScreen() {
   const them = crew.personOf(userId);
   // A slow read must not show the old range under the new one.
   const now = data?.range === range ? data : null;
+  const rows = useMemo(
+    () =>
+      now
+        ? muscleShareRows(
+            now.self.muscleDistribution,
+            now.friend.muscleDistribution,
+            MUSCLES.length,
+          )
+        : [],
+    [now],
+  );
+  const share = rows.find((r) => r.muscle === muscle);
+  /** Whoever has more of what you touched steps forward. -1 is you, 1 is them. */
+  const ahead = !now
+    ? 0
+    : muscle
+      ? leader(share?.self ?? 0, share?.friend ?? 0)
+      : measure
+        ? leader(now.self[measure], now.friend[measure])
+        : 0;
   const figures = useMemo<FigureSpec[]>(() => {
     const select = muscle ? muscleIndex(muscle) : -1;
     const yaw = back ? Math.PI : 0;
@@ -89,7 +112,7 @@ export default function CompareScreen() {
       {
         id: me.id,
         person: me,
-        at: [-0.5, 0],
+        at: [-0.5, ahead === -1 ? 0.55 : ahead === 1 ? -0.35 : 0],
         heat: heatOfShares(now?.self.muscleDistribution ?? {}),
         select,
         yaw: yaw + 0.12,
@@ -98,14 +121,14 @@ export default function CompareScreen() {
       {
         id: them.id,
         person: them,
-        at: [0.5, 0],
+        at: [0.5, ahead === 1 ? 0.55 : ahead === -1 ? -0.35 : 0],
         heat: heatOfShares(now?.friend.muscleDistribution ?? {}),
         select,
         yaw: yaw - 0.12,
         map: true,
       },
     ];
-  }, [back, me, muscle, now, them]);
+  }, [ahead, back, me, muscle, now, them]);
 
   if (
     hidden ||
@@ -116,21 +139,18 @@ export default function CompareScreen() {
     );
   const name = data?.friend.owner?.displayName ?? "";
   const unit = app.weightUnit;
-  const rows = now
-    ? muscleShareRows(
-        now.self.muscleDistribution,
-        now.friend.muscleDistribution,
-        MUSCLES.length,
-      )
-    : [];
-  const share = rows.find((r) => r.muscle === muscle);
   const touch = (m: number) => {
     const next = MUSCLES[m];
     if (!next) return;
     Haptic.touch();
     stage.pump(me.id, [m], 0.6);
     stage.pump(them.id, [m], 0.6);
+    setMeasure(null);
     setMuscle((old) => (old === next ? null : next));
+  };
+  const weigh = (m: Measure) => {
+    Haptic.arrive();
+    setMeasure((old) => (old === m ? null : m));
   };
   const turn = () => {
     Haptic.turn();
@@ -238,6 +258,8 @@ export default function CompareScreen() {
           <View style={{ gap: 16 }}>
             <Tug
               label="workouts"
+              on={measure === "workoutCount"}
+              onPress={() => weigh("workoutCount")}
               name={name}
               them={them}
               me={me}
@@ -247,6 +269,8 @@ export default function CompareScreen() {
             />
             <Tug
               label="time"
+              on={measure === "durationMs"}
+              onPress={() => weigh("durationMs")}
               name={name}
               them={them}
               me={me}
@@ -261,6 +285,8 @@ export default function CompareScreen() {
             />
             <Tug
               label="lifted"
+              on={measure === "totalVolumeG"}
+              onPress={() => weigh("totalVolumeG")}
               name={name}
               them={them}
               me={me}
@@ -270,6 +296,8 @@ export default function CompareScreen() {
             />
             <Tug
               label="sets"
+              on={measure === "totalCompletedSets"}
+              onPress={() => weigh("totalCompletedSets")}
               name={name}
               them={them}
               me={me}
@@ -364,8 +392,12 @@ function Tug({
   me,
   them,
   name,
+  on,
+  onPress,
 }: {
   label: string;
+  on: boolean;
+  onPress: () => void;
   a: number;
   b: number;
   format: (n: number) => string;
@@ -377,9 +409,13 @@ function Tug({
   const [x, y] = shares(a, b);
   const lead = leader(a, b);
   return (
-    <View
-      accessible
-      accessibilityLabel={`${label}: you ${format(a)}, ${name} ${format(b)}`}
+    <Press
+      label={`${label}: you ${format(a)}, ${name} ${format(b)}`}
+      hint="Whoever has more steps forward"
+      selected={on}
+      haptic={null}
+      give={0.98}
+      onPress={onPress}
       style={{ gap: 6 }}
     >
       <View style={styles.tug}>
@@ -403,7 +439,7 @@ function Tug({
           {format(b)}
         </T>
       </View>
-      <View style={styles.rope}>
+      <View style={[styles.rope, on && { height: 22 }]}>
         <View
           style={{
             flex: x + y === 0 ? 1 : Math.max(0.02, x),
@@ -419,7 +455,7 @@ function Tug({
           }}
         />
       </View>
-    </View>
+    </Press>
   );
 }
 

@@ -190,6 +190,12 @@ export default function FriendProfileScreen() {
             params: { exerciseId: id },
           } as unknown as Href)
         }
+        onMuscle={(muscle) =>
+          router.push({
+            pathname: "/exercises",
+            params: { muscle },
+          } as unknown as Href)
+        }
         spoken={`${name}. ${activity ? `Training now, ${resolveExerciseName(activity.currentExerciseId ?? "", names) ?? "just started"}. ` : ""}${warmest(heat, 6).length > 0 ? `Warm: ${warmest(heat, 6).join(", ").replaceAll("_", " ")}` : "Rested"}`}
         top={
           <Key

@@ -285,7 +285,7 @@ describe("PR badge maintenance across edits and undo", () => {
     ]);
 
     // Raise reps from 8 to 9 -> also earns reps.
-    await t.run((tx) => t.actions.addReps(tx, id, 1, 0));
+    await t.run((tx) => t.actions.setReps(tx, id, 9));
     expect((await t.getSet(id))?.prKinds).toEqual([
       "weight",
       "oneRm",
@@ -295,7 +295,7 @@ describe("PR badge maintenance across edits and undo", () => {
 
     // Lower weight back to 50 kg and reps back to 8 -> badges cleared.
     await t.run((tx) => t.actions.setWeight(tx, id, 50_000));
-    await t.run((tx) => t.actions.addReps(tx, id, -1, 0));
+    await t.run((tx) => t.actions.setReps(tx, id, 8));
     expect((await t.getSet(id))?.prKinds).toEqual([]);
   });
 
@@ -474,57 +474,32 @@ describe("PR badge maintenance across edits and undo", () => {
   });
 });
 
-describe("addReps", () => {
-  it("counts every tap when several run before the screen re-reads", async () => {
+describe("setReps", () => {
+  it("keeps the last number when quick taps queue before the screen re-reads", async () => {
     const t = await setup();
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
       [BENCH, [[60_000, 8, false]]],
     ]);
     const id = today.setIds[0]?.[0] as Uuid;
 
-    // Three taps queued from the same render, as quick taps on + would be.
-    await Promise.all([
-      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
-      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
-      t.run((tx) => t.actions.addReps(tx, id, 1, 0)),
-    ]);
+    // Three taps on + from the same render: the dial counts, and saves what it shows.
+    await Promise.all(
+      [9, 10, 11].map((n) => t.run((tx) => t.actions.setReps(tx, id, n))),
+    );
     expect((await t.getSet(id))?.reps).toBe(11);
-
-    await Promise.all([
-      t.run((tx) => t.actions.addReps(tx, id, -1, 0)),
-      t.run((tx) => t.actions.addReps(tx, id, -1, 0)),
-    ]);
-    expect((await t.getSet(id))?.reps).toBe(9);
-  });
-
-  it("starts from last time's reps when the set has none", async () => {
-    const t = await setup();
-    const today = await t.workout("2026-12-16T09:00:00.000Z", [
-      [BENCH, [[null, null, false]]],
-    ]);
-    const id = today.setIds[0]?.[0] as Uuid;
-
-    await t.run((tx) => t.actions.addReps(tx, id, 1, 6));
-    expect((await t.getSet(id))?.reps).toBe(7);
   });
 
   it("stays within 0 to 1000 reps", async () => {
     const t = await setup();
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
-      [
-        BENCH,
-        [
-          [60_000, 0, false],
-          [60_000, 1000, false],
-        ],
-      ],
+      [BENCH, [[60_000, 5, false]]],
     ]);
-    const [low, high] = today.setIds[0] as [Uuid, Uuid];
+    const id = today.setIds[0]?.[0] as Uuid;
 
-    await t.run((tx) => t.actions.addReps(tx, low, -1, 0));
-    await t.run((tx) => t.actions.addReps(tx, high, 1, 0));
-    expect((await t.getSet(low))?.reps).toBe(0);
-    expect((await t.getSet(high))?.reps).toBe(1000);
+    await t.run((tx) => t.actions.setReps(tx, id, -1));
+    expect((await t.getSet(id))?.reps).toBe(0);
+    await t.run((tx) => t.actions.setReps(tx, id, 1001));
+    expect((await t.getSet(id))?.reps).toBe(1000);
   });
 });
 
@@ -605,7 +580,7 @@ describe("set edits after Finish", () => {
       (tx: SyncStoreTx) => t.actions.uncompleteSet(tx, id),
       (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
       (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
-      (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
+      (tx: SyncStoreTx) => t.actions.setReps(tx, id, 9),
     ] as ((tx: SyncStoreTx) => Promise<unknown>)[]) {
       await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
     }
@@ -630,7 +605,7 @@ describe("edits to a set Finish deleted", () => {
     for (const edit of [
       (tx: SyncStoreTx) => t.actions.completeSet(tx, id, NOW),
       (tx: SyncStoreTx) => t.actions.setWeight(tx, id, 70_000),
-      (tx: SyncStoreTx) => t.actions.addReps(tx, id, 1, 0),
+      (tx: SyncStoreTx) => t.actions.setReps(tx, id, 9),
     ] as ((tx: SyncStoreTx) => Promise<unknown>)[]) {
       await expect(t.run(edit)).rejects.toBeInstanceOf(WorkoutFinishedError);
     }

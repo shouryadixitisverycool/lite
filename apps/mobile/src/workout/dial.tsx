@@ -24,7 +24,12 @@ export interface DialProps {
   step(value: number, n: number): number;
   /** Which tick a change makes. */
   feel(from: number, to: number): "tick" | "click" | "confirm";
-  onCommit(value: number): void;
+  /** Saves it. The dial shows its own number until this settles. */
+  onCommit(value: number): unknown;
+  /** Where the first step lands when there is no number yet, like the set before. */
+  start?: number | undefined;
+  /** Opens the pad each time this goes up. */
+  ask?: number | undefined;
   /** Turns typed text into a value, or null when it isn't one. */
   parse(text: string): number | null;
   decimal: boolean;
@@ -39,9 +44,12 @@ export function Dial(props: DialProps) {
   const now = useRef(props.value);
   const base = useRef(props.value);
   if (draft === null) now.current = props.value;
-  // The saved value caught up with the one shown.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new saved value ends the draft
-  useEffect(() => setDraft(null), [props.value]);
+  const saves = useRef(0);
+  const saving = useRef(false);
+  const { ask = 0 } = props;
+  useEffect(() => {
+    if (ask > 0) setTyping(true);
+  }, [ask]);
 
   const set = (next: number) => {
     if (next === now.current) return;
@@ -50,9 +58,26 @@ export function Dial(props: DialProps) {
     setDraft(next);
   };
   const commit = () => {
-    if (now.current !== live.current.value) live.current.onCommit(now.current);
-    else setDraft(null);
+    const value = now.current;
+    if (value === live.current.value && !saving.current) return setDraft(null);
+    const mine = ++saves.current;
+    saving.current = true;
+    // Only the last save ends the draft, so quick taps never fall back to an older number.
+    void Promise.resolve(live.current.onCommit(value)).then(() => {
+      if (mine !== saves.current) return;
+      saving.current = false;
+      if (now.current === value) setDraft(null);
+    });
   };
+  /** `n` steps from `from`. With no number yet, the first step lands on `start`. */
+  const stepFrom = (from: number, n: number) => {
+    const { start, suggested, step, value } = live.current;
+    if (from !== 0 || value !== 0 || !suggested || !start || n === 0)
+      return step(from, n);
+    return step(start, n > 0 ? n - 1 : n + 1);
+  };
+  const stepRef = useRef(stepFrom);
+  stepRef.current = stepFrom;
   const setRef = useRef(set);
   setRef.current = set;
   const commitRef = useRef(commit);
@@ -66,7 +91,7 @@ export function Dial(props: DialProps) {
       },
       onPanResponderMove: (_, g) =>
         setRef.current(
-          live.current.step(base.current, Math.round(-g.dy / STEP_PX)),
+          stepRef.current(base.current, Math.round(-g.dy / STEP_PX)),
         ),
       onPanResponderRelease: () => commitRef.current(),
       onPanResponderTerminate: () => commitRef.current(),
@@ -83,7 +108,7 @@ export function Dial(props: DialProps) {
   const hold = (n: 1 | -1) => {
     let fired = 0;
     const go = () => {
-      setRef.current(live.current.step(now.current, n));
+      setRef.current(stepRef.current(now.current, n));
       timer.current = setTimeout(go, fired === 0 ? 380 : repeatDelayMs(fired));
       fired++;
     };
@@ -117,61 +142,63 @@ export function Dial(props: DialProps) {
   /** Nothing typed, and nothing from last time either. */
   const empty = soft && props.value === 0;
   return (
-    <View
-      style={[styles.dial, { backgroundColor: room.pad }]}
-      {...pan.panHandlers}
-    >
-      {arrow(1)}
-      <Pressable
-        onPress={() => {
-          Haptic.tick();
-          setTyping(true);
-        }}
-        style={styles.number}
-        accessibilityRole="adjustable"
-        accessibilityLabel={props.name}
-        accessibilityHint="Double tap to type"
-        accessibilityValue={{
-          text: empty ? "Not set" : soft ? `${text}, from last time` : text,
-        }}
-        accessibilityActions={[
-          { name: "increment" },
-          { name: "decrement" },
-          { name: "activate" },
-        ]}
-        onAccessibilityAction={(e) => {
-          const a = e.nativeEvent.actionName;
-          if (a === "activate") return setTyping(true);
-          set(props.step(now.current, a === "increment" ? 1 : -1));
-          commit();
-        }}
-      >
-        <T
-          as="huge"
-          tone={soft ? "soft" : "ink"}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1}
-          style={{
-            fontSize:
-              text.length > 4
-                ? 34
-                : text.length > 3
-                  ? 40
-                  : text.length > 2
-                    ? 48
-                    : 60,
+    <View style={[styles.dial, { backgroundColor: room.pad }]}>
+      <View {...pan.panHandlers}>
+        {arrow(1)}
+        <Pressable
+          onPress={() => {
+            Haptic.tick();
+            setTyping(true);
+          }}
+          style={styles.number}
+          accessibilityRole="adjustable"
+          accessibilityLabel={props.name}
+          accessibilityHint="Double tap to type"
+          accessibilityValue={{
+            text: empty ? "Not set" : soft ? `${text}, from last time` : text,
+          }}
+          accessibilityActions={[
+            { name: "increment" },
+            { name: "decrement" },
+            { name: "activate" },
+          ]}
+          onAccessibilityAction={(e) => {
+            const a = e.nativeEvent.actionName;
+            if (a === "activate") return setTyping(true);
+            set(stepFrom(now.current, a === "increment" ? 1 : -1));
+            commit();
           }}
         >
-          {text}
-        </T>
-        <View style={styles.unit}>
-          {soft && !empty && <Icon name="clock" size={14} color={room.soft} />}
-          <T as="small" tone="soft">
-            {[props.unit, props.aside].filter(Boolean).join("  ")}
+          <T
+            as="huge"
+            tone={soft ? "soft" : "ink"}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1}
+            style={{
+              fontSize:
+                text.length > 4
+                  ? 34
+                  : text.length > 3
+                    ? 40
+                    : text.length > 2
+                      ? 48
+                      : 60,
+            }}
+          >
+            {text}
           </T>
-        </View>
-      </Pressable>
-      {arrow(-1)}
+          <View style={styles.unit}>
+            {soft && !empty && (
+              <Icon name="clock" size={14} color={room.soft} />
+            )}
+            <T as="small" tone="soft">
+              {[props.unit, props.aside].filter(Boolean).join("  ")}
+            </T>
+          </View>
+        </Pressable>
+        {arrow(-1)}
+      </View>
+      {/* Outside the part you drag, or a finger that slips on a key would turn the dial. */}
       <Pad
         open={typing}
         title={props.name}

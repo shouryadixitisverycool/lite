@@ -23,6 +23,7 @@ import { BodyTouch, Follow, stage } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Key, Press, T, useRoom } from "@/ui/kit";
+import { useCloseUp } from "./close-up";
 import {
   type Heat,
   heatForExercise,
@@ -127,6 +128,8 @@ export function PersonPage({
     ],
     [figure, heat, muscle, person],
   );
+  // Someone mid-lift is in motion, so the view stays on all of them.
+  const camera = useCloseUp(person.id, figure ? null : muscle, CAMERA);
   const pick = (m: number) => {
     const next = MUSCLES[m];
     if (!next) return;
@@ -171,7 +174,7 @@ export function PersonPage({
     <Place
       person={person}
       figures={figures}
-      camera={CAMERA}
+      camera={camera}
       open={0.6}
       top={top}
       refreshing={refreshing}

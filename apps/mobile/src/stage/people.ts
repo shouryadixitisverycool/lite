@@ -23,7 +23,7 @@ const COATS: readonly Coat[] = [
   { body: "#3558E8" }, // cobalt
   { body: "#0E9C7B" }, // jade
   { body: "#B9A06C" }, // sand
-  { body: "#46525F" }, // slate
+  { body: "#617184" }, // slate
   { body: "#53A9E6" }, // sky
   { body: "#7E9427" }, // moss
   { body: "#17798C" }, // lagoon

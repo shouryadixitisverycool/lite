@@ -131,6 +131,8 @@ function Training({
   const [setId, setSetId] = useState<Uuid | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [logging, setLogging] = useState<Uuid | null>(null);
+  /** Goes up each time the reps dial should ask for a number. */
+  const [ask, setAsk] = useState(0);
   /** The lift whose last rep is still moving. The view stays on it till then. */
   const [rep, setRep] = useState<ReturnType<typeof moveFor> | null>(null);
   const [record, setRecord] = useState<{
@@ -179,10 +181,17 @@ function Training({
     return () => clearTimeout(t);
   }, [rep]);
 
-  const write = (fn: (tx: SyncStoreTx) => Promise<unknown>): Promise<boolean> =>
+  const write = (
+    fn: (tx: SyncStoreTx) => Promise<unknown>,
+    /** Runs once it's on the phone, before the screen re-reads. */
+    saved?: () => void,
+  ): Promise<boolean> =>
     app.store
       .transaction(fn)
-      .then(() => app.sync.trigger("local_write"))
+      .then(() => {
+        saved?.();
+        app.sync.trigger("local_write");
+      })
       .then(refresh)
       .then(
         () => true,
@@ -211,7 +220,11 @@ function Training({
         width: 1.75,
         pitch: 0.12,
       },
-      inset: { top: insets.top + 78, bottom: height - window + 4 },
+      // A record's plate takes the bottom of the window, so you stand above it.
+      inset: {
+        top: insets.top + 78,
+        bottom: height - window + (record ? 88 : 4),
+      },
       floor: { radius: 1.25 },
       figures: [
         {
@@ -225,7 +238,19 @@ function Training({
         },
       ],
     };
-  }, [entry, heat, height, insets.top, me, move, rep, resting, room, window]);
+  }, [
+    entry,
+    heat,
+    height,
+    insets.top,
+    me,
+    move,
+    record,
+    rep,
+    resting,
+    room,
+    window,
+  ]);
   useScene(scene);
 
   const goTo = (e: EntryView) => {
@@ -247,6 +272,16 @@ function Training({
   const log = () => {
     if (!entry || !current || busy.current) return;
     const set = current;
+    // Nothing to log yet: ask for the reps instead of saving an empty set.
+    if (
+      fields.reps &&
+      set.completedAt === null &&
+      set.reps === null &&
+      hint?.reps == null
+    ) {
+      Haptic.refuse();
+      return setAsk((n) => n + 1);
+    }
     if (set.completedAt !== null) {
       busy.current = true;
       Haptic.undo();
@@ -271,26 +306,34 @@ function Training({
       at,
       entry.restSeconds,
     );
-    const out: { earned: PrKind[] | null } = { earned: null };
-    void write(async (tx) => {
-      out.earned = await app.actions.completeSet(
-        tx,
-        set.id,
-        new Date().toISOString(),
-      );
-    }).then((saved) => {
+    const out: { earned: PrKind[] | null; row: SetRow | null } = {
+      earned: null,
+      row: null,
+    };
+    void write(
+      async (tx) => {
+        out.earned = await app.actions.completeSet(
+          tx,
+          set.id,
+          new Date().toISOString(),
+        );
+        out.row = await tx.getSet(set.id);
+      },
+      () => {
+        if (out.earned === null) return;
+        if (seconds === null) rest.stop();
+        else rest.start(seconds);
+      },
+    ).then((saved) => {
       busy.current = false;
       setLogging(null);
       // Null: it was already done, so nothing new happened.
       if (!saved || out.earned === null) return;
       setSetId(null);
-      if (seconds === null) rest.stop();
-      else rest.start(seconds);
       // Done with this lift: follow the session on to the next one.
       if (!entry.sets.some((s) => s.id !== set.id && s.completedAt === null))
         setEntryId(null);
       if (out.earned.length > 0) {
-        const hint = hintFor(at, entry.lastTime);
         Haptic.success();
         setRep(null);
         stage.play(me.id, "cheer", 0.7, 3);
@@ -298,8 +341,8 @@ function Training({
           title: prBannerTitle(out.earned),
           value: setValueLabel(
             {
-              weightG: set.weightG ?? hint?.weightG ?? null,
-              reps: set.reps ?? hint?.reps ?? null,
+              weightG: out.row?.weightG ?? null,
+              reps: out.row?.reps ?? null,
               durationS: null,
               distanceM: null,
             },
@@ -402,6 +445,8 @@ function Training({
   const index = entry && current ? entry.sets.indexOf(current) : -1;
   const hint = entry && index >= 0 ? hintFor(index, entry.lastTime) : null;
   const fields = setFields(exercise?.kind ?? "weightReps");
+  /** The set before this one, where a dial with no number starts. */
+  const before = index > 0 ? entry?.sets[index - 1] : undefined;
   const labels = entry ? setLabels(entry.sets.map((s) => s.type)) : [];
   const unit = app.weightUnit;
   const steps = stepSizes(exercise?.equipment ?? null, unit);
@@ -618,6 +663,7 @@ function Training({
                   <Dial
                     key={`w${current.id}`}
                     name={`Weight in ${unit}`}
+                    start={before?.weightG ?? undefined}
                     value={grams}
                     suggested={current.weightG === null}
                     unit={unit}
@@ -671,9 +717,7 @@ function Training({
                     }}
                     decimal
                     onCommit={(g) =>
-                      void write((tx) =>
-                        app.actions.setWeight(tx, current.id, g),
-                      )
+                      write((tx) => app.actions.setWeight(tx, current.id, g))
                     }
                   />
                 )}
@@ -681,6 +725,8 @@ function Training({
                   <Dial
                     key={`r${current.id}`}
                     name="Reps"
+                    ask={ask}
+                    start={before?.reps ?? 8}
                     value={reps}
                     suggested={current.reps === null}
                     unit="reps"
@@ -696,20 +742,19 @@ function Training({
                     }
                     decimal={false}
                     onCommit={(r) =>
-                      void write((tx) =>
-                        app.actions.addReps(tx, current.id, r - reps, reps),
-                      )
+                      write((tx) => app.actions.setReps(tx, current.id, r))
                     }
                   />
                 )}
               </View>
               {p.total > 0 && p.toDrop === 0 && !picked ? (
-                <Bar
-                  tall
-                  icon="flag"
-                  label="Finish"
-                  onPress={finish}
-                  haptic="confirm"
+                <Done
+                  onMore={() =>
+                    void write((tx) =>
+                      app.actions.addSet(tx, entry.id, app.newId()),
+                    )
+                  }
+                  onFinish={finish}
                 />
               ) : (
                 <Bar
@@ -881,6 +926,37 @@ function Training({
         ) : null}
       </Sheet>
     </InRoom>
+  );
+}
+
+/** A second press on "Set 3" must not land on what takes its place. */
+const SETTLE_MS = 900;
+
+/** Everything is logged: one more, or done. */
+function Done({
+  onMore,
+  onFinish,
+}: {
+  onMore: () => void;
+  onFinish: () => void;
+}) {
+  const since = useRef(Date.now());
+  const ready = (go: () => void) => () => {
+    if (Date.now() - since.current > SETTLE_MS) go();
+  };
+  return (
+    <View style={styles.pair}>
+      <Key icon="plus" label="One more set" size={84} onPress={ready(onMore)} />
+      <View style={styles.fill}>
+        <Bar
+          tall
+          icon="flag"
+          label="Finish"
+          onPress={ready(onFinish)}
+          haptic="confirm"
+        />
+      </View>
+    </View>
   );
 }
 

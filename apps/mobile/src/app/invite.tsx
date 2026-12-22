@@ -49,11 +49,13 @@ export default function InviteScreen() {
   // Leaving mid-request must not drag you home from wherever you went.
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const calledOff = useRef<(() => void) | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       if (timer.current !== null) clearTimeout(timer.current);
+      calledOff.current?.();
     };
   }, []);
   // dismissTo pops back to a crew already on the stack (or replaces this
@@ -73,7 +75,7 @@ export default function InviteScreen() {
         return setError(r.message);
       }
       setMet(r.friend);
-      slap(me.id, r.friend.userId, 200);
+      calledOff.current = slap(me.id, r.friend.userId, 200);
       timer.current = setTimeout(
         () =>
           router.dismissTo({
@@ -124,7 +126,6 @@ export default function InviteScreen() {
           style={styles.fill}
           label="Someone with a hand up for you"
           onPerson={accept}
-          onSwipe={accept}
         />
       }
       dock={

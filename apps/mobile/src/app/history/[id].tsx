@@ -12,6 +12,7 @@ import {
 } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useCloseUp } from "@/crew/close-up";
 import { useCrew } from "@/crew/crew-store";
 import { Gone } from "@/crew/gone";
 import { heatOf, muscleIndex, readMuscles } from "@/crew/heat";
@@ -44,6 +45,28 @@ const CAMERA: CameraSpec = {
   width: 1.4,
   pitch: 0.1,
 };
+
+/** Closer, for a day that was all upper body or all legs. */
+const HIGH: CameraSpec = {
+  at: [0, 1.32, 0],
+  height: 1.36,
+  width: 1.1,
+  pitch: 0,
+};
+const LOW: CameraSpec = {
+  at: [0, 0.62, 0],
+  height: 1.36,
+  width: 1.1,
+  pitch: 0.06,
+};
+const LEGS: ReadonlySet<string> = new Set([
+  "quadriceps",
+  "hamstrings",
+  "glutes",
+  "calves",
+  "adductors",
+  "abductors",
+]);
 
 /** One of your workouts, worn by your body. Straight after finishing, the body celebrates what it earned. */
 export default function SelfWorkoutScreen() {
@@ -108,6 +131,20 @@ export default function SelfWorkoutScreen() {
     ],
     [heat, me, muscle],
   );
+  /** Straight after finishing you see all of yourself first, then the view closes in on the work. */
+  const [arrived, setArrived] = useState(fresh !== "1");
+  useEffect(() => {
+    if (arrived) return;
+    const t = setTimeout(() => setArrived(true), 3200);
+    return () => clearTimeout(t);
+  }, [arrived]);
+  const worked = useMemo(() => {
+    const warm = MUSCLES.filter((_, i) => (heat[i] ?? 0) > 0.05);
+    if (!arrived || warm.length === 0) return CAMERA;
+    if (warm.every((m) => LEGS.has(m))) return LOW;
+    return warm.some((m) => LEGS.has(m)) ? CAMERA : HIGH;
+  }, [arrived, heat]);
+  const camera = useCloseUp(me.id, muscle, worked);
   const cheered = useRef(false);
   const records = detail?.prCount ?? 0;
   useEffect(() => {
@@ -187,7 +224,7 @@ export default function SelfWorkoutScreen() {
     <Place
       person={me}
       figures={figures}
-      camera={CAMERA}
+      camera={camera}
       open={0.52}
       touch={
         <BodyTouch

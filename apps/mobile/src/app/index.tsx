@@ -22,7 +22,12 @@ import { Head } from "@/crew/mini";
 import { Place } from "@/crew/place";
 import { useRest } from "@/crew/rest";
 import { BodyRow } from "@/crew/rows";
-import { markReactionsSeen, reactionsSeenAt } from "@/crew/seen";
+import {
+  markReactionsAnswered,
+  markReactionsSeen,
+  reactionsAnswered,
+  reactionsSeenAt,
+} from "@/crew/seen";
 import { sent, useWorkout } from "@/crew/workout-store";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -103,18 +108,25 @@ export default function CrewScreen() {
   const { added } = useLocalSearchParams<{ added?: string }>();
   const [near, setNear] = useState<string | null>(null);
   const [meet, setMeet] = useState<string | null>(null);
-  // Hands met, then both of you go back to what you were doing.
+  const selfId = app.ownerId;
+  // Hands meet, then both of you go back to what you were doing.
   useEffect(() => {
     if (meet === null) return;
+    const off = slap(selfId, meet, 650);
     const t = setTimeout(() => setMeet(null), MEET_MS);
-    return () => clearTimeout(t);
-  }, [meet]);
+    return () => {
+      off();
+      clearTimeout(t);
+    };
+  }, [meet, selfId]);
+  useFocusEffect(useCallback(() => () => setMeet(null), []));
   /** When you last answered each friend, while other hands are still up. */
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(
     new Map(),
   );
   const [seenAt, setSeenAt] = useState(Number.POSITIVE_INFINITY);
   useEffect(() => {
+    void reactionsAnswered().then(setAnswered, () => {});
     void reactionsSeenAt().then(setSeenAt, () => setSeenAt(0));
   }, []);
 
@@ -258,6 +270,19 @@ export default function CrewScreen() {
     view,
   ]);
 
+  /** A dotted way from you to everyone with something to high five. */
+  const trails = useMemo(
+    () =>
+      at === null
+        ? people
+            .filter(
+              (f) => hands.has(f.owner.userId) || openRecord(f, app.ownerId),
+            )
+            .map((f) => [me.id, f.owner.userId] as const)
+        : [],
+    [app.ownerId, at, hands, me.id, people],
+  );
+
   const camera = useMemo<CameraSpec>(() => {
     if (at === null) {
       const used = SPOTS.slice(0, Math.min(order.length - 1, SPOTS.length));
@@ -295,18 +320,36 @@ export default function CrewScreen() {
       go(id);
       if (!hands.has(id)) return;
       setMeet(id);
-      slap(me.id, id, 650);
       const newest = Math.max(
         ...crew.reactions.map((r) => Date.parse(r.updatedAt ?? "") || 0),
       );
       // Only this friend's hand goes down; others keep theirs up until you get to them.
-      setAnswered((a) => new Map(a).set(id, newest));
+      const next = new Map(answered).set(id, newest);
+      setAnswered(next);
+      void markReactionsAnswered(next).catch(() => {});
       if (hands.size === 1) {
         setSeenAt(newest);
         void markReactionsSeen(newest).catch(() => {});
       }
     },
-    [crew.reactions, go, hands, me.id],
+    [answered, crew.reactions, go, hands],
+  );
+  const react = useToggleReaction(crew.refresh);
+  /** You were walked over to someone by hand. If they set a record, that's a high five. */
+  const bring = useCallback(
+    (id: string) => {
+      visit(id);
+      const f = people.find((p) => p.owner.userId === id);
+      const record = f && openRecord(f, app.ownerId);
+      if (!record) return;
+      setMeet(id);
+      react({
+        targetOwnerId: id,
+        workoutId: record.workoutId,
+        setId: record.set.id,
+      });
+    },
+    [app.ownerId, people, react, visit],
   );
   const step = useCallback(
     (d: -1 | 1) => {
@@ -390,6 +433,7 @@ export default function CrewScreen() {
       figures={figures}
       camera={camera}
       open={0.6}
+      trails={trails}
       floor={
         at === null
           ? {
@@ -438,6 +482,7 @@ export default function CrewScreen() {
               : visit(id)
           }
           onSwipe={(d) => step(d === -1 ? 1 : -1)}
+          {...(at === null && { carry: me.id, onCarry: bring })}
           onStep={step}
           label={
             at === null
@@ -468,9 +513,7 @@ export default function CrewScreen() {
             nameOf={nameOf}
             onOpen={() => open(nearFriend.owner.userId)}
             onFive={() => {
-              const id = nearFriend.owner.userId;
-              setMeet(id);
-              slap(me.id, id, 650);
+              setMeet(nearFriend.owner.userId);
             }}
           />
         ) : at === EMPTY ? (

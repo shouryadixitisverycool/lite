@@ -201,7 +201,7 @@ export default function LeaderboardsScreen() {
         posed.length > 4
           ? 4.1
           : posed.length > 3
-            ? 3.45
+            ? 3.7
             : posed.length > 2
               ? 3.1
               : 2.3,

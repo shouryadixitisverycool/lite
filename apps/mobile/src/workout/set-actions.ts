@@ -64,15 +64,10 @@ export interface SetActions {
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
   /**
-   * Adds `delta` to the set's stored reps, or to `emptyReps` when it has none,
-   * clamped to 0..1000. Reads inside the transaction, so quick taps each count.
+   * Sets the reps, clamped to 0..1000. The dial keeps count of quick taps itself
+   * and saves the number it shows.
    */
-  addReps(
-    tx: SyncStoreTx,
-    setId: Uuid,
-    delta: number,
-    emptyReps: number,
-  ): Promise<void>;
+  setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
@@ -196,9 +191,9 @@ export function createSetActions(options: {
       });
     },
 
-    async addReps(tx, setId, delta, emptyReps) {
+    async setReps(tx, setId, value) {
       const set = await openSet(tx, setId);
-      const reps = Math.min(1000, Math.max(0, (set.reps ?? emptyReps) + delta));
+      const reps = Math.min(1000, Math.max(0, value));
       if (reps === set.reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { reps },

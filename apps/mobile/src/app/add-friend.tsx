@@ -51,10 +51,12 @@ export default function AddFriendScreen() {
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
   const mounted = useRef(true);
+  const calledOff = useRef<(() => void) | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      calledOff.current?.();
     };
   }, []);
 
@@ -110,7 +112,7 @@ export default function AddFriendScreen() {
       }
       setInput("");
       setMet(r.friend);
-      slap(me.id, r.friend.userId, 420);
+      calledOff.current = slap(me.id, r.friend.userId, 420);
     });
   };
 

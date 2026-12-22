@@ -215,8 +215,10 @@ export default function HistoryScreen() {
       figures={figures}
       camera={CAMERA}
       open={0.4}
-      list={(opening, bottom) => (
+      list={(opening, bottom, onScroll) => (
         <FlatList
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           data={months}
           keyExtractor={(m) => m.title}
           showsVerticalScrollIndicator={false}

@@ -79,7 +79,25 @@ export interface Scene {
   };
   /** Radius of the round floor, and its middle. */
   floor?: { radius: number; at?: readonly [number, number] };
+  /** Dotted ways across the floor, from one person to another. */
+  trails?: readonly (readonly [string, string])[] | undefined;
 }
+
+/** What a scene looks like, so one that only got re-read doesn't wake the stage. */
+const lookOf = (s: Scene): string =>
+  JSON.stringify([
+    s.figures.map(({ person, heat, ...f }) => [
+      f,
+      person.body,
+      person.head,
+      Array.from(heat ?? [], (h) => Math.round(h * 50)),
+    ]),
+    s.camera,
+    s.room,
+    s.inset,
+    s.floor,
+    s.trails,
+  ]);
 
 interface Actor {
   spec: FigureSpec;
@@ -133,8 +151,10 @@ const ON_NECK: Mat4 = new Float32Array([
 const headOf = (a: Actor): Mat4 =>
   multiply(new Float32Array(16), a.world[BONE.head] as Mat4, ON_NECK);
 
-/** Loops stop this long after the last touch or change, to save the battery. */
-const QUIET_MS = 40_000;
+/** Breathing stops this long after the last touch or change, to save the battery. */
+const QUIET_MS = 10_000;
+/** Someone training keeps going longer than that, as long as a phone is likely to be looked at. */
+const TRAINING_QUIET_MS = 120_000;
 
 const RGB_HOT = hex(HEAT);
 const RGB_HOTTER = hex(HEAT_HIGH);
@@ -175,6 +195,15 @@ export class StageEngine {
   private vp: Mat4 = identity();
   private eye: Vec3 = [0, 1, 5];
   private scene: Scene | null = null;
+  private look = "";
+  /** Which way the camera's right, up and back point. */
+  private axes: [Vec3, Vec3, Vec3] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  /** Whoever a finger is moving across the floor, and where they were picked up. */
+  private carried: { id: string; dx: number; dz: number } | null = null;
   /** Skips springs and loops. Set from the system's reduced-motion switch. */
   calm = false;
 
@@ -218,8 +247,10 @@ export class StageEngine {
       )
         a.settle = 0;
       a.spec = spec;
-      a.x.to = spec.at[0];
-      a.z.to = spec.at[1];
+      if (this.carried?.id !== spec.id) {
+        a.x.to = spec.at[0];
+        a.z.to = spec.at[1];
+      }
       // The short way round.
       const yaw = spec.yaw ?? 0;
       a.yaw.to =
@@ -234,6 +265,9 @@ export class StageEngine {
       }
     this.aim(scene, first);
     if (first) this.room = null;
+    const look = lookOf(scene);
+    if (look === this.look) return;
+    this.look = look;
     this.wake();
   }
 
@@ -360,10 +394,76 @@ export class StageEngine {
     a.spin.to = (side === "back" ? Math.PI : 0) - a.yaw.to;
     this.wake();
   }
+  /** Turns someone around. */
+  flip(id: string) {
+    const a = this.actors.get(id);
+    if (a) a.spin.to += Math.PI;
+    this.wake();
+  }
   /** Drops the hand turn, so a new lift shows from its own angle. */
   unspin(id: string) {
     const a = this.actors.get(id);
     if (a) a.spin.to = 0;
+    this.wake();
+  }
+
+  /** Where a finger points on the plane at waist height. */
+  private onPlane(px: number, py: number): [number, number] | null {
+    const { width: W, height: H } = this.size;
+    const f = 1 / Math.tan(FOV / 2);
+    const u = (((px / W) * 2 - 1 - this.cam.ox.v) * (W / H)) / f;
+    const v = (1 - (py / H) * 2 - this.cam.oy.v) / f;
+    const [x, y, z] = this.axes;
+    const way = [0, 1, 2].map(
+      (i) => (x[i] as number) * u + (y[i] as number) * v - (z[i] as number),
+    ) as Vec3;
+    // A finger near the horizon would point a mile away.
+    const t = (0.95 - this.eye[1]) / Math.min(-0.12, way[1]);
+    return t > 0 ? [this.eye[0] + way[0] * t, this.eye[2] + way[2] * t] : null;
+  }
+  /** Picks someone up. Then `carry` moves them with the finger, and `drop` lets go. */
+  lift(id: string, px: number, py: number): boolean {
+    const a = this.actors.get(id);
+    const p = this.onPlane(px, py);
+    if (!a || !p) return false;
+    this.carried = { id, dx: a.x.v - p[0], dz: a.z.v - p[1] };
+    this.wake();
+    return true;
+  }
+  /** Moves them along the floor. Returns whoever they are standing next to. */
+  carry(px: number, py: number): string | null {
+    const c = this.carried;
+    const a = c && this.actors.get(c.id);
+    const p = this.onPlane(px, py);
+    if (!c || !a || !p) return null;
+    const { floor } = this;
+    const x = p[0] + c.dx - floor.x.to;
+    const z = p[1] + c.dz - floor.z.to;
+    // They stay on the floor.
+    const k = Math.min(1, floor.r.to / (Math.hypot(x, z) || 1));
+    a.x.to = floor.x.to + x * k;
+    a.z.to = floor.z.to + z * k;
+    this.wake();
+    let near: string | null = null;
+    let best = 0.8;
+    for (const [id, o] of this.actors) {
+      if (id === c.id || o.leaving) continue;
+      const d = Math.hypot(o.x.to - a.x.to, o.z.to - a.z.to);
+      if (d < best) {
+        best = d;
+        near = id;
+      }
+    }
+    return near;
+  }
+  /** Lets go. They walk back to where the scene has them. */
+  drop() {
+    const a = this.carried && this.actors.get(this.carried.id);
+    this.carried = null;
+    if (a) {
+      a.x.to = a.spec.at[0];
+      a.z.to = a.spec.at[1];
+    }
     this.wake();
   }
 
@@ -380,6 +480,51 @@ export class StageEngine {
       y: ((1 - y) / 2) * this.size.height,
       w,
     };
+  }
+  /** How high a muscle sits on someone, and whether you can see it from here. */
+  muscleAt(id: string, muscle: number): { y: number; seen: boolean } | null {
+    const a = this.actors.get(id);
+    if (!a || a.world.length === 0) return null;
+    let y = 0;
+    let n = 0;
+    let toward = 0;
+    for (const [
+      m,
+      bone,
+      ax,
+      ay,
+      az,
+      nx,
+      ny,
+      nz,
+    ] of ANCHORS as readonly (readonly [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ])[]) {
+      const mat = a.world[bone];
+      if (m !== muscle || !mat) continue;
+      const p = transform(mat, [ax, ay, az]);
+      const q = transform(mat, [ax + nx, ay + ny, az + nz]);
+      y += p[1];
+      n++;
+      toward +=
+        (q[0] - p[0]) * (this.eye[0] - p[0]) +
+        (q[2] - p[2]) * (this.eye[2] - p[2]);
+    }
+    return n === 0 ? null : { y: y / n, seen: toward > 0 };
+  }
+  /** True while someone is still crossing the floor to their place. */
+  walking(id: string): boolean {
+    const a = this.actors.get(id);
+    return (
+      !!a && Math.hypot(a.x.to - a.x.v, a.z.to - a.z.v) > 0.3 && !this.calm
+    );
   }
   /** Where a figure's head or feet are on screen, or null if it isn't there. */
   where(id: string, point: "head" | "feet"): { x: number; y: number } | null {
@@ -470,15 +615,15 @@ export class StageEngine {
     // Two half steps keep quick springs steady on a slow frame.
     let busy = this.advance(dt / 2);
     busy = this.advance(dt / 2) || busy;
-    const quiet = Date.now() - this.lively > QUIET_MS;
+    const all = [...this.actors.values()];
+    const live = all.some(
+      (a) => a.spec.motion === "reps" || a.spec.ring?.pulse || a.once,
+    );
     const ambient =
       !this.calm &&
-      !quiet &&
-      [...this.actors.values()].some((a) => !a.spec.ghost);
-    // Breathing and background reps don't need every frame.
-    const live = [...this.actors.values()].some(
-      (a) => a.spec.motion === "reps" || a.once,
-    );
+      Date.now() - this.lively < (live ? TRAINING_QUIET_MS : QUIET_MS) &&
+      all.some((a) => !a.spec.ghost);
+    // Breathing doesn't need every frame.
     const every = busy || live ? 0 : 30;
     if (busy || now - this.lastDraw >= every) {
       this.lastDraw = now;
@@ -563,8 +708,9 @@ export class StageEngine {
     }
     for (const [id, a] of this.actors) {
       a.clock += dt;
-      go(a.x, 6.5, 0.9);
-      go(a.z, 6.5, 0.9);
+      const held = this.carried?.id === id;
+      go(a.x, held ? 22 : 6.5, 0.9);
+      go(a.z, held ? 22 : 6.5, 0.9);
       go(a.yaw, 6, 0.85);
       go(a.spin, 7, 0.75);
       go(a.scale, a.leaving ? 11 : 9, a.leaving ? 1 : 0.62);
@@ -633,6 +779,7 @@ export class StageEngine {
       z[2] * x[0] - z[0] * x[2],
       z[0] * x[1] - z[1] * x[0],
     ];
+    this.axes = [x, y, z];
     const view = new Float32Array([
       x[0],
       y[0],
@@ -745,6 +892,23 @@ export class StageEngine {
         flat: {},
       });
     const now = Date.now();
+    for (const [from, to] of this.scene?.trails ?? []) {
+      const a = this.actors.get(from);
+      const b = this.actors.get(to);
+      if (!a || !b || a.leaving || b.leaving) continue;
+      const [dx, dz] = [b.x.v - a.x.v, b.z.v - a.z.v];
+      const length = Math.hypot(dx, dz);
+      // Dots set off from your feet toward them.
+      const phase = this.calm ? 0.5 : (now / 900) % 1;
+      for (let d = 0.36 + phase * 0.17; d < length - 0.34; d += 0.17) {
+        const edge = Math.min(1, (d - 0.34) / 0.2, (length - 0.34 - d) / 0.2);
+        const x = a.x.v + (dx * d) / length;
+        const z = a.z.v + (dz * d) / length;
+        r.drawShape("disc", place(x, 0.003, z, 0.032), RGB_HOT, {
+          flat: { alpha: Math.max(0, edge) },
+        });
+      }
+    }
     for (const { a } of placed) {
       const { ring } = a.spec;
       if (ring && !a.leaving) {
@@ -772,10 +936,12 @@ export class StageEngine {
         }
       }
     }
+    // In the dark a block needs to be lighter than the floor to be seen at all.
+    const [edge, k] = this.room?.dark ? [colors.ink, 0.26] : [colors.wall, 0.4];
     const block: Rgb = [
-      lerp(colors.floor[0], colors.wall[0], 0.4),
-      lerp(colors.floor[1], colors.wall[1], 0.4),
-      lerp(colors.floor[2], colors.wall[2], 0.4),
+      lerp(colors.floor[0], edge[0], k),
+      lerp(colors.floor[1], edge[1], k),
+      lerp(colors.floor[2], edge[2], k),
     ];
     for (const { a } of placed)
       if (a.lift.v > 0.01) {

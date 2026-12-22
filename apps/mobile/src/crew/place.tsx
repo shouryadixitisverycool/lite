@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { type ReactNode, useMemo, useRef } from "react";
 import {
+  Animated,
   KeyboardAvoidingView,
   RefreshControl,
   ScrollView,
@@ -14,6 +15,7 @@ import type { CameraSpec, FigureSpec, Scene } from "@/stage/engine";
 import { type Person, useRoomColors } from "@/stage/people";
 import { useScene } from "@/stage/stage";
 import { InRoom, Key, useRoom } from "@/ui/kit";
+import { useDock } from "./dock";
 import { Floor } from "./floor";
 import { useWorkout } from "./workout-store";
 
@@ -31,6 +33,7 @@ export function Place({
   camera,
   open,
   floor,
+  trails,
   touch,
   top,
   title,
@@ -51,6 +54,7 @@ export function Place({
   /** How much of the screen stays open for the body, 0 to 1. */
   open: number;
   floor?: Scene["floor"] | undefined;
+  trails?: Scene["trails"];
   /** The touch layer over the body, usually a BodyTouch. */
   touch?: ReactNode | undefined;
   /** Keys at the top right. */
@@ -64,7 +68,16 @@ export function Place({
   refreshing?: boolean | undefined;
   onRefresh?: (() => void) | undefined;
   /** Replaces the scrolling panel, for long lists. */
-  list?: ((header: ReactNode, bottom: number) => ReactNode) | undefined;
+  list?:
+    | ((
+        header: ReactNode,
+        bottom: number,
+        /** Tells the bar at the top how far the list has gone. */
+        onScroll: (e: {
+          nativeEvent: { contentOffset: { y: number } };
+        }) => void,
+      ) => ReactNode)
+    | undefined;
   scrollRef?: React.Ref<ScrollViewInstance> | undefined;
   /** Labels that float over the stage. */
   over?: ReactNode | undefined;
@@ -81,13 +94,23 @@ export function Place({
       room,
       inset: { top: insets.top + 12, bottom: height - window + 2 },
       ...(floor && { floor }),
+      trails,
     }),
-    [figures, camera, room, insets.top, height, window, floor],
+    [figures, camera, room, insets.top, height, window, floor, trails],
   );
   useScene(scene);
   const { view } = useWorkout();
+  useDock(!!dock);
+  // Once the floor reaches the keys at the top it gets a solid edge, so nothing slides behind them.
+  const y = useRef(new Animated.Value(0)).current;
+  const onScroll = useRef(
+    (e: { nativeEvent: { contentOffset: { y: number } } }) =>
+      y.setValue(e.nativeEvent.contentOffset.y),
+  ).current;
+  const edge = insets.top + TOP;
   // Clear of the dock, or of the way back to a running workout.
-  const bottom = insets.bottom + (dock ? 108 : view ? 96 : 28);
+  const bottom =
+    insets.bottom + (dock ? 108 : 28) + (view ? (dock ? 84 : 68) : 0);
   const opening = (
     <View style={{ height: window }}>
       <View style={styles.fill}>{touch}</View>
@@ -98,10 +121,12 @@ export function Place({
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         {over}
         {list ? (
-          list(opening, bottom)
+          list(opening, bottom, onScroll)
         ) : (
           <ScrollView
             ref={scrollRef}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
             style={styles.fill}
             contentContainerStyle={{ minHeight: height }}
             keyboardShouldPersistTaps="handled"
@@ -123,6 +148,20 @@ export function Place({
             <Floor bottom={bottom}>{children}</Floor>
           </ScrollView>
         )}
+        <Animated.View
+          style={[
+            styles.edge,
+            {
+              height: edge,
+              backgroundColor: room.floor,
+              opacity: y.interpolate({
+                inputRange: [window - edge - 20, window - edge + 4],
+                outputRange: [0, 1],
+                extrapolate: "clamp",
+              }),
+            },
+          ]}
+        />
         <View style={[styles.top, { top: insets.top + 8, height: TOP - 8 }]}>
           {back ? (
             <Key
@@ -192,6 +231,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     pointerEvents: "box-none",
+  },
+  edge: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    pointerEvents: "none",
   },
   title: { flex: 1, pointerEvents: "box-none" },
   dock: {

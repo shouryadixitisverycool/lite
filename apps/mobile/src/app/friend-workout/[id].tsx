@@ -56,7 +56,7 @@ export default function FriendWorkoutScreen() {
   const react = useToggleReaction(refresh);
   const hidden = useHiddenFriends();
   const { copy, saveRoutine, busy } = useCopyFriendWorkout(id);
-  const [five, setFive] = useState(false);
+  const [five, setFive] = useState(0);
   const detail: FriendWorkoutDetail | null | undefined = data?.detail;
   const person = crew.personOf(detail?.owner.userId ?? "");
   const { me } = crew;
@@ -97,6 +97,17 @@ export default function FriendWorkoutScreen() {
     before.current = count;
   }, [count, detail, lift, move, person.id]);
 
+  // Counts, so a second high five starts over instead of ending with the first.
+  const [selfId, theirId] = [me.id, person.id];
+  useEffect(() => {
+    if (five === 0) return;
+    const off = slap(selfId, theirId, 550);
+    const t = setTimeout(() => setFive(0), 2600);
+    return () => {
+      off();
+      clearTimeout(t);
+    };
+  }, [five, selfId, theirId]);
   const live = detail?.isTrainingNow === true;
   const figures = useMemo<FigureSpec[]>(() => {
     if (five)
@@ -178,7 +189,7 @@ export default function FriendWorkoutScreen() {
         <BodyTouch
           id={five ? null : person.id}
           style={styles.fill}
-          onPerson={() => setFive(false)}
+          onPerson={() => setFive(0)}
           label={`${name}, ${live ? `training now, ${lift?.name ?? "just started"}` : title}`}
         />
       }
@@ -279,12 +290,10 @@ export default function FriendWorkoutScreen() {
             workoutId: detail.workout.id,
             setId: s.id,
           });
-          setFive(on);
+          setFive(on ? (n) => n + 1 : 0);
           if (on) {
             // The set is down the page; the hands meet at the top of it.
             scroll.current?.scrollTo({ y: 0, animated: !stage.calm });
-            slap(me.id, person.id, 550);
-            setTimeout(() => setFive(false), 2600);
           }
         }}
       />

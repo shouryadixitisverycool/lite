@@ -20,18 +20,26 @@ import { BodyTouch, stage } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
 import { useRoom } from "@/ui/kit";
 
+/** Over your shoulder, with your crew across the floor. */
 const CAMERA: CameraSpec = {
-  at: [0, 0.92, 0],
-  height: 2.12,
-  width: 1.5,
-  pitch: 0.16,
+  at: [0.12, 0.98, -0.6],
+  height: 2.5,
+  width: 2.2,
+  pitch: 0.2,
 };
+const ACROSS: readonly (readonly [number, number])[] = [
+  [0.5, -2.6],
+  [1.35, -2.3],
+  [-0.35, -3.3],
+  [1.05, -3.7],
+  [-1.25, -2.9],
+];
 
-/** You, alone. The ring you stand in is sync. Pull down to sync, slide across to turn. */
+/** You from behind, looking out at your crew. The ring you stand in is sync. Pull down to sync, slide across to turn. */
 export default function SettingsScreen() {
   const app = useAppStore();
   const router = useRouter();
-  const { me, heatOf } = useCrew();
+  const { me, heatOf, friends, personOf } = useCrew();
   const { data: diag, refresh } = useSyncDiagnostics();
   const sync = useSyncState(diag ?? null, refresh);
 
@@ -49,13 +57,24 @@ export default function SettingsScreen() {
       {
         id: me.id,
         person: me,
-        at: [0, 0],
+        at: [-0.42, 0],
+        yaw: Math.PI + 0.3,
         move: "idle",
         heat,
         ring: { progress, tone: "ink", ...(pulse && { pulse }) },
       },
+      ...friends.slice(0, ACROSS.length).map((f, i): FigureSpec => {
+        const at = ACROSS[i] ?? [0, -3];
+        return {
+          id: f.owner.userId,
+          person: personOf(f.owner.userId),
+          at,
+          yaw: Math.atan2(-0.42 - at[0], -at[1]),
+          heat: heatOf(f.owner.userId),
+        };
+      }),
     ],
-    [me, heat, progress, pulse],
+    [friends, heat, heatOf, me, personOf, progress, pulse],
   );
   const wave = () => {
     Haptic.touch();
@@ -66,6 +85,7 @@ export default function SettingsScreen() {
       person={me}
       figures={figures}
       camera={CAMERA}
+      floor={{ radius: 3.6, at: [0.2, -1.6] }}
       open={0.4}
       refreshing={sync.manual}
       onRefresh={sync.syncNow}

@@ -5,6 +5,7 @@ import Svg, { Circle } from "react-native-svg";
 import { HEAT } from "@/stage/people";
 import { InRoom, Press, T, useRoom } from "@/ui/kit";
 import { useCrew } from "./crew-store";
+import { useDocked } from "./dock";
 import { MiniBody } from "./mini";
 import { useRest } from "./rest";
 import { useWorkout } from "./workout-store";
@@ -32,13 +33,14 @@ function Puck() {
   const { me, heatOf } = useCrew();
   const { view } = useWorkout();
   const rest = useRest();
+  const docked = useDocked();
   const sets = view?.entries.flatMap((e) => e.sets) ?? [];
   const done = sets.filter((s) => s.completedAt !== null).length;
   const text = rest?.label ?? `${done}/${sets.length}`;
   const r = 27;
   const round = 2 * Math.PI * r;
   return (
-    <View style={[styles.at, { bottom: bottom + 14 }]}>
+    <View style={[styles.at, { bottom: bottom + (docked ? 112 : 14) }]}>
       <Press
         label={
           rest

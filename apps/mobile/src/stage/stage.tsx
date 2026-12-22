@@ -136,10 +136,22 @@ export function Follow({
   const { width: screen } = useWindowDimensions();
   const at = useRef(new Animated.ValueXY({ x: -999, y: -999 })).current;
   const last = useRef({ x: -999, y: -999 });
+  const there = useRef(new Animated.Value(1)).current;
+  const hidden = useRef(false);
   useEffect(() => {
     const move = () => {
       const p = stage.where(id, point);
       if (!p) return;
+      // People crossing would stack their names, so a name waits for its person to arrive.
+      const walking = stage.walking(id);
+      if (walking !== hidden.current) {
+        hidden.current = walking;
+        Animated.timing(there, {
+          toValue: walking ? 0 : 1,
+          duration: walking ? 60 : 160,
+          useNativeDriver: true,
+        }).start();
+      }
       if (Math.abs(p.x - last.current.x) + Math.abs(p.y - last.current.y) < 0.3)
         return;
       last.current = p;
@@ -153,7 +165,7 @@ export function Follow({
     };
     move();
     return stage.onFrame(move);
-  }, [at, id, point, dx, width, screen]);
+  }, [at, there, id, point, dx, width, screen]);
   return (
     <Animated.View
       style={[
@@ -163,6 +175,7 @@ export function Follow({
           marginLeft: -width / 2 + dx,
           marginTop: dy,
           pointerEvents: touchable ? "box-none" : "none",
+          opacity: there,
           transform: at.getTranslateTransform(),
         },
       ]}
@@ -182,6 +195,8 @@ export function BodyTouch({
   onPerson,
   onSwipe,
   onSide,
+  carry,
+  onCarry,
   style,
   children,
   label,
@@ -195,6 +210,10 @@ export function BodyTouch({
   /** A sideways flick, when there is no figure to turn. -1 is a flick to the left. */
   onSwipe?: ((direction: -1 | 1) => void) | undefined;
   onSide?: ((side: "front" | "back") => void) | undefined;
+  /** Someone a finger can pick up and walk to someone else. */
+  carry?: string | undefined;
+  /** They were let go next to `id`. */
+  onCarry?: ((id: string) => void) | undefined;
   style?: StyleProp<ViewStyle> | undefined;
   children?: ReactNode | undefined;
   label?: string | undefined;
@@ -204,20 +223,41 @@ export function BodyTouch({
 }) {
   const side = useRef<"front" | "back">("front");
   const lastX = useRef(0);
+  const held = useRef(false);
+  const beside = useRef<string | null>(null);
   const pan = usePanGesture({
     runOnJS: true,
     activeOffsetX: [-10, 10],
     failOffsetY: [-22, 22],
-    onActivate: () => {
+    onActivate: (e) => {
       lastX.current = 0;
+      beside.current = null;
+      const [x, y] = [
+        e.absoluteX - e.translationX,
+        e.absoluteY - e.translationY,
+      ];
+      held.current =
+        !!carry && stage.pick(x, y)?.id === carry && stage.lift(carry, x, y);
+      if (held.current) Haptic.touch();
       stage.wake();
     },
     onUpdate: (e) => {
+      if (held.current) {
+        const near = stage.carry(e.absoluteX, e.absoluteY);
+        if (near && near !== beside.current) Haptic.arrive();
+        beside.current = near;
+        return;
+      }
       if (!id) return;
       stage.spinBy(id, (e.translationX - lastX.current) * 0.0125);
       lastX.current = e.translationX;
     },
     onDeactivate: (e) => {
+      if (held.current) {
+        held.current = false;
+        stage.drop();
+        if (beside.current) return onCarry?.(beside.current);
+      }
       if (id) {
         const now = stage.release(id, e.velocityX * 0.0125);
         if (now !== side.current) {

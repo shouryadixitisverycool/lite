@@ -39,14 +39,18 @@ export function meeting(
   ];
 }
 
-/** The slap, once both are standing there. Feels right away if nothing moves. */
-export function slap(a: string, b: string, afterMs = 0) {
-  setTimeout(
+/**
+ * The slap, once both are standing there. Feels right away if nothing moves.
+ * Returns a way to call it off, for when you leave before your hands meet.
+ */
+export function slap(a: string, b: string, afterMs = 0): () => void {
+  let timer = setTimeout(
     () => {
       stage.play(a, "five");
       stage.play(b, "five");
-      setTimeout(Haptic.slap, stage.calm ? 0 : CONTACT_MS);
+      timer = setTimeout(Haptic.slap, stage.calm ? 0 : CONTACT_MS);
     },
     stage.calm ? 0 : afterMs,
   );
+  return () => clearTimeout(timer);
 }

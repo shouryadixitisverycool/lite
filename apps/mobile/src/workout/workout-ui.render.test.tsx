@@ -130,6 +130,45 @@ describe("active workout", () => {
     );
   });
 
+  it("counts every quick tap on reps", async () => {
+    await start();
+    const reps = await screen.findByLabelText("Reps");
+    // Three in one go, before any save or re-read can land.
+    await act(async () => {
+      for (let i = 0; i < 3; i++)
+        reps.props.onAccessibilityAction({
+          nativeEvent: { actionName: "increment" },
+        });
+    });
+    await waitFor(() =>
+      expect(row("SELECT reps FROM sets WHERE id=?", id("f2"))).toEqual({
+        reps: 8,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Reps").props.accessibilityValue.text).toBe(
+        "8",
+      ),
+    );
+  });
+
+  it("asks for reps instead of logging a set with nothing in it", async () => {
+    await start();
+    await press("Normal 3");
+    await press("Log set 3");
+    await press("6");
+    await press("Set");
+    await waitFor(() =>
+      expect(
+        row("SELECT reps, completed_at FROM sets WHERE id=?", id("f3")),
+      ).toEqual({ reps: 6, completed_at: null }),
+    );
+    await press("Log set 3");
+    expect(
+      await screen.findByRole("button", { name: /^Normal 3, done/ }),
+    ).toBeTruthy();
+  });
+
   it("changes a set's type, adds one and deletes one", async () => {
     await start();
     await press("Normal 2");
