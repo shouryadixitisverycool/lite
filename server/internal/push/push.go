@@ -210,12 +210,6 @@ func (s *Service) SetToken(ctx context.Context, deviceID uuid.UUID, token string
 	return err
 }
 
-// ClearToken stops pushes to a device without signing it out.
-func (s *Service) ClearToken(ctx context.Context, deviceID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM push_tokens WHERE device_id = $1`, deviceID)
-	return err
-}
-
 func validToken(t string) bool {
 	if t == "" || len(t) > maxTokenLen {
 		return false
@@ -282,7 +276,8 @@ func (s *Service) saveInbox() {
 // save writes fresh activities to push_events. The unique key drops the ones
 // this workout already alerted for.
 func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
-	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	// Shutdown must not cut this short: the alerts exist nowhere else yet.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
 	now := s.now()
 	for _, a := range list {
@@ -364,31 +359,31 @@ func (s *Service) dueEvents(ctx context.Context) ([]event, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[event])
 }
 
-// stillTrue checks an alert against the database as it is now, because the
-// workout may have been deleted, reopened or corrected since. Keep every
-// visibility rule for alerts here.
+// stillTrue checks that what an alert says is still so, because the workout may
+// have been finished, reopened or corrected since. Who may hear about it is
+// recipients' job.
 var stillTrue = map[syncsvc.ActivityKind]string{
 	syncsvc.ActivityStarted: `SELECT EXISTS (
 		SELECT 1 FROM workouts w
-		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app' AND w.finished_at IS NULL
+		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app' AND w.finished_at IS NULL
 		  AND $3::timestamptz IS NOT NULL)`,
 	syncsvc.ActivityFinished: `SELECT EXISTS (
 		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
-		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app' AND w.finished_at IS NOT NULL
+		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app' AND w.finished_at IS NOT NULL
 		  AND NOT s.deleted AND s.completed_at IS NOT NULL
 		  AND $3::timestamptz IS NOT NULL)`,
 	// The set must belong to the session: a PR added to last week's workout
 	// today was completed after that workout finished.
 	syncsvc.ActivityPR: `SELECT EXISTS (
 		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
-		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app'
+		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app'
 		  AND NOT s.deleted AND s.pr_kinds <> '{}' AND s.completed_at >= $3
 		  AND (w.finished_at IS NULL OR w.finished_at >= s.completed_at))`,
 	syncsvc.ActivityReaction: `SELECT EXISTS (
 		SELECT 1 FROM reactions r
 		JOIN workouts w ON w.id = r.workout_id
 		JOIN sets s ON s.id = r.set_id
-		WHERE w.id = $1 AND r.owner_id = $2 AND NOT r.removed AND NOT w.deleted
+		WHERE w.id = $1 AND r.owner_id = $2 AND NOT r.removed
 		  AND NOT s.deleted AND s.completed_at IS NOT NULL
 		  AND $3::timestamptz IS NOT NULL)`,
 }
@@ -416,17 +411,20 @@ type device struct {
 func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
 
 // recipients returns the devices that may hear about e and haven't yet.
-// Friend alerts go to every friend. A reaction goes to the workout's owner,
-// who must still be a friend. Nobody hears about their own actions, on any of
-// their devices.
+// Friend alerts go to every friend. A reaction goes to the workout's owner.
+// Nobody hears about their own actions, on any of their devices.
+//
+// This is the one place that decides whether a friend may still see the
+// workout. It runs right before every attempt, so whatever changed while the
+// alert was held or waiting for a retry counts. New visibility rules go here.
 func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id)
-		 FROM friendships f
+		 FROM workouts w
+		 JOIN friendships f ON f.user_id = $1 AND ($2 OR f.friend_id = w.owner_id)
 		 JOIN devices d ON d.user_id = f.friend_id
 		 JOIN push_tokens t ON t.device_id = d.id
-		 WHERE f.user_id = $1
-		   AND ($2 OR f.friend_id = (SELECT owner_id FROM workouts WHERE id = $3))
+		 WHERE w.id = $3 AND NOT w.deleted
 		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $4 AND x.device_id = d.id)`,
 		e.ActorID, e.Kind != syncsvc.ActivityReaction, e.WorkoutID, e.ID)
 	if err != nil {

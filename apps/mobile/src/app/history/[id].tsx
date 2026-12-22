@@ -42,6 +42,7 @@ import {
 } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
+import { useVisibleWorkout } from "@/push/hooks";
 import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -102,6 +103,7 @@ export default function SelfWorkoutScreen() {
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const { save, saving } = useSaveAsRoutine(id);
+  useVisibleWorkout(id);
   const [deleting, setDeleting] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);

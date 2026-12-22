@@ -32,6 +32,14 @@ import {
 } from "./friends-internal.ts";
 import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
 
+/** Friends' display names by user ID. */
+export async function readFriendNames(
+  db: SqlDatabase,
+): Promise<Record<Uuid, string>> {
+  const { friends } = await readAllOwners(db);
+  return Object.fromEntries(friends.map((f) => [f.userId, f.displayName]));
+}
+
 export interface FriendsOverviewOptions {
   /** Device clock. The store adds `serverClockOffsetMs` for the live check. */
   nowMs: number;

@@ -14,7 +14,6 @@ func (a *API) pushRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/push", a.requireAuth(a.pushSettings))
 	mux.Handle("PATCH /v1/push/categories", a.requireAuth(a.setPushCategories))
 	mux.Handle("PUT /v1/push/token", a.requireAuth(a.setPushToken))
-	mux.Handle("DELETE /v1/push/token", a.requireAuth(a.clearPushToken))
 }
 
 func (a *API) pushSettings(w http.ResponseWriter, r *http.Request) {
@@ -50,15 +49,6 @@ func (a *API) setPushToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.push.SetToken(r.Context(), p.DeviceID, req.Token); err != nil {
 		a.failPush(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *API) clearPushToken(w http.ResponseWriter, r *http.Request) {
-	p, _ := PrincipalFrom(r.Context())
-	if err := a.push.ClearToken(r.Context(), p.DeviceID); err != nil {
-		a.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

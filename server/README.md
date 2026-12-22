@@ -1,6 +1,6 @@
 # lite server
 
-Go + PostgreSQL. One binary, one database. It serves health checks, version info, accounts, device sign-in, sync push/pull, friend invites, and the live WebSocket hub.
+Go + PostgreSQL. One binary, one database. It serves health checks, version info, accounts, device sign-in, sync push/pull, friend invites, the live WebSocket hub, and push notifications.
 
 ## Run with Docker
 
@@ -82,6 +82,18 @@ Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-proto
 | `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and mark reactions between the pair as `removed: true` (`204`). |
 | `GET /i/{token}` | none | Redirects `302` to `lite://invite?server=<origin>&token=<token>`. |
 
+### Push notifications
+
+[docs/push-notifications.md](../docs/push-notifications.md) explains when alerts go out and what's in them. These routes work the same for every protocol version. `404` means the server is from before push.
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /v1/push` | token | | `{"enabled", "firebase", "categories"}`. `firebase` is `{"projectId", "appId", "apiKey", "senderId"}`, or `null` when push is off. `categories` maps each category to on or off for this user. |
+| `PUT /v1/push/token` | token | `{"token"}` | `204`. Sets this device's push token. `409 push_off` when push is off. Signing out or revoking the device deletes it. |
+| `PATCH /v1/push/categories` | token | `{"friendPr": false}` | `200`, same as `GET /v1/push`. Categories left out don't change. |
+
+### Notes
+
 - Usernames are 3 to 32 of `a-z`, `0-9` and `_`. The server lowercases them, so `Sam` and `sam` are the same account. We use usernames rather than email because the server never sends mail, so an email address would only be one more piece of personal data to store.
 - Passwords are 8 to 128 characters, no other rules. They're hashed with argon2id (19 MiB, 2 passes, 1 lane), about 50 to 70 ms on a Pi 5. The reasoning is in `internal/accounts/password.go`.
 - `platform` is `ios`, `android` or `other`. `name` is 1 to 64 characters, shown in the device list.
@@ -120,6 +132,7 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_TRUSTED_PROXIES` | (none) | Comma-separated IPs or CIDRs of your reverse proxy. For requests from them, the client IP for rate limits is the last `X-Forwarded-For` entry. Anyone who can connect from one of these addresses can fake their IP, so list only the proxy. In Docker, a host proxy reaches the container from the compose network's gateway (usually in `172.16.0.0/12`), and so does every connection to a published port, so also publish the port on `127.0.0.1` only. |
 | `LITE_LIVE_PING_INTERVAL` | `30s` | How often `/v1/live` pings each socket, at most `30s`. Leave it alone in production; the chaos tests shorten it. |
 | `LITE_PUBLIC_URL` | (derived) | External origin (`https://lite.example.com`) used in friend invite URLs and deep links. When unset, the server derives the origin from the request (`X-Forwarded-Proto` is respected from `LITE_TRUSTED_PROXIES`, or from loopback/private proxy peers when `LITE_TRUSTED_PROXIES` is empty). |
+| `LITE_FIREBASE_DIR` | (off) | Folder with `service-account.json` and `google-services.json`, which turn on push notifications. The compose files set it to `/firebase`. Without the files, push is off and the log says so once. With broken files, push is off, the log says why, and the rest of the server runs. Setup is in [deploy/README.md](../deploy/README.md#notifications). |
 
 The server checks all of them at startup and prints every problem at once.
 
@@ -194,6 +207,7 @@ internal/db/        pgx pool, migration runner, migrations/
 internal/httpapi/   routes, handlers, middleware
 internal/accounts/  users, devices and tokens, invite codes, password hashing
 internal/sync/      push, pull, friendships, invites, applied_ops purge
+internal/push/      push notifications: rules, worker, Firebase sender
 internal/live/      in-memory WebSocket hub and friend graph cache
 internal/ratelimit/ in-memory token buckets for login and register
 internal/admin/     pprof routes

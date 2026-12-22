@@ -52,6 +52,7 @@ import {
   rpeLabel,
   volumeLabel,
 } from "@/friends/stats";
+import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -147,6 +148,9 @@ export default function FriendWorkoutScreen() {
     }, [app, refresh, live]),
   );
 
+  useVisibleWorkout(id);
+  const awaiting = useAwaitingWorkout(view?.detail === null, refresh);
+
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
 
@@ -171,6 +175,13 @@ export default function FriendWorkoutScreen() {
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
   const { detail, nowMs, fresh } = view;
+  if (awaiting)
+    return (
+      <View style={styles.screen}>
+        {header}
+        <Text style={styles.waiting}>Loading workout…</Text>
+      </View>
+    );
 
   if (detail === null || hidden) {
     return (

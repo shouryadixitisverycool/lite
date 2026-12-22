@@ -350,15 +350,18 @@ func TestVisibilityAndSessions(t *testing.T) {
 	w.want("no friends left", w.after(6*time.Minute))
 	w.befriend(w.alice, w.bob)
 
+	// Between a failed attempt and its retry counts too.
+	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
+	x = begin()
+	w.want("first attempt fails", w.after(time.Minute))
+	delete(w.sender.fail, w.bob.token)
+	w.do(w.alice, op("workout", x.id, nil))
+	w.want("deleted before the retry", w.after(time.Minute))
+
 	// A phone passed to another account moves its token.
 	w.check(w.push.SetToken(ctx, w.carol.device, w.bob.token))
 	begin()
 	w.want("token now on a stranger's session", w.after(2*time.Minute))
-	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token))
-
-	w.check(w.push.ClearToken(ctx, w.bob.device))
-	begin()
-	w.want("token cleared", w.after(2*time.Minute))
 	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token))
 
 	begin()
@@ -456,13 +459,15 @@ func TestRun(t *testing.T) {
 	}
 	cancel()
 	<-done
-	_, ops = w.start(w.alice, nil)
-	w.do(w.alice, ops...)
-	w.push.Run(ctx) // already cancelled: saves and returns
+	for range 20 {
+		_, ops = w.start(w.alice, nil)
+		w.do(w.alice, ops...)
+		w.push.Run(ctx) // already cancelled: saves and returns
+	}
 	var n int
-	w.check(w.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_events WHERE done_at IS NULL`).Scan(&n))
-	if n != 1 {
-		t.Errorf("%d alerts saved at shutdown, want 1", n)
+	w.check(w.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_events WHERE kind = 'friendStarted' AND done_at IS NULL`).Scan(&n))
+	if n != 21 { // and the first workout's, still held
+		t.Errorf("%d alerts saved at shutdown, want 21", n)
 	}
 }
 

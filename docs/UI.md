@@ -82,7 +82,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 - Text types out line by line, and the "Get started" button uses a low-stiffness, bouncy spring.
 - Show onboarding once, on first launch. Kenko shows it on every launch, which is a mistake.
-- Ask for notification permission here, not in the middle of a set. Flexify asks mid-set.
+- Ask for notification permission here, not in the middle of a set. Flexify asks mid-set. It covers the rest timer and friend alerts. Anyone who said no can turn it on in Settings.
 - Then the account. The server needs a server URL, an invite code, a username and a password to register. Keep everything else to at most two questions: display name, and kg or lb. See open question 1.
 
 ## Home
@@ -104,6 +104,7 @@ One scrolling screen of grouped cards, in this order:
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
 - **Workout.** Rest timer: "Counts down" (default) or "Counts up" (see "Rest timer"). On this phone only.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
+- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
 - **Server.** The URL, your username, and a one-time sign-up code to share with someone who has no account yet.
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.

@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!-- No token, and no contact with Google, until the app asks for one. -->
+    <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+    <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+
+    <!-- Starts Firebase before Android delivers a message to a process it just started. -->
+    <provider
+        android:name=".FirebaseStartProvider"
+        android:authorities="${applicationId}.push-start"
+        android:exported="false"
+        android:initOrder="99" />
+
+    <service
+        android:name=".PushMessagingService"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+  </application>
+</manifest>

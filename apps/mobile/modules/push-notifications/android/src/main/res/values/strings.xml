@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="push_someone">A friend</string>
+  <string name="push_friend_started">%1$s started training</string>
+  <string name="push_friend_finished">%1$s finished a workout</string>
+  <string name="push_friend_finished_pr">%1$s finished a workout and hit a PR</string>
+  <string name="push_friend_pr">%1$s hit a PR</string>
+  <string name="push_reaction">%1$s reacted to your workout</string>
+
+  <!-- Channel names, shown in Android's notification settings. -->
+  <string name="push_channel_started">Friend starts training</string>
+  <string name="push_channel_finished">Friend finishes a workout</string>
+  <string name="push_channel_pr">Friend hits a PR</string>
+  <string name="push_channel_reaction">Reactions to your workouts</string>
+</resources>

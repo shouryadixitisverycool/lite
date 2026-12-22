@@ -221,6 +221,8 @@ Retrying a push is always safe. Every operation has an ID, and the server answer
 | `POST /v1/invites/{token}/accept` | Accept an invite | same |
 | `DELETE /v1/friends/{userId}` | Unfriend | same |
 
+Push notification setup (`/v1/push`, `/v1/push/token`, `/v1/push/categories`) isn't part of this protocol or its version number. An app that gets `404` there is talking to a server from before push and hides the feature. See [push-notifications.md](push-notifications.md).
+
 ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1` prefix to match `/v1/meta`.
 
 ## Left for later on purpose
@@ -231,7 +233,8 @@ ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1
 - **Photos and videos** on exercises, avatars.
 - **Background sync with no workout running.** iOS background fetch and Android WorkManager come later. Today the sync loop runs while the app is open, and on Android also while the workout foreground service is up, so friends see you training with the phone in your pocket. The live socket may close in the background (see [connecting](sync/live-and-watch.md#connecting)), but push and pull keep going.
 - **A standalone watch**, and watch-to-server sync.
-- **Comments**, notifications, push notifications for reactions.
+- **Comments.** Their alert has a slot waiting, see [adding an alert](push-notifications.md#adding-an-alert).
+- **Push notifications on iOS.** Apple requires a paid developer account. Android has them, see [push-notifications.md](push-notifications.md).
 - **Account deletion and data export.** Belongs with the accounts PR.
 - **Protobuf.** Measure JSON first.
 - **Server-side PR detection.** PR flags are computed by the owner's `core` and synced as data.

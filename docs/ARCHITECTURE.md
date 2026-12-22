@@ -77,6 +77,7 @@ Sync is push then pull:
 - **Push:** `POST /sync/push` with a batch of operations. The server returns which IDs it applied.
 - **Pull:** `GET /sync/pull?since=<cursor>` returns everything visible to you that changed since the cursor: your own data from other devices, and your friends' finished workouts.
 - **Live:** one WebSocket per open app, used only for "friend is training now" and live set updates. If it drops, nothing breaks. The next pull catches up.
+- **Push notifications:** alerts for friends whose app is closed, on Android, through Firebase. Optional per server. See [push-notifications.md](push-notifications.md).
 
 Conflict rule for month one: last write wins per field, using the server's receive order. Sets are almost never edited from two devices at once, so this holds until the watch can run a workout on its own.
 

@@ -73,6 +73,48 @@ sudo docker compose logs -f server      # follow the server log (Ctrl+C to stop)
 sudo docker compose restart server
 ```
 
+## Notifications
+
+Optional. Friends' Android phones can get an alert when someone starts training, finishes a workout, hits a PR or reacts. Alerts travel through Firebase Cloud Messaging, Google's free push service, so you need a Google account. Nobody installs or rebuilds anything: the app gets the settings from your server. iPhones don't get alerts yet.
+
+Google sees random IDs and the time of each alert, never names or workouts. [What Google sees](../docs/push-notifications.md#what-google-sees) has the full list.
+
+You need lite server and app releases that have this feature. If you installed the server before it, download `docker-compose.yml` again (step 2 of Install, without the `.env` line) and [update](#update) first.
+
+1. Open the [Firebase console](https://console.firebase.google.com), choose to create a project, and give it any name. Turn Google Analytics off when it asks. lite doesn't use it. The free Spark plan is enough.
+2. On the project's overview page, add an Android app. Enter `app.lite` as the package name, exactly. Leave the nickname and the SHA-1 empty.
+3. Download `google-services.json` when it offers it. Skip the steps after that about changing the app's code.
+4. Open Project settings (the gear), then the Service accounts tab, and choose "Generate new private key". Rename the downloaded file to `service-account.json`. It's a secret: anyone who has it can send notifications to your friends' phones. Don't put it in a chat or a repository.
+5. Copy both files to the server from your laptop:
+
+   ```sh
+   scp google-services.json service-account.json you@your-server:
+   ```
+
+6. On the server, move them into the `firebase` folder and let only the lite server read them. The server runs as user 65532.
+
+   ```sh
+   cd ~/lite
+   sudo mkdir -p firebase
+   sudo mv ~/google-services.json ~/service-account.json firebase/
+   sudo chown -R 65532:65532 firebase
+   sudo chmod 700 firebase
+   sudo chmod 400 firebase/google-services.json firebase/service-account.json
+   sudo docker compose up -d
+   sudo docker compose restart server
+   sudo docker compose logs server | grep "push notifications"
+   ```
+
+   The last line should say `push notifications are on`. If it says they're off, it also says why, for example that the two files are swapped.
+
+7. On each phone, open lite. If alerts are blocked, Settings, Notifications has a "Turn on" button. That's also where each person picks which alerts they get.
+
+To turn notifications off, delete the two files and restart the server. To move to another Firebase project, replace both files and restart. Phones switch over within an hour of being used.
+
+The daily backup doesn't include the `firebase` folder. If you lose it, download the files from the Firebase console again. If the key leaks, delete it in the Google Cloud console under IAM & Admin, Service Accounts, then make a new one with step 4.
+
+If the log says `fcm: 403 PERMISSION_DENIED`, open Project settings, Cloud Messaging in Firebase and check that "Firebase Cloud Messaging API (V1)" is enabled.
+
 ## Update
 
 ```sh

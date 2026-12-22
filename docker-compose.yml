@@ -59,6 +59,11 @@ services:
       # To turn on pprof, set LITE_ADMIN_ADDR=:6060 in .env and uncomment the
       # 6060 port line below.
       LITE_ADMIN_ADDR: ${LITE_ADMIN_ADDR:-}
+      # Push notifications stay off until ./firebase has two files. See
+      # "Notifications" in deploy/README.md.
+      LITE_FIREBASE_DIR: /firebase
+    volumes:
+      - ./firebase:/firebase:ro
     ports:
       - "${LITE_PORT:-8080}:8080"
       # - "127.0.0.1:6060:6060"

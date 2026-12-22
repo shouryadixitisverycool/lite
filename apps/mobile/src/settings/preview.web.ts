@@ -1,5 +1,5 @@
 import type { Uuid } from "@lite/core";
-import type { AccountDevice, Session } from "@/account/client";
+import type { AccountDevice, PushSettings, Session } from "@/account/client";
 import type { AppStore } from "@/data/app-store";
 import type { AccountApi } from "./account-api";
 
@@ -48,7 +48,25 @@ export function previewAccountApi(session: Session): AccountApi | null {
       current: false,
     },
   ];
+  const push: PushSettings = {
+    enabled: true,
+    firebase: null,
+    categories: {
+      friendStarted: true,
+      friendFinished: true,
+      friendPr: true,
+      reaction: false,
+    },
+  };
   return {
+    async getPushSettings() {
+      await wait(300);
+      return { ok: true, settings: push };
+    },
+    async setPushCategory(category, on) {
+      push.categories[category] = on;
+      return { ok: true };
+    },
     async listDevices() {
       await wait(300);
       return { ok: true, devices };

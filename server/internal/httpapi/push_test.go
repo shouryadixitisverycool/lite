@@ -58,11 +58,9 @@ func TestPushRoutes(t *testing.T) {
 		}
 		return n
 	}
-	wantStatus(t, e.call("DELETE", "/v1/push/token", tok, nil), http.StatusNoContent, "")
-	if tokens() != 0 {
-		t.Error("DELETE left the token")
+	if tokens() != 1 {
+		t.Error("the token was not saved")
 	}
-	wantStatus(t, e.call("PUT", "/v1/push/token", tok, map[string]any{"token": "abc"}), http.StatusNoContent, "")
 	wantStatus(t, e.call("POST", "/v1/logout", tok, nil), http.StatusNoContent, "")
 	if tokens() != 0 {
 		t.Error("signing out left the token")
