@@ -1694,18 +1694,31 @@ function TimedDeck(props: {
         </Pressable>
         <View style={styles.lastTime}>
           {counting ? (
-            <Text role="small">Get ready</Text>
+            <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+              Get ready
+            </Text>
           ) : (
             lastS !== null && (
               <View
                 accessible
                 accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
               >
-                <Text role="small">Last time</Text>
-                <Text role="small" style={styles.lastTimeValue}>
+                <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                  Last time
+                </Text>
+                <Text
+                  role="small"
+                  style={styles.lastTimeValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
                   {timeLabel(lastS)}
                 </Text>
-                {difference && <Text role="small">{difference}</Text>}
+                {difference && (
+                  <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                    {difference}
+                  </Text>
+                )}
               </View>
             )
           )}
@@ -1729,7 +1742,7 @@ function TimedDeck(props: {
       ) : (
         // A logged set keeps its time. Unticking it brings Start back.
         !done && (
-          <View style={styles.editor}>
+          <View style={[styles.editor, styles.timedButton]}>
             {counting ? (
               <Button
                 label="Cancel"
@@ -1933,6 +1946,8 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   bigCheckText: { fontSize: 32, color: c.onPrimary },
+  // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
+  timedButton: { minHeight: 80, justifyContent: "center" },
   lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },
   lastTimeValue: { color: c.text, fontWeight: "600" },
   editor: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
