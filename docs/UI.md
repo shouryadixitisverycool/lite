@@ -148,6 +148,8 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- A clap on your set, here and on Home, shows the set's numbers, with its time and distance if it has them.
+- A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Settings
 

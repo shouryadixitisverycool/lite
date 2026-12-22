@@ -691,15 +691,7 @@ function IncomingReactions({
   return (
     <View>
       {shown.map(({ setId, first, names }, i) => {
-        const value = setValueLabel(
-          {
-            weightG: first.weightG,
-            reps: first.reps,
-            durationS: null,
-            distanceM: null,
-          },
-          unit,
-        );
+        const value = setValueLabel(first, unit);
         const exercise = first.exerciseName ?? "Unknown exercise";
         const what = [exercise, value].filter(Boolean).join(" ");
         const kind = first.prKinds[0];
