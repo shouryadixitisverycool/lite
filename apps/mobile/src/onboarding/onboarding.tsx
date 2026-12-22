@@ -3,16 +3,9 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   type WeightUnit,
 } from "@lite/core";
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { type ReactNode, useEffect, useState } from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   type DeviceInfo,
   type Session,
@@ -36,9 +29,12 @@ import {
   wipeLocalData,
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
+import { Field } from "@/space/field";
+import { Key } from "@/space/key";
+import { Fault } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { askNotificationPermission } from "@/ui/rest-notification";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { themedStyles } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
 import { Splash } from "./splash";
 
@@ -52,7 +48,7 @@ const device: DeviceInfo = {
     Platform.OS === "android" || Platform.OS === "ios" ? Platform.OS : "other",
 };
 
-type Step = "splash" | "account" | { profileFor: Session };
+type Stage = "splash" | "account" | { profileFor: Session };
 
 /**
  * First launch (docs/UI.md, "Onboarding"): the splash once, then the account,
@@ -71,7 +67,7 @@ export function Onboarding({
   signInAgain?: boolean;
   onDone: (session: Session) => void;
 }) {
-  const [step, setStep] = useState<Step | null>(
+  const [step, setStep] = useState<Stage | null>(
     resumeProfileFor
       ? { profileFor: resumeProfileFor }
       : signInAgain
@@ -121,7 +117,6 @@ function Account({
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
   const styles = useStyles();
-  const c = useColors();
   const [creating, setCreating] = useState(!signInAgain);
   const [serverUrl, setServerUrl] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -129,9 +124,7 @@ function Account({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(
-    signInAgain
-      ? "Your sign-in expired. Sign in again to sync. Workouts on this phone stay."
-      : null,
+    signInAgain ? "Sign-in expired. Your workouts are still here." : null,
   );
 
   // useState keeps one submitter, and the session it registered, across renders.
@@ -191,75 +184,70 @@ function Account({
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={styles.form}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.title} accessibilityRole="header">
-          {creating ? "Create your account" : "Sign in"}
-        </Text>
-        <View style={styles.toggle}>
-          <Choice
-            label="Create account"
-            selected={creating}
-            onPress={() => setCreating(true)}
-          />
-          <Choice
-            label="Sign in"
-            selected={!creating}
-            onPress={() => setCreating(false)}
-          />
-        </View>
-        <Field
-          label="Server URL"
-          value={serverUrl}
-          onChangeText={setServerUrl}
-          placeholder="https://lite.example.com"
-          keyboardType="url"
-        />
-        {creating && (
-          <Field
-            label="Invite code"
-            value={inviteCode}
-            onChangeText={setInviteCode}
-          />
-        )}
-        <Field
-          label="Username"
-          value={username}
-          onChangeText={setUsername}
-          autoComplete="username"
-        />
-        <Field
-          label="Password"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoComplete={creating ? "new-password" : "current-password"}
-        />
-        {error && (
-          <Text style={styles.error} accessibilityLiveRegion="polite">
-            {error}
-          </Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy, busy }}
-          disabled={busy}
+    <Step
+      footer={
+        <Key
+          glyph="right"
+          tone="ink"
+          size={72}
+          style={{ width: 140 }}
+          busy={busy}
           onPress={() => void submit()}
-          style={styles.button}
-        >
-          {busy ? (
-            <ActivityIndicator color={c.onPrimary} />
-          ) : (
-            <Text style={styles.buttonText}>
-              {creating ? "Create account" : "Sign in"}
-            </Text>
-          )}
-        </Pressable>
-      </ScrollView>
-    </SafeAreaView>
+          a11y={creating ? "Create account" : "Sign in"}
+        />
+      }
+    >
+      <View style={styles.keys} accessibilityRole="radiogroup">
+        <Key
+          wide
+          label="New"
+          a11y="Create account"
+          selected={creating}
+          onPress={() => setCreating(true)}
+        />
+        <Key
+          wide
+          label="Sign in"
+          a11y="I have an account"
+          selected={!creating}
+          onPress={() => setCreating(false)}
+        />
+      </View>
+      <Field
+        label="Server URL"
+        placeholder="https://lite.example.com"
+        value={serverUrl}
+        onChangeText={setServerUrl}
+        keyboardType="url"
+        autoCapitalize="none"
+      />
+      {creating && (
+        <Field
+          label="Invite code"
+          value={inviteCode}
+          onChangeText={setInviteCode}
+          autoCapitalize="none"
+        />
+      )}
+      <Field
+        label="Username"
+        value={username}
+        onChangeText={setUsername}
+        autoComplete="username"
+        autoCapitalize="none"
+      />
+      <Field
+        label="Password"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoCapitalize="none"
+        autoComplete={creating ? "new-password" : "current-password"}
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+      />
+      {error && <Fault text={error} />}
+    </Step>
   );
 }
 
@@ -319,128 +307,73 @@ function Profile({
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={styles.form}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.title} accessibilityRole="header">
-          About you
-        </Text>
-        <Field
-          label="Name your friends see"
-          value={name}
-          onChangeText={setName}
-          maxLength={MAX_DISPLAY_NAME_LENGTH}
-          autoCapitalize="words"
-        />
-        <Text style={styles.label}>Weights in</Text>
-        <View style={styles.toggle}>
-          <Choice
-            label="kg"
-            selected={unit === "kg"}
-            onPress={() => setUnit("kg")}
-          />
-          <Choice
-            label="lb"
-            selected={unit === "lb"}
-            onPress={() => setUnit("lb")}
-          />
-        </View>
-        {error && (
-          <Text style={styles.error} accessibilityLiveRegion="polite">
-            {error}
-          </Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy, busy }}
-          disabled={busy}
+    <Step
+      footer={
+        <Key
+          glyph="check"
+          tone="ink"
+          size={72}
+          style={{ width: 140 }}
+          busy={busy}
           onPress={() => void save()}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Done</Text>
-        </Pressable>
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-function Field({
-  label,
-  ...input
-}: { label: string } & React.ComponentProps<typeof TextInput>) {
-  const styles = useStyles();
-  const c = useColors();
-  return (
-    <View>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-        placeholderTextColor={c.muted}
-        {...input}
+          a11y="Done"
+        />
+      }
+    >
+      <Field
+        label="Name your friends see"
+        placeholder="Name"
+        size={44}
+        value={name}
+        onChangeText={setName}
+        maxLength={MAX_DISPLAY_NAME_LENGTH}
+        autoCapitalize="words"
       />
-    </View>
+      <View style={styles.keys} accessibilityLabel="Weights in">
+        {(["kg", "lb"] as const).map((u) => (
+          <Key
+            key={u}
+            wide
+            size={84}
+            label={u}
+            a11y={u === "kg" ? "Kilograms" : "Pounds"}
+            selected={unit === u}
+            onPress={() => setUnit(u)}
+          />
+        ))}
+      </View>
+      {error && <Fault text={error} />}
+    </Step>
   );
 }
 
-function Choice({
-  label,
-  selected,
-  onPress,
+function Step({
+  children,
+  footer,
 }: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
+  children: ReactNode;
+  footer: ReactNode;
 }) {
   const styles = useStyles();
+  const { top, bottom } = useSafeAreaInsets();
   return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.choice, selected && styles.choiceSelected]}
-    >
-      <Text>{label}</Text>
-    </Pressable>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+      <ScrollView
+        contentContainerStyle={[styles.form, { paddingTop: top + 48 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+      <View style={[styles.footer, { paddingBottom: bottom + 24 }]}>
+        {footer}
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { flex: 1 },
-  form: { padding: 24, gap: 16 },
-  title: { fontSize: 28, fontWeight: "600" },
-  label: { color: c.muted, marginBottom: 4 },
-  input: {
-    borderWidth: 1,
-    borderColor: c.muted,
-    borderRadius: 8,
-    color: c.text,
-    paddingHorizontal: 12,
-    minHeight: 48,
-    fontSize: 16,
-  },
-  toggle: { flexDirection: "row", gap: 8 },
-  choice: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: c.muted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  choiceSelected: { backgroundColor: c.secondary, borderColor: c.secondary },
-  error: { color: c.error },
-  button: {
-    minHeight: 48,
-    borderRadius: 24,
-    backgroundColor: c.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: { color: c.onPrimary, fontSize: 16, fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: c.background },
+  form: { paddingHorizontal: 24, gap: 26, paddingBottom: 24 },
+  keys: { flexDirection: "row", gap: 10 },
+  footer: { alignItems: "center", paddingTop: 12 },
 }));

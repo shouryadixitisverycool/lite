@@ -1,14 +1,7 @@
 import { unitToGrams } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { padPress, repeatDelayMs, stepHaptic } from "./stepper-logic";
+import { padPress, stepHaptic } from "./stepper-logic";
 
-describe("repeatDelayMs", () => {
-  it("starts at 200 ms and speeds up to 100 ms", () => {
-    expect(repeatDelayMs(0)).toBe(200);
-    expect(repeatDelayMs(1)).toBe(180);
-    expect(repeatDelayMs(5)).toBe(100);
-    expect(repeatDelayMs(50)).toBe(100);
-  });
 });
 
 describe("stepHaptic", () => {

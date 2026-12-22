@@ -4,19 +4,10 @@ import {
   type HevyImportResult,
   readSyncDiagnostics,
 } from "@lite/core";
-import { Stack, usePreventRemove, useRouter } from "expo-router";
+import { usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import {
-  Block,
-  CountRow,
-  Divider,
-  Note,
-  ProgressBar,
-  Section,
-  Toggle,
-} from "@/settings/components";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
 import {
@@ -28,7 +19,11 @@ import {
 import { canPasteCsv, pickCsv } from "@/settings/pick-csv";
 import { seedSettingsPreview } from "@/settings/preview";
 import { type ImportStep, useHevyImport } from "@/settings/use-hevy-import";
-import { Button } from "@/ui/button";
+import { Field } from "@/space/field";
+import { Key } from "@/space/key";
+import { GROUPS, HUES } from "@/space/muscles";
+import { Blank, Fault, Page } from "@/space/page";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /**
@@ -36,7 +31,6 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
  * counts, write the workouts with progress, then a summary.
  */
 export default function ImportHevyScreen() {
-  const styles = useStyles();
   const app = useAppStore();
   const { step, setStep, preview, run, reset } = useHevyImport();
   const running = step.kind === "running";
@@ -66,27 +60,13 @@ export default function ImportHevyScreen() {
 
   // Leaving mid-import would hide the progress; the rows already written stay either way.
   usePreventRemove(running, () =>
-    notify(
-      "Import in progress",
-      "Stay on this screen until it finishes. Workouts written so far are saved.",
-    ),
+    notify("Import in progress", "Almost there. Stay here until it finishes."),
   );
 
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen
-        options={{
-          title: "Import from Hevy",
-          headerBackVisible: !running,
-          gestureEnabled: !running,
-        }}
-      />
+    <Page title="Hevy">
       <StepView step={step} preview={preview} run={run} reset={reset} />
-    </ScrollView>
+    </Page>
   );
 }
 
@@ -124,7 +104,7 @@ function StepView({
     case "failed":
       return (
         <ErrorStep
-          title="Import didn't finish"
+          title="Stopped partway"
           body={step.message}
           name={step.file.name}
           onRetry={() => void preview(step.file)}
@@ -147,28 +127,12 @@ function StepView({
   }
 }
 
-function Intro() {
-  const styles = useStyles();
-  return (
-    <View style={styles.intro}>
-      <Text style={styles.h1} accessibilityRole="header">
-        Bring your Hevy history
-      </Text>
-      <Text style={styles.body}>
-        Your past workouts, sets and PRs come over as they were. Importing the
-        same file twice doesn't create duplicates.
-      </Text>
-    </View>
-  );
-}
-
 function PickStep({
   onFile,
 }: {
   onFile: (file: { name: string; text: string }) => Promise<void>;
 }) {
   const styles = useStyles();
-  const c = useColors();
   const mounted = useMounted();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,70 +152,45 @@ function PickStep({
 
   return (
     <>
-      <Intro />
-      <Section title="Export from Hevy">
-        <Block>
-          {[
-            "In Hevy, open Profile › Settings › Export & import data.",
-            "Tap Export workouts and save the CSV file.",
-            "Come back here and choose that file.",
-          ].map((line, i) => (
-            <View key={line} style={styles.stepRow}>
-              <View style={styles.stepNum}>
-                <Text style={styles.stepNumText}>{i + 1}</Text>
-              </View>
-              <Text style={styles.stepText}>{line}</Text>
-            </View>
-          ))}
-        </Block>
-      </Section>
-      <Button
-        label="Choose CSV file"
-        kind="primary"
-        busy={picking}
-        onPress={() => void choose()}
-      />
-      {error && (
-        <Text style={styles.error} accessibilityRole="alert">
-          {error}
-        </Text>
-      )}
+      <Text style={styles.path}>
+        In Hevy: Profile › Settings › Export & import data › Export workouts
+      </Text>
+      <View style={styles.row}>
+        <Key
+          wide
+          size={110}
+          glyph="file"
+          label="CSV"
+          tone="ink"
+          busy={picking}
+          onPress={() => void choose()}
+          a11y="Choose CSV file"
+        />
+      </View>
+      {error && <Fault text={error} />}
       {canPasteCsv &&
         (pasting ? (
-          <Section title="Paste CSV">
-            <Block>
-              <TextInput
-                value={pasted}
-                onChangeText={setPasted}
-                multiline
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="title,start_time,end_time,…"
-                placeholderTextColor={c.muted}
-                accessibilityLabel="CSV text"
-                style={styles.paste}
-              />
-              <View style={styles.actions}>
-                <Button
-                  label="Preview import"
-                  kind="secondary"
-                  disabled={!pasted.trim()}
-                  onPress={() =>
-                    void onFile({ name: "Pasted CSV", text: pasted })
-                  }
-                />
-                <Button
-                  label="Cancel"
-                  kind="plain"
-                  onPress={() => setPasting(false)}
-                />
-              </View>
-            </Block>
-          </Section>
+          <>
+            <Field
+              label="CSV text"
+              value={pasted}
+              onChangeText={setPasted}
+              multiline
+              size={16}
+              autoCapitalize="none"
+            />
+            <Key
+              glyph="check"
+              disabled={!pasted.trim()}
+              onPress={() => void onFile({ name: "Pasted CSV", text: pasted })}
+              a11y="Preview import"
+            />
+          </>
         ) : (
-          <Button
-            label="Paste CSV instead"
-            kind="plain"
+          <Key
+            glyph="copy"
+            label="Paste"
+            a11y="Paste CSV instead"
             onPress={() => setPasting(true)}
           />
         ))}
@@ -260,18 +199,10 @@ function PickStep({
 }
 
 function Reading({ name }: { name: string }) {
-  const styles = useStyles();
-  const c = useColors();
-  return (
-    <View style={styles.center} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={c.primary} size="large" />
-      <Text style={styles.body}>Reading {name}…</Text>
-    </View>
-  );
+  return <Blank busy text={`Reading ${name}`} />;
 }
 
 function NotReady({ onReady }: { onReady: () => void }) {
-  const styles = useStyles();
   const app = useAppStore();
   const mounted = useMounted();
   const [syncing, setSyncing] = useState(false);
@@ -316,32 +247,18 @@ function NotReady({ onReady }: { onReady: () => void }) {
   };
 
   return (
-    <>
-      <Intro />
-      <Section title="One thing first">
-        <Block>
-          <Text style={styles.h2}>Finish your first sync</Text>
-          <Text style={styles.body}>
-            Finish your first sync before importing so we don't duplicate
-            workouts already on the server.
-          </Text>
-          {stillWaiting && (
-            <Note
-              tone="warn"
-              text="Still waiting on the server. Check your connection and try again."
-            />
-          )}
-          <View style={styles.actions}>
-            <Button
-              label="Sync now"
-              kind="primary"
-              busy={syncing}
-              onPress={() => void syncNow()}
-            />
-          </View>
-        </Block>
-      </Section>
-    </>
+    <Blank glyph="sync" text="Sync once first, so nothing is imported twice">
+      <Key
+        glyph="sync"
+        tone="ink"
+        size={64}
+        style={{ width: 128 }}
+        busy={syncing}
+        onPress={() => void syncNow()}
+        a11y="Sync now"
+      />
+      {stillWaiting && <Fault text="Can't reach the server" />}
+    </Blank>
   );
 }
 
@@ -358,22 +275,18 @@ function ErrorStep({
   onRetry: () => void;
   retryLabel?: string;
 }) {
-  const styles = useStyles();
   return (
-    <>
-      <Section title="Couldn't import" footer={name}>
-        <Block>
-          <Text
-            style={[styles.h2, styles.errorTitle]}
-            accessibilityRole="alert"
-          >
-            {title}
-          </Text>
-          <Text style={styles.body}>{body}</Text>
-        </Block>
-      </Section>
-      <Button label={retryLabel} kind="primary" onPress={onRetry} />
-    </>
+    <Blank glyph="file" alert text={title}>
+      <Fault text={`${name}: ${body}`} />
+      <Key
+        glyph="sync"
+        tone="ink"
+        size={64}
+        style={{ width: 128 }}
+        onPress={onRetry}
+        a11y={retryLabel}
+      />
+    </Blank>
   );
 }
 
@@ -402,267 +315,178 @@ function PreviewStep({
       })
     : null;
 
+  const skipped = [
+    ["already here", counts.alreadyImported],
+    ["deleted before", counts.deletedBefore],
+    ["unreadable", counts.unreadable],
+  ] as const;
   return (
     <>
-      <Section title="In this file" footer={name}>
-        <CountRow label="Workouts in file" value={counts.workoutsInFile} />
-        <Divider />
-        <CountRow label="Ready to import" value={counts.toImport} strong />
-        {counts.alreadyImported > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="Already imported"
-              value={counts.alreadyImported}
-              hint="On this phone from an earlier import"
-            />
-          </>
+      <Text style={styles.huge} accessibilityLabel={`${n} to import`}>
+        {n.toLocaleString("en-US")}
+      </Text>
+      <Text style={styles.path}>
+        {["of", counts.workoutsInFile.toLocaleString("en-US"), "in", name].join(
+          " ",
         )}
-        {counts.deletedBefore > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="Skipped, deleted before"
-              value={counts.deletedBefore}
-              hint="You deleted these after an earlier import"
-            />
-          </>
-        )}
-        {counts.unreadable > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="Unreadable"
-              value={counts.unreadable}
-              hint="Their start time couldn't be read"
-            />
-          </>
-        )}
-        {counts.afterFirstLiteWorkout > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="After you started lite"
-              value={counts.afterFirstLiteWorkout}
-              hint={
-                since
-                  ? `From ${since} on, probably logged in both apps`
-                  : "Probably logged in both apps"
-              }
-            />
-          </>
-        )}
-      </Section>
-      {counts.afterFirstLiteWorkout > 0 && (
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleText}>
-            Also import {plural(counts.afterFirstLiteWorkout, "workout")} from
-            after you started using lite
+      </Text>
+      {skipped
+        .filter(([, v]) => v > 0)
+        .map(([label, v]) => (
+          <Text key={label} style={styles.path}>
+            {[v.toLocaleString("en-US"), label].join(" ")}
           </Text>
-          <Toggle
-            value={include}
-            onValueChange={setInclude}
-            accessibilityLabel={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
+        ))}
+      {counts.afterFirstLiteWorkout > 0 && (
+        <View style={styles.row}>
+          <Key
+            glyph={include ? "check" : "plus"}
+            selected={include}
+            onPress={() => setInclude((v) => !v)}
+            a11y={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
           />
+          <Text style={[styles.path, styles.grow]}>
+            {[
+              counts.afterFirstLiteWorkout,
+              since ? `since ${since},` : "since you started lite,",
+              "maybe logged in both",
+            ].join(" ")}
+          </Text>
         </View>
       )}
       {recheck && (
-        <Note text="Nothing new to import. If an earlier import of this file stopped partway, Recheck PRs finishes it." />
+        <Text style={styles.path}>
+          Nothing new. Finishes an import that stopped partway.
+        </Text>
       )}
-      <Button
-        label={
-          n > 0
-            ? `Will import ${plural(n, "workout")}`
-            : recheck
-              ? "Recheck PRs"
-              : "Nothing new to import"
-        }
-        kind="primary"
-        disabled={n === 0 && !recheck}
-        onPress={() => onImport(include)}
-      />
-      <Button
-        label="Choose another file"
-        kind="plain"
-        onPress={onPickAnother}
-      />
+      <View style={styles.row}>
+        <Key
+          glyph="file"
+          size={72}
+          onPress={onPickAnother}
+          a11y="Choose another file"
+        />
+        <Key
+          wide
+          size={72}
+          tone="ink"
+          glyph={recheck ? "sync" : "import"}
+          disabled={n === 0 && !recheck}
+          onPress={() => onImport(include)}
+          a11y={
+            n > 0
+              ? `Import ${plural(n, "workout")}`
+              : recheck
+                ? "Recheck PRs"
+                : "Nothing new to import"
+          }
+        />
+      </View>
     </>
   );
 }
 
 function Running({ progress }: { progress: HevyImportProgress }) {
   const styles = useStyles();
+  const c = useColors();
   const label = phaseLabel(progress.phase);
+  const slabs = 24;
+  const filled = Math.round(progressFraction(progress) * slabs);
   return (
-    <Section title="Importing">
-      <Block>
-        <Text style={styles.h2} accessibilityLiveRegion="polite">
-          {label}
-        </Text>
-        <ProgressBar fraction={progressFraction(progress)} label={label} />
-        <Text style={styles.body}>
-          {progress.workoutsDone.toLocaleString("en-US")} of{" "}
-          {plural(progress.workoutsTotal, "workout")} ·{" "}
-          {plural(progress.setsImported, "set")}
-        </Text>
-        <Note text="Stay on this screen until it finishes. Workouts written so far are saved, so if lite closes, run the import again to pick up the rest." />
-      </Block>
-    </Section>
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      accessibilityValue={{
+        min: 0,
+        max: 100,
+        now: Math.round(progressFraction(progress) * 100),
+      }}
+    >
+      <Text style={styles.huge}>
+        {progress.workoutsDone.toLocaleString("en-US")}
+      </Text>
+      <Text style={styles.path}>
+        {progress.phase === "recomputing"
+          ? "Records"
+          : `of ${progress.workoutsTotal.toLocaleString("en-US")}`}
+      </Text>
+      {/* Your history going up, a slab at a time. */}
+      <View style={styles.tower}>
+        {Array.from({ length: slabs }, (_, i) => {
+          const hue = HUES[GROUPS[Math.floor(i / 3) % 6] ?? "other"];
+          return (
+            <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed stack
+              key={i}
+              style={{
+                height: 12,
+                backgroundColor: i < filled ? hue.front : c.surface,
+              }}
+            />
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
 function Done({ result }: { result: HevyImportResult }) {
   const styles = useStyles();
   const router = useRouter();
-  const skipped: { label: string; value: number }[] = [
-    { label: "Already imported", value: result.skippedAlreadyImported },
-    { label: "Deleted before", value: result.skippedDeletedBefore },
-    {
-      label: "After you started lite",
-      value: result.skippedAfterFirstLiteWorkout,
-    },
-    { label: "Unreadable", value: result.skippedUnreadable },
-  ].filter((s) => s.value > 0);
-
+  const lines = [
+    [result.setsImported, "sets"],
+    [result.customExercisesCreated, "new exercises"],
+    [result.customExercisesReused, "exercises matched"],
+    [result.prPatches, "records updated"],
+    [result.skippedAlreadyImported, "already here"],
+    [result.skippedDeletedBefore, "deleted before"],
+    [result.skippedAfterFirstLiteWorkout, "after you started lite, skipped"],
+    [result.skippedUnreadable, "unreadable"],
+  ] as const;
+  useEffect(() => {
+    Haptic.land();
+  }, []);
   return (
     <>
-      <View style={styles.doneHero}>
-        <Text
-          style={styles.doneCheck}
-          importantForAccessibility="no"
-          accessibilityElementsHidden
-        >
-          ✓
-        </Text>
-        <Text style={styles.h1} accessibilityRole="header">
-          {result.workoutsImported > 0
-            ? `Imported ${plural(result.workoutsImported, "workout")}`
-            : "Nothing new to import"}
-        </Text>
-        <Text style={[styles.body, styles.centerText]}>
-          {result.workoutsImported > 0
-            ? "They're in your history now and upload to the server in the background."
-            : result.skippedAlreadyImported > 0 &&
-                result.skippedDeletedBefore === 0 &&
-                result.skippedAfterFirstLiteWorkout === 0 &&
-                result.skippedUnreadable === 0
-              ? "Everything in this file is already on this phone."
-              : "Every workout in this file was skipped. The counts below say why."}
-        </Text>
-      </View>
-      <Section title="Imported">
-        <CountRow label="Workouts" value={result.workoutsImported} strong />
-        <Divider />
-        <CountRow label="Exercises" value={result.entriesImported} />
-        <Divider />
-        <CountRow label="Sets" value={result.setsImported} />
-        <Divider />
-        <CountRow
-          label="Custom exercises created"
-          value={result.customExercisesCreated}
-          hint="Hevy names with no match in lite's library"
-        />
-        {result.customExercisesReused > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="Custom exercises reused"
-              value={result.customExercisesReused}
-            />
-          </>
-        )}
-        {result.prPatches > 0 && (
-          <>
-            <Divider />
-            <CountRow
-              label="PRs updated on existing sets"
-              value={result.prPatches}
-            />
-          </>
-        )}
-      </Section>
-      {skipped.length > 0 && (
-        <Section title="Skipped">
-          {skipped.map((s, i) => (
-            <View key={s.label}>
-              {i > 0 && <Divider />}
-              <CountRow label={s.label} value={s.value} />
-            </View>
-          ))}
-        </Section>
-      )}
-      <Button
-        label="Go to Home"
-        kind="primary"
-        onPress={() => router.dismissTo("/")}
-      />
-      <Button
-        label="Back to Settings"
-        kind="plain"
-        onPress={() => router.back()}
+      <Text style={styles.huge}>
+        {result.workoutsImported.toLocaleString("en-US")}
+      </Text>
+      <Text style={styles.path}>
+        {result.workoutsImported === 1 ? "workout" : "workouts"}
+      </Text>
+      {lines
+        .filter(([v]) => v > 0)
+        .map(([v, label]) => (
+          <Text key={label} style={styles.path}>
+            {[v.toLocaleString("en-US"), label].join(" ")}
+          </Text>
+        ))}
+      <Key
+        glyph="rank"
+        tone="ink"
+        size={72}
+        onPress={() =>
+          router.dismissTo({
+            pathname: "/",
+            params: { at: "year", n: Date.now() },
+          })
+        }
+        a11y="See your history"
       />
     </>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, paddingBottom: 48, gap: 20 },
-  intro: { gap: 6 },
-  h1: { fontSize: 24, fontWeight: "700" },
-  h2: { fontSize: 18, fontWeight: "600" },
-  body: { fontSize: 15, lineHeight: 21, color: c.muted },
-  error: { fontSize: 14, color: c.error },
-  errorTitle: { color: c.error },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
+  grow: { flex: 1 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  path: { fontSize: 20, lineHeight: 25, color: c.muted, fontWeight: "600" },
+  huge: {
+    fontSize: 104,
+    lineHeight: 104,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
-  stepRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  stepNum: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  stepNumText: { fontSize: 13, fontWeight: "700" },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 21 },
-  paste: {
-    minHeight: 140,
-    maxHeight: 260,
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 13,
-    color: c.text,
-    backgroundColor: c.background,
-    textAlignVertical: "top",
-  },
-  center: { alignItems: "center", gap: 16, paddingVertical: 48 },
-  centerText: { textAlign: "center" },
-  toggleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: c.surface,
-  },
-  toggleText: { flex: 1, fontSize: 15, lineHeight: 21 },
-  doneHero: { alignItems: "center", gap: 8, paddingTop: 8 },
-  doneCheck: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    overflow: "hidden",
-    textAlign: "center",
-    lineHeight: 64,
-    fontSize: 32,
-    fontWeight: "700",
-    color: c.onPrimary,
-    backgroundColor: c.success,
-  },
+  tower: { flexDirection: "column-reverse", gap: 1, width: 150, marginTop: 16 },
 }));

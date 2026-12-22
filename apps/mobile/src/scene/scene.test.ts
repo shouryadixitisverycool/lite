@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { blockHeight, blockWidth, fitType, isThrow } from "./block-size";
+import { mondayOf, weekRuns } from "./timeline-data";
+import {
+  dayX,
+  LEVEL,
+  lanePlace,
+  lowerBound,
+  nearestStop,
+  pixelsPerDay,
+  towerAt,
+} from "./view-model";
+
+describe("isThrow", () => {
+  it("takes a long push or a quick flick on the key", () => {
+    expect(isThrow({ translationY: -90, velocityY: -50 })).toBe(true);
+    expect(isThrow({ translationY: -30, velocityY: -900 })).toBe(true);
+  });
+  it("leaves a nudge, a slow short push and a downward flick alone", () => {
+    expect(isThrow({ translationY: -10, velocityY: -900 })).toBe(false);
+    expect(isThrow({ translationY: -40, velocityY: -100 })).toBe(false);
+    expect(isThrow({ translationY: 60, velocityY: 900 })).toBe(false);
+  });
+});
+
+describe("blocks", () => {
+  it("grow with weight and reps, and stop at the edges", () => {
+    expect(blockHeight(50_000, 100_000, 100, 300)).toBe(200);
+    expect(blockHeight(500_000, 100_000, 100, 300)).toBe(300);
+    expect(blockHeight(-20_000, 100_000, 100, 300)).toBe(100);
+    expect(blockWidth(10, 100, 200)).toBe(150);
+    expect(blockWidth(60, 100, 200)).toBe(200);
+  });
+  it("shrinks long numbers to fit", () => {
+    expect(fitType("102.5", 200, 168)).toBeLessThan(fitType("80", 200, 168));
+  });
+});
+
+describe("camera", () => {
+  it("fits a week at week and a year at year", () => {
+    expect(390 / pixelsPerDay(LEVEL.week, 390)).toBeCloseTo(7, 0);
+    expect(390 / pixelsPerDay(LEVEL.year, 390)).toBeCloseTo(372, 0);
+  });
+  it("rests on the nearest stop, and on an end past the last", () => {
+    expect(nearestStop([1, 5, 9], 6.5)).toBe(5);
+    expect(nearestStop([1, 5, 9], 7.5)).toBe(9);
+    expect(nearestStop([1, 5, 9], 40)).toBe(9);
+    expect(nearestStop([1, 5, 9], -3)).toBe(1);
+    expect(nearestStop([], 4)).toBe(4);
+    expect(lowerBound([1, 5, 9], 5)).toBe(1);
+  });
+  it("moves far lanes less, and lines the days up once raised", () => {
+    const near = dayX(3, 0, 50, 400, 1, 0);
+    const far = dayX(3, 0, 50, 400, 0.5, 0);
+    expect(far - 200).toBeLessThan(near - 200);
+    expect(dayX(3, 0, 50, 400, 0.5, 1)).toBe(near);
+  });
+  it("keeps every raised lane on screen, front one lowest", () => {
+    const ys = [0, 1, 2, 3, 4].map((i) => lanePlace(i, 5, 1, 600, 150).y);
+    expect(ys).toEqual([...ys].sort((a, b) => b - a));
+    expect(Math.min(...ys)).toBeGreaterThan(150);
+  });
+  it("finds the tower under a finger", () => {
+    const t = [1.4, 3.5].map((day) => ({ day }) as never);
+    expect(towerAt(t, 3.2)).toBe(1);
+    expect(towerAt(t, 2.4)).toBe(-1);
+  });
+});
+
+describe("weekRuns", () => {
+  it("joins trained weeks and breaks at a missed one", () => {
+    // 20000 is Thursday 4 Oct 2024.
+    const monday = mondayOf(20000);
+    expect(new Date(monday * 86_400_000).getUTCDay()).toBe(1);
+    expect(weekRuns([monday + 1, monday + 9, monday + 22])).toEqual([
+      [monday, monday + 14],
+      [monday + 21, monday + 28],
+    ]);
+  });
+});

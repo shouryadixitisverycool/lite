@@ -1,133 +1,158 @@
-import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  FadeInUp,
+  ReduceMotion,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { isThrow } from "@/scene/block-size";
+import { Glyph } from "@/space/glyph";
+import { Key } from "@/space/key";
+import { GROUPS, HUES } from "@/space/muscles";
+import { SPRING, useStill } from "@/space/reduce-motion";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
-const LINES = ["Log every set.", "See when friends train.", "That's lite."];
-const CHAR_MS = 45;
-const LINE_PAUSE_MS = 400;
+// A first tower: widths as a share of the screen, bottom one first.
+const STACK = [0.62, 0.5, 0.56, 0.42, 0.34];
 
-/** One animated screen: the lines type out one by one, then "Get started" springs in. */
+/**
+ * The first thing anyone sees: a tower going up, and the key that throws. It
+ * works here the way it works on every set, so you've learned it before you
+ * lift anything.
+ */
 export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
   const styles = useStyles();
-  // How many characters of all lines together are showing.
-  const [shown, setShown] = useState(0);
-  const total = LINES.join("").length;
-  const done = shown >= total;
-  const spring = useRef(new Animated.Value(0)).current;
-  const reduceMotion = useRef(false);
+  const still = useStill();
+  const { width, height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  const push = useSharedValue(0);
+  const gone = useSharedValue(0);
+  const [leaving, setLeaving] = useState(false);
+  const slab = Math.min(78, (height - 330) / STACK.length);
 
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then(
-      (reduce) => {
-        if (cancelled) return;
-        if (reduce) {
-          reduceMotion.current = true;
-          return setShown(total);
-        }
-        let n = 0;
-        const tick = () => {
-          n += 1;
-          setShown(n);
-          if (n >= total) return;
-          // Pause at the end of each line before typing the next.
-          const lineEnd = LINES.some(
-            (_, i) => LINES.slice(0, i + 1).join("").length === n,
-          );
-          timer = setTimeout(tick, lineEnd ? LINE_PAUSE_MS : CHAR_MS);
-        };
-        timer = setTimeout(tick, LINE_PAUSE_MS);
-      },
-      () => setShown(total),
-    );
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [total]);
-
-  useEffect(() => {
-    if (!done) return;
-    // Reduced motion: the button is just there, with no bounce or growth.
-    if (reduceMotion.current) return spring.setValue(1);
-    // Low stiffness and damping so the button overshoots and settles slowly.
-    Animated.spring(spring, {
-      toValue: 1,
-      stiffness: 60,
-      damping: 6,
-      mass: 1,
-      useNativeDriver: true,
-    }).start();
-  }, [done, spring]);
-
-  let left = shown;
-  const visible = LINES.map((line) => {
-    const part = line.slice(0, Math.max(0, left));
-    left -= line.length;
-    return part;
-  });
-
+  const js = useRef(() => {});
+  js.current = () => {
+    if (leaving) return;
+    setLeaving(true);
+    Haptic.toss();
+    gone.value = withTiming(1, { duration: still ? 0 : 340 });
+    // The next step never waits for the picture.
+    setTimeout(onGetStarted, still ? 0 : 200);
+  };
+  const go = useCallback(() => js.current(), []);
+  const shove = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-8, 8])
+        .onUpdate((e) => {
+          push.value = Math.max(0, -e.translationY);
+        })
+        .onEnd((e) => {
+          if (isThrow(e)) runOnJS(go)();
+        })
+        .onFinalize(() => {
+          push.value = withSpring(0, SPRING);
+        }),
+    [go, push],
+  );
+  const tower = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: -push.value * 1.2 - gone.value * height },
+      { rotate: `${gone.value * 14}deg` },
+    ],
+  }));
+  const key = useAnimatedStyle(() => ({
+    transform: [{ translateY: -Math.min(40, push.value * 0.45) }],
+  }));
   return (
-    <SafeAreaView style={styles.screen}>
-      <View
-        accessible
-        accessibilityLabel={LINES.join(" ")}
-        style={styles.lines}
-      >
-        {visible.map((text, i) => (
-          <Text key={LINES[i]} style={styles.line}>
-            {text}
-          </Text>
-        ))}
-      </View>
+    <View style={styles.root}>
+      <Text style={styles.name} accessibilityRole="header">
+        lite
+      </Text>
+      <View style={[styles.floor, { height: 214 + bottom }]} />
       <Animated.View
-        style={{
-          opacity: spring.interpolate({
-            inputRange: [0, 0.3],
-            outputRange: [0, 1],
-            extrapolate: "clamp",
-          }),
-          transform: [
-            {
-              translateY: spring.interpolate({
-                inputRange: [0, 1],
-                outputRange: [80, 0],
-              }),
-            },
-            {
-              scale: spring.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.8, 1],
-              }),
-            },
-          ],
-        }}
+        style={[styles.tower, { bottom: 200 + bottom }, tower]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
-        <Pressable
-          accessibilityRole="button"
-          disabled={!done}
-          onPress={onGetStarted}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Get started</Text>
-        </Pressable>
+        {STACK.map((w, i) => {
+          const hue = HUES[GROUPS[i] ?? "other"];
+          return (
+            <Animated.View
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed stack
+              key={i}
+              entering={FadeInUp.delay(150 + i * 170)
+                .springify()
+                .damping(15)
+                .stiffness(210)
+                .reduceMotion(ReduceMotion.System)}
+              style={{
+                width: width * w,
+                height: slab,
+                backgroundColor: hue.front,
+                borderTopWidth: 12,
+                borderTopColor: hue.top,
+              }}
+            />
+          );
+        })}
       </Animated.View>
-    </SafeAreaView>
+      <GestureDetector gesture={shove}>
+        <Animated.View
+          style={[styles.dock, { bottom: 34 + bottom }, key]}
+          collapsable={false}
+        >
+          <Glyph name="toss" size={28} weight={3} />
+          <Key
+            glyph="right"
+            tone="ink"
+            size={76}
+            style={{ width: 168 }}
+            onPress={go}
+            a11y="Get started"
+          />
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { flex: 1, padding: 24, justifyContent: "space-between" },
-  lines: { flex: 1, justifyContent: "center", gap: 8 },
-  line: { fontSize: 32, fontWeight: "600", minHeight: 40 },
-  button: {
-    minHeight: 56,
-    borderRadius: 28,
-    backgroundColor: c.primary,
-    alignItems: "center",
-    justifyContent: "center",
+  root: { flex: 1, backgroundColor: c.background, overflow: "hidden" },
+  name: {
+    position: "absolute",
+    top: 56,
+    left: 24,
+    fontSize: 84,
+    lineHeight: 88,
+    fontWeight: "800",
   },
-  buttonText: { color: c.onPrimary, fontSize: 18, fontWeight: "600" },
+  floor: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: c.floor,
+  },
+  tower: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    flexDirection: "column-reverse",
+  },
+  dock: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    gap: 6,
+  },
 }));

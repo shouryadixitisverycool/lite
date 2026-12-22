@@ -31,8 +31,12 @@ import { Key } from "@/space/key";
 import { BLOCK_INK, GROUPS } from "@/space/muscles";
 import { LAND, SPRING, useStill } from "@/space/reduce-motion";
 import { Haptic } from "@/ui/haptic";
-import { MAX_GRAMS } from "@/ui/stepper-controller";
-import { type PadState, padPress, stepHaptic } from "@/ui/stepper-logic";
+import {
+  MAX_GRAMS,
+  type PadState,
+  padPress,
+  stepHaptic,
+} from "@/ui/stepper-logic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import {
   REST_STEP_S,

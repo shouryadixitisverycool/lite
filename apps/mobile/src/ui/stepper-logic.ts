@@ -6,10 +6,8 @@ import {
   type WeightUnit,
 } from "@lite/core";
 
-/** Delay before the next auto-repeat, given how many repeats already fired. */
-export function repeatDelayMs(repeatsFired: number): number {
-  return Math.max(100, 200 - 20 * repeatsFired);
-}
+/** The most a set can weigh. data-model.md caps weightG at 1,000,000. */
+export const MAX_GRAMS = 1_000_000;
 
 /**
  * Which haptic one step from `fromGrams` to `toGrams` plays. Reaching last

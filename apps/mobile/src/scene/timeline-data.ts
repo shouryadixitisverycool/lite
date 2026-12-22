@@ -7,7 +7,7 @@ import {
   type StoredCustomExercise,
   type Uuid,
 } from "@lite/core";
-import { GROUPS, muscleGroup } from "@/space/muscles";
+import { GROUPS, muscleGroup } from "../space/muscles";
 
 /** A run of slabs in a tower: one exercise's done sets. */
 export interface Segment {
