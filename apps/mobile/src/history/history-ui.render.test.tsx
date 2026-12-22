@@ -20,6 +20,7 @@ import {
   type PushResponse,
   type Uuid,
 } from "@lite/core";
+import { router as expoRouter } from "expo-router";
 import {
   act,
   cleanup,
@@ -549,6 +550,32 @@ describe("home, history and progress", () => {
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
     expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+  });
+
+  it("shows the gone card after a delete that landed while another screen was open", async () => {
+    const { push } = seedHistory();
+    const router = await open(`/history/${push.id}`);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Delete workout" }),
+    );
+    // The user opens an exercise before the delete lands.
+    await act(async () => {
+      expoRouter.push(`/exercises/${BENCH}`);
+    });
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
+    );
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(
+        db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
+      ).toBeUndefined(),
+    );
+    expect(router.getPathname()).toBe(`/exercises/${BENCH}`);
+    await act(async () => {
+      expoRouter.back();
+    });
+    expect(await screen.findByText("This workout is gone")).toBeTruthy();
   });
 
   it("charts an exercise's progress with all-time bests and range tabs", async () => {

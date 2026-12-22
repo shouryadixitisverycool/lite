@@ -62,7 +62,7 @@ export default function SelfWorkoutScreen() {
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
-  // Set once the delete lands, so the "gone" card doesn't flash while leaving.
+  // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -145,9 +145,11 @@ export default function SelfWorkoutScreen() {
     void writeLocal(app, (tx) => edits.discard(tx, workout.id)).then(
       () => {
         Haptic.confirm();
+        // Already left by a back swipe, or another screen is on top: popping now
+        // would leave the wrong screen, so coming back shows the "gone" card instead.
+        if (!mounted.current || !navigation.isFocused()) return;
         left.current = true;
-        // Already left by a back swipe, or another screen is on top: popping now would leave the wrong screen.
-        if (mounted.current && navigation.isFocused()) goBack();
+        goBack();
       },
       (e: unknown) => {
         if (!mounted.current) return;
