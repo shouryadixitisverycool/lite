@@ -14,6 +14,9 @@ import {
   type PullResponse,
   type PullWorkout,
   patchSetAndRecomputeExercisePrs,
+  readAchievements,
+  readAchievementsEarnedByWorkout,
+  readBoosts,
   readCustomExercises,
   readExerciseProgress,
   readExerciseWorkoutsFrom,
@@ -22,8 +25,10 @@ import {
   readFriendWorkouts,
   readGroupActivityLeaderboard,
   readGroupExerciseLeaderboard,
+  readGroupRecap,
   readIncomingReactions,
   readPriorExercisePrBests,
+  readRecap,
   readRecentExerciseIds,
   readRecentFriendActivity,
   readRoutine,
@@ -57,6 +62,12 @@ const BUDGET_LEADERBOARD_MS = 25;
 const BUDGET_PULL_WORKOUT_MS = 20;
 const BUDGET_EXERCISE_PICKER_SQL_MS = 10;
 const BUDGET_ROUTINES_SCREEN_MS = 20;
+const BUDGET_ACHIEVEMENTS_MS = 200;
+const BUDGET_NEW_ACHIEVEMENTS_MS = 200;
+const BUDGET_BOOSTS_MS = 200;
+const BUDGET_MONTH_RECAP_MS = 25;
+const BUDGET_YEAR_RECAP_MS = 100;
+const BUDGET_GROUP_YEAR_RECAP_MS = 500;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = Date.parse("2026-12-15T09:00:00.000Z");
@@ -811,6 +822,100 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(exerciseBoardSamples)).toBeLessThan(BUDGET_LEADERBOARD_MS);
     expect(p95(activityBoardSamples)).toBeLessThan(BUDGET_LEADERBOARD_MS);
   }, 30_000);
+
+  it("reads achievements, recaps and boosts within budgets, through indexes only", async () => {
+    const driver = createNodeSqliteDriver(db);
+    const month = { kind: "month", year: 2026, month: 11 } as const;
+    const year = { kind: "year", year: 2026 } as const;
+    const latest = await readSelfWorkouts(driver, { ownerId: SELF, limit: 1 });
+    const workoutId = latest.workouts[0]?.id as Uuid;
+    const own = { ownerId: SELF, nowMs: NOW_MS };
+    const reads: ReadonlyArray<
+      [
+        name: string,
+        budgetMs: number,
+        read: (q: SqlDatabase) => Promise<unknown>,
+      ]
+    > = [
+      [
+        "achievementsMs",
+        BUDGET_ACHIEVEMENTS_MS,
+        (q) => readAchievements(q, own),
+      ],
+      [
+        "friendAchievementsMs",
+        BUDGET_ACHIEVEMENTS_MS,
+        (q) =>
+          readAchievements(q, { ownerId: FRIENDS[0] as Uuid, nowMs: NOW_MS }),
+      ],
+      [
+        "newAchievementsMs",
+        BUDGET_NEW_ACHIEVEMENTS_MS,
+        (q) => readAchievementsEarnedByWorkout(q, { ...own, workoutId }),
+      ],
+      ["boostsMs", BUDGET_BOOSTS_MS, (q) => readBoosts(q, own)],
+      [
+        "monthRecapMs",
+        BUDGET_MONTH_RECAP_MS,
+        (q) => readRecap(q, { ...own, period: month }),
+      ],
+      [
+        "yearRecapMs",
+        BUDGET_YEAR_RECAP_MS,
+        (q) => readRecap(q, { ...own, period: year }),
+      ],
+      [
+        "groupYearRecapMs",
+        BUDGET_GROUP_YEAR_RECAP_MS,
+        (q) => readGroupRecap(q, { period: year, nowMs: NOW_MS }),
+      ],
+    ];
+
+    const achievements = await readAchievements(driver, own);
+    expect(
+      achievements.find((a) => a.id === "workouts")?.value,
+    ).toBeGreaterThan(500);
+    const group = await readGroupRecap(driver, { period: year, nowMs: NOW_MS });
+    expect(group.members.every((m) => m.recap.totals.workouts > 150)).toBe(
+      true,
+    );
+
+    for (const [name, budgetMs, read] of reads) {
+      const samples: number[] = [];
+      for (let i = 0; i < 43; i++) {
+        const started = performance.now();
+        await read(driver);
+        // The first three warm the page cache and the JIT.
+        if (i >= 3) samples.push(performance.now() - started);
+      }
+      timings[name] = Number(p95(samples).toFixed(3));
+      expect(p95(samples), name).toBeLessThan(budgetMs);
+
+      const statements = new Set<string>();
+      await read({
+        ...driver,
+        get: (sql, params) => {
+          statements.add(sql);
+          return driver.get(sql, params);
+        },
+        all: (sql, params) => {
+          statements.add(sql);
+          return driver.all(sql, params);
+        },
+      });
+      for (const sql of statements) {
+        const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+        const plan = db
+          .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all(...placeholders) as { detail: string }[];
+        for (const { detail } of plan) {
+          expect(detail, sql).not.toMatch(
+            /^SCAN\s+(?!(?:owners|sync_meta|entry_totals)\b)/,
+          );
+        }
+      }
+    }
+  }, 60_000);
 
   it(`reads custom and recent exercises for the picker, p95 < ${BUDGET_EXERCISE_PICKER_SQL_MS} ms`, async () => {
     const driver = createNodeSqliteDriver(db);

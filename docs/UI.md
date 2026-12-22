@@ -74,7 +74,8 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
-- No muscle model, badges or trophy screens in month one.
+- No muscle model.
+- Achievements, monthly recaps, a year in review and small boosts on Home. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
 
 ## Onboarding
 
@@ -115,7 +116,7 @@ The Hevy import is its own screen: pick the CSV, check the counts (with a switch
 ## Not building
 
 - A feed, comments, public profiles, share graphics, "suggested athletes" (Hevy).
-- Video, badges, units on every number, long onboarding (JEFIT has 20 onboarding screens).
+- Video, units on every number, long onboarding (JEFIT has 20 onboarding screens).
 - Plate and warm-up calculator screens. Plates show inline under the weight.
 - RPE input for now. It can come back later, asked during rest when your hands are free (Ischys).
 

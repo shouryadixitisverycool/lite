@@ -391,18 +391,22 @@ export class WatchRelay {
    * failed, so the tap isn't lost to the set deletion. The UI can offer "Finish anyway", which
    * passes `force: true` and finishes without those commands. If only listing the Data Layer
    * fails, the finish goes ahead (live-and-watch.md).
+   *
+   * Resolves to false when the workout was already finished. After true, the finish screen can
+   * call `readAchievementsEarnedByWorkout`.
    */
   finishWorkout(
     workoutId: Uuid,
     finishedAt: Timestamp,
     options: { force?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.exclusive(
       "finish",
       async () => {
         await this.listIntoPending();
         // Paths whose transaction failed. Only filled with force: true.
         const skip = new Set<string>();
+        let finished = false;
         try {
           for (let attempt = 1; ; attempt++) {
             // Apply until nothing new is waiting: commands delivered during an apply count too.
@@ -419,6 +423,8 @@ export class WatchRelay {
             }
             try {
               await this.store.transaction(async (tx) => {
+                const before = await tx.getWorkout(workoutId);
+                finished = before !== null && before.finishedAt === null;
                 await this.actions.finishWorkout(tx, workoutId, finishedAt);
                 // A command delivered while this transaction ran would lose its set to the
                 // delete. Roll back and apply it first.
@@ -452,6 +458,7 @@ export class WatchRelay {
         }
         // A failed flush retries with backoff and writes the finished state with its results.
         this.scheduleAfterPass(flushed);
+        return finished;
       },
       true,
     );
@@ -481,21 +488,34 @@ export class WatchRelay {
 
   // ------------------------------------------------------------------------------------------
 
+  private exclusive<T>(
+    where: string,
+    fn: () => Promise<T>,
+    rethrow: true,
+  ): Promise<T>;
   private exclusive(
     where: string,
     fn: () => Promise<void>,
+    rethrow?: false,
+  ): Promise<void>;
+  private exclusive(
+    where: string,
+    fn: () => Promise<unknown>,
     rethrow = false,
-  ): Promise<void> {
+  ): Promise<unknown> {
     const run = async () => {
       try {
-        await fn();
+        return await fn();
       } catch (error) {
         this.onError(error, where);
         if (rethrow) throw error;
       }
     };
     const next = this.chain.then(run);
-    this.chain = next.catch(() => {});
+    this.chain = next.then(
+      () => {},
+      () => {},
+    );
     return next;
   }
 
