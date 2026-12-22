@@ -77,4 +77,40 @@ class RestTest {
     val old = RestChange(500, listOf(700), 91_000)
     assertEquals(RestChange(1_000, listOf(91_000), null), RestChange.of(old, rest, null))
   }
+
+  @Test
+  fun `a launch that shows the rest from before a press keeps the press`() {
+    for (stop in listOf(false, true)) {
+      val pressed = RestState(rest, null).press(stop, 50_000)
+      assertEquals(pressed, pressed.set(rest))
+      // JS caught up, and may still be saving.
+      assertEquals(pressed, pressed.set(pressed.rest))
+    }
+  }
+
+  @Test
+  fun `a second press survives JS showing the first, or the rest from before both`() {
+    val once = RestState(rest, null).press(false, 50_000)
+    for (stop in listOf(false, true)) {
+      val twice = once.press(stop, 51_000)
+      assertEquals(twice, twice.set(rest))
+      assertEquals(twice, twice.set(once.rest))
+      // JS has only saved the first by now.
+      assertEquals(twice, twice.acknowledge(once.change))
+      assertEquals(RestState(twice.rest, null), twice.acknowledge(twice.change))
+    }
+  }
+
+  @Test
+  fun `a newer rest, a moved one or Skip drops the press`() {
+    val pressed = RestState(rest, null).press(false, 50_000)
+    for (next in listOf(rest.copy(startedAt = 2_000), rest.copy(endsAt = 166_000), null))
+      assertEquals(RestState(next, null), pressed.set(next))
+  }
+
+  @Test
+  fun `a press without a rest does nothing`() {
+    val none = RestState(null, null)
+    assertEquals(none, none.press(false, 50_000))
+  }
 }

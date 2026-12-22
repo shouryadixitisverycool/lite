@@ -65,3 +65,25 @@ internal data class RestChange(
     )
   }
 }
+
+/** What [RestStore] keeps: the rest on the lock screen and the presses JS hasn't saved. */
+internal data class RestState(val rest: Rest?, val change: RestChange?) {
+  /**
+   * JS started, moved or ended (null) the rest. A press JS hasn't read yet wins over the rest it
+   * replaced: JS is about to catch up.
+   */
+  fun set(next: Rest?): RestState =
+    if (next != null && change?.replaces(next) == true) this
+    else RestState(next, change?.takeIf { it.madeOf(next) })
+
+  /** Stop or "+1 min". */
+  fun press(stop: Boolean, now: Long): RestState {
+    if (rest == null) return this
+    val next = if (stop) null else rest.plusMinute(now)
+    return RestState(next, RestChange.of(change, rest, next))
+  }
+
+  /** JS saved this change. A press since then made another one, which stays. */
+  fun acknowledge(saved: RestChange?): RestState =
+    if (saved == change) copy(change = null) else this
+}

@@ -34,17 +34,15 @@ private val VIBRATION = longArrayOf(0, 300, 200, 300)
 internal object RestAlerts {
   /** Null in a process Android started for the alarm. */
   private var app: WeakReference<ReactContext>? = null
-  /**
-   * JS started, moved or ended (null) the rest. The user did that, so it never vibrates.
-   * A press JS hasn't read yet wins over the rest it replaced: JS is about to catch up.
-   */
+  /** JS started, moved or ended (null) the rest. The user did that, so it never vibrates. */
   @Synchronized
   fun set(context: ReactContext, rest: Rest?) {
     app = WeakReference(context)
     val store = RestStore(context)
-    val change = store.change
-    if (rest != null && change?.replaces(rest) == true) return
-    store.save(rest, change?.takeIf { it.madeOf(rest) })
+    val state = store.state.set(rest)
+    // JS is behind a press. The notification shows that already.
+    if (state.rest != rest) return
+    store.state = state
     update(context, rest, vibrate = false)
   }
 
@@ -55,16 +53,15 @@ internal object RestAlerts {
     return RestStore(context).changeJson
   }
 
-  /** JS saved this change. A press since then made another one, which stays. */
   @Synchronized
   fun acknowledge(context: Context, json: String) {
     val store = RestStore(context)
-    if (store.changeJson == json) store.save(store.rest, null)
+    store.state = store.state.acknowledge(store.parseChange(json))
   }
 
   @Synchronized
   fun onAlarm(context: Context) {
-    val rest = RestStore(context).rest ?: return
+    val rest = RestStore(context).state.rest ?: return
     // In front, JS plays the haptic. AppState in JS reads the same state.
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
     update(context, rest, vibrate = !inFront)
@@ -74,10 +71,8 @@ internal object RestAlerts {
   @Synchronized
   fun onPress(context: Context, stop: Boolean) {
     val store = RestStore(context)
-    val rest = store.rest ?: return update(context, null, vibrate = false)
-    val next = if (stop) null else rest.plusMinute(System.currentTimeMillis())
-    store.save(next, RestChange.of(store.change, rest, next))
-    update(context, next, vibrate = false)
+    store.state = store.state.press(stop, System.currentTimeMillis())
+    update(context, store.state.rest, vibrate = false)
     app?.get()?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent(CHANGED_EVENT)
   }
 

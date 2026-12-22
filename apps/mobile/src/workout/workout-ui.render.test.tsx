@@ -1159,12 +1159,24 @@ describe("active workout", () => {
         await open();
         await logSet2();
         const { startedAt, endsAt } = shown();
-        mockRestNotification.acknowledge.mockImplementation(() => {});
+        const storage = require("expo-sqlite/kv-store").default as {
+          setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+        };
+        let finishSave = () => {};
+        storage.setItem.mockImplementationOnce(async (key, value) => {
+          await new Promise<void>((resolve) => {
+            finishSave = resolve;
+          });
+          mockKvStore.set(key, value);
+        });
         const json = await press({
           startedAt,
           knownEnds: [endsAt],
           endsAt: endsAt + MIN,
         });
+        expect(shown().endsAt).toBe(endsAt + MIN);
+        expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
+        await act(async () => finishSave());
         await waitFor(() =>
           expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
         );
@@ -1266,7 +1278,7 @@ describe("active workout", () => {
         expect(shown().endsAt).toBe(NOW + 30_000);
       });
 
-      it("opens the workout on a tap, without a second one on the stack", async () => {
+      it("opens the workout on a tap, and pops what was over it", async () => {
         const app = await open();
         const tap = () =>
           act(async () => {
@@ -1276,10 +1288,12 @@ describe("active workout", () => {
         await tap();
         await waitFor(() => expect(app.getPathname()).toBe("/workout"));
         const stack = () =>
-          JSON.stringify(app.getRouterState()).match(/"name":"workout"/g);
-        expect(stack()).toHaveLength(1);
+          JSON.stringify(app.getRouterState()).match(
+            /"name":"(workout|settings[^"]*)"/g,
+          );
+        expect(stack()).toEqual(['"name":"workout"']);
         await tap();
-        expect(stack()).toHaveLength(1);
+        expect(stack()).toEqual(['"name":"workout"']);
       });
     });
 

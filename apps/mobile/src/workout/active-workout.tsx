@@ -45,6 +45,7 @@ import {
   type StopwatchState,
   stopwatchState,
 } from "./stopwatch";
+import { workoutScreen } from "./workout-on-stack";
 
 /** What the app outside the workout screen needs to know about the open workout. */
 export interface RunningWorkout {
@@ -76,8 +77,6 @@ interface ActiveWorkoutState {
   /** Which way every rest time counts, from Settings. */
   restDirection: RestDirection;
   setRestDirection(direction: RestDirection): void;
-  /** True while the workout screen is on the stack, so the bar pops back to it instead of pushing a second one. */
-  screenOnStack: { current: boolean };
 }
 
 const Context = createContext<ActiveWorkoutState | null>(null);
@@ -95,13 +94,12 @@ export function useActiveWorkout(): ActiveWorkoutState {
 /** Opens the workout screen: pops back to it when it's on the stack, pushes it otherwise (spec call 94). */
 export function useOpenWorkout(): () => void {
   const router = useRouter();
-  const { screenOnStack } = useActiveWorkout();
   return useCallback(
     () =>
-      screenOnStack.current
+      workoutScreen.onStack
         ? router.dismissTo("/workout")
         : router.push("/workout"),
-    [router, screenOnStack],
+    [router],
   );
 }
 
@@ -204,7 +202,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       notify("Couldn't save the rest timer setting", String(e)),
     );
   }, []);
-  const screenOnStack = useRef(false);
 
   const refresh = useCallback(
     () =>
@@ -251,7 +248,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       : null;
   // Another device logged or deleted the set. The workout screen does this itself from its own, newer read.
   useEffect(() => {
-    if (screenOnStack.current || !stopwatch || !workout) return;
+    if (workoutScreen.onStack || !stopwatch || !workout) return;
     if (!workout.openSetIds.has(stopwatch.setId)) setStopwatch(null);
   }, [workout, stopwatch, setStopwatch]);
 
@@ -266,7 +263,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setStopwatch,
       restDirection,
       setRestDirection,
-      screenOnStack,
     }),
     [
       workout,

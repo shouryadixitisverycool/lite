@@ -11,46 +11,47 @@ import org.json.JSONObject
 internal class RestStore(context: Context) {
   private val prefs = context.getSharedPreferences("rest_timer", Context.MODE_PRIVATE)
 
-  val rest: Rest?
-    get() = read("rest") {
-      val t = it.getJSONArray("times")
-      Rest(
-        t.getLong(0), t.getLong(1), t.getLong(2), t.getLong(3),
-        it.getBoolean("countUp"), it.getString("label")
-      )
-    }
-
-  val change: RestChange?
-    get() = read("change") {
-      RestChange(
-        it.getLong("startedAt"),
-        it.getJSONArray("knownEnds").let { ends -> List(ends.length(), ends::getLong) },
-        if (it.isNull("endsAt")) null else it.getLong("endsAt")
-      )
+  var state: RestState
+    get() = RestState(parse(prefs.getString("rest", null), ::restOf), parseChange(changeJson))
+    set(value) {
+      prefs.edit()
+        .putString("rest", value.rest?.let(::json))
+        .putString("change", value.change?.let(::json))
+        .commit()
     }
 
   /** The change as JS gets it and hands it back in `acknowledge`. "" for none. */
   val changeJson: String get() = prefs.getString("change", null).orEmpty()
 
-  fun save(rest: Rest?, change: RestChange?) {
-    prefs.edit()
-      .putString("rest", rest?.let {
-        JSONObject()
-          .put("times", JSONArray(listOf(it.startedAt, it.endsAt, it.overAt, it.goneAt)))
-          .put("countUp", it.countUp)
-          .put("label", it.label)
-          .toString()
-      })
-      .putString("change", change?.let {
-        JSONObject()
-          .put("startedAt", it.startedAt)
-          .put("knownEnds", JSONArray(it.knownEnds))
-          .put("endsAt", it.endsAt ?: JSONObject.NULL)
-          .toString()
-      })
-      .commit()
+  fun parseChange(json: String): RestChange? = parse(json) {
+    val ends = it.getJSONArray("knownEnds")
+    RestChange(
+      it.getLong("startedAt"),
+      List(ends.length(), ends::getLong),
+      if (it.isNull("endsAt")) null else it.getLong("endsAt")
+    )
   }
 
-  private fun <T> read(key: String, parse: (JSONObject) -> T): T? =
-    prefs.getString(key, null)?.let { runCatching { parse(JSONObject(it)) }.getOrNull() }
+  private fun restOf(json: JSONObject): Rest {
+    val t = json.getJSONArray("times")
+    return Rest(
+      t.getLong(0), t.getLong(1), t.getLong(2), t.getLong(3),
+      json.getBoolean("countUp"), json.getString("label")
+    )
+  }
+
+  private fun json(rest: Rest) = JSONObject()
+    .put("times", JSONArray(listOf(rest.startedAt, rest.endsAt, rest.overAt, rest.goneAt)))
+    .put("countUp", rest.countUp)
+    .put("label", rest.label)
+    .toString()
+
+  private fun json(change: RestChange) = JSONObject()
+    .put("startedAt", change.startedAt)
+    .put("knownEnds", JSONArray(change.knownEnds))
+    .put("endsAt", change.endsAt ?: JSONObject.NULL)
+    .toString()
+
+  private fun <T> parse(json: String?, read: (JSONObject) -> T): T? =
+    json?.let { runCatching { read(JSONObject(it)) }.getOrNull() }
 }

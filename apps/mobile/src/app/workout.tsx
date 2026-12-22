@@ -6,6 +6,7 @@ import { useVisibleWorkout } from "@/push/hooks";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
 import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
+import { workoutScreen } from "@/workout/workout-on-stack";
 import { WorkoutScreen } from "@/workout/workout-screen";
 
 /** The open workout. Back leaves it running; the in-progress bar brings you back. */
@@ -14,13 +15,13 @@ export default function WorkoutRoute() {
   const router = useRouter();
   const navigation = useNavigation();
   const catalog = useExerciseCatalog();
-  const { screenOnStack, refresh: refreshActive } = useActiveWorkout();
+  const { refresh: refreshActive } = useActiveWorkout();
   useEffect(() => {
-    screenOnStack.current = true;
+    workoutScreen.onStack = true;
     return () => {
-      screenOnStack.current = false;
+      workoutScreen.onStack = false;
     };
-  }, [screenOnStack]);
+  }, []);
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   useVisibleWorkout(view?.id ?? null);
   // True while Finish or Discard saves, and once this screen is leaving, so
