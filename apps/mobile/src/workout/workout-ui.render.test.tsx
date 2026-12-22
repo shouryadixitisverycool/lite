@@ -704,6 +704,15 @@ describe("active workout", () => {
     expect(screen.queryByRole("alert", { name: /^PR: / })).toBeNull();
   });
 
+  it("puts the PR away when you move to another exercise", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    expect(await screen.findByRole("alert", { name: /^PR: / })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: ROW_NAME }));
+    expect(screen.queryByRole("alert", { name: /^PR: / })).toBeNull();
+    expect(screen.getByRole("tab", { name: ROW_NAME })).toBeSelected();
+  });
+
   it("finishes after naming the sets it drops, then opens the summary", async () => {
     const router = await open();
     await openOptions();

@@ -272,7 +272,11 @@ export function WorkoutScreen({
   const goTo = (to: EntryView | undefined, setId: Uuid | null = null) => {
     if (!to) return Haptic.stop();
     loader.flush();
-    if (to.id !== entry?.id) Haptic.click();
+    if (to.id !== entry?.id) {
+      Haptic.click();
+      // The bell belongs to the lift you've left.
+      setPr(null);
+    }
     setAt({ entryId: to.id, setId });
   };
 
