@@ -1,0 +1,594 @@
+// Package push tells friends' phones what happened: someone started training,
+// finished, hit a PR or reacted. docs/push-notifications.md has the rules.
+//
+// Sync hands over activities after its transaction commits and never waits.
+// One worker writes them to push_events, holds each for a moment so it can be
+// grouped or dropped, checks it against the database again and sends it.
+package push
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
+)
+
+// Sender delivers one message to one device. FCM is the only one so far.
+type Sender interface {
+	Send(ctx context.Context, m Message) error
+	// ClientConfig is what the app needs to get a token this sender can use.
+	ClientConfig() ClientConfig
+}
+
+// Message is one push to one device.
+type Message struct {
+	Token string
+	Data  map[string]string
+	// TTL is how long the transport keeps trying a phone that's offline.
+	TTL time.Duration
+}
+
+// RetryError is a failure that may pass, such as an outage or a rate limit.
+type RetryError struct {
+	Err   error
+	After time.Duration // the least time to wait, if the transport said
+}
+
+func (e *RetryError) Error() string { return e.Err.Error() }
+func (e *RetryError) Unwrap() error { return e.Err }
+
+// DeadTokenError means the token will never work again.
+type DeadTokenError struct{ Err error }
+
+func (e *DeadTokenError) Error() string { return e.Err.Error() }
+func (e *DeadTokenError) Unwrap() error { return e.Err }
+
+// rule says when an alert goes out.
+type rule struct {
+	// hold is how long to wait before sending, so a workout started by mistake
+	// or a mistyped PR is gone before anyone hears of it.
+	hold time.Duration
+	// fresh is how old the event may be when the server sends it. It drops what
+	// a phone logged offline hours ago, and old alerts after a server outage.
+	fresh time.Duration
+	// ttl is how long Google keeps trying a phone that's off.
+	ttl time.Duration
+}
+
+var rules = map[syncsvc.ActivityKind]rule{
+	syncsvc.ActivityStarted:  {hold: time.Minute, fresh: 15 * time.Minute, ttl: 30 * time.Minute},
+	syncsvc.ActivityPR:       {hold: 5 * time.Minute, fresh: time.Hour, ttl: 12 * time.Hour},
+	syncsvc.ActivityFinished: {hold: 0, fresh: time.Hour, ttl: 12 * time.Hour},
+	syncsvc.ActivityReaction: {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
+}
+
+// Categories are the alerts a user can turn off, in the order the app lists them.
+var Categories = []syncsvc.ActivityKind{
+	syncsvc.ActivityStarted,
+	syncsvc.ActivityFinished,
+	syncsvc.ActivityPR,
+	syncsvc.ActivityReaction,
+}
+
+const (
+	maxClockSkew  = 10 * time.Minute // how far ahead a phone's clock may run
+	maxAttempts   = 5
+	firstRetry    = 30 * time.Second // doubles each time
+	idlePoll      = time.Minute
+	sendsAtOnce   = 8
+	inboxSize     = 256
+	eventsPerPass = 50
+	keepEvents    = 90 * 24 * time.Hour
+	dbTimeout     = 10 * time.Second
+	maxTokenLen   = 4096
+)
+
+// Errors the HTTP handlers map to responses.
+var (
+	ErrOff             = errors.New("push notifications are off on this server")
+	ErrBadToken        = errors.New("token must be 1 to 4096 printable characters")
+	ErrUnknownCategory = errors.New("unknown notification category")
+	ErrDeviceGone      = errors.New("device is signed out")
+)
+
+// Service keeps device tokens and preferences and sends the alerts.
+type Service struct {
+	pool   *pgxpool.Pool
+	sender Sender // nil when push is off
+	log    *slog.Logger
+	now    func() time.Time
+	inbox  chan []syncsvc.Activity
+}
+
+// Options are the optional parts of a Service.
+type Options struct {
+	Sender Sender
+	Now    func() time.Time
+}
+
+// New creates a Service. Without a Sender it still answers the app, saying
+// push is off.
+func New(pool *pgxpool.Pool, log *slog.Logger, opts Options) *Service {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	return &Service{
+		pool: pool, sender: opts.Sender, log: log, now: opts.Now,
+		inbox: make(chan []syncsvc.Activity, inboxSize),
+	}
+}
+
+// Enabled reports whether alerts can be sent.
+func (s *Service) Enabled() bool { return s.sender != nil }
+
+// Settings is what the app asks for before it registers.
+type Settings struct {
+	Enabled    bool                          `json:"enabled"`
+	Firebase   *ClientConfig                 `json:"firebase"`
+	Categories map[syncsvc.ActivityKind]bool `json:"categories"`
+}
+
+// Settings returns the client config and the user's categories.
+func (s *Service) Settings(ctx context.Context, userID uuid.UUID) (Settings, error) {
+	out := Settings{Enabled: s.Enabled(), Categories: make(map[syncsvc.ActivityKind]bool, len(Categories))}
+	if s.Enabled() {
+		cfg := s.sender.ClientConfig()
+		out.Firebase = &cfg
+	}
+	rows, err := s.pool.Query(ctx, `SELECT category FROM push_muted WHERE user_id = $1`, userID)
+	if err != nil {
+		return out, err
+	}
+	muted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return out, err
+	}
+	for _, c := range Categories {
+		out.Categories[c] = !slices.Contains(muted, string(c))
+	}
+	return out, nil
+}
+
+// SetCategories turns categories on or off for every device of the user.
+// Categories left out don't change.
+func (s *Service) SetCategories(ctx context.Context, userID uuid.UUID, on map[syncsvc.ActivityKind]bool) error {
+	for c := range on {
+		if !slices.Contains(Categories, c) {
+			return ErrUnknownCategory
+		}
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for _, c := range Categories { // a fixed order, so two requests can't deadlock
+			enabled, ok := on[c]
+			if !ok {
+				continue
+			}
+			sql := `INSERT INTO push_muted (user_id, category) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+			if enabled {
+				sql = `DELETE FROM push_muted WHERE user_id = $1 AND category = $2`
+			}
+			if _, err := tx.Exec(ctx, sql, userID, string(c)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SetToken points a signed-in device at a push token. A token belongs to one
+// install, so it moves here from any other device row, such as the account
+// that was signed in on this phone before.
+func (s *Service) SetToken(ctx context.Context, deviceID uuid.UUID, token string) error {
+	if !s.Enabled() {
+		return ErrOff
+	}
+	if !validToken(token) {
+		return ErrBadToken
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM push_tokens WHERE token = $1 AND device_id <> $2`, token, deviceID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx,
+			`INSERT INTO push_tokens (device_id, token) VALUES ($1, $2)
+			 ON CONFLICT (device_id) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`,
+			deviceID, token)
+		return err
+	})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+		return ErrDeviceGone // revoked while this request ran
+	}
+	return err
+}
+
+// ClearToken stops pushes to a device without signing it out.
+func (s *Service) ClearToken(ctx context.Context, deviceID uuid.UUID) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM push_tokens WHERE device_id = $1`, deviceID)
+	return err
+}
+
+func validToken(t string) bool {
+	if t == "" || len(t) > maxTokenLen {
+		return false
+	}
+	for i := range len(t) {
+		if t[i] <= ' ' || t[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// RecordActivity takes what a sync push did. It never blocks: if the worker is
+// that far behind, the alerts are lost and the workout isn't.
+func (s *Service) RecordActivity(list []syncsvc.Activity) {
+	select {
+	case s.inbox <- list:
+	default:
+		s.log.Warn("push: too busy, dropped alerts", "count", len(list))
+	}
+}
+
+// Run sends alerts until ctx is cancelled. Alerts still held then are in the
+// database, and the next Run picks up those that are still fresh.
+func (s *Service) Run(ctx context.Context) {
+	if !s.Enabled() {
+		return
+	}
+	defer s.saveInbox()
+	var lastPurge time.Time
+	for {
+		wait := s.sendDue(ctx)
+		if s.now().Sub(lastPurge) > 24*time.Hour {
+			lastPurge = s.now()
+			if _, err := s.pool.Exec(ctx, `DELETE FROM push_events WHERE created_at < $1`, s.now().Add(-keepEvents)); err != nil && ctx.Err() == nil {
+				s.log.Warn("push: purge failed", "err", err)
+			}
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case list := <-s.inbox:
+			s.save(ctx, list)
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+}
+
+// saveInbox stores what sync handed over just before shutdown.
+func (s *Service) saveInbox() {
+	for {
+		select {
+		case list := <-s.inbox:
+			s.save(context.Background(), list)
+		default:
+			return
+		}
+	}
+}
+
+// save writes fresh activities to push_events. The unique key drops the ones
+// this workout already alerted for.
+func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
+	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	now := s.now()
+	for _, a := range list {
+		r, ok := rules[a.Kind]
+		if !ok {
+			continue
+		}
+		at := a.OccurredAt
+		if at.After(now) && at.Before(now.Add(maxClockSkew)) {
+			at = now
+		}
+		expires := at.Add(r.fresh)
+		if at.After(now) || !expires.After(now) {
+			continue
+		}
+		_, err := s.pool.Exec(ctx,
+			`INSERT INTO push_events (kind, actor_id, workout_id, subject_id, occurred_at, due_at, expires_at)
+			 VALUES ($1, $2, $3, $3, $4, $5, $6) ON CONFLICT (kind, actor_id, subject_id) DO NOTHING`,
+			string(a.Kind), a.ActorID, a.WorkoutID, at, now.Add(r.hold), expires)
+		if err != nil {
+			s.log.Warn("push: could not save an alert", "kind", a.Kind, "err", err)
+		}
+	}
+}
+
+type event struct {
+	ID        uuid.UUID
+	Kind      syncsvc.ActivityKind
+	ActorID   uuid.UUID
+	WorkoutID uuid.UUID
+	At        time.Time
+	Expires   time.Time
+	WithPR    bool
+	Attempts  int
+}
+
+// sendDue handles every alert whose time has come and returns how long to
+// sleep if nothing new arrives.
+func (s *Service) sendDue(ctx context.Context) time.Duration {
+	events, err := s.dueEvents(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("push: could not read alerts", "err", err)
+		}
+		return idlePoll
+	}
+	for _, e := range events {
+		if err := s.process(ctx, e); err != nil {
+			if ctx.Err() != nil {
+				return 0
+			}
+			s.log.Warn("push: alert failed", "kind", e.Kind, "err", err)
+			// Push it back, or a row that always fails would block the queue.
+			s.retryLater(ctx, e, 0)
+		}
+	}
+	if len(events) == eventsPerPass {
+		return 0
+	}
+	var next *time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil || next == nil {
+		return idlePoll
+	}
+	// At least a second, so a row we can't update doesn't spin the loop.
+	return min(max(next.Sub(s.now()), time.Second), idlePoll)
+}
+
+func (s *Service) dueEvents(ctx context.Context) ([]event, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	// Finished first: it takes over the workout's pending PR alert.
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, kind, actor_id, workout_id, occurred_at, expires_at, with_pr, attempts
+		 FROM push_events WHERE done_at IS NULL AND due_at <= $1
+		 ORDER BY kind = 'friendFinished' DESC, due_at LIMIT $2`, s.now(), eventsPerPass)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[event])
+}
+
+// stillTrue checks an alert against the database as it is now, because the
+// workout may have been deleted, reopened or corrected since. Keep every
+// visibility rule for alerts here.
+var stillTrue = map[syncsvc.ActivityKind]string{
+	syncsvc.ActivityStarted: `SELECT EXISTS (
+		SELECT 1 FROM workouts w
+		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app' AND w.finished_at IS NULL
+		  AND $3::timestamptz IS NOT NULL)`,
+	syncsvc.ActivityFinished: `SELECT EXISTS (
+		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
+		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app' AND w.finished_at IS NOT NULL
+		  AND NOT s.deleted AND s.completed_at IS NOT NULL
+		  AND $3::timestamptz IS NOT NULL)`,
+	// The set must belong to the session: a PR added to last week's workout
+	// today was completed after that workout finished.
+	syncsvc.ActivityPR: `SELECT EXISTS (
+		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
+		WHERE w.id = $1 AND w.owner_id = $2 AND NOT w.deleted AND w.source = 'app'
+		  AND NOT s.deleted AND s.pr_kinds <> '{}' AND s.completed_at >= $3
+		  AND (w.finished_at IS NULL OR w.finished_at >= s.completed_at))`,
+	syncsvc.ActivityReaction: `SELECT EXISTS (
+		SELECT 1 FROM reactions r
+		JOIN workouts w ON w.id = r.workout_id
+		JOIN sets s ON s.id = r.set_id
+		WHERE w.id = $1 AND r.owner_id = $2 AND NOT r.removed AND NOT w.deleted
+		  AND NOT s.deleted AND s.completed_at IS NOT NULL
+		  AND $3::timestamptz IS NOT NULL)`,
+}
+
+func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e event) (bool, error) {
+	sql, ok := stillTrue[kind]
+	if !ok {
+		return false, nil // written by a newer server
+	}
+	at := e.At
+	if kind != e.Kind {
+		at = time.Unix(0, 0) // a PR folded into a finish: any PR of the session counts
+	}
+	var yes bool
+	err := s.pool.QueryRow(ctx, sql, e.WorkoutID, e.ActorID, at).Scan(&yes)
+	return yes, err
+}
+
+type device struct {
+	ID    uuid.UUID
+	Token string
+	Muted []string
+}
+
+func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
+
+// recipients returns the devices that may hear about e and haven't yet.
+// Friend alerts go to every friend. A reaction goes to the workout's owner,
+// who must still be a friend. Nobody hears about their own actions, on any of
+// their devices.
+func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id)
+		 FROM friendships f
+		 JOIN devices d ON d.user_id = f.friend_id
+		 JOIN push_tokens t ON t.device_id = d.id
+		 WHERE f.user_id = $1
+		   AND ($2 OR f.friend_id = (SELECT owner_id FROM workouts WHERE id = $3))
+		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $4 AND x.device_id = d.id)`,
+		e.ActorID, e.Kind != syncsvc.ActivityReaction, e.WorkoutID, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[device])
+}
+
+func (s *Service) process(ctx context.Context, e event) error {
+	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	if !s.now().Before(e.Expires) {
+		return s.finish(ctx, e)
+	}
+	ok, err := s.isStillTrue(dbctx, e.Kind, e)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		// Forget it instead of marking it done, so the real thing can still
+		// alert: a PR after a mistyped one, or a reaction put back.
+		_, err := s.pool.Exec(dbctx, `DELETE FROM push_events WHERE id = $1`, e.ID)
+		return err
+	}
+	if e.Kind == syncsvc.ActivityFinished {
+		if e.WithPR, err = s.takeOverPR(dbctx, e); err != nil {
+			return err
+		}
+	}
+	devices, err := s.recipients(dbctx, e)
+	if err != nil {
+		return err
+	}
+	retry, after := s.sendAll(ctx, e, devices)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if retry {
+		s.retryLater(ctx, e, after)
+		return nil
+	}
+	return s.finish(ctx, e)
+}
+
+// takeOverPR folds the workout's held PR alert into its finished alert, so
+// finishing right after a PR buzzes once. It reports whether there is a PR to
+// mention.
+func (s *Service) takeOverPR(ctx context.Context, e event) (bool, error) {
+	var withPR bool
+	err := s.pool.QueryRow(ctx,
+		`WITH held AS (
+		   UPDATE push_events SET done_at = $4
+		   WHERE kind = 'friendPr' AND actor_id = $2 AND subject_id = $3 AND done_at IS NULL
+		   RETURNING 1
+		 )
+		 UPDATE push_events SET with_pr = with_pr OR EXISTS (SELECT 1 FROM held)
+		 WHERE id = $1 RETURNING with_pr`,
+		e.ID, e.ActorID, e.WorkoutID, s.now()).Scan(&withPR)
+	if err != nil || !withPR {
+		return false, err
+	}
+	return s.isStillTrue(ctx, syncsvc.ActivityPR, e)
+}
+
+// payload is everything Google sees apart from the token: which kind of
+// event, and random IDs that mean nothing outside this server. The phone looks
+// up the names. Returns nil if this device doesn't want the alert.
+func payload(e event, d device) map[string]string {
+	data := map[string]string{
+		"k": string(e.Kind),
+		"a": e.ActorID.String(),
+		"w": e.WorkoutID.String(),
+		// The phone drops messages for a session it no longer has, such as
+		// after an offline sign-out.
+		"d": d.ID.String(),
+	}
+	pr := e.WithPR && d.wants(syncsvc.ActivityPR)
+	switch {
+	case d.wants(e.Kind) && pr:
+		data["pr"] = "1"
+	case d.wants(e.Kind):
+	case pr:
+		data["k"] = string(syncsvc.ActivityPR)
+	default:
+		return nil
+	}
+	return data
+}
+
+// sendAll sends e to each device and records the ones that are settled. It
+// reports whether any should be tried again, and the least time to wait.
+func (s *Service) sendAll(ctx context.Context, e event, devices []device) (retry bool, after time.Duration) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, sendsAtOnce)
+	for _, d := range devices {
+		data := payload(e, d)
+		if data == nil {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			err := s.sender.Send(ctx, Message{Token: d.Token, Data: data, TTL: rules[e.Kind].ttl})
+			if r, ok := errors.AsType[*RetryError](err); ok {
+				mu.Lock()
+				retry, after = true, max(after, r.After)
+				mu.Unlock()
+				if ctx.Err() == nil {
+					s.log.Warn("push: send failed, may retry", "kind", e.Kind, "attempt", e.Attempts+1, "err", err)
+				}
+				return
+			}
+			s.settle(ctx, e, d, err)
+		})
+	}
+	wg.Wait()
+	return retry, after
+}
+
+// settle records that a device needs no more attempts and forgets its token if
+// it's dead.
+func (s *Service) settle(ctx context.Context, e event, d device, sendErr error) {
+	// Google may already have the message, so record it even during shutdown.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
+	defer cancel()
+	if _, ok := errors.AsType[*DeadTokenError](sendErr); ok {
+		// Only this token: the app may have registered a new one meanwhile.
+		if _, err := s.pool.Exec(ctx, `DELETE FROM push_tokens WHERE device_id = $1 AND token = $2`, d.ID, d.Token); err != nil {
+			s.log.Warn("push: could not remove a dead token", "device_id", d.ID, "err", err)
+		}
+		s.log.Info("push: removed a dead token", "device_id", d.ID)
+	} else if sendErr != nil {
+		s.log.Error("push: send refused", "kind", e.Kind, "device_id", d.ID, "err", sendErr)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO push_sent (event_id, device_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, e.ID, d.ID); err != nil {
+		s.log.Warn("push: could not record a send", "err", err)
+	}
+}
+
+func (s *Service) finish(ctx context.Context, e event) error {
+	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, `UPDATE push_events SET done_at = $2 WHERE id = $1`, e.ID, s.now())
+	return err
+}
+
+// retryLater schedules another attempt, or gives up after maxAttempts.
+func (s *Service) retryLater(ctx context.Context, e event, after time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	attempts := e.Attempts + 1
+	now := s.now()
+	due := now.Add(max(firstRetry<<e.Attempts, after))
+	var done *time.Time
+	if attempts >= maxAttempts || !due.Before(e.Expires) {
+		done = &now
+		s.log.Warn("push: gave up on an alert", "kind", e.Kind, "attempts", attempts)
+	}
+	if _, err := s.pool.Exec(ctx,
+		`UPDATE push_events SET attempts = $2, due_at = $3, done_at = $4 WHERE id = $1`,
+		e.ID, attempts, due, done); err != nil && ctx.Err() == nil {
+		s.log.Warn("push: could not schedule a retry", "err", err)
+	}
+}

@@ -11,12 +11,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/admin"
 	"github.com/shouryadixitisverycool/lite/server/internal/config"
 	"github.com/shouryadixitisverycool/lite/server/internal/db"
 	"github.com/shouryadixitisverycool/lite/server/internal/httpapi"
 	"github.com/shouryadixitisverycool/lite/server/internal/live"
+	"github.com/shouryadixitisverycool/lite/server/internal/push"
 	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
@@ -59,12 +62,18 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	if err := hub.LoadFriends(ctx, pool); err != nil {
 		return fmt.Errorf("load friendships: %w", err)
 	}
-	syncService := syncsvc.New(pool, syncsvc.Options{Notifier: hub})
+	pushService := newPush(pool, cfg.FirebaseDir, log)
+	syncOpts := syncsvc.Options{Notifier: hub}
+	if pushService.Enabled() {
+		syncOpts.Activity = pushService
+	}
+	syncService := syncsvc.New(pool, syncOpts)
 
 	api := httpapi.New(log, pool, httpapi.Options{
 		Accounts:       acc,
 		Sync:           syncService,
 		Live:           hub,
+		Push:           pushService,
 		TrustedProxies: cfg.TrustedProxies,
 		PublicURL:      cfg.PublicURL,
 	})
@@ -75,8 +84,12 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	bgWG.Go(func() {
 		runAppliedOpsPurge(purgeCtx, syncService, log)
 	})
+	// Outlives the listeners, so alerts from the last requests get saved.
+	pushCtx, stopPush := context.WithCancel(context.WithoutCancel(ctx))
+	bgWG.Go(func() { pushService.Run(pushCtx) })
 	defer func() {
 		stopPurge()
+		stopPush()
 		bgWG.Wait()
 	}()
 
@@ -174,6 +187,22 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger, hooks Hooks) 
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// newPush sets up push notifications and logs once whether they're on. They're
+// an extra, so a broken setup turns them off instead of stopping the server.
+func newPush(pool *pgxpool.Pool, dir string, log *slog.Logger) *push.Service {
+	fcm, err := push.LoadFCM(dir)
+	switch {
+	case err != nil:
+		log.Error("push notifications are off: bad Firebase setup", "dir", dir, "err", err)
+	case fcm == nil:
+		log.Info("push notifications are off: no Firebase files, see docs/push-notifications.md")
+	default:
+		log.Info("push notifications are on", "firebase_project", fcm.ClientConfig().ProjectID)
+		return push.New(pool, log, push.Options{Sender: fcm})
+	}
+	return push.New(pool, log, push.Options{})
 }
 
 // serve returns nil after Shutdown and the listener error otherwise.

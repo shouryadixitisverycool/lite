@@ -11,6 +11,7 @@ import (
 
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
 	"github.com/shouryadixitisverycool/lite/server/internal/live"
+	"github.com/shouryadixitisverycool/lite/server/internal/push"
 	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
@@ -29,6 +30,8 @@ type Options struct {
 	Sync *syncsvc.Service
 	// Live enables the /v1/live WebSocket hub.
 	Live *live.Hub
+	// Push enables the /v1/push routes.
+	Push *push.Service
 	// TrustedProxies are the peers whose X-Forwarded-For is believed. See
 	// config.
 	TrustedProxies []netip.Prefix
@@ -50,6 +53,7 @@ type API struct {
 	accounts       *accounts.Service
 	sync           *syncsvc.Service
 	live           *live.Hub
+	push           *push.Service
 	trustedProxies []netip.Prefix
 	publicURL      string
 	limits         limits
@@ -76,6 +80,7 @@ func New(log *slog.Logger, db Pinger, opts Options) *API {
 		accounts:       opts.Accounts,
 		sync:           opts.Sync,
 		live:           opts.Live,
+		push:           opts.Push,
 		trustedProxies: opts.TrustedProxies,
 		publicURL:      opts.PublicURL,
 		limits:         newLimits(opts.Now),
@@ -100,6 +105,9 @@ func (a *API) Handler() http.Handler {
 	}
 	if a.live != nil && a.accounts != nil {
 		mux.HandleFunc("GET /v1/live", a.liveSocket)
+	}
+	if a.push != nil && a.accounts != nil {
+		a.pushRoutes(mux)
 	}
 	return withRequestID(withAccessLog(a.log, withGzip(withProtocol(a.minProto, a.maxProto, mux))))
 }
