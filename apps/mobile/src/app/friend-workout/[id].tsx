@@ -5,43 +5,21 @@ import {
   resolveExerciseName,
   type WeightUnit,
 } from "@lite/core";
-import {
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-  useRouter,
-} from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, RefreshControl, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
   useHiddenFriends,
   useToggleReaction,
 } from "@/friends/actions";
-import {
-  Button,
-  Card,
-  FadeIn,
-  LiveDot,
-  Note,
-  PrBadge,
-  ReactionChip,
-  StatRow,
-  Tag,
-  TagRow,
-} from "@/friends/components";
+import { FadeIn, LiveDot } from "@/friends/components";
 import { useCopyFriendWorkout } from "@/friends/copy";
 import {
   durationLabel,
   elapsedLabel,
-  prKindLabel,
   reactionSummary,
   setValueLabel,
   whenLabel,
@@ -52,8 +30,13 @@ import {
   muscleTags,
   noteText,
   rpeLabel,
-  volumeLabel,
 } from "@/friends/stats";
+import { compactVolume, prPillLabel } from "@/history/logic";
+import { PILE_HEIGHT, usePile } from "@/history/pile";
+import { Dead, IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Num, SetToken } from "@/iron/parts";
+import { useStage } from "@/iron/use-stage";
+import { notify } from "@/settings/confirm";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 
@@ -114,7 +97,7 @@ export default function FriendWorkoutScreen() {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          Alert.alert("Couldn't load workout", String(e));
+          notify("Couldn't load workout", String(e));
         },
       );
   }, [app, id]);
@@ -164,224 +147,179 @@ export default function FriendWorkoutScreen() {
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/friends");
   const { copy, saveRoutine, busy } = useCopyFriendWorkout(id);
-
+  const { bottom } = useSafeAreaInsets();
   const hidden =
     view?.detail != null && removedIds.has(view.detail.owner.userId);
-  const title =
-    !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
-  const header = <Stack.Screen options={{ title }} />;
-  if (view === undefined) return header;
-  const { detail, nowMs, fresh } = view;
+  const detail = hidden ? null : view?.detail;
+  // A set logged while you watch drops onto its peg.
+  const pegs = useMemo(
+    () =>
+      detail?.entries
+        .map((e) =>
+          e.sets
+            .filter(({ set }) => set.completedAt !== null)
+            .map(({ set }) => ({
+              weightG: set.weightG,
+              reps: set.reps,
+              pr: set.prKinds.length > 0,
+            })),
+        )
+        .filter((p) => p.length > 0),
+    [detail],
+  );
+  const scroll = useStage(usePile(pegs, app.weightUnit, { id: "theirs" }));
 
-  if (detail === null || hidden) {
+  if (view === undefined)
     return (
-      <View style={styles.screen}>
-        {header}
-        <Card>
-          <Text style={styles.goneTitle}>
-            This workout is no longer available.
-          </Text>
-          <Text style={styles.muted}>
-            It was deleted, or you're no longer friends.
-          </Text>
-          <View style={styles.goneAction}>
-            <Button label="Back" kind="primary" onPress={goBack} />
-          </View>
-        </Card>
-      </View>
+      <Screen onBack={goBack}>
+        <Waiting label="Loading workout" />
+      </Screen>
     );
-  }
+  if (!detail)
+    return (
+      <Screen onBack={goBack}>
+        <Dead
+          glyph="trash"
+          title="This workout is gone"
+          action="Back"
+          onAction={goBack}
+        />
+      </Screen>
+    );
+  const { nowMs, fresh } = view;
+  const unit = app.weightUnit;
+  const training = detail.isTrainingNow;
+  // The workout's times are server time.
+  const serverNow = nowMs + detail.serverClockOffsetMs;
+  const started = Date.parse(detail.workout.startedAt);
+  const title = detail.workout.title.trim() || "Workout";
+  const name = detail.owner.displayName;
+  const notes = noteText(detail.workout.notes);
+  const muscles = muscleTags(detail.primaryMuscles, 4);
+  const when = training
+    ? elapsedLabel(started, serverNow)
+    : [
+        whenLabel(started, serverNow),
+        // Not live and no finishedAt: their phone went quiet for 3 hours mid-workout.
+        detail.workout.finishedAt === null
+          ? "Not finished"
+          : durationLabel(detail.durationMs),
+      ]
+        .filter(Boolean)
+        .join("  ");
+  const copyable = detail.completedSetCount > 0;
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
+    <Screen
+      title={name}
+      onBack={goBack}
+      right={
+        <>
+          {copyable && (
+            <IconButton
+              glyph="rack"
+              label="Save as routine"
+              disabled={busy !== null}
+              onPress={() => saveRoutine(title)}
+            />
+          )}
+          <IconButton
+            glyph="people"
+            label={`See ${name}'s profile`}
+            onPress={() =>
+              router.push({
+                pathname: "/friend/[userId]",
+                params: { userId: detail.owner.userId },
+              })
+            }
+          />
+        </>
       }
     >
-      {header}
-      <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
-      {detail.completedSetCount > 0 && (
-        <View style={styles.actions}>
-          <View style={styles.action}>
-            <Button
-              label="Copy workout"
-              kind="primary"
-              busy={busy === "copy"}
-              disabled={busy !== null}
-              accessibilityLabel={`Copy ${title}'s workout and start it`}
-              onPress={copy}
-            />
-          </View>
-          <View style={styles.action}>
-            <Button
-              label="Save as routine"
-              busy={busy === "routine"}
-              disabled={busy !== null}
-              onPress={() =>
-                saveRoutine(detail.workout.title.trim() || "Workout")
-              }
-            />
+      <ScrollView
+        {...scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.body}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={c.text}
+            colors={[c.text]}
+          />
+        }
+      >
+        <View style={styles.hero} pointerEvents="none">
+          <Num
+            size={60}
+            value={compactVolume(detail.totalVolumeG, unit)}
+            label={title}
+          />
+          <View style={styles.row}>
+            {training && <LiveDot />}
+            <Text style={styles.muted}>{when}</Text>
+            {/* Only the set count is announced: elapsed time changes every minute. */}
+            <Text style={styles.muted} accessibilityLiveRegion="polite">
+              {countLabel(detail.completedSetCount, "set")}
+            </Text>
           </View>
         </View>
-      )}
-      {detail.isTrainingNow && detail.entries.length === 0 && (
-        <Text style={styles.waiting}>
-          Just started. Sets will appear here as they log them.
-        </Text>
-      )}
-      {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
-        (group) => {
-          const cards = group.items.map((entry) => (
-            <EntryCard
-              key={entry.entry.id}
-              entry={entry}
-              unit={app.weightUnit}
-              isNew={(setId) => fresh.has(setId)}
-              summarize={(list) =>
-                reactionSummary(list, app.ownerId, detail.ownerNames)
-              }
-              onReact={(setId) =>
-                react({
-                  targetOwnerId: detail.owner.userId,
-                  workoutId: detail.workout.id,
-                  setId,
-                })
-              }
-            />
-          ));
-          if (group.supersetGroup === null) return cards;
-          return (
-            <View
-              key={`superset-${group.items[0]?.entry.id}`}
-              style={styles.superset}
-            >
-              <View style={styles.supersetHead}>
-                <Tag label="Superset" tone="accent" />
-                <Text style={styles.muted}>
-                  {countLabel(group.items.length, "exercise")}, back to back
-                </Text>
-              </View>
-              {cards}
-            </View>
-          );
-        },
-      )}
-      <View style={styles.footer}>
-        <Button
-          label={`See ${title}'s profile`}
-          kind="plain"
-          onPress={() =>
-            router.push({
-              pathname: "/friend/[userId]",
-              params: { userId: detail.owner.userId },
-            })
-          }
-        />
-      </View>
-    </ScrollView>
-  );
-}
-
-function StatusCard({
-  detail,
-  nowMs,
-  unit,
-}: {
-  detail: FriendWorkoutDetail;
-  nowMs: number;
-  unit: WeightUnit;
-}) {
-  const styles = useStyles();
-  const sets = countLabel(detail.completedSetCount, "set");
-  const muscles = muscleTags(detail.primaryMuscles, 4);
-  const notes = noteText(detail.workout.notes);
-  const exercises = detail.entries.filter((e) =>
-    e.sets.some((s) => s.set.completedAt !== null),
-  ).length;
-  const stats = (
-    <StatRow
-      stats={[
-        { label: "Volume", value: volumeLabel(detail.totalVolumeG, unit) },
-        { label: "Sets", value: String(detail.completedSetCount) },
-        { label: "Exercises", value: String(exercises) },
-      ]}
-    />
-  );
-  if (detail.isTrainingNow) {
-    // The workout's times are server time.
-    const elapsed = elapsedLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    );
-    const title = detail.workout.title.trim();
-    return (
-      <View style={[styles.status, styles.statusLive]}>
-        <View style={styles.statusRow}>
-          <LiveDot size={12} />
-          <Text style={styles.liveTitle}>Training now</Text>
-        </View>
-        {title ? <Text style={styles.liveWorkout}>{title}</Text> : null}
-        <View style={styles.metaRow}>
-          {elapsed && (
-            <>
-              <Text style={styles.statusMeta}>{elapsed}</Text>
-              {/* Visual only: screen readers would say "dot". */}
-              <Text
-                style={styles.statusMeta}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
+        {muscles.length > 0 && (
+          <Text style={styles.muted}>{muscles.join("  ")}</Text>
+        )}
+        {notes && <Text style={styles.note}>{notes}</Text>}
+        {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
+          (group) => {
+            const cards = group.items.map((entry) => (
+              <Entry
+                key={entry.entry.id}
+                entry={entry}
+                unit={unit}
+                isNew={(setId) => fresh.has(setId)}
+                summarize={(list) =>
+                  reactionSummary(list, app.ownerId, detail.ownerNames)
+                }
+                onReact={(setId) =>
+                  react({
+                    targetOwnerId: detail.owner.userId,
+                    workoutId: detail.workout.id,
+                    setId,
+                  })
+                }
+              />
+            ));
+            if (group.supersetGroup === null) return cards;
+            return (
+              <View
+                key={`superset-${group.items[0]?.entry.id}`}
+                style={styles.superset}
+                accessibilityLabel="Superset"
               >
-                {" · "}
-              </Text>
-            </>
-          )}
-          {/* Only the set count is live: elapsed time changes every minute
-              and would be read out each time. */}
-          <Text style={styles.statusMeta} accessibilityLiveRegion="polite">
-            {sets}
-          </Text>
+                {cards}
+              </View>
+            );
+          },
+        )}
+      </ScrollView>
+      {copyable && (
+        <View style={[styles.bar, { paddingBottom: 14 + bottom }]}>
+          <Pad
+            kind="iron"
+            tall
+            glyph="bar"
+            label="Lift this"
+            accessibilityLabel={`Copy ${name}'s workout and start it`}
+            busy={busy === "copy"}
+            disabled={busy !== null}
+            onPress={copy}
+          />
         </View>
-        {detail.completedSetCount > 0 && stats}
-        <TagRow labels={muscles} />
-        {notes && <Note text={notes} />}
-      </View>
-    );
-  }
-  const meta = [
-    // Server time, like the workout's own timestamps.
-    whenLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    ),
-    // Not live and no finishedAt: the friend's phone went quiet for 3 hours
-    // mid-workout. Say so rather than looking like a finished workout.
-    detail.workout.finishedAt === null
-      ? "Not finished"
-      : durationLabel(detail.durationMs),
-    sets,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <View style={[styles.status, styles.statusDone]}>
-      <Text style={styles.workoutTitle}>
-        {detail.workout.title.trim() || "Workout"}
-      </Text>
-      <Text style={styles.statusMeta}>{meta}</Text>
-      {detail.completedSetCount > 0 && stats}
-      <TagRow labels={muscles} />
-      {notes && <Note text={notes} />}
-    </View>
+      )}
+    </Screen>
   );
 }
 
-function EntryCard({
+function Entry({
   entry,
   unit,
   isNew,
@@ -404,108 +342,54 @@ function EntryCard({
   const labels = setLabels(entry.sets.map((s) => s.set.type));
   const notes = noteText(entry.entry.notes);
   return (
-    <Card>
-      <Text style={styles.exercise}>{name}</Text>
-      {notes && <Note text={notes} />}
-      {entry.sets.map(({ set, reactions }, i) => {
-        const value = setValueLabel(set, unit);
-        const label = labels[i] ?? "Set";
-        const rpe = rpeLabel(set.rpe);
-        return (
-          <FadeIn key={set.id} animate={isNew(set.id)}>
-            <View style={styles.setRow}>
-              <View style={styles.setLabel}>
-                <Text style={styles.setLabelText} numberOfLines={1}>
-                  {label}
-                </Text>
-              </View>
-              <View style={styles.setBody}>
-                <Text style={styles.setValue}>{value || "Done"}</Text>
-                {rpe && <Text style={styles.rpe}>{rpe}</Text>}
-                {set.prKinds.length > 0 && (
-                  <View style={styles.badges}>
-                    {set.prKinds.map((k) => (
-                      <PrBadge key={k}>{prKindLabel(k)}</PrBadge>
-                    ))}
-                  </View>
-                )}
-              </View>
-              {set.prKinds.length > 0 && (
-                <ReactionChip
-                  label={[name, value, "PR"].filter(Boolean).join(" ")}
-                  summary={summarize(reactions)}
-                  onPress={() => onReact(set.id)}
-                />
-              )}
-            </View>
-          </FadeIn>
-        );
-      })}
-    </Card>
+    <View style={styles.entry}>
+      <Text style={styles.name}>{name}</Text>
+      {notes && <Text style={styles.note}>{notes}</Text>}
+      <View style={styles.sets}>
+        {entry.sets.map(({ set, reactions }, i) => {
+          const pr = set.prKinds.length > 0;
+          return (
+            <FadeIn key={set.id} animate={isNew(set.id)}>
+              <SetToken
+                set={set}
+                unit={unit}
+                letter={labels[i] ?? "Set"}
+                pr={pr}
+                prLabel={set.prKinds.map(prPillLabel).join(" + ")}
+                rpe={rpeLabel(set.rpe)}
+                bell={
+                  pr
+                    ? {
+                        summary: summarize(reactions),
+                        label: `${name} ${setValueLabel(set, unit)}`,
+                        onPress: () => onReact(set.id),
+                      }
+                    : undefined
+                }
+              />
+            </FadeIn>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  status: { gap: 4, paddingHorizontal: 4, paddingVertical: 4 },
-  statusDone: { gap: 10 },
-  statusLive: {
-    gap: 10,
-    borderRadius: 16,
-    // Both axes, because `status` sets paddingHorizontal, which beats padding.
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    backgroundColor: c.surface,
-  },
-  metaRow: { flexDirection: "row", flexWrap: "wrap" },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  liveTitle: { fontSize: 20, fontWeight: "700" },
-  liveWorkout: { fontSize: 17, fontWeight: "600" },
-  workoutTitle: { fontSize: 24, fontWeight: "700" },
-  statusMeta: { fontSize: 15, color: c.muted, fontVariant: ["tabular-nums"] },
-  waiting: { color: c.muted, fontSize: 15, textAlign: "center", padding: 24 },
-  exercise: { fontSize: 17, fontWeight: "600", marginBottom: 2 },
-  setRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 40,
-  },
-  setLabel: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
-  setLabelText: { fontSize: 13, fontWeight: "700" },
-  setBody: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 6,
-  },
-  setValue: { fontSize: 16, fontVariant: ["tabular-nums"] },
-  badges: { flexDirection: "row", gap: 4 },
-  footer: { alignItems: "center", marginTop: 4 },
-  actions: { flexDirection: "row", gap: 10 },
-  action: { flex: 1 },
-  rpe: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-  },
+  body: { paddingHorizontal: 20, gap: 16, paddingBottom: 24 },
+  // Their pile stands here, on the stage behind.
+  hero: { height: PILE_HEIGHT },
+  row: { flexDirection: "row", alignItems: "center", gap: 14 },
+  muted: { fontSize: 19, color: c.muted },
+  note: { fontSize: 18, color: c.muted },
+  entry: { gap: 8 },
+  name: { fontSize: 24, lineHeight: 27 },
+  sets: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   superset: {
-    gap: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: c.primary,
-    paddingLeft: 10,
+    borderLeftWidth: 5,
+    borderLeftColor: c.text,
+    paddingLeft: 12,
+    gap: 12,
   },
-  supersetHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  bar: { paddingHorizontal: 14, paddingTop: 8 },
 }));

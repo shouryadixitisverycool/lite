@@ -5,18 +5,18 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -29,15 +29,25 @@ import {
   sharedExerciseLeader,
   shares,
   totalTimeLabel,
-  volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { compactVolume } from "@/history/logic";
+import { Dead, Detents, Pad, Screen, Waiting } from "@/iron/kit";
+import { bare } from "@/iron/load";
+import { BarSide } from "@/iron/pegs";
+import type { NodeSpec } from "@/iron/stage";
+import { useStage } from "@/iron/use-stage";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
-// Shared exercises past this many sit behind "Show all".
+// Shared exercises past this many sit behind a pad.
 const SHARED_SHOWN = 6;
+const HERO = 246;
+const DISCS = 12;
 
-/** Head to head with one friend over a time range (readFriendCompare). */
+type Metric = "volume" | "workouts" | "time" | "sets";
+
+/** You and a friend on a balance. Tap a number to weigh it. */
 export default function CompareScreen() {
   const styles = useStyles();
   const c = useColors();
@@ -63,427 +73,322 @@ export default function CompareScreen() {
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
-  const header = <Stack.Screen options={{ title: "Compare" }} />;
-  if (!hidden && data === undefined) return header;
-  if (
+  const [metric, setMetric] = useState<Metric>("volume");
+  const { width } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
+  const current = data?.range === range ? data : null;
+  const unit = app.weightUnit;
+  const totals = current && {
+    volume: [current.self.totalVolumeG, current.friend.totalVolumeG] as const,
+    workouts: [current.self.workoutCount, current.friend.workoutCount] as const,
+    time: [current.self.durationMs, current.friend.durationMs] as const,
+    sets: [
+      current.self.totalCompletedSets,
+      current.friend.totalCompletedSets,
+    ] as const,
+  };
+  const [a, b] = totals ? totals[metric] : [0, 0];
+  const nodes = useMemo((): NodeSpec[] => {
+    const [mine] = a + b > 0 ? shares(a, b) : [0.5];
+    // Down is heavier. A full tilt is all of it on one side.
+    const tilt = (0.5 - mine) * 0.9;
+    const y = top + 52 + 150;
+    const reach = width * 0.33;
+    const size = reach / 3;
+    const side = (dir: -1 | 1, share: number, color: string): NodeSpec[] => {
+      const x = width / 2 + dir * reach * Math.cos(tilt);
+      const floor = y + dir * reach * Math.sin(tilt) - size * 0.1;
+      const count = Math.round(share * DISCS);
+      return [
+        {
+          id: `pan${dir}`,
+          model: { kind: "peg", height: 2.4 },
+          pos: [x, floor, 10],
+          rot: [0.24, 0, 0],
+          size: size * 1.02,
+          heft: 0.7,
+        },
+        ...Array.from(
+          { length: count },
+          (_, i): NodeSpec => ({
+            id: `pan${dir}-${i}`,
+            parent: `pan${dir}`,
+            model: { kind: "disc", r: 0.86, t: 0.17, color },
+            pos: [0, -i * 0.185, 0],
+            from: { pos: [0, -4 - i, 0], fade: 0 },
+            exit: { pos: [0, -5, 0], fade: 0 },
+            onSeat: i === count - 1 ? () => Haptic.plateOn(share) : undefined,
+          }),
+        ),
+      ];
+    };
+    return [
+      {
+        id: "beam",
+        model: { kind: "beam" },
+        pos: [width / 2, y, 0],
+        rot: [0, 0, tilt],
+        size,
+        heft: 0.8,
+        from: { rot: [0, 0, 0] },
+      },
+      {
+        id: "stand",
+        model: { kind: "rod", length: 0.62 },
+        pos: [width / 2, y + size * 0.7, -20],
+        size,
+        shadow: { y: y + size * 1.4, w: width * 0.36 },
+      },
+      ...side(-1, mine, "#2A2D31"),
+      ...side(1, 1 - mine, "#A9AFB5"),
+    ];
+  }, [a, b, width, top]);
+  const gone =
     hidden ||
-    data === undefined ||
-    data.friend.owner === null ||
-    data.friend.owner.self
-  )
+    (data !== undefined &&
+      (data.friend.owner === null || data.friend.owner.self));
+  const scroll = useStage(gone || !current ? undefined : nodes);
+
+  if (gone)
     return (
-      <View style={styles.screen}>
-        {header}
-        <Card>
-          <Text style={styles.goneTitle}>You're no longer friends.</Text>
-          <View style={styles.goneAction}>
-            <Button
-              label="Back to friends"
-              kind="primary"
-              onPress={() => router.dismissTo("/friends")}
-            />
-          </View>
-        </Card>
-      </View>
+      <Screen onBack="auto">
+        <Dead
+          glyph="people"
+          title="You're no longer friends"
+          action="Back"
+          onAction={() => router.dismissTo("/friends")}
+        />
+      </Screen>
+    );
+  if (!data?.friend.owner)
+    return (
+      <Screen onBack="auto">
+        <Waiting label="Loading" />
+      </Screen>
     );
 
   const friendName = data.friend.owner.displayName;
-  const unit = app.weightUnit;
-  const current = data.range === range ? data : null;
-  const shared = current
-    ? allShared
-      ? current.sharedExercises
-      : current.sharedExercises.slice(0, SHARED_SHOWN)
-    : [];
   const muscles = current
     ? muscleShareRows(
         current.self.muscleDistribution,
         current.friend.muscleDistribution,
       )
     : [];
-  const empty =
-    current !== null &&
-    current.self.workoutCount === 0 &&
-    current.friend.workoutCount === 0;
+  const shared = current
+    ? allShared
+      ? current.sharedExercises
+      : current.sharedExercises.slice(0, SHARED_SHOWN)
+    : [];
+  const rows: { key: Metric; label: string; format: (n: number) => string }[] =
+    [
+      {
+        key: "volume",
+        label: "Lifted",
+        format: (g) => compactVolume(g, unit),
+      },
+      { key: "workouts", label: "Workouts", format: groupDigits },
+      { key: "time", label: "Time", format: totalTimeLabel },
+      { key: "sets", label: "Sets", format: groupDigits },
+    ];
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
-      }
-    >
-      {header}
-      <View style={styles.faceoff}>
-        <View style={styles.side}>
-          <Avatar name="You" size={52} highlight />
-          <Text style={styles.sideName}>You</Text>
-        </View>
-        <Text style={styles.vs}>vs</Text>
-        <View style={styles.side}>
-          <Avatar name={friendName} size={52} />
-          <Text style={styles.sideName} numberOfLines={1}>
+    <Screen onBack="auto">
+      <ScrollView
+        {...scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.body}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={c.text}
+            colors={[c.text]}
+          />
+        }
+      >
+        <View style={styles.hero} pointerEvents="none" />
+        <View style={styles.names}>
+          <Text style={styles.who}>You</Text>
+          <Text style={[styles.who, styles.right]} numberOfLines={1}>
             {friendName}
           </Text>
         </View>
-      </View>
-      <Segmented
-        label="Time range"
-        value={range}
-        onChange={setRange}
-        options={COMPARE_RANGES}
-      />
-
-      {current === null ? null : empty ? (
-        <Card>
-          <Text style={styles.muted}>
-            Neither of you finished a workout in this range. Try a longer one.
-          </Text>
-        </Card>
-      ) : (
-        <>
-          <Card>
-            <TotalRow
-              label="Workouts"
-              friendName={friendName}
-              self={current.self.workoutCount}
-              friend={current.friend.workoutCount}
-              format={(n) => groupDigits(n)}
-            />
-            <TotalRow
-              label="Time"
-              friendName={friendName}
-              self={current.self.durationMs}
-              friend={current.friend.durationMs}
-              format={totalTimeLabel}
-            />
-            <TotalRow
-              label="Volume"
-              friendName={friendName}
-              self={current.self.totalVolumeG}
-              friend={current.friend.totalVolumeG}
-              format={(g) => volumeOrZero(g, unit)}
-            />
-            <TotalRow
-              label="Sets"
-              friendName={friendName}
-              self={current.self.totalCompletedSets}
-              friend={current.friend.totalCompletedSets}
-              format={(n) => groupDigits(n)}
-            />
-          </Card>
-
-          {muscles.length > 0 && (
-            <>
-              <SectionTitle title="Muscles trained" />
-              <Card>
-                <Legend friendName={friendName} />
-                {muscles.map((m) => (
-                  <View
-                    key={m.muscle}
-                    style={styles.muscleRow}
-                    accessible
-                    accessibilityLabel={`${m.label}: you ${percentLabel(m.self)}, ${friendName} ${percentLabel(m.friend)} of sets`}
-                  >
-                    <Text style={styles.muscleName} numberOfLines={1}>
-                      {m.label}
-                    </Text>
-                    <View style={styles.muscleBars}>
-                      <ShareBar share={m.self} who="self" />
-                      <ShareBar share={m.friend} who="friend" />
-                    </View>
-                  </View>
-                ))}
-                <Text style={styles.footnote}>
-                  Share of each lifter's own sets, so more volume doesn't win
-                  every row.
-                </Text>
-              </Card>
-            </>
-          )}
-
-          <SectionTitle title="Exercises you both do" />
-          {current.sharedExercises.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                No exercise in common in this range yet.
-              </Text>
-            </Card>
-          ) : (
-            <>
-              {shared.map((ex) => {
-                const lead = sharedExerciseLeader(ex.self, ex.friend);
-                return (
-                  <Card key={ex.exerciseId}>
-                    <Text style={styles.exercise} numberOfLines={2}>
-                      {ex.exerciseName ?? "Unknown exercise"}
-                    </Text>
-                    <View style={styles.sharedRow}>
-                      <LifterBest
-                        who="You"
-                        side="self"
-                        stats={ex.self}
-                        unit={unit}
-                        leads={lead === -1}
-                      />
-                      <LifterBest
-                        who={friendName}
-                        side="friend"
-                        stats={ex.friend}
-                        unit={unit}
-                        leads={lead === 1}
-                      />
-                    </View>
-                  </Card>
-                );
-              })}
-              {current.sharedExercises.length > SHARED_SHOWN && (
-                <Button
-                  kind="plain"
-                  label={
-                    allShared
-                      ? "Show fewer"
-                      : `Show all ${current.sharedExercises.length}`
-                  }
-                  onPress={() => setAllShared((a) => !a)}
-                />
-              )}
-            </>
-          )}
-        </>
-      )}
-    </ScrollView>
-  );
-}
-
-function Legend({ friendName }: { friendName: string }) {
-  const styles = useStyles();
-  return (
-    <View
-      style={styles.legend}
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
-    >
-      <View style={[styles.swatch, styles.selfFill]} />
-      <Text style={styles.legendText}>You</Text>
-      <View style={[styles.swatch, styles.friendFill]} />
-      <Text style={styles.legendText} numberOfLines={1}>
-        {friendName}
-      </Text>
-    </View>
-  );
-}
-
-/** One total, yours on the left and theirs on the right, with a split bar under it. */
-function TotalRow({
-  label,
-  friendName,
-  self,
-  friend,
-  format,
-}: {
-  label: string;
-  friendName: string;
-  self: number;
-  friend: number;
-  format: (n: number) => string;
-}) {
-  const styles = useStyles();
-  const [a, b] = shares(self, friend);
-  const lead = leader(self, friend);
-  return (
-    <View
-      style={styles.total}
-      accessible
-      accessibilityLabel={`${label}: you ${format(self)}, ${friendName} ${format(friend)}`}
-    >
-      <View style={styles.totalHead}>
-        <Text
-          style={[styles.totalValue, lead === -1 && styles.leadSelf]}
-          numberOfLines={1}
-        >
-          {format(self)}
-        </Text>
-        <Text style={styles.totalLabel}>{label}</Text>
-        <Text
-          style={[
-            styles.totalValue,
-            styles.right,
-            lead === 1 && styles.leadFriend,
-          ]}
-          numberOfLines={1}
-        >
-          {format(friend)}
-        </Text>
-      </View>
-      <View style={styles.split}>
-        {a + b === 0 ? (
-          <View style={[styles.splitPart, styles.splitEmpty, { flex: 1 }]} />
-        ) : (
-          <>
-            {a > 0 && (
-              <View style={[styles.splitPart, styles.selfFill, { flex: a }]} />
-            )}
-            {b > 0 && (
-              <View
-                style={[styles.splitPart, styles.friendFill, { flex: b }]}
-              />
-            )}
-          </>
-        )}
-      </View>
-    </View>
-  );
-}
-
-function ShareBar({ share, who }: { share: number; who: "self" | "friend" }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.shareLine}>
-      <View style={styles.shareTrack}>
-        <View
-          style={[
-            styles.shareFill,
-            who === "self" ? styles.selfFill : styles.friendFill,
-            { width: `${Math.round(share * 100)}%` },
-          ]}
+        <Detents
+          label="Time range"
+          value={range}
+          onChange={setRange}
+          options={COMPARE_RANGES}
         />
-      </View>
-      <Text style={styles.sharePct}>{percentLabel(share)}</Text>
-    </View>
+        {totals &&
+          rows.map(({ key, label, format }) => {
+            const [mine, theirs] = totals[key];
+            const lead = leader(mine, theirs);
+            const on = key === metric;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => {
+                  if (on) return;
+                  Haptic.lift(0.3);
+                  setMetric(key);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}: you ${format(mine)}, ${friendName} ${format(theirs)}`}
+                accessibilityHint="Weighs it"
+                accessibilityState={{ selected: on }}
+                style={[styles.total, on && styles.totalOn]}
+              >
+                <Text style={[styles.value, lead === 1 && styles.behind]}>
+                  {format(mine)}
+                </Text>
+                <Text style={styles.label}>{label}</Text>
+                <Text
+                  style={[
+                    styles.value,
+                    styles.right,
+                    lead === -1 && styles.behind,
+                  ]}
+                >
+                  {format(theirs)}
+                </Text>
+              </Pressable>
+            );
+          })}
+
+        {muscles.map((m) => (
+          <View
+            key={m.muscle}
+            style={styles.muscle}
+            accessible
+            accessibilityLabel={`${m.label}: you ${percentLabel(m.self)}, ${friendName} ${percentLabel(m.friend)} of sets`}
+          >
+            <View style={styles.wing}>
+              <View
+                style={[
+                  styles.mine,
+                  { width: `${Math.min(100, m.self * 200)}%` },
+                ]}
+              />
+            </View>
+            <Text style={styles.muscleName} numberOfLines={1}>
+              {m.label}
+            </Text>
+            <View style={styles.wing}>
+              <View
+                style={[
+                  styles.theirs,
+                  { width: `${Math.min(100, m.friend * 200)}%` },
+                ]}
+              />
+            </View>
+          </View>
+        ))}
+
+        {shared.map((ex) => {
+          const lead = sharedExerciseLeader(ex.self, ex.friend);
+          return (
+            <View key={ex.exerciseId} style={styles.shared}>
+              <Text style={styles.exercise} numberOfLines={1}>
+                {ex.exerciseName ?? "Unknown exercise"}
+              </Text>
+              <View style={styles.pair}>
+                <Best
+                  who="You"
+                  stats={ex.self}
+                  unit={unit}
+                  ahead={lead === -1}
+                />
+                <Best
+                  who={friendName}
+                  stats={ex.friend}
+                  unit={unit}
+                  ahead={lead === 1}
+                />
+              </View>
+            </View>
+          );
+        })}
+        {current && current.sharedExercises.length > SHARED_SHOWN && (
+          <Pad
+            kind="bare"
+            glyph={allShared ? "up" : "down"}
+            accessibilityLabel={
+              allShared
+                ? "Show fewer"
+                : `Show all ${current.sharedExercises.length}`
+            }
+            onPress={() => setAllShared((s) => !s)}
+          />
+        )}
+      </ScrollView>
+    </Screen>
   );
 }
 
-function LifterBest({
+function Best({
   who,
-  side,
   stats,
   unit,
-  leads,
+  ahead,
 }: {
   who: string;
-  side: "self" | "friend";
   stats: SharedExerciseLifterStats;
   unit: WeightUnit;
-  leads: boolean;
+  ahead: boolean;
 }) {
   const styles = useStyles();
-  const best = stats.bestSet ? setValueLabel(stats.bestSet, unit) : "";
+  const best = stats.bestSet;
+  const label = best ? setValueLabel(best, unit) : "";
   const oneRm = oneRmLabel(stats.bestOneRmG, unit);
   return (
     <View
-      style={[
-        styles.lifter,
-        leads &&
-          (side === "self" ? styles.leadBorderSelf : styles.leadBorderFriend),
-      ]}
+      style={[styles.best, !ahead && styles.faded]}
       accessible
-      accessibilityLabel={`${who}: best ${best || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${leads ? ", ahead" : ""}`}
+      accessibilityLabel={`${who}: best ${label || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${ahead ? ", ahead" : ""}`}
     >
-      <Text style={styles.lifterName} numberOfLines={1}>
-        {who}
-        {leads ? " 🏆" : ""}
-      </Text>
-      <Text style={styles.lifterBest} numberOfLines={1}>
-        {best || "No working sets"}
-      </Text>
-      {oneRm ? <Text style={styles.muted}>{oneRm}</Text> : null}
-      <Text style={styles.muted}>
-        {countLabel(stats.completedSetCount, "set")}
+      <BarSide grams={best?.weightG ?? 0} unit={unit} height={52} width={150} />
+      <Text style={styles.bestText} numberOfLines={1}>
+        {best?.weightG != null && best.reps != null
+          ? `${bare(best.weightG, unit)}×${best.reps}`
+          : label || "–"}
       </Text>
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  goneTitle: { fontSize: 18, fontWeight: "600" },
-  goneAction: { marginTop: 8, alignItems: "flex-start" },
-  faceoff: {
+  body: { paddingHorizontal: 20, gap: 12, paddingBottom: 48 },
+  // The balance stands here, on the stage behind.
+  hero: { height: HERO },
+  names: { flexDirection: "row", gap: 16 },
+  who: { flex: 1, fontSize: 32, fontWeight: "800" },
+  right: { textAlign: "right" },
+  total: {
+    minHeight: 56,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    marginHorizontal: -12,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    paddingVertical: 4,
   },
-  side: { flex: 1, alignItems: "center", gap: 6 },
-  sideName: { fontSize: 17, fontWeight: "700" },
-  vs: { fontSize: 15, fontWeight: "800", color: c.muted },
-  total: { gap: 6, paddingVertical: 4 },
-  totalHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  totalValue: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
+  totalOn: { backgroundColor: c.well },
+  value: { flex: 1, fontSize: 28, fontWeight: "800" },
+  behind: { color: c.muted },
+  label: { fontSize: 18, color: c.muted },
+  muscle: { flexDirection: "row", alignItems: "center", gap: 10, height: 28 },
+  muscleName: { width: 92, fontSize: 17, textAlign: "center" },
+  wing: { flex: 1, height: 16 },
+  mine: {
+    height: 16,
+    borderRadius: 2,
+    alignSelf: "flex-end",
+    backgroundColor: c.text,
   },
-  right: { textAlign: "right" },
-  totalLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  leadSelf: { color: c.primary },
-  leadFriend: { color: c.success },
-  split: {
-    flexDirection: "row",
-    height: 8,
-    borderRadius: 4,
-    overflow: "hidden",
-    gap: 2,
-  },
-  splitPart: { height: 8 },
-  splitEmpty: { backgroundColor: c.secondary },
-  selfFill: { backgroundColor: c.primary },
-  friendFill: { backgroundColor: c.success },
-  legend: { flexDirection: "row", alignItems: "center", gap: 6 },
-  swatch: { width: 10, height: 10, borderRadius: 5 },
-  legendText: { fontSize: 13, color: c.muted, marginRight: 10 },
-  muscleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  muscleName: { width: 92, fontSize: 14, fontWeight: "600" },
-  muscleBars: { flex: 1, gap: 3 },
-  shareLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  shareTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: c.secondary,
-    overflow: "hidden",
-  },
-  shareFill: { height: 6, borderRadius: 3 },
-  sharePct: {
-    width: 36,
-    fontSize: 12,
-    color: c.muted,
-    textAlign: "right",
-    fontVariant: ["tabular-nums"],
-  },
-  footnote: { fontSize: 12, color: c.muted, marginTop: 4 },
-  exercise: { fontSize: 16, fontWeight: "700" },
-  sharedRow: { flexDirection: "row", gap: 8 },
-  lifter: {
-    flex: 1,
-    borderRadius: 12,
-    padding: 10,
-    gap: 2,
-    backgroundColor: c.background,
-    borderWidth: 1,
-    borderColor: c.background,
-  },
-  leadBorderSelf: { borderColor: c.primary },
-  leadBorderFriend: { borderColor: c.success },
-  lifterName: { fontSize: 13, fontWeight: "700", color: c.muted },
-  lifterBest: {
-    fontSize: 16,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
+  theirs: { height: 16, borderRadius: 2, backgroundColor: c.secondary },
+  shared: { gap: 6, paddingTop: 10 },
+  exercise: { fontSize: 21 },
+  pair: { flexDirection: "row", justifyContent: "space-between" },
+  best: { alignItems: "center", gap: 2 },
+  faded: { opacity: 0.45 },
+  bestText: { fontSize: 26, fontWeight: "800" },
 }));

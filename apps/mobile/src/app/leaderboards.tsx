@@ -11,27 +11,18 @@ import {
   searchExercises,
   type Uuid,
 } from "@lite/core";
-import { Stack } from "expo-router";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import {
-  type MutableRefObject,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -39,19 +30,24 @@ import {
   filterRankedEntries,
   oneRmLabel,
   totalTimeLabel,
-  volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { Chip } from "@/ui/chip";
-import { TextField } from "@/ui/text-field";
+import { compactVolume } from "@/history/logic";
+import { equipmentGlyph, Glyph } from "@/iron/glyph";
+import { Detents, Field, Screen } from "@/iron/kit";
+import { bare, loadColor } from "@/iron/load";
+import { Choice, Sheet } from "@/iron/sheet";
+import type { NodeSpec } from "@/iron/stage";
+import { useStage } from "@/iron/use-stage";
+import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type Board = "activity" | "exercise";
 
 const ACTIVITY_WINDOWS = [
-  { value: "7", label: "7 days" },
-  { value: "30", label: "30 days" },
-  { value: "90", label: "90 days" },
+  { value: "7", label: "7D" },
+  { value: "30", label: "30D" },
+  { value: "90", label: "90D" },
 ] as const;
 type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number]["value"];
 
@@ -68,149 +64,47 @@ const STARTERS: readonly Uuid[] = STARTER_NAMES.flatMap((name) => {
 });
 const QUICK_PICKS = 6;
 const SEARCH_RESULTS = 12;
+const HERO = 300;
 
-const MEDALS = ["🥇", "🥈", "🥉"];
+interface Rank {
+  id: Uuid;
+  rank: number;
+  name: string;
+  self: boolean;
+  /** What the column's height shows. */
+  score: number;
+  value: string;
+  detail: string;
+  /** The weight behind the score, for the column's colour. */
+  grams: number | null;
+}
 
-/** Friendly rankings across you and your friends (readGroup*Leaderboard). */
+/** Everyone as a stack of iron. First is in the middle, in brass. */
 export default function LeaderboardsScreen() {
   const styles = useStyles();
   const c = useColors();
   const app = useAppStore();
-  const [board, setBoard] = useState<Board>("activity");
-  const [refreshing, setRefreshing] = useState(false);
-  const refreshActive = useRef<(() => Promise<void>) | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const onRefresh = () => {
-    setRefreshing(true);
-    void app.sync.engine
-      .requestCycle("manual_refresh")
-      .then(() => refreshActive.current?.())
-      .finally(() => {
-        if (mounted.current) setRefreshing(false);
-      });
-  };
-
-  return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
-      }
-    >
-      <Stack.Screen options={{ title: "Leaderboards" }} />
-      <Segmented
-        label="Leaderboard"
-        value={board}
-        onChange={setBoard}
-        options={[
-          { value: "activity", label: "Activity" },
-          { value: "exercise", label: "Exercise" },
-        ]}
-      />
-      {board === "activity" ? (
-        <ActivityBoard refreshRef={refreshActive} />
-      ) : (
-        <ExerciseBoard refreshRef={refreshActive} />
-      )}
-    </ScrollView>
-  );
-}
-
-function ActivityBoard({
-  refreshRef,
-}: {
-  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
-}) {
-  const styles = useStyles();
-  const app = useAppStore();
-  const removedIds = useHiddenFriends();
-  const [days, setDays] = useState<ActivityWindow>("30");
-  const windowDays = Number(days);
-  const read = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
-    [windowDays],
-  );
-  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
-  useEffect(() => {
-    refreshRef.current = refresh;
-    return () => {
-      if (refreshRef.current === refresh) refreshRef.current = null;
-    };
-  }, [refresh, refreshRef]);
-  const entries =
-    data && data.days === windowDays
-      ? filterRankedEntries(data.entries, removedIds)
-      : null;
-  return (
-    <>
-      <Segmented
-        label="Time window"
-        value={days}
-        onChange={setDays}
-        options={ACTIVITY_WINDOWS}
-      />
-      <Text style={styles.caption}>
-        Ranked by workouts finished, then volume.
-      </Text>
-      {entries && (
-        <Card>
-          {entries.map((e, i) => {
-            const self = e.owner.userId === app.ownerId;
-            const name = self ? "You" : e.owner.displayName;
-            const detail = [
-              countLabel(e.totalSets, "set"),
-              volumeOrZero(e.totalVolumeG, app.weightUnit),
-              totalTimeLabel(e.durationMs),
-            ].join(" · ");
-            return (
-              <RankRow
-                key={e.owner.userId}
-                rank={e.rank}
-                first={i === 0}
-                name={name}
-                self={self}
-                value={String(e.workoutCount)}
-                valueLabel={e.workoutCount === 1 ? "workout" : "workouts"}
-                detail={detail}
-              />
-            );
-          })}
-        </Card>
-      )}
-    </>
-  );
-}
-
-function ExerciseBoard({
-  refreshRef,
-}: {
-  refreshRef: MutableRefObject<(() => Promise<void>) | null>;
-}) {
-  const styles = useStyles();
-  const app = useAppStore();
+  const unit = app.weightUnit;
+  const { width } = useWindowDimensions();
+  const { top, bottom } = useSafeAreaInsets();
   const catalog = useExerciseCatalog();
   const removedIds = useHiddenFriends();
+  const [board, setBoard] = useState<Board>("activity");
+  const [days, setDays] = useState<ActivityWindow>("30");
   const [range, setRange] = useState<CompareRange>("all");
   const [picked, setPicked] = useState<Uuid | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
+  const windowDays = Number(days);
+  const readActivity = useCallback(
+    (db: SqlDatabase, nowMs: number) =>
+      readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
+    [windowDays],
+  );
+  const activity = useFocusedRead<GroupActivityLeaderboard>(readActivity, {
+    errorTitle: "Couldn't load leaderboard",
+  });
 
   const searchableItems = useMemo(
     () => catalog.items.filter((item) => !item.archived),
@@ -244,256 +138,277 @@ function ExerciseBoard({
   const nameOf = (id: Uuid) =>
     resolveExerciseName(id, catalog.customById) ?? "Unknown exercise";
 
-  const read = useCallback(
+  const readExercise = useCallback(
     (db: SqlDatabase, nowMs: number) =>
       exerciseId === null
         ? Promise.resolve(null)
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
-    read,
+  const exercise = useFocusedRead<GroupExerciseLeaderboard | null>(
+    readExercise,
     {
       errorTitle: "Couldn't load leaderboard",
     },
   );
-  useEffect(() => {
-    refreshRef.current = refresh;
-    return () => {
-      if (refreshRef.current === refresh) refreshRef.current = null;
-    };
-  }, [refresh, refreshRef]);
-  const choose = (item: ExerciseItem) => {
-    setPicked(item.id);
+  const ranks = useMemo((): Rank[] | null => {
+    const base = (e: {
+      rank: number;
+      owner: { userId: Uuid; displayName: string };
+    }) => ({
+      id: e.owner.userId,
+      rank: e.rank,
+      self: e.owner.userId === app.ownerId,
+      name: e.owner.userId === app.ownerId ? "You" : e.owner.displayName,
+    });
+    if (board === "activity") {
+      if (activity.data?.days !== windowDays) return null;
+      return filterRankedEntries(activity.data.entries, removedIds).map(
+        (e) => ({
+          ...base(e),
+          score: e.workoutCount,
+          value: String(e.workoutCount),
+          detail: [
+            countLabel(e.totalSets, "set"),
+            compactVolume(e.totalVolumeG, unit),
+            totalTimeLabel(e.durationMs),
+          ].join("  "),
+          grams: null,
+        }),
+      );
+    }
+    const d = exercise.data;
+    if (!d || d.exerciseId !== exerciseId || d.range !== range) return null;
+    return filterRankedEntries(d.entries, removedIds).map((e) => ({
+      ...base(e),
+      score: e.bestOneRmG ?? e.bestSet?.reps ?? e.completedSetCount,
+      value:
+        e.bestSet?.weightG != null && e.bestSet.reps != null
+          ? `${bare(e.bestSet.weightG, unit)}×${e.bestSet.reps}`
+          : e.bestSet
+            ? setValueLabel(e.bestSet, unit)
+            : "–",
+      detail: [
+        oneRmLabel(e.bestOneRmG, unit),
+        countLabel(e.completedSetCount, "set"),
+      ]
+        .filter(Boolean)
+        .join("  "),
+      grams: e.bestSet?.weightG ?? null,
+    }));
+  }, [
+    board,
+    activity.data,
+    windowDays,
+    exercise.data,
+    exerciseId,
+    range,
+    removedIds,
+    unit,
+    app.ownerId,
+  ]);
+
+  // Second, first, third, the way a podium stands.
+  const podium = useMemo(() => {
+    const [one, two, three] = ranks ?? [];
+    return [two, one, three].map((r, i) => ({ r, i })).filter((x) => x.r);
+  }, [ranks]);
+  const nodes = useMemo((): NodeSpec[] => {
+    const best = Math.max(1, ...(ranks ?? []).map((r) => r.score));
+    const floor = top + 52 + HERO - 54;
+    const step = (width - 40) / 3;
+    return podium.flatMap(({ r, i }) => {
+      if (!r) return [];
+      const discs = Math.max(1, Math.round((r.score / best) * 9));
+      const x = 20 + step * (i + 0.5);
+      return [
+        {
+          id: `podium-${r.id}`,
+          model: { kind: "peg" as const, height: discs * 0.24 + 0.4 },
+          pos: [x, floor, 0] as const,
+          rot: [0.28, 0, 0] as const,
+          size: step * 0.44,
+          from: { pos: [x, floor + 400, 0] as const },
+          exit: { pos: [x, floor + 400, 0] as const, fade: 0 },
+          shadow: { y: floor + 6, w: step * 0.56 },
+        },
+        ...Array.from(
+          { length: discs },
+          (_, k): NodeSpec => ({
+            id: `podium-${r.id}-${k}`,
+            parent: `podium-${r.id}`,
+            model: {
+              kind: "disc",
+              r: 0.92,
+              t: 0.225,
+              color: r.grams ? loadColor(r.grams, unit) : "#4A4F54",
+              ...(r.rank === 1 && { brass: true }),
+            },
+            pos: [0, -k * 0.24, 0],
+            from: { pos: [0, -5 - k * 1.2, 0], fade: 0 },
+            exit: { pos: [0, -6, 0], fade: 0 },
+            heft: 0.7,
+            onSeat: k === discs - 1 ? () => Haptic.plateOn(0.4) : undefined,
+          }),
+        ),
+      ];
+    });
+  }, [podium, ranks, top, width, unit]);
+  const scroll = useStage(nodes);
+  const focus = board === "activity" ? activity : exercise;
+
+  const choose = (id: Uuid) => {
+    Haptic.click();
+    setPicked(id);
     setSearching(false);
     setQuery("");
   };
-  const matching =
-    data && data.exerciseId === exerciseId && data.range === range
-      ? data
-      : null;
-  const entries = matching
-    ? filterRankedEntries(matching.entries, removedIds)
-    : null;
+  const options: readonly { id: Uuid; equipment: string | null }[] = (
+    deferred.trim()
+      ? results
+      : quick
+          .map((id) => catalog.items.find((e) => e.id === id))
+          .filter((e): e is ExerciseItem => e !== undefined)
+  ).map((e) => ({ id: e.id, equipment: e.equipment }));
 
   return (
-    <>
-      <Card>
-        <Text style={styles.pickLabel}>Exercise</Text>
-        <View style={styles.pickRow}>
-          <Text style={styles.pickName} numberOfLines={2}>
-            {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
-          </Text>
-          <Button
-            kind="plain"
-            label={searching ? "Cancel" : "Change"}
-            accessibilityLabel={searching ? "Cancel search" : "Change exercise"}
-            onPress={() => {
-              setSearching((s) => !s);
-              setQuery("");
-            }}
+    <Screen onBack="auto">
+      <ScrollView
+        {...scroll}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.body, { paddingBottom: 40 + bottom }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={focus.refreshing}
+            onRefresh={focus.onRefresh}
+            tintColor={c.text}
+            colors={[c.text]}
           />
-        </View>
-        {searching ? (
-          <>
-            <TextField
-              value={query}
-              onChangeText={setQuery}
-              onClear={() => setQuery("")}
-              placeholder="Search exercises"
-              autoFocus
-              autoCorrect={false}
-              returnKeyType="search"
-              accessibilityLabel="Search exercises"
-            />
-            {results.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => choose(item)}
-                accessibilityRole="button"
-                accessibilityLabel={item.name}
-                style={({ pressed }) => [
-                  styles.result,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.resultText} numberOfLines={1}>
-                  {item.name}
-                </Text>
-              </Pressable>
-            ))}
-            {deferred.trim() !== "" && results.length === 0 && (
-              <Text style={styles.muted}>No exercise matches.</Text>
-            )}
-          </>
+        }
+      >
+        <View style={styles.hero} />
+        <Detents
+          label="Leaderboard"
+          value={board}
+          onChange={setBoard}
+          options={[
+            { value: "activity", label: "Activity", glyph: "history" },
+            { value: "exercise", label: "Exercise", glyph: "bar" },
+          ]}
+        />
+        {board === "activity" ? (
+          <Detents
+            label="Time window"
+            value={days}
+            onChange={setDays}
+            options={ACTIVITY_WINDOWS}
+          />
         ) : (
-          <View style={styles.chips}>
-            {quick.map((id) => (
-              <Chip
-                key={id}
-                label={nameOf(id)}
-                selected={id === exerciseId}
-                onPress={() => setPicked(id)}
-              />
-            ))}
-          </View>
-        )}
-      </Card>
-      <Segmented
-        label="Time range"
-        value={range}
-        onChange={setRange}
-        options={COMPARE_RANGES}
-      />
-      <Text style={styles.caption}>
-        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
-      </Text>
-      {matching && entries && (
-        <>
-          <SectionTitle title={nameOf(matching.exerciseId)} />
-          {entries.length === 0 ? (
-            <Card>
-              <Text style={styles.muted}>
-                Nobody has logged this exercise in this range. Be the first.
+          <>
+            <Detents
+              label="Time range"
+              value={range}
+              onChange={setRange}
+              options={COMPARE_RANGES}
+            />
+            <Pressable
+              onPress={() => setSearching(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Exercise: ${exerciseId ? nameOf(exerciseId) : "none"}`}
+              accessibilityHint="Picks another"
+              style={styles.pick}
+            >
+              <Text style={styles.pickName} numberOfLines={1}>
+                {exerciseId ? nameOf(exerciseId) : "Exercise"}
               </Text>
-            </Card>
-          ) : (
-            <Card>
-              {entries.map((e, i) => {
-                const self = e.owner.userId === app.ownerId;
-                const best = e.bestSet
-                  ? setValueLabel(e.bestSet, app.weightUnit)
-                  : "";
-                const oneRm = oneRmLabel(e.bestOneRmG, app.weightUnit);
-                return (
-                  <RankRow
-                    key={e.owner.userId}
-                    rank={e.rank}
-                    first={i === 0}
-                    name={self ? "You" : e.owner.displayName}
-                    self={self}
-                    value={best || "Warm-ups only"}
-                    valueLabel={oneRm}
-                    detail={countLabel(e.completedSetCount, "set")}
-                  />
-                );
-              })}
-            </Card>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-function RankRow({
-  rank,
-  first,
-  name,
-  self,
-  value,
-  valueLabel,
-  detail,
-}: {
-  rank: number;
-  first: boolean;
-  name: string;
-  self: boolean;
-  value: string;
-  valueLabel: string;
-  detail: string;
-}) {
-  const styles = useStyles();
-  const medal = MEDALS[rank - 1];
-  return (
-    <View
-      style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
-      accessible
-      accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
-    >
-      <Text style={[styles.rank, medal !== undefined && styles.medal]}>
-        {medal ?? rank}
-      </Text>
-      <Avatar name={name} size={36} highlight={self} />
-      <View style={styles.rankBody}>
-        <Text
-          style={[styles.rankName, self && styles.selfName]}
-          numberOfLines={1}
-        >
-          {name}
-        </Text>
-        <Text style={styles.rankDetail} numberOfLines={2}>
-          {detail}
-        </Text>
-      </View>
-      <View style={styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
-          {value}
-        </Text>
-        {valueLabel ? (
-          <Text style={styles.rankValueLabel} numberOfLines={1}>
-            {valueLabel}
-          </Text>
-        ) : null}
-      </View>
-    </View>
+              <Glyph name="down" size={24} color={c.muted} />
+            </Pressable>
+          </>
+        )}
+        {ranks?.map((r) => (
+          <View
+            key={r.id}
+            style={[styles.rank, r.self && styles.self]}
+            accessible
+            accessibilityLabel={`Rank ${r.rank}, ${r.name}, ${r.value}${board === "activity" ? (r.score === 1 ? " workout" : " workouts") : ""}, ${r.detail}`}
+          >
+            <Text
+              style={[
+                styles.place,
+                r.rank === 1 && { color: r.self ? c.pr : c.brass },
+                r.self && r.rank !== 1 && styles.ink,
+              ]}
+            >
+              {r.rank}
+            </Text>
+            <View style={styles.flex}>
+              <Text
+                style={[styles.name, r.self && styles.ink]}
+                numberOfLines={1}
+              >
+                {r.name}
+              </Text>
+              <Text
+                style={[styles.detail, r.self && styles.inkSoft]}
+                numberOfLines={1}
+              >
+                {r.detail}
+              </Text>
+            </View>
+            <Text style={[styles.value, r.self && styles.ink]}>{r.value}</Text>
+          </View>
+        ))}
+        {ranks?.length === 0 && <Text style={styles.none}>Nobody yet</Text>}
+      </ScrollView>
+      <Sheet visible={searching} onClose={() => setSearching(false)}>
+        <Field
+          label="Search"
+          accessibilityLabel="Search exercises"
+          value={query}
+          onChangeText={setQuery}
+          onClear={() => setQuery("")}
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+        {options.map((o) => (
+          <Choice
+            key={o.id}
+            glyph={equipmentGlyph(o.equipment)}
+            label={nameOf(o.id)}
+            selected={o.id === exerciseId}
+            onPress={() => choose(o.id)}
+          />
+        ))}
+        {deferred.trim() !== "" && results.length === 0 && (
+          <Text style={styles.none}>Nothing here</Text>
+        )}
+      </Sheet>
+    </Screen>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
-  pressed: { opacity: 0.7 },
-  caption: { color: c.muted, fontSize: 13, marginHorizontal: 4 },
-  pickLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.muted,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pickName: { flex: 1, fontSize: 18, fontWeight: "700" },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  result: {
-    minHeight: 44,
-    justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: c.secondary,
-  },
-  resultText: { fontSize: 15 },
-  rankRow: {
+  flex: { flex: 1 },
+  body: { paddingHorizontal: 20, gap: 12 },
+  // The podium stands here, on the stage behind.
+  hero: { height: HERO },
+  pick: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
+  pickName: { flexShrink: 1, fontSize: 24 },
+  rank: {
+    minHeight: 68,
+    borderRadius: 10,
+    marginHorizontal: -10,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    borderRadius: 12,
+    gap: 16,
   },
-  divider: { borderTopWidth: 1, borderTopColor: c.secondary },
-  selfRow: { backgroundColor: c.secondary, borderTopColor: "transparent" },
-  rank: {
-    width: 28,
-    textAlign: "center",
-    fontSize: 16,
-    fontWeight: "800",
-    color: c.muted,
-    fontVariant: ["tabular-nums"],
-  },
-  medal: { fontSize: 22 },
-  rankBody: { flex: 1, gap: 2 },
-  rankName: { fontSize: 16, fontWeight: "600" },
-  rankDetail: {
-    color: c.muted,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
-  selfName: { fontWeight: "800" },
-  rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
-  rankValue: {
-    fontSize: 16,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  rankValueLabel: { fontSize: 12, color: c.muted },
+  self: { backgroundColor: c.primary },
+  ink: { color: c.onPrimary },
+  inkSoft: { color: c.onPrimary, opacity: 0.75 },
+  place: { width: 30, fontSize: 40, fontWeight: "800", color: c.muted },
+  name: { fontSize: 25, lineHeight: 28, fontWeight: "800" },
+  detail: { fontSize: 17, color: c.muted },
+  value: { fontSize: 32, fontWeight: "800" },
+  none: { fontSize: 22, color: c.muted, textAlign: "center", padding: 24 },
 }));

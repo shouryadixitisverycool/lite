@@ -335,7 +335,7 @@ const useStyles = themedStyles((c) => ({
   muted: { fontSize: 19, color: c.muted },
   bell: {
     marginLeft: "auto",
-    width: 84,
+    width: 112,
     height: 92,
     marginRight: -8,
     alignItems: "flex-start",

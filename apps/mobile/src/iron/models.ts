@@ -376,9 +376,9 @@ const BUILD: {
   /** A rack upright with a J hook. The bar rests at the origin. */
   hook: () => {
     const b = new MeshBuilder();
-    b.box([0, 0.4, -0.34], [0.34, 7, 0.34], IRON, 0.03);
-    for (let i = -6; i <= 6; i++)
-      b.within(moveBy([0, i * 0.52 + 0.3, -0.17]), () =>
+    b.box([0, 0.6, -0.34], [0.34, 2.5, 0.34], IRON, 0.03);
+    for (let i = -2; i <= 2; i++)
+      b.within(moveBy([0, i * 0.46 + 0.6, -0.17]), () =>
         b.within(faceViewer, () =>
           b.lathe(
             [
