@@ -5,6 +5,7 @@ import {
   acceptFriendInvite,
   createFriendInvite,
   createServerInvite,
+  getFriendInvite,
   unfriendUser,
 } from "./client";
 
@@ -25,8 +26,8 @@ const recordingFetch: FetchLike = async (input, init) => {
   const res = await fetch(input, init as RequestInit);
   const text = await res.text();
   const pathname = new URL(input).pathname.replace(
-    /\/v1\/invites\/[^/]+\/accept$/,
-    "/v1/invites/***/accept",
+    /\/v1\/invites\/[^/]+(\/accept)?$/,
+    "/v1/invites/***$1",
   );
   const body = init?.body ? ` ${redactJson(init.body)}` : "";
   console.log(
@@ -102,6 +103,20 @@ it.skipIf(!url)(
       fetch: recordingFetch,
     });
     expect(selfAccept).toMatchObject({ ok: false, kind: "self_invite" });
+
+    // User B sees who made the invite before accepting it.
+    const preview = await getFriendInvite({
+      session: userB.session,
+      token: created.invite.token,
+      fetch: recordingFetch,
+    });
+    expect(preview).toEqual({
+      ok: true,
+      inviter: {
+        userId: userA.session.user.id,
+        displayName: userA.session.user.username,
+      },
+    });
 
     // User B accepts User A's invite.
     const accepted = await acceptFriendInvite({

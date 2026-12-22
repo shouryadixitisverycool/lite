@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
@@ -220,14 +220,15 @@ function AcceptCard() {
   const [result, setResult] = useState<
     { ok: true; name: string } | { ok: false; message: string } | null
   >(null);
+  const pasted = parseFriendInviteInput(input, app.session.serverUrl);
+  const inviter = useInviterName(pasted.ok ? pasted.token : null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
-    const parsed = parseFriendInviteInput(input, app.session.serverUrl);
-    if (!parsed.ok) return setResult({ ok: false, message: parsed.message });
+    if (!pasted.ok) return setResult({ ok: false, message: pasted.message });
     sending.current = true;
     setBusy(true);
-    void acceptInvite(app, parsed.token).then((r) => {
+    void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
       if (!r.ok) return setResult({ ok: false, message: r.message });
@@ -253,6 +254,7 @@ function AcceptCard() {
         returnKeyType="go"
         onSubmitEditing={accept}
       />
+      {inviter && <Text role="small">{inviter} wants to be friends</Text>}
       <View style={styles.actions}>
         <Button
           label="Accept invite"

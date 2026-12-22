@@ -77,6 +77,7 @@ Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-proto
 | `GET /v1/sync/pull` | token | Fetch visible changes since `cursor` (`limit` default 1,000, max 2,000) in a `REPEATABLE READ` snapshot. |
 | `GET /v1/live` | token | WebSocket nudge channel (`hello` and coalesced `changed` frames). Closes with `4400`, `4426`, or `4401` on handshake check failures. |
 | `POST /v1/invites` | token | Create a single-use friend invite valid for 7 days (`201 {"token", "url", "expiresAt"}`). |
+| `GET /v1/invites/{token}` | token | See who made a friend invite before accepting it (`200 {"inviter": {"userId", "displayName"}}`). `404` unknown, `410` expired or used by someone else. |
 | `POST /v1/invites/{token}/accept` | token | Accept a friend invite (`200 {"friend": {"userId", "displayName"}}`). Concurrent retries from the same user return `200`. |
 | `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and mark reactions between the pair as `removed: true` (`204`). |
 | `GET /i/{token}` | none | Redirects `302` to `lite://invite?server=<origin>&token=<token>`. |

@@ -257,6 +257,11 @@ type FriendInvite struct {
 	ExpiresAt Timestamp `json:"expiresAt"`
 }
 
+// InvitePreview is the response body for GET /v1/invites/{token}.
+type InvitePreview struct {
+	Inviter FriendInfo `json:"inviter"`
+}
+
 // FriendInfo is the friend summary returned by POST /v1/invites/{token}/accept.
 type FriendInfo struct {
 	UserID      uuid.UUID `json:"userId"`

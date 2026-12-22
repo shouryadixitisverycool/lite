@@ -217,6 +217,7 @@ Retrying a push is always safe. Every operation has an ID, and the server answer
 | `GET /v1/sync/pull` | Fetch changes since a cursor | [push-pull.md](sync/push-pull.md#pull) |
 | `GET /v1/live` | WebSocket for training now | [live-and-watch.md](sync/live-and-watch.md) |
 | `POST /v1/invites` | Create an invite link | [push-pull.md](sync/push-pull.md#friendships-and-invites) |
+| `GET /v1/invites/{token}` | See who made an invite | same |
 | `POST /v1/invites/{token}/accept` | Accept an invite | same |
 | `DELETE /v1/friends/{userId}` | Unfriend | same |
 

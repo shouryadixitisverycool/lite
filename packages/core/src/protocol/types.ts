@@ -467,6 +467,11 @@ export interface AcceptInviteResponse {
   };
 }
 
+/** `GET /v1/invites/{token}`: who made the invite, shown before accepting. */
+export interface InvitePreviewResponse {
+  inviter: AcceptInviteResponse["friend"];
+}
+
 // ---------------------------------------------------------------------------
 // Live WebSocket messages (GET /v1/live)
 // ---------------------------------------------------------------------------
