@@ -891,8 +891,10 @@ describe("routines, folders and the tab bar", () => {
       ]),
     );
 
-    // Leaving the workout goes back to Routines, which it was opened from.
+    // The workout replaced Routines, so leaving it goes home.
     await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("Start Pull"));
     await waitFor(() =>
       expect(alertSpy).toHaveBeenLastCalledWith(
@@ -914,8 +916,10 @@ describe("routines, folders and the tab bar", () => {
     expect(openWorkouts()).toHaveLength(1);
     expect(alertSpy).not.toHaveBeenCalled();
 
-    // Leaving the workout goes back to Routines, which it was opened from.
+    // The workout replaced Routines, so leaving it goes home.
     await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("New routine"));
     await fireEvent.changeText(
       await screen.findByLabelText("Routine name"),
@@ -1043,10 +1047,12 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(firstSet as ReturnType<typeof button>);
     expect(await findButton("Skip rest")).toBeTruthy();
 
-    // Leave the workout. Home shows the tab bar with the in-progress bar above it.
+    // The workout replaced Routines, so leaving it goes home, where the in-progress bar sits above the tab bar.
     await act(() => expoRouter.back());
-    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
     expect(screen.getByTestId("workout-bar")).toBeTruthy();
+    await fireEvent.press(tab("Routines"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(tab("Workout"));
