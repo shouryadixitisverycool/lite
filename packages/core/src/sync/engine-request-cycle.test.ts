@@ -102,14 +102,14 @@ function createTestEngine(
   return new SyncEngine({ recomputePrs: async () => {}, ...options });
 }
 
-function gatedEngine(scheduler: TestScheduler) {
+function gatedEngine(scheduler: TestScheduler, random = 0.5) {
   const gates: Array<(res: HttpResult<PullResponse>) => void> = [];
   let pulls = 0;
   const engine = createTestEngine({
     store: new MemorySyncStore(),
     scheduler,
     now: () => scheduler.nowMs,
-    random: () => 0.5,
+    random: () => random,
     transport: {
       getMeta: async () => ({
         ok: true,
@@ -404,7 +404,7 @@ async function backingOff(failure: HttpResult<PullResponse>) {
 }
 
 describe("SyncEngine cuts backoff short on good news", () => {
-  it("a live hello runs the retry now once per failure streak, and requestCycle waits for it", async () => {
+  it("a live hello runs the retry now, a second one right after it does not, and requestCycle waits for it", async () => {
     const { scheduler, t } = await backingOff(HTTP_500);
     let resolved = false;
     void t.engine.requestCycle("live_hello").then(() => {
@@ -419,7 +419,8 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(resolved).toBe(true);
     expect(t.engine.getState().status).toBe("backoff");
 
-    // A second hello in the same failure streak does not cut backoff short again.
+    // A second hello right after it leaves the timer alone: it's due before the
+    // gap ends.
     let secondResolved = false;
     void t.engine.requestCycle("live_hello").then(() => {
       secondResolved = true;
@@ -454,7 +455,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
       expect(t.pulls).toBe(2);
 
       // Because Retry-After (5 s) already exceeded jitter (500 ms), live_hello
-      // did not spend the streak bypass: a later network error can still use it.
+      // did not spend the first bypass: a later network error can still use it.
       t.gates.shift()?.(OFFLINE);
       await flushMicrotasks();
       t.engine.trigger("live_hello");
@@ -611,7 +612,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(t2.engine.getState().status).toBe("backoff");
   });
 
-  it("a mixed failure streak (network -> 500 -> network) gets at most one live bypass", async () => {
+  it("a mixed failure streak (network -> 500 -> network) gets one live bypass, not one per kind of failure", async () => {
     const { t } = await backingOff(OFFLINE);
     t.engine.noteServerReachable();
     await flushMicrotasks();
@@ -742,7 +743,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(engine.getState().attempt).toBe(2);
   });
 
-  it("a live hello trims grown client backoff down to a Retry-After floor once per streak", async () => {
+  it("a live hello trims grown client backoff down to a Retry-After floor, then only to the bypass gap", async () => {
     const { scheduler, t } = await backingOff(HTTP_500);
     // Grow backoff to attempt 4 (jitter with random=0.5 is 8 s), then return
     // a 502 with a 1 s Retry-After floor.
@@ -784,20 +785,121 @@ describe("SyncEngine cuts backoff short on good news", () => {
       retryAfterMs: 1_000,
     });
     await flushMicrotasks();
-    // Attempt 5 with random=0.5 is 8 s. A second live_hello in the same streak
-    // must NOT trim the timer again.
+    // The next wait is 8 s. A second live_hello in the same streak can't go
+    // down to the 1 s floor, only to 2 s after the first one's retry.
     expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
       8_000,
     );
     t.engine.trigger("live_hello");
     await flushMicrotasks();
+    expect(t.pulls).toBe(5);
     expect((t.engine.getState().nextRetryAtMs ?? 0) - scheduler.nowMs).toBe(
-      8_000,
+      2_000,
     );
   });
 
-  it("runCycle() failing into backoff honors the same once-per-streak and non-bypass rules", async () => {
-    // 1. live_hello during a failing runCycle() spends the streak bypass token.
+  it("a second hello in a streak moves the retry to the end of the gap, also when it lands mid-cycle", async () => {
+    for (const midCycle of [false, true]) {
+      const { scheduler, t } = await backingOff(HTTP_500);
+      t.engine.trigger("live_hello");
+      await flushMicrotasks();
+      const bypassAt = scheduler.nowMs;
+      t.gates.shift()?.(HTTP_500);
+      await flushMicrotasks();
+      // Grow the wait well past the gap.
+      for (let i = 0; i < 3; i += 1) {
+        t.engine.trigger("online");
+        await flushMicrotasks();
+        if (midCycle && i === 2) t.engine.trigger("live_hello");
+        t.gates.shift()?.(HTTP_500);
+        await flushMicrotasks();
+      }
+      expect(t.pulls).toBe(5);
+      if (!midCycle) t.engine.trigger("live_hello");
+      await flushMicrotasks();
+      expect(t.pulls).toBe(5);
+      expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 2_000);
+
+      // More hellos before that retry change nothing and don't use up a bypass.
+      t.engine.trigger("live_hello");
+      t.engine.trigger("live_hello");
+      expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 2_000);
+      await scheduler.advanceBy(2_000);
+      expect(t.pulls).toBe(6);
+      t.gates.shift()?.(HTTP_500);
+      await flushMicrotasks();
+      t.engine.trigger("live_hello");
+      expect(t.engine.getState().nextRetryAtMs).toBe(bypassAt + 6_000);
+    }
+  });
+
+  it("a server that says hello and then fails every request isn't hammered", async () => {
+    const hour = 60 * 60_000;
+    async function pullTimes(
+      failure: HttpResult<PullResponse>,
+      random: number,
+      hellos: boolean,
+    ): Promise<number[]> {
+      const scheduler = new TestScheduler();
+      const t = gatedEngine(scheduler, random);
+      const start = scheduler.nowMs;
+      const times: number[] = [];
+      const fail = async () => {
+        while (t.gates.length > 0) {
+          times.push(scheduler.nowMs - start);
+          t.gates.shift()?.(failure);
+          await flushMicrotasks();
+        }
+      };
+      void t.engine.requestCycle("launch");
+      await flushMicrotasks();
+      await fail();
+      for (let ms = 0; ms < hour; ms += 1_000) {
+        await scheduler.advanceBy(1_000);
+        await fail();
+        if (hellos) {
+          t.engine.trigger("live_hello");
+          await flushMicrotasks();
+          await fail();
+        }
+      }
+      return times;
+    }
+
+    const floored: HttpResult<PullResponse> = {
+      ok: false,
+      kind: "http",
+      status: 503,
+      errorBody: null,
+      retryAfterMs: 30_000,
+    };
+    const failures: Array<HttpResult<PullResponse>> = [
+      HTTP_500,
+      OFFLINE,
+      floored,
+    ];
+    for (const random of [0.5, 1]) {
+      for (const failure of failures) {
+        const alone = await pullTimes(failure, random, false);
+        const withHellos = await pullTimes(failure, random, true);
+        // Gaps of 2, 4, 8... 256 s take 8.5 minutes, then one every 5 minutes.
+        expect(withHellos.length).toBeLessThanOrEqual(alone.length + 20);
+        const lateOn = (times: number[]) =>
+          times.filter((ms) => ms > hour / 2).length;
+        expect(lateOn(withHellos)).toBeLessThanOrEqual(lateOn(alone) + 7);
+        if (failure === floored) {
+          for (let i = 1; i < withHellos.length; i += 1) {
+            expect(
+              (withHellos[i] ?? 0) - (withHellos[i - 1] ?? 0),
+            ).toBeGreaterThanOrEqual(30_000);
+          }
+        }
+      }
+    }
+  });
+
+  it("runCycle() failing into backoff honors the same bypass gap and non-bypass rules", async () => {
+    // 1. live_hello during a failing runCycle() spends the streak's first bypass.
     const s1 = new TestScheduler();
     const t1 = gatedEngine(s1);
     const manual1 = t1.engine.runCycle();
@@ -809,7 +911,7 @@ describe("SyncEngine cuts backoff short on good news", () => {
     expect(t1.pulls).toBe(2);
     t1.gates.shift()?.(HTTP_500);
     await flushMicrotasks();
-    // Second hello in same streak must NOT bypass.
+    // A second hello right after it must NOT bypass.
     t1.engine.trigger("live_hello");
     await flushMicrotasks();
     expect(t1.pulls).toBe(2);
@@ -1110,6 +1212,68 @@ describe("LiveClient and SyncEngine tell each other the server is back", () => {
     expect(w.live.getStatus()).toBe("reconnecting");
     expect(w.sockets).toHaveLength(2);
     w.live.disconnect();
+  });
+
+  it("the hello after a restart ends the backoff even if the dying server already cut it short", async () => {
+    for (const stale of ["hello", "ping"] as const) {
+      const w = wired();
+      w.live.connect();
+      await flushMicrotasks();
+      w.sockets[0]?.onopen?.();
+      if (stale === "ping") {
+        w.send(0, { t: "hello", v: 1 });
+        await flushMicrotasks();
+        w.t.gates.shift()?.(w.t.ok("c-1"));
+        await flushMicrotasks();
+      }
+
+      // The server goes down under a pull. Its last message is still on the
+      // way and arrives before the pull fails, so the follow-up runs into the
+      // outage too.
+      const before = w.t.pulls;
+      w.t.engine.trigger("local_write");
+      await flushMicrotasks();
+      w.send(0, { t: stale, v: 1 });
+      w.t.gates.shift()?.(OFFLINE);
+      await flushMicrotasks();
+      expect(w.t.pulls).toBe(before + 2);
+      w.t.gates.shift()?.(OFFLINE);
+      await flushMicrotasks();
+      w.sockets[0]?.onclose?.({ code: 1006 });
+
+      // 15 s of refused connections, on both channels.
+      for (let ms = 0; ms < 15_000; ms += 100) {
+        await w.scheduler.advanceBy(100);
+        w.t.gates.shift()?.(OFFLINE);
+        if (w.live.getStatus() === "connecting") {
+          w.sockets.at(-1)?.onclose?.({ code: 1006 });
+        }
+        await flushMicrotasks();
+      }
+      const waiting = w.t.engine.getState();
+      expect(waiting.status).toBe("backoff");
+      expect((waiting.nextRetryAtMs ?? 0) - w.scheduler.nowMs).toBeGreaterThan(
+        5_000,
+      );
+
+      // The server is back and the socket's own timer gets through first.
+      const during = w.t.pulls;
+      await w.scheduler.advanceBy(1_000);
+      expect(w.live.getStatus()).toBe("connecting");
+      expect(w.t.pulls).toBe(during);
+      const last = w.sockets.length - 1;
+      w.sockets[last]?.onopen?.();
+      w.send(last, { t: "hello", v: 1 });
+      await flushMicrotasks();
+      expect(w.t.pulls, `after a stale ${stale}`).toBe(during + 1);
+      w.t.gates.shift()?.(w.t.ok("c-2"));
+      await flushMicrotasks();
+      expect(w.t.engine.getState()).toMatchObject({
+        status: "idle",
+        attempt: 0,
+      });
+      w.live.disconnect();
+    }
   });
 
   it("noteServerReachable on a connected or disconnected client does nothing", async () => {

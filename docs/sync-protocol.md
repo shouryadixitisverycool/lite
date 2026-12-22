@@ -217,13 +217,13 @@ The server's 10 s request deadline is longer than the initial 6 s response-start
 
 Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` only after a sync request succeeds (and a push never resets a pull failure streak, nor does `GET /v1/meta`).
 
-Some events show the server can be reached again. Then the client retries at once instead of waiting out the backoff. `Retry-After` is still honored, and `attempt` keeps counting until a sync request succeeds, so if the retry fails the next wait is longer.
+Some events show the server can be reached again. Then the client retries early instead of waiting out the backoff. `Retry-After` is still honored, and `attempt` keeps counting until a sync request succeeds, so if the retry fails the next wait is longer.
 
 | Event | Cuts the backoff short |
 |---|---|
 | App comes to the foreground, network changes from offline to online, pull to refresh, launch | Always |
-| Live `hello` | Once per failure streak (shared with `changed` and `ping`). The socket just connected, so a restart or proxy `502`/`503` recovers at once (and trims grown client jitter down to an active `Retry-After` floor), while a broken database with a flapping socket costs at most one extra retry per streak. |
-| Live `changed` or `ping`, or a ping frame | Once per failure streak (shared with `hello`), and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
+| Live `hello` | The first one in a failure streak retries at once. After that, a retry pulled forward by a live message starts at least `min(300 s, 1 s × 2^n)` after the previous one, where `n` is how many there have been in the streak. A `hello` that comes sooner moves the retry to the end of that gap, never later than it was already due. It never goes below an active `Retry-After` floor. The socket just connected, so a restart or proxy `502`/`503` recovers at once. A server that is going down can still deliver a last `hello` or `ping`, and that must not make the client ignore the `hello` after the restart. With a broken database and a flapping socket, the gaps grow until `hello` adds at most one retry every 5 minutes. |
+| Live `changed` or `ping`, or a ping frame | Once per failure streak, only if no `hello` has cut this streak short, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
 
 The live socket's own reconnect backoff works the same way the other way round: when a sync request succeeds while the socket waits to reconnect, it reconnects at once, at most once between two `hello`s. See [client rules](sync/live-and-watch.md#client-rules).
 

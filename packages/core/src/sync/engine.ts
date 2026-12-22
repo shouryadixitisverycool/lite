@@ -625,8 +625,10 @@ export class SyncEngine {
   private unreportedPulledRows = 0;
   /** The failure behind the current backoff got no HTTP response at all. */
   private backoffAfterNetworkError = false;
-  /** A live signal already cut this failure streak's backoff short. */
-  private reachableBypassUsed = false;
+  /** Retries that live signals pulled forward in this failure streak. */
+  private liveBypassCount = 0;
+  /** When the last of those retries started, or is due to start. */
+  private lastLiveBypassAtMs = 0;
   /** True once a pull fails in the current streak; sticky so pushes cannot reset it. */
   private pullFailedInStreak = false;
   /** Good-news signals that arrived while a cycle was already running. */
@@ -902,8 +904,9 @@ export class SyncEngine {
    * Marks the sync loop dirty. Starts immediately if idle, or bypasses client jitter
    * (while still honoring any server-mandated Retry-After floor) for
    * launch / foreground / online / manual_refresh triggers.
-   * live_hello bypasses once per failure streak; live_changed bypasses once per
-   * failure streak after a network error only (see noteServerReachable()).
+   * live_hello bypasses too, with growing gaps between bypasses in one failure
+   * streak (see takeHelloBypass()); live_changed bypasses once per failure
+   * streak after a network error only (see noteServerReachable()).
    */
   trigger(reason: SyncTriggerReason): void {
     this.markDirty(reason, null);
@@ -941,19 +944,54 @@ export class SyncEngine {
     void this.drainQueue();
   }
 
+  /**
+   * A hello means a socket just connected, so it may pull the retry forward.
+   * Returns true if the retry should run now. Otherwise the timer is moved to
+   * the earliest time allowed, or left alone if it's due by then anyway.
+   *
+   * The first bypass in a failure streak has no gap to wait for. After that,
+   * retries that live signals pulled forward start at least 2 s, 4 s, 8 s...
+   * apart, up to the backoff cap. A last hello from a server that is going down
+   * can use the first bypass, so the hello after the restart must still count.
+   * The gap is what keeps a server that says hello and then fails every request
+   * from being hammered.
+   */
   private takeHelloBypass(): boolean {
-    if (this.reachableBypassUsed) {
+    const nowMs = this.now();
+    const delayMs = Math.max(
+      this.getRemainingRetryAfterMs(),
+      this.getLiveBypassGapMs(nowMs),
+    );
+    if (delayMs > 0 && !this.retryExtendsPast(delayMs)) {
       return false;
     }
-    this.reachableBypassUsed = true;
+    this.liveBypassCount += 1;
+    this.lastLiveBypassAtMs = nowMs + delayMs;
+    if (delayMs > 0) {
+      this.scheduleRetryTimer(delayMs);
+      return false;
+    }
     return true;
   }
 
+  private getLiveBypassGapMs(nowMs: number): number {
+    if (this.liveBypassCount === 0) {
+      return 0;
+    }
+    const gapMs = Math.min(
+      this.backoffMaxMs,
+      this.backoffBaseMs * 2 ** this.liveBypassCount,
+    );
+    // Never more than one gap, even if the device clock was set back.
+    return Math.min(gapMs, this.lastLiveBypassAtMs + gapMs - nowMs);
+  }
+
   private takeReachableBypass(): boolean {
-    if (!this.backoffAfterNetworkError || this.reachableBypassUsed) {
+    if (!this.backoffAfterNetworkError || this.liveBypassCount > 0) {
       return false;
     }
-    this.reachableBypassUsed = true;
+    this.liveBypassCount = 1;
+    this.lastLiveBypassAtMs = this.now();
     return true;
   }
 
@@ -977,7 +1015,7 @@ export class SyncEngine {
   private resetBackoffStreak(): void {
     this.attempt = 0;
     this.backoffAfterNetworkError = false;
-    this.reachableBypassUsed = false;
+    this.liveBypassCount = 0;
     this.pullFailedInStreak = false;
   }
 
@@ -1036,24 +1074,21 @@ export class SyncEngine {
     const remainingFloor = this.getRemainingRetryAfterMs();
     if (remainingFloor > 0) {
       // Never bypass a server-mandated Retry-After floor; strip client jitter
-      // on immediate triggers, and once per streak on live_hello (only spending
-      // the token when the timer actually extends past the floor).
-      if (
-        isImmediateBypassTrigger(reason) ||
-        this.retryTimer === null ||
-        (reason === "live_hello" &&
-          this.retryExtendsPastFloor(remainingFloor) &&
-          this.takeHelloBypass())
-      ) {
+      // on immediate triggers, and as far as takeHelloBypass() allows on
+      // live_hello.
+      if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
         this.scheduleRetryTimer(remainingFloor);
+      } else if (reason === "live_hello") {
+        this.takeHelloBypass();
       }
       this.releaseWaiters();
       return;
     }
 
     if (this.retryTimer !== null) {
-      // A live `hello` cuts backoff short once per failure streak; `changed`
-      // does so only after a network error, like noteServerReachable().
+      // A live `hello` cuts backoff short, now or as soon as takeHelloBypass()
+      // allows; `changed` does so once per failure streak and only after a
+      // network error, like noteServerReachable().
       const bypass =
         isImmediateBypassTrigger(reason) ||
         (reason === "live_hello" && this.takeHelloBypass()) ||
@@ -1363,22 +1398,19 @@ export class SyncEngine {
     }
   }
 
-  private retryExtendsPastFloor(floorMs: number): boolean {
+  private retryExtendsPast(delayMs: number): boolean {
     return (
-      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + floorMs
+      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + delayMs
     );
   }
 
   private shouldFollowUpAfterBackoff(): boolean {
     const floor = this.getRemainingRetryAfterMs();
     if (floor > 0) {
-      if (
-        this.pendingImmediateBypass ||
-        (this.pendingHelloSignal &&
-          this.retryExtendsPastFloor(floor) &&
-          this.takeHelloBypass())
-      ) {
+      if (this.pendingImmediateBypass) {
         this.scheduleRetryTimer(floor);
+      } else if (this.pendingHelloSignal) {
+        this.takeHelloBypass();
       }
       return false;
     }
