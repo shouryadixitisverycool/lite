@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   createServerInvite,
@@ -26,7 +27,7 @@ const META: Reply = {
   body: {
     version: "0.1.0",
     commit: "abc",
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     minProtocolVersion: 1,
   },
 };
@@ -94,7 +95,9 @@ describe("signIn", () => {
       "GET https://lite.example.test/v1/meta",
       "POST https://lite.example.test/v1/login",
     ]);
-    expect(server.calls[1]?.headers["X-Lite-Protocol"]).toBe("1");
+    expect(server.calls[1]?.headers["X-Lite-Protocol"]).toBe(
+      String(PROTOCOL_VERSION),
+    );
     expect(server.calls[1]?.body).toEqual({
       username: "test_lifter",
       password: "correct horse",
@@ -172,8 +175,8 @@ describe("a bad server URL fails at /v1/meta, before any password is sent", () =
         status: 200,
         body: {
           ...(META.body as object),
-          minProtocolVersion: 2,
-          protocolVersion: 2,
+          minProtocolVersion: PROTOCOL_VERSION + 1,
+          protocolVersion: PROTOCOL_VERSION + 1,
         },
       },
       "This server needs a newer version of lite. Update the app.",
@@ -268,7 +271,9 @@ describe("signUp", () => {
       ok: true,
       session: { serverUrl: "https://lite.example.test", ...SESSION },
     });
-    expect(server.calls[1]?.headers["X-Lite-Protocol"]).toBe("1");
+    expect(server.calls[1]?.headers["X-Lite-Protocol"]).toBe(
+      String(PROTOCOL_VERSION),
+    );
     expect(server.calls[1]?.body).toEqual({
       inviteCode: "ABCD-EFGH",
       username: "test_lifter",
@@ -346,7 +351,7 @@ describe("signOut", () => {
         method: "POST",
         headers: {
           Authorization: "Bearer secret-bearer-token",
-          "X-Lite-Protocol": "1",
+          "X-Lite-Protocol": String(PROTOCOL_VERSION),
         },
       },
     ]);
@@ -420,7 +425,7 @@ describe("listDevices", () => {
       method: "GET",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -516,7 +521,7 @@ describe("revokeDevice", () => {
       method: "DELETE",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });
@@ -582,7 +587,7 @@ describe("createServerInvite", () => {
       method: "POST",
       headers: {
         Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": "1",
+        "X-Lite-Protocol": String(PROTOCOL_VERSION),
       },
     });
   });

@@ -15,10 +15,10 @@ import {
   type MetaResponse,
   PROTOCOL_VERSION,
   type PullResponse,
-  resolveEffectiveSides,
   type PushRequest,
   type PushResponse,
   reactionId,
+  resolveEffectiveSides,
   SyncEngine,
   selectFriendActivity,
   type Uuid,
@@ -799,13 +799,9 @@ describe("lite-server x @lite/core contract", {
   test("a sides override reaches a second device and a friend, and clears to null", async () => {
     const workoutId = uuidv7();
     const entryId = uuidv7();
-    const customId = uuidv7();
+    const customId = aliceCustomExerciseId;
     await alicePhone.write(async (tx, w) => {
-      await w.createCustomExercise(tx, customId, {
-        name: "Meadows Row",
-        kind: "weightReps",
-        sides: 2,
-      });
+      await w.patchCustomExercise(tx, customId, { sides: 2 });
       await w.createWorkout(tx, workoutId, {
         title: "Rows",
         startedAt: "2026-12-14T17:00:00.000Z",
@@ -862,6 +858,11 @@ describe("lite-server x @lite/core contract", {
       w.patchCustomExercise(tx, customId, { sides: 1 }),
     );
     await expectSides(null, 1, 1);
+
+    // Later scenarios count Alice's workouts on Bob's phone.
+    await alicePhone.write((tx, w) => w.deleteRow(tx, "workout", workoutId));
+    await alicePhone.sync();
+    await bobPhone.settle();
   });
 
   test("a delete on one device beats an offline set on another", async () => {

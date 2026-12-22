@@ -107,6 +107,7 @@ export async function seedFakeFriends(
     primaryMuscles: ["abdominals", "quadriceps"],
     secondaryMuscles: [],
     archived: false,
+    sides: 1,
     syncError: false,
   });
 
@@ -296,6 +297,7 @@ export async function seedFakeFriends(
         supersetGroup: e.superset ?? null,
         restSeconds: null,
         notes: e.notes ?? null,
+        sides: null,
         syncError: false,
       };
       await tx.upsertEntry(entry);

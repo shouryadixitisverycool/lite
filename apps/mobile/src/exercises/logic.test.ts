@@ -43,6 +43,7 @@ function custom(
     primaryMuscles: ["quadriceps"],
     secondaryMuscles: ["glutes"],
     archived: false,
+    sides: 1,
     syncError: false,
     ...extra,
   };

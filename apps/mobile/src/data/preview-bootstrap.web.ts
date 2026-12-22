@@ -76,6 +76,7 @@ async function seedPreviewActiveWorkout(
     supersetGroup: null,
     restSeconds: 120,
     notes: null,
+    sides: null,
     syncError: false,
   });
 
@@ -137,6 +138,7 @@ async function seedPreviewActiveWorkout(
     supersetGroup: null,
     restSeconds: 90,
     notes: null,
+    sides: null,
     syncError: false,
   });
 
