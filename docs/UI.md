@@ -108,7 +108,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
 - "Rest timer" in the exercise's menu picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
-- Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out forgets them all.
+- Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
 - The remembered rests and the default stay on the phone. So the watch rests as the routine says, or else 1:30.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest. The watch doesn't follow it.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
