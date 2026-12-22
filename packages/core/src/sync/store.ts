@@ -6,6 +6,7 @@ import {
   MAX_ROUTINE_EXERCISES,
   MAX_ROUTINE_SETS_PER_EXERCISE,
   MAX_TITLE_LENGTH,
+  WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import {
   createUuidv7Generator,
@@ -40,11 +41,13 @@ import type {
   SyncEntity,
   Timestamp,
   Uuid,
+  Weekday,
   WeightUnit,
   WorkoutCreateFields,
   WorkoutSource,
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { normalizeWeekdays } from "../protocol/weekdays.ts";
 
 export interface StoredProfile {
   id: Uuid;
@@ -136,6 +139,8 @@ export interface StoredRoutine {
   position: number;
   notes: string | null;
   exercises: RoutineExerciseTemplate[];
+  /** Ascending. Empty means unscheduled. */
+  weekdays: Weekday[];
   syncError: boolean;
 }
 
@@ -186,6 +191,11 @@ export interface OutboxEntry {
   /** Local-only ancestry hints (never sent on the wire) used for cascading deleted rejections. */
   parentWorkoutId?: Uuid | null;
   parentEntryId?: Uuid | null;
+  /**
+   * The oldest protocol version that knows this op. Missing means any. The op
+   * is held while the server speaks less, and later ops pass it.
+   */
+  minProtocol?: number;
 }
 
 export interface SyncMetadata {
@@ -253,6 +263,15 @@ export interface SyncStoreTx {
   // Outbox
   /** Returns pending outbox rows strictly ordered by `seq ASC`. */
   listOutbox(limit?: number): Promise<OutboxEntry[]>;
+  /**
+   * Like `listOutbox`, without ops held back from a server at
+   * `protocolVersion`. The limit counts only the ops returned, so held ops
+   * can't hide later ones. Use `listOutbox` to protect local values.
+   */
+  listSendableOutbox(
+    protocolVersion: number,
+    limit?: number,
+  ): Promise<OutboxEntry[]>;
   appendOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
   /** Like `appendOutbox`, but the op is sent before everything already queued. */
   prependOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
@@ -656,10 +675,21 @@ const ROUTINE_FIELDS = [
   "position",
   "notes",
   "exercises",
+  "weekdays",
 ] as const;
 const BODY_WEIGHT_FIELDS = ["measuredAt", "weightG"] as const;
 const REACTION_FIELDS = ["workoutId", "setId", "emoji", "removed"] as const;
 const COMMENT_FIELDS = ["workoutId", "text"] as const;
+
+function readWeekdays(value: unknown): Weekday[] {
+  const days = normalizeWeekdays(value);
+  if (days === null) {
+    throw new Error(
+      "routine.weekdays must be different integers from 1 (Monday) to 7 (Sunday)",
+    );
+  }
+  return days;
+}
 
 export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
   const ownerId = options.ownerId;
@@ -690,6 +720,9 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       kind: "upsert",
       fields,
       createdAt: now(),
+      ...(entity === "routine" && "weekdays" in fields
+        ? { minProtocol: WEEKDAYS_PROTOCOL_VERSION }
+        : {}),
       ...(ancestry?.parentWorkoutId !== undefined
         ? { parentWorkoutId: ancestry.parentWorkoutId }
         : {}),
@@ -1137,6 +1170,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertIntRange("position", fields.position, 0, Number.MAX_SAFE_INTEGER);
       assertOptionalNotes(fields.notes);
       assertRoutineExercises(fields.exercises);
+      const weekdays = readWeekdays(fields.weekdays ?? []);
       await tx.upsertRoutine({
         id,
         ownerId,
@@ -1146,9 +1180,17 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         position: fields.position,
         notes: fields.notes ?? null,
         exercises: fields.exercises,
+        weekdays,
         syncError: false,
       });
-      return enqueueUpsert(tx, "routine", id, sanitized);
+      // Older servers reject `weekdays`, so it goes in its own op, which can
+      // wait while the routine itself syncs.
+      const { weekdays: _, ...create } = sanitized;
+      const created = await enqueueUpsert(tx, "routine", id, create);
+      if (weekdays.length > 0) {
+        await enqueueUpsert(tx, "routine", id, { weekdays });
+      }
+      return created;
     },
 
     async patchRoutine(tx, id, fields) {
@@ -1169,6 +1211,16 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       if (fields.exercises !== undefined) {
         assertRoutineExercises(fields.exercises);
       }
+      const weekdays =
+        fields.weekdays !== undefined
+          ? readWeekdays(fields.weekdays)
+          : undefined;
+      if (weekdays !== undefined) {
+        if (Object.keys(sanitized).length > 1) {
+          throw new Error("routine.weekdays must be patched on its own");
+        }
+        sanitized.weekdays = weekdays;
+      }
       await tx.upsertRoutine({
         ...existing,
         ...(fields.name !== undefined ? { name: fields.name } : {}),
@@ -1178,6 +1230,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         ...(fields.exercises !== undefined
           ? { exercises: fields.exercises }
           : {}),
+        ...(weekdays !== undefined ? { weekdays } : {}),
       });
       return enqueueUpsert(tx, "routine", id, sanitized);
     },
@@ -1362,6 +1415,12 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           const routine = await tx.getRoutine(id);
           if (routine) assertOwned("routine", routine.ownerId, ownerId);
           await tx.deleteRoutine(id);
+          // An older server would never take these, so they'd outlive the row.
+          await tx.deleteOutboxByOpIds(
+            (await tx.listOutbox())
+              .filter((op) => op.rowId === id && op.minProtocol !== undefined)
+              .map((op) => op.opId),
+          );
           break;
         }
         case "routineFolder": {

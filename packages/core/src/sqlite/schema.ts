@@ -314,6 +314,17 @@ CREATE TABLE people (
 );
 `,
   },
+  {
+    version: 7,
+    // Routine weekdays. Existing routines stay unscheduled. `min_protocol` is
+    // the oldest server version that knows an op; the partial index counts the
+    // few ops that may have to wait without scanning the outbox.
+    sql: `
+ALTER TABLE routines ADD COLUMN weekdays_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE outbox ADD COLUMN min_protocol INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX outbox_min_protocol ON outbox (min_protocol) WHERE min_protocol > 1;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

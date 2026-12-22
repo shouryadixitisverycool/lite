@@ -1,4 +1,8 @@
-import { MAX_PUSH_OPS, TARGET_PUSH_BYTES } from "../protocol/constants.ts";
+import {
+  MAX_PUSH_OPS,
+  PROTOCOL_VERSION,
+  TARGET_PUSH_BYTES,
+} from "../protocol/constants.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type {
   DeletableEntity,
@@ -17,6 +21,7 @@ import type {
   Uuid,
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type {
   OutboxEntry,
   StoredBodyWeight,
@@ -47,6 +52,8 @@ export interface PendingOpSummary {
   deleteIds: Set<Uuid>;
   upsertIds: Set<Uuid>;
   upsertFields: Map<Uuid, Set<string>>;
+  /** Rows with at least one op the server can take now. */
+  sendableIds: Set<Uuid>;
 }
 
 export interface PullPageCounts {
@@ -136,14 +143,19 @@ export function buildPushBatch(
 
 export function summarizePendingOps(
   outbox: readonly OutboxEntry[],
+  protocolVersion: number = PROTOCOL_VERSION,
 ): PendingOpSummary {
   const rowIds = new Set<Uuid>();
   const deleteIds = new Set<Uuid>();
   const upsertIds = new Set<Uuid>();
   const upsertFields = new Map<Uuid, Set<string>>();
+  const sendableIds = new Set<Uuid>();
 
   for (const entry of outbox) {
     rowIds.add(entry.rowId);
+    if ((entry.minProtocol ?? 1) <= protocolVersion) {
+      sendableIds.add(entry.rowId);
+    }
     if (entry.kind === "delete") {
       deleteIds.add(entry.rowId);
     } else if (entry.fields) {
@@ -168,7 +180,7 @@ export function summarizePendingOps(
     upsertFields.delete(deletedId);
   }
 
-  return { rowIds, deleteIds, upsertIds, upsertFields };
+  return { rowIds, deleteIds, upsertIds, upsertFields, sendableIds };
 }
 
 export function countPullPageRows(page: PullResponse): PullPageCounts {
@@ -526,6 +538,13 @@ export async function applyRoutineRow(
     position: pickField(existing, row.position, fields, "position"),
     notes: pickField(existing, row.notes, fields, "notes"),
     exercises: pickField(existing, row.exercises, fields, "exercises"),
+    weekdays: pickField(
+      existing,
+      // Missing from an older server, which doesn't mean the days are gone.
+      normalizeWeekdays(row.weekdays) ?? existing?.weekdays ?? [],
+      fields,
+      "weekdays",
+    ),
     syncError: existing?.syncError ?? false,
   };
   await tx.upsertRoutine(next);
@@ -627,7 +646,12 @@ async function applyTombstone(
 ): Promise<void> {
   const { entity, id } = tombstone;
   if (pending.rowIds.has(id)) {
-    return;
+    if (pending.sendableIds.has(id)) {
+      return;
+    }
+    // Every pending op is held for a newer server, so no push would ever
+    // report this delete back. The delete wins now, as it would there.
+    await tx.deleteOutboxByRowIds([id]);
   }
 
   switch (entity) {
@@ -680,6 +704,8 @@ async function applyTombstone(
 export interface ApplyPullPageOptions {
   wasNoCursor: boolean;
   serverClockOffsetMs: number;
+  /** The version spoken with the server. Defaults to this build's. */
+  protocolVersion?: number;
 }
 
 /**
@@ -693,7 +719,7 @@ export async function applyPullPageInTx(
 ): Promise<PullPageCounts> {
   // Read pending ops inside the transaction to prevent TOCTOU races with local writes.
   const outbox = await tx.listOutbox();
-  const pending = summarizePendingOps(outbox);
+  const pending = summarizePendingOps(outbox, options.protocolVersion);
 
   // 1. If reset is true, delete every synced row except rows with pending ops or sync_error,
   //    plus the workouts and entries those rows belong to.

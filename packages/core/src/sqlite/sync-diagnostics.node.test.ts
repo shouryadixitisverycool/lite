@@ -26,6 +26,7 @@ describe("SQLite sync diagnostics", () => {
     );
     expect(diag).toEqual({
       pendingOutboxCount: 0,
+      heldOutboxCount: 0,
       firstSyncDone: false,
       hevyDeletedSkippedCount: 0,
       totalErrorCount: 0,
@@ -238,7 +239,7 @@ describe("SQLite sync diagnostics", () => {
     };
 
     await readSyncDiagnostics(recording, { ownerId: SAM });
-    expect(statements).toHaveLength(5);
+    expect(statements).toHaveLength(6);
 
     const plansBySql = statements.map((sql) => {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
@@ -271,6 +272,12 @@ describe("SQLite sync diagnostics", () => {
     expect(outboxPlan?.details.some((d) => d.includes("COVERING INDEX"))).toBe(
       true,
     );
+
+    // The held count reads only held ops.
+    const heldPlan = plansBySql.find((p) => p.sql.includes("min_protocol > 1"));
+    expect(
+      heldPlan?.details.some((d) => d.includes("outbox_min_protocol")),
+    ).toBe(true);
 
     // sync_errors COUNT(*) must also use its covering index.
     const errCountPlan = plansBySql.find((p) =>

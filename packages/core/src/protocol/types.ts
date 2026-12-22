@@ -163,6 +163,9 @@ export interface RoutineExerciseTemplate {
   sets: RoutineSetTemplate[];
 }
 
+/** An ISO weekday: 1 is Monday, 7 is Sunday. */
+export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
 export interface PullRoutine {
   id: Uuid;
   ownerId: Uuid;
@@ -172,6 +175,8 @@ export interface PullRoutine {
   position: number;
   notes: string | null;
   exercises: RoutineExerciseTemplate[];
+  /** Missing on servers older than WEEKDAYS_PROTOCOL_VERSION. Empty means unscheduled. */
+  weekdays?: Weekday[];
 }
 
 export interface PullBodyWeight {
@@ -321,6 +326,7 @@ export interface RoutineCreateFields {
   exercises: RoutineExerciseTemplate[];
   folderId?: Uuid | null;
   notes?: string | null;
+  weekdays?: Weekday[];
 }
 
 export interface RoutinePatch {
@@ -329,6 +335,7 @@ export interface RoutinePatch {
   position?: number;
   notes?: string | null;
   exercises?: RoutineExerciseTemplate[];
+  weekdays?: Weekday[];
 }
 
 export interface BodyWeightCreateFields {
