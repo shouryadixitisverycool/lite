@@ -92,11 +92,13 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             </Text>
           )}
         </View>
-        <IconButton
-          icon="more_horiz"
-          label={`Options for ${name}`}
-          onPress={() => onMenu(exercise.key)}
-        />
+        <View style={styles.menu}>
+          <IconButton
+            icon="more_horiz"
+            label={`Options for ${name}`}
+            onPress={() => onMenu(exercise.key)}
+          />
+        </View>
       </View>
 
       <View style={styles.chips}>
@@ -134,11 +136,14 @@ export const ExerciseBlock = memo(function ExerciseBlock({
       )}
 
       <View style={styles.table}>
-        {exercise.sets.length > 0 && columns.length > 0 && (
+        {exercise.sets.length > 0 && (
           <View
             style={styles.setRow}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
+            // The inputs' labels already say the column.
+            importantForAccessibility={
+              columns.length > 0 ? "no-hide-descendants" : "auto"
+            }
+            accessibilityElementsHidden={columns.length > 0}
           >
             <Text style={[styles.colLabel, styles.colSet]}>Set</Text>
             {columns.map((column) => (
@@ -146,6 +151,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 {column === "weight" ? unit : "Reps"}
               </Text>
             ))}
+            {columns.length === 0 && (
+              <Text style={[styles.colLabel, styles.colField]}>
+                Logged in the workout
+              </Text>
+            )}
           </View>
         )}
         {exercise.sets.map((s, i) => {
@@ -211,7 +221,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 <Text style={[styles.colField, styles.timed]}>
                   {s.durationS && s.distanceM === null
                     ? clockLabel(s.durationS)
-                    : "Logged in the workout"}
+                    : "–"}
                 </Text>
               )}
             </View>
@@ -315,9 +325,10 @@ const useStyles = themedStyles((c) => ({
     gap: 12,
     backgroundColor: c.surface,
   },
-  // The menu's 48 box reaches past the padding, so its dots line up with the sets.
-  head: { flexDirection: "row", alignItems: "flex-start", marginRight: -12 },
-  headText: { flex: 1, gap: 2 },
+  head: { flexDirection: "row", alignItems: "flex-start" },
+  // The 48 button reaches into the padding, so its dots line up with the name and the sets.
+  menu: { margin: -12 },
+  headText: { flex: 1, gap: 2, marginRight: 12 },
   name: { fontSize: 18, fontWeight: "700" },
   subtitle: { fontSize: 14, color: c.muted },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
@@ -339,7 +350,10 @@ const useStyles = themedStyles((c) => ({
   input: {
     minHeight: 48,
     borderRadius: 8,
-    paddingHorizontal: 8,
+    // Always there, so focus doesn't change the cell's width.
+    borderWidth: 2,
+    borderColor: c.background,
+    paddingHorizontal: 6,
     fontFamily: fonts.semiBold,
     fontSize: 18,
     textAlign: "center",
@@ -350,9 +364,9 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 0,
     textAlignVertical: "center",
   },
-  focused: { borderWidth: 2, borderColor: c.text },
-  invalid: { borderWidth: 1.5, borderColor: c.error },
-  timed: { fontSize: 15, color: c.muted, paddingHorizontal: 8 },
+  focused: { borderColor: c.text },
+  invalid: { borderWidth: 2, borderColor: c.error },
+  timed: { fontSize: 18, fontWeight: "600", textAlign: "center" },
   addSet: { flexDirection: "row", gap: 4 },
   addSetText: { fontSize: 15, fontWeight: "600" },
   disabled: { opacity: 0.5 },

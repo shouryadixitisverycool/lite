@@ -68,6 +68,8 @@ const useStyles = themedStyles((c, dark) => ({
   focused: { borderWidth: 2, borderColor: c.text },
   input: {
     flex: 1,
+    // React Native Web sizes an input by its text and would push it out of the box.
+    minWidth: 0,
     fontFamily: fonts.regular,
     fontSize: 16,
     paddingVertical: 10,

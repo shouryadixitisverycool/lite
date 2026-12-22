@@ -66,6 +66,8 @@ const useStyles = themedStyles((c, dark) => ({
     flexDirection: "row",
     gap: 2,
     minHeight: 36,
+    // A long folder name is cut short instead of running off the screen.
+    maxWidth: "100%",
     paddingHorizontal: 14,
     borderRadius: 8,
     borderWidth: 1.5,

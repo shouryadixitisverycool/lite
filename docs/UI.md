@@ -33,6 +33,17 @@ Every app in the research shows the same row: last time's values greyed out, and
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
+## Editing a routine
+
+- Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a window under 700 tall, the bar hides so the sets keep the room.
+- Folder and rest are one chip each, showing the current value. The chip opens a sheet with every choice on screen.
+- A note is a "Note" chip until it has text. Then its field shows.
+- An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
+- Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
+- The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
+- The keyboard's next key goes from weight to reps, then to the next set. The list scrolls so the keyboard never covers the focused field.
+- When Save finds a problem, it plays the reject haptic, marks the field and scrolls to that exercise.
+
 ## Entering weight and reps: `NumberStepper`
 
 Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
@@ -189,7 +200,7 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- Routines and the rest of the routine editor.
+- The routines list.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions

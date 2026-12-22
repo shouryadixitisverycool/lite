@@ -26,6 +26,7 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -81,6 +82,8 @@ type Loaded =
 
 const FOLDER_GONE =
   "That folder was deleted on another device. Pick another, or save without one.";
+/** Under this height, the buttons at the bottom leave too little room above the keyboard. */
+const SHORT_WINDOW = 700;
 const NO_MESSAGES: readonly string[] = [];
 const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
@@ -105,6 +108,7 @@ export default function RoutineEditorScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const { bottom } = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const routineId = params.id;
   const catalog = useExerciseCatalog();
@@ -574,37 +578,39 @@ export default function RoutineEditorScreen() {
           ))}
         </ScrollView>
       </View>
-      <View
-        style={[
-          styles.footer,
-          // The keyboard already covers the system's bar.
-          { paddingBottom: 8 + (keyboard.open ? 0 : bottom) },
-        ]}
-      >
-        {problems.length > 0 && (
-          <FieldError message="Fix the marked fields to save." />
-        )}
-        <View style={styles.footerButtons}>
-          <View style={empty ? styles.grow : styles.shrink}>
-            <Button
-              haptic="none"
-              label="Add exercises"
-              kind={empty ? "primary" : "secondary"}
-              disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES}
-              onPress={() => setPicking(true)}
-            />
-          </View>
-          <View style={empty ? styles.shrink : styles.grow}>
-            <Button
-              haptic="none"
-              label="Save"
-              kind={empty ? "secondary" : "primary"}
-              busy={saving}
-              onPress={() => void save()}
-            />
+      {!(keyboard.open && height < SHORT_WINDOW) && (
+        <View
+          style={[
+            styles.footer,
+            // The keyboard already covers the system's bar.
+            { paddingBottom: 8 + (keyboard.open ? 0 : bottom) },
+          ]}
+        >
+          {problems.length > 0 && (
+            <FieldError message="Fix the marked fields to save." />
+          )}
+          <View style={styles.footerButtons}>
+            <View style={empty ? styles.grow : styles.shrink}>
+              <Button
+                haptic="none"
+                label="Add exercises"
+                kind={empty ? "primary" : "secondary"}
+                disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES}
+                onPress={() => setPicking(true)}
+              />
+            </View>
+            <View style={empty ? styles.shrink : styles.grow}>
+              <Button
+                haptic="none"
+                label="Save"
+                kind={empty ? "secondary" : "primary"}
+                busy={saving}
+                onPress={() => void save()}
+              />
+            </View>
           </View>
         </View>
-      </View>
+      )}
       <Sheet visible={sheet !== null} onClose={closeSheet}>
         {shownSheet?.kind === "folder" && (
           <FolderActions
