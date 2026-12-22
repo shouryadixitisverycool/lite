@@ -1136,7 +1136,12 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
         completedAt: "2026-12-05T10:20:00.000Z",
         reps: 8, // explicit override wins over lookup's 5
         lookupPreviousPerformance: async (_tx, _wid, queries) =>
-          new Map(queries.map((q) => [q.setId, { weightG: 120_000, reps: 5 }])),
+          new Map(
+            queries.map((q) => [
+              q.setId,
+              { weightG: 120_000, reps: 5, durationS: null },
+            ]),
+          ),
       }),
     );
     expect(hintedRes).toEqual({
@@ -1146,6 +1151,45 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
     expect(memStore.listSets(w2).find((s) => s.id === sHinted)).toMatchObject({
       weightG: 120_000,
       reps: 8,
+    });
+
+    // A timed exercise's set takes only the time.
+    const [plank, ePlank, sPlank] = [nextId(), nextId(), nextId()];
+    await memStore.transaction(async (tx) => {
+      await writer.createCustomExercise(tx, plank, {
+        name: "Wall sit",
+        kind: "duration",
+      });
+      await writer.createEntry(tx, ePlank, {
+        workoutId: w2,
+        exerciseId: plank,
+        position: 9,
+      });
+      await writer.createSet(tx, sPlank, {
+        workoutId: w2,
+        entryId: ePlank,
+        position: 0,
+      });
+    });
+    await memStore.transaction((tx) =>
+      completeSetReturningPrs(tx, writer, undefined, {
+        ownerId: SAM,
+        setId: sPlank,
+        completedAt: "2026-12-05T10:25:00.000Z",
+        lookupPreviousPerformance: async (_tx, _wid, queries) =>
+          new Map(
+            queries.map((q) => [
+              q.setId,
+              { weightG: 5_000, reps: 3, durationS: 65 },
+            ]),
+          ),
+      }),
+    );
+    expect(memStore.listSets(w2).find((s) => s.id === sPlank)).toMatchObject({
+      weightG: null,
+      reps: null,
+      durationS: 65,
+      completedAt: "2026-12-05T10:25:00.000Z",
     });
   });
 

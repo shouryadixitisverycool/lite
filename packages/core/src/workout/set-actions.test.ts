@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LIBRARY_EXERCISES } from "../library/catalog.ts";
 import type { ExerciseKind, PrKind, Uuid } from "../protocol/types.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
 import { createLocalWriter, type StoredWorkoutSet } from "../sync/store.ts";
@@ -9,12 +10,16 @@ import {
   type PreviousPerformance,
   type PreviousPerformanceQuery,
 } from "./previous-performance.ts";
-import { createSetActions, RepsMissingError } from "./set-actions.ts";
+import {
+  createSetActions,
+  RepsMissingError,
+  TimeMissingError,
+} from "./set-actions.ts";
 
 const AT = "2026-12-15T09:30:00.000Z";
 
 /** A lookup that answers from a fixed table keyed by setNumber and records every call. */
-function stubLookup(bySetNumber: Record<number, PreviousPerformance>) {
+function stubLookup(bySetNumber: Record<number, Partial<PreviousPerformance>>) {
   const calls: Array<{ workoutId: Uuid; queries: PreviousPerformanceQuery[] }> =
     [];
   const lookup: LookupPreviousPerformance = async (_tx, workoutId, queries) => {
@@ -22,7 +27,9 @@ function stubLookup(bySetNumber: Record<number, PreviousPerformance>) {
     const out = new Map<Uuid, PreviousPerformance>();
     for (const q of queries) {
       const p = bySetNumber[q.setNumber];
-      if (p) out.set(q.setId, p);
+      if (p) {
+        out.set(q.setId, { weightG: null, reps: null, durationS: null, ...p });
+      }
     }
     return out;
   };
@@ -30,8 +37,12 @@ function stubLookup(bySetNumber: Record<number, PreviousPerformance>) {
 }
 
 async function setup(
-  previous: Record<number, PreviousPerformance>,
-  sets: Array<{ weightG: number | null; reps: number | null }>,
+  previous: Record<number, Partial<PreviousPerformance>>,
+  sets: Array<{
+    weightG: number | null;
+    reps: number | null;
+    durationS?: number | null;
+  }>,
   kind?: ExerciseKind,
 ) {
   const store = new MemorySyncStore();
@@ -152,12 +163,27 @@ describe("completeSet fills empty weight and reps from the previous performance"
     expect(t.store.getOutbox()).toHaveLength(opsBefore);
   });
 
-  it("completes a duration exercise's set with no reps", async () => {
-    const t = await setup({}, [{ weightG: null, reps: null }], "duration");
-    await t.store.transaction((tx) =>
-      t.actions.completeSet(tx, S(t.fx, 0, 0), AT),
-    );
-    expect(t.row(0)).toMatchObject({ reps: null, completedAt: AT });
+  it("never fills or asks for a time outside timed exercises", async () => {
+    for (const kind of [
+      "weightReps",
+      "weightDuration",
+      "distanceDuration",
+    ] as const) {
+      const t = await setup(
+        { 1: { weightG: 50_000, reps: 5, durationS: 60 } },
+        [{ weightG: null, reps: null }],
+        kind,
+      );
+      await t.store.transaction((tx) =>
+        t.actions.completeSet(tx, S(t.fx, 0, 0), AT),
+      );
+      expect(t.lastOp(0)?.fields).toEqual({
+        completedAt: AT,
+        prKinds: [],
+        weightG: 50_000,
+        reps: 5,
+      });
+    }
   });
 
   it("uncompleteSet keeps filled values", async () => {
@@ -173,6 +199,102 @@ describe("completeSet fills empty weight and reps from the previous performance"
       reps: 10,
       completedAt: null,
     });
+  });
+});
+
+it.each(["weightDuration", "distanceDuration"] as const)(
+  "completeSet logs an empty %s set with no last time",
+  async (kind) => {
+    const t = await setup({}, [{ weightG: null, reps: null }], kind);
+    await t.store.transaction((tx) =>
+      t.actions.completeSet(tx, S(t.fx, 0, 0), AT),
+    );
+    expect(t.lastOp(0)?.fields).toEqual({ completedAt: AT, prKinds: [] });
+  },
+);
+
+describe("completeSet on a timed exercise", () => {
+  const complete = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.store.transaction((tx) => t.actions.completeSet(tx, S(t.fx, 0, 0), AT));
+
+  it.each([null, 0])(
+    "logs last time's time, and nothing else, when the set's is %s",
+    async (durationS) => {
+      const t = await setup(
+        { 1: { weightG: 5_000, reps: 3, durationS: 65 } },
+        [{ weightG: null, reps: null, durationS }],
+        "duration",
+      );
+      await complete(t);
+      expect(t.lastOp(0)?.fields).toEqual({
+        completedAt: AT,
+        prKinds: [],
+        durationS: 65,
+      });
+      expect(t.prSeen.at(-1)).toMatchObject({ durationS: 65, reps: null });
+      expect(t.row(0)).toMatchObject({ durationS: 65, completedAt: AT });
+    },
+  );
+
+  it("knows a timed exercise from the library", async () => {
+    const t = await setup({ 1: { durationS: 65 } }, []);
+    const plank = LIBRARY_EXERCISES.find((e) => e.kind === "duration");
+    if (!plank) throw new Error("no timed exercise in the library");
+    const entryId = "0193c8a1-0000-7000-8000-0000000000a1";
+    const setId = "0193c8a1-0000-7000-8000-0000000000a2";
+    await t.store.transaction(async (tx) => {
+      const { workoutId } = t.fx;
+      await t.writer.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId: plank.id,
+        position: 5,
+      });
+      await t.writer.createSet(tx, setId, { workoutId, entryId, position: 0 });
+      await t.actions.completeSet(tx, setId, AT);
+    });
+    expect(t.store.listSets().find((s) => s.id === setId)).toMatchObject({
+      durationS: 65,
+      completedAt: AT,
+    });
+  });
+
+  it("fills the time of a set that already has weight and reps", async () => {
+    const t = await setup(
+      { 1: { durationS: 65 } },
+      [{ weightG: 0, reps: 0 }],
+      "duration",
+    );
+    await complete(t);
+    expect(t.row(0)).toMatchObject({ weightG: 0, reps: 0, durationS: 65 });
+  });
+
+  it("keeps an entered time and skips the lookup", async () => {
+    const t = await setup(
+      { 1: { durationS: 65 } },
+      [{ weightG: null, reps: null, durationS: 40 }],
+      "duration",
+    );
+    await complete(t);
+    expect(t.calls).toEqual([]);
+    expect(t.lastOp(0)?.fields).toEqual({ completedAt: AT, prKinds: [] });
+    expect(t.row(0)).toMatchObject({ durationS: 40 });
+  });
+
+  it.each([
+    ["no time and no last time", null, {}],
+    ["0 and no last time", 0, {}],
+    ["no time and a last time of 0", null, { 1: { durationS: 0 } }],
+    ["reps but no time", null, { 1: { reps: 8 } }],
+  ])("refuses a set with %s, and writes nothing", async (_, own, previous) => {
+    const t = await setup(
+      previous,
+      [{ weightG: null, reps: 8, durationS: own }],
+      "duration",
+    );
+    const opsBefore = t.store.getOutbox().length;
+    await expect(complete(t)).rejects.toBeInstanceOf(TimeMissingError);
+    expect(t.row(0)).toMatchObject({ durationS: own, completedAt: null });
+    expect(t.store.getOutbox()).toHaveLength(opsBefore);
   });
 });
 
@@ -198,19 +320,30 @@ describe("planCompletions", () => {
     expect(t.calls).toHaveLength(1);
     expect(t.calls[0]?.queries.map((q) => q.setNumber)).toEqual([1, 3]);
     expect([...plan.values()]).toEqual([
-      { weightG: 1, reps: 1, weightFromPrevious: true, repsFromPrevious: true },
+      {
+        weightG: 1,
+        reps: 1,
+        durationS: null,
+        weightFromPrevious: true,
+        repsFromPrevious: true,
+        durationFromPrevious: false,
+      },
       {
         weightG: 5,
         reps: 5,
+        durationS: null,
         weightFromPrevious: false,
         repsFromPrevious: false,
+        durationFromPrevious: false,
       },
       // No previous for set 3: stays as entered.
       {
         weightG: null,
         reps: 3,
+        durationS: null,
         weightFromPrevious: false,
         repsFromPrevious: false,
+        durationFromPrevious: false,
       },
     ]);
   });
@@ -234,23 +367,34 @@ describe("fillFromPrevious", () => {
   it("a null in the previous set fills nothing for that field", () => {
     expect(
       fillFromPrevious(
-        { weightG: null, reps: null },
-        { weightG: null, reps: 8 },
+        { weightG: null, reps: null, durationS: null },
+        { weightG: null, reps: 8, durationS: 60 },
+        false,
       ),
     ).toEqual({
       weightG: null,
       reps: 8,
+      durationS: null,
       weightFromPrevious: false,
       repsFromPrevious: true,
+      durationFromPrevious: false,
     });
   });
 
   it("no previous leaves the set as is", () => {
-    expect(fillFromPrevious({ weightG: 3, reps: null }, undefined)).toEqual({
+    expect(
+      fillFromPrevious(
+        { weightG: 3, reps: null, durationS: null },
+        undefined,
+        false,
+      ),
+    ).toEqual({
       weightG: 3,
       reps: null,
+      durationS: null,
       weightFromPrevious: false,
       repsFromPrevious: false,
+      durationFromPrevious: false,
     });
   });
 });

@@ -6,7 +6,11 @@ import {
 import { isValidUuid } from "../protocol/ids.ts";
 import type { Uuid, WatchCommandPayload } from "../protocol/types.ts";
 import type { SyncStoreTx, WatchInboxEntry } from "../sync/store.ts";
-import { RepsMissingError, type SetActions } from "../workout/set-actions.ts";
+import {
+  RepsMissingError,
+  type SetActions,
+  TimeMissingError,
+} from "../workout/set-actions.ts";
 import { compareMsgIds } from "./state.ts";
 
 /** One `/lite/v1/cmd/<msgId>` data item as the native module hands it over. */
@@ -179,6 +183,7 @@ export async function applyWatchCommandInTx(
       await ctx.actions.completeSet(tx, setId, command.completedAt);
     } catch (e) {
       if (e instanceof RepsMissingError) return record(false, "reps_missing");
+      if (e instanceof TimeMissingError) return record(false, "time_missing");
       throw e;
     }
   } else {
