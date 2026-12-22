@@ -23,12 +23,13 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSatelliteRoom } from "@/scene/satellite";
 import { Field } from "@/space/field";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { GROUPS, HUES, type MuscleGroup, muscleGroup } from "@/space/muscles";
 import { growFrom } from "@/space/origin";
-import { Fault } from "@/space/page";
+import { Fault, Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import {
@@ -84,6 +85,7 @@ export function Library({
   const styles = useStyles();
   const c = useColors();
   const { top, bottom } = useSafeAreaInsets();
+  const room = useSatelliteRoom();
   const [filter, setFilter] = useState<PickerFilter>(NO_FILTER);
   const [group, setGroup] = useState<MuscleGroup | null>(null);
   const [gear, setGear] = useState(false);
@@ -133,6 +135,14 @@ export function Library({
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior="padding">
+      {catalog.failure && (
+        <View style={[styles.unread, { paddingTop: top }]}>
+          <Unread
+            failure={catalog.failure}
+            onRetry={() => void catalog.refresh()}
+          />
+        </View>
+      )}
       {catalog.ready && (
         <FlatList
           data={rows}
@@ -245,7 +255,7 @@ export function Library({
             );
           })}
         </View>
-        <View style={styles.bar}>
+        <View style={[styles.bar, { paddingRight: 14 + room }]}>
           <View style={styles.search}>
             <Field
               label="Search exercises"
@@ -381,6 +391,7 @@ const ExerciseLine = memo(function ExerciseLine({
 const useStyles = themedStyles((c) => ({
   root: { flex: 1 },
   head: { fontSize: 20, fontWeight: "600", color: c.muted, paddingTop: 16 },
+  unread: { flex: 1, paddingHorizontal: 20 },
   none: { paddingVertical: 40, alignItems: "center" },
   create: { flexDirection: "row", paddingTop: 20 },
   line: { flexDirection: "row", alignItems: "center" },
@@ -426,7 +437,6 @@ const useStyles = themedStyles((c) => ({
     alignItems: "flex-end",
     gap: 8,
     paddingLeft: 84,
-    paddingRight: 14,
   },
   search: { flex: 1 },
 }));

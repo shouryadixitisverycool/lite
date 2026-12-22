@@ -240,7 +240,8 @@ export function ActiveLayers({
         {
           glyph: "note",
           key: "workout-note",
-          label: "Workout note",
+          label: "Workout",
+          a11y: "Workout note",
           onPress: () => {
             goTo(LEVEL.session);
             setNote((v) => ({ entryId: null, n: v.n + 1 }));
@@ -379,6 +380,10 @@ export function ActiveLayers({
       >
         {current ? (
           <>
+            {/* Under the stage, so the number pad comes up over it. */}
+            <View style={{ position: "absolute", left: 16, top: stageH }}>
+              <Skyline session={session} width={width - 32} />
+            </View>
             <Stage
               session={session}
               set={current.set}
@@ -440,9 +445,6 @@ export function ActiveLayers({
                   <Text style={styles.last}>First time</Text>
                 )}
               </View>
-            </View>
-            <View style={{ position: "absolute", left: 16, top: stageH }}>
-              <Skyline session={session} width={width - 32} />
             </View>
             {allDone && (
               <View

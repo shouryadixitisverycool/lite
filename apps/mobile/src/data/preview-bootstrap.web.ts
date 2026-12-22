@@ -238,12 +238,14 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
     // `&years=3` adds that much history of your own, to look at the year zoom.
     const params = new URLSearchParams(
       typeof window === "undefined" ? "" : window.location.search,
     );
-    if (params.get("empty") !== "1") {
+    // `&empty=1` is a new account with friends, `&empty=all` one without.
+    const empty = params.get("empty");
+    if (empty !== "all") await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    if (!empty) {
       await seedPreviewYears(
         tx,
         PREVIEW_USER_ID,

@@ -44,6 +44,7 @@ import { STAGE_DOCK } from "./stage";
 import { Timeline } from "./timeline";
 import { dayToMs, localDay, type Tower, weekRuns } from "./timeline-data";
 import {
+  anchorX,
   LEVEL,
   lanePlace,
   nearestStop,
@@ -144,14 +145,17 @@ export function SpaceScreen() {
   // right edge. Lowering returns to where you were, unless you moved since.
   const kept = useSharedValue<number | null>(null);
   const raise = useCallback(
-    (on: boolean) => {
+    (on: boolean, from = level.value) => {
       "worklet";
       const go = (to: number) =>
         still ? withTiming(to, { duration: 0 }) : withSpring(to, SPRING);
       tilt.value = go(on ? 1 : 0);
       if (on && kept.value === null) {
         kept.value = cam.value;
-        const back = (width * 0.3) / pixelsPerDay(level.value, width);
+        // Out at a year today is there already.
+        const back =
+          Math.max(0, width * 0.8 - anchorX(from, width)) /
+          pixelsPerDay(from, width);
         cam.value = go(Math.min(cam.value, today - back));
       } else if (!on && kept.value !== null) {
         cam.value = go(kept.value);
@@ -198,7 +202,7 @@ export function SpaceScreen() {
   );
   const stopList = useMemo(() => [...stops].sort((a, b) => a - b), [stops]);
 
-  // The thing under the middle of the screen, one tick each time it changes.
+  // The thing the camera is on, one tick each time it changes.
   const [focusDay, setFocusDay] = useState(today);
   const onFocus = useCallback((d: number) => {
     setFocusDay(d);
@@ -227,7 +231,7 @@ export function SpaceScreen() {
     goTo(at === "year" ? LEVEL.year : LEVEL.week);
     kept.value = null;
     cam.value = today;
-    if (at === "us") return raise(true);
+    if (at === "us") return raise(true, LEVEL.week);
     move(tilt, 0);
     move(cam, at === "plans" ? planDay(today, 0) : today);
   }, [place]);
@@ -292,7 +296,10 @@ export function SpaceScreen() {
       const w = Math.max(6, ppd * 0.66 * p.wide);
       const h = t.sets * slabHeight(level.value, slab) * p.scale;
       return {
-        x: width / 2 + (t.day - cam.value) * ppd * depth - w / 2,
+        x:
+          anchorX(level.value, width) +
+          (t.day - cam.value) * ppd * depth -
+          w / 2,
         y: p.y - h,
         w,
         h: Math.max(12, h),
@@ -330,7 +337,7 @@ export function SpaceScreen() {
         }
       const p = lanePlace(lane, lanes.length, tilt.value, floorY, top);
       const depth = p.scale + (1 - p.scale) * tilt.value;
-      const day = cam.value + (x - width / 2) / (ppd * depth);
+      const day = cam.value + (x - anchorX(level.value, width)) / (ppd * depth);
       const list = lanes[lane] ?? NO_TOWERS;
       const t = list[towerAt(list, day, Math.max(0.5, 16 / ppd))];
       if (!t) return;
@@ -724,7 +731,7 @@ function Header({
     title = "Today";
     sub =
       mine.length > 0
-        ? countLabel(data.stats.workoutsLast30Days, "workout") + " in 30 days"
+        ? `${countLabel(data.stats.workoutsLast30Days, "workout")} in 30 days`
         : "";
   }
   return (

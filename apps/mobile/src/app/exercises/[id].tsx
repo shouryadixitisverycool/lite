@@ -46,7 +46,15 @@ export default function ExerciseDetailsScreen() {
   const [range, setRange] = useState<ExerciseProgressRange>("6m");
   const lift = useLift(id, range);
 
-  if (!catalog.ready) return <Page />;
+  if (!catalog.ready)
+    return (
+      <Page>
+        <Unread
+          failure={catalog.failure}
+          onRetry={() => void catalog.refresh()}
+        />
+      </Page>
+    );
   if (!exercise)
     return (
       <Page>

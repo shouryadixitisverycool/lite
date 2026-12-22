@@ -182,7 +182,8 @@ function ActivityBoard({
         options={ACTIVITY_WINDOWS}
       />
       <Unread failure={failure} onRetry={() => void refresh()} />
-      {entries && (
+      {entries?.length === 0 && <Blank glyph="rank" text="Nobody yet" />}
+      {entries && entries.length > 0 && (
         <Podium
           rows={entries.map((e) => {
             const self = e.owner.userId === app.ownerId;
@@ -404,7 +405,7 @@ function Podium({
   return (
     <View style={styles.podium}>
       {rows.map((r) => {
-        const h = Math.max(40, (r.score / top) * TALL);
+        const h = Math.max(62, (r.score / top) * TALL);
         return (
           <View
             key={r.id}

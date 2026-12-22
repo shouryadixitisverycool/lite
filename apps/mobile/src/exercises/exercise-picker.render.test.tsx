@@ -35,6 +35,23 @@ import { AccessibilityInfo, AppState } from "react-native";
 import { WORKOUT_FINISHED_TITLE } from "@/exercises/alerts";
 import { alertStore } from "@/ui/alert";
 
+// When set, reading the exercises fails, so a test can see the error states.
+let mockFailReads = false;
+
+jest.mock("@/exercises/data", () => {
+  const actual =
+    jest.requireActual<typeof import("@/exercises/data")>("@/exercises/data");
+  return {
+    ...actual,
+    readExerciseCatalog: async (
+      ...args: Parameters<typeof actual.readExerciseCatalog>
+    ) => {
+      if (mockFailReads) throw new Error("disk I/O error");
+      return actual.readExerciseCatalog(...args);
+    },
+  };
+});
+
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
@@ -278,6 +295,7 @@ describe("exercise picker and custom exercises", () => {
   let appStateBefore: unknown;
 
   beforeEach(() => {
+    mockFailReads = false;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -734,5 +752,30 @@ describe("exercise picker and custom exercises", () => {
     expect(
       await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
     ).toBeTruthy();
+  });
+
+  it.each([
+    ["the list", "/exercises", () => findButton(row("Ab Roller"))],
+    [
+      "an exercise",
+      `/exercises/${BENCH_ID}`,
+      () => screen.findByText(BENCH.name),
+    ],
+    [
+      "the form",
+      "/exercises/edit",
+      () => screen.findByLabelText("Exercise name"),
+    ],
+  ])("offers another try when %s can't be read", async (_, url, shown) => {
+    await renderRouter("./src/app", { initialUrl: "/" });
+    await findButton("Start an empty workout");
+    mockFailReads = true;
+    await act(() => expoRouter.push(url));
+    expect(await screen.findByText("Couldn't load exercises")).toBeTruthy();
+    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    mockFailReads = false;
+    await fireEvent.press(button("Try again"));
+    expect(await shown()).toBeTruthy();
+    expect(screen.queryByText("Couldn't load exercises")).toBeNull();
   });
 });

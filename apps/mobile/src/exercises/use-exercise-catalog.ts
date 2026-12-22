@@ -7,12 +7,15 @@ import {
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
+import type { ReadFailure } from "@/friends/use-focused-read";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { type ExerciseCatalogRows, readExerciseCatalog } from "./data";
 
 export interface ExerciseCatalog {
   /** False until the first read finishes. */
   ready: boolean;
+  /** Set while nothing has been read because the read failed. */
+  failure: ReadFailure | null;
   /** Library plus custom exercises, archived ones included, A to Z. */
   items: readonly ExerciseItem[];
   custom: readonly StoredCustomExercise[];
@@ -31,6 +34,7 @@ const EMPTY: ExerciseCatalogRows = { custom: [], recentIds: [] };
 export function useExerciseCatalog(): ExerciseCatalog {
   const app = useAppStore();
   const [rows, setRows] = useState<ExerciseCatalogRows | null>(null);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -42,9 +46,21 @@ export function useExerciseCatalog(): ExerciseCatalog {
     () =>
       app.store
         .read((db) => readExerciseCatalog(db, app.ownerId))
-        .then((r) => {
-          if (live.current) setRows(r);
-        }),
+        .then(
+          (r) => {
+            if (!live.current) return;
+            setFailure(null);
+            setRows(r);
+          },
+          // Rows already on screen stay; the next focus or sync reads again.
+          (e: unknown) => {
+            if (live.current)
+              setFailure({
+                title: "Couldn't load exercises",
+                detail: String(e),
+              });
+          },
+        ),
     [app],
   );
   useFocusEffect(
@@ -70,6 +86,7 @@ export function useExerciseCatalog(): ExerciseCatalog {
   );
   return {
     ready: rows !== null,
+    failure: rows === null ? failure : null,
     items,
     custom: data.custom,
     customById,

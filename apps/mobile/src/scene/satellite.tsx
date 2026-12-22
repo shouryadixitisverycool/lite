@@ -1,5 +1,5 @@
-import { usePathname, useRouter } from "expo-router";
-import { Pressable, View } from "react-native";
+import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
+import { Pressable } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 import { HUES } from "@/space/muscles";
@@ -9,6 +9,22 @@ import { useRestClock } from "@/workout/rest";
 import { useActive } from "@/workout/session";
 import { toWorkout } from "./to-workout";
 
+/** Width it takes from the right end of a page's footer. */
+const ROOM = 72;
+
+/** Whether it's out: a workout is open, and this page isn't already part of it. */
+function useOut(): boolean {
+  const path = usePathname();
+  const { workoutId } = useGlobalSearchParams<{ workoutId?: string }>();
+  const { session } = useActive();
+  // Picking for the workout, the way back goes to it anyway.
+  const picking = path.startsWith("/exercises") && !!workoutId;
+  return !!session && path !== "/" && !picking;
+}
+
+/** Room a page's footer leaves for it. */
+export const useSatelliteRoom = () => (useOut() ? ROOM : 0);
+
 /**
  * Your set, still hanging there while you look at something else. It comes
  * down as the rest runs out, like the big one, and a tap drops you back into
@@ -17,12 +33,12 @@ import { toWorkout } from "./to-workout";
 export function Satellite() {
   const styles = useStyles();
   const c = useColors();
-  const path = usePathname();
+  const out = useOut();
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { session, rest } = useActive();
   const clock = useRestClock(rest);
-  if (!session || path === "/") return null;
+  if (!session || !out) return null;
   const hue = HUES[session.current?.entry.group ?? "other"];
   const lift = clock ? 4 + Math.min(1, clock.left / 180) * 18 : 0;
   return (
@@ -35,6 +51,12 @@ export function Satellite() {
       accessibilityLabel={`Back to your workout${clock ? `, rest ${clock.label}` : ""}`}
       style={[styles.root, { bottom: 14 + bottom }]}
     >
+      <Svg width={clock ? 30 : 42} height={clock ? 40 : 58} viewBox="0 0 42 58">
+        <Rect x={0} y={52} width={42} height={4} fill={c.text} />
+        <Path d={`M4 ${28 - lift}l6 -6h28l-6 6z`} fill={hue.top} />
+        <Path d={`M32 ${28 - lift}l6 -6v24l-6 6z`} fill={hue.side} />
+        <Rect x={4} y={28 - lift} width={28} height={24} fill={hue.front} />
+      </Svg>
       {clock && (
         <Text
           style={[styles.time, clock.phase === "over" && { color: c.error }]}
@@ -43,13 +65,6 @@ export function Satellite() {
           {clock.label}
         </Text>
       )}
-      <Svg width={42} height={58}>
-        <Rect x={0} y={52} width={42} height={4} fill={c.text} />
-        <Path d={`M4 ${28 - lift}l6 -6h28l-6 6z`} fill={hue.top} />
-        <Path d={`M32 ${28 - lift}l6 -6v24l-6 6z`} fill={hue.side} />
-        <Rect x={4} y={28 - lift} width={28} height={24} fill={hue.front} />
-      </Svg>
-      <View />
     </Pressable>
   );
 }
@@ -59,15 +74,18 @@ const useStyles = themedStyles((c) => ({
     position: "absolute",
     right: 14,
     height: 66,
-    minWidth: 60,
-    flexDirection: "row",
+    width: ROOM - 10,
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 9,
+    justifyContent: "center",
     backgroundColor: c.surface,
     borderRadius: 7,
     borderBottomWidth: 5,
     borderBottomColor: c.secondary,
   },
-  time: { fontSize: 28, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  time: {
+    fontSize: 20,
+    lineHeight: 20,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
 }));

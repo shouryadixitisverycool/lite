@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { blockHeight, blockWidth, fitType, isThrow } from "./block-size";
 import { mondayOf, type Tower, toWeeks, weekRuns } from "./timeline-data";
 import {
+  anchorX,
   dayX,
   LEVEL,
   lanePlace,
@@ -108,5 +109,12 @@ describe("toWeeks", () => {
         segments: [{ group: 4, sets: 1, prs: 0 }],
       },
     ]);
+  });
+
+  it("keeps today in the middle up close and near the right edge a year out", () => {
+    expect(anchorX(0, 400)).toBe(200);
+    expect(anchorX(3, 400)).toBe(200);
+    expect(anchorX(4, 400)).toBe(360);
+    expect(anchorX(4.6, 400)).toBe(360);
   });
 });

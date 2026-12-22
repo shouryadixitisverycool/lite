@@ -20,7 +20,7 @@ import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
 // A first tower: widths as a share of the screen, bottom one first.
-const STACK = [0.62, 0.5, 0.56, 0.42, 0.34];
+export const STACK = [0.62, 0.5, 0.56, 0.42, 0.34];
 
 /**
  * The first thing anyone sees: a tower going up, and the key that throws. It

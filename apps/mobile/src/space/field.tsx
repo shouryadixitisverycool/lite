@@ -31,7 +31,11 @@ export function Field({
           cursorColor={c.text}
           autoCorrect={false}
           {...input}
-          style={[styles.input, type(size, "600"), input.style]}
+          style={[
+            styles.input,
+            type(size, size > 30 ? "800" : "600"),
+            input.style,
+          ]}
         />
         {right}
       </View>

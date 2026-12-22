@@ -14,6 +14,7 @@ import { useColors } from "@/ui/theme";
 import { type Brushes, HAZE, makeBrushes, quad } from "./draw";
 import { type Pile, type Plan, type Tower, toWeeks } from "./timeline-data";
 import {
+  anchorX,
   dayX,
   type Lane,
   lanePlace,
@@ -119,6 +120,7 @@ export const Timeline = memo(function Timeline({
     const ppd = pixelsPerDay(L, width);
     const slab = slabHeight(L, near);
     const eyeX = width / 2;
+    const ax = anchorX(L, width);
     const eyeY = floorY - 330 + 330 * 0.4 * u;
     const k = 0.075 * (1 - u * 0.4);
     const far = Math.min(1, Math.max(0, L - 3));
@@ -136,7 +138,7 @@ export const Timeline = memo(function Timeline({
         const span = width / ppd;
         for (let d = Math.ceil(at - span); d < at + span; d++) {
           if ((((d + 3) % 7) + 7) % 7 !== 0) continue;
-          const x = width / 2 + (d - at) * ppd;
+          const x = ax + (d - at) * ppd;
           const spread = 1 + (height - floorY) / 330;
           const back = 1 - (floorY - horizon) / 330;
           const tx = eyeX + (x - eyeX) * (Math.max(0.2, back) * (1 - u) + u);
@@ -150,7 +152,7 @@ export const Timeline = memo(function Timeline({
       // Today: the tile the next workout will stand on.
       {
         const w = Math.max(3, ppd * 0.72);
-        const x = width / 2 + (today - at) * ppd;
+        const x = ax + (today - at) * ppd;
         const b = Skia.PathBuilder.Make();
         const by = floorY + (eyeY - floorY) * k * 1.4;
         const bx = (v: number) => v + (eyeX - v) * k * 1.4;
@@ -175,7 +177,7 @@ export const Timeline = memo(function Timeline({
           canvas.drawPath(line.build(), brushes.floorLine);
           brushes.floorLine.setAlphaf(1);
         }
-        const place = { at, ppd, width, eyeX, eyeY, k, u };
+        const place = { at, ppd, width, ax, eyeX, eyeY, k, u };
         const laneDays = days[i];
         const laneWeeks = weeks[i];
         if (fuse < 1 && laneDays)
@@ -200,7 +202,7 @@ export const Timeline = memo(function Timeline({
         for (let i = 0; i < plans.length; i++) {
           const plan = plans[i];
           if (!plan) continue;
-          const x = width / 2 + (planDay(today, i) - at) * ppd;
+          const x = ax + (planDay(today, i) - at) * ppd;
           if (x < -90 || x > width + 90) continue;
           const w = ppd * 1.35;
           const l = x - w / 2;
@@ -225,10 +227,10 @@ export const Timeline = memo(function Timeline({
       // The streak: ground that hasn't broken.
       const bar = Skia.PathBuilder.Make();
       for (const [a, b] of runs) {
-        const x1 = Math.max(-4, width / 2 + (a - at) * ppd + 1);
+        const x1 = Math.max(-4, ax + (a - at) * ppd + 1);
         const x2 = Math.min(
           width + 4,
-          width / 2 + (Math.min(b, today + 0.5) - at) * ppd - 1,
+          ax + (Math.min(b, today + 0.5) - at) * ppd - 1,
         );
         if (x2 > x1) bar.addRect(Skia.XYWHRect(x1, floorY + 34, x2 - x1, 5));
       }
@@ -241,6 +243,7 @@ export const Timeline = memo(function Timeline({
         at,
         ppd,
         width,
+        ax,
         floorY,
         small,
         big,
@@ -277,6 +280,7 @@ function drawPiles(
     at,
     ppd,
     width,
+    ax,
     eyeX,
     eyeY,
     k,
@@ -285,6 +289,7 @@ function drawPiles(
     at: number;
     ppd: number;
     width: number;
+    ax: number;
     eyeX: number;
     eyeY: number;
     k: number;
@@ -299,9 +304,8 @@ function drawPiles(
 ) {
   "worklet";
   const depth = lane.scale + (1 - lane.scale) * u;
-  const reach = width / 2 / (ppd * depth) + 4;
-  const from = lowerBound(days, at - reach);
-  const to = lowerBound(days, at + reach);
+  const from = lowerBound(days, at - ax / (ppd * depth) - 4);
+  const to = lowerBound(days, at + (width - ax) / (ppd * depth) + 4);
   const w = full * lane.wide;
   const h = slab * lane.scale;
   const deep = w > 3.5;
@@ -314,7 +318,7 @@ function drawPiles(
   for (let n = from; n < to; n++) {
     const t = piles[n];
     if (!t) continue;
-    const x = dayX(t.day, at, ppd, width, lane.scale, u);
+    const x = dayX(t.day, at, ppd, ax, lane.scale, u);
     const l = x - w / 2;
     const r = x + w / 2;
     let y = lane.y;
@@ -407,6 +411,7 @@ function drawTicks(
   at: number,
   ppd: number,
   width: number,
+  ax: number,
   floorY: number,
   small: SkFont | null,
   big: SkFont | null,
@@ -416,15 +421,17 @@ function drawTicks(
 ) {
   "worklet";
   if (!small || !big) return;
-  const reach = width / 2 / ppd + 40;
-  const from = lowerBound(tickDays, at - reach);
+  const from = lowerBound(tickDays, at - ax / ppd - 400);
+  let year = "";
+  let yearX = Number.POSITIVE_INFINITY;
   const dayFade = Math.min(1, Math.max(0, (ppd - 22) / 16));
   for (let i = from; i < ticks.length; i++) {
     const t = ticks[i];
     if (!t) continue;
-    const x = width / 2 + (t.day - at) * ppd;
+    const x = ax + (t.day - at) * ppd;
     // Nothing past today has a date: plans don't.
     if (x > width + 20 || t.day > todayStart) break;
+    if (x < -60 && t.kind !== "year") continue;
     if (t.kind === "day") {
       if (dayFade <= 0) continue;
       const paint = t.day === todayStart ? ink : muted;
@@ -437,6 +444,15 @@ function drawTicks(
       muted.setAlphaf(1 - dayFade);
       canvas.drawText(t.text, x, floorY + 24, muted, small);
       muted.setAlphaf(1);
-    } else if (ppd < 6) canvas.drawText(t.text, x, floorY + 62, ink, big);
+    } else if (ppd < 6) {
+      if (x < 20) year = t.text;
+      else {
+        yearX = Math.min(yearX, x);
+        canvas.drawText(t.text, x, floorY + 62, ink, big);
+      }
+    }
   }
+  // The year you're in stays in the corner until the next one pushes it out.
+  if (year)
+    canvas.drawText(year, Math.min(20, yearX - 64), floorY + 62, ink, big);
 }

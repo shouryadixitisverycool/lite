@@ -22,6 +22,17 @@ export function pixelsPerDay(level: number, width: number): number {
   return WEEK_PPD * (year / WEEK_PPD) ** Math.max(0, level - LEVEL.week);
 }
 
+/**
+ * Screen x of the day the camera is on. Up close that's the middle, with what
+ * you plan to the right. Out at a year it slides to the right edge, because
+ * the days to come are empty and the year behind you isn't.
+ */
+export function anchorX(level: number, width: number): number {
+  "worklet";
+  const out = Math.min(1, Math.max(0, level - LEVEL.week));
+  return width * (0.5 + 0.4 * out);
+}
+
 /** Height of one set's slab, from `near` up close down to a third of it a year out. */
 export function slabHeight(level: number, near: number): number {
   "worklet";
@@ -83,13 +94,13 @@ export function dayX(
   day: number,
   cam: number,
   ppd: number,
-  width: number,
+  anchor: number,
   scale: number,
   tilt: number,
 ): number {
   "worklet";
   const depth = scale + (1 - scale) * tilt;
-  return width / 2 + (day - cam) * ppd * depth;
+  return anchor + (day - cam) * ppd * depth;
 }
 
 /** First index in day-sorted `days` at or after `day`. */

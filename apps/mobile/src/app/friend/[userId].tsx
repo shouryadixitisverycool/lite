@@ -91,7 +91,7 @@ export default function FriendProfileScreen() {
   );
 
   const today = Math.floor(localDay(nowMs || Date.now())) + 0.5;
-  const cam = useSharedValue(today - 45);
+  const cam = useSharedValue(today - 15);
   const level = useSharedValue(3.72);
   const tilt = useSharedValue(0);
   const done = useMemo(

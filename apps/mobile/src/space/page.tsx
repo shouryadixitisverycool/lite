@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ReadFailure } from "@/friends/use-focused-read";
+import { useSatelliteRoom } from "@/scene/satellite";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { Glyph, type GlyphName } from "./glyph";
@@ -38,6 +39,7 @@ export function Page({
   const styles = useStyles();
   const c = useColors();
   const { top, bottom } = useSafeAreaInsets();
+  const room = useSatelliteRoom();
   return (
     <KeyboardAvoidingView style={styles.root} behavior="padding">
       <ScrollView
@@ -74,7 +76,10 @@ export function Page({
         pointerEvents={footer ? "box-none" : "none"}
       >
         {footer ? (
-          <View style={styles.footer} pointerEvents="box-none">
+          <View
+            style={[styles.footer, { marginRight: 14 + room }]}
+            pointerEvents="box-none"
+          >
             {footer}
           </View>
         ) : null}
@@ -266,7 +271,6 @@ const useStyles = themedStyles((c) => ({
   footer: {
     height: 70,
     marginLeft: 84,
-    marginRight: 14,
     flexDirection: "row",
     gap: 10,
     alignItems: "flex-end",

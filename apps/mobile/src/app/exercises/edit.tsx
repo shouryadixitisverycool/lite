@@ -31,7 +31,7 @@ import { Field } from "@/space/field";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { BLOCK_INK, HUES, muscleGroup } from "@/space/muscles";
-import { Blank, Heading, Page } from "@/space/page";
+import { Blank, Heading, Page, Unread } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -48,7 +48,15 @@ export default function EditExerciseScreen() {
     name?: string;
   }>();
   const catalog = useExerciseCatalog();
-  if (!catalog.ready) return <Page />;
+  if (!catalog.ready)
+    return (
+      <Page>
+        <Unread
+          failure={catalog.failure}
+          onRetry={() => void catalog.refresh()}
+        />
+      </Page>
+    );
   const existing = id ? catalog.customById.get(id) : undefined;
   if (id && !existing)
     return (

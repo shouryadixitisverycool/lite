@@ -791,7 +791,7 @@ export const Stage = memo(function Stage({
               )}
               <Key
                 glyph={done ? "close" : "check"}
-                tone="ink"
+                tone={done ? "plain" : "ink"}
                 size={72}
                 onPress={toss}
                 a11y={done ? `Undo set ${set.label}` : `Log set ${set.label}`}

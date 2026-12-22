@@ -31,7 +31,13 @@ import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useActive } from "@/workout/session";
 import type { Plan, Plans } from "./timeline-data";
-import { PLAN_STRIDE, pixelsPerDay, planDay, WEEK_PPD } from "./view-model";
+import {
+  anchorX,
+  PLAN_STRIDE,
+  pixelsPerDay,
+  planDay,
+  WEEK_PPD,
+} from "./view-model";
 
 const CARD = PLAN_STRIDE * WEEK_PPD;
 
@@ -88,7 +94,10 @@ export function PlanCards({
       opacity: Math.max(0, o),
       display: o <= 0.02 ? ("none" as const) : ("flex" as const),
       transform: [
-        { translateX: width / 2 + (planDay(today, 0) - cam.value) * ppd },
+        {
+          translateX:
+            anchorX(level.value, width) + (planDay(today, 0) - cam.value) * ppd,
+        },
       ],
     };
   });

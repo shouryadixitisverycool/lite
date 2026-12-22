@@ -4,7 +4,18 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { type ReactNode, useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import Animated, {
+  FadeInUp,
+  FadeOutDown,
+  ReduceMotion,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   type DeviceInfo,
@@ -31,12 +42,13 @@ import {
 import type { LocalDb } from "@/data/app-store";
 import { Field } from "@/space/field";
 import { Key } from "@/space/key";
+import { GROUPS, HUES } from "@/space/muscles";
 import { Fault } from "@/space/page";
 import { Alert } from "@/ui/alert";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { themedStyles } from "@/ui/theme";
 import { createAccountSubmit } from "./account-submit";
-import { Splash } from "./splash";
+import { Splash, STACK } from "./splash";
 
 const device: DeviceInfo = {
   name:
@@ -183,8 +195,16 @@ function Account({
     onSignedIn(result.session, result.created);
   };
 
+  const filled = [
+    serverUrl,
+    ...(creating ? [inviteCode] : []),
+    username,
+    password,
+  ].filter((v) => v.trim() !== "").length;
+
   return (
     <Step
+      laid={filled}
       footer={
         <Key
           glyph="right"
@@ -308,6 +328,7 @@ function Profile({
 
   return (
     <Step
+      laid={name.trim() ? 5 : 4}
       footer={
         <Key
           glyph="check"
@@ -347,24 +368,81 @@ function Profile({
   );
 }
 
+const SLAB = 34;
+const FOOTER = 72 + 24 + 28;
+
+/**
+ * A page of questions standing on the ground. Each answer lays a block, so the
+ * splash's tower goes up again as you fill it in. The blocks stay away while
+ * the keyboard leaves them no room.
+ */
 function Step({
   children,
   footer,
+  laid,
 }: {
   children: ReactNode;
   footer: ReactNode;
+  laid: number;
 }) {
   const styles = useStyles();
+  const { width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
+  const [room, setRoom] = useState(0);
+  const [form, setForm] = useState(0);
+  const fits = room - form >= STACK.length * SLAB;
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <ScrollView
-        contentContainerStyle={[styles.form, { paddingTop: top + 48 }]}
-        keyboardShouldPersistTaps="handled"
+      <View
+        style={styles.grow}
+        onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
       >
-        {children}
-      </ScrollView>
-      <View style={[styles.footer, { paddingBottom: bottom + 24 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <View
+            style={[styles.form, { paddingTop: top + 48 }]}
+            onLayout={(e) => setForm(e.nativeEvent.layout.height)}
+          >
+            {children}
+          </View>
+        </ScrollView>
+        {fits && (
+          <View
+            style={styles.tower}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {STACK.slice(0, laid).map((w, i) => {
+              const hue = HUES[GROUPS[i] ?? "other"];
+              return (
+                <Animated.View
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed stack
+                  key={i}
+                  entering={FadeInUp.springify()
+                    .damping(15)
+                    .stiffness(210)
+                    .reduceMotion(ReduceMotion.System)}
+                  exiting={FadeOutDown.duration(160).reduceMotion(
+                    ReduceMotion.System,
+                  )}
+                  style={{
+                    width: width * w,
+                    height: SLAB,
+                    backgroundColor: hue.front,
+                    borderTopWidth: 6,
+                    borderTopColor: hue.top,
+                  }}
+                />
+              );
+            })}
+          </View>
+        )}
+      </View>
+      <View
+        style={[
+          styles.footer,
+          { height: FOOTER + bottom, paddingBottom: bottom + 24 },
+        ]}
+      >
         {footer}
       </View>
     </KeyboardAvoidingView>
@@ -373,7 +451,23 @@ function Step({
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
+  grow: { flex: 1 },
   form: { paddingHorizontal: 24, gap: 26, paddingBottom: 24 },
+  // The bottom block sinks a little into the ground, as on the splash.
+  tower: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: -8,
+    flexDirection: "column-reverse",
+    alignItems: "center",
+    pointerEvents: "none",
+  },
   keys: { flexDirection: "row", gap: 10 },
-  footer: { alignItems: "center", paddingTop: 12 },
+  footer: {
+    alignItems: "center",
+    justifyContent: "flex-end",
+    backgroundColor: c.floor,
+    zIndex: -1,
+  },
 }));
