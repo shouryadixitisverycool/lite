@@ -12,7 +12,7 @@ import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { useRoutineActions } from "@/routines/actions";
 import { useRoutineList } from "@/routines/data";
-import { groupRoutines, notePreview, routineCounts } from "@/routines/logic";
+import { groupRoutines, notePreview, plural, routineCounts } from "@/routines/logic";
 import { confirmAction } from "@/settings/confirm";
 import type { CameraSpec, FigureSpec } from "@/stage/engine";
 import { BodyTouch, stage } from "@/stage/stage";
@@ -52,7 +52,7 @@ export default function RoutinesScreen() {
     [muscles, order],
   );
   const heat = on ? (heats.get(on.id) ?? COLD) : COLD;
-  const figures = useMemo<FigureSpec[]>(() => [{ id: me.id, person: me, at: [0, 0], heat }], [heat, me]);
+  const figures = useMemo<FigureSpec[]>(() => [{ id: me.id, person: me, at: [0, 0], heat, ...(data && !on && { move: "offer" as const }) }], [data, heat, me, on]);
 
   const wear = (r: RoutineSummary, d: -1 | 1 = 1) => {
     if (r.id === on?.id) return;
@@ -130,7 +130,7 @@ export default function RoutinesScreen() {
             {order.length > 1 && <Key icon="back" size={44} tone="bare" label="Previous routine" haptic={null} onPress={() => step(-1)} />}
             <View style={styles.name}>
               <T as="big" numberOfLines={1} accessibilityRole="header">{on.name}</T>
-              <T as="small" tone="soft" accessibilityLabel={routineCounts(on)}>{`${on.exerciseCount} × ${on.setCount} sets`.replace(/^\d+ × /, "")}</T>
+              <T as="small" tone="soft" accessibilityLabel={routineCounts(on)}>{plural(on.setCount, "set")}</T>
             </View>
             {order.length > 1 && <Key icon="next" size={44} tone="bare" label="Next routine" haptic={null} onPress={() => step(1)} />}
           </View>

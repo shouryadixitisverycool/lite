@@ -500,11 +500,14 @@ export function Sheet({
   visible,
   onClose,
   title,
+  pinned,
   children,
 }: {
   visible: boolean;
   onClose: () => void;
   title?: string | undefined;
+  /** Stays put above the part that scrolls. Dials go here, so dragging one never scrolls. */
+  pinned?: ReactNode | undefined;
   children: ReactNode;
 }) {
   const room = useRoom();
@@ -512,8 +515,8 @@ export function Sheet({
   const { height } = useWindowDimensions();
   const y = useRef(new Animated.Value(height)).current;
   const [mounted, setMounted] = useState(visible);
-  const last = useRef(children);
-  if (visible) last.current = children;
+  const last = useRef({ children, pinned });
+  if (visible) last.current = { children, pinned };
   useEffect(() => {
     if (visible) {
       setMounted(true);
@@ -570,12 +573,14 @@ export function Sheet({
                 </T>
               ) : null}
             </View>
+            {last.current.pinned}
             <ScrollView
+              style={styles.sheetScroll}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
               bounces={false}
             >
-              {last.current}
+              {last.current.children}
             </ScrollView>
           </Animated.View>
         </RoomContext>
@@ -685,6 +690,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 36,
     paddingHorizontal: 18,
   },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
   grab: { paddingTop: 12, paddingBottom: 14, gap: 14 },
   grabber: { width: 44, height: 5, borderRadius: 3, alignSelf: "center", opacity: 0.35 },
   act: {

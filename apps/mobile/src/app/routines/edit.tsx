@@ -1,99 +1,47 @@
-import {
-  createRoutine,
-  MAX_ROUTINE_EXERCISES,
-  MAX_TITLE_LENGTH,
-  RoutineFolderNotFoundError,
-  RoutineNotFoundError,
-  RoutineValidationError,
-  readRoutine,
-  resolveExerciseName,
-  type Uuid,
-  updateRoutine,
-} from "@lite/core";
-import {
-  Stack,
-  useLocalSearchParams,
-  useNavigation,
-  usePreventRemove,
-  useRouter,
-} from "expo-router";
+import { createRoutine, MAX_NOTES_LENGTH, MAX_ROUTINE_EXERCISES, MAX_TITLE_LENGTH, RoutineFolderNotFoundError, RoutineNotFoundError, RoutineValidationError, readRoutine, resolveExerciseName, type Uuid, updateRoutine } from "@lite/core";
+import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AccessibilityInfo, Animated, PanResponder, ScrollView, StyleSheet, View } from "react-native";
+import { useCrew } from "@/crew/crew-store";
+import { Finder } from "@/crew/finder";
+import { Gone } from "@/crew/gone";
+import { COLD, heatForExercise, heatOf } from "@/crew/heat";
+import { Place } from "@/crew/place";
+import { BodyRow } from "@/crew/rows";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { exerciseSubtitle } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
-import {
-  FieldError,
-  NameForm,
-  NotesField,
-  SectionLabel,
-  Sheet,
-  SheetActions,
-} from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
-import { ExerciseBlock } from "@/routines/editor";
-import { RoutineExercisePicker } from "@/routines/exercise-picker";
-import {
-  changedFields,
-  checkDraft,
-  type DraftExercise,
-  type DraftProblem,
-  draftFromRoutine,
-  EMPTY_DRAFT,
-  move,
-  newExercise,
-  type RoutineDraft,
-  SET_TYPES,
-  type SetColumn,
-  sameDraft,
-  setTypeName,
-  validationMessage,
-} from "@/routines/logic";
-import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
+import { AddSet, LiftSheet, SetChip } from "@/routines/lift-sheet";
+import { changedFields, checkDraft, type DraftExercise, type DraftProblem, draftFromRoutine, EMPTY_DRAFT, move, newExercise, newSet, plural, type RoutineDraft, sameDraft, validationMessage } from "@/routines/logic";
+import { confirmAction, notify } from "@/settings/confirm";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
+import { moveFor, moveOf } from "@/stage/moves";
+import { BodyTouch, stage } from "@/stage/stage";
 import { Haptic } from "@/ui/haptic";
-import { TextField } from "@/ui/text-field";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Icon } from "@/ui/icon";
+import { Act, Bar, Field, Key, Sheet, Token, useRoom, Wrong } from "@/ui/kit";
+import { setLabels } from "@/workout/logic";
 
-type Loaded =
-  | { status: "loading" }
-  | { status: "missing" }
-  | { status: "error"; message: string }
-  | { status: "ready"; initial: RoutineDraft };
+type Loaded = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; initial: RoutineDraft };
+type Open = { kind: "lift"; key: string; set: string | null } | { kind: "folder" } | { kind: "newFolder" };
 
-const FOLDER_GONE =
-  "That folder was deleted on another device. Pick another, or save without one.";
-const NO_MESSAGES: readonly string[] = [];
+const FOLDER_GONE = "That folder was deleted on another device. Pick another, or save without one.";
 const NO_PROBLEMS: readonly DraftProblem[] = [];
-const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
-
-type EditorSheet =
-  | { kind: "setType"; exerciseKey: string; setKey: string }
-  | { kind: "newFolder" };
+const NO_SETS: ReadonlySet<string> = new Set();
+const STANDING: CameraSpec = { at: [0, 0.94, 0], height: 2.0, width: 1.2, pitch: 0.1 };
 
 /**
- * Creates a routine (`/routines/edit`) or edits one (`?id=`). Holds a draft
- * until Save, so leaving with changes asks first. `?folderId=` starts a new
- * routine in that folder.
+ * Builds a routine (`/routines/edit`) or changes one (`?id=`). Your body wears
+ * the draft and does the lift you touched last. Nothing is saved until Save,
+ * so leaving with changes asks first. `?folderId=` starts it in that folder.
  */
 export default function RoutineEditorScreen() {
-  const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
-  const { bottom } = useSafeAreaInsets();
+  const { me } = useCrew();
   const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const routineId = params.id;
   const catalog = useExerciseCatalog();
@@ -103,30 +51,16 @@ export default function RoutineEditorScreen() {
   // profile's unit mid-edit; converting with the new one would rewrite them.
   const [unit] = useState(app.weightUnit);
 
-  const [loaded, setLoaded] = useState<Loaded>(
-    routineId
-      ? { status: "loading" }
-      : {
-          status: "ready",
-          initial: { ...EMPTY_DRAFT, folderId: params.folderId ?? null },
-        },
-  );
-  const [draft, setDraft] = useState<RoutineDraft>(
-    loaded.status === "ready" ? loaded.initial : EMPTY_DRAFT,
-  );
-  const [problems, setProblems] = useState<readonly DraftProblem[]>([]);
-  const [picking, setPicking] = useState(false);
-  // `seq` remounts the sheet's form each time it opens, so a cancelled name doesn't come back.
-  const [sheet, setSheet] = useState<(EditorSheet & { seq: number }) | null>(
-    null,
-  );
-  const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
-  const sheetSeq = useRef(0);
-  const openSheet = useCallback((s: EditorSheet) => {
-    sheetSeq.current += 1;
-    setSheet({ ...s, seq: sheetSeq.current });
-  }, []);
-  if (sheet) lastSheet.current = sheet;
+  const [loaded, setLoaded] = useState<Loaded>(routineId ? { status: "loading" } : { status: "ready", initial: { ...EMPTY_DRAFT, folderId: params.folderId ?? null } });
+  const [draft, setDraft] = useState<RoutineDraft>(loaded.status === "ready" ? loaded.initial : EMPTY_DRAFT);
+  const [problems, setProblems] = useState<readonly DraftProblem[]>(NO_PROBLEMS);
+  /** Lifts being chosen, in order. Null when not choosing. */
+  const [picked, setPicked] = useState<readonly Uuid[] | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
+  /** The lift the body is doing. */
+  const [doing, setDoing] = useState<string | null>(null);
+  const [noting, setNoting] = useState(false);
+  const [folderName, setFolderName] = useState("");
   const [folderError, setFolderError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -144,58 +78,43 @@ export default function RoutineEditorScreen() {
   useEffect(() => {
     if (!routineId) return;
     let live = true;
-    app.store
-      .read((db) => readRoutine(db, { ownerId: app.ownerId, routineId }))
-      .then(
-        (r) => {
-          if (!live) return;
-          if (!r) return setLoaded({ status: "missing" });
-          const initial = draftFromRoutine(r, unit);
-          setLoaded({ status: "ready", initial });
-          setDraft(initial);
-        },
-        (e: unknown) => {
-          if (live) setLoaded({ status: "error", message: String(e) });
-        },
-      );
+    app.store.read((db) => readRoutine(db, { ownerId: app.ownerId, routineId })).then(
+      (r) => {
+        if (!live) return;
+        if (!r) return setLoaded({ status: "missing" });
+        const initial = draftFromRoutine(r, unit);
+        setLoaded({ status: "ready", initial });
+        setDraft(initial);
+      },
+      (e: unknown) => {
+        if (live) setLoaded({ status: "error", message: String(e) });
+      },
+    );
     return () => {
       live = false;
     };
   }, [app.store, app.ownerId, routineId, unit]);
 
-  const items = useMemo(
-    () => new Map(catalog.items.map((e) => [e.id, e])),
-    [catalog.items],
-  );
-  const exerciseName = useCallback(
-    (id: Uuid) => items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise",
-    [items],
-  );
+  const items = useMemo(() => new Map(catalog.items.map((e) => [e.id, e])), [catalog.items]);
+  const nameOf = (id: Uuid) => (items.get(id)?.name ?? resolveExerciseName(id) ?? "Exercise").replace(/ - .*$/, "");
 
   const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
-  // The navigation that was held back by the discard prompt. Replayed once
+  const choosing = picked !== null;
+  // The navigation that was held back by the discard question. Replayed once
   // `leaving` has turned the guard off, since dispatching it while the guard
   // is still on just asks again.
-  const heldAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(
-    null,
-  );
-  usePreventRemove(picking || (dirty && !leaving), ({ data }) => {
-    if (picking) return setPicking(false);
-    Alert.alert(
-      routineId ? "Discard your changes?" : "Discard this routine?",
-      "What you've changed here won't be saved.",
-      [
-        { text: "Keep editing", style: "cancel" },
-        {
-          text: "Discard",
-          style: "destructive",
-          onPress: () => {
-            heldAction.current = data.action;
-            setLeaving(true);
-          },
-        },
-      ],
-    );
+  const heldAction = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
+  const asking = useRef(false);
+  usePreventRemove(choosing || (dirty && !leaving), ({ data }) => {
+    if (choosing) return setPicked(null);
+    if (asking.current) return;
+    asking.current = true;
+    void confirmAction({ title: routineId ? "Discard your changes?" : "Discard this routine?", message: "They aren't saved.", confirm: "Discard", cancel: "Keep editing", destructive: true }).then((yes) => {
+      asking.current = false;
+      if (!yes || !mounted.current) return;
+      heldAction.current = data.action;
+      setLeaving(true);
+    });
   });
   useEffect(() => {
     if (!leaving) return;
@@ -206,91 +125,29 @@ export default function RoutineEditorScreen() {
     else if (router.canGoBack()) router.back();
     else router.replace("/routines");
   }, [leaving, navigation, router]);
+  const back = () => (router.canGoBack() ? router.back() : router.replace("/routines"));
 
   const change = useCallback((fn: (d: RoutineDraft) => RoutineDraft) => {
     setDraft(fn);
     setProblems((p) => (p.length === 0 ? p : NO_PROBLEMS));
   }, []);
-  const changeExercise = useCallback(
-    (next: DraftExercise) =>
-      change((d) => ({
-        ...d,
-        exercises: d.exercises.map((e) => (e.key === next.key ? next : e)),
-      })),
+  const changeLift = (next: DraftExercise) => change((d) => ({ ...d, exercises: d.exercises.map((e) => (e.key === next.key ? next : e)) }));
+  const moveLift = useCallback(
+    (key: string, by: -1 | 1) => change((d) => ({ ...d, exercises: move(d.exercises, d.exercises.findIndex((e) => e.key === key), by) })),
     [change],
   );
-  const moveExercise = useCallback(
-    (key: string, by: -1 | 1) =>
-      change((d) => ({
-        ...d,
-        exercises: move(
-          d.exercises,
-          d.exercises.findIndex((e) => e.key === key),
-          by,
-        ),
-      })),
-    [change],
-  );
-  const removeExercise = useCallback(
-    (key: string) =>
-      change((d) => ({
-        ...d,
-        exercises: d.exercises.filter((e) => e.key !== key),
-      })),
-    [change],
-  );
-  const openSetType = useCallback(
-    (exerciseKey: string, setKey: string) =>
-      openSheet({ kind: "setType", exerciseKey, setKey }),
-    [openSheet],
-  );
-
-  // Per exercise, so a block only re-renders when its own problems change.
-  const problemsByExercise = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        messages: string[];
-        badSets: Map<string, Set<SetColumn>>;
-        badNotes: boolean;
-        badRest: boolean;
-      }
-    >();
-    for (const p of problems) {
-      const key =
-        p.field.kind === "exercise"
-          ? p.field.key
-          : p.field.kind === "set"
-            ? p.field.exerciseKey
-            : null;
-      if (key === null) continue;
-      let entry = map.get(key);
-      if (!entry) {
-        entry = {
-          messages: [],
-          badSets: new Map(),
-          badNotes: false,
-          badRest: false,
-        };
-        map.set(key, entry);
-      }
-      if (!entry.messages.includes(p.message)) entry.messages.push(p.message);
-      if (p.field.kind === "set") {
-        const cols = entry.badSets.get(p.field.setKey) ?? new Set();
-        cols.add(p.field.column);
-        entry.badSets.set(p.field.setKey, cols);
-      } else if (p.field.kind === "exercise" && p.field.part === "notes")
-        entry.badNotes = true;
-      else if (p.field.kind === "exercise" && p.field.part === "rest")
-        entry.badRest = true;
-    }
-    return map;
-  }, [problems]);
+  const addSet = (e: DraftExercise) => {
+    const x = items.get(e.exerciseId);
+    if (x) stage.pump(me.id, muscles(x), 0.8);
+    setDoing(e.key);
+    changeLift({ ...e, sets: [...e.sets, newSet(e.sets.at(-1))] });
+  };
 
   const save = async () => {
     if (savingRef.current || loaded.status !== "ready") return;
     const check = checkDraft(draft, unit);
     if (!check.ok) {
+      Haptic.refuse();
       setProblems(check.problems);
       // The marked field may be far down the screen; screen readers hear the first problem.
       const first = check.problems[0];
@@ -324,14 +181,7 @@ export default function RoutineEditorScreen() {
               ...(changed.notes && { notes: check.notes }),
               ...(changed.exercises && { exercises: check.exercises }),
             })
-          : createRoutine(tx, app.writer, app.db, {
-              ownerId: app.ownerId,
-              routineId: createId,
-              name: draft.name,
-              folderId: draft.folderId,
-              notes: check.notes,
-              exercises: check.exercises,
-            }),
+          : createRoutine(tx, app.writer, app.db, { ownerId: app.ownerId, routineId: createId, name: draft.name, folderId: draft.folderId, notes: check.notes, exercises: check.exercises }),
       );
       leavingNow = true;
       if (!mounted.current) return;
@@ -346,21 +196,13 @@ export default function RoutineEditorScreen() {
       } else if (e instanceof RoutineFolderNotFoundError) {
         setDraft((d) => ({ ...d, folderId: null }));
         void refreshList();
-        setProblems([
-          {
-            field: { kind: "folder" },
-            message: FOLDER_GONE,
-          },
-        ]);
+        setProblems([{ field: { kind: "folder" }, message: FOLDER_GONE }]);
         AccessibilityInfo.announceForAccessibility(FOLDER_GONE);
       } else if (e instanceof RoutineNotFoundError) {
-        Alert.alert(
-          "Routine not found",
-          "It was deleted on another device, so these changes can't be saved.",
-        );
+        notify("Routine not found", "It was deleted on another device, so these changes can't be saved.");
         leavingNow = true;
         setLeaving(true);
-      } else Alert.alert("Couldn't save the routine", String(e));
+      } else notify("Couldn't save the routine", String(e));
     } finally {
       if (!leavingNow) {
         savingRef.current = false;
@@ -368,326 +210,261 @@ export default function RoutineEditorScreen() {
       }
     }
   };
+  const saveFolder = async () => {
+    setFolderError(null);
+    const r = await actions.createFolder(folderName);
+    if (!mounted.current) return;
+    if (r.ok) {
+      setOpen(null);
+      change((d) => ({ ...d, folderId: r.folderId }));
+    } else if (r.message !== null) setFolderError(r.message);
+  };
 
-  const title = routineId ? "Edit routine" : "New routine";
-  if (loaded.status === "loading")
-    return (
-      <View style={styles.missing}>
-        <Stack.Screen options={{ title }} />
-        <ActivityIndicator
-          color={c.primary}
-          style={styles.loading}
-          accessibilityLabel="Loading the routine"
-        />
-      </View>
-    );
-  if (loaded.status === "missing" || loaded.status === "error")
-    return (
-      <View style={styles.missing}>
-        <Stack.Screen options={{ title }} />
-        <Text style={styles.missingTitle}>
-          {loaded.status === "missing"
-            ? "Routine not found"
-            : "Couldn't load the routine"}
-        </Text>
-        <Text style={styles.muted}>
-          {loaded.status === "missing"
-            ? "It was deleted, maybe on another device."
-            : loaded.message}
-        </Text>
-        <Button
-          label="Back to routines"
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.replace("/routines")
-          }
-        />
-      </View>
-    );
+  // The body wears what the routine works, harder for more sets.
+  const heat = useMemo(
+    () => heatOf(draft.exercises.map((e) => ({ primary: items.get(e.exerciseId)?.primaryMuscles ?? [], secondary: items.get(e.exerciseId)?.secondaryMuscles ?? [], sets: e.sets.length }))),
+    [draft.exercises, items],
+  );
+  const doingItem = items.get(draft.exercises.find((e) => e.key === doing)?.exerciseId ?? "");
+  const moveName = doingItem ? moveFor(doingItem) : draft.exercises.length === 0 ? "offer" : "idle";
+  const figures = useMemo<FigureSpec[]>(
+    () => [{ id: me.id, person: me, at: [0, 0], heat, move: moveName, motion: doingItem ? "reps" : "still", yaw: doingItem ? moveOf(moveName).yaw : 0 }],
+    [doingItem, heat, me, moveName],
+  );
+  const camera = useMemo<CameraSpec>(() => {
+    if (!doingItem) return STANDING;
+    const tall = moveOf(moveName).tall ?? 1.9;
+    return { at: [0, tall / 2, 0], height: tall + 0.14, width: 1.7, pitch: 0.12 };
+  }, [doingItem, moveName]);
 
-  if (picking)
+  if (loaded.status === "loading") return <Place person={me} figures={figures} camera={STANDING} open={0.5} onBack={back} />;
+  if (loaded.status === "missing") return <Gone title="Routine not found" message="It was deleted, maybe on another device." onBack={back} />;
+  if (loaded.status === "error") return <Gone title="Couldn't load the routine" message={loaded.message} onBack={back} />;
+
+  if (picked !== null) {
+    const limit = MAX_ROUTINE_EXERCISES - draft.exercises.length;
+    const add = () => {
+      const added = picked.map(newExercise);
+      change((d) => ({ ...d, exercises: [...d.exercises, ...added] }));
+      setDoing(added.at(-1)?.key ?? null);
+      setPicked(null);
+    };
     return (
-      <>
-        <Stack.Screen
-          options={{ title: "Add exercises", headerRight: () => null }}
-        />
-        <RoutineExercisePicker
-          catalog={catalog}
-          remaining={MAX_ROUTINE_EXERCISES - draft.exercises.length}
-          onCancel={() => setPicking(false)}
-          onAdd={(ids) => {
-            change((d) => ({
-              ...d,
-              exercises: [...d.exercises, ...ids.map(newExercise)],
-            }));
-            setPicking(false);
-            Haptic.confirm();
+      <Finder
+        catalog={catalog}
+        verb="Adds it, or takes it out"
+        picked={picked}
+        limit={limit}
+        onBack={() => setPicked(null)}
+        onInfo={(x) => router.push({ pathname: "/exercises/[id]", params: { id: x.id } })}
+        onPick={(x) => {
+          if (picked.includes(x.id)) return setPicked(picked.filter((id) => id !== x.id));
+          if (picked.length >= limit) return Haptic.refuse();
+          stage.pump(me.id, muscles(x), 1);
+          setPicked([...picked, x.id]);
+        }}
+        {...(picked.length > 0 && { dock: <View style={styles.fill}><Bar icon="check" label={String(picked.length)} spoken={`Add ${plural(picked.length, "exercise")}`} haptic="confirm" onPress={add} /></View> })}
+      />
+    );
+  }
+
+  const said = (kind: DraftProblem["field"]["kind"]) => problems.filter((p) => p.field.kind === kind).map((p) => p.message);
+  const wrongFor = (key: string) => {
+    const mine = problems.filter((p) => (p.field.kind === "exercise" && p.field.key === key) || (p.field.kind === "set" && p.field.exerciseKey === key));
+    return { messages: [...new Set(mine.map((p) => p.message))], sets: mine.length === 0 ? NO_SETS : new Set(mine.flatMap((p) => (p.field.kind === "set" ? [p.field.setKey] : []))) };
+  };
+  const folders = list?.folders ?? [];
+  const folder = folders.find((f) => f.id === draft.folderId);
+  const lift = open?.kind === "lift" ? (draft.exercises.find((e) => e.key === open.key) ?? null) : null;
+  const liftAt = lift ? draft.exercises.indexOf(lift) : -1;
+  const wrong = lift ? wrongFor(lift.key) : { messages: [], sets: NO_SETS };
+  const showNote = noting || draft.notes !== "" || said("notes").length > 0;
+  return (
+    <Place
+      person={me}
+      figures={figures}
+      camera={camera}
+      open={0.42}
+      touch={
+        <BodyTouch
+          id={me.id}
+          style={styles.fill}
+          label={doingItem ? `Doing ${doingItem.name}` : `Your body, wearing ${draft.name || "this routine"}`}
+          onPerson={() => {
+            Haptic.touch();
+            setDoing(null);
           }}
         />
-      </>
-    );
-
-  const problemsFor = (kind: DraftProblem["field"]["kind"]) =>
-    problems.filter((p) => p.field.kind === kind).map((p) => p.message);
-  const nameProblems = problemsFor("name");
-  const folders = list?.folders ?? [];
-  const shownSheet = sheet ?? lastSheet.current;
-
-  return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <Stack.Screen
-        options={{
-          title,
-          headerRight: () => (
-            <HeaderSave busy={saving} onPress={() => void save()} />
-          ),
-        }}
+      }
+      dock={
+        <>
+          <Key icon="plus" size={60} label="Add exercises" disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES} onPress={() => setPicked([])} />
+          <View style={styles.fill}>
+            <Bar icon="check" label="Save" tone={draft.exercises.length === 0 ? "pad" : "solid"} spoken={routineId ? "Save routine" : "Create routine"} haptic={null} busy={saving} onPress={() => void save()} />
+          </View>
+        </>
+      }
+    >
+      <Field
+        label="Name"
+        accessibilityLabel="Routine name"
+        value={draft.name}
+        onChangeText={(name) => change((d) => ({ ...d, name }))}
+        maxLength={MAX_TITLE_LENGTH}
+        returnKeyType="done"
+        style={styles.name}
+        error={said("name")[0]}
+        right={
+          <View style={styles.tokens}>
+            {!showNote && <Key icon="note" size={44} tone="bare" label="Add a note" onPress={() => setNoting(true)} />}
+            <Token icon="folder" label={folder?.name ?? ""} spoken={folder ? `Folder ${folder.name}` : "Put it in a folder"} selected={folder !== undefined} onPress={() => setOpen({ kind: "folder" })} />
+          </View>
+        }
       />
-      <ScrollView
-        contentContainerStyle={[styles.screen, { paddingBottom: 32 + bottom }]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-      >
-        <TextField
-          value={draft.name}
-          onChangeText={(name) => change((d) => ({ ...d, name }))}
-          onClear={() => change((d) => ({ ...d, name: "" }))}
-          placeholder="Routine name, like Push day"
-          accessibilityLabel="Routine name"
-          maxLength={MAX_TITLE_LENGTH}
-          autoFocus={!routineId}
-          returnKeyType="done"
-        />
-        {nameProblems.map((m) => (
-          <FieldError key={m} message={m} />
-        ))}
-
-        <SectionLabel title="Folder" />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Chip
-            label="No folder"
-            selected={draft.folderId === null}
-            onPress={() => change((d) => ({ ...d, folderId: null }))}
-          />
-          {folders.map((f) => (
-            <Chip
-              key={f.id}
-              label={f.name}
-              accessibilityLabel={`Folder ${f.name}`}
-              selected={draft.folderId === f.id}
-              onPress={() => change((d) => ({ ...d, folderId: f.id }))}
-            />
-          ))}
-          <Chip
-            label="+ New folder"
-            accessibilityLabel="Create folder"
-            onPress={() => {
-              setFolderError(null);
-              openSheet({ kind: "newFolder" });
-            }}
-          />
-        </ScrollView>
-        {problemsFor("folder").map((m) => (
-          <FieldError key={m} message={m} />
-        ))}
-
-        <SectionLabel title="Notes" />
-        <NotesField
-          value={draft.notes}
-          onChangeText={(notes) => change((d) => ({ ...d, notes }))}
-          placeholder="Optional. Warm-up, tempo, what this day is for"
-          accessibilityLabel="Routine notes"
-          invalid={problemsFor("notes").length > 0}
-        />
-        {problemsFor("notes").map((m) => (
-          <FieldError key={m} message={m} />
-        ))}
-
-        <SectionLabel
-          title={
-            draft.exercises.length > 0
-              ? `Exercises · ${draft.exercises.length}`
-              : "Exercises"
-          }
-        />
-        {draft.exercises.map((e, i) => {
-          const item = items.get(e.exerciseId);
-          const mine = problemsByExercise.get(e.key);
+      {showNote && <Field label="Note" icon="note" accessibilityLabel="Routine note" multiline autoFocus={noting && draft.notes === ""} maxLength={MAX_NOTES_LENGTH + 1} value={draft.notes} onChangeText={(notes) => change((d) => ({ ...d, notes }))} error={said("notes")[0]} />}
+      {[...said("folder"), ...said("exercises")].map((m) => <Wrong key={m}>{m}</Wrong>)}
+      {draft.exercises.length === 0 && <Bar tall icon="plus" label="Lift" spoken="Add exercises" onPress={() => setPicked([])} />}
+      <Order keys={draft.exercises.map((e) => e.key)} onMove={moveLift}>
+        {(key, grip) => {
+          const e = draft.exercises.find((x) => x.key === key);
+          if (!e) return null;
+          const x = items.get(e.exerciseId);
+          const name = nameOf(e.exerciseId);
+          const bad = wrongFor(key);
+          const labels = setLabels(e.sets.map((s) => s.type));
+          const show = (set: string | null) => {
+            setDoing(key);
+            setOpen({ kind: "lift", key, set });
+          };
           return (
-            <ExerciseBlock
-              key={e.key}
-              exercise={e}
-              name={exerciseName(e.exerciseId)}
-              subtitle={item ? exerciseSubtitle(item) : ""}
-              kind={item?.kind ?? "weightReps"}
-              index={i}
-              count={draft.exercises.length}
-              unit={unit}
-              messages={mine?.messages ?? NO_MESSAGES}
-              badSets={mine?.badSets ?? NO_BAD_SETS}
-              badNotes={mine?.badNotes ?? false}
-              badRest={mine?.badRest ?? false}
-              onChange={changeExercise}
-              onMove={moveExercise}
-              onRemove={removeExercise}
-              onSetType={openSetType}
-            />
+            <View>
+              <BodyRow person={me} crop size={56} heat={x ? heatForExercise(x) : COLD} title={name} sub={e.notes || null} label={`${name}, ${plural(e.sets.length, "set")}${e.notes ? `. ${e.notes}` : ""}`} hint="Opens its sets, rest and note" onPress={() => show(e.sets[0]?.key ?? null)} right={grip} />
+              {bad.messages.map((m) => <Wrong key={m}>{m}</Wrong>)}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sets} contentContainerStyle={styles.setsIn} keyboardShouldPersistTaps="handled">
+                {e.sets.map((s, i) => <SetChip key={s.key} set={s} label={labels[i] ?? ""} name={name} unit={unit} bad={bad.sets.has(s.key)} onPress={() => show(s.key)} />)}
+                <AddSet name={name} onPress={() => addSet(e)} />
+              </ScrollView>
+            </View>
           );
-        })}
-        {draft.exercises.length === 0 && (
-          <Text style={styles.muted}>
-            Add the exercises you do in this session. Each starts with three
-            sets you can change.
-          </Text>
+        }}
+      </Order>
+
+      <LiftSheet
+        lift={lift}
+        item={lift ? items.get(lift.exerciseId) : undefined}
+        name={lift ? nameOf(lift.exerciseId) : ""}
+        unit={unit}
+        setKey={open?.kind === "lift" ? open.set : null}
+        onSet={(set) => setOpen((o) => (o?.kind === "lift" ? { ...o, set } : o))}
+        badSets={wrong.sets}
+        messages={wrong.messages}
+        first={liftAt <= 0}
+        last={liftAt === draft.exercises.length - 1}
+        onChange={changeLift}
+        onMove={(by) => lift && moveLift(lift.key, by)}
+        onRemove={() => {
+          setOpen(null);
+          if (lift) change((d) => ({ ...d, exercises: d.exercises.filter((e) => e.key !== lift.key) }));
+        }}
+        onClose={() => setOpen(null)}
+      />
+      <Sheet visible={open?.kind === "folder" || open?.kind === "newFolder"} onClose={() => setOpen(null)}>
+        {open?.kind === "folder" && (
+          <>
+            <Act icon="close" label="No folder" selected={draft.folderId === null} onPress={() => { setOpen(null); change((d) => ({ ...d, folderId: null })); }} />
+            {folders.map((f) => <Act key={f.id} icon="folder" label={f.name} selected={draft.folderId === f.id} onPress={() => { setOpen(null); change((d) => ({ ...d, folderId: f.id })); }} />)}
+            <Act icon="plus" label="New folder" onPress={() => { setFolderName(""); setFolderError(null); setOpen({ kind: "newFolder" }); }} />
+          </>
         )}
-        {problemsFor("exercises").map((m) => (
-          <FieldError key={m} message={m} />
-        ))}
-        <Button
-          label="Add exercises"
-          kind={draft.exercises.length === 0 ? "primary" : "secondary"}
-          disabled={draft.exercises.length >= MAX_ROUTINE_EXERCISES}
-          onPress={() => setPicking(true)}
-        />
-        <View style={styles.saveRow}>
-          {problems.length > 0 && (
-            <FieldError message="Fix the marked fields to save." />
-          )}
-          <Button
-            label={routineId ? "Save routine" : "Create routine"}
-            kind={draft.exercises.length > 0 ? "primary" : "secondary"}
-            busy={saving}
-            onPress={() => void save()}
-          />
-        </View>
-      </ScrollView>
-      <Sheet visible={sheet !== null} onClose={() => setSheet(null)}>
-        {shownSheet?.kind === "setType" && (
-          <SetTypeActions
-            sheet={shownSheet}
-            draft={draft}
-            exerciseName={exerciseName}
-            onPick={(type) => {
-              const { exerciseKey, setKey } = shownSheet;
-              setSheet(null);
-              change((d) => ({
-                ...d,
-                exercises: d.exercises.map((e) =>
-                  e.key !== exerciseKey
-                    ? e
-                    : {
-                        ...e,
-                        sets: e.sets.map((s) =>
-                          s.key === setKey ? { ...s, type } : s,
-                        ),
-                      },
-                ),
-              }));
-            }}
-            onRemove={() => {
-              const { exerciseKey, setKey } = shownSheet;
-              setSheet(null);
-              change((d) => ({
-                ...d,
-                exercises: d.exercises.map((e) =>
-                  e.key !== exerciseKey
-                    ? e
-                    : { ...e, sets: e.sets.filter((s) => s.key !== setKey) },
-                ),
-              }));
-            }}
-            onClose={() => setSheet(null)}
-          />
-        )}
-        {shownSheet?.kind === "newFolder" && (
-          <NameForm
-            key={shownSheet.seq}
-            title="New folder"
-            initial=""
-            confirmLabel="Create"
-            busy={actions.busy !== null}
-            error={folderError}
-            onSubmit={async (name) => {
-              setFolderError(null);
-              const r = await actions.createFolder(name);
-              if (!mounted.current) return;
-              if (r.ok) {
-                setSheet(null);
-                change((d) => ({ ...d, folderId: r.folderId }));
-              } else if (r.message !== null) setFolderError(r.message);
-            }}
-            onClose={() => setSheet(null)}
-          />
+        {open?.kind === "newFolder" && (
+          <>
+            <Field label="Folder name" icon="folder" autoFocus value={folderName} onChangeText={(t) => { setFolderName(t); setFolderError(null); }} error={folderError} returnKeyType="done" onSubmitEditing={() => void saveFolder()} />
+            <Bar icon="check" label="Save" spoken="Create folder" busy={actions.busy !== null} onPress={() => void saveFolder()} />
+          </>
         )}
       </Sheet>
-    </KeyboardAvoidingView>
+    </Place>
   );
 }
 
-function SetTypeActions({
-  sheet,
-  draft,
-  exerciseName,
-  onPick,
-  onRemove,
-  onClose,
-}: {
-  sheet: { exerciseKey: string; setKey: string };
-  draft: RoutineDraft;
-  exerciseName: (id: Uuid) => string;
-  onPick: (type: string) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}) {
-  const exercise = draft.exercises.find((e) => e.key === sheet.exerciseKey);
-  const index = exercise?.sets.findIndex((s) => s.key === sheet.setKey) ?? -1;
-  const set = exercise?.sets[index];
-  if (!exercise || !set) return null;
-  return (
-    <SheetActions
-      title={`${exerciseName(exercise.exerciseId)} · set ${index + 1}`}
-      onClose={onClose}
-      actions={[
-        ...SET_TYPES.map((t) => ({
-          label: setTypeName(t),
-          selected: set.type === t,
-          onPress: () => onPick(t),
-        })),
-        { label: "Remove set", destructive: true, onPress: onRemove },
-      ]}
-    />
-  );
-}
+const muscles = (x: { primaryMuscles: readonly string[] }) => heatForExercise({ primaryMuscles: x.primaryMuscles, secondaryMuscles: [] }).flatMap((h, i) => (h > 0 ? [i] : []));
 
-function HeaderSave({ busy, onPress }: { busy: boolean; onPress: () => void }) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="Save"
-      accessibilityState={{ disabled: busy, busy }}
+/** A list you reorder by its grips. Rows trade places as the held one passes them. */
+function Order({ keys, onMove, children }: { keys: readonly string[]; onMove: (key: string, by: -1 | 1) => void; children: (key: string, grip: React.ReactNode) => React.ReactNode }) {
+  const heights = useRef(new Map<string, number>());
+  const live = useRef({ keys, onMove });
+  live.current = { keys, onMove };
+  const [held, setHeld] = useState<string | null>(null);
+  const y = useRef(new Animated.Value(0)).current;
+  /** How far the row's own place has moved while it was held. */
+  const shift = useRef(0);
+  const drag = (key: string, dy: number) => {
+    const { keys: all, onMove: go } = live.current;
+    const i = all.indexOf(key);
+    const at = dy - shift.current;
+    const next = all[i + (at > 0 ? 1 : -1)];
+    const h = next === undefined ? 0 : (heights.current.get(next) ?? 0);
+    if (h > 0 && Math.abs(at) > h * 0.55) {
+      const by = at > 0 ? 1 : -1;
+      shift.current += by * h;
+      // Until the new order renders, so one long pull can't act on the old one.
+      const swapped = [...all];
+      swapped.splice(i, 1);
+      swapped.splice(i + by, 0, key);
+      live.current = { keys: swapped, onMove: go };
+      Haptic.click();
+      go(key, by);
+    }
+    y.setValue(dy - shift.current);
+  };
+  const drop = () => {
+    shift.current = 0;
+    Haptic.tick();
+    if (stage.calm) {
+      y.setValue(0);
+      return setHeld(null);
+    }
+    Animated.spring(y, { toValue: 0, speed: 24, bounciness: 8, useNativeDriver: false }).start(() => setHeld(null));
+  };
+  return keys.map((key) => (
+    <Animated.View
+      key={key}
+      onLayout={(e) => heights.current.set(key, e.nativeEvent.layout.height + GAP)}
+      style={held === key && { transform: [{ translateY: y }, { scale: 1.03 }], zIndex: 2 }}
     >
-      <Text style={[styles.headerAction, busy && styles.busy]}>Save</Text>
-    </Pressable>
+      {children(key, keys.length > 1 ? <Grip onHold={() => { shift.current = 0; y.setValue(0); Haptic.touch(); setHeld(key); }} onDrag={(dy) => drag(key, dy)} onDrop={drop} /> : null)}
+    </Animated.View>
+  ));
+}
+
+function Grip(props: { onHold: () => void; onDrag: (dy: number) => void; onDrop: () => void }) {
+  const room = useRoom();
+  const live = useRef(props);
+  live.current = props;
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => live.current.onHold(),
+      onPanResponderMove: (_, g) => live.current.onDrag(g.dy),
+      onPanResponderRelease: () => live.current.onDrop(),
+      onPanResponderTerminate: () => live.current.onDrop(),
+      onPanResponderTerminationRequest: () => false,
+    }),
+  ).current;
+  // The sheet has Earlier and Later for anyone who can't drag.
+  return (
+    <View {...pan.panHandlers} style={styles.grip} accessible={false} importantForAccessibility="no-hide-descendants" testID="grip">
+      <Icon name="grip" size={24} color={room.soft} />
+    </View>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, gap: 10 },
-  chips: { gap: 8, paddingRight: 8 },
-  muted: { fontSize: 14, lineHeight: 20, color: c.muted },
-  saveRow: { marginTop: 12, gap: 8 },
-  missing: { flex: 1, padding: 24, gap: 12 },
-  loading: { marginTop: 48 },
-  missingTitle: { fontSize: 20, fontWeight: "700" },
-  headerAction: { color: c.primary, fontSize: 17, fontWeight: "600" },
-  busy: { opacity: 0.5 },
-}));
+const GAP = 14;
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  name: { fontFamily: "AnybodyWide", fontSize: 21, letterSpacing: -0.4 },
+  tokens: { flexDirection: "row", alignItems: "center", gap: 2 },
+  sets: { flexGrow: 0, marginHorizontal: -18 },
+  setsIn: { gap: 7, paddingHorizontal: 18 },
+  grip: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
+});

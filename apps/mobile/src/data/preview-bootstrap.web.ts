@@ -1,4 +1,7 @@
 import {
+  createLocalWriter,
+  createRoutine,
+  createRoutineFolder,
   LIBRARY_EXERCISES,
   SyncEngine,
   type SyncStoreTx,
@@ -19,7 +22,8 @@ const PREVIEW_ROW_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e003";
 const previewSetId = (n: number): Uuid =>
   `00000000-0000-7000-8000-00000000e1${n.toString(16).padStart(2, "0")}`;
 
-type PreviewMode = "active" | "idle" | null;
+/** "alone" is a new account: no friends, workouts or routines. */
+type PreviewMode = "active" | "idle" | "alone" | null;
 
 function readPreviewMode(): PreviewMode {
   if (!__DEV__) return null;
@@ -29,7 +33,7 @@ function readPreviewMode(): PreviewMode {
       ?.trim()
       .toLowerCase();
     if (param === "0" || param === "false") return null;
-    if (param === "idle") return "idle";
+    if (param === "idle" || param === "alone") return param;
     if (param === "1" || param === "true" || param === "active")
       return "active";
   }
@@ -174,6 +178,122 @@ async function seedPreviewActiveWorkout(
   });
 }
 
+/** A folder of three routines and one outside it, so the routine screens have something to show. */
+async function seedPreviewRoutines(
+  tx: SyncStoreTx,
+  local: LocalDb,
+  ownerId: Uuid,
+): Promise<void> {
+  const writer = createLocalWriter({ ownerId, generateId: local.newId });
+  const folderId = local.newId();
+  await createRoutineFolder(tx, writer, local.db, {
+    ownerId,
+    folderId,
+    name: "Gym",
+  });
+  const lift = (
+    name: string,
+    sets: readonly (readonly [number | null, number])[],
+  ) => ({
+    exerciseId: exerciseId(name),
+    supersetGroup: null,
+    restSeconds: null,
+    notes: null,
+    sets: sets.map(([kg, reps], i) => ({
+      type: i === 0 && sets.length > 3 ? "warmup" : "normal",
+      weightG: kg === null ? null : kg * 1000,
+      reps,
+      durationS: null,
+      distanceM: null,
+    })),
+  });
+  const plans = [
+    {
+      name: "Push",
+      folderId,
+      notes: "Slow on the way down",
+      exercises: [
+        lift("Barbell Bench Press - Medium Grip", [
+          [40, 10],
+          [70, 8],
+          [70, 8],
+          [70, 8],
+        ]),
+        lift("Standing Military Press", [
+          [40, 8],
+          [40, 8],
+          [40, 8],
+        ]),
+        lift("Side Lateral Raise", [
+          [10, 15],
+          [10, 15],
+        ]),
+        lift("Triceps Pushdown", [
+          [25, 12],
+          [25, 12],
+        ]),
+      ],
+    },
+    {
+      name: "Pull",
+      folderId,
+      notes: null,
+      exercises: [
+        lift("Barbell Deadlift", [
+          [60, 5],
+          [120, 5],
+          [120, 5],
+          [120, 5],
+        ]),
+        lift("Bent Over Barbell Row", [
+          [60, 8],
+          [60, 8],
+          [60, 8],
+        ]),
+        lift("Barbell Curl", [
+          [30, 10],
+          [30, 10],
+        ]),
+      ],
+    },
+    {
+      name: "Legs",
+      folderId,
+      notes: null,
+      exercises: [
+        lift("Barbell Squat", [
+          [60, 8],
+          [100, 5],
+          [100, 5],
+          [100, 5],
+        ]),
+        lift("Romanian Deadlift", [
+          [80, 8],
+          [80, 8],
+        ]),
+      ],
+    },
+    {
+      name: "Hotel room",
+      folderId: null,
+      notes: null,
+      exercises: [
+        lift("Pushups", [
+          [null, 20],
+          [null, 20],
+          [null, 20],
+        ]),
+      ],
+    },
+  ];
+  for (const plan of plans)
+    await createRoutine(tx, writer, local.db, {
+      ownerId,
+      routineId: local.newId(),
+      ...plan,
+    });
+}
+
 const offlineTransport: SyncTransport = {
   async getMeta() {
     throw new Error("web preview is offline");
@@ -208,7 +328,8 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
 }
 
 /**
- * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
+ * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`,
+ * or `?preview=alone` for an account with nothing in it)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
  */
 export async function bootstrapWebPreview(
@@ -237,7 +358,9 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
+    if (mode === "alone") return;
     await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    await seedPreviewRoutines(tx, local, PREVIEW_USER_ID);
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
     }

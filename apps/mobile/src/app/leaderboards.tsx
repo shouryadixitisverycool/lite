@@ -28,15 +28,16 @@ const RANGES: readonly { value: CompareRange; label: string; spoken: string }[] 
 const DAYS: Record<CompareRange, number> = { "30d": 30, "3m": 90, "1y": 365, all: 36_500 };
 const STARTERS = ["Barbell Bench Press - Medium Grip", "Barbell Squat", "Barbell Deadlift", "Standing Military Press"].flatMap((n) => LIBRARY_EXERCISES.find((x) => x.name === n)?.id ?? []);
 const QUICK = 6;
-/** First in the middle, then either side, then a row behind. */
-const PLACES: readonly (readonly [number, number])[] = [[0, 0], [-0.92, 0.12], [0.92, 0.12], [-0.46, -1.3], [0.46, -1.3], [-1.38, -1.3], [1.38, -1.3], [0, -2.5]];
+/** First in the middle, then out to either side in an arc, so nobody stands behind anybody. */
+const PLACES: readonly (readonly [number, number])[] = [[0, 0], [-0.86, -0.1], [0.86, -0.1], [-1.66, -0.42], [1.66, -0.42]];
 
 interface Standing {
   id: Uuid;
   rank: number;
   name: string;
   value: string;
-  detail: string;
+  /** The first is shown, all are spoken. */
+  detail: readonly string[];
   /** How high the block is, against the best. */
   height: number;
 }
@@ -73,13 +74,13 @@ export default function LeaderboardsScreen() {
     if (fresh?.activity) {
       const list = filterRankedEntries(fresh.activity.entries, hidden);
       const max = Math.max(1, ...list.map((e) => e.workoutCount));
-      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: String(e.workoutCount), detail: [countLabel(e.totalSets, "set"), volumeOrZero(e.totalVolumeG, unit), totalTimeLabel(e.durationMs)].join("  "), height: e.workoutCount / max }));
+      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: String(e.workoutCount), detail: [countLabel(e.totalSets, "set"), volumeOrZero(e.totalVolumeG, unit), totalTimeLabel(e.durationMs)], height: e.workoutCount / max }));
     }
     if (fresh?.exercise) {
       const list = filterRankedEntries(fresh.exercise.entries, hidden);
       const score = (e: (typeof list)[number]) => e.bestOneRmG ?? e.bestWeightG ?? e.bestSet?.reps ?? e.bestSet?.durationS ?? 0;
       const max = Math.max(1, ...list.map(score));
-      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: e.bestSet ? setValueLabel(e.bestSet, unit) : "–", detail: [oneRmLabel(e.bestOneRmG, unit), countLabel(e.completedSetCount, "set")].filter(Boolean).join("  "), height: score(e) / max }));
+      return list.map((e) => ({ ...who(e.owner), rank: e.rank, value: e.bestSet ? setValueLabel(e.bestSet, unit) : "–", detail: [oneRmLabel(e.bestOneRmG, unit), countLabel(e.completedSetCount, "set")].filter((d) => d !== null && d !== ""), height: score(e) / max }));
     }
     return [];
   }, [app.ownerId, fresh, hidden, unit]);
@@ -99,7 +100,7 @@ export default function LeaderboardsScreen() {
       })),
     [crew.heatOf, crew.personOf, standing],
   );
-  const camera = useMemo<CameraSpec>(() => ({ at: [0, 1.2, -0.2], height: 3.0, width: standing.length > 5 ? 3.6 : standing.length > 2 ? 2.75 : 2.3, pitch: 0.16 }), [standing.length]);
+  const camera = useMemo<CameraSpec>(() => ({ at: [standing.length === 2 || standing.length === 4 ? -0.42 : 0, 1.42, -0.2], height: 3.15, width: standing.length > 4 ? 4.1 : standing.length > 3 ? 3.3 : standing.length > 2 ? 2.5 : 1.9, pitch: 0.16 }), [standing.length]);
   const quick = [...new Set([...(lift ? [lift] : []), ...catalog.recentIds.filter((id) => !catalog.customById.get(id)?.archived), ...STARTERS])].slice(0, QUICK);
   const nameOf = (id: Uuid) => resolveExerciseName(id, catalog.customById) ?? resolveExerciseName(id, crew.overview?.customExerciseNames) ?? "Unknown exercise";
   const visit = (id: Uuid) => router.push(id === app.ownerId ? ("/you" as Href) : { pathname: "/friend/[userId]", params: { userId: id } });
@@ -108,12 +109,12 @@ export default function LeaderboardsScreen() {
       person={null}
       figures={figures}
       camera={camera}
-      floor={{ radius: 2.1, at: [0, -0.4] }}
+      floor={{ radius: 2.3, at: [0, -0.3] }}
       open={0.5}
       refreshing={refreshing}
       onRefresh={onRefresh}
       top={<Key icon="search" label="Rank another exercise" onPress={() => router.push({ pathname: "/exercises", params: { board: "1" } } as unknown as Href)} />}
-      over={standing.slice(0, 3).map((s) => (
+      over={standing.slice(0, PLACES.length).map((s) => (
         <Follow key={s.id} id={s.id} point="head" dy={-46} width={130}>
           <T as="title" style={{ fontSize: 17, lineHeight: 20 }}>{s.value}</T>
           <T as="small" numberOfLines={1}>{s.name}</T>
@@ -139,12 +140,12 @@ export default function LeaderboardsScreen() {
       </ScrollView>
       {fresh && standing.length === 0 && <T as="title">Nobody yet</T>}
       {standing.map((s) => (
-        <Press key={s.id} label={`${s.rank}, ${s.name}, ${s.value}${lift === null ? " workouts" : ""}, ${s.detail}`} hint="Opens their page" give={0.98} onPress={() => visit(s.id)} style={styles.row}>
+        <Press key={s.id} label={`${s.rank}, ${s.name}, ${s.value}${lift === null ? " workouts" : ""}, ${s.detail.join(", ")}`} hint="Opens their page" give={0.98} onPress={() => visit(s.id)} style={styles.row}>
           <T as="big" tone={s.rank === 1 ? "heat" : "soft"} style={{ width: 34 }}>{s.rank}</T>
           <Head person={crew.personOf(s.id)} size={30} />
           <View style={styles.fill}>
             <T as="num" numberOfLines={1}>{s.name}</T>
-            <T as="small" tone="soft" numberOfLines={1}>{s.detail}</T>
+            <T as="small" tone="soft" numberOfLines={1}>{s.detail[0]}</T>
           </View>
           <T as="title">{s.value}</T>
         </Press>

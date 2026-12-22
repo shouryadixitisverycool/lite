@@ -203,7 +203,7 @@ export function MuscleNames({ visible, onClose, chosen, helping = [], onPick }: 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   panel: { flex: 1, paddingHorizontal: 18, paddingTop: 14, gap: 10 },
-  tokens: { flexGrow: 0, marginHorizontal: -18 },
+  tokens: { flexGrow: 0, flexShrink: 0, minHeight: 44, marginHorizontal: -18 },
   tokensIn: { gap: 8, paddingHorizontal: 18 },
   none: { gap: 14, paddingVertical: 18 },
   right: { flexDirection: "row", alignItems: "center", gap: 2 },

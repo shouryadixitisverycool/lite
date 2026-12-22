@@ -1,133 +1,81 @@
-import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Text, themedStyles } from "@/ui/theme";
+import { MUSCLES, muscleLabel } from "@lite/core";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TurnHint } from "@/crew/finder";
+import { COLD, muscleIndex } from "@/crew/heat";
+import type { CameraSpec, FigureSpec } from "@/stage/engine";
+import { useRoomColors } from "@/stage/people";
+import { BodyTouch, Follow, stage, useSceneNow } from "@/stage/stage";
+import { Haptic } from "@/ui/haptic";
+import { Bar, InRoom, T } from "@/ui/kit";
+import { NEWCOMER, NEWCOMER_ID } from "./newcomer";
 
-const LINES = ["Log every set.", "See when friends train.", "That's lite."];
-const CHAR_MS = 45;
-const LINE_PAUSE_MS = 400;
+/** Warm up on their own, one after another, until someone touches. */
+const SHOW = ["quadriceps", "chest", "shoulders", "abdominals", "biceps", "calves"];
+const EVERY_MS = 620;
+const CAMERA: CameraSpec = { at: [0, 0.93, 0], height: 1.94, width: 1.2, pitch: 0.1 };
 
-/** One animated screen: the lines type out one by one, then "Get started" springs in. */
+/**
+ * The whole app in one picture: a body that warms up where you work it. Touch
+ * it and it does. Nothing here waits for the show to end.
+ */
 export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
-  const styles = useStyles();
-  // How many characters of all lines together are showing.
-  const [shown, setShown] = useState(0);
-  const total = LINES.join("").length;
-  const done = shown >= total;
-  const spring = useRef(new Animated.Value(0)).current;
-  const reduceMotion = useRef(false);
-
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const room = useRoomColors(NEWCOMER);
+  const [heat, setHeat] = useState<readonly number[]>(COLD);
+  const touched = useRef(false);
+  const warm = (m: number, to: number) => setHeat((h) => h.map((x, i) => (i === m ? Math.min(1, Math.max(x, 0) + to) : x)));
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then(
-      (reduce) => {
-        if (cancelled) return;
-        if (reduce) {
-          reduceMotion.current = true;
-          return setShown(total);
-        }
-        let n = 0;
-        const tick = () => {
-          n += 1;
-          setShown(n);
-          if (n >= total) return;
-          // Pause at the end of each line before typing the next.
-          const lineEnd = LINES.some(
-            (_, i) => LINES.slice(0, i + 1).join("").length === n,
-          );
-          timer = setTimeout(tick, lineEnd ? LINE_PAUSE_MS : CHAR_MS);
-        };
-        timer = setTimeout(tick, LINE_PAUSE_MS);
-      },
-      () => setShown(total),
-    );
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [total]);
-
-  useEffect(() => {
-    if (!done) return;
-    // Reduced motion: the button is just there, with no bounce or growth.
-    if (reduceMotion.current) return spring.setValue(1);
-    // Low stiffness and damping so the button overshoots and settles slowly.
-    Animated.spring(spring, {
-      toValue: 1,
-      stiffness: 60,
-      damping: 6,
-      mass: 1,
-      useNativeDriver: true,
-    }).start();
-  }, [done, spring]);
-
-  let left = shown;
-  const visible = LINES.map((line) => {
-    const part = line.slice(0, Math.max(0, left));
-    left -= line.length;
-    return part;
-  });
-
+    let n = 0;
+    const timer = setInterval(() => {
+      const m = muscleIndex(SHOW[n++] ?? "");
+      if (m < 0 || touched.current) return clearInterval(timer);
+      stage.pump(NEWCOMER_ID, [m], 1);
+      warm(m, 0.7);
+    }, EVERY_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const figures = useMemo<FigureSpec[]>(() => [{ id: NEWCOMER_ID, person: NEWCOMER, at: [0, 0], heat, map: true }], [heat]);
+  useSceneNow(useMemo(() => ({ figures, camera: CAMERA, room, inset: { top: insets.top + 118, bottom: insets.bottom + 150 } }), [figures, room, insets.top, insets.bottom]));
+  const touch = (m: number) => {
+    touched.current = true;
+    Haptic.touch();
+    stage.pump(NEWCOMER_ID, [m], 1);
+    warm(m, 0.35);
+  };
+  const at = useRef(-1);
   return (
-    <SafeAreaView style={styles.screen}>
-      <View
-        accessible
-        accessibilityLabel={LINES.join(" ")}
-        style={styles.lines}
-      >
-        {visible.map((text, i) => (
-          <Text key={LINES[i]} style={styles.line}>
-            {text}
-          </Text>
-        ))}
+    <InRoom person={NEWCOMER}>
+      <View style={[styles.screen, { minHeight: height, paddingTop: insets.top + 22, paddingBottom: insets.bottom + 22 }]}>
+        <View accessible accessibilityRole="header" accessibilityLabel="lite. Log your sets next to your friends.">
+          <T as="huge" style={styles.name}>lite</T>
+          <T style={styles.line}>Lift with your friends.</T>
+        </View>
+        <BodyTouch
+          id={NEWCOMER_ID}
+          style={styles.fill}
+          label="A body that warms up where you work it"
+          valueText={MUSCLES.filter((_, i) => (heat[i] ?? 0) > 0).map(muscleLabel).join(", ") || "Cold"}
+          onMuscle={touch}
+          onStep={(d) => {
+            at.current = (at.current + d + MUSCLES.length) % MUSCLES.length;
+            touch(at.current);
+          }}
+        />
+        <Follow id={NEWCOMER_ID} point="feet" dy={-4} width={60}>
+          <TurnHint />
+        </Follow>
+        <Bar tall icon="next" label="Start" spoken="Get started" haptic="arrive" onPress={onGetStarted} />
       </View>
-      <Animated.View
-        style={{
-          opacity: spring.interpolate({
-            inputRange: [0, 0.3],
-            outputRange: [0, 1],
-            extrapolate: "clamp",
-          }),
-          transform: [
-            {
-              translateY: spring.interpolate({
-                inputRange: [0, 1],
-                outputRange: [80, 0],
-              }),
-            },
-            {
-              scale: spring.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.8, 1],
-              }),
-            },
-          ],
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          disabled={!done}
-          onPress={onGetStarted}
-          style={styles.button}
-        >
-          <Text style={styles.buttonText}>Get started</Text>
-        </Pressable>
-      </Animated.View>
-    </SafeAreaView>
+    </InRoom>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { flex: 1, padding: 24, justifyContent: "space-between" },
-  lines: { flex: 1, justifyContent: "center", gap: 8 },
-  line: { fontSize: 32, fontWeight: "600", minHeight: 40 },
-  button: {
-    minHeight: 56,
-    borderRadius: 28,
-    backgroundColor: c.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: { color: c.onPrimary, fontSize: 18, fontWeight: "600" },
-}));
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  screen: { flex: 1, paddingHorizontal: 18 },
+  name: { textAlign: "center", fontSize: 72, lineHeight: 74 },
+  line: { textAlign: "center" },
+});
