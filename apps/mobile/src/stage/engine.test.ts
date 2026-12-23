@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Scene, StageEngine } from "./engine";
 import { castCrew, type Room } from "./people";
+import { Renderer } from "./renderer";
+
+vi.mock("./renderer", () => ({
+  Renderer: vi.fn(
+    class {
+      begin() {}
+      drawShape() {}
+      drawBody() {}
+      drawHead() {}
+    },
+  ),
+}));
 
 const person = castCrew("me", []).get("me");
 if (!person) throw new Error("nobody");
@@ -98,6 +110,20 @@ describe("the people on stage", () => {
     // Back from a locked phone.
     stage.resume();
     expect(frame(stage).again).toBe(true);
+  });
+
+  it("sends out an empty frame before the slow start of the first person", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    stage.calm = true;
+    stage.setScene(scene({}));
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(Renderer).not.toHaveBeenCalled();
+    // It asks for the next frame itself, also when nothing moves.
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(Renderer).toHaveBeenCalledTimes(1);
   });
 
   it("asks for nothing with nobody there", () => {

@@ -197,6 +197,8 @@ export class StageEngine implements Layer {
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
+  /** The frame before that has been drawn, without anyone in it. */
+  private cleared = false;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -235,6 +237,7 @@ export class StageEngine implements Layer {
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.renderer = null;
+    this.cleared = false;
     this.wake();
   }
   detach() {
@@ -650,6 +653,13 @@ export class StageEngine implements Layer {
 
   paint() {
     if (!this.gl || this.actors.size === 0) return;
+    // Making the renderer takes a while, and what was here before would stay in
+    // view until it's done. So this frame goes out without anyone in it.
+    if (!this.renderer && !this.cleared) {
+      this.cleared = true;
+      this.wake();
+      return;
+    }
     this.camera();
     const placed = [...this.actors.values()].map((a) => ({
       a,
