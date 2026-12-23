@@ -298,7 +298,8 @@ export class Stage implements Layer {
     }
     const gap = this.last === 0 ? 16 : now - this.last;
     this.last = now;
-    const state = this.advance(Math.min(0.05, Math.max(0.001, gap / 1000)));
+    // On a slow phone things take bigger steps, and still get there in time.
+    const state = this.advance(Math.min(0.25, Math.max(0.001, gap / 1000)));
     this.awake = state !== "still";
     return { draw: true, again: this.awake || this.unbuilt() !== null };
   }

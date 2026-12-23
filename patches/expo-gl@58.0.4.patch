@@ -1,8 +1,67 @@
 diff --git a/android/src/main/java/expo/modules/gl/GLContext.java b/android/src/main/java/expo/modules/gl/GLContext.java
-index 082c40f7ecb32c186a76935c9b58384903f79db3..305318feb7bee21fc49b4fe097f703fb18b4c648 100644
+index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb4139011149ddfa62d 100644
 --- a/android/src/main/java/expo/modules/gl/GLContext.java
 +++ b/android/src/main/java/expo/modules/gl/GLContext.java
-@@ -426,7 +426,11 @@ public class GLContext {
+@@ -41,6 +41,7 @@ public class GLContext {
+ 
+   private final GLModule mManager;
+   private GLThread mGLThread;
++  private double mFrameMs = 0;
+   private EGLDisplay mEGLDisplay;
+   private EGLSurface mEGLSurface;
+   private EGLContext mEGLContext;
+@@ -65,6 +66,11 @@ public class GLContext {
+     return true;
+   }
+ 
++  // How long the GL thread spent on the last frame. Must be called in GL thread.
++  public double getFrameMs() {
++    return mFrameMs;
++  }
++
+   public void runAsync(Runnable r) {
+     mEventQueue.add(r);
+   }
+@@ -120,6 +126,7 @@ public class GLContext {
+         // called on the JS thread (see above in the implementation of `initialize(...)`)
+ 
+         if (mEXGLCtxId > 0) {
++          long start = System.nanoTime();
+           EXGLContextFlush(mEXGLCtxId);
+ 
+           if (!isHeadless() && EXGLContextNeedsRedraw(mEXGLCtxId)) {
+@@ -127,6 +134,7 @@ public class GLContext {
+               Log.e("EXGL", "Cannot swap buffers!");
+             }
+             EXGLContextDrawEnded(mEXGLCtxId);
++            mFrameMs = (System.nanoTime() - start) / 1e6;
+           }
+         }
+       }
+@@ -175,6 +183,22 @@ public class GLContext {
+     }
+   }
+ 
++  // Destroying waits for the frame being drawn and for shaders being compiled, which can
++  // take seconds. A view goes away on the main thread, so that wait happens on its own thread.
++  // Nobody else may release the surface texture: the GL thread can still be drawing to it.
++  public void destroyLater(final SurfaceTexture surfaceTexture) {
++    if (mGLThread != null) {
++      mManager.deleteContextWithId(mEXGLCtxId);
++    }
++    new Thread(new Runnable() {
++      @Override
++      public void run() {
++        destroy();
++        surfaceTexture.release();
++      }
++    }, "GLContext destroy").start();
++  }
++
+   // must be called in GL thread
+   public Map<String, Object> getViewportRect() {
+     int[] viewport = new int[4];
+@@ -426,7 +450,11 @@ public class GLContext {
      }
  
      private void deinitEGL() {
@@ -15,3 +74,147 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..305318feb7bee21fc49b4fe097f703fb
        destroySurface(mEGLSurface);
        checkEGLError();
        mEGL.eglDestroyContext(mEGLDisplay, mEGLContext);
+diff --git a/android/src/main/java/expo/modules/gl/GLModule.kt b/android/src/main/java/expo/modules/gl/GLModule.kt
+index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..6befbabb80a73e1d40009d1ced60350bcaf7529a 100644
+--- a/android/src/main/java/expo/modules/gl/GLModule.kt
++++ b/android/src/main/java/expo/modules/gl/GLModule.kt
+@@ -89,6 +89,19 @@ class GLModule : Module() {
+       true
+     }
+ 
++    // Resolves when everything asked of the context so far is drawn and on its way to the
++    // screen, with the milliseconds the GL thread spent on the last frame. Unlike `flushEXP`
++    // it doesn't block the JS thread. It never resolves for a context that is destroyed in
++    // the meantime.
++    AsyncFunction("whenDrawnAsync") { exglCtxId: Int, promise: Promise ->
++      val glContext = getContextWithId(exglCtxId)
++      if (glContext == null) {
++        promise.resolve(0.0)
++      } else {
++        glContext.runAsync { promise.resolve(glContext.frameMs) }
++      }
++    }
++
+     View(GLView::class) {
+       Events("onSurfaceCreate")
+       Prop("enableExperimentalWorkletSupport") { view: GLView, enableExperimentalWorkletSupport: Boolean? ->
+@@ -97,14 +110,18 @@ class GLModule : Module() {
+     }
+   }
+ 
++  // Called on the main, the JS and the module thread.
++  @Synchronized
+   private fun getContextWithId(exglCtxId: Int): GLContext? {
+     return mGLContextMap[exglCtxId]
+   }
+ 
++  @Synchronized
+   fun saveContext(glContext: GLContext) {
+     mGLContextMap.put(glContext.contextId, glContext)
+   }
+ 
++  @Synchronized
+   fun deleteContextWithId(exglCtxId: Int) {
+     mGLContextMap.delete(exglCtxId)
+   }
+diff --git a/android/src/main/java/expo/modules/gl/GLView.kt b/android/src/main/java/expo/modules/gl/GLView.kt
+index 72dfb8b4ffb23d879fdafb9ae7553c901485f9c8..942aaa603c10171351e303b2fdb0535c3b0f1353 100644
+--- a/android/src/main/java/expo/modules/gl/GLView.kt
++++ b/android/src/main/java/expo/modules/gl/GLView.kt
+@@ -20,14 +20,13 @@ data class OnSurfaceCreateRecord(
+ class GLView(context: Context, appContext: AppContext) : TextureView(context), SurfaceTextureListener {
+   private var onSurfaceCreateWasCalled = false
+   private var onSurfaceTextureWasCalledWithZeroSize = false
+-  private var glContext = GLContext(
+-    appContext
+-      .registry
+-      .getModule<GLModule>()
+-  )
++  private val glModule = appContext
++    .registry
++    .getModule<GLModule>()
+ 
+-  private val exglContextId: Int
+-    get() = glContext.contextId
++  // The JS thread reads it too, when a context is ready.
++  @Volatile
++  private var glContext = GLContext(glModule)
+ 
+   var enableExperimentalWorkletSupport: Boolean = false
+   val onSurfaceCreate by EventDispatcher<OnSurfaceCreateRecord>()
+@@ -59,11 +58,15 @@ class GLView(context: Context, appContext: AppContext) : TextureView(context), S
+   }
+ 
+   override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+-    glContext.destroy()
++    // The next surface gets a context of its own, as this one is still busy for a moment.
++    val old = glContext
++    glContext = GLContext(glModule)
++    old.destroyLater(surface)
+ 
+     // reset flag, so the context will be recreated when the new surface is available
+     onSurfaceCreateWasCalled = false
+-    return true
++    // `destroyLater` releases the surface.
++    return false
+   }
+ 
+   @Synchronized
+@@ -81,8 +84,11 @@ class GLView(context: Context, appContext: AppContext) : TextureView(context), S
+   }
+ 
+   private fun initializeSurfaceInGLContext(surfaceTexture: SurfaceTexture) {
+-    glContext.initialize(surfaceTexture, enableExperimentalWorkletSupport) {
+-      onSurfaceCreate(OnSurfaceCreateRecord(exglContextId))
++    val context = glContext
++    context.initialize(surfaceTexture, enableExperimentalWorkletSupport) {
++      if (context === glContext) {
++        onSurfaceCreate(OnSurfaceCreateRecord(context.contextId))
++      }
+     }
+   }
+ }
+diff --git a/common/EXGLContextManager.cpp b/common/EXGLContextManager.cpp
+index f4d7a4bf4d4029b6f415ce20e2f1d709b7d822c1..282bd9800232d2d4ca0af041bd92fbfb3f3bf130 100644
+--- a/common/EXGLContextManager.cpp
++++ b/common/EXGLContextManager.cpp
+@@ -64,22 +64,25 @@ EXGLContextId ContextCreate() {
+   return ctxId;
+ }
+ 
++// The context can be in use for seconds, by a frame or a shader. The lookup lock is let go
++// between tries, or creating the next context would have to wait that long too.
+ void ContextDestroy(EXGLContextId id) {
+-  {
+-    std::shared_lock lock(manager.contextLookupMutex);
+-
+-    auto iter = manager.contextMap.find(id);
+-    if (iter != manager.contextMap.end()) {
+-      std::unique_lock lock = getUniqueLockSafely(iter->second.mutex);
+-      delete iter->second.ctx;
+-      iter->second.ctx = nullptr;
++  while (true) {
++    {
++      std::unique_lock lookup = getUniqueLockSafely(manager.contextLookupMutex);
++      auto iter = manager.contextMap.find(id);
++      if (iter == manager.contextMap.end()) {
++        return;
++      }
++      // Nobody can start using it while we hold the lookup lock.
++      if (iter->second.mutex.try_lock()) {
++        iter->second.mutex.unlock();
++        delete iter->second.ctx;
++        manager.contextMap.erase(iter);
++        return;
++      }
+     }
+-  }
+-
+-  std::unique_lock lock = getUniqueLockSafely(manager.contextLookupMutex);
+-  auto iter = manager.contextMap.find(id);
+-  if (iter != manager.contextMap.end()) {
+-    manager.contextMap.erase(iter);
++    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   }
+ }
+ 
