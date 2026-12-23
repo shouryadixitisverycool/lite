@@ -83,6 +83,7 @@ import {
   deckTarget,
   type Focus,
   hintFor,
+  lastLogged,
   lastTimeLabel,
   MAX_REPS,
   progress,
@@ -125,16 +126,6 @@ const isTimed = (exercise: ExerciseItem | null) =>
 const ROOM_FOR_BOTH = 800;
 /** How much of that is text, which grows with the phone's text size. */
 const TEXT_ROOM = 150;
-
-/** The set you ticked last, and its exercise. */
-function lastLogged(view: { entries: EntryView[] }) {
-  let last: [EntryView, SetRow] | null = null;
-  for (const entry of view.entries)
-    for (const set of entry.sets)
-      if ((set.completedAt ?? "") > (last?.[1].completedAt ?? ""))
-        last = [entry, set];
-  return last;
-}
 
 /** "saving" is after it closes, until its number is stored. */
 type PadPhase = "closed" | "open" | "saving";
@@ -549,7 +540,14 @@ export function WorkoutScreen({
         seq: prSeq.current,
       });
     }
-    if (fromDeck) setFocus((f) => f && { entryId: f.entryId, setId: null });
+    // Once the deck has moved on, it doesn't go back to what you picked before.
+    setFocus(
+      (f) =>
+        f &&
+        (fromDeck || f.entryId !== entry.id
+          ? { entryId: entry.id, setId: null }
+          : f),
+    );
   }
 
   const sheetEntry =
@@ -568,9 +566,9 @@ export function WorkoutScreen({
   const deckTimed =
     deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
 
-  // With every set done, the weight you used last stays in view.
-  const [liftEntry, liftSet] =
-    deckEntry && deckSet ? [deckEntry, deckSet] : (lastLogged(view) ?? []);
+  // With every set done, the weight you used last on the open exercise stays in view.
+  const liftEntry = deckEntry;
+  const liftSet = deckSet ?? (deckEntry && lastLogged([deckEntry])?.set);
   const liftExercise = liftEntry ? exerciseOf(liftEntry.exerciseId) : null;
   const liftHint =
     liftEntry && liftSet
