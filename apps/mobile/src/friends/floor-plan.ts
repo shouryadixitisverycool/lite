@@ -2,7 +2,7 @@
 import type { FriendOverview } from "@lite/core";
 import type { CameraSpec } from "../stage/engine";
 import { isLow, moveOf } from "../stage/moves";
-import type { FriendFigure } from "./figure";
+import type { PersonFigure } from "../stage/person-figure";
 
 /** More people than this and nobody can be told apart on a phone. */
 const MOST = 4;
@@ -36,7 +36,7 @@ export function inOrder(friends: readonly FriendOverview[]): {
   return { shown: all.slice(0, MOST), more: Math.max(0, all.length - MOST) };
 }
 
-type Doing = Pick<FriendFigure, "move" | "tool">;
+type Doing = Pick<PersonFigure, "move" | "tool">;
 
 /** Metres of floor. Lying down or reaching out takes more than standing, and so does a bar. */
 export function roomFor({ move, tool }: Doing): number {

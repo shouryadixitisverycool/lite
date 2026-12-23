@@ -71,8 +71,7 @@ export function useLiftScene({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => people.wake(), [setId]);
   return useMemo(() => {
-    const person = me();
-    if (!on || !person) return null;
+    if (!on) return null;
     const low = !resting && isLow(move);
     const tall = resting ? 1.95 : (moveOf(move).tall ?? 1.95);
     return {
@@ -80,7 +79,7 @@ export function useLiftScene({
       figures: [
         {
           id: ME,
-          person,
+          person: me(),
           at: [0, 0],
           // At rest you face whichever way shows the muscles just worked.
           yaw: resting
@@ -147,7 +146,9 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      {!locked && <TurnArea id={ME} label="Turn around" style={styles.body} />}
+      {!locked && (
+        <TurnArea id={ME} label="Turn your figure around" style={styles.body} />
+      )}
     </>
   );
 }

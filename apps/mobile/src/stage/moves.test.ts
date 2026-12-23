@@ -1,7 +1,153 @@
 import { LIBRARY_EXERCISES, MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { rigFor } from "../iron/load";
-import { moveFor, moveOf, ownMoveFor, swapTool, toolFor } from "./moves";
+import {
+  moveFor,
+  moveOf,
+  ownMoveFor,
+  shownMoveFor,
+  swapTool,
+  toolFor,
+} from "./moves";
+
+describe("showing how an exercise goes", () => {
+  const shown = (name: string) => {
+    const e = LIBRARY_EXERCISES.find((x) => x.name === name);
+    if (!e) throw new Error(name);
+    return shownMoveFor(e, rigFor(e.equipment, "kg", e.kind));
+  };
+
+  it.each([
+    ["Barbell Squat", "squat"],
+    ["Pullups", "pullup"],
+    ["Clean Deadlift", "deadlift"],
+    ["Snatch Pull", "deadlift"],
+    ["Side Lateral Raise", "raise"],
+    ["Hill Sprints", "run"],
+    ["Russian Twist", "twist"],
+    // In a workout these get a move from their muscle, and here from their name.
+    ["Standing Dumbbell Press", "press"],
+    ["Standing Military Press", "press"],
+    ["Cable Shoulder Press", "press"],
+    ["Dumbbell One-Arm Shoulder Press", "press"],
+    ["Butt Kicks", "run"],
+    ["Split Squat with Dumbbells", "lunge"],
+    ["Dumbbell Bicep Curl", "curl"],
+    ["Smith Machine Bench Press", "bench"],
+    ["Incline Dumbbell Press", "bench"],
+    ["Rack Pulls", "deadlift"],
+  ] as const)("shows %s as %s", (name, move) => {
+    expect(shown(name)).toBe(move);
+  });
+
+  it("goes by the names of your own exercises too", () => {
+    const own = (
+      name: string,
+      kind: "distanceDuration" | "duration",
+      muscle: string,
+    ) =>
+      shownMoveFor(
+        { name, kind, primaryMuscles: [muscle] },
+        rigFor("bodyweight", "kg", kind),
+      );
+    expect(own("Morning run", "distanceDuration", "quadriceps")).toBe("run");
+    expect(own("Hill sprint", "distanceDuration", "quadriceps")).toBe("run");
+    for (const name of [
+      "Bike Sprint",
+      "Rowing sprint",
+      "Swim sprint",
+      "Elliptical sprint",
+      "Stair sprint",
+    ])
+      expect(own(name, "distanceDuration", "quadriceps")).toBeNull();
+    expect(own("Plank", "duration", "abdominals")).toBe("plank");
+    for (const name of ["Side Plank", "Reverse Plank", "Copenhagen Plank"])
+      expect(own(name, "duration", "abdominals")).toBeNull();
+    expect(own("L-Sit", "duration", "abdominals")).toBeNull();
+    const machine = (name: string, muscle: string) =>
+      shownMoveFor(
+        { name, kind: "weightReps", primaryMuscles: [muscle] },
+        rigFor("machine", "kg", "weightReps"),
+      );
+    expect(machine("Shoulder Press (Machine)", "shoulders")).toBeNull();
+    expect(machine("Chest Press (Machine)", "chest")).toBeNull();
+    expect(machine("Lateral Raise (Machine)", "shoulders")).toBeNull();
+    expect(machine("Chest Fly (Machine)", "chest")).toBeNull();
+    expect(machine("Pec Deck", "chest")).toBeNull();
+    expect(machine("Bench Press (Smith Machine)", "chest")).toBe("bench");
+  });
+
+  it.each([
+    // The name doesn't say.
+    "Atlas Stones",
+    "90/90 Hamstring",
+    // The name fits a move that looks nothing like it.
+    "Swimming, Freestyle",
+    "Rowing, Stationary",
+    "Bicycling",
+    "Star Jump",
+    "Front Leg Raises",
+    "Rear Leg Raises",
+    "Side Leg Raises",
+    "Hanging Bar Good Morning",
+    "Clean and Jerk",
+    "Snatch Balance",
+    "Standing Cable Chest Press",
+    "Cable Crossover",
+    "Gorilla Chin/Crunch",
+    "Side Bridge",
+    "Monster Walk",
+    "Reverse Lunge with Torso Rotation",
+    "Leg Press",
+    "Shoulder Raise",
+    "Handstand Push-Ups",
+    "Cable Wrist Curl",
+    "Ab Roller",
+    "Seated Cable Rows",
+    "Elevated Cable Rows",
+    "Low Pulley Row To Neck",
+    "Cable Chest Press",
+    "Leverage Chest Press",
+    "Machine Bench Press",
+    "Reverse Crunch",
+    "Dip Machine",
+    "Ball Leg Curl",
+    "Scapular Pull-Up",
+    "Muscle Up",
+    "Hack Squat",
+    "Seated Dumbbell Press",
+    "Leverage Shoulder Press",
+    "Dumbbell Shoulder Press",
+    "Barbell Shoulder Press",
+    "Arnold Dumbbell Press",
+    "Smith Machine Overhead Shoulder Press",
+    "Seated Dumbbell Curl",
+    "Incline Dumbbell Curl",
+    "Preacher Curl",
+    "Concentration Curls",
+    "Machine Bicep Curl",
+    "Seated Triceps Press",
+    "Seated Side Lateral Raise",
+    "Side Hop-Sprint",
+    "Kettlebell Pistol Squat",
+    "Single-Leg High Box Squat",
+    "One Leg Barbell Squat",
+    "Kettlebell One-Legged Deadlift",
+    "Double Leg Butt Kick",
+    "Shotgun Row",
+    "Bodyweight Mid Row",
+    "Floor Press",
+    "Close-Grip Dumbbell Press",
+    "Vertical Swing",
+    "Sled Overhead Triceps Extension",
+    "Glute Kickback",
+    "Cable Russian Twists",
+    "Overhead Squat",
+    "Hyperextensions (Back Extensions)",
+  ])("only stands for %s", (name) => {
+    expect(shown(name)).toBeNull();
+  });
+});
 
 describe("exercise names", () => {
   it.each([

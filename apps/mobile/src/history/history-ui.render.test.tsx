@@ -11,6 +11,8 @@ import {
 import {
   LIBRARY_EXERCISES,
   type LiveSocket,
+  MUSCLES,
+  muscleLabel,
   PROTOCOL_VERSION,
   type PullOwner,
   type PullResponse,
@@ -37,6 +39,8 @@ import {
   StyleSheet,
 } from "react-native";
 import * as safeArea from "react-native-safe-area-context";
+import { people } from "@/stage/engine";
+import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -345,6 +349,7 @@ describe("home, history and progress", () => {
       errors = [...consoleErrors];
       unhandled = [...net.unhandled];
       jest.restoreAllMocks();
+      forgetGlFailure();
       net.restore();
       (AppState as { currentState: unknown }).currentState = appStateBefore;
       mockSqliteDb?.close();
@@ -826,6 +831,75 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByLabelText(/^Weight chart, 2 sessions/),
     ).toBeTruthy();
+  });
+
+  describe("you in 3D", () => {
+    /** The one person on the stage, and the muscles lit up on them. */
+    const watchStage = () => {
+      const setScene = jest.spyOn(people, "setScene");
+      return () => {
+        const f = setScene.mock.lastCall?.[0].figures[0];
+        return {
+          move: f?.move,
+          motion: f?.motion,
+          bright: MUSCLES.filter((_, i) => (f?.heat?.[i] ?? 0) > 0.5),
+        };
+      };
+    };
+    const idOf = (name: string) => {
+      const e = LIBRARY_EXERCISES.find((x) => x.name === name);
+      if (!e) throw new Error(name);
+      return e.id;
+    };
+
+    it("stands on a finished workout with the muscles it lists lit up", async () => {
+      const you = watchStage();
+      const { push } = seedHistory();
+      await open(`/history/${push.id}`);
+      const panel = await screen.findByTestId("worked-figure");
+      expect(within(panel).getByText("Worked")).toBeTruthy();
+      const { bright, ...pose } = you();
+      expect(pose).toEqual({ move: "idle", motion: "still" });
+      expect(bright.length).toBeGreaterThan(0);
+      for (const m of bright)
+        expect(
+          within(panel).getByText(new RegExp(muscleLabel(m))),
+        ).toBeTruthy();
+    });
+
+    it("shows how an exercise goes, or only its muscles when the name doesn't say", async () => {
+      const you = watchStage();
+      await open(`/exercises/${BENCH}`);
+      const panel = await screen.findByTestId("exercise-figure");
+      expect(within(panel).getByText("Chest")).toBeTruthy();
+      expect(you()).toEqual({
+        move: "bench",
+        motion: "reps",
+        bright: ["chest"],
+      });
+      await act(async () =>
+        expoRouter.replace(`/exercises/${idOf("90/90 Hamstring")}`),
+      );
+      await waitFor(() =>
+        expect(you()).toEqual({
+          move: "idle",
+          motion: "still",
+          bright: ["hamstrings"],
+        }),
+      );
+    });
+
+    it("leaves the words when 3D doesn't work", async () => {
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await act(async () => glFailed(new Error("no GL")));
+      const { push } = seedHistory();
+      await open(`/history/${push.id}`);
+      expect(await screen.findByText(/Chest/)).toBeTruthy();
+      expect(screen.queryByTestId("worked-figure")).toBeNull();
+      await act(async () => expoRouter.push(`/exercises/${BENCH}`));
+      expect(await screen.findByText("Secondary")).toBeTruthy();
+      expect(screen.queryByTestId("exercise-figure")).toBeNull();
+    });
   });
 
   /** One set per finished workout: how many days ago, seconds, and metres for a run. */

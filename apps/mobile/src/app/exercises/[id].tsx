@@ -8,7 +8,7 @@ import {
   type SqlDatabase,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -18,6 +18,10 @@ import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
 import { useSelfRead } from "@/history/use-self-read";
+import { useGlWorks } from "@/stage/gl-support";
+import { me } from "@/stage/people";
+import { showing } from "@/stage/person-figure";
+import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
@@ -57,6 +61,12 @@ export default function ExerciseDetailsScreen() {
     [app.ownerId, id, range],
   );
   const progress = useSelfRead(readProgress, "Couldn't load progress");
+
+  const works = useGlWorks();
+  const figure = useMemo(
+    () => (exercise ? showing(exercise, app.weightUnit) : null),
+    [exercise, app.weightUnit],
+  );
 
   if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
   if (!exercise)
@@ -170,10 +180,31 @@ export default function ExerciseDetailsScreen() {
           />
         )}
 
-        <View>
-          <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
-          <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
-        </View>
+        {works && figure && exercise.primaryMuscles.length > 0 ? (
+          <PersonPanel
+            testID="exercise-figure"
+            person={me()}
+            figure={figure}
+            label="Turn your figure around"
+            style={styles.figure}
+          >
+            <Muscles
+              label="Primary"
+              muscles={exercise.primaryMuscles}
+              stacked
+            />
+            <Muscles
+              label="Secondary"
+              muscles={exercise.secondaryMuscles}
+              stacked
+            />
+          </PersonPanel>
+        ) : (
+          <View>
+            <Muscles label="Primary" muscles={exercise.primaryMuscles} />
+            <Muscles label="Secondary" muscles={exercise.secondaryMuscles} />
+          </View>
+        )}
 
         {exercise.instructions.length > 0 && (
           <View>
@@ -252,20 +283,23 @@ export default function ExerciseDetailsScreen() {
   );
 }
 
-function MuscleLine({
+function Muscles({
   label,
   muscles,
+  stacked,
 }: {
   label: string;
   muscles: readonly string[];
+  /** The label above the names, where there's no room beside them. */
+  stacked?: boolean;
 }) {
   const styles = useStyles();
   return (
-    <View style={styles.muscleLine}>
-      <Text role="small" style={styles.muscleLabel}>
+    <View style={stacked ? styles.muscleStack : styles.muscleLine}>
+      <Text role="small" style={!stacked && styles.muscleLabel}>
         {label}
       </Text>
-      <Text style={styles.muscleValue}>
+      <Text style={stacked ? styles.muscleNames : styles.muscleValue}>
         {muscles.length > 0 ? muscles.map(muscleLabel).join(", ") : "None"}
       </Text>
     </View>
@@ -277,6 +311,10 @@ const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 24, paddingBottom: 40 },
   bar: { paddingHorizontal: 16, paddingTop: 8 },
   head: { gap: 4 },
+  // Edge to edge, out of the screen's own padding.
+  figure: { marginHorizontal: -16 },
+  muscleStack: { paddingBottom: 8 },
+  muscleNames: { lineHeight: 24 },
   muscleLine: { flexDirection: "row", gap: 12, paddingVertical: 4 },
   muscleLabel: { width: 88, lineHeight: 24 },
   muscleValue: { flex: 1, lineHeight: 24 },

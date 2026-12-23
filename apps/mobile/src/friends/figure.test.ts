@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 import { solveRig } from "../stage/body";
 import { figureLoad } from "../stage/figure-load";
 import { MOVES, type MoveName, swapTool, type Tool } from "../stage/moves";
+import { figureSpec } from "../stage/person-figure";
 import {
   friendAtRest,
   friendLifting,
-  friendSpec,
   heatOfWork,
   LIFTING_MS,
   mostWorked,
@@ -76,7 +76,7 @@ describe("the lift a friend is on", () => {
     const f = friendLifting(lifting("Barbell Squat", 60_000, 100_000), "kg");
     expect(f).toMatchObject({ lifting: true, tool: "bar" });
     expect(f.load).toBeDefined();
-    expect(friendSpec(f, true)).toMatchObject({ motion: "reps" });
+    expect(figureSpec(f, true)).toMatchObject({ motion: "reps" });
   });
 
   it("stands still a while after the last set, with the same muscles", () => {

@@ -2,21 +2,12 @@
 import {
   type FriendBody,
   type FriendWork,
-  gramsToUnit,
   MUSCLES,
   type WeightUnit,
 } from "@lite/core";
-import { loadBar, rigFor } from "../iron/load";
-import type { FigureLoad, FigureSpec, Heat } from "../stage/engine";
-import { figureLoad } from "../stage/figure-load";
-import { bestSide, heatForExercise, yawFor } from "../stage/heat";
-import {
-  type MoveName,
-  moveFor,
-  ownMoveFor,
-  type Tool,
-  toolFor,
-} from "../stage/moves";
+import type { Heat } from "../stage/engine";
+import { heatForExercise } from "../stage/heat";
+import { doingSet, type PersonFigure, standing } from "../stage/person-figure";
 
 const DAY_MS = 86_400_000;
 /** What's left of a day's work halves in this many days. */
@@ -61,74 +52,18 @@ export const mostWorked = (heat: Heat, max = 3): string[] =>
     .slice(0, max)
     .map(({ m }) => m);
 
-export interface FriendFigure {
-  move: MoveName;
-  /** Repeats the move. If not, they stand. */
-  lifting: boolean;
-  heat: Heat;
-  tool: Tool;
-  load: FigureLoad | undefined;
-  /** The set they last did. Null when it's about recent work. */
-  setId: string | null;
-}
-
 /** Standing, with what they worked lately. */
-export const friendAtRest = (body: FriendBody | undefined): FriendFigure => ({
-  move: "idle",
-  lifting: false,
-  heat: heatOfWork(body?.work ?? []),
-  tool: "none",
-  load: undefined,
-  setId: null,
-});
+export const friendAtRest = (body: FriendBody | undefined): PersonFigure =>
+  standing(heatOfWork(body?.work ?? []));
 
-/** The lift they're on. They stand once it's been a while, or when nobody knows how it goes. */
+/** The lift they're on. They stand once it's been a while. */
 export function friendLifting(
   body: FriendBody | undefined,
   unit: WeightUnit,
-): FriendFigure {
+): PersonFigure {
   const lift = body?.lift;
   if (!lift) return friendAtRest(body);
   const { exercise, set, ageMs } = lift;
-  const rig = rigFor(exercise.equipment, unit, exercise.kind);
-  const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
-  const lifting = ageMs < LIFTING_MS && move !== "idle";
-  const grams = Math.max(0, set.weightG ?? 0);
-  return {
-    move: lifting ? move : "idle",
-    lifting,
-    heat: heatForExercise(exercise),
-    tool: lifting ? toolFor(rig) : "none",
-    load: figureLoad({
-      plates:
-        rig.kind === "bar"
-          ? loadBar(gramsToUnit(grams, unit), rig.bars, unit).plates
-          : [],
-      unit,
-      ez: rig.kind === "bar" && rig.ez === true,
-      grams,
-    }),
-    setId: set.id,
-  };
+  if (ageMs < LIFTING_MS) return doingSet(exercise, set, unit);
+  return { ...standing(heatForExercise(exercise)), setId: set.id };
 }
-
-/** How they stand in a scene, with the muscles that worked towards you. */
-export const friendSpec = (
-  f: FriendFigure,
-  training: boolean,
-): Pick<
-  FigureSpec,
-  "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
-> => ({
-  move: f.move,
-  motion: f.lifting ? "reps" : "still",
-  yaw: f.lifting
-    ? yawFor(f.move, f.heat)
-    : bestSide(f.heat) === "back"
-      ? Math.PI - 0.3
-      : -0.2,
-  heat: f.heat,
-  tool: f.tool,
-  load: f.load,
-  ring: training ? { progress: 1, tone: "heat", pulse: true } : null,
-});

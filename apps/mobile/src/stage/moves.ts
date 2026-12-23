@@ -1031,31 +1031,111 @@ function named(
   return exercise.name.toLowerCase() + part;
 }
 
-/** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
-export function moveFor(
-  exercise:
-    | Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">
-    | null
-    | undefined,
-): MoveName {
-  if (!exercise) return "idle";
+type Named = Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">;
+
+function byName(exercise: Named): MoveName | null {
   if (exercise.kind === "distanceDuration") return "run";
   const name = named(exercise);
-  for (const [rule, move] of RULES) if (rule.test(name)) return move;
-  return BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+  return RULES.find(([rule]) => rule.test(name))?.[1] ?? null;
 }
 
-/** The same for a lift with your own weight, so without a bar, a bench press or a machine. */
-export function ownMoveFor(
-  exercise: Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">,
-): MoveName {
-  const name = named(exercise);
-  for (const [rule, move] of OWN_RULES) if (rule.test(name)) return move;
-  const move = moveFor(exercise);
+/** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
+export function moveFor(exercise: Named | null | undefined): MoveName {
+  if (!exercise) return "idle";
+  return (
+    byName(exercise) ?? BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle"
+  );
+}
+
+/** `move` without a bar, a bench press or a machine, if it has a form like that. */
+function withoutWeight(move: MoveName): MoveName | null {
   if (move === "squat") return "airsquat";
   if (move === "hinge") return "airhinge";
-  if (OWN_MOVES.has(move)) return move;
-  return OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+  return OWN_MOVES.has(move) ? move : null;
+}
+
+function ownByName(exercise: Named): MoveName | null {
+  const name = named(exercise);
+  const own = OWN_RULES.find(([rule]) => rule.test(name))?.[1];
+  if (own) return own;
+  const move = byName(exercise);
+  return move && withoutWeight(move);
+}
+
+/** The same for a lift with your own weight. */
+export function ownMoveFor(exercise: Named): MoveName {
+  return (
+    ownByName(exercise) ??
+    withoutWeight(moveFor(exercise)) ??
+    OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ??
+    "idle"
+  );
+}
+
+/** Names that say enough to show, but not enough to pick a move over their muscle in a workout. */
+const SHOWN_RULES: [RegExp, string, MoveName][] = [
+  [/(standing|kettlebell|see-?saw).* press/, "shoulders", "press"],
+  [/(incline|decline).* press/, "chest", "bench"],
+  [/rack pull/, "lower_back", "deadlift"],
+];
+/** These moves cover many exercises that look different. Only these look like them. */
+const LIKE: Partial<Record<MoveName, RegExp>> = {
+  plank: /^(?!.*(side|reverse|copenhagen)).*plank/,
+  raise:
+    /^(?!.*(seated|machine|lying|rear|incline|bent over)).*(lateral raise|side laterals?$)/,
+  run: /\brunning|runner|shuttle runs|jogging|\bsprints\b|cone sprint|fast skipping|butt kick|\b(run|jog|sprint)$/,
+  twist: /^(?!.*cable).*(russian|plate) twist/,
+};
+/** The names say these moves, but you'd be in another position or move something else. */
+const UNLIKE: Partial<Record<MoveName, RegExp>> = {
+  airhinge: /hyperextension/,
+  airsquat: /kneeling|(single|one)[- ]leg/,
+  bench:
+    /standing|cable|leverage|floor|close-grip dumbbell|^(?!.*smith).*machine/,
+  calf: /seated|press|donkey|reverse/,
+  carry: /monster|overhead|middle back|yoke/,
+  crunch:
+    /^(front|rear|side) |gorilla|roller|rollout|cable|rope|machine|suspended|leg raise|reverse crunch|hip raise/,
+  curl: /wrist|finger|lying|prone|high cable|overhead|seated|incline|preacher|concentration|spider|machine/,
+  deadlift: /^(?!.*(deadlift|pull)).*(clean|snatch)|(single|one)[- ]leg/,
+  dip: /bench|machine/,
+  extension:
+    /seated|lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm|halo|sled/,
+  fly: /crossover|butterfly|bodyweight|pullover|machine|pec deck/,
+  hang: /good morning|parallel bars/,
+  hinge: /seated|hyperextension|(single|one)[- ]leg/,
+  kickback: /glute kickback/,
+  legcurl: /ham raise|standing|seated|ball/,
+  legext: /leg press/,
+  lunge: /turkish|side split|pistol/,
+  // You sit for a shoulder press unless its name says otherwise.
+  press:
+    /jerk|seated|leverage|^(?!.*smith).*machine|^(?!.*(standing|one[- ]arm|cable|kettlebell|band)).*(shoulder press|arnold)/,
+  pulldown: /straight-arm/,
+  pullup: /rope climb|london|scapular|muscle[- ]?up/,
+  pushdown: /kickback|incline/,
+  pushup: /handstand|burpee|side plank/,
+  row: /shotgun|seated|lying|kneeling|incline|leverage|renegade|elevated|low pulley|rear-delt|sled/,
+  run: /leg butt kick|prowler|bench|hop|aqua|elliptical|spin|stair|kayak|bik(e|ing)|cycl|\brow(ing|er)?\b|swim|\bski(ing|erg)?\b|sled|\berg\b/,
+  squat:
+    /(single|one)[- ]leg|turkish|kneeling|lying|overhead|hack|jefferson|jerk|sissy|thruster/,
+  swing: /sledgehammer|vertical/,
+  thrust: /side bridge|kickback|hip raise|slide/,
+  under: /mid row/,
+};
+
+/**
+ * The move for showing how an exercise goes, next to its instructions. Null
+ * when its name doesn't say, or when the closest move is too far from it.
+ */
+export function shownMoveFor(exercise: Named, rig: Rig): MoveName | null {
+  const name = exercise.name.toLowerCase();
+  const main = exercise.primaryMuscles[0];
+  const move =
+    (rig.kind === "body" ? ownByName(exercise) : byName(exercise)) ??
+    SHOWN_RULES.find(([rule, m]) => m === main && rule.test(name))?.[2];
+  if (!move || UNLIKE[move]?.test(name)) return null;
+  return (LIKE[move]?.test(name) ?? true) ? move : null;
 }
 
 /** Whether someone is down on the floor or a bench, so wide and not tall. */
