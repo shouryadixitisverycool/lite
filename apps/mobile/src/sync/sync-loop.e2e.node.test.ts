@@ -45,6 +45,7 @@ async function device(session: Session) {
     fetch,
     createSocket,
     generateId: newId,
+    onCommentNotPosted: () => {},
   });
   const writer = createLocalWriter({
     ownerId: session.user.id,

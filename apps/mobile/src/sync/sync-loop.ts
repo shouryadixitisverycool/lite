@@ -55,6 +55,8 @@ export function startSync(options: {
   createSocket: LiveSocketFactory;
   /** The app's id generator. Core's default needs crypto.getRandomValues, which React Native lacks. */
   generateId: () => Uuid;
+  /** The server refused a comment of yours and core dropped it. The text is only here. */
+  onCommentNotPosted: (comment: { workoutId: Uuid; text: string }) => void;
   fetch?: FetchLike;
 }): SyncLoop {
   const { session, store } = options;
@@ -101,6 +103,7 @@ export function startSync(options: {
     // Nothing can act on a nudge while sync is blocked.
     if (e.type === "blocked") live.disconnect();
     if (e.type === "unblocked" && foreground && !stopped) live.connect();
+    if (e.type === "commentNotPosted") options.onCommentNotPosted(e);
   });
   engine.start();
   live.connect();
