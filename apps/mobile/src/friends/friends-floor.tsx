@@ -128,7 +128,7 @@ export function FriendsFloor({
               {live && lift && (
                 <Text
                   style={styles.lift}
-                  numberOfLines={2}
+                  numberOfLines={3}
                   maxFontSizeMultiplier={1.2}
                 >
                   {lift}
