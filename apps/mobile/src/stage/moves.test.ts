@@ -44,7 +44,12 @@ describe("showing how an exercise goes", () => {
         rigFor("bodyweight", "kg", kind),
       );
     expect(own("Morning run", "distanceDuration", "quadriceps")).toBe("run");
-    expect(own("Side Plank", "duration", "abdominals")).toBeNull();
+    expect(own("Hill sprint", "distanceDuration", "quadriceps")).toBe("run");
+    for (const name of ["Bike Sprint", "Rowing sprint", "Swim sprint"])
+      expect(own(name, "distanceDuration", "quadriceps")).toBeNull();
+    expect(own("Plank", "duration", "abdominals")).toBe("plank");
+    for (const name of ["Side Plank", "Reverse Plank", "Copenhagen Plank"])
+      expect(own(name, "duration", "abdominals")).toBeNull();
     expect(own("L-Sit", "duration", "abdominals")).toBeNull();
   });
 
@@ -84,6 +89,11 @@ describe("showing how an exercise goes", () => {
     "Dip Machine",
     "Ball Leg Curl",
     "Scapular Pull-Up",
+    "Muscle Up",
+    "Hack Squat",
+    "Seated Dumbbell Press",
+    "Leverage Shoulder Press",
+    "Sled Overhead Triceps Extension",
     "Glute Kickback",
     "Cable Russian Twists",
     "Overhead Squat",

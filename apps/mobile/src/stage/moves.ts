@@ -1074,13 +1074,13 @@ export function ownMoveFor(exercise: Named): MoveName {
 
 /** Names that say enough to show, but not enough to pick a move over their muscle in a workout. */
 const SHOWN_RULES: [RegExp, string, MoveName][] = [
-  [/(standing|seated|kettlebell|see-?saw).* press/, "shoulders", "press"],
+  [/(standing|kettlebell|see-?saw).* press/, "shoulders", "press"],
   [/(incline|decline).* press/, "chest", "bench"],
   [/rack pull/, "lower_back", "deadlift"],
 ];
 /** These moves cover many exercises that look different. Only these look like them. */
 const LIKE: Partial<Record<MoveName, RegExp>> = {
-  plank: /^(?!.*side).*plank/,
+  plank: /^(?!.*(side|reverse|copenhagen)).*plank/,
   raise:
     /^(?!.*(lying|rear|incline|bent over)).*(lateral raise|side laterals?$)/,
   run: /\brunning|runner|shuttle runs|jogging|\bsprints\b|cone sprint|fast skipping|butt kick|\b(run|jog|sprint)$/,
@@ -1099,7 +1099,7 @@ const UNLIKE: Partial<Record<MoveName, RegExp>> = {
   deadlift: /^(?!.*(deadlift|pull)).*(clean|snatch)/,
   dip: /bench|machine/,
   extension:
-    /lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm|halo/,
+    /lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm|halo|sled/,
   fly: /crossover|butterfly|bodyweight|pullover/,
   hang: /good morning|parallel bars/,
   hinge: /seated|hyperextension/,
@@ -1107,14 +1107,14 @@ const UNLIKE: Partial<Record<MoveName, RegExp>> = {
   legcurl: /ham raise|standing|seated|ball/,
   legext: /leg press/,
   lunge: /turkish|side split/,
-  press: /jerk/,
+  press: /jerk|seated|leverage|^machine/,
   pulldown: /straight-arm/,
-  pullup: /rope climb|london|scapular/,
+  pullup: /rope climb|london|scapular|muscle[- ]?up/,
   pushdown: /kickback|incline/,
   pushup: /handstand|burpee|side plank/,
   row: /seated|lying|kneeling|incline|leverage|renegade|elevated|low pulley|rear-delt|sled/,
-  run: /prowler|bench/,
-  squat: /turkish|kneeling|lying|overhead|jefferson|jerk|sissy|thruster/,
+  run: /prowler|bench|bik(e|ing)|cycl|\brow(ing|er)?\b|swim|\bski(ing|erg)?\b|sled|\berg\b/,
+  squat: /turkish|kneeling|lying|overhead|hack|jefferson|jerk|sissy|thruster/,
   swing: /sledgehammer/,
   thrust: /side bridge|kickback|hip raise|slide/,
 };
