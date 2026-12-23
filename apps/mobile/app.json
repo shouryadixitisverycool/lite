@@ -40,6 +40,7 @@
       "expo-sqlite",
       "expo-secure-store",
       "./plugins/withReleaseSigning",
+      "./plugins/withGlKeepRules",
       [
         "expo-font",
         {

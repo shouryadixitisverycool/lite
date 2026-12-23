@@ -1,0 +1,19 @@
+"""blender -b --disable-autoexec --python build.py -- <source.blend> <figure-data.ts>"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy
+
+import export
+import hair
+import mesh
+import shape
+
+source, out = sys.argv[sys.argv.index("--") + 1 :][:2]
+for ob in list(bpy.context.scene.objects):
+    bpy.data.objects.remove(ob)
+body = shape.build(source)
+export.write(mesh.build(body), hair.grow(mesh.Skin(body)), out)

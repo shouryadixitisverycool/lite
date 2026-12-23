@@ -1,0 +1,18 @@
+# Where the figure comes from
+
+The body starts from two models in Blender Studio's Human Base Meshes bundle,
+"Body Male - Realistic" and "Body Female - Realistic" by Dan Ulrich. The scripts
+here blend them half and half, then add the muscles, clothes, shoes and hair.
+
+- File: https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip
+- SHA-256: `811f43accbb31a88266d932f8f5563b2d13586fca0ba2693aad1f5fe582b3515`
+- Downloaded: 2026-12-23
+- Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/. The
+  licence field stored on both models in the `.blend` file says CC0.
+
+CC0 needs no credit. We give it anyway.
+
+The muscle areas are drawn in `muscles.py`. The hair, hats, clothes and shoes are
+made by `hair.py` and `mesh.py`. No other model is used.
+
+To rebuild, see `build.sh`.

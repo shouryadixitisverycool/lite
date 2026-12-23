@@ -1,0 +1,207 @@
+"""Step 3: bones and weights the way the app wants them, then a TypeScript file."""
+
+import base64
+
+import numpy as np
+
+from mesh import AREAS, NONE
+from muscles import MUSCLES
+from shape import smoothstep
+
+# Must match BONE in src/stage/skeleton.ts.
+MIDDLE = ["pelvis", "spine", "chest", "head", "neck"]
+SIDE = ["clav", "armHalf", "armSwing", "arm", "elbow", "fore", "twist", "hand", "f1", "f2", "f3", "th1", "th2",
+        "hipHalf", "thigh", "knee", "shin", "foot", "toe"]
+BONES = MIDDLE + [b + "L" for b in SIDE] + [b + "R" for b in SIDE]
+SCALE = 16000
+
+
+def app(p):
+    """Blender's z-up to the app's y-up."""
+    p = np.asarray(p, float)
+    return np.stack([p[..., 0], p[..., 2], -p[..., 1]], -1)
+
+
+def along(co, a, b):
+    a, b = np.array(a), np.array(b)
+    return (co - a) @ (b - a) / ((b - a) @ (b - a))
+
+
+def rebone(co, w, names, j):
+    """Splits each joint over a bone that turns half as far, so bends stay round."""
+    out = {b: np.zeros(len(co)) for b in BONES}
+    src = lambda n: w[:, names.index(n)].copy()
+    for b in MIDDLE:
+        out[b] = src(b)
+    for k, s in (("L", 1), ("R", -1)):
+        p = co * [s, 1, 1]
+        clav, arm, fore, hand = (src(n + k) for n in ("clav", "arm", "fore", "hand"))
+        fingers = [sum(src(f"f{f}{i}{k}") for f in range(1, 5)) for i in range(3)]
+        thumb = [src(f"th{i}{k}") for i in range(3)]
+        thigh, shin, foot, toe = (src(n + k) for n in ("thigh", "shin", "foot", "toe"))
+
+        def bend(parent, child):
+            all_ = np.maximum(parent + child, 1e-9)
+            t = child / all_
+            return parent * (1 - t), 2 * parent * child / all_, child * t
+
+        upper, elbow, fore = bend(arm, fore)
+        # Shoulder: everything the arm shares with the body.
+        t = np.clip(arm + src("fore" + k) + hand + sum(fingers) + sum(thumb), 0, 1)
+        clav = clav * (1 - t)
+        for b in MIDDLE:
+            out[b] = out[b] * (1 - t)
+        upper = upper * t
+        u = smoothstep(0.12, 0.9, along(p, j["shoulder"], j["elbow"]))
+        out["clav" + k] = clav
+        out["armHalf" + k] = 2 * t * (1 - t)
+        out["armSwing" + k] = upper * (1 - u)
+        out["arm" + k] = upper * u
+        out["elbow" + k] = elbow
+        v = smoothstep(0.15, 0.95, along(p, j["elbow"], j["wrist"]))
+        out["fore" + k] = fore * (1 - v)
+        out["twist" + k] = fore * v
+        out["hand" + k] = hand + thumb[0] * 0.35
+        for i in range(3):
+            out[f"f{i + 1}{k}"] = fingers[i]
+        out["th1" + k] = thumb[0] * 0.65
+        out["th2" + k] = thumb[1] + thumb[2]
+        t = np.clip(thigh + shin + foot + toe, 0, 1)
+        upper, knee, shin = bend(thigh, shin)
+        for b in MIDDLE:
+            out[b] = out[b] * (1 - t)
+        out["hipHalf" + k] = 2 * t * (1 - t)
+        out["thigh" + k] = upper * t
+        out["knee" + k], out["shin" + k], out["foot" + k], out["toe" + k] = knee, shin, foot, toe
+    m = np.stack([out[b] for b in BONES], 1)
+    return m / m.sum(1, keepdims=True)
+
+
+def top4(w, seam):
+    """The four strongest bones. On the middle line both sides pull the same, so the halves never part."""
+    w = w.copy()
+    m, k = len(MIDDLE), len(SIDE)
+    pair = w[seam, m : m + k] + w[seam, m + k :]
+    pair[pair < pair.max(1, keepdims=True)] = 0
+    w[np.ix_(seam, range(m, m + k))] = pair / 2
+    w[np.ix_(seam, range(m + k, m + 2 * k))] = pair / 2
+    mid = w[seam, :m]
+    mid[mid < np.sort(mid, 1)[:, -2:-1]] = 0
+    w[seam, :m] = mid
+    ids = np.argsort(-w, 1, kind="stable")[:, :4]
+    v = np.take_along_axis(w, ids, 1)
+    v /= v.sum(1, keepdims=True)
+    q = np.floor(v * 255).astype(int)
+    q[:, 0] += 255 - q.sum(1)
+    for i in seam:
+        side = ids[i] >= m
+        if side.sum() == 2 and (~side).any():
+            q[i, side] = int(v[i, side].mean() * 255)
+            q[i, np.argmax(~side)] += 255 - q[i].sum()
+    return np.where(q > 0, ids, 0), q
+
+
+def octa(n):
+    """A direction in two numbers."""
+    n = n / np.abs(n).sum(1, keepdims=True)
+    x, y, z = n.T
+    fold = z < 0
+    sx, sy = np.where(x >= 0, 1, -1), np.where(y >= 0, 1, -1)
+    ox = np.where(fold, (1 - np.abs(y)) * sx, x)
+    oy = np.where(fold, (1 - np.abs(x)) * sy, y)
+    return np.round(np.stack([ox, oy], 1) * 32767).astype("<i2")
+
+
+def order(tri, n):
+    """Vertices in the order triangles first need them, which phones draw faster."""
+    seen = np.full(n, -1)
+    k = 0
+    for v in tri.ravel():
+        if seen[v] < 0:
+            seen[v] = k
+            k += 1
+    back = np.zeros(k, int)
+    back[seen[seen >= 0]] = np.where(seen >= 0)[0]
+    return seen[tri], back
+
+
+def anchors(mesh, bone_w):
+    """The middle of each muscle area, to find muscles under a finger."""
+    out = []
+    p, n = app(mesh["co"]), app(mesh["no"])
+    for i, (name, *_) in enumerate(AREAS):
+        own = np.where(mesh["area"] == i)[0]
+        if not len(own):
+            raise SystemExit(f"{name} has no triangles")
+        # A few points spread over it, the peak first.
+        picks = [own[np.argmax(mesh["peak"][own])]]
+        while len(picks) < 4:
+            d = np.min([np.linalg.norm(p[own] - p[q], axis=1) for q in picks], 0) * (mesh["peak"][own] > 0.55)
+            if d.max() < 0.045:
+                break
+            picks.append(own[np.argmax(d)])
+        for q in picks:
+            b = int(np.argmax(bone_w[q]))
+            out.append([MUSCLES.index(name), b, *p[q].round(4).tolist(), *n[q].round(3).tolist()])
+    return out
+
+
+def write(mesh, hair, path):
+    w = rebone(mesh["co"], mesh["w"], mesh["names"], mesh["joints"])
+    tri, back = order(mesh["tri"], len(mesh["co"]))
+    # App axes keep the winding: the change of axes is a turn, not a mirror.
+    at, facing = app(mesh["co"][back]), app(mesh["no"][back])
+    seam = np.where(np.abs(at[:, 0]) < 1e-5)[0]
+    facing[seam, 0] = 0
+    ids, q = top4(w[back], seam)
+    v = np.zeros(len(back), dtype=[("p", "<i2", 3), ("n", "<i2", 2), ("b", "u1", 4), ("w", "u1", 4), ("m", "u1"), ("z", "u1"), ("k", "u1"), ("e", "u1"), ("s", "u1"), ("_", "u1")])
+    v["p"] = np.round(at * SCALE)
+    v["n"] = octa(facing)
+    v["b"], v["w"] = ids, q
+    v["m"], v["z"] = mesh["muscle"][back], mesh["zone"][back]
+    v["k"] = np.round(mesh["peak"][back] * 255)
+    v["e"] = np.clip(np.round(mesh["edge"][back] * 8000), 0, 255)
+    v["s"] = np.round(np.clip(mesh["shade"][back], 0, 1) * 255)
+    assert v.itemsize == 24 and len(v) < 32768
+    b64 = lambda a: base64.b64encode(a.tobytes()).decode()
+
+    hv, hi, parts = [], [], {}
+    for name, (p, n, t) in hair.items():
+        t, bk = order(t, len(p))
+        h = np.zeros(len(bk), dtype=[("p", "<i2", 3), ("n", "<i2", 2)])
+        h["p"], h["n"] = np.round(app(p[bk]) * SCALE), octa(app(n[bk]))
+        parts[name] = [sum(map(len, hv)), len(h), sum(map(len, hi)), t.size]
+        hv.append(h)
+        hi.append(t.astype("<u2").ravel())
+    j = {k: v for k, v in mesh["joints"].items()}
+    f = [np.array(j[f"f{i}"]) for i in range(1, 5)]
+    joints = {n: j[n] for n in ("pelvis", "spine", "chest", "neck", "head", "clav", "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "ball")}
+    joints |= {"index": f[0][0], "little": f[3][0], "f1": np.mean([x[0] for x in f], 0), "f2": np.mean([x[1] for x in f], 0), "f3": np.mean([x[2] for x in f], 0),
+               "th1": j["th"][0], "th2": j["th"][1], "tip": j["th"][3]}
+    fmt = lambda p: "[" + ", ".join(f"{x:.4f}".rstrip("0").rstrip(".") if abs(x) > 5e-5 else "0" for x in app(p)) + "]"
+    lines = [
+        "// Generated by scripts/figure/build.sh. Do not edit by hand.",
+        "// The left half of the body. figure-mesh.ts mirrors it.",
+        f"export const VERTEX_COUNT = {len(v)};",
+        f"export const INDEX_COUNT = {tri.size};",
+        "/** Joints of the left side in the pose the body was modelled in, metres, y up. */",
+        "export const JOINTS: Record<string, [number, number, number]> = {",
+        *[f"  {k}: {fmt(p)}," for k, p in joints.items()],
+        "};",
+        "/** Middle points of the muscles: muscle, bone, place, way it faces. */",
+        "export const LEFT_ANCHORS: readonly (readonly number[])[] = [",
+        *[f"  [{', '.join(f'{x:g}' for x in a)}]," for a in anchors(mesh, w)],
+        "];",
+        "/** First vertex, vertices, first index, indices. */",
+        "export const HAIR_PARTS: Record<string, readonly [number, number, number, number]> = {",
+        *[f"  {k}: [{', '.join(map(str, p))}]," for k, p in parts.items()],
+        "};",
+        f'export const VERTICES =\n  "{b64(v)}";',
+        f'export const INDICES =\n  "{b64(tri.astype("<u2"))}";',
+        f'export const HAIR_VERTICES =\n  "{b64(np.concatenate(hv))}";',
+        f'export const HAIR_INDICES =\n  "{b64(np.concatenate(hi))}";',
+        "",
+    ]
+    with open(path, "w") as out:
+        out.write("\n".join(lines))
+    print("WROTE", path, len(v), "vertices", tri.size // 3, "triangles for one half; hair", {k: p[3] // 3 for k, p in parts.items()})
