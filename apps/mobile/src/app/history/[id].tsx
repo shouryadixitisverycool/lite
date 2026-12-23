@@ -3,6 +3,7 @@ import {
   gramsToUnit,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
+  readWorkoutSocial,
   type SelfWorkoutDetailEntry,
   type SqlDatabase,
   type Uuid,
@@ -20,7 +21,12 @@ import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { durationLabel, setValueLabel } from "@/friends/logic";
+import {
+  durationLabel,
+  groupByEmoji,
+  reactedLabel,
+  setValueLabel,
+} from "@/friends/logic";
 import {
   countLabel,
   groupSupersets,
@@ -31,7 +37,6 @@ import {
 import { DeltaStrip } from "@/history/components";
 import {
   longDateLabel,
-  reactorNames,
   shortDateLabel,
   vsLastTimeItems,
 } from "@/history/logic";
@@ -70,7 +75,7 @@ const noMenu = () => null;
 /**
  * One of your finished workouts (UI v1 spec, "Finish"): the hour dial, sets
  * and volume, new bests against the old ones, "vs last time", and every set
- * with its records and who clapped. Title and notes edit in place. The menu
+ * with its records and who reacted. Title and notes edit in place. The menu
  * hides it from friends, saves it as a routine or deletes it. `done=1` is the
  * screen right after Finish, which ends with Done instead of a back arrow and
  * has the menu beside the title.
@@ -103,7 +108,13 @@ export default function SelfWorkoutScreen() {
           excludeWorkoutId: detail.workout.id,
         });
       }
-      return { ...detail, before };
+      const social = await readWorkoutSocial(db, {
+        workoutId: id,
+        viewerId: app.ownerId,
+      });
+      // The ones on sets come with the sets.
+      const reactions = social?.reactions.filter((r) => r.setId === null) ?? [];
+      return { ...detail, before, reactions };
     },
     [app.ownerId, id],
   );
@@ -322,6 +333,21 @@ export default function SelfWorkoutScreen() {
               {muscles}
             </Text>
           )}
+          {data.reactions.length > 0 && (
+            <View style={[styles.pad, styles.reactions]}>
+              {groupByEmoji(data.reactions).map((g) => (
+                <View
+                  key={g.emoji}
+                  style={styles.reaction}
+                  accessible
+                  accessibilityLabel={reactedLabel([g])}
+                >
+                  <Text style={styles.reactionEmoji}>{g.emoji}</Text>
+                  <Text style={styles.reactionNames}>{g.names.join(", ")}</Text>
+                </View>
+              ))}
+            </View>
+          )}
 
           {workout.private && (
             <View style={[styles.block, styles.private]}>
@@ -525,7 +551,7 @@ function Stat(props: { value: string; label: string }) {
   );
 }
 
-/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and claps. */
+/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and reactions. */
 function ExerciseBlock({
   entry,
   name,
@@ -555,7 +581,7 @@ function ExerciseBlock({
       {entry.sets.map((set, i) => {
         const value = setValueLabel(set, unit);
         const rpe = rpeLabel(set.rpe);
-        const who = reactorNames(set.reactions);
+        const reactions = groupByEmoji(set.reactions);
         const pr = set.prKinds.length > 0;
         const label = labels[i] ?? "Set";
         return (
@@ -575,16 +601,18 @@ function ExerciseBlock({
               </View>
               <Text role="value">{value || "Done"}</Text>
               {rpe && <Text role="small">{rpe}</Text>}
+              {reactions.length > 0 && (
+                <Text
+                  role="small"
+                  style={styles.setReactions}
+                  accessibilityLabel={reactedLabel(reactions)}
+                >
+                  {reactions
+                    .map((g) => `${g.emoji} ${g.names.join(", ")}`)
+                    .join("   ")}
+                </Text>
+              )}
             </View>
-            {set.reactions.length > 0 && (
-              <Text
-                role="small"
-                style={styles.reactions}
-                accessibilityLabel={`${who} reacted to this set`}
-              >
-                Clapped by {who}
-              </Text>
-            )}
           </View>
         );
       })}
@@ -670,7 +698,20 @@ const useStyles = themedStyles((c) => ({
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
-  reactions: { marginLeft: 48 },
+  setReactions: { flex: 1, textAlign: "right" },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  reaction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 40,
+    maxWidth: "100%",
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: c.secondary,
+  },
+  reactionEmoji: { fontSize: 18, lineHeight: 24 },
+  reactionNames: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,

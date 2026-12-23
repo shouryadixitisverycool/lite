@@ -8,6 +8,7 @@ import {
   expiresLabel,
   namesLabel,
   prKindLabel,
+  reactedLabel,
   reactionSummary,
   setsLabel,
   setValueLabel,
@@ -138,56 +139,51 @@ describe("reactionSummary", () => {
     "u-blank": "   ",
   };
 
-  it("returns zeroed summary when empty or all removed", () => {
-    expect(reactionSummary([], "u-self", names)).toEqual({
-      count: 0,
-      reactedByMe: false,
-      names: [],
-    });
+  it("leaves out removed reactions", () => {
+    const none = { count: 0, mine: null, groups: [] };
+    expect(reactionSummary([], "u-self", names)).toEqual(none);
     expect(
       reactionSummary(
         [
-          { ownerId: "u-self", removed: true },
-          { ownerId: "u-ria", removed: true },
+          { ownerId: "u-self", emoji: "🔥", removed: true },
+          { ownerId: "u-ria", emoji: "👏", removed: true },
         ],
         "u-self",
         names,
       ),
-    ).toEqual({
-      count: 0,
-      reactedByMe: false,
-      names: [],
-    });
+    ).toEqual(none);
   });
 
-  it("counts active reactions, flags self, and resolves display names", () => {
-    expect(
-      reactionSummary(
-        [
-          { ownerId: "u-ria" },
-          { ownerId: "u-jun", removed: true },
-          { ownerId: "u-self", removed: false },
-          { ownerId: "u-unknown" },
-          { ownerId: "u-blank" },
-        ],
-        "u-self",
-        names,
-      ),
-    ).toEqual({
-      count: 4,
-      reactedByMe: true,
-      names: ["Ria", "You", "Friend", "Friend"],
-    });
-  });
-
-  it("does not leak Object.prototype properties as owner names", () => {
-    expect(reactionSummary([{ ownerId: "toString" }], "u-self", names)).toEqual(
-      {
-        count: 1,
-        reactedByMe: false,
-        names: ["Friend"],
-      },
+  it("groups by emoji with names, and says which one is yours", () => {
+    const summary = reactionSummary(
+      [
+        { ownerId: "u-ria", emoji: "👏" },
+        { ownerId: "u-jun", emoji: "🔥", removed: true },
+        { ownerId: "u-self", emoji: "🔥", removed: false },
+        { ownerId: "u-unknown", emoji: "👏" },
+        { ownerId: "u-blank", emoji: "🔥" },
+      ],
+      "u-self",
+      names,
     );
+    expect(summary).toEqual({
+      count: 4,
+      mine: "🔥",
+      groups: [
+        { emoji: "👏", names: ["Ria", "Someone"] },
+        { emoji: "🔥", names: ["You", "Someone"] },
+      ],
+    });
+    expect(reactedLabel(summary.groups)).toBe(
+      "Ria and Someone reacted 👏, You and Someone reacted 🔥",
+    );
+  });
+
+  it("draws text sent as an emoji as a clap, and doesn't read names off Object.prototype", () => {
+    expect(
+      reactionSummary([{ ownerId: "toString", emoji: "hi" }], "u-self", names)
+        .groups,
+    ).toEqual([{ emoji: "👏", names: ["Someone"] }]);
   });
 });
 
