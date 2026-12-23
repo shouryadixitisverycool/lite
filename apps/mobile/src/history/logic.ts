@@ -324,24 +324,3 @@ export function roundOneRm(
 export function weightOrDash(grams: number | null, unit: WeightUnit): string {
   return grams !== null && grams > 0 ? formatWeight(grams, unit) : "–";
 }
-
-export interface ReactionGroup<R> {
-  setId: string;
-  first: R;
-  names: string[];
-}
-
-/** Reactions on the same set as one row, newest set first, so three reactions read as one line. */
-export function groupReactionsBySet<
-  R extends { setId: string; displayName: string | null },
->(list: readonly R[]): ReactionGroup<R>[] {
-  const bySet = new Map<string, ReactionGroup<R>>();
-  for (const r of list) {
-    const name = r.displayName?.trim() || "Friend";
-    const g = bySet.get(r.setId);
-    if (g) {
-      if (!g.names.includes(name)) g.names.push(name);
-    } else bySet.set(r.setId, { setId: r.setId, first: r, names: [name] });
-  }
-  return [...bySet.values()];
-}

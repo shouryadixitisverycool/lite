@@ -73,6 +73,7 @@ async function setup(server: FetchLike = offline) {
     store,
     fetch,
     generateId: newId,
+    onCommentNotPosted: () => {},
     createSocket: ({ url }) => {
       const s = {
         url,
@@ -313,6 +314,7 @@ it("recomputes prKinds over the user's sets when first sync finishes", async () 
     },
     store,
     generateId: newId,
+    onCommentNotPosted: () => {},
     fetch: async (url, init) => {
       const path = new URL(url).pathname;
       if (path === "/v1/meta") return json(meta);

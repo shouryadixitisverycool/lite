@@ -1,8 +1,10 @@
 import {
   displayReactionEmoji,
   formatWeight,
+  type IncomingActivityItem,
   type WeightUnit,
 } from "@lite/core";
+import { axisDateLabel, DAYS_SHORT } from "../history/logic";
 
 type NameOf = (exerciseId: string) => string | undefined;
 
@@ -20,6 +22,21 @@ export function whenLabel(startedMs: number, nowMs: number): string | null {
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
   return `${days} days ago`;
+}
+
+/** When someone reacted or commented, short: "now", "5 min", "2 h", "Sun", "14 Dec". */
+export function agoShort(ms: number, nowMs: number): string {
+  if (Number.isNaN(ms)) return "";
+  const minutes = Math.floor((nowMs - ms) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  const days = Math.round((midnight(nowMs) - midnight(ms)) / DAY_MS);
+  if (days < 7) return DAYS_SHORT[new Date(ms).getDay()] ?? "";
+  const year = new Date(ms).getFullYear();
+  return year === new Date(nowMs).getFullYear()
+    ? axisDateLabel(ms)
+    : `${axisDateLabel(ms)} ${year}`;
 }
 
 export function durationLabel(ms: number | null): string | null {
@@ -150,20 +167,6 @@ export function distanceLabel(meters: number): string {
   return `${Math.round(meters / 10) / 100} km`;
 }
 
-const PR_KIND_LABELS: Record<string, string> = {
-  weight: "Weight PR",
-  reps: "Reps PR",
-  volume: "Volume PR",
-  oneRm: "1RM PR",
-  duration: "Time PR",
-  distance: "Distance PR",
-};
-
-/** The badge for one PR kind. Kinds from a newer app show as plain "PR". */
-export function prKindLabel(kind: string): string {
-  return PR_KIND_LABELS[kind] ?? "PR";
-}
-
 /** "Expires today", "Expires tomorrow" or "Expires in N days". Null when the time didn't parse. */
 export function expiresLabel(expiresAt: string, nowMs: number): string | null {
   const ms = Date.parse(expiresAt);
@@ -206,4 +209,23 @@ export function setValueLabel(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */
+export function activityDetail(
+  item: IncomingActivityItem,
+  unit: WeightUnit,
+  nowMs: number,
+): string {
+  const workout = item.workoutTitle.trim() || "Workout";
+  if (item.kind === "reaction" && item.set) {
+    const set = [
+      item.set.exerciseName ?? "Unknown exercise",
+      setValueLabel(item.set, unit),
+    ];
+    return `${set.filter(Boolean).join(" ")}, ${workout}`;
+  }
+  return [workout, whenLabel(Date.parse(item.workoutStartedAt), nowMs)]
+    .filter(Boolean)
+    .join(", ");
 }

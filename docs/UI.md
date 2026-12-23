@@ -193,7 +193,6 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- A reaction to your set, here and on Home, says who reacted and shows the set's numbers, with its time and distance if it has them.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions
@@ -203,7 +202,24 @@ ARCHITECTURE.md describes the screen. From the research:
 - A set has one chip: the emoji used and how many people reacted, or a smiley. It shows on sets with a record and on sets someone already reacted to.
 - On your own workout each emoji has the names beside it. You can't react there.
 - Someone who isn't your friend is a name only, with no link.
-- History counts reactions to the workout and its sets together.
+- History counts reactions to the workout and its sets together, and comments beside them.
+
+## Comments
+
+- Comments sit under a workout's sets, yours or a friend's, oldest first. The comment box stays at the bottom. [sync/social.md](sync/social.md#comments) has the rules.
+- They work offline. Yours shows at once and says "Sending" until the server has it.
+- Tapping a comment offers Copy text, and Delete comment if you wrote it or it's on your workout. There is no confirm after that and no undo.
+- A private workout keeps the comments it had and has no comment box.
+- The box counts characters from 450. Over 500 you can't send. After 50 comments of yours on one workout the box goes away.
+- Right after Finish there is no comment box, only Done.
+- A comment the server refused says "Not posted", with Copy text and Dismiss. It's on the workout and at the top of Friends, since the workout itself may be gone. The text stays on this phone, also after closing the app, until you dismiss it or another account signs in.
+
+## On your workouts
+
+- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Recent. It shows three until you tap "Show all".
+- A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
+- A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
+- There is no phone alert for comments.
 
 ## Settings
 

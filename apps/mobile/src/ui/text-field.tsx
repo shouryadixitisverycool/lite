@@ -14,7 +14,7 @@ type TextFieldProps = Omit<
   invalid?: boolean;
 };
 
-/** A 56 tall single-line text input. Outlined on `surface` in light, filled in dark, with a 2 px `ink` border on focus. */
+/** A 56 tall text input. With `multiline` it grows to about five lines, then scrolls. Outlined on `surface` in light, filled in dark, with a 2 px `ink` border on focus. */
 export function TextField({
   onClear,
   invalid = false,
@@ -40,7 +40,7 @@ export function TextField({
           setFocused(false);
           props.onBlur?.(e);
         }}
-        style={styles.input}
+        style={[styles.input, props.multiline && styles.multiline]}
         placeholderTextColor={c.muted}
         selectionColor={c.selection}
         cursorColor={c.primary}
@@ -84,6 +84,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 10,
     color: c.text,
   },
+  multiline: { maxHeight: 120 },
   clear: {
     width: 36,
     height: 36,

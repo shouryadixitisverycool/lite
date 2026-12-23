@@ -420,9 +420,15 @@ describe("home, history and progress", () => {
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Old bench, / })).toBeNull();
 
-    // Both reactions on one set make one row, and it opens that workout.
+    // Newest first, also the one on the whole workout. A row opens it.
+    expect(screen.getByText("On your workouts")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Mira reacted 💪. Push, Yesterday, 50 min",
+      }),
+    ).toBeTruthy();
     const reaction = screen.getByRole("button", {
-      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
+      name: `Jun reacted 🔥. ${BENCH_NAME} 100 kg × 5, Push, 59 min`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
@@ -453,7 +459,7 @@ describe("home, history and progress", () => {
     await open("/");
     expect(
       await screen.findByRole("button", {
-        name: "Mira reacted to your Plank 1:35",
+        name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
       }),
     ).toBeTruthy();
   });
@@ -696,6 +702,44 @@ describe("home, history and progress", () => {
       expect(screen.queryByText("Only you can see this")).toBeNull(),
     );
     expect(isPrivate()).toEqual({ private: 0 });
+  });
+
+  it("shows comments on your workout, deletes a friend's, and takes no new ones while it's private", async () => {
+    const { push } = seedHistory();
+    push.comments = [
+      { ownerId: JUN, text: "Dinner is on you." },
+      { ownerId: USER_ID, text: "Deal." },
+    ].map((c, i) => ({ id: nextUuid(), createdAt: ago(90 - i), ...c }));
+    await open("/history");
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: /^Push, .*, 3 reactions, 2 comments/,
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "You, 1 h: Deal." }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Add a comment")).toBeTruthy();
+
+    // It's your workout, so you can delete anyone's.
+    const juns = "Jun, 1 h: Dinner is on you.";
+    await fireEvent.press(screen.getByRole("button", { name: juns }));
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Delete comment" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: juns })).toBeNull(),
+    );
+
+    await openMenu();
+    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    expect(
+      await screen.findByText("No new comments while it's private."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "You, 1 h: Deal." }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Add a comment")).toBeNull();
   });
 
   it("deletes a workout after confirming and goes back", async () => {

@@ -37,6 +37,7 @@ import {
   type AlertButton,
   Animated,
   AppState,
+  Clipboard,
   Share,
   StyleSheet,
 } from "react-native";
@@ -267,6 +268,11 @@ function initialServer() {
     holdPull: null as Promise<void> | null,
     /** Pulls answer 503 while set, like a server having a bad minute. */
     failPulls: false,
+    /** The same for pushes. */
+    failPushes: false,
+    /** Comments on these are refused, as on a workout that went private. */
+    closedWorkouts: new Set<Uuid>(),
+    deleted: [] as PullResponse["deleted"],
     /** Who accepting INVITE_TOKEN makes you friends with. */
     inviter: { userId: SAM, displayName: "Sam" },
   };
@@ -321,6 +327,29 @@ function storeReaction(
   });
 }
 
+/** The same for comments. False when the server refuses it. */
+function storeComment(
+  server: ReturnType<typeof initialServer>,
+  op: PushRequest["ops"][number],
+): boolean {
+  if (op.entity !== "comment") return true;
+  if (op.kind === "delete") {
+    for (const w of server.workouts)
+      w.comments = w.comments.filter((c) => c.id !== op.id);
+    return true;
+  }
+  const { workoutId, text } = op.fields;
+  const target = server.workouts.find((w) => w.id === workoutId);
+  if (!target || server.closedWorkouts.has(target.id)) return false;
+  target.comments.push({
+    id: op.id,
+    ownerId: USER_ID,
+    text: text ?? "",
+    createdAt: new Date().toISOString(),
+  });
+  return true;
+}
+
 function installFakeServer() {
   let rev = 0;
   const server = initialServer();
@@ -353,15 +382,28 @@ function installFakeServer() {
           minProtocolVersion: PROTOCOL_VERSION,
         });
       if (url.pathname === "/v1/sync/push" && method === "POST") {
+        if (server.failPushes) return json(503, { error: "unavailable" });
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
         rev += 1;
+        const refused = new Set<Uuid>();
         for (const op of req.ops) {
           pushedEntities.push(op.entity);
           if (op.entity === "reaction") storeReaction(server.workouts, op);
+          if (!storeComment(server, op)) refused.add(op.opId);
         }
         const res: PushResponse = {
           rev,
-          results: req.ops.map((op) => ({ opId: op.opId, status: "applied" })),
+          results: req.ops.map((op) =>
+            refused.has(op.opId)
+              ? {
+                  opId: op.opId,
+                  status: "rejected",
+                  code: "forbidden",
+                  message: "no",
+                  current: null,
+                }
+              : { opId: op.opId, status: "applied" },
+          ),
         };
         return json(200, res);
       }
@@ -379,7 +421,7 @@ function installFakeServer() {
           routineFolders: [],
           bodyWeights: [],
           people: server.people,
-          deleted: [],
+          deleted: server.deleted,
           cursor: String(++rev),
           hasMore: false,
           reset: false,
@@ -1077,6 +1119,100 @@ describe("friends and live follow-along", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  const typeComment = async (text: string) =>
+    fireEvent.changeText(await screen.findByLabelText("Add a comment"), text);
+  const postButton = () => screen.getByRole("button", { name: "Post comment" });
+
+  it("comments on a friend's workout offline, sends it later and deletes it", async () => {
+    const jun = net.server.workouts[1];
+    if (!jun) throw new Error("fixture");
+    jun.comments = [
+      {
+        id: "0193c8a1-0000-7000-8000-0000000000a9",
+        ownerId: MIRA,
+        text: "65 for five?",
+        createdAt: ago(120),
+      },
+    ];
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    const theirs = "Mira, 2 h: 65 for five?";
+    // Someone else's on a friend's workout can only be copied.
+    await fireEvent.press(await screen.findByRole("button", { name: theirs }));
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+
+    // Blank or too long can't be sent. An emoji counts as one character.
+    await typeComment("  ");
+    expect(postButton()).toBeDisabled();
+    await typeComment("💪".repeat(501));
+    expect(screen.getByText("501 of 500")).toBeTruthy();
+    expect(postButton()).toBeDisabled();
+    await typeComment("💪".repeat(500));
+    expect(postButton()).toBeEnabled();
+
+    net.server.failPushes = true;
+    await typeComment(" Leg day tomorrow then. ");
+    await fireEvent.press(postButton());
+    expect(
+      await screen.findByRole("button", {
+        name: "You, Sending: Leg day tomorrow then.",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Add a comment").props.value).toBe("");
+
+    net.server.failPushes = false;
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    await net.changed(JUN);
+    const posted = await screen.findByRole("button", {
+      name: /^You, (now|\d min): Leg day tomorrow then\.$/,
+    });
+    expect(jun.comments).toHaveLength(2);
+
+    await fireEvent.press(posted);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Delete comment" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^You, / })).toBeNull(),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(5_000));
+    expect(jun.comments).toHaveLength(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("gives back a comment that wasn't posted, also after leaving and reopening the app", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    const text = "Leg day tomorrow then.";
+    await typeComment(text);
+    // Jun hides the workout before the comment gets there.
+    net.server.closedWorkouts.add(JUN_WORKOUT);
+    net.server.workouts = net.server.workouts.filter(
+      (w) => w.id !== JUN_WORKOUT,
+    );
+    net.server.deleted = [{ entity: "workout", id: JUN_WORKOUT, ownerId: JUN }];
+    await fireEvent.press(postButton());
+    await net.changed(JUN);
+    expect(
+      await screen.findByText("This workout is no longer available."),
+    ).toBeTruthy();
+    expect(screen.getByText("Not posted")).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+
+    // It's on the friends screen too, since the workout can't be opened any more.
+    await cleanup();
+    await open("/friends");
+    expect(await screen.findByText(text)).toBeTruthy();
+    const copy = jest.spyOn(Clipboard, "setString");
+    await fireEvent.press(screen.getByRole("button", { name: "Copy text" }));
+    expect(copy).toHaveBeenCalledWith(text);
+    await fireEvent.press(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(text)).toBeNull();
+    await waitFor(() =>
+      expect(mockKvStore.has("unposted-comments")).toBe(false),
+    );
+  });
+
   it("removes a friend after confirming", async () => {
     const router = await open("/friends");
     await openProfile("Jun");
@@ -1408,21 +1544,107 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(reactionRow(liveSet.id)).toEqual({ emoji: "🤯", removed: 0 });
 
-      // Both reactions to your set make one row.
-      expect(screen.getByText("Reactions to your PRs")).toBeTruthy();
+      // Newest first, each with its emoji. What the first sync brings isn't new.
+      expect(screen.getByText("On your workouts")).toBeTruthy();
       expect(
-        screen.getByLabelText(
-          "Jun and Mira reacted to your Incline Dumbbell Press 50 kg × 6 Weight PR",
-        ),
+        screen.getByRole("button", {
+          name: "Jun reacted 👏. Incline Dumbbell Press 50 kg × 6, Upper, 29 min",
+        }),
       ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
 
       // The activity tab lists finished workouts, newest first.
       await fireEvent.press(screen.getByRole("tab", { name: "Activity 1" }));
       expect(
         await screen.findByRole("button", { name: /^Jun, Push, Yesterday/ }),
       ).toBeTruthy();
-      expect(screen.queryByText("Reactions to your PRs")).toBeNull();
+      expect(screen.queryByText("On your workouts")).toBeNull();
       expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
+    });
+
+    it("lists what people left on your workouts, and clears the dots once you've seen them all", async () => {
+      const mine = finished(USER_ID, "Upper", 2, [
+        [exerciseId("Incline Dumbbell Press"), 50, 6],
+      ]);
+      net.server.workouts.push(mine);
+      const router = await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(screen.queryByText("On your workouts")).toBeNull();
+
+      // Four arrive while the screen is open. Dee isn't your friend.
+      const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
+      net.server.people = [{ userId: DEE, displayName: "Dee" }];
+      mine.reactions = [
+        {
+          id: nextUuid(),
+          ownerId: MIRA,
+          updatedAt: ago(4),
+          setId: null,
+          emoji: "💪",
+        },
+      ];
+      mine.comments = [
+        { ownerId: JUN, text: "Dinner is on you." },
+        { ownerId: DEE, text: "Nice." },
+        { ownerId: JUN, text: "When?" },
+      ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i), ...c }));
+      await net.changed(USER_ID);
+      const oldest = /^New\. Mira reacted 💪\. Upper, 2 days ago, 4 min$/;
+      expect(
+        await screen.findByRole("button", {
+          name: /^New\. Dee commented: Nice\. ?\. Upper, 2 days ago, 2 min$/,
+        }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: oldest })).toBeNull();
+
+      // The fourth was behind "Show all", so leaving clears nothing.
+      const leaveAndReturn = async () => {
+        await act(async () => appRouter.push("/leaderboards"));
+        await waitFor(() => expect(router.getPathname()).toBe("/leaderboards"));
+        await act(async () => appRouter.back());
+        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+        await act(() => jest.advanceTimersByTimeAsync(100));
+      };
+      await leaveAndReturn();
+      expect(screen.getAllByRole("button", { name: /^New\. / })).toHaveLength(
+        3,
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Show all 4" }));
+      expect(screen.getByRole("button", { name: oldest })).toBeTruthy();
+      await leaveAndReturn();
+      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
+
+      // A row opens the workout.
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Mira reacted 💪/ }),
+      );
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/history/${mine.id}`),
+      );
+    });
+
+    it("lists every new one when there are more than the usual 30", async () => {
+      const mine = finished(USER_ID, "Upper", 2, [
+        [exerciseId("Incline Dumbbell Press"), 50, 6],
+      ]);
+      net.server.workouts.push(mine);
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      mine.comments = Array.from({ length: 35 }, (_, i) => ({
+        id: nextUuid(),
+        ownerId: JUN,
+        text: `Comment ${i}`,
+        createdAt: ago(40 - i),
+      }));
+      await net.changed(USER_ID);
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Show all 35" }),
+      );
+      expect(
+        screen.getByRole("button", {
+          name: /^New\. Jun commented: Comment 0\./,
+        }),
+      ).toBeTruthy();
     });
 
     it("shows times on a set someone reacted to and in a friend's best times", async () => {
@@ -1451,7 +1673,9 @@ describe("friends and live follow-along", () => {
 
       await open("/friends");
       expect(
-        await screen.findByLabelText("Mira reacted to your Plank 1:35"),
+        await screen.findByRole("button", {
+          name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+        }),
       ).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: "Jun's profile" }),

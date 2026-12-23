@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   readFriendProfile,
   readFriendsOverview,
-  readIncomingReactions,
+  readIncomingActivity,
   SqliteSyncStore,
 } from "@lite/core";
 import { expect, it } from "vitest";
@@ -51,11 +51,14 @@ it("seeds a live friend, a friend with months of history and one with none, twic
   expect(profile?.stats.totalWorkouts).toBeGreaterThan(20);
   expect(profile?.nextCursor).not.toBeNull();
   expect(profile?.trainedDays.length).toBeGreaterThan(20);
-  // Friends reacted to your PRs.
-  const reactions = await store.read((d) =>
-    readIncomingReactions(d, { ownerId: ME }),
+  // Friends reacted to and commented on your workouts, and some of it is new.
+  const incoming = await store.read((d) =>
+    readIncomingActivity(d, { ownerId: ME }),
   );
-  expect(reactions.length).toBeGreaterThan(0);
+  expect(new Set(incoming.items.map((i) => i.kind))).toEqual(
+    new Set(["comment", "reaction"]),
+  );
+  expect(incoming.unreadCount).toBe(2);
 });
 
 it("keeps friends that a pull already brought", async () => {

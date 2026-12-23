@@ -1,9 +1,8 @@
 import {
-  type IncomingReaction,
+  readIncomingActivity,
   readRoutines,
   readSelfHome,
   type SqlDatabase,
-  type WeightUnit,
 } from "@lite/core";
 import { type Href, Stack, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
@@ -11,26 +10,19 @@ import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { StatRow } from "@/friends/components";
-import { prKindLabel, setValueLabel, whenLabel } from "@/friends/logic";
+import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import { countLabel, groupDigits } from "@/friends/stats";
 import { useRoutineActions } from "@/routines/actions";
 import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
 import { Button } from "@/ui/button";
-import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
-import {
-  compactVolume,
-  groupReactionsBySet,
-  todayTitle,
-  weekStrip,
-} from "./logic";
+import { compactVolume, todayTitle, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
-const REACTION_GROUPS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
@@ -40,7 +32,7 @@ const ROUTINES_HREF = "/routines" as Href;
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
  * date, the routines planned for today, this week's days and streak, totals,
- * friends' reactions to your PRs, your last three workouts, and Start pinned at the
+ * what others left on your workouts, your last three workouts, and Start pinned at the
  * bottom. With no `onStart` a workout is running, so the planned routines go
  * too, and the in-progress bar under home replaces Start.
  */
@@ -63,8 +55,10 @@ export function HomeScreen({
         // Monday is at most six days back, so a week of days covers the strip.
         calendarDays: 7,
         recentWorkoutsLimit: RECENT_READ,
-        incomingReactionsLimit: 20,
+        // The activity below has them, with comments.
+        incomingReactionsLimit: 0,
       }),
+      incoming: await readIncomingActivity(db, { ownerId: app.ownerId }),
       routines: await readRoutines(db, { ownerId: app.ownerId }),
       // First run offers an invite only to someone with no friends yet.
       friends:
@@ -200,23 +194,11 @@ export function HomeScreen({
           </View>
         </View>
 
-        {home.incomingReactions.length > 0 && (
-          <>
-            <Text
-              role="heading"
-              style={styles.section}
-              accessibilityRole="header"
-            >
-              Reactions
-            </Text>
-            <Reactions
-              reactions={home.incomingReactions}
-              unit={app.weightUnit}
-              nowMs={serverNow}
-              onPress={openWorkout}
-            />
-          </>
-        )}
+        <OnYourWorkouts
+          activity={data.incoming}
+          unit={app.weightUnit}
+          nowMs={serverNow}
+        />
 
         <View style={[styles.sectionHead, styles.recentHead]}>
           <Text role="heading" style={styles.flex} accessibilityRole="header">
@@ -277,63 +259,9 @@ export function HomeScreen({
   );
 }
 
-/** Friends' reactions to your PR sets, one row per set. Tapping opens that workout. */
-function Reactions({
-  reactions,
-  unit,
-  nowMs,
-  onPress,
-}: {
-  reactions: readonly IncomingReaction[];
-  unit: WeightUnit;
-  nowMs: number;
-  onPress: (workoutId: string) => void;
-}) {
-  const styles = useStyles();
-  const groups = groupReactionsBySet(reactions).slice(0, REACTION_GROUPS_SHOWN);
-  return groups.map(({ setId, first, names }, i) => {
-    const exercise = first.exerciseName ?? "Unknown exercise";
-    const value = setValueLabel(first, unit);
-    const kind = first.prKinds[0];
-    const who =
-      names.length <= 2
-        ? names.join(" and ")
-        : `${names[0]} and ${names.length - 1} others`;
-    const when = whenLabel(
-      Date.parse(first.updatedAt ?? first.workoutStartedAt),
-      nowMs,
-    );
-    return (
-      <Pressable
-        feedback="dim"
-        key={setId}
-        onPress={() => onPress(first.workoutId)}
-        accessibilityRole="button"
-        accessibilityLabel={`${who} reacted to your ${exercise} ${value}`}
-        accessibilityHint="Opens the workout"
-        style={[styles.reaction, i > 0 && styles.divider]}
-      >
-        <Text>
-          <Text style={styles.bold}>{who}</Text> reacted to your {exercise}
-        </Text>
-        <Text role="small">
-          {[
-            [kind ? prKindLabel(kind) : null, value].filter(Boolean).join(" "),
-            first.workoutTitle.trim() || "Workout",
-            when,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-        </Text>
-      </Pressable>
-    );
-  });
-}
-
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1, minWidth: 0 },
-  bold: { fontWeight: "600" },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -357,11 +285,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
-  section: { marginTop: 14 },
   stats: { marginTop: 14 },
   actionRow: { flexDirection: "row", gap: 8, marginTop: 6 },
-  reaction: { paddingVertical: 10, gap: 2 },
-  divider: { borderTopWidth: 1, borderColor: c.line },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
   // Lines the text button's label up with the gutter.
