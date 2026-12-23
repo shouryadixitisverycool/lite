@@ -16,13 +16,18 @@ export interface Layer {
   resume?(): void;
   /** Draws over what is there. The depth buffer is empty when it's called. */
   paint(): void;
+  /** False when the last frame left something out that a later one will have. */
+  whole?(): boolean;
 }
 
 /**
  * Resolves when everything drawn so far is in the view, with the milliseconds
- * the last frame took. Leave it out where drawing isn't on another thread.
+ * the last frame took. Leave it out where the phone can't tell, like on iOS.
  */
 export type Drawn = () => Promise<number>;
+
+/** Without `Drawn`, a frame counts as shown when this many more have been sent. */
+const LATER = 2;
 
 /** The GPU's thread can hold two quick frames: one being drawn, and the next. */
 const AHEAD = 2;
@@ -184,8 +189,13 @@ export class Director {
    */
   private sent(gl: Gl) {
     const frame = ++this.frames;
-    for (const w of this.watchers) if (w.frame === 0) w.frame = frame;
-    if (!this.drawn) return this.shown(frame);
+    if (this.layers.every((l) => l.whole?.() ?? true))
+      for (const w of this.watchers) if (w.frame === 0) w.frame = frame;
+    if (!this.drawn) {
+      this.shown(frame - LATER);
+      if (this.watchers.size > 0) this.redraw();
+      return;
+    }
     this.ahead++;
     const done = (ms: number) => {
       if (this.gl !== gl) return;

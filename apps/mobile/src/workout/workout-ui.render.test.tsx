@@ -43,6 +43,7 @@ import {
 } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
+import { Director } from "@/stage/director";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
@@ -1523,7 +1524,7 @@ describe("active workout", () => {
   });
 
   it("gets you ready ahead of time, but not under a finger", async () => {
-    const warm = jest.spyOn(people, "warm");
+    const warm = jest.spyOn(Director.prototype, "whenShown");
     await open();
     const area = screen.getByTestId("lift-stage");
     const finger = { identifier: "1" };
