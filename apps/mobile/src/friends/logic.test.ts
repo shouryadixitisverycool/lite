@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  activityDetail,
+  agoShort,
   clockLabel,
   dayLetters,
   distanceLabel,
@@ -7,7 +9,6 @@ import {
   elapsedLabel,
   expiresLabel,
   namesLabel,
-  prKindLabel,
   reactedLabel,
   reactionSummary,
   setsLabel,
@@ -20,6 +21,66 @@ import {
 const at = (day: number, hour: number) =>
   new Date(2026, 11, day, hour).getTime();
 const name = (id: string) => (id === "bench" ? "Bench press" : undefined);
+
+describe("agoShort", () => {
+  const now = at(16, 9);
+
+  it.each([
+    [now + 5_000, "now"],
+    [now - 59_000, "now"],
+    [now - 5 * 60_000, "5 min"],
+    [at(15, 10), "23 h"],
+    // Wednesday 16 December 2026: the same weekday a week back needs its date.
+    [at(15, 8), "Tue"],
+    [at(10, 12), "Thu"],
+    [at(9, 12), "9 Dec"],
+    [new Date(2025, 11, 14).getTime(), "14 Dec 2025"],
+    [Number.NaN, ""],
+  ])("%d is %s", (ms, label) => {
+    expect(agoShort(ms, now)).toBe(label);
+  });
+});
+
+describe("activityDetail", () => {
+  const now = at(16, 9);
+  const base = {
+    id: "a",
+    authorId: "b",
+    displayName: "Mira",
+    workoutId: "c",
+    workoutTitle: " ",
+    workoutStartedAt: new Date(at(15, 9)).toISOString(),
+    at: new Date(now).toISOString(),
+    unread: false,
+  };
+
+  it("names the workout and its day, or the set and its workout", () => {
+    expect(
+      activityDetail({ ...base, kind: "comment", text: "Hi" }, "kg", now),
+    ).toBe("Workout, Yesterday");
+    expect(
+      activityDetail(
+        {
+          ...base,
+          workoutTitle: "Core",
+          kind: "reaction",
+          emoji: "👏",
+          set: {
+            id: "s",
+            exerciseId: "e",
+            exerciseName: "Plank",
+            weightG: null,
+            reps: null,
+            durationS: 95,
+            distanceM: null,
+          },
+        },
+        "kg",
+        now,
+      ),
+    ).toBe("Plank 1:35, Core");
+  });
+});
 
 describe("whenLabel", () => {
   const now = at(16, 9);
@@ -184,14 +245,6 @@ describe("reactionSummary", () => {
       reactionSummary([{ ownerId: "toString", emoji: "hi" }], "u-self", names)
         .groups,
     ).toEqual([{ emoji: "👏", names: ["Someone"] }]);
-  });
-});
-
-describe("prKindLabel", () => {
-  it("names known kinds and falls back for new ones", () => {
-    expect(prKindLabel("weight")).toBe("Weight PR");
-    expect(prKindLabel("oneRm")).toBe("1RM PR");
-    expect(prKindLabel("power")).toBe("PR");
   });
 });
 

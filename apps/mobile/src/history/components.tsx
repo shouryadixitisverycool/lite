@@ -143,8 +143,13 @@ export function WorkoutSummaryRow({
     countLabel(workout.totalSets, "set"),
     durationLabel(workout.durationMs),
     volumeLabel(workout.totalVolumeG, unit),
+  ].filter(Boolean);
+  const social = [
     workout.reactionCount > 0
       ? countLabel(workout.reactionCount, "reaction")
+      : null,
+    workout.commentCount > 0
+      ? countLabel(workout.commentCount, "comment")
       : null,
   ].filter(Boolean);
   const shown = workout.exercisesPreview.slice(0, maxExercises);
@@ -158,6 +163,7 @@ export function WorkoutSummaryRow({
         title,
         longDateLabel(startedMs),
         ...totals,
+        ...social,
         workout.prCount > 0 ? countLabel(workout.prCount, "PR") : null,
         workout.private ? "only you can see it" : null,
       ]
@@ -182,6 +188,7 @@ export function WorkoutSummaryRow({
       <View style={styles.flex}>
         <Text style={styles.rowTitle}>{title}</Text>
         <Text role="small">{totals.join(", ")}</Text>
+        {social.length > 0 && <Text role="small">{social.join(", ")}</Text>}
         {shown.map((e) => (
           <Text key={e.entryId} role="small" numberOfLines={1}>
             {e.completedSetCount} × {e.exerciseName ?? "Unknown exercise"}

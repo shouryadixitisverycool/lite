@@ -21,6 +21,7 @@ import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
 import {
   durationLabel,
   groupByEmoji,
@@ -34,6 +35,7 @@ import {
   noteText,
   rpeLabel,
 } from "@/friends/stats";
+import { useUnposted } from "@/friends/unposted";
 import { DeltaStrip } from "@/history/components";
 import {
   longDateLabel,
@@ -114,7 +116,11 @@ export default function SelfWorkoutScreen() {
       });
       // The ones on sets come with the sets.
       const reactions = social?.reactions.filter((r) => r.setId === null) ?? [];
-      return { ...detail, before, reactions };
+      const clock = await db.get<{ server_clock_offset_ms: number }>(
+        "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
+      );
+      const serverClockOffsetMs = Number(clock?.server_clock_offset_ms ?? 0);
+      return { ...detail, before, reactions, social, serverClockOffsetMs };
     },
     [app.ownerId, id],
   );
@@ -124,6 +130,7 @@ export default function SelfWorkoutScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
+  const unposted = useUnposted().filter((c) => c.workoutId === id);
   useVisibleWorkout(id);
   const awaiting = useAwaitingWorkout(data === null && !left.current, refresh);
   // A reaction to the workout you're doing: it has its own screen.
@@ -184,6 +191,7 @@ export default function SelfWorkoutScreen() {
         {header}
         <Text role="heading">This workout is gone</Text>
         <Text role="small">It was deleted, maybe on another device.</Text>
+        <UnpostedComments items={unposted} />
         <View style={styles.messageAction}>
           <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
         </View>
@@ -191,7 +199,7 @@ export default function SelfWorkoutScreen() {
     );
   }
 
-  const { workout } = data;
+  const { workout, social } = data;
   const unit = app.weightUnit;
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.
@@ -462,7 +470,19 @@ export default function SelfWorkoutScreen() {
               </View>
             );
           })}
+          {social && (social.comments.length > 0 || unposted.length > 0) && (
+            <View style={styles.block}>
+              <Comments
+                social={social}
+                nowMs={nowMs + data.serverClockOffsetMs}
+                onChanged={refresh}
+              />
+            </View>
+          )}
         </ScrollView>
+        {social && !afterFinish && (
+          <CommentBar social={social} onChanged={refresh} />
+        )}
       </KeyboardAvoidingView>
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>

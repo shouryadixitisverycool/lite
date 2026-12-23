@@ -9,7 +9,6 @@ import {
 import {
   compactVolume,
   groupByMonth,
-  groupReactionsBySet,
   longDateLabel,
   moveEntry,
   nextSetType,
@@ -208,21 +207,6 @@ describe("numbers", () => {
   it("rounds an e1RM to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
-  });
-});
-
-describe("reactions", () => {
-  it("groups reactions by set and names friends without repeats", () => {
-    const groups = groupReactionsBySet([
-      { setId: "s1", displayName: "Mira" },
-      { setId: "s2", displayName: null },
-      { setId: "s1", displayName: "Jun" },
-      { setId: "s1", displayName: "Mira" },
-    ]);
-    expect(groups.map((g) => [g.setId, g.names])).toEqual([
-      ["s1", ["Mira", "Jun"]],
-      ["s2", ["Friend"]],
-    ]);
   });
 });
 

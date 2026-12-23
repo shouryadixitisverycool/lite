@@ -6,7 +6,7 @@ import {
   readWorkoutSocial,
   resolveExerciseName,
   type WeightUnit,
-  type WorkoutReactionView,
+  type WorkoutSocialView,
 } from "@lite/core";
 import {
   Stack,
@@ -14,16 +14,19 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
+  KeyboardAvoidingView,
   RefreshControl,
   ScrollView,
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
+import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
 import {
   Button,
   Card,
@@ -54,6 +57,7 @@ import {
   rpeLabel,
   volumeLabel,
 } from "@/friends/stats";
+import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -66,8 +70,8 @@ const LIVE_CLOCK_MS = 30_000;
 
 interface Loaded {
   detail: FriendWorkoutDetail | null;
-  /** On the workout and its sets, with everyone's name. */
-  reactions: readonly WorkoutReactionView[];
+  /** Reactions and comments, with everyone's name. */
+  social: WorkoutSocialView | null;
   nowMs: number;
   /** Sets that weren't there on the previous read. They fade in. */
   fresh: ReadonlySet<string>;
@@ -87,6 +91,8 @@ export default function FriendWorkoutScreen() {
   const app = useAppStore();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -119,8 +125,7 @@ export default function FriendWorkoutScreen() {
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            const reactions = social?.reactions ?? [];
-            return { detail, reactions, nowMs, fresh };
+            return { detail, social, nowMs, fresh };
           });
         },
         (e: unknown) => {
@@ -166,6 +171,7 @@ export default function FriendWorkoutScreen() {
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const unposted = useUnposted().filter((c) => c.workoutId === id);
 
   const onRefresh = () => {
     Haptic.tick();
@@ -188,7 +194,8 @@ export default function FriendWorkoutScreen() {
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
-  const { detail, reactions, nowMs, fresh } = view;
+  const { detail, social, nowMs, fresh } = view;
+  const reactions = social?.reactions ?? [];
   if (awaiting)
     return (
       <View style={styles.screen}>
@@ -202,7 +209,10 @@ export default function FriendWorkoutScreen() {
       <View style={styles.screen}>
         {header}
         <Text role="heading">This workout is no longer available.</Text>
-        <Text role="small">It was deleted, or you're no longer friends.</Text>
+        <Text role="small">
+          It was deleted or made private, or you're no longer friends.
+        </Text>
+        <UnpostedComments items={unposted} />
         <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
       </View>
     );
@@ -229,97 +239,112 @@ export default function FriendWorkoutScreen() {
     });
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
-      }
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
     >
       {header}
-      <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
-      <WorkoutReactions
-        summary={summarize(null)}
-        onReact={(emoji) => reactTo(null, emoji)}
-      />
-      {detail.completedSetCount > 0 && (
-        <View style={styles.actions}>
-          <View style={styles.action}>
-            <Button
-              haptic="none"
-              label="Copy workout"
-              kind="primary"
-              busy={busy === "copy"}
-              disabled={busy !== null}
-              accessibilityLabel={`Copy ${title}'s workout and start it`}
-              onPress={copy}
-            />
-          </View>
-          <View style={styles.action}>
-            <Button
-              haptic="none"
-              label="Save as routine"
-              busy={busy === "routine"}
-              disabled={busy !== null}
-              onPress={() =>
-                saveRoutine(detail.workout.title.trim() || "Workout")
-              }
-            />
-          </View>
-        </View>
-      )}
-      {detail.isTrainingNow && detail.entries.length === 0 && (
-        <Text role="small" style={styles.waiting}>
-          Just started. Sets will appear here as they log them.
-        </Text>
-      )}
-      {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
-        (group) => {
-          const cards = group.items.map((entry) => (
-            <EntryCard
-              key={entry.entry.id}
-              entry={entry}
-              unit={app.weightUnit}
-              isNew={(setId) => fresh.has(setId)}
-              summarize={summarize}
-              onReact={reactTo}
-            />
-          ));
-          if (group.supersetGroup === null) return cards;
-          return (
-            <View
-              key={`superset-${group.items[0]?.entry.id}`}
-              style={styles.superset}
-            >
-              <View style={styles.supersetHead}>
-                <Tag label="Superset" tone="accent" />
-                <Text role="small">
-                  {countLabel(group.items.length, "exercise")}, back to back
-                </Text>
-              </View>
-              {cards}
-            </View>
-          );
-        },
-      )}
-      <View style={styles.footer}>
-        <Button
-          haptic="none"
-          label={`See ${title}'s profile`}
-          kind="plain"
-          onPress={() =>
-            router.push({
-              pathname: "/friend/[userId]",
-              params: { userId: detail.owner.userId },
-            })
-          }
+      <ScrollView
+        contentContainerStyle={styles.screen}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={c.primary}
+            colors={[c.primary]}
+          />
+        }
+      >
+        <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+        <WorkoutReactions
+          summary={summarize(null)}
+          onReact={(emoji) => reactTo(null, emoji)}
         />
-      </View>
-    </ScrollView>
+        {detail.completedSetCount > 0 && (
+          <View style={styles.actions}>
+            <View style={styles.action}>
+              <Button
+                haptic="none"
+                label="Copy workout"
+                kind="primary"
+                busy={busy === "copy"}
+                disabled={busy !== null}
+                accessibilityLabel={`Copy ${title}'s workout and start it`}
+                onPress={copy}
+              />
+            </View>
+            <View style={styles.action}>
+              <Button
+                haptic="none"
+                label="Save as routine"
+                busy={busy === "routine"}
+                disabled={busy !== null}
+                onPress={() =>
+                  saveRoutine(detail.workout.title.trim() || "Workout")
+                }
+              />
+            </View>
+          </View>
+        )}
+        {detail.isTrainingNow && detail.entries.length === 0 && (
+          <Text role="small" style={styles.waiting}>
+            Just started. Sets will appear here as they log them.
+          </Text>
+        )}
+        {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
+          (group) => {
+            const cards = group.items.map((entry) => (
+              <EntryCard
+                key={entry.entry.id}
+                entry={entry}
+                unit={app.weightUnit}
+                isNew={(setId) => fresh.has(setId)}
+                summarize={summarize}
+                onReact={reactTo}
+              />
+            ));
+            if (group.supersetGroup === null) return cards;
+            return (
+              <View
+                key={`superset-${group.items[0]?.entry.id}`}
+                style={styles.superset}
+              >
+                <View style={styles.supersetHead}>
+                  <Tag label="Superset" tone="accent" />
+                  <Text role="small">
+                    {countLabel(group.items.length, "exercise")}, back to back
+                  </Text>
+                </View>
+                {cards}
+              </View>
+            );
+          },
+        )}
+        {social && (
+          <Comments
+            social={social}
+            nowMs={nowMs + detail.serverClockOffsetMs}
+            onChanged={refresh}
+          />
+        )}
+        <View style={styles.footer}>
+          <Button
+            haptic="none"
+            label={`See ${title}'s profile`}
+            kind="plain"
+            onPress={() =>
+              router.push({
+                pathname: "/friend/[userId]",
+                params: { userId: detail.owner.userId },
+              })
+            }
+          />
+        </View>
+      </ScrollView>
+      {social && <CommentBar social={social} onChanged={refresh} />}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -501,6 +526,7 @@ function EntryCard({
 
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   status: { gap: 8 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },

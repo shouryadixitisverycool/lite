@@ -356,4 +356,32 @@ export async function seedFakeFriends(
       syncError: false,
     });
   }
+
+  // Comments on the same two workouts, two of them new to you.
+  const comments: [
+    Uuid,
+    (typeof prSets)[number] | undefined,
+    string,
+    number,
+  ][] = [
+    [JUN, mine[0], "80 at last. Dinner is on you.", 5],
+    [selfId, mine[0], "Only if you spot me on 85.", 3],
+    [MIRA, mine[2], "Straps or no straps?", 26 * 60],
+    [MIRA, juns, "That last set looked easy.", 130],
+    [JUN, juns, "Slept ten hours. That is the whole program.", 70],
+    [DEE, juns, "Teach me.", 40],
+  ];
+  for (const [k, [ownerId, target, text, min]] of comments.entries()) {
+    if (!target) continue;
+    await tx.upsertComment({
+      id: id(0xfe000 + k),
+      ownerId,
+      targetOwnerId: target.ownerId,
+      workoutId: target.workoutId,
+      text,
+      createdAt: ago(min),
+      syncError: false,
+    });
+  }
+  await tx.setMetadata({ activitySeenMs: nowMs - 45 * 60_000 });
 }
