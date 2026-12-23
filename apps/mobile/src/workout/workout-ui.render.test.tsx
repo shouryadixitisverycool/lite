@@ -1173,6 +1173,20 @@ describe("active workout", () => {
     expect(screen.getByLabelText("Weight")).toBeTruthy();
   });
 
+  it("keeps the last weight in view, with nothing to load, once every set is done", async () => {
+    await open();
+    db().exec(
+      `UPDATE sets SET completed_at = '${ago(1)}' WHERE id IN ('${SET_EMPTY}', '${SET_ROW}')`,
+    );
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() => expect(screen.queryByLabelText("Weight")).toBeNull());
+    expect(screen.getByTestId("lift-stage")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Weight/ })).toBeNull();
+    // Unticking the set in the open exercise gives you a weight to load again.
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    expect(await screen.findByLabelText("Weight")).toBeTruthy();
+  });
+
   it("has the flat stepper and bar when 3D doesn't work", async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await open();

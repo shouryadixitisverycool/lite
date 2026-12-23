@@ -77,7 +77,7 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
-import { LiftStage, type StageHandle } from "./lift-stage";
+import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import {
   deckTarget,
   type Focus,
@@ -122,6 +122,16 @@ const isTimed = (exercise: ExerciseItem | null) =>
 
 /** On a shorter screen than this the open number pad takes the 3D weight's place. */
 const ROOM_FOR_BOTH = 720;
+
+/** The set you ticked last, and its exercise. */
+function lastLogged(view: { entries: EntryView[] }) {
+  let last: [EntryView, SetRow] | null = null;
+  for (const entry of view.entries)
+    for (const set of entry.sets)
+      if ((set.completedAt ?? "") > (last?.[1].completedAt ?? ""))
+        last = [entry, set];
+  return last;
+}
 
 /** "saving" is after it closes, until its number is stored. */
 type PadPhase = "closed" | "open" | "saving";
@@ -554,6 +564,35 @@ export function WorkoutScreen({
   const deckTimed =
     deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
 
+  // With every set done, the weight you used last stays in view.
+  const [liftEntry, liftSet] =
+    deckEntry && deckSet ? [deckEntry, deckSet] : (lastLogged(view) ?? []);
+  const liftExercise = liftEntry ? exerciseOf(liftEntry.exerciseId) : null;
+  const liftHint =
+    liftEntry && liftSet
+      ? hintFor(
+          liftEntry.sets.indexOf(liftSet),
+          liftEntry.lastTime,
+          liftEntry.sets,
+        )
+      : null;
+  const lift: Lift | null =
+    liftEntry && liftSet && !isTimed(liftExercise)
+      ? {
+          entryId: liftEntry.id,
+          setId: liftSet.id,
+          done: liftSet.completedAt !== null,
+          exerciseId: liftEntry.exerciseId,
+          name: nameOf(liftEntry.exerciseId),
+          equipment: liftExercise?.equipment ?? null,
+          kind: liftExercise?.kind ?? null,
+          grams: liftSet.weightG ?? liftHint?.weightG ?? 0,
+          reps: liftSet.reps ?? liftHint?.reps ?? 0,
+          lastGrams: liftHint?.weightG ?? null,
+          ownGrams: liftEntry.ownWeightsG,
+        }
+      : null;
+
   const deleteSet = (set: SetRow) => {
     const go = () => {
       setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
@@ -857,22 +896,11 @@ export function WorkoutScreen({
             onPadPhase={setPadPhase}
           />
         )}
-        {in3D && deckEntry && deckSet && !deckTimed && (
+        {in3D && lift && (
           <LiftStage
             ref={stage}
-            lift={{
-              entryId: deckEntry.id,
-              setId: deckSet.id,
-              done: deckSet.completedAt !== null,
-              exerciseId: deckEntry.exerciseId,
-              name: nameOf(deckEntry.exerciseId),
-              equipment: exerciseOf(deckEntry.exerciseId)?.equipment ?? null,
-              kind: exerciseOf(deckEntry.exerciseId)?.kind ?? null,
-              grams: deckSet.weightG ?? deckHint?.weightG ?? 0,
-              reps: deckSet.reps ?? deckHint?.reps ?? 0,
-              lastGrams: deckHint?.weightG ?? null,
-              ownGrams: deckEntry.ownWeightsG,
-            }}
+            lift={lift}
+            idle={!deckSet}
             unit={app.weightUnit}
             restingEntryId={
               view.entries.find((e) => e.sets.some((s) => s.id === restSetId))

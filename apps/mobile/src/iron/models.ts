@@ -212,7 +212,9 @@ const BUILD: {
         44,
       );
     head();
-    b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, PAINTED);
+    // No weight picked yet, so no number.
+    if (weight > 0)
+      b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, PAINTED);
     b.within(mirrorX, head);
     b.lathe(
       [
@@ -258,9 +260,10 @@ const BUILD: {
       14,
     );
     const mark: Surface = { color: hex("#F1EFEA"), metal: 0, rough: 0.6 };
-    b.within(faceViewer, () =>
-      b.text(label, [0.02, 0], r * 0.62, r * 0.9, 0.09, mark),
-    );
+    if (kg > 0)
+      b.within(faceViewer, () =>
+        b.text(label, [0.02, 0], r * 0.62, r * 0.9, 0.09, mark),
+      );
     return b;
   },
 

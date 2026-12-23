@@ -51,6 +51,7 @@ export function LiftStage({
   unit,
   restingEntryId,
   isDone,
+  idle,
   hidden,
   padBusy,
   onClosePad,
@@ -63,6 +64,8 @@ export function LiftStage({
   /** The exercise whose set started the running rest. */
   restingEntryId: Uuid | null;
   isDone: (setId: Uuid) => boolean;
+  /** Every set is done: the weight stays in view, back in its rack, with nothing to load. */
+  idle: boolean;
   /** Keeps its state but takes no room, for the number pad on a short screen. */
   hidden: boolean;
   /** From the pad opening until its number is stored, the weight can't be loaded, so there's one place it changes. A touch closes the pad. */
@@ -135,7 +138,8 @@ export function LiftStage({
     ownGrams: on.ownGrams,
     racked:
       parting !== null ||
-      (restingEntryId === on.entryId && usesRack(on.name, on.equipment)),
+      ((idle || restingEntryId === on.entryId) &&
+        usesRack(on.name, on.equipment)),
     box: useMemo(() => ({ width, height }), [width, height]),
     origin,
     onLive: (grams) => onLive(on.setId, grams),
@@ -172,7 +176,7 @@ export function LiftStage({
         ground={c.surface}
         style={{ height }}
       >
-        {!parting && !padBusy && loader.controls}
+        {!parting && !padBusy && !idle && loader.controls}
       </StageBox>
     </View>
   );
