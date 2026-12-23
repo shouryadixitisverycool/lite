@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, View } from "react-native";
-import { Icon } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
@@ -313,7 +313,7 @@ export function Segmented<T extends string>({
   onChange,
   label,
 }: {
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; icon?: IconName }[];
   value: T;
   onChange: (value: T) => void;
   /** What the choice is, for screen readers: "Time range". */
@@ -334,6 +334,13 @@ export function Segmented<T extends string>({
             accessibilityLabel={o.label}
             style={[styles.segment, on && styles.segmentOn]}
           >
+            {o.icon && (
+              <Icon
+                name={o.icon}
+                size="small"
+                color={on ? "onPrimary" : "text"}
+              />
+            )}
             <Text
               style={[styles.segmentText, on && styles.segmentOnText]}
               numberOfLines={1}
@@ -414,6 +421,8 @@ const useStyles = themedStyles((c, dark) => ({
   segmented: { flexDirection: "row", gap: 8 },
   segment: {
     flex: 1,
+    flexDirection: "row",
+    gap: 6,
     minHeight: 40,
     borderRadius: 8,
     alignItems: "center",
@@ -425,7 +434,7 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: dark ? c.secondary : undefined,
   },
   segmentOn: { backgroundColor: c.primary, borderColor: c.primary },
-  segmentText: { fontSize: 14, fontWeight: "600" },
+  segmentText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   segmentOnText: { color: c.onPrimary },
   linkRow: {
     flexDirection: "row",

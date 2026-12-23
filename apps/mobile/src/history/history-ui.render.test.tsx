@@ -292,6 +292,12 @@ async function pressAlert(
   });
 }
 
+/** Opens a finished workout's menu. */
+const openMenu = async () =>
+  fireEvent.press(
+    await screen.findByRole("button", { name: "Workout options" }),
+  );
+
 describe("home, history and progress", () => {
   let consoleErrors: string[] = [];
   let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
@@ -625,6 +631,7 @@ describe("home, history and progress", () => {
       await screen.findByLabelText("Workout title"),
       "Push A",
     );
+    await openMenu();
     await fireEvent.press(
       screen.getByRole("button", { name: "Save as routine" }),
     );
@@ -644,6 +651,44 @@ describe("home, history and progress", () => {
     ).toEqual({ title: "Push A" });
   });
 
+  it("hides a workout from friends in its menu, marks it, and shares it again", async () => {
+    const { push } = seedHistory();
+    await open("/history");
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Push, / }),
+    );
+    await openMenu();
+    expect(screen.queryByText("Only you can see this")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    const isPrivate = () =>
+      db().prepare("SELECT private FROM workouts WHERE id = ?").get(push.id);
+    expect(isPrivate()).toEqual({ private: 1 });
+
+    // The menu offers the way back, and the list says it too.
+    await openMenu();
+    expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => expoRouter.back());
+    expect(
+      await screen.findByRole("button", {
+        name: /^Push, .*only you can see it$/,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Pull, .*only you can see it$/ }),
+    ).toBeNull();
+
+    await fireEvent.press(screen.getByRole("button", { name: /^Push, / }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Share with friends" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Only you can see this")).toBeNull(),
+    );
+    expect(isPrivate()).toEqual({ private: 0 });
+  });
+
   it("deletes a workout after confirming and goes back", async () => {
     const { push } = seedHistory();
     const router = await open("/history");
@@ -653,8 +698,9 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
+    await openMenu();
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Delete workout" }),
+      screen.getByRole("button", { name: "Delete workout" }),
     );
     expect(alertSpy).toHaveBeenLastCalledWith(
       "Delete workout?",
@@ -676,8 +722,9 @@ describe("home, history and progress", () => {
   it("shows the gone card after a delete that landed while another screen was open", async () => {
     const { push } = seedHistory();
     const router = await open(`/history/${push.id}`);
+    await openMenu();
     await fireEvent.press(
-      await screen.findByRole("button", { name: "Delete workout" }),
+      screen.getByRole("button", { name: "Delete workout" }),
     );
     // The user opens an exercise before the delete lands.
     await act(async () => {
