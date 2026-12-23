@@ -139,7 +139,7 @@ describe("the crew", () => {
   it("gives nothing when the system takes a drag away beside a friend", async () => {
     await open();
     await screen.findByRole("button", { name: /^Jun, new record/ });
-    const drag = (end: number) =>
+    const drag = (end: typeof State.END | typeof State.CANCELLED) =>
       act(async () => {
         const spies = [
           jest
