@@ -2118,6 +2118,36 @@ describe("friends and live follow-along", () => {
         expect(seen).toEqual(["offer", "five", "buzz"]);
       });
 
+      it("doesn't buzz when you leave the app before your hands meet", async () => {
+        jest
+          .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+          .mockResolvedValue(false);
+        const setScene = jest.spyOn(people, "setScene");
+        const sam = () =>
+          setScene.mock.lastCall?.[0].figures.find((f) => f.id === SAM);
+        const listen = jest.spyOn(AppState, "addEventListener");
+        const buzz = jest.spyOn(Haptic, "confirm").mockImplementation(() => {});
+        await open("/add-friend");
+        await fireEvent.changeText(
+          await screen.findByLabelText("Invite link or code"),
+          `${SERVER_URL}/i/${INVITE_TOKEN}`,
+        );
+        const before = listen.mock.calls.length;
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        await waitFor(() => expect(sam()?.move).toBe("five"));
+        await act(async () => {
+          // Only the high five's, so the sync carries on.
+          for (const [event, told] of listen.mock.calls.slice(before))
+            if (event === "change") told("background");
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(3000);
+        });
+        expect(buzz).not.toHaveBeenCalled();
+      });
+
       it("shows who sent an invite the way they'll look on Friends", async () => {
         const setScene = jest.spyOn(people, "setScene");
         const sam = () =>

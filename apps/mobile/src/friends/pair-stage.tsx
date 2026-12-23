@@ -3,6 +3,7 @@
 import { readFriendNames, type SqlDatabase, type Uuid } from "@lite/core";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import type { Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
@@ -59,7 +60,13 @@ export function PairStage({
       still ? 0 : ARRIVE_MS,
     );
     const meet = setTimeout(Haptic.confirm, still ? 0 : ARRIVE_MS + MEET_MS);
+    // The picture stops while you're away and the timer doesn't, so they'd no
+    // longer meet at the buzz.
+    const away = AppState.addEventListener("change", (s) => {
+      if (s !== "active") clearTimeout(meet);
+    });
     return () => {
+      away.remove();
       clearTimeout(start);
       clearTimeout(meet);
     };
