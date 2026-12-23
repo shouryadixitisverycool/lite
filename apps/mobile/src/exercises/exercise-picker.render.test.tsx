@@ -399,10 +399,9 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.getByText(BENCH.name)).toBeTruthy();
     expect(screen.getByText("Barbell, Chest")).toBeTruthy();
 
-    // The deck's stepper has the barbell's 2.5 kg step, so equipment resolved.
-    expect(screen.getByText("+2.5")).toBeTruthy();
+    // The deck has a 20 kg bar to load, so equipment resolved.
+    expect(screen.getByText("20 kg bar")).toBeTruthy();
     // A new exercise has no last time, so it needs reps before it can be ticked.
-    await fireEvent.press(button("– reps"));
     await fireEvent.press(button("8 reps"));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByText(/ 1 of 1 sets/)).toBeTruthy();

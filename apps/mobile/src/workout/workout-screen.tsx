@@ -29,6 +29,7 @@ import {
   Modal,
   Pressable as NativePressable,
   ScrollView,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,6 +52,7 @@ import {
 } from "@/history/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
+import { useGlWorks } from "@/stage/gl-support";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -75,6 +77,7 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
+import { LiftStage, type StageHandle } from "./lift-stage";
 import {
   deckTarget,
   type Focus,
@@ -116,6 +119,9 @@ const PR_BANNER_MS = 6000;
 /** Sets of this exercise log one time instead of weight and reps. */
 const isTimed = (exercise: ExerciseItem | null) =>
   exercise?.kind === "duration";
+
+/** On a shorter screen than this the open number pad takes the 3D weight's place. */
+const ROOM_FOR_BOTH = 720;
 
 /** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
@@ -173,6 +179,12 @@ export function WorkoutScreen({
   const edits = workoutEdits(app);
   // The exercise or set the user picked. Null follows the current set.
   const [focus, setFocus] = useState<Focus>(null);
+  // Without working 3D, the deck has its flat stepper and bar.
+  const in3D = useGlWorks();
+  const { height: windowHeight } = useWindowDimensions();
+  const stage = useRef<StageHandle>(null);
+  // The weight on the bar while its plates still move, before it's saved.
+  const [live, setLive] = useState<{ setId: Uuid; grams: number } | null>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -194,6 +206,7 @@ export function WorkoutScreen({
   const pad = useRef<PadHandle>(null);
   const {
     rest,
+    restSetId,
     setRest,
     endRestOf,
     restDirection,
@@ -328,8 +341,10 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
-  // A number still on the pad, saved before the deck moves on. False if it can't be.
-  const savePad = async () => !pad.current || pad.current.save();
+  // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
+  const savePad = async () =>
+    (!stage.current || (await stage.current.save())) &&
+    (!pad.current || pad.current.save());
 
   // Sets timed since the screen opened. A time from a routine or typed in wasn't, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlySet<Uuid>>(new Set());
@@ -458,8 +473,8 @@ export function WorkoutScreen({
     if (toggling.current.has(set.id)) return;
     toggling.current.add(set.id);
     try {
-      // The number on the pad is what the user sees, so it's what gets logged.
-      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
+      // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
+      if (pad.current?.setId === set.id && !(await savePad())) return;
       const wasTiming = timing?.setId === set.id;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
@@ -526,6 +541,9 @@ export function WorkoutScreen({
   const deckIndex =
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
+  const deckHint =
+    (deckEntry && hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)) ??
+    null;
   const deckTimed =
     deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
 
@@ -728,6 +746,8 @@ export function WorkoutScreen({
                 app={app}
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
+                onRowLayout={added.onRowLayout}
+                showSet={added.showSet}
                 exercise={exercise}
                 rest={restOf(entry)}
                 deckSetId={target.setId}
@@ -830,6 +850,44 @@ export function WorkoutScreen({
             onPadOpen={setPadOpen}
           />
         )}
+        {in3D && deckEntry && deckSet && !deckTimed && (
+          <LiftStage
+            ref={stage}
+            lift={{
+              entryId: deckEntry.id,
+              setId: deckSet.id,
+              done: deckSet.completedAt !== null,
+              exerciseId: deckEntry.exerciseId,
+              name: nameOf(deckEntry.exerciseId),
+              equipment: exerciseOf(deckEntry.exerciseId)?.equipment ?? null,
+              kind: exerciseOf(deckEntry.exerciseId)?.kind ?? null,
+              grams: deckSet.weightG ?? deckHint?.weightG ?? 0,
+              reps: deckSet.reps ?? deckHint?.reps ?? 0,
+              lastGrams: deckHint?.weightG ?? null,
+              ownGrams: deckEntry.ownWeightsG,
+            }}
+            unit={app.weightUnit}
+            restingEntryId={
+              view.entries.find((e) => e.sets.some((s) => s.id === restSetId))
+                ?.id ?? null
+            }
+            isDone={(id) =>
+              view.entries.some((e) =>
+                e.sets.some((s) => s.id === id && s.completedAt !== null),
+              )
+            }
+            hidden={padOpen && windowHeight < ROOM_FOR_BOTH}
+            onLive={(setId, grams) => setLive({ setId, grams })}
+            onWeight={async (setId, grams) => {
+              const saved = await write((tx) =>
+                app.actions.setWeight(tx, setId, grams),
+              );
+              // Another plate may have gone on meanwhile.
+              setLive((l) => (saved && l?.grams !== grams ? l : null));
+              return saved;
+            }}
+          />
+        )}
         {deckEntry && deckSet && !deckTimed && (
           <Deck
             // By unit too, so a number typed in kg can't be saved as lb.
@@ -838,7 +896,9 @@ export function WorkoutScreen({
             app={app}
             entry={deckEntry}
             set={deckSet}
-            hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
+            hint={deckHint}
+            in3D={in3D}
+            stageG={live?.setId === deckSet.id ? live.grams : null}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
@@ -1218,6 +1278,8 @@ function OpenEntry(props: {
   /** Its own rest, or null for the default. */
   rest: number | null;
   onLayout(e: LayoutChangeEvent): void;
+  onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
+  showSet: (id: Uuid) => () => void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1237,7 +1299,12 @@ function OpenEntry(props: {
   onAddSet(): void;
 }) {
   const styles = useStyles();
-  const { entry } = props;
+  const { entry, deckSetId, showSet } = props;
+  // As the deck moves on, its set comes into view above it.
+  useEffect(
+    () => (deckSetId ? showSet(deckSetId) : undefined),
+    [deckSetId, showSet],
+  );
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -1309,6 +1376,7 @@ function OpenEntry(props: {
           when={when}
           inDeck={set.id === props.deckSetId}
           justTicked={set.id === props.justTicked}
+          onLayout={(e) => props.onRowLayout(set.id, e)}
           onMenu={() => props.onSetMenu(set.id)}
           onCycleType={() => props.onCycleType(set)}
           onPick={() => props.onPick(set.id)}
@@ -1340,6 +1408,7 @@ function SetRowView(props: {
   when: string | null;
   inDeck: boolean;
   justTicked: boolean;
+  onLayout(e: LayoutChangeEvent): void;
   onMenu(): void;
   onCycleType(): void;
   onPick(): void;
@@ -1375,7 +1444,10 @@ function SetRowView(props: {
   const pr = done && set.prKinds.length > 0;
   const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
+    <View
+      style={[styles.setRow, props.inDeck && styles.inDeck]}
+      onLayout={props.onLayout}
+    >
       <Pressable
         haptic="tap"
         onPress={props.onMenu}
@@ -1576,9 +1648,10 @@ function BigCheck(props: {
 type Field = "weight" | "reps";
 
 /**
- * The pinned deck: the set being done, big, with the bar, the editor for the
- * selected field and the rest strip. The first tap on a number selects it, the
- * second opens the number pad in place of the editor and rest strip.
+ * The pinned deck: the set being done, big. With the 3D weight above it, a tap
+ * on a number opens the number pad in place of the reps and the rest strip.
+ * Without 3D it also has the flat bar and an editor for the selected number: the
+ * first tap on a number selects it, the second opens the pad.
  */
 function Deck(props: {
   ref: Ref<PadHandle>;
@@ -1586,6 +1659,9 @@ function Deck(props: {
   entry: EntryView;
   set: SetRow;
   hint: WeightReps | null;
+  in3D: boolean;
+  /** The weight on the bar while plates still move. */
+  stageG: number | null;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
@@ -1594,7 +1670,7 @@ function Deck(props: {
   onPadOpen(open: boolean): void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, write } = props;
+  const { app, set, hint, write, in3D } = props;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
   // The stepper's weight while dragging, before it commits.
@@ -1608,23 +1684,27 @@ function Deck(props: {
   if (stripMiddle !== stripAt) setStripAt(stripMiddle);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const weightG = live ?? storedG;
+  const weightG = props.stageG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
   const press = (f: Field) => {
+    const start = f === "weight" ? shownWeight : reps;
+    const open = { draft: start === null ? "" : String(start), fresh: true };
     if (pad) {
       // Tapping the number itself is the way out of one that can't be saved.
       if (checkOff && f !== field) return cantSave();
       padHaptic();
       closePad();
       setField(f);
-    } else if (f === field) {
+      // In 3D the pad moves on to the other number.
+      if (in3D && f !== field) setPad(open);
+    } else if (in3D || f === field) {
       Haptic.tap();
-      const start = f === "weight" ? shownWeight : reps;
-      setPad({ draft: start === null ? "" : String(start), fresh: true });
+      setField(f);
+      setPad(open);
     } else {
       Haptic.tick();
       setField(f);
@@ -1687,6 +1767,9 @@ function Deck(props: {
         ? "–"
         : String(value);
 
+  // In 3D both are always editable, so a number stands out only while you type it.
+  const selected = in3D && !pad ? null : field;
+
   return (
     <View>
       <SetMarks entry={props.entry} setId={set.id} />
@@ -1697,9 +1780,11 @@ function Deck(props: {
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
-            field === "weight" ? "Opens the number pad" : "Edits the weight"
+            in3D || field === "weight"
+              ? "Opens the number pad"
+              : "Edits the weight"
           }
-          style={[styles.field, field === "weight" && styles.fieldOn]}
+          style={[styles.field, selected === "weight" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1716,11 +1801,14 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("reps")}
           accessibilityRole="button"
-          accessibilityLabel={`${shown("reps", reps)} reps`}
-          accessibilityHint={
-            field === "reps" ? "Opens the number pad" : "Edits the reps"
+          // "5 reps" is one of the choices below it.
+          accessibilityLabel={
+            in3D ? `Reps ${shown("reps", reps)}` : `${shown("reps", reps)} reps`
           }
-          style={[styles.field, field === "reps" && styles.fieldOn]}
+          accessibilityHint={
+            in3D || field === "reps" ? "Opens the number pad" : "Edits the reps"
+          }
+          style={[styles.field, selected === "reps" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1739,7 +1827,7 @@ function Deck(props: {
           onToggle={props.onToggle}
         />
       </View>
-      {props.equipment === "barbell" && (
+      {!in3D && props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
       )}
       {pad ? (
@@ -1753,7 +1841,7 @@ function Deck(props: {
         </View>
       ) : (
         <View style={styles.editor}>
-          {field === "weight" ? (
+          {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
               valueGrams={storedG ?? 0}

@@ -1,0 +1,170 @@
+// The 3D area of the deck: the weight you load for the next set. It stays
+// mounted from set to set, so there's one GL view for the whole workout and the
+// bar isn't rebuilt between sets.
+import type { Uuid, WeightUnit } from "@lite/core";
+import {
+  type ComponentRef,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useWindowDimensions, View } from "react-native";
+import { usesRack } from "@/iron/load";
+import { useLoader } from "@/iron/loader";
+import { StageBox } from "@/stage/stage-box";
+import { useReduceMotion } from "@/ui/reduce-motion";
+import { themedStyles, useColors } from "@/ui/theme";
+
+/** Long enough to see the bar land in the rack before the next equipment comes. */
+const RACK_MS = 1400;
+/** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
+const TICKED_MS = 1000;
+
+/** One set, as the equipment shows it. */
+export interface Lift {
+  entryId: Uuid;
+  setId: Uuid;
+  done: boolean;
+  exerciseId: Uuid;
+  name: string;
+  equipment: string | null;
+  /** How the exercise is logged. */
+  kind: string | null;
+  grams: number;
+  reps: number;
+  lastGrams: number | null;
+  /** Every weight this person has used for the exercise. */
+  ownGrams: readonly number[];
+}
+
+export interface StageHandle {
+  /** Saves plates that are still settling. False if they can't be saved. */
+  save(): Promise<boolean>;
+}
+
+export function LiftStage({
+  ref,
+  lift,
+  unit,
+  restingEntryId,
+  isDone,
+  hidden,
+  onLive,
+  onWeight,
+}: {
+  ref: Ref<StageHandle>;
+  lift: Lift;
+  unit: WeightUnit;
+  /** The exercise whose set started the running rest. */
+  restingEntryId: Uuid | null;
+  isDone: (setId: Uuid) => boolean;
+  /** Keeps its state but takes no room, for the number pad on a short screen. */
+  hidden: boolean;
+  /** The weight on the bar while plates still move. */
+  onLive: (setId: Uuid, grams: number) => void;
+  /** Saves the weight. False if it couldn't. */
+  onWeight: (setId: Uuid, grams: number) => Promise<boolean>;
+}) {
+  const styles = useStyles();
+  const c = useColors();
+  const still = useReduceMotion() !== false;
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const height = Math.round(Math.min(236, Math.max(184, windowHeight * 0.3)));
+  const [width, setWidth] = useState(windowWidth);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const origin = useRef({ x: 0, y: 0 });
+  // The deck grows and shrinks with the strip under it, so this follows every render.
+  useEffect(() => {
+    box.current?.measureInWindow((x, y) => {
+      origin.current = { x, y };
+    });
+  });
+
+  // The last set of an exercise is ticked, and the deck is already on the next
+  // exercise. First the bar just used goes back in the rack.
+  const [shown, setShown] = useState(lift);
+  const [ticked, setTicked] = useState<{ setId: Uuid; atMs: number } | null>(
+    null,
+  );
+  const [parting, setParting] = useState<Lift | null>(null);
+  if (shown !== lift) {
+    setShown(lift);
+    // A set you picked stays in the deck for a moment after its tick.
+    if (shown.setId === lift.setId) {
+      if (!shown.done && lift.done)
+        setTicked({ setId: lift.setId, atMs: Date.now() });
+    } else
+      setParting(
+        !still &&
+          shown.entryId !== lift.entryId &&
+          usesRack(shown.name, shown.equipment) &&
+          isDone(shown.setId) &&
+          (!shown.done ||
+            (ticked?.setId === shown.setId &&
+              Date.now() - ticked.atMs < TICKED_MS))
+          ? shown
+          : null,
+      );
+  }
+  useEffect(() => {
+    if (!parting) return;
+    const t = setTimeout(() => setParting(null), RACK_MS);
+    return () => clearTimeout(t);
+  }, [parting]);
+
+  // Bumped when a save fails, which puts the stored weight back on the bar.
+  const [tries, setTries] = useState(0);
+  const on = parting ?? lift;
+  const loader = useLoader({
+    id: `${on.setId} ${tries}`,
+    exerciseId: on.exerciseId,
+    equipment: on.equipment,
+    kind: on.kind,
+    unit,
+    grams: on.grams,
+    reps: on.reps,
+    lastGrams: on.lastGrams,
+    ownGrams: on.ownGrams,
+    racked:
+      parting !== null ||
+      (restingEntryId === on.entryId && usesRack(on.name, on.equipment)),
+    box: useMemo(() => ({ width, height }), [width, height]),
+    origin,
+    onLive: (grams) => onLive(on.setId, grams),
+    onWeight: async (grams) => {
+      const saved = await onWeight(on.setId, grams);
+      if (!saved) setTries((n) => n + 1);
+      return saved;
+    },
+  });
+
+  const { flush } = loader;
+  useImperativeHandle(ref, () => ({ save: flush }), [flush]);
+
+  return (
+    <View
+      ref={box}
+      collapsable={false}
+      style={hidden && styles.hidden}
+      // Hidden, it has no width.
+      onLayout={({ nativeEvent: { layout } }) =>
+        layout.width > 0 && setWidth(layout.width)
+      }
+      onTouchStart={parting ? () => setParting(null) : undefined}
+    >
+      <StageBox
+        testID="lift-stage"
+        nodes={loader.nodes}
+        ground={c.surface}
+        style={{ height }}
+      >
+        {!parting && loader.controls}
+      </StageBox>
+    </View>
+  );
+}
+
+const useStyles = themedStyles(() => ({ hidden: { display: "none" } }));
