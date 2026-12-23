@@ -42,7 +42,7 @@ uniform float uFade;
 out vec4 outColor;
 
 float band(float x, float half_, float blur) {
-  return smoothstep(half_ + blur, half_ - blur, abs(x));
+  return 1.0 - smoothstep(half_ - blur, half_ + blur, abs(x));
 }
 
 vec3 room(vec3 r, float rough) {
@@ -108,13 +108,15 @@ uniform float uStrength;
 out vec4 outColor;
 void main() {
   float d = length(vUv);
-  float a = smoothstep(1.0, 0.0, d);
+  float a = 1.0 - smoothstep(0.0, 1.0, d);
   outColor = vec4(0.0, 0.0, 0.0, a * a * uStrength);
 }`;
 
 export interface GpuMesh {
   vao: WebGLVertexArrayObject;
   count: number;
+  /** Gives its memory back. */
+  free(): void;
 }
 
 export interface DrawItem {
@@ -149,7 +151,7 @@ export class Renderer {
   private readonly litU: Uniforms;
   private readonly shadow: WebGLProgram;
   private readonly shadowU: Uniforms;
-  private readonly quad: GpuMesh;
+  private readonly quad: Pick<GpuMesh, "vao" | "count">;
 
   private readonly gl: WebGL2RenderingContext;
 
@@ -178,7 +180,8 @@ export class Renderer {
     const { gl } = this;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const buffers = [gl.createBuffer(), gl.createBuffer()] as const;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
     gl.bufferData(gl.ARRAY_BUFFER, data.vertices, gl.STATIC_DRAW);
     const bytes = STRIDE * 4;
     for (const [loc, size, offset] of [
@@ -190,10 +193,17 @@ export class Renderer {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, bytes, offset);
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vao: vao as WebGLVertexArrayObject, count: data.indices.length };
+    return {
+      vao: vao as WebGLVertexArrayObject,
+      count: data.indices.length,
+      free: () => {
+        gl.deleteVertexArray(vao);
+        for (const b of buffers) gl.deleteBuffer(b);
+      },
+    };
   }
 
   draw(frame: Frame): void {
@@ -242,7 +252,7 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
-  private makeQuad(): GpuMesh {
+  private makeQuad(): Pick<GpuMesh, "vao" | "count"> {
     const { gl } = this;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);

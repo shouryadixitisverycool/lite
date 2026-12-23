@@ -25,8 +25,11 @@ export function GlCanvas({ director }: { director: Director }) {
     const watch = new ResizeObserver(measure);
     watch.observe(canvas);
     const detach = director.attach(gl);
+    const lost = () => glFailed("the browser dropped WebGL");
+    canvas.addEventListener("webglcontextlost", lost);
     return () => {
       watch.disconnect();
+      canvas.removeEventListener("webglcontextlost", lost);
       detach();
     };
   }, [director]);

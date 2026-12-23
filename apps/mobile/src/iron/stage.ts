@@ -52,6 +52,9 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   onSeat?: (() => void) | undefined;
 }
 
+/** Models kept on the GPU. More than fits on a stage, so walking the shelf back and forth builds nothing twice. */
+export const KEPT = 64;
+
 interface Node {
   spec: NodeSpec;
   springs: Spring[];
@@ -319,10 +322,10 @@ export class Stage implements Layer {
     for (const n of this.nodes.values()) {
       const key = modelKey(n.spec.model);
       let mesh = this.meshes.get(key);
-      if (!mesh) {
-        mesh = renderer.upload(buildModel(n.spec.model));
-        this.meshes.set(key, mesh);
-      }
+      mesh ??= renderer.upload(buildModel(n.spec.model));
+      // Moved to the end, so the ones used longest ago come first.
+      this.meshes.delete(key);
+      this.meshes.set(key, mesh);
       const fade = this.fadeOf(n);
       items.push({
         mesh,
@@ -349,6 +352,11 @@ export class Stage implements Layer {
             (s.strength ?? (this.dark ? 0.75 : 0.42)) * fade * (1 - lift * 0.5),
         });
       }
+    }
+    for (const [key, mesh] of this.meshes) {
+      if (this.meshes.size <= Math.max(KEPT, this.nodes.size)) break;
+      mesh.free();
+      this.meshes.delete(key);
     }
     // Solid things first, so what fades blends over them.
     items.sort((a, b) => b.fade - a.fade);

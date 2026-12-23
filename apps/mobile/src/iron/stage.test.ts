@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { toScreen } from "./math";
 import type { Renderer } from "./renderer";
-import { EYE, type NodeSpec, Stage } from "./stage";
+import { EYE, KEPT, type NodeSpec, Stage } from "./stage";
 
 const fakeRenderer = () =>
   ({ upload: () => ({}), draw: () => {} }) as unknown as Renderer;
@@ -186,5 +186,27 @@ describe("stage", () => {
 
   it("puts a point at z = 0 where the layout says", () => {
     expect(toScreen([40, 90, 0], 390, 844, EYE)).toEqual({ x: 40, y: 90 });
+  });
+
+  it("frees the models used longest ago, never one on stage", () => {
+    const s = new Stage();
+    let made = 0;
+    const freed: number[] = [];
+    s.use({
+      upload: () => {
+        const n = made++;
+        return { vao: {}, count: 0, free: () => freed.push(n) };
+      },
+      draw: () => {},
+    });
+    const rod = (length: number) =>
+      plate({ id: "rod", model: { kind: "rod", length } });
+    const stays = plate({ id: "clip" });
+    for (let n = 1; n <= KEPT + 2; n++) {
+      s.set([stays, rod(n)]);
+      s.paint();
+    }
+    // The clip was made first and is still in use. The rods after it go.
+    expect(freed).toEqual([1, 2, 3]);
   });
 });
