@@ -118,8 +118,8 @@ def lock(points, wide, thick, steps=8, seg=6, root=0.55, belly=0.4, knots=0, blu
         side = np.cross(d, up)
         size = root + (1 - root) * smoothstep(0, belly, t)
         size *= np.sqrt(max(0.0, 1 - max(0, (t - belly) / (1 - belly)) ** blunt))
-        if blunt > 5:
-            size = max(size, 0.6)
+        if blunt > 3:
+            size = max(size, 0.38)
         if knots:
             size = (0.72 + 0.28 * abs(np.sin(np.pi * knots * t))) * (1 - 0.5 * smoothstep(0.85, 1, t))
         for a in 2 * np.pi * np.arange(seg) / seg:
@@ -282,30 +282,36 @@ class Barber:
         ball = rolled(lift, 0.055)
         return self.skull.dome(HAIRLINE, lambda e, p, d: max(ball(e, p, d), min(0.005, e * 3)), [-0.004, 0.0, 0.0015, 0.006, 0.014], 18)
 
-    def fan(self, first, n=11):
-        """Where locks start along the parting, and which way round the head each one falls."""
-        return list(zip(np.linspace(58, -72, n), np.linspace(first, 178, n)))
+    def falling(self, first, end, neck, tuck):
+        """Hair from a middle parting that hangs once it is past the head: long locks, and shorter ones laid over the gaps.
 
-    def falling(self, end, tuck, spots, wide):
-        """Hair from a middle parting that hangs straight once it is past the head."""
+        `neck` and `tuck` are how far in it comes halfway down and at the tips.
+        """
         parts = [self.layer(0.005, 0.005)]
-        for n, (f, turn) in enumerate(spots):
-            up = 0.004 * (n % 2)
-            low = self.skull.on(around(turn, 82), 0.02)
-            z = end + self.jitter(0.009)
-            a, b = lane(0, f), around(turn, 82)
-            mid = [a * (1 - t) + b * t for t in (0.33, 0.68)]
-            points = [(lane(3, f), 0.009), (mid[0], 0.015 + up), (mid[1], 0.018 + up), tuple(low)]
-            points += [(low[0], low[1], (low[2] + z) / 2), (low[0] * tuck, low[1] * tuck, z)]
-            one = self.lay(points, wide, 0.0095, steps=11, belly=0.35, root=0.75, blunt=8)
-            parts += [one, mirrored(one)]
+        n = 9
+        for over in (0, 1):
+            for k in range(n - over):
+                t = (k + over / 2) / (n - 1)
+                f, turn = 58 - 130 * t, first + (178 - first) * t
+                up = 0.006 * over
+                b = around(turn, 82)
+                low = self.skull.on(b, 0.017 + up)
+                # Longest at the back, and cut in layers.
+                z = end - 0.022 * smoothstep(0.2, 1, t) + 0.034 * over + self.jitter(0.008)
+                a = lane(0, f)
+                mid = [a * (1 - s) + b * s for s in (0.33, 0.68)]
+                drift = self.jitter(0.007)
+                points = [(lane(3, f), 0.008 + up), (mid[0], 0.013 + up), (mid[1], 0.016 + up), tuple(low)]
+                points += [(low[0] * neck + drift, low[1] * neck, low[2] * 0.45 + z * 0.55), (low[0] * tuck - drift, low[1] * tuck, z)]
+                one = self.lay(points, 0.0205 - 0.003 * over + self.jitter(0.002), 0.0095, steps=11, belly=0.35, root=0.7, blunt=4)
+                parts += [one, mirrored(one)]
         return join(*parts)
 
     def bob(self):
-        return self.falling(1.588, 0.86, self.fan(58), 0.0175)
+        return self.falling(58, 1.586, 0.99, 0.8)
 
     def long(self):
-        return self.falling(1.522, 0.95, self.fan(60), 0.0175)
+        return self.falling(60, 1.515, 0.88, 0.9)
 
     def combed(self, to):
         """Everything drawn back to one place."""
@@ -345,9 +351,9 @@ class Barber:
     def braids(self):
         """Rows from the forehead to the nape."""
         parts = [self.layer(0.0045, 0.002, rows=10)]
-        for side in (0, 17, 34, 51):
+        for side in (0, 16, 32, 48, 63):
             first = 57 - side * 0.2
-            line = [(lane(side * (1 - 0.35 * smoothstep(-40, -110, f)), f), 0.0065) for f in np.linspace(first, -108, 7)]
+            line = [(lane(side * (1 - 0.25 * smoothstep(-40, -110, f)), f), 0.0065) for f in np.linspace(first, -108, 7)]
             p = self.skull.on(line[-1][0], 0.006)
             line += [tuple(p + [0, 0.004, -0.022]), tuple(p + [0, 0.004, -0.048])]
             one = self.lay(line, 0.0095, 0.0085, steps=33, seg=5, knots=11)
@@ -406,7 +412,7 @@ class Barber:
         q = [[i * m + k, ((i + 1) % cols) * m + k, ((i + 1) % cols) * m + k + 1, i * m + k + 1] for i in range(cols) for k in range(m - 1)]
         hood = outward(baked(make_object(co.reshape(-1, 3), q, "hood")))
         # Round the neck, wider at the bottom, with two soft folds.
-        rows = [(1.600, 0.050), (1.592, 0.066), (1.575, 0.075), (1.560, 0.0755), (1.546, 0.083), (1.530, 0.0855), (1.514, 0.093), (1.498, 0.103), (1.482, 0.114), (1.478, 0.09)]
+        rows = [(1.600, 0.050), (1.592, 0.066), (1.575, 0.075), (1.560, 0.0755), (1.546, 0.083), (1.530, 0.0855), (1.514, 0.092), (1.502, 0.088), (1.492, 0.06)]
         co = [(np.sin(a) * r, 0.002 - np.cos(a) * r * 1.0 - 0.02 * (z - 1.5) / 0.1, z - 0.02 * np.cos(a) * (1.6 - z) / 0.1 + 0.004 * np.sin(a)) for z, r in rows for a in turn]
         q = [[j * cols + i, j * cols + (i + 1) % cols, (j + 1) * cols + (i + 1) % cols, (j + 1) * cols + i] for j in range(len(rows) - 1) for i in range(cols)]
         wrap = outward(baked(make_object(co, q, "wrap")))

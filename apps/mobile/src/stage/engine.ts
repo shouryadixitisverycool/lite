@@ -87,10 +87,20 @@ export interface Scene {
   trails?: readonly (readonly [string, string])[] | undefined;
 }
 
+const throatOf = ({ head, hatRgb, zones }: Person): Rgb =>
+  head === "scarf"
+    ? hatRgb
+    : [zones[0] as number, zones[1] as number, zones[2] as number];
+
+/** The move of someone who is alone, but for empty places. */
+const loneMove = (scene: Scene) => {
+  const [only, more] = scene.figures.filter((f) => !f.ghost);
+  return only && !more ? moveOf(only.move ?? "idle") : undefined;
+};
+
 /** Which way a figure looks, from its own choice or its move's best side. */
 const facing = (spec: FigureSpec, scene: Scene): number =>
-  spec.yaw ??
-  (scene.figures.length === 1 ? moveOf(spec.move ?? "idle").yaw : 0);
+  spec.yaw ?? (spec.ghost ? 0 : (loneMove(scene)?.yaw ?? 0));
 
 /** What a scene looks like, so one that only got re-read doesn't wake the stage. */
 const lookOf = (s: Scene): string =>
@@ -353,9 +363,7 @@ export class StageEngine {
     cam.y.to = c.at[1];
     cam.z.to = c.at[2];
     cam.height.to = Math.log((height * H) / freeH);
-    const [only, more] = scene.figures;
-    const best = only && !more ? moveOf(only.move ?? "idle").pitch : undefined;
-    cam.pitch.to = c.pitch ?? best ?? 0.1;
+    cam.pitch.to = c.pitch ?? loneMove(scene)?.pitch ?? 0.1;
     cam.yaw.to = c.yaw ?? 0;
     cam.ox.to = ((left + freeW / 2) / W) * 2 - 1;
     cam.oy.to = 1 - ((top + freeH / 2) / H) * 2;
@@ -415,7 +423,7 @@ export class StageEngine {
     if (Math.abs(aim) < 0.7) a.spin.to = 0;
     a.spin.dv = this.calm ? 0 : velocity;
     this.wake();
-    return Math.abs(half) % 2 === 1 ? "back" : "front";
+    return this.sideOf(id);
   }
   /** One whole turn on the spot, ending where it started. */
   twirl(id: string, direction: -1 | 1) {
@@ -644,8 +652,8 @@ export class StageEngine {
       !this.calm &&
       Date.now() - this.lively < (live ? TRAINING_QUIET_MS : QUIET_MS) &&
       all.some((a) => !a.spec.ghost);
-    // Breathing doesn't need every frame.
-    const every = busy || live ? 0 : 30;
+    // Breathing doesn't need every frame. Without motion there is only this one.
+    const every = busy || live || this.calm ? 0 : 30;
     if (busy || now - this.lastDraw >= every) {
       this.lastDraw = now;
       this.draw();
@@ -988,6 +996,7 @@ export class StageEngine {
           bones: a.bones,
           heat: a.glow,
           zones: person.zones,
+          throat: throatOf(person),
           select: a.spec.select ?? -1,
           ghost: 0,
           map: a.spec.map === true,
@@ -1009,6 +1018,7 @@ export class StageEngine {
           bones: a.bones,
           heat: a.glow,
           zones: a.spec.person.zones,
+          throat: throatOf(a.spec.person),
           select: -1,
           ghost,
           map: false,
