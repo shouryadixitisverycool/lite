@@ -249,7 +249,7 @@ export function ActiveLayers({
         },
         {
           glyph: "trash",
-          label: "Remove",
+          label: "Exercise",
           a11y: `Remove ${entry.name}`,
           danger: true,
           onPress: () => removeEntry(entry),
