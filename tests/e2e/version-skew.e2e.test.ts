@@ -1,0 +1,215 @@
+// Routine weekdays (protocol 4) when the app and the server are different
+// ages. The second half starts on a real protocol 3 server and then deploys
+// this checkout over it, on the same database.
+
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import {
+  type PullResponse,
+  type PushResponse,
+  type Uuid,
+  uuidv7,
+  WEEKDAYS_PROTOCOL_VERSION,
+  type Weekday,
+} from "../../packages/core/src/index.ts";
+import { api, Device, type Session, WireLog, waitFor } from "./client.ts";
+import { type Stack, startStack } from "./harness.ts";
+
+const PASSWORD = "correct horse battery staple";
+const databaseUrl = process.env.LITE_TEST_DATABASE_URL;
+const oldServerBin = process.env.LITE_E2E_OLD_SERVER_BIN;
+const OLD = WEEKDAYS_PROTOCOL_VERSION - 1;
+
+async function register(
+  stack: Stack,
+  wire: WireLog,
+  username: string,
+): Promise<Device> {
+  const res = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
+    protocol: String(OLD),
+    body: {
+      inviteCode: await stack.adminInvite(),
+      username,
+      password: PASSWORD,
+      device: { name: `${username} phone`, platform: "android" },
+    },
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const d = new Device(stack.baseUrl, wire, username, res.body);
+  // A device pulls its history before it pushes anything.
+  await d.sync();
+  return d;
+}
+
+function addRoutine(
+  d: Device,
+  id: Uuid,
+  weekdays: Weekday[],
+): Promise<unknown> {
+  return d.write((tx, w) =>
+    w.createRoutine(tx, id, {
+      name: "Push",
+      position: 0,
+      exercises: [],
+      weekdays,
+    }),
+  );
+}
+
+const daysOn = (d: Device, id: Uuid) =>
+  d.store.listRoutines().find((r) => r.id === id)?.weekdays;
+
+describe("an older app on this server", {
+  skip: databaseUrl ? false : "LITE_TEST_DATABASE_URL is not set",
+}, () => {
+  let stack: Stack;
+
+  before(async () => {
+    stack = await startStack(databaseUrl as string);
+  });
+  after(async () => {
+    await stack?.stop();
+  });
+
+  test("editing a routine keeps its days", async () => {
+    const phone = await register(stack, new WireLog(), "alice");
+    const id = uuidv7();
+    await addRoutine(phone, id, [1, 4]);
+    await phone.sync();
+
+    for (const [i, protocol] of ["1", "2", String(OLD)].entries()) {
+      const name = `Push ${protocol}`;
+      const res = await api<PushResponse>(
+        stack.baseUrl,
+        "POST",
+        "/v1/sync/push",
+        {
+          token: phone.token as string,
+          protocol,
+          body: {
+            ops: [
+              {
+                opId: uuidv7(),
+                entity: "routine",
+                id,
+                kind: "upsert",
+                fields: { name, position: i, exercises: [], folderId: null },
+              },
+            ],
+          },
+        },
+      );
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.results[0]?.status, "applied");
+      const pull = await api<PullResponse>(
+        stack.baseUrl,
+        "GET",
+        "/v1/sync/pull",
+        { token: phone.token as string, protocol },
+      );
+      assert.equal(pull.body.routines[0]?.name, name);
+
+      await phone.sync();
+      assert.equal(phone.store.listRoutines()[0]?.name, name);
+      assert.deepEqual(daysOn(phone, id), [1, 4]);
+    }
+  });
+});
+
+describe("this app on an older server", {
+  skip:
+    databaseUrl && oldServerBin
+      ? false
+      : "LITE_TEST_DATABASE_URL or LITE_E2E_OLD_SERVER_BIN is not set",
+}, () => {
+  let stack: Stack;
+  const devices: Device[] = [];
+
+  before(async () => {
+    stack = await startStack(databaseUrl as string, {
+      serverBin: oldServerBin as string,
+    });
+  });
+  after(async () => {
+    for (const d of devices) {
+      d.disconnectLive();
+      d.engine.stop();
+    }
+    await stack?.stop();
+  });
+
+  test("everything but the days syncs, and the days follow once it's updated", async () => {
+    const wire = new WireLog();
+    const phone = await register(stack, wire, "bob");
+    // Its own sign-in: the server doesn't nudge the device that pushed.
+    const login = await api<Session>(stack.baseUrl, "POST", "/v1/login", {
+      protocol: String(OLD),
+      body: {
+        username: "bob",
+        password: PASSWORD,
+        device: { name: "bob tablet", platform: "android" },
+      },
+    });
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+    const tablet = new Device(stack.baseUrl, wire, "tablet", login.body);
+    devices.push(phone, tablet);
+
+    const id = uuidv7();
+    const workoutId = uuidv7();
+    await addRoutine(phone, id, [2, 6]);
+    await phone.write((tx, w) =>
+      w.createWorkout(tx, workoutId, {
+        title: "Legs",
+        startedAt: new Date().toISOString(),
+        routineId: id,
+      }),
+    );
+    await phone.sync();
+    assert.equal(phone.engine.getState().negotiatedVersion, OLD);
+    assert.deepEqual(
+      phone.store.getOutbox().map((op) => op.fields),
+      [{ weekdays: [2, 6] }],
+    );
+    assert.deepEqual(phone.store.getSyncErrors(), []);
+    assert.deepEqual(daysOn(phone, id), [2, 6]);
+
+    // The other device gets the routine and the workout, and no days.
+    await tablet.sync();
+    assert.deepEqual(daysOn(tablet, id), []);
+    assert.deepEqual(
+      tablet.store.listWorkouts().map((w) => w.id),
+      [workoutId],
+    );
+
+    // Later edits go out past the waiting op, and pulls leave the days alone.
+    await phone.write((tx, w) => w.patchRoutine(tx, id, { name: "Pull" }));
+    await phone.sync();
+    await tablet.sync();
+    assert.equal(tablet.store.listRoutines()[0]?.name, "Pull");
+    assert.deepEqual(daysOn(phone, id), [2, 6]);
+
+    // The live socket works on the old version, and its next hello brings the
+    // news that the server was updated.
+    phone.engine.start();
+    tablet.engine.start();
+    phone.connectLive();
+    tablet.connectLive();
+    await waitFor("both live sockets", () =>
+      devices.every((d) => d.live?.getStatus() === "connected"),
+    );
+    await stack.upgrade();
+    await waitFor(
+      "the days on the tablet",
+      () => daysOn(tablet, id)?.join() === "2,6",
+      15_000,
+    );
+    assert.deepEqual(phone.store.getOutbox(), []);
+    assert.equal(
+      phone.engine.getState().negotiatedVersion,
+      WEEKDAYS_PROTOCOL_VERSION,
+    );
+    assert.deepEqual(phone.terminal, []);
+    assert.deepEqual(phone.store.getSyncErrors(), []);
+    assert.deepEqual(daysOn(phone, id), [2, 6]);
+  });
+});

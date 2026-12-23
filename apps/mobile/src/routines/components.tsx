@@ -2,6 +2,7 @@ import {
   MAX_TITLE_LENGTH,
   type RoutineFolderView,
   type RoutineSummary,
+  type Weekday,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import {
@@ -15,11 +16,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
-import { IconButton as KitIconButton } from "@/ui/icon-button";
+import { IconButton } from "@/ui/icon-button";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notePreview, plural, routineCounts } from "./logic";
+import { spokenWeekdays, WEEKDAYS } from "./weekdays";
 
 /**
  * One routine in the list. The body opens the editor, Start starts a workout
@@ -27,6 +29,7 @@ import { notePreview, plural, routineCounts } from "./logic";
  */
 export function RoutineCard({
   routine,
+  today,
   preview,
   starting,
   startDisabled = false,
@@ -35,6 +38,7 @@ export function RoutineCard({
   onMore,
 }: {
   routine: RoutineSummary;
+  today: Weekday;
   /** The exercise names line, like "Bench Press, Squat +2 more". */
   preview: string;
   starting: boolean;
@@ -46,12 +50,20 @@ export function RoutineCard({
 }) {
   const styles = useStyles();
   const note = notePreview(routine.notes);
+  const label = [
+    routine.name,
+    spokenWeekdays(routine.weekdays, today),
+    routineCounts(routine),
+    routine.syncError ? "not synced" : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
   return (
     <View style={styles.card}>
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${routine.name}, ${routineCounts(routine)}${routine.syncError ? ", not synced" : ""}`}
+        accessibilityLabel={label}
         accessibilityHint="Edits the routine"
         style={styles.cardBody}
       >
@@ -73,9 +85,12 @@ export function RoutineCard({
         )}
       </Pressable>
       <View style={styles.cardFoot}>
-        <Text style={styles.counts}>{routineCounts(routine)}</Text>
+        <View style={styles.footText}>
+          <Days days={routine.weekdays} today={today} />
+          <Text style={styles.counts}>{routineCounts(routine)}</Text>
+        </View>
         <View style={styles.cardActions}>
-          <KitIconButton
+          <IconButton
             icon="more_horiz"
             label={`More for ${routine.name}`}
             onPress={onMore}
@@ -91,6 +106,36 @@ export function RoutineCard({
           />
         </View>
       </View>
+    </View>
+  );
+}
+
+/** "Mon Thu", with today's filled in. The card's label says them, so screen readers skip these. */
+function Days({ days, today }: { days: readonly Weekday[]; today: Weekday }) {
+  const styles = useStyles();
+  if (days.length === 0) return null;
+  const chips =
+    days.length === 7
+      ? [{ day: today, short: "Every day" }]
+      : WEEKDAYS.filter((d) => days.includes(d.day));
+  return (
+    <View
+      style={styles.days}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      {chips.map(({ day, short }) => (
+        <View
+          key={day}
+          // So a day that becomes today keeps its radius on Android (see AppTabBar).
+          collapsable={false}
+          style={[styles.dayBox, day === today && styles.today]}
+        >
+          <Text style={[styles.dayText, day === today && styles.todayText]}>
+            {short}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -134,7 +179,7 @@ export function FolderHeader({
           <Text style={styles.countText}>{folder.routineCount}</Text>
         </View>
       </Pressable>
-      <KitIconButton
+      <IconButton
         icon="more_horiz"
         label={`More for ${folder.name} folder`}
         onPress={onMore}
@@ -149,46 +194,6 @@ export function SectionLabel({ title }: { title: string }) {
     <Text style={styles.section} accessibilityRole="header">
       {title}
     </Text>
-  );
-}
-
-/** Only the routine editor still uses this text version. Use `IconButton` from `@/ui/icon-button`. */
-export function IconButton({
-  glyph,
-  label,
-  onPress,
-  disabled = false,
-  tone = "plain",
-  small = false,
-}: {
-  glyph: string;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  tone?: "plain" | "danger";
-  /** 36 pt, with hit slop that keeps the touch target at 44. */
-  small?: boolean;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      haptic="tap"
-      onPress={onPress}
-      disabled={disabled}
-      hitSlop={small ? 4 : 0}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      style={[
-        styles.iconButton,
-        small && styles.iconSmall,
-        disabled && styles.disabled,
-      ]}
-    >
-      <Text style={[styles.iconGlyph, tone === "danger" && styles.danger]}>
-        {glyph}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -247,10 +252,13 @@ export interface SheetAction {
  */
 export function Sheet({
   visible,
+  scrolls = true,
   onClose,
   children,
 }: {
   visible: boolean;
+  /** False for content that has its own list and shrinks it to fit, so the buttons under the list stay put. */
+  scrolls?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -279,13 +287,17 @@ export function Sheet({
           accessibilityViewIsModal
         >
           <View style={styles.grabber} />
-          <ScrollView
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.sheetContent}
-          >
-            {children}
-          </ScrollView>
+          {scrolls ? (
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.sheetContent}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.sheetFixed}>{children}</View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -466,6 +478,7 @@ export function NotesField({
   const styles = useStyles();
   const c = useColors();
   return (
+    // It scrolls inside past its maxHeight, so the line in use stays above the keyboard.
     <TextInput
       multiline
       textAlignVertical="top"
@@ -514,8 +527,14 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 4,
     gap: 8,
   },
+  footText: { flex: 1, gap: 4 },
+  // Pulled left by a day's padding, so its text lines up with the counts.
+  days: { flexDirection: "row", flexWrap: "wrap", marginLeft: -5 },
+  dayBox: { paddingHorizontal: 5, borderRadius: 4 },
+  today: { backgroundColor: c.primary },
+  dayText: { fontSize: 13, fontWeight: "600", color: c.muted },
+  todayText: { color: c.onPrimary },
   counts: {
-    flexShrink: 1,
     fontSize: 13,
     fontWeight: "600",
     color: c.muted,
@@ -553,15 +572,6 @@ const useStyles = themedStyles((c) => ({
     marginTop: 16,
     marginHorizontal: 4,
   },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconSmall: { width: 36, height: 36, borderRadius: 18 },
-  iconGlyph: { fontSize: 20, fontWeight: "700", color: c.muted },
   danger: { color: c.error },
   empty: {
     marginTop: 24,
@@ -634,6 +644,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
   },
   sheetContent: { flexGrow: 0 },
+  sheetFixed: { flexShrink: 1 },
   sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
   cancelRow: { justifyContent: "center", marginTop: 4 },
   cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
@@ -644,6 +655,7 @@ const useStyles = themedStyles((c) => ({
   },
   notes: {
     minHeight: 72,
+    maxHeight: 160,
     borderRadius: 8,
     paddingHorizontal: 16,
     paddingTop: 12,
@@ -654,10 +666,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   notesCompact: {
-    minHeight: 40,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 14,
+    minHeight: 48,
     backgroundColor: c.background,
   },
   invalid: { borderWidth: 1.5, borderColor: c.error },

@@ -41,6 +41,7 @@ import {
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
+  type Weekday,
 } from "../index.ts";
 
 /**
@@ -366,6 +367,7 @@ beforeAll(async () => {
           name: `Routine ${String(r + 1).padStart(2, "0")}`,
           folderId,
           position: r,
+          weekdays: r % 2 === 0 ? [((r % 7) + 1) as Weekday] : [],
           notes: r % 3 === 0 ? "Control eccentric" : null,
           exercises: Array.from({ length: 6 }, (_, exIdx) => ({
             exerciseId: exerciseIds[(r + exIdx) % exerciseIds.length] as Uuid,
@@ -705,6 +707,8 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         nowMs: NOW_MS,
         recentWorkoutsLimit: 5,
       });
+      // Home also reads your routines, to offer today's.
+      await readRoutines(driver, { ownerId: SELF });
       selfHomeSamples.push(performance.now() - t0);
       expect(home.stats.totalWorkouts).toBeGreaterThan(500);
       expect(home.activeWorkout).not.toBeNull();

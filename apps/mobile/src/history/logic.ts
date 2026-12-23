@@ -2,8 +2,9 @@
 import { formatWeight, type WeightUnit } from "@lite/core";
 import { groupDigits, localDateKey, volumeLabel } from "../friends/stats";
 
-const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAYS_LONG = [
+/** Sunday first, like `Date.getDay()`. */
+export const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const DAYS_LONG = [
   "Sunday",
   "Monday",
   "Tuesday",
@@ -12,7 +13,7 @@ const DAYS_LONG = [
   "Friday",
   "Saturday",
 ];
-const MONTHS_SHORT = [
+export const MONTHS_SHORT = [
   "Jan",
   "Feb",
   "Mar",
@@ -26,7 +27,7 @@ const MONTHS_SHORT = [
   "Nov",
   "Dec",
 ];
-const MONTHS_LONG = [
+export const MONTHS_LONG = [
   "January",
   "February",
   "March",
@@ -117,6 +118,16 @@ export function longDateLabel(ms: number): string | null {
 export function monthTitle(ms: number): string {
   const d = new Date(ms);
   return `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** "Nov" for a day in an earlier month than now, with the year when that isn't the current one. Null in this month. */
+export function otherMonthLabel(ms: number, nowMs: number): string | null {
+  if (!Number.isFinite(ms) || monthTitle(ms) === monthTitle(nowMs)) return null;
+  const d = new Date(ms);
+  const month = MONTHS_SHORT[d.getMonth()] ?? "";
+  return d.getFullYear() === new Date(nowMs).getFullYear()
+    ? month
+    : `${month} ${d.getFullYear()}`;
 }
 
 /** "14 Dec" for a chart's x-axis. */
@@ -312,34 +323,4 @@ export function roundOneRm(
 /** A weight for a stat card, or a dash when there's none. */
 export function weightOrDash(grams: number | null, unit: WeightUnit): string {
   return grams !== null && grams > 0 ? formatWeight(grams, unit) : "–";
-}
-
-/** Who reacted, from detail reactions: "Mira", "Mira and Jun", "Mira, Jun and Sam". */
-export function reactorNames(
-  reactions: readonly { displayName: string | null }[],
-): string {
-  const names = reactions.map((r) => r.displayName?.trim() || "Friend");
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-export interface ReactionGroup<R> {
-  setId: string;
-  first: R;
-  names: string[];
-}
-
-/** Reactions on the same set as one row, newest set first, so three claps read as one line. */
-export function groupReactionsBySet<
-  R extends { setId: string; displayName: string | null },
->(list: readonly R[]): ReactionGroup<R>[] {
-  const bySet = new Map<string, ReactionGroup<R>>();
-  for (const r of list) {
-    const name = r.displayName?.trim() || "Friend";
-    const g = bySet.get(r.setId);
-    if (g) {
-      if (!g.names.includes(name)) g.names.push(name);
-    } else bySet.set(r.setId, { setId: r.setId, first: r, names: [name] });
-  }
-  return [...bySet.values()];
 }

@@ -5,8 +5,10 @@ import {
   MAX_PULL_LIMIT,
   MAX_PUSH_OPS,
   META_STALE_MS,
+  MIN_SERVER_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
+  VERSION_RAISE_RETRY_MS,
   WS_CLOSE_PROTOCOL_TOO_NEW,
   WS_CLOSE_PROTOCOL_TOO_OLD,
   WS_CLOSE_UNAUTHORIZED,
@@ -125,6 +127,8 @@ export type SyncEngineEvent =
       reason: string;
     }
   | { type: "blocked"; block: SyncBlockState }
+  /** The block is gone and sync runs again. */
+  | { type: "unblocked" }
   | { type: "pull_progress"; progress: SyncPullProgress }
   | { type: "pr_recomputed" }
   | WorkoutDeletedNotice
@@ -140,6 +144,8 @@ export interface SyncEngineState {
   block: SyncBlockState | null;
   lastMeta: MetaResponse | null;
   lastMetaCheckAtMs: number | null;
+  /** The version spoken with this server. Null until the first meta check. */
+  negotiatedVersion: number | null;
 }
 
 export type SyncCycleResult =
@@ -167,7 +173,10 @@ export type SyncCycleResult =
 export interface SyncEngineOptions {
   store: SyncStore;
   transport: SyncTransport;
+  /** The newest version this app speaks. Defaults to PROTOCOL_VERSION. */
   protocolVersion?: number;
+  /** The oldest server to sync with. Defaults to MIN_SERVER_PROTOCOL_VERSION. */
+  minServerProtocolVersion?: number;
   selfUserId?: Uuid | null;
   pullLimit?: number;
   maxPushOps?: number;
@@ -189,6 +198,21 @@ export interface SyncEngineOptions {
   recomputePrs: (tx: SyncStoreTx) => Promise<void>;
   onEvent?: (event: SyncEngineEvent) => void;
 }
+
+/** Counts for one cycle. A restart keeps them, since its work is committed. */
+interface CycleTotals {
+  pushedOps: number;
+  pulledPages: number;
+  pulledRows: number;
+  pulledSets: number;
+  prRecomputed: boolean;
+}
+
+type CycleRestart = {
+  status: "restart";
+  /** Whether the meta check that follows may raise the version. */
+  mayRaiseVersion: boolean;
+};
 
 class SyncAbortedError extends Error {
   constructor() {
@@ -575,6 +599,7 @@ export class SyncEngine {
   private readonly store: SyncStore;
   private readonly transport: SyncTransport;
   private readonly protocolVersion: number;
+  private readonly minServerProtocolVersion: number;
   private readonly selfUserId: Uuid | null;
   private readonly pullLimit: number;
   private readonly maxPushOps: number;
@@ -600,8 +625,12 @@ export class SyncEngine {
   private unreportedPulledRows = 0;
   /** The failure behind the current backoff got no HTTP response at all. */
   private backoffAfterNetworkError = false;
-  /** A live signal already cut this failure streak's backoff short. */
-  private reachableBypassUsed = false;
+  /** Retries that live signals pulled forward in this failure streak. */
+  private liveBypassCount = 0;
+  /** When the last of those retries started. */
+  private lastLiveBypassAtMs = 0;
+  /** A live hello moved the pending retry timer; it counts once it fires. */
+  private retryTimerPulledForward = false;
   /** True once a pull fails in the current streak; sticky so pushes cannot reset it. */
   private pullFailedInStreak = false;
   /** Good-news signals that arrived while a cycle was already running. */
@@ -611,6 +640,19 @@ export class SyncEngine {
   private block: SyncBlockState | null = null;
   private lastMeta: MetaResponse | null = null;
   private lastMetaCheckAtMs: number | null = null;
+  /** min(this app, the server). Null until the first meta check. */
+  private negotiated: number | null = null;
+  /** The server version last seen in a meta response or a live `hello`. */
+  private seenServerVersion: number | null = null;
+  // Meta is stale while these differ. A counter, not a flag, so a mark made
+  // during a meta request survives that request.
+  private metaStaleMarks = 0;
+  private metaCleanMarks = 0;
+  private metaRequestsInFlight = 0;
+  /** `hello.v` from during a meta request, compared once that settles. */
+  private helloVersionDuringMeta: number | null = null;
+  private lastRaiseAtMs: number | null = null;
+  private blockRecheckActive = false;
 
   private started = false;
   private stopped = false;
@@ -630,6 +672,10 @@ export class SyncEngine {
       "protocolVersion",
       options.protocolVersion ?? PROTOCOL_VERSION,
       Number.MAX_SAFE_INTEGER,
+    );
+    this.minServerProtocolVersion = Math.min(
+      this.protocolVersion,
+      options.minServerProtocolVersion ?? MIN_SERVER_PROTOCOL_VERSION,
     );
     this.selfUserId = options.selfUserId ?? null;
     this.pullLimit = assertPositiveIntMax(
@@ -670,7 +716,50 @@ export class SyncEngine {
       block: this.block,
       lastMeta: this.lastMeta,
       lastMetaCheckAtMs: this.lastMetaCheckAtMs,
+      negotiatedVersion: this.negotiated,
     };
+  }
+
+  /**
+   * The version for the next /v1/live connect. Before the first meta check
+   * it's the one last spoken with this server, or the lowest this app accepts
+   * if there is none, so the socket opens without waiting for meta.
+   */
+  async getLiveProtocolVersion(): Promise<number> {
+    if (this.negotiated === null) {
+      const { lastProtocolVersion } = await this.store.transaction((tx) =>
+        tx.getMetadata(),
+      );
+      return (
+        this.negotiated ??
+        Math.min(
+          this.protocolVersion,
+          Math.max(this.minServerProtocolVersion, lastProtocolVersion ?? 0),
+        )
+      );
+    }
+    return this.negotiated;
+  }
+
+  /**
+   * Call with `v` from a live `hello`, before the nudge it causes. A version
+   * that differs from the last one seen, or is above the one in use, makes the
+   * next cycle re-check meta. The second case is a finished rolling deploy:
+   * meta named the new version while push still refused it.
+   */
+  noteServerVersion(version: number): void {
+    if (this.metaRequestsInFlight > 0) {
+      this.helloVersionDuringMeta = version;
+      return;
+    }
+    if (
+      version !== this.seenServerVersion ||
+      (this.negotiated !== null &&
+        Math.min(version, this.protocolVersion) > this.negotiated)
+    ) {
+      this.seenServerVersion = version;
+      this.metaStaleMarks += 1;
+    }
   }
 
   subscribe(listener: (event: SyncEngineEvent) => void): () => void {
@@ -732,6 +821,7 @@ export class SyncEngine {
       this.resetBackoffStreak();
       this.retryAfterUntilMs = null;
       this.sessionGeneration += 1;
+      this.emit({ type: "unblocked" });
     }
     this.stopped = false;
     this.started = true;
@@ -739,7 +829,8 @@ export class SyncEngine {
   }
 
   /**
-   * Handles terminal WebSocket close codes from GET /v1/live (4401, 4426, 4400).
+   * Handles close codes from GET /v1/live. 4401 and 4426 block. 4400 only
+   * re-checks meta, because the server may still be one this app can sync with.
    */
   handleLiveCloseCode(code: number): void {
     if (code === WS_CLOSE_UNAUTHORIZED) {
@@ -747,7 +838,67 @@ export class SyncEngine {
     } else if (code === WS_CLOSE_PROTOCOL_TOO_OLD) {
       this.enterBlocked({ kind: "protocol_too_old" });
     } else if (code === WS_CLOSE_PROTOCOL_TOO_NEW) {
-      this.enterBlocked({ kind: "protocol_too_new" });
+      void this.recheckMetaInCycle();
+    }
+  }
+
+  /**
+   * Handles /v1/live refusing the version it was sent (4400 or 4426). Returns
+   * a promise that settles once a cycle has re-checked meta, after which the
+   * socket may reconnect. Returns null if the refusal is final: the server
+   * wants a newer version than this app has.
+   */
+  handleLiveVersionRefused(
+    code: number,
+    sentVersion: number,
+  ): Promise<void> | null {
+    if (
+      code === WS_CLOSE_PROTOCOL_TOO_OLD &&
+      sentVersion >= this.protocolVersion
+    ) {
+      return null;
+    }
+    return this.recheckMetaInCycle();
+  }
+
+  private recheckMetaInCycle(): Promise<void> {
+    this.metaStaleMarks += 1;
+    return this.requestCycle("live_hello");
+  }
+
+  /** Looks at meta again during a protocol block, and unblocks if it's fine. */
+  private async recheckProtocolBlock(): Promise<void> {
+    const block = this.block;
+    if (
+      this.blockRecheckActive ||
+      (block?.kind !== "protocol_too_old" && block?.kind !== "protocol_too_new")
+    ) {
+      return;
+    }
+    this.blockRecheckActive = true;
+    try {
+      const result = await this.checkMeta();
+      if (this.stopped || this.block !== block) {
+        return;
+      }
+      if (!result.ok) {
+        const next = result.classification;
+        if (next.kind === "blocked" && next.block.kind !== block.kind) {
+          this.enterBlocked(next.block);
+        }
+        return;
+      }
+      this.block = null;
+      this.status = "idle";
+      this.resetBackoffStreak();
+      this.retryAfterUntilMs = null;
+      this.sessionGeneration += 1;
+      this.emit({ type: "unblocked" });
+      this.trigger("foreground");
+    } catch {
+      // The block stays. The next foreground tries again.
+    } finally {
+      this.blockRecheckActive = false;
     }
   }
 
@@ -755,8 +906,9 @@ export class SyncEngine {
    * Marks the sync loop dirty. Starts immediately if idle, or bypasses client jitter
    * (while still honoring any server-mandated Retry-After floor) for
    * launch / foreground / online / manual_refresh triggers.
-   * live_hello bypasses once per failure streak; live_changed bypasses once per
-   * failure streak after a network error only (see noteServerReachable()).
+   * live_hello bypasses too, with growing gaps between bypasses in one failure
+   * streak (see takeHelloBypass()); live_changed bypasses once per failure
+   * streak after a network error only (see noteServerReachable()).
    */
   trigger(reason: SyncTriggerReason): void {
     this.markDirty(reason, null);
@@ -768,10 +920,10 @@ export class SyncEngine {
    * If the loop is waiting out a backoff that a network error caused (no HTTP
    * response), the retry runs now. If a cycle is already running, the signal is
    * kept for when that cycle finishes, in case it times out into backoff. This
-   * happens at most once per failure streak, so a link where the socket works
-   * and HTTP doesn't costs one extra attempt, not one per keepalive. A backoff
-   * after an HTTP error stands: the server answered then too, so hearing from
-   * it again proves nothing.
+   * happens at most once per failure streak, and not after a hello cut it short.
+   * A link where the socket works and HTTP doesn't then costs one extra attempt,
+   * not one per keepalive. A backoff after an HTTP error stands: the server
+   * answered then too, so hearing from it again proves nothing.
    */
   noteServerReachable(): void {
     if (this.stopped || this.block !== null) {
@@ -794,19 +946,58 @@ export class SyncEngine {
     void this.drainQueue();
   }
 
+  /**
+   * A hello means a socket just connected, so it may pull the retry forward.
+   * Returns true if the retry should run now. Otherwise the timer is moved to
+   * the earliest time allowed, or left alone if it's due by then anyway.
+   *
+   * The first bypass in a failure streak has no gap to wait for. After that,
+   * retries that live signals pulled forward start at least 2 s, 4 s, 8 s...
+   * apart, up to the backoff cap. A last hello from a server that is going down
+   * can use the first bypass, so the hello after the restart must still count.
+   * The gap is what keeps a server that says hello and then fails every request
+   * from being hammered.
+   */
   private takeHelloBypass(): boolean {
-    if (this.reachableBypassUsed) {
+    const nowMs = this.now();
+    const delayMs = Math.max(
+      this.getRemainingRetryAfterMs(),
+      this.getLiveBypassGapMs(nowMs),
+    );
+    if (delayMs > 0 && !this.retryExtendsPast(delayMs)) {
       return false;
     }
-    this.reachableBypassUsed = true;
+    if (delayMs > 0) {
+      this.scheduleRetryTimer(delayMs);
+      this.retryTimerPulledForward = true;
+      return false;
+    }
+    this.countLiveBypass();
     return true;
   }
 
+  private countLiveBypass(): void {
+    this.liveBypassCount += 1;
+    this.lastLiveBypassAtMs = this.now();
+  }
+
+  private getLiveBypassGapMs(nowMs: number): number {
+    if (this.liveBypassCount === 0) {
+      return 0;
+    }
+    const gapMs = Math.min(
+      this.backoffMaxMs,
+      this.backoffBaseMs * 2 ** this.liveBypassCount,
+    );
+    // Never more than one gap, even if the device clock was set back.
+    return Math.min(gapMs, this.lastLiveBypassAtMs + gapMs - nowMs);
+  }
+
   private takeReachableBypass(): boolean {
-    if (!this.backoffAfterNetworkError || this.reachableBypassUsed) {
+    if (!this.backoffAfterNetworkError || this.liveBypassCount > 0) {
       return false;
     }
-    this.reachableBypassUsed = true;
+    this.countLiveBypass();
     return true;
   }
 
@@ -830,7 +1021,7 @@ export class SyncEngine {
   private resetBackoffStreak(): void {
     this.attempt = 0;
     this.backoffAfterNetworkError = false;
-    this.reachableBypassUsed = false;
+    this.liveBypassCount = 0;
     this.pullFailedInStreak = false;
   }
 
@@ -853,8 +1044,19 @@ export class SyncEngine {
     waiter: (() => void) | null,
   ): void {
     if (this.stopped || this.block !== null) {
+      if (!this.stopped && isImmediateBypassTrigger(reason)) {
+        void this.recheckProtocolBlock();
+      }
       waiter?.();
       return;
+    }
+    if (
+      reason === "foreground" &&
+      this.negotiated !== null &&
+      this.negotiated < this.protocolVersion
+    ) {
+      // The server may have been updated while the app was away.
+      this.metaStaleMarks += 1;
     }
 
     this.dirty = true;
@@ -878,24 +1080,27 @@ export class SyncEngine {
     const remainingFloor = this.getRemainingRetryAfterMs();
     if (remainingFloor > 0) {
       // Never bypass a server-mandated Retry-After floor; strip client jitter
-      // on immediate triggers, and once per streak on live_hello (only spending
-      // the token when the timer actually extends past the floor).
-      if (
-        isImmediateBypassTrigger(reason) ||
-        this.retryTimer === null ||
-        (reason === "live_hello" &&
-          this.retryExtendsPastFloor(remainingFloor) &&
-          this.takeHelloBypass())
-      ) {
+      // on immediate triggers, and as far as takeHelloBypass() allows on
+      // live_hello.
+      if (isImmediateBypassTrigger(reason) || this.retryTimer === null) {
+        // A retry a hello already moved to the floor still counts as its bypass.
+        const pulledForward =
+          this.retryTimerPulledForward &&
+          !this.retryExtendsPast(remainingFloor);
         this.scheduleRetryTimer(remainingFloor);
+        this.retryTimerPulledForward = pulledForward;
+      } else if (reason === "live_hello" && this.takeHelloBypass()) {
+        // The floor ran out since it was read above.
+        this.scheduleRetryTimer(0);
       }
       this.releaseWaiters();
       return;
     }
 
     if (this.retryTimer !== null) {
-      // A live `hello` cuts backoff short once per failure streak; `changed`
-      // does so only after a network error, like noteServerReachable().
+      // A live `hello` cuts backoff short, now or as soon as takeHelloBypass()
+      // allows; `changed` does so once per failure streak and only after a
+      // network error, like noteServerReachable().
       const bypass =
         isImmediateBypassTrigger(reason) ||
         (reason === "live_hello" && this.takeHelloBypass()) ||
@@ -950,35 +1155,50 @@ export class SyncEngine {
   }
 
   /**
-   * Checks GET /v1/meta explicitly (used at launch or to verify server compatibility).
+   * Checks GET /v1/meta and settles the version to speak: the lower of this
+   * app's and the server's. Fails with a block when the server is older than
+   * this app accepts, or wants a newer app.
    */
-  async checkMeta(): Promise<
+  async checkMeta(
+    options: { mayRaiseVersion?: boolean } = {},
+  ): Promise<
     | { ok: true; meta: MetaResponse }
     | { ok: false; classification: FailureClassification }
   > {
-    const res = await this.transport.getMeta();
-    if (!res.ok) {
-      return { ok: false, classification: classifyHttpFailure(res) };
+    const marks = this.metaStaleMarks;
+    let meta: MetaResponse | null = null;
+    this.metaRequestsInFlight += 1;
+    try {
+      const res = await this.transport.getMeta();
+      if (!res.ok) {
+        return { ok: false, classification: classifyHttpFailure(res) };
+      }
+      if (
+        !res.data ||
+        typeof res.data !== "object" ||
+        typeof res.data.protocolVersion !== "number" ||
+        typeof res.data.minProtocolVersion !== "number"
+      ) {
+        return {
+          ok: false,
+          classification: {
+            kind: "retry",
+            retryAfterMs: null,
+            reason: "Invalid /v1/meta response",
+          },
+        };
+      }
+      meta = res.data;
+      this.lastMeta = meta;
+      this.seenServerVersion = meta.protocolVersion;
+    } finally {
+      this.metaRequestsInFlight -= 1;
+      const hello = this.helloVersionDuringMeta;
+      if (this.metaRequestsInFlight === 0 && hello !== null) {
+        this.helloVersionDuringMeta = null;
+        this.noteServerVersion(hello);
+      }
     }
-
-    const meta = res.data;
-    if (
-      !meta ||
-      typeof meta !== "object" ||
-      typeof meta.protocolVersion !== "number" ||
-      typeof meta.minProtocolVersion !== "number"
-    ) {
-      return {
-        ok: false,
-        classification: {
-          kind: "retry",
-          retryAfterMs: null,
-          reason: "Invalid /v1/meta response",
-        },
-      };
-    }
-
-    this.lastMeta = meta;
 
     if (this.protocolVersion < meta.minProtocolVersion) {
       return {
@@ -994,7 +1214,7 @@ export class SyncEngine {
       };
     }
 
-    if (this.protocolVersion > meta.protocolVersion) {
+    if (meta.protocolVersion < this.minServerProtocolVersion) {
       return {
         ok: false,
         classification: {
@@ -1008,8 +1228,39 @@ export class SyncEngine {
       };
     }
 
+    const settled = this.adoptServerVersion(
+      meta,
+      options.mayRaiseVersion ?? true,
+    );
+    // A raise put off for later keeps meta stale, so a later cycle retries it.
+    this.metaCleanMarks = settled ? marks : marks - 1;
     this.lastMetaCheckAtMs = this.now();
     return { ok: true, meta };
+  }
+
+  /** Returns false when it put off a raise that a later cycle should retry. */
+  private adoptServerVersion(meta: MetaResponse, mayRaise: boolean): boolean {
+    const next = Math.min(this.protocolVersion, meta.protocolVersion);
+    if (this.negotiated === null || next <= this.negotiated) {
+      this.negotiated = next;
+      return true;
+    }
+    // Each raise costs a full pull. During a rolling deploy, meta can name a
+    // version that push then refuses, over and over, so raises are spaced out.
+    // Below the server's minimum there's nothing to lose, since it refuses
+    // every request.
+    const nowMs = this.now();
+    if (
+      this.negotiated >= meta.minProtocolVersion &&
+      (!mayRaise ||
+        (this.lastRaiseAtMs !== null &&
+          nowMs - this.lastRaiseAtMs < VERSION_RAISE_RETRY_MS))
+    ) {
+      return false;
+    }
+    this.negotiated = next;
+    this.lastRaiseAtMs = nowMs;
+    return true;
   }
 
   private getRemainingRetryAfterMs(): number {
@@ -1159,22 +1410,20 @@ export class SyncEngine {
     }
   }
 
-  private retryExtendsPastFloor(floorMs: number): boolean {
+  private retryExtendsPast(delayMs: number): boolean {
     return (
-      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + floorMs
+      this.nextRetryAtMs !== null && this.nextRetryAtMs > this.now() + delayMs
     );
   }
 
   private shouldFollowUpAfterBackoff(): boolean {
     const floor = this.getRemainingRetryAfterMs();
     if (floor > 0) {
-      if (
-        this.pendingImmediateBypass ||
-        (this.pendingHelloSignal &&
-          this.retryExtendsPastFloor(floor) &&
-          this.takeHelloBypass())
-      ) {
+      if (this.pendingImmediateBypass) {
         this.scheduleRetryTimer(floor);
+      } else if (this.pendingHelloSignal && this.takeHelloBypass()) {
+        // The floor ran out since it was read above.
+        this.scheduleRetryTimer(0);
       }
       return false;
     }
@@ -1192,6 +1441,7 @@ export class SyncEngine {
   }
 
   private clearRetryTimer(): void {
+    this.retryTimerPulledForward = false;
     if (this.retryTimer !== null) {
       this.scheduler.clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -1207,7 +1457,12 @@ export class SyncEngine {
     this.retryTimer = this.scheduler.setTimeout(() => {
       this.retryTimer = null;
       this.nextRetryAtMs = null;
+      const pulledForward = this.retryTimerPulledForward;
+      this.retryTimerPulledForward = false;
       if (!this.isAborted(gen)) {
+        if (pulledForward) {
+          this.countLiveBypass();
+        }
         this.dirty = true;
         this.drainDirtyAutomatically = true;
         void this.drainQueue();
@@ -1294,28 +1549,86 @@ export class SyncEngine {
     );
   }
 
-  private async ensureProtocolVersionMigrated(gen: number): Promise<void> {
+  /**
+   * Handles a failed push or pull. A refused version asks for a restart, once
+   * per cycle: the outbox must be listed again for the new version, or an op
+   * the server doesn't know would be rejected and lost.
+   */
+  private handleRequestFailure(
+    result: Exclude<HttpResult<unknown>, { ok: true }>,
+    sentVersion: number,
+    mayRestart: boolean,
+    scheduleTimer: boolean,
+  ): SyncCycleResult | CycleRestart {
+    const classification = classifyHttpFailure(result);
+    if (classification.kind !== "blocked") {
+      return this.handleClassification(classification, scheduleTimer);
+    }
+    const { block } = classification;
+    const tooNew = block.kind === "protocol_too_new";
+    const tooOld =
+      block.kind === "protocol_too_old" && sentVersion < this.protocolVersion;
+    if (!tooNew && !tooOld) {
+      return this.enterBlocked(block);
+    }
+    if (tooNew) {
+      const serverVersion = block.serverProtocolVersion;
+      if (
+        serverVersion !== undefined &&
+        serverVersion < this.minServerProtocolVersion
+      ) {
+        return this.enterBlocked(block);
+      }
+      // Lower it before the re-check, which may fail.
+      if (serverVersion !== undefined && serverVersion < sentVersion) {
+        this.negotiated = serverVersion;
+      }
+    }
+    this.metaStaleMarks += 1;
+    if (mayRestart) {
+      return { status: "restart", mayRaiseVersion: tooOld };
+    }
+    return this.enterBackoff(
+      `Server refused protocol version ${sentVersion}`,
+      null,
+      scheduleTimer,
+    );
+  }
+
+  /** Records the version about to be spoken. Going up needs a full pull. */
+  private async ensureProtocolVersionMigrated(
+    gen: number,
+    version: number,
+  ): Promise<void> {
     await this.store.transaction(async (tx) => {
       if (this.isAborted(gen)) {
         throw new SyncAbortedError();
       }
       const meta = await tx.getMetadata();
-      if (meta.lastProtocolVersion === this.protocolVersion) {
+      if (meta.lastProtocolVersion === version) {
         return;
       }
-      // Spec: when the app's protocol version changes, discard the cursor for a full pull.
+      if (
+        meta.lastProtocolVersion !== null &&
+        version < meta.lastProtocolVersion
+      ) {
+        // An older server has no fields this app hasn't seen.
+        await tx.setMetadata({ lastProtocolVersion: version });
+        return;
+      }
+      // Spec: when the version goes up, discard the cursor for a full pull.
       // If a cursor existed, disable Hevy import (`firstSyncDone: false`) and mark PR recompute
       // until the full pull finishes.
       if (meta.cursor !== null) {
         await tx.setMetadata({
           cursor: null,
-          lastProtocolVersion: this.protocolVersion,
+          lastProtocolVersion: version,
           firstSyncDone: false,
           pendingPrRecompute: true,
         });
       } else {
         await tx.setMetadata({
-          lastProtocolVersion: this.protocolVersion,
+          lastProtocolVersion: version,
         });
       }
       if (this.isAborted(gen)) {
@@ -1334,19 +1647,53 @@ export class SyncEngine {
   private async executeSingleCycle(
     scheduleBackoffTimer: boolean,
   ): Promise<SyncCycleResult> {
-    const gen = this.sessionGeneration;
+    const totals: CycleTotals = {
+      pushedOps: 0,
+      pulledPages: 0,
+      pulledRows: 0,
+      pulledSets: 0,
+      prRecomputed: false,
+    };
     this.status = "syncing";
+    this.emit({ type: "cycle_started" });
+    const first = await this.runCycleSteps(scheduleBackoffTimer, totals, null);
+    if (first.status !== "restart") {
+      return first;
+    }
+    const second = await this.runCycleSteps(
+      scheduleBackoffTimer,
+      totals,
+      first,
+    );
+    if (second.status === "restart") {
+      throw new Error("A cycle restarts at most once");
+    }
+    return second;
+  }
+
+  private async runCycleSteps(
+    scheduleBackoffTimer: boolean,
+    totals: CycleTotals,
+    restart: CycleRestart | null,
+  ): Promise<SyncCycleResult | CycleRestart> {
+    const gen = this.sessionGeneration;
 
     try {
-      this.emit({ type: "cycle_started" });
+      if (this.isAborted(gen)) {
+        return this.abortResult();
+      }
 
-      // Step 0: Check /v1/meta at launch and whenever older than 1 hour.
+      // Step 0: Check /v1/meta at launch, whenever older than 1 hour, and when
+      // something hinted that the server's version changed.
       const needsMetaCheck =
         this.lastMetaCheckAtMs === null ||
+        this.metaStaleMarks !== this.metaCleanMarks ||
         this.now() - this.lastMetaCheckAtMs > this.metaStaleMs;
 
       if (needsMetaCheck) {
-        const metaResult = await this.checkMeta();
+        const metaResult = await this.checkMeta({
+          mayRaiseVersion: restart?.mayRaiseVersion ?? true,
+        });
         if (this.isAborted(gen)) {
           return this.abortResult();
         }
@@ -1358,8 +1705,12 @@ export class SyncEngine {
         }
       }
 
-      // Discard cursor atomically if client protocol version changed since last sync.
-      await this.ensureProtocolVersionMigrated(gen);
+      // Everything below speaks this one version, even if a re-check outside the
+      // cycle changes it meanwhile.
+      const version = this.negotiated ?? this.protocolVersion;
+
+      // Discard the cursor atomically if the version went up since last sync.
+      await this.ensureProtocolVersionMigrated(gen, version);
       if (this.isAborted(gen)) {
         return this.abortResult();
       }
@@ -1378,14 +1729,13 @@ export class SyncEngine {
 
       // Step 1: Push batches from the head of the outbox until empty.
       // If a push fails, stop here and back off — never pull after a failed push.
-      let totalPushedOps = 0;
       if (!skipPushDuringFullResync) {
         for (;;) {
           if (this.isAborted(gen)) {
             return this.abortResult();
           }
           const outboxHead = await this.store.transaction((tx) =>
-            tx.listOutbox(this.maxPushOps),
+            tx.listSendableOutbox(version, this.maxPushOps),
           );
           if (this.isAborted(gen)) {
             return this.abortResult();
@@ -1399,6 +1749,10 @@ export class SyncEngine {
             this.maxPushOps,
             this.targetPushBytes,
           );
+          if (batch.entries.some((op) => (op.minProtocol ?? 1) > version)) {
+            // The server would reject it, and the change would be lost.
+            throw new Error(`Batch holds an op newer than protocol ${version}`);
+          }
 
           let batchDone = false;
           while (!batchDone) {
@@ -1407,7 +1761,7 @@ export class SyncEngine {
             }
             const pushRes = await this.transport.push(
               { ops: batch.ops },
-              this.protocolVersion,
+              version,
             );
             if (this.isAborted(gen)) {
               return this.abortResult();
@@ -1464,8 +1818,10 @@ export class SyncEngine {
                 continue;
               }
 
-              return this.handleClassification(
-                classifyHttpFailure(pushRes),
+              return this.handleRequestFailure(
+                pushRes,
+                version,
+                restart === null,
                 scheduleBackoffTimer,
               );
             }
@@ -1505,7 +1861,7 @@ export class SyncEngine {
               return res;
             });
 
-            totalPushedOps += batch.entries.length;
+            totals.pushedOps += batch.entries.length;
             this.unreportedRejectedOps += outcome.rejectedCount;
             for (const notice of outcome.notices) {
               this.emit(notice);
@@ -1516,11 +1872,6 @@ export class SyncEngine {
       }
 
       // Step 2: Pull pages until hasMore is false.
-      let pulledPages = 0;
-      let pulledRows = 0;
-      let pulledSets = 0;
-      let prRecomputed = false;
-
       for (;;) {
         if (this.isAborted(gen)) {
           return this.abortResult();
@@ -1533,7 +1884,7 @@ export class SyncEngine {
 
         const pullRes = await this.transport.pull(
           { cursor: meta.cursor, limit: this.pullLimit },
-          this.protocolVersion,
+          version,
         );
         if (this.isAborted(gen)) {
           return this.abortResult();
@@ -1541,8 +1892,10 @@ export class SyncEngine {
 
         if (!pullRes.ok) {
           this.pullFailedInStreak = true;
-          return this.handleClassification(
-            classifyHttpFailure(pullRes),
+          return this.handleRequestFailure(
+            pullRes,
+            version,
+            restart === null,
             scheduleBackoffTimer,
           );
         }
@@ -1573,6 +1926,7 @@ export class SyncEngine {
           const pageCounts = await applyPullPageInTx(tx, page, {
             wasNoCursor,
             serverClockOffsetMs,
+            protocolVersion: version,
           });
           if (this.isAborted(gen)) {
             throw new SyncAbortedError();
@@ -1580,17 +1934,17 @@ export class SyncEngine {
           return pageCounts;
         });
 
-        pulledPages += 1;
-        pulledRows += counts.rows;
+        totals.pulledPages += 1;
+        totals.pulledRows += counts.rows;
         this.unreportedPulledRows += counts.rows;
-        pulledSets += counts.sets;
+        totals.pulledSets += counts.sets;
 
         this.emit({
           type: "pull_progress",
           progress: {
-            pagesApplied: pulledPages,
-            rowsApplied: pulledRows,
-            setsApplied: pulledSets,
+            pagesApplied: totals.pulledPages,
+            rowsApplied: totals.pulledRows,
+            setsApplied: totals.pulledSets,
             hasMore: page.hasMore,
           },
         });
@@ -1619,14 +1973,14 @@ export class SyncEngine {
           });
 
           if (didRecompute) {
-            prRecomputed = true;
+            totals.prRecomputed = true;
             this.emit({ type: "pr_recomputed" });
           }
 
           // If ops accumulated during pull or recompute (or were deferred during full resync),
           // mark dirty so the background loop pushes them on the next cycle.
           const pendingOutbox = await this.store.transaction((tx) =>
-            tx.listOutbox(1),
+            tx.listSendableOutbox(version, 1),
           );
           if (pendingOutbox.length > 0) {
             this.dirty = true;
@@ -1645,17 +1999,17 @@ export class SyncEngine {
       this.status = "idle";
       this.emit({
         type: "cycle_succeeded",
-        pushedOps: totalPushedOps,
-        pulledPages,
+        pushedOps: totals.pushedOps,
+        pulledPages: totals.pulledPages,
         ...this.takeUnreported(),
       });
 
       return {
         status: "ok",
-        pushedOps: totalPushedOps,
-        pulledPages,
-        pulledRows,
-        prRecomputed,
+        pushedOps: totals.pushedOps,
+        pulledPages: totals.pulledPages,
+        pulledRows: totals.pulledRows,
+        prRecomputed: totals.prRecomputed,
       };
     } catch (error) {
       if (error instanceof SyncAbortedError || this.isAborted(gen)) {

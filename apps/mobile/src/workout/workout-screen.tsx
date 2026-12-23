@@ -25,6 +25,7 @@ import {
 } from "react";
 import {
   KeyboardAvoidingView,
+  type LayoutChangeEvent,
   Modal,
   Pressable as NativePressable,
   ScrollView,
@@ -34,6 +35,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { Segmented } from "@/friends/components";
 import { durationLabel, setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
@@ -66,6 +68,7 @@ import {
   type Drafts,
   NotesInput,
   PrBanner,
+  privacyAction,
   type SheetAction,
   TitleInput,
   useDrafts,
@@ -80,6 +83,7 @@ import {
   progress,
   repWindow,
   setLabels,
+  shownWeightG,
   timeHint,
   type WeightReps,
 } from "./logic";
@@ -101,6 +105,7 @@ import {
   timeDifference,
   timeLabel,
 } from "./stopwatch";
+import { revealSet, useRevealAdded } from "./use-reveal-added";
 
 const now = () => new Date().toISOString();
 
@@ -170,6 +175,8 @@ export function WorkoutScreen({
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Who can see it, as picked on the finish sheet. Null leaves it as it is.
+  const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
   // The entry whose note field is open, and a counter that focuses it.
   const [noteFor, setNoteFor] = useState<{ entryId: Uuid; n: number } | null>(
@@ -178,6 +185,7 @@ export function WorkoutScreen({
   // Bumped to open and focus the workout notes field.
   const [notesFocus, setNotesFocus] = useState(0);
   const drafts = useDrafts();
+  const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   // Sets whose check is being written.
@@ -373,26 +381,29 @@ export function WorkoutScreen({
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
     onEnding(true);
-    void write((tx) => app.actions.finishWorkout(tx, workoutId, now())).then(
-      (saved) => {
-        if (!saved) {
-          finishing.current = false;
-          return onEnding(false);
-        }
-        Haptic.confirm();
-        setRest(workoutId, null);
-        setPr(null);
-        // The summary, with "vs last time", is the reward for finishing. Skip it
-        // if a slow write let the user move on, so it doesn't cover their next screen.
-        // Replace, so back from the summary goes home, not to an ended workout.
-        if (navigation.isFocused())
-          router.replace({
-            pathname: "/history/[id]",
-            params: { id: workoutId, done: "1" },
-          });
-        else onEnding(false);
-      },
-    );
+    void write(async (tx) => {
+      // Before the finish, so hiding it also stops the "finished" alert to friends.
+      if (pickedPrivate !== null)
+        await edits.setPrivate(tx, workoutId, pickedPrivate);
+      await app.actions.finishWorkout(tx, workoutId, now());
+    }).then((saved) => {
+      if (!saved) {
+        finishing.current = false;
+        return onEnding(false);
+      }
+      Haptic.confirm();
+      setRest(workoutId, null);
+      setPr(null);
+      // The summary, with "vs last time", is the reward for finishing. Skip it
+      // if a slow write let the user move on, so it doesn't cover their next screen.
+      // Replace, so back from the summary goes home, not to an ended workout.
+      if (navigation.isFocused())
+        router.replace({
+          pathname: "/history/[id]",
+          params: { id: workoutId, done: "1" },
+        });
+      else onEnding(false);
+    });
   };
   const finish = async () => {
     if (!(await stopTiming())) return;
@@ -410,6 +421,7 @@ export function WorkoutScreen({
     // A number still on the pad saves first. One that can't be saved stays there to fix.
     if (!(await savePad())) return;
     Haptic.tap();
+    setPickedPrivate(null);
     setConfirming(true);
   };
 
@@ -556,6 +568,11 @@ export function WorkoutScreen({
             label: view.notes === null ? "Add notes" : "Edit notes",
             onPress: () => setNotesFocus((n) => n + 1),
           },
+          privacyAction(
+            view.private,
+            (isPrivate) =>
+              void write((tx) => edits.setPrivate(tx, workoutId, isPrivate)),
+          ),
           { label: "Discard workout", danger: true, onPress: discard },
         ],
       };
@@ -624,7 +641,9 @@ export function WorkoutScreen({
             }
           />
           <Text role="small">
-            {elapsed}, {p.done} of {p.total} sets{notSynced}
+            {elapsed}, {p.done} of {p.total} sets
+            {view.private ? ", private" : ""}
+            {notSynced}
           </Text>
           {trouble === "unreachable" && (
             <Text role="small" style={styles.syncTrouble}>
@@ -666,6 +685,7 @@ export function WorkoutScreen({
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
       <KeyboardAvoidingView style={styles.grow} behavior="padding">
         <ScrollView
+          {...added.list}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
@@ -705,6 +725,7 @@ export function WorkoutScreen({
                 key={entry.id}
                 app={app}
                 entry={entry}
+                onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
                 rest={restOf(entry)}
                 deckSetId={target.setId}
@@ -747,7 +768,7 @@ export function WorkoutScreen({
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
                   Haptic.tap();
-                  const setId = app.newId();
+                  const setId = revealSet(app.newId());
                   // The deck moves to the new set once it's saved (spec, "Add set").
                   void write((tx) =>
                     app.actions.addSet(tx, entry.id, setId),
@@ -761,6 +782,7 @@ export function WorkoutScreen({
                 key={entry.id}
                 app={app}
                 entry={entry}
+                onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
                 onOpen={() =>
                   void pick({
@@ -852,6 +874,8 @@ export function WorkoutScreen({
         visible={confirming}
         title={view.title.trim() || "workout"}
         toDrop={p.toDrop}
+        isPrivate={pickedPrivate ?? view.private}
+        onPrivate={setPickedPrivate}
         onFinish={finishNow}
         onCancel={() => setConfirming(false)}
       />
@@ -923,11 +947,13 @@ function useMinuteTick() {
   }, []);
 }
 
-/** The bottom sheet Finish opens, with how many planned sets it drops. Tapping outside keeps going. */
+/** The bottom sheet Finish opens, with how many planned sets it drops and who can see the workout. Tapping outside keeps going. */
 function FinishSheet(props: {
   visible: boolean;
   title: string;
   toDrop: number;
+  isPrivate: boolean;
+  onPrivate(isPrivate: boolean): void;
   onFinish(): void;
   onCancel(): void;
 }) {
@@ -961,6 +987,18 @@ function FinishSheet(props: {
                 : `${n} planned sets weren't done and will be dropped.`}
             </Text>
           )}
+          <View style={styles.sheetPrivacy}>
+            <Text role="small">Who can see it</Text>
+            <Segmented
+              label="Who can see it"
+              value={props.isPrivate ? "me" : "friends"}
+              onChange={(v) => props.onPrivate(v === "me")}
+              options={[
+                { value: "friends", label: "Friends" },
+                { value: "me", label: "Only me", icon: "lock" },
+              ]}
+            />
+          </View>
           <View style={styles.sheetButtons}>
             <Button
               label="Finish"
@@ -1115,23 +1153,19 @@ function ClosedEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
+  onLayout(e: LayoutChangeEvent): void;
   onOpen(): void;
 }) {
   const styles = useStyles();
   const { entry, app } = props;
   const name = props.exercise?.name ?? "Unknown exercise";
-  const first = entry.sets[0];
   const timed = isTimed(props.exercise);
-  const weightG =
-    first && !timed
-      ? (first.weightG ??
-        hintFor(0, entry.lastTime, entry.sets)?.weightG ??
-        null)
-      : null;
+  const weightG = timed ? null : shownWeightG(entry.lastTime, entry.sets);
   const logged = entry.sets.filter((s) => s.completedAt !== null).length;
   return (
     <Pressable
       feedback="dim"
+      onLayout={props.onLayout}
       onPress={props.onOpen}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${logged} of ${entry.sets.length} sets logged`}
@@ -1181,6 +1215,7 @@ function OpenEntry(props: {
   exercise: ExerciseItem | null;
   /** Its own rest, or null for the default. */
   rest: number | null;
+  onLayout(e: LayoutChangeEvent): void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1215,7 +1250,7 @@ function OpenEntry(props: {
       ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
       : null;
   return (
-    <View style={styles.open}>
+    <View style={styles.open} onLayout={props.onLayout}>
       <View style={styles.openHead}>
         <Pressable
           feedback="dim"
@@ -2051,6 +2086,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingTop: 24,
   },
   sheetLine: { marginTop: 8 },
+  sheetPrivacy: { marginTop: 18, gap: 8 },
   sheetButtons: { marginTop: 24, gap: 4 },
   deck: dark
     ? { backgroundColor: c.surface }

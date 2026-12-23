@@ -33,6 +33,18 @@ Every app in the research shows the same row: last time's values greyed out, and
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
+## Editing a routine
+
+- Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a screen under 700 tall, the bar hides so the sets keep the room. Large text stacks its two buttons.
+- Folder and rest are one chip each, showing the current value. The chip opens a sheet with every choice on screen.
+- The days a routine is planned for are seven toggles in a row, Monday first, all off by default. They sit under the folder chip and not in a sheet: a sheet would cost two more taps, and the row already shows what's picked.
+- A note is a "Note" chip until it has text. Then its field shows.
+- An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
+- Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
+- The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
+- On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
+- A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
+
 ## Entering weight and reps: `NumberStepper`
 
 Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
@@ -68,6 +80,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Number pad key | Tap |
 | One stepper step | Tick |
 | Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set | Tick |
+| A routine's day on or off | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
 | Pull to refresh, when it triggers | Tick |
@@ -134,12 +147,35 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 
+## Private workouts
+
+- A new workout is visible to friends, also while it runs. There is no setting for it.
+- Finish asks "Who can see it": Friends, or Only me. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it.
+- The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
+- Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
+- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Recent it has a lock.
+- [sync/social.md](sync/social.md#private-workouts) has the rules.
+
+## A finished workout
+
+- Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
+
 ## Progress
 
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
 - No muscle model.
-- Achievements, monthly recaps, a year in review and small boosts on Home. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+- Achievements. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+
+## Recaps
+
+`core` has the rules ([achievements.md](achievements.md)).
+
+- "December so far" on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. The row shows once you have a finished workout.
+- The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
+- Under your month are the year, and the group's month once you have a friend. The year has a tile per month that opens it.
+- The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Private workouts don't count there, your own included. They do count in your own recap.
+- Until the first sync is done there are no numbers, only a line that says your history is still syncing.
 
 ## Onboarding
 
@@ -154,6 +190,14 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 - A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
+- The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
+- One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words.
+- That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
+
+## A routine's days
+
+- A card on the Routines tab lists its days above the counts ("Mon Thu") with today's filled in. All seven read "Every day". A routine with none shows nothing.
+- "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front.
 
 ## Friends screen
 
@@ -161,8 +205,33 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- A clap on your set, here and on Home, shows the set's numbers, with its time and distance if it has them.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
+
+## Reactions
+
+- React opens six emoji in place: 👏 🔥 💪 ❤️ 😂 🤯. Picking one closes them. Your own emoji again takes it back, and another one replaces it. [sync/social.md](sync/social.md#reactions) has the rules.
+- A friend's workout has a chip per emoji with its count under the numbers, then React. Once you've reacted, your chip is filled and React goes away. Any chip opens the emoji, with everyone's names under them.
+- A set has one chip: the emoji used and how many people reacted, or a smiley. It shows on sets with a record and on sets someone already reacted to.
+- On your own workout each emoji has the names beside it. You can't react there.
+- Someone who isn't your friend is a name only, with no link.
+- History counts reactions to the workout and its sets together, and comments beside them.
+
+## Comments
+
+- Comments sit under a workout's sets, yours or a friend's, oldest first. The comment box stays at the bottom. [sync/social.md](sync/social.md#comments) has the rules.
+- They work offline. Yours shows at once and says "Sending" until the server has it.
+- Tapping a comment offers Copy text, and Delete comment if you wrote it or it's on your workout. There is no confirm after that and no undo.
+- A private workout keeps the comments it had and has no comment box.
+- The box counts characters from 450. Over 500 you can't send. After 50 comments of yours on one workout the box goes away.
+- Right after Finish there is no comment box, only Done.
+- A comment the server refused says "Not posted", with Copy text and Dismiss. It's on the workout and at the top of Friends, since the workout itself may be gone. The text stays on this phone, also after closing the app, until you dismiss it or another account signs in.
+
+## On your workouts
+
+- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Recent. It shows three until you tap "Show all".
+- A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
+- A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
+- There is no phone alert for comments.
 
 ## Settings
 
@@ -199,7 +268,7 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- Routines and the rest of the routine editor.
+- The routines list.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions

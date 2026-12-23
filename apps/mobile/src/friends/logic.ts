@@ -1,4 +1,10 @@
-import { formatWeight, type WeightUnit } from "@lite/core";
+import {
+  displayReactionEmoji,
+  formatWeight,
+  type IncomingActivityItem,
+  type WeightUnit,
+} from "@lite/core";
+import { axisDateLabel, DAYS_SHORT } from "../history/logic";
 
 type NameOf = (exerciseId: string) => string | undefined;
 
@@ -16,6 +22,21 @@ export function whenLabel(startedMs: number, nowMs: number): string | null {
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
   return `${days} days ago`;
+}
+
+/** When someone reacted or commented, short: "now", "5 min", "2 h", "Sun", "14 Dec". */
+export function agoShort(ms: number, nowMs: number): string {
+  if (Number.isNaN(ms)) return "";
+  const minutes = Math.floor((nowMs - ms) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  const days = Math.round((midnight(nowMs) - midnight(ms)) / DAY_MS);
+  if (days < 7) return DAYS_SHORT[new Date(ms).getDay()] ?? "";
+  const year = new Date(ms).getFullYear();
+  return year === new Date(nowMs).getFullYear()
+    ? axisDateLabel(ms)
+    : `${axisDateLabel(ms)} ${year}`;
 }
 
 export function durationLabel(ms: number | null): string | null {
@@ -81,53 +102,69 @@ export function elapsedLabel(startedMs: number, nowMs: number): string | null {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-export interface ReactionSummary {
-  count: number;
-  reactedByMe: boolean;
+/** One emoji and everyone who picked it. */
+export interface EmojiGroup {
+  emoji: string;
   names: string[];
 }
 
-/** Active reactions for display: count, whether self reacted, and display names. */
+/** One group per emoji, in the order each was first used. A name that hasn't arrived shows as "Someone". */
+export function groupByEmoji(
+  reactions: readonly { emoji: string; displayName: string | null }[],
+): EmojiGroup[] {
+  const byEmoji = new Map<string, EmojiGroup>();
+  for (const r of reactions) {
+    const name = r.displayName?.trim() || "Someone";
+    const group = byEmoji.get(r.emoji);
+    if (group) group.names.push(name);
+    else byEmoji.set(r.emoji, { emoji: r.emoji, names: [name] });
+  }
+  return [...byEmoji.values()];
+}
+
+export interface ReactionSummary {
+  count: number;
+  /** Your emoji, or null. */
+  mine: string | null;
+  groups: EmojiGroup[];
+}
+
+/** Active reactions for display. The people may not be your friends, so they're names only. */
 export function reactionSummary(
-  reactions: readonly { ownerId: string; removed?: boolean }[],
+  reactions: readonly { ownerId: string; emoji: string; removed?: boolean }[],
   selfUserId: string,
   ownerNames: Readonly<Record<string, string>>,
 ): ReactionSummary {
-  let reactedByMe = false;
-  const names: string[] = [];
-  for (const reaction of reactions) {
-    if (reaction.removed === true) continue;
-    if (reaction.ownerId === selfUserId) {
-      reactedByMe = true;
-      names.push("You");
-    } else {
-      const name = Object.hasOwn(ownerNames, reaction.ownerId)
-        ? ownerNames[reaction.ownerId]
-        : undefined;
-      names.push(name && name.trim().length > 0 ? name : "Friend");
-    }
-  }
-  return { count: names.length, reactedByMe, names };
+  const active = reactions
+    .filter((r) => r.removed !== true)
+    .map((r) => ({
+      self: r.ownerId === selfUserId,
+      emoji: displayReactionEmoji(r.emoji),
+      displayName:
+        r.ownerId === selfUserId
+          ? "You"
+          : Object.hasOwn(ownerNames, r.ownerId)
+            ? (ownerNames[r.ownerId] ?? null)
+            : null,
+    }));
+  return {
+    count: active.length,
+    mine: active.find((r) => r.self)?.emoji ?? null,
+    groups: groupByEmoji(active),
+  };
+}
+
+/** Who reacted, for screen readers: "Mira and You reacted 🔥, Jun reacted 👏". */
+export function reactedLabel(groups: readonly EmojiGroup[]): string {
+  return groups
+    .map((g) => `${namesLabel(g.names)} reacted ${g.emoji}`)
+    .join(", ");
 }
 
 /** A distance set, like "800 m" or "5.25 km". */
 export function distanceLabel(meters: number): string {
   if (meters < 1000) return `${meters} m`;
   return `${Math.round(meters / 10) / 100} km`;
-}
-
-const PR_KIND_LABELS: Record<string, string> = {
-  weight: "Weight PR",
-  reps: "Reps PR",
-  volume: "Volume PR",
-  oneRm: "1RM PR",
-  duration: "Time PR",
-  distance: "Distance PR",
-};
-
-/** The badge for one PR kind. Kinds from a newer app show as plain "PR". */
-export function prKindLabel(kind: string): string {
-  return PR_KIND_LABELS[kind] ?? "PR";
 }
 
 /** "Expires today", "Expires tomorrow" or "Expires in N days". Null when the time didn't parse. */
@@ -141,7 +178,7 @@ export function expiresLabel(expiresAt: string, nowMs: number): string | null {
   return `Expires in ${days} days`;
 }
 
-/** Who reacted, for a chip's accessibility label: "You and Mira", "Mira, Jun and You". */
+/** "Mira and You", "Mira, Jun and You". */
 export function namesLabel(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -172,4 +209,23 @@ export function setValueLabel(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */
+export function activityDetail(
+  item: IncomingActivityItem,
+  unit: WeightUnit,
+  nowMs: number,
+): string {
+  const workout = item.workoutTitle.trim() || "Workout";
+  if (item.kind === "reaction" && item.set) {
+    const set = [
+      item.set.exerciseName ?? "Unknown exercise",
+      setValueLabel(item.set, unit),
+    ];
+    return `${set.filter(Boolean).join(" ")}, ${workout}`;
+  }
+  return [workout, whenLabel(Date.parse(item.workoutStartedAt), nowMs)]
+    .filter(Boolean)
+    .join(", ");
 }

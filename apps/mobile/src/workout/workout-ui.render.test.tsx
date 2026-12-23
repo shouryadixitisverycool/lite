@@ -37,6 +37,7 @@ import {
   Animated,
   AppState,
   DeviceEventEmitter,
+  ScrollView,
   Vibration,
 } from "react-native";
 import { Haptic } from "@/ui/haptic";
@@ -2516,6 +2517,78 @@ describe("active workout", () => {
     );
   });
 
+  it("scrolls to a set or an exercise added under the deck, not to one another phone adds", async () => {
+    await open();
+    // Jest's ScrollView has one mock `scrollTo` for every list.
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    scrollTo.mockClear();
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 390, height } },
+    });
+    const list = () => screen.getByTestId("workout-list");
+    const bench = () => {
+      const head = screen.getByRole("button", {
+        name: `${BENCH_NAME} options`,
+      }).parent;
+      if (!head?.parent) throw new Error("no open exercise");
+      return head.parent;
+    };
+    await fireEvent(bench(), "layout", layout(0, 380));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // The exercise's layout comes before the list's, which the deck just made smaller.
+    await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+    await screen.findByRole("button", { name: "Set 4, 90 × 5" });
+    await fireEvent(bench(), "layout", layout(0, 432));
+    await fireEvent(list(), "layout", layout(0, 400));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo.mock.calls).toEqual([[{ y: 32 }]]);
+    await fireEvent.scroll(list(), {
+      nativeEvent: { contentOffset: { x: 0, y: 32 } },
+    });
+
+    // Leaving the picker without a pick, then a set another phone adds, which changes the height too.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await screen.findByLabelText("Search exercises");
+    await act(() => expoRouter.back());
+    const more = active();
+    more.updatedAt = ago(0);
+    more.entries[1]?.sets.push(
+      set("0193c8a1-0000-7000-8000-0000000000f9", 1, null, null, null),
+    );
+    net.server.next = [more];
+    await net.changed();
+    const rows = await screen.findByRole("button", {
+      name: `${ROW_NAME}, 0 of 2 sets logged`,
+    });
+    await fireEvent(rows, "layout", layout(432, 61));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add exercise" }));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell curl",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Barbell Curl, / }),
+    );
+    const curl = await screen.findByRole("button", {
+      name: "Barbell Curl, 0 of 1 sets logged",
+    });
+    await fireEvent(curl, "layout", layout(493, 61));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 154 });
+  });
+
   it("says when the server can't be reached, with the count waiting", async () => {
     await open();
     net.server.pushFails = "network";
@@ -3053,6 +3126,65 @@ describe("active workout", () => {
       await waitFor(() => expect(router.getPathname()).toBe("/"));
     },
   );
+
+  const isPrivate = () =>
+    row("SELECT private FROM workouts WHERE id = ?", ACTIVE);
+
+  it("finishes for friends by default, or for only you when picked", async () => {
+    await open();
+    const sheet = () => within(screen.getByTestId("finish-sheet"));
+    const selected = (name: string) =>
+      sheet().getByRole("tab", { name }).props.accessibilityState.selected;
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(selected("Friends")).toBe(true);
+    await fireEvent.press(sheet().getByRole("tab", { name: "Only me" }));
+    expect(selected("Only me")).toBe(true);
+
+    // Keep going drops the pick, and nothing was saved.
+    await fireEvent.press(
+      sheet().getAllByRole("button", { name: "Keep going" }).at(-1) as never,
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(selected("Friends")).toBe(true);
+    expect(isPrivate()).toEqual({ private: 0 });
+
+    await fireEvent.press(sheet().getByRole("tab", { name: "Only me" }));
+    await fireEvent.press(sheet().getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+    expect(screen.queryByText("Your friends see this workout.")).toBeNull();
+
+    // Right after Finish there's no header, so the menu sits by the title.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    // The one in the menu. The other is the button in the line above.
+    await fireEvent.press(
+      screen
+        .getAllByRole("button", { name: "Share with friends" })
+        .at(-1) as never,
+    );
+    expect(
+      await screen.findByText("Your friends see this workout."),
+    ).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 0 });
+  });
+
+  it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+  });
 
   it("finishes without covering a screen the user opened meanwhile", async () => {
     const router = await open();

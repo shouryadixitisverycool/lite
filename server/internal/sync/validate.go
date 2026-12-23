@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -323,6 +324,30 @@ func parseMuscles(raw json.RawMessage) ([]string, bool) {
 		n := utf8.RuneCountInString(s)
 		return n >= 1 && n <= 100
 	})
+}
+
+// parseWeekdays reads a routine's weekdays, 1 (Monday) to 7 (Sunday), and
+// returns them in ascending order. It rejects null and duplicates. The result
+// is never nil, so an empty list is stored as one.
+func parseWeekdays(raw json.RawMessage) ([]int32, bool) {
+	b := bytes.TrimSpace(raw)
+	if len(b) < 2 || b[0] != '[' {
+		return nil, false
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(b, &items); err != nil || len(items) > 7 {
+		return nil, false
+	}
+	days := make([]int32, 0, len(items))
+	for _, item := range items {
+		d, ok := parseInt32(item, 1, 7)
+		if !ok || slices.Contains(days, d) {
+			return nil, false
+		}
+		days = append(days, d)
+	}
+	slices.Sort(days)
+	return days, true
 }
 
 func parseRoutineExercises(raw json.RawMessage) ([]RoutineExercise, error) {

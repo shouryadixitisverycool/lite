@@ -145,6 +145,7 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 | `position` | integer ≥ 0 | yes | Order within the folder |
 | `notes` | string, max 2,000, or null | | |
 | `exercises` | array, max 50 | yes | See below |
+| `weekdays` | array of different integers 1–7 | | Default `[]`. See [weekdays](#weekdays) |
 
 ```json
 "exercises": [
@@ -162,6 +163,14 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 ```
 
 `exercises` is one field. Saving a routine sends the whole array, and the last save wins. A routine is edited in one editor and saved at once, so there's no point syncing its pieces separately. Max 20 sets per exercise.
+
+#### Weekdays
+
+`weekdays` holds the days a routine is planned for, as ISO numbers: 1 is Monday, 7 is Sunday. `[1, 4]` is Monday and Thursday. `[]` is unscheduled, which is the default and what every routine made before version 4 has. The value is a weekday and no date or time zone, so "today" is whatever the phone's local date says.
+
+The server accepts the days in any order and stores them ascending. Duplicates, numbers outside 1–7, fractions and `null` are `invalid`. The array is one field, so the last save wins, separately from the routine's other fields.
+
+`core` always sends `weekdays` in an op of its own, because it may have to [wait for a server update](../sync-protocol.md#a-server-older-than-the-app). Copying a routine copies its days. Starting a workout from one doesn't read them.
 
 ### bodyWeight
 

@@ -9,13 +9,12 @@ import {
 import {
   compactVolume,
   groupByMonth,
-  groupReactionsBySet,
   longDateLabel,
   moveEntry,
   nextSetType,
+  otherMonthLabel,
   prBadgeLabel,
   prBannerTitle,
-  reactorNames,
   restLabel,
   roundOneRm,
   shortDateLabel,
@@ -90,6 +89,14 @@ describe("date labels", () => {
     expect(longDateLabel(local(2026, 12, 16, 7, 5))).toBe(
       "Wednesday, 16 December 2026 at 07:05",
     );
+  });
+
+  it("names the month only when it isn't this one", () => {
+    const now = local(2026, 12, 1);
+    expect(otherMonthLabel(local(2026, 12, 1, 0), now)).toBeNull();
+    expect(otherMonthLabel(local(2026, 11, 30), now)).toBe("Nov");
+    expect(otherMonthLabel(local(2025, 12, 18), now)).toBe("Dec 2025");
+    expect(otherMonthLabel(Number.NaN, now)).toBeNull();
   });
 });
 
@@ -200,28 +207,6 @@ describe("numbers", () => {
   it("rounds an e1RM to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
-  });
-});
-
-describe("reactions", () => {
-  it("groups claps by set and names friends without repeats", () => {
-    const groups = groupReactionsBySet([
-      { setId: "s1", displayName: "Mira" },
-      { setId: "s2", displayName: null },
-      { setId: "s1", displayName: "Jun" },
-      { setId: "s1", displayName: "Mira" },
-    ]);
-    expect(groups.map((g) => [g.setId, g.names])).toEqual([
-      ["s1", ["Mira", "Jun"]],
-      ["s2", ["Friend"]],
-    ]);
-    expect(
-      reactorNames([
-        { displayName: "Mira" },
-        { displayName: "Jun" },
-        { displayName: " " },
-      ]),
-    ).toBe("Mira, Jun and Friend");
   });
 });
 

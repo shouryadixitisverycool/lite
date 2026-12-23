@@ -1,4 +1,13 @@
-export const PROTOCOL_VERSION = 3 as const;
+export const PROTOCOL_VERSION = 4 as const;
+/**
+ * The oldest server this app syncs with. It speaks that server's version and
+ * holds back ops the server doesn't know (docs/sync-protocol.md, "A server
+ * older than the app"). Set by hand per release, never PROTOCOL_VERSION - 1:
+ * going lower needs a check of what the older server would get wrong.
+ */
+export const MIN_SERVER_PROTOCOL_VERSION = 3 as const;
+/** The version that added `routine.weekdays`. Older servers reject the field. */
+export const WEEKDAYS_PROTOCOL_VERSION = 4 as const;
 export const WATCH_PROTOCOL_VERSION = 1 as const;
 export const PROTOCOL_HEADER = "X-Lite-Protocol" as const;
 
@@ -21,6 +30,9 @@ export const MAX_PULL_LIMIT = 2000;
 
 export const TRAINING_NOW_WINDOW_MS = 3 * 60 * 60 * 1000;
 export const META_STALE_MS = 60 * 60 * 1000;
+
+/** The least time between two raises of the protocol version. Each costs a full pull. */
+export const VERSION_RAISE_RETRY_MS = 5 * 60 * 1000;
 
 export const HTTP_BACKOFF_BASE_MS = 1000;
 export const HTTP_BACKOFF_MAX_MS = 300_000;

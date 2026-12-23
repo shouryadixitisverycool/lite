@@ -3,6 +3,7 @@ import {
   gramsToUnit,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
+  readWorkoutSocial,
   type SelfWorkoutDetailEntry,
   type SqlDatabase,
   type Uuid,
@@ -20,7 +21,13 @@ import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { durationLabel, setValueLabel } from "@/friends/logic";
+import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
+import {
+  durationLabel,
+  groupByEmoji,
+  reactedLabel,
+  setValueLabel,
+} from "@/friends/logic";
 import {
   countLabel,
   groupSupersets,
@@ -28,10 +35,10 @@ import {
   noteText,
   rpeLabel,
 } from "@/friends/stats";
+import { useUnposted } from "@/friends/unposted";
 import { DeltaStrip } from "@/history/components";
 import {
   longDateLabel,
-  reactorNames,
   shortDateLabel,
   vsLastTimeItems,
 } from "@/history/logic";
@@ -42,10 +49,17 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { IconButton } from "@/ui/icon-button";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
+import {
+  ActionSheet,
+  NotesInput,
+  privacyAction,
+  TitleInput,
+  useDrafts,
+} from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
 import {
@@ -58,12 +72,15 @@ import {
   timeRange,
 } from "@/workout/summary-logic";
 
+const noMenu = () => null;
+
 /**
  * One of your finished workouts (UI v1 spec, "Finish"): the hour dial, sets
  * and volume, new bests against the old ones, "vs last time", and every set
- * with its records and who clapped. Title and notes edit in place; the
- * workout can become a routine or be deleted. `done=1` is the screen right
- * after Finish, which ends with Done instead of a back arrow.
+ * with its records and who reacted. Title and notes edit in place. The menu
+ * hides it from friends, saves it as a routine or deletes it. `done=1` is the
+ * screen right after Finish, which ends with Done instead of a back arrow and
+ * has the menu beside the title.
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
@@ -93,15 +110,27 @@ export default function SelfWorkoutScreen() {
           excludeWorkoutId: detail.workout.id,
         });
       }
-      return { ...detail, before };
+      const social = await readWorkoutSocial(db, {
+        workoutId: id,
+        viewerId: app.ownerId,
+      });
+      // The ones on sets come with the sets.
+      const reactions = social?.reactions.filter((r) => r.setId === null) ?? [];
+      const clock = await db.get<{ server_clock_offset_ms: number }>(
+        "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
+      );
+      const serverClockOffsetMs = Number(clock?.server_clock_offset_ms ?? 0);
+      return { ...detail, before, reactions, social, serverClockOffsetMs };
     },
     [app.ownerId, id],
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
+  const unposted = useUnposted().filter((c) => c.workoutId === id);
   useVisibleWorkout(id);
   const awaiting = useAwaitingWorkout(data === null && !left.current, refresh);
   // A reaction to the workout you're doing: it has its own screen.
@@ -125,8 +154,26 @@ export default function SelfWorkoutScreen() {
   useAndroidBack(afterFinish ? goHome : null);
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
+  // Stable, so the header isn't reset on every render.
+  const menuButton = useCallback(
+    () => (
+      <IconButton
+        icon="more_horiz"
+        color="text"
+        label="Workout options"
+        onPress={() => setMenuOpen(true)}
+      />
+    ),
+    [],
+  );
   const header = (
-    <Stack.Screen options={{ title: "", headerShown: !afterFinish }} />
+    <Stack.Screen
+      options={{
+        title: "",
+        headerShown: !afterFinish,
+        headerRight: data && !afterFinish ? menuButton : noMenu,
+      }}
+    />
   );
   if (data === undefined || left.current || training) return header;
 
@@ -144,6 +191,7 @@ export default function SelfWorkoutScreen() {
         {header}
         <Text role="heading">This workout is gone</Text>
         <Text role="small">It was deleted, maybe on another device.</Text>
+        <UnpostedComments items={unposted} />
         <View style={styles.messageAction}>
           <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
         </View>
@@ -151,7 +199,7 @@ export default function SelfWorkoutScreen() {
     );
   }
 
-  const { workout } = data;
+  const { workout, social } = data;
   const unit = app.weightUnit;
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.
@@ -165,6 +213,8 @@ export default function SelfWorkoutScreen() {
           return false;
         },
       );
+  const setPrivate = (isPrivate: boolean) =>
+    void write((tx) => edits.setPrivate(tx, workout.id, isPrivate));
   const title = workout.title.trim() || "Workout";
   const saveAsRoutine = () => {
     // A title typed with the keyboard still up saves first, and names the routine.
@@ -212,6 +262,10 @@ export default function SelfWorkoutScreen() {
     entry.exerciseName ??
     data.customExerciseNames[entry.exerciseId] ??
     "Unknown exercise";
+  // As on home, an exercise with nothing logged stays out, unless its note has something to say.
+  const shown = data.entries.filter(
+    (e) => e.sets.some((s) => s.completedAt !== null) || noteText(e.notes),
+  );
   const records = data.entries.flatMap((e) => {
     const before = data.before[e.id];
     if (!before) return [];
@@ -243,18 +297,21 @@ export default function SelfWorkoutScreen() {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.pad}>
-            <TitleInput
-              value={workout.title}
-              drafts={drafts}
-              onDraftChange={(t) => {
-                titleDraft.current = t;
-              }}
-              onCommit={(t) =>
-                write((tx) => edits.meta(tx, workout.id, { title: t }))
-              }
-            />
-            <Text role="small">{longDateLabel(startMs)}</Text>
+          <View style={[styles.pad, styles.head]}>
+            <View style={styles.grow}>
+              <TitleInput
+                value={workout.title}
+                drafts={drafts}
+                onDraftChange={(t) => {
+                  titleDraft.current = t;
+                }}
+                onCommit={(t) =>
+                  write((tx) => edits.meta(tx, workout.id, { title: t }))
+                }
+              />
+              <Text role="small">{longDateLabel(startMs)}</Text>
+            </View>
+            {afterFinish && menuButton()}
           </View>
 
           <View style={styles.hero}>
@@ -283,6 +340,38 @@ export default function SelfWorkoutScreen() {
             <Text role="small" style={styles.pad}>
               {muscles}
             </Text>
+          )}
+          {data.reactions.length > 0 && (
+            <View style={[styles.pad, styles.reactions]}>
+              {groupByEmoji(data.reactions).map((g) => (
+                <View
+                  key={g.emoji}
+                  style={styles.reaction}
+                  accessible
+                  accessibilityLabel={reactedLabel([g])}
+                >
+                  <Text style={styles.reactionEmoji}>{g.emoji}</Text>
+                  <Text style={styles.reactionNames}>{g.names.join(", ")}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {workout.private && (
+            <View style={[styles.block, styles.private]}>
+              <Icon name="lock" />
+              <View style={styles.grow}>
+                <Text style={styles.strong}>Only you can see this</Text>
+                <Text role="small">
+                  It isn't on leaderboards. It still counts in your own stats.
+                </Text>
+              </View>
+              <Button
+                label="Share"
+                accessibilityLabel="Share with friends"
+                onPress={() => setPrivate(false)}
+              />
+            </View>
           )}
 
           {records.length > 0 && (
@@ -358,7 +447,7 @@ export default function SelfWorkoutScreen() {
             />
           </View>
 
-          {groupSupersets(data.entries, (e) => e.supersetGroup).map((group) => {
+          {groupSupersets(shown, (e) => e.supersetGroup).map((group) => {
             const blocks = group.items.map((entry) => (
               <ExerciseBlock
                 key={entry.id}
@@ -381,30 +470,49 @@ export default function SelfWorkoutScreen() {
               </View>
             );
           })}
-
-          <View style={styles.actions}>
-            <Button
-              haptic="none"
-              label="Save as routine"
-              busy={saving}
-              disabled={deleting || data.completedSetCount === 0}
-              onPress={saveAsRoutine}
-            />
-            <Button
-              label="Delete workout"
-              kind="danger"
-              disabled={deleting || saving}
-              onPress={remove}
-            />
-          </View>
+          {social && (social.comments.length > 0 || unposted.length > 0) && (
+            <View style={styles.block}>
+              <Comments
+                social={social}
+                nowMs={nowMs + data.serverClockOffsetMs}
+                onChanged={refresh}
+              />
+            </View>
+          )}
         </ScrollView>
+        {social && !afterFinish && (
+          <CommentBar social={social} onChanged={refresh} />
+        )}
       </KeyboardAvoidingView>
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-          <Text role="small">Your friends see this workout.</Text>
+          {!workout.private && (
+            <Text role="small">Your friends see this workout.</Text>
+          )}
           <Button haptic="none" label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
+      <ActionSheet
+        visible={menuOpen}
+        title={title}
+        subtitle={longDateLabel(startMs)}
+        actions={[
+          { ...privacyAction(workout.private, setPrivate), disabled: deleting },
+          {
+            label: "Save as routine",
+            haptic: "none",
+            disabled: deleting || saving || data.completedSetCount === 0,
+            onPress: saveAsRoutine,
+          },
+          {
+            label: "Delete workout",
+            danger: true,
+            disabled: deleting || saving,
+            onPress: remove,
+          },
+        ]}
+        onClose={() => setMenuOpen(false)}
+      />
     </View>
   );
 }
@@ -463,7 +571,7 @@ function Stat(props: { value: string; label: string }) {
   );
 }
 
-/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and claps. */
+/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and reactions. */
 function ExerciseBlock({
   entry,
   name,
@@ -493,7 +601,7 @@ function ExerciseBlock({
       {entry.sets.map((set, i) => {
         const value = setValueLabel(set, unit);
         const rpe = rpeLabel(set.rpe);
-        const who = reactorNames(set.reactions);
+        const reactions = groupByEmoji(set.reactions);
         const pr = set.prKinds.length > 0;
         const label = labels[i] ?? "Set";
         return (
@@ -513,16 +621,18 @@ function ExerciseBlock({
               </View>
               <Text role="value">{value || "Done"}</Text>
               {rpe && <Text role="small">{rpe}</Text>}
+              {reactions.length > 0 && (
+                <Text
+                  role="small"
+                  style={styles.setReactions}
+                  accessibilityLabel={reactedLabel(reactions)}
+                >
+                  {reactions
+                    .map((g) => `${g.emoji} ${g.names.join(", ")}`)
+                    .join("   ")}
+                </Text>
+              )}
             </View>
-            {set.reactions.length > 0 && (
-              <Text
-                role="small"
-                style={styles.reactions}
-                accessibilityLabel={`${who} reacted to this set`}
-              >
-                Clapped by {who}
-              </Text>
-            )}
           </View>
         );
       })}
@@ -538,6 +648,9 @@ const useStyles = themedStyles((c) => ({
   scroll: { paddingBottom: 24 },
   pad: { paddingHorizontal: 16, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },
+  // The menu button's own margin makes up the rest of the padding.
+  head: { flexDirection: "row", alignItems: "flex-start", paddingRight: 4 },
+  private: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { fontWeight: "600" },
   message: { padding: 16, gap: 6 },
   messageAction: { marginTop: 12, alignItems: "flex-start" },
@@ -605,14 +718,20 @@ const useStyles = themedStyles((c) => ({
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
-  reactions: { marginLeft: 48 },
-  actions: {
-    gap: 4,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderColor: c.line,
+  setReactions: { flex: 1, textAlign: "right" },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  reaction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 40,
+    maxWidth: "100%",
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: c.secondary,
   },
+  reactionEmoji: { fontSize: 18, lineHeight: 24 },
+  reactionNames: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,

@@ -27,6 +27,7 @@ import {
   profilePendingFor,
   setLocalDataOwner,
 } from "@/account/session-store";
+import { keepUnposted, loadUnposted } from "@/friends/unposted";
 import { Onboarding } from "@/onboarding/onboarding";
 import { PushNative } from "@/push/native";
 import {
@@ -112,6 +113,7 @@ async function openAppStore(
   const weightUnit = await local.store.read((db) =>
     readWeightUnit(db, ownerId),
   );
+  await loadUnposted(ownerId);
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({
@@ -119,6 +121,8 @@ async function openAppStore(
         store: local.store,
         generateId: local.newId,
         createSocket: createLiveSocket,
+        onCommentNotPosted: ({ workoutId, text }) =>
+          keepUnposted({ id: local.newId(), workoutId, text }),
       });
   const auth = { serverUrl: session.serverUrl, token: session.token };
   const push = createPushRegistration({
@@ -297,6 +301,7 @@ export function AppStoreProvider({
     const unsubscribe = app.sync.engine.subscribe((e) => {
       if (cycleChangedRows(e)) void readUnit();
       if (e.type === "blocked") onBlock(e.block);
+      if (e.type === "unblocked") setBanner(null);
     });
     // The first cycle starts with the store and can finish, or be refused,
     // before this effect subscribes, so check both once now as well.

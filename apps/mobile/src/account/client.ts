@@ -3,12 +3,14 @@ import {
   CLIENT_RESPONSE_START_TIMEOUT_MS,
   type FetchLike,
   type FetchResponseLike,
+  MIN_SERVER_PROTOCOL_VERSION,
   type OpenString,
   PROTOCOL_HEADER,
   PROTOCOL_VERSION,
   parseRetryAfterMs,
   type Uuid,
 } from "@lite/core";
+import { sendVersioned } from "./protocol";
 
 export interface DeviceInfo {
   name: string;
@@ -322,17 +324,21 @@ async function post(
     return { ok: false, message: notLite(host) };
   if (PROTOCOL_VERSION < m.minProtocolVersion)
     return { ok: false, message: APP_TOO_OLD };
-  if (PROTOCOL_VERSION > m.protocolVersion)
+  if (m.protocolVersion < MIN_SERVER_PROTOCOL_VERSION)
     return { ok: false, message: SERVER_TOO_OLD };
 
-  const res = await request(fetch, `${base}${path}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
-    },
-    body: JSON.stringify(body),
-  });
+  const res = await sendVersioned(
+    Math.min(PROTOCOL_VERSION, m.protocolVersion),
+    (version) =>
+      request(fetch, `${base}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [PROTOCOL_HEADER]: String(version),
+        },
+        body: JSON.stringify(body),
+      }),
+  );
   if (!res) return { ok: false, message: unreachable(host) };
   if (res.status >= 200 && res.status < 300 && isSessionPayload(res.json))
     return { ok: true, session: { serverUrl: base, ...res.json } };
@@ -440,15 +446,17 @@ async function sendAuthenticated(
     };
   }
   const fetchImpl = params.fetch ?? (globalThis.fetch as unknown as FetchLike);
-  const reply = await request(fetchImpl, `${base}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      [PROTOCOL_HEADER]: String(PROTOCOL_VERSION),
-      ...(body !== undefined && { "Content-Type": "application/json" }),
-    },
-    ...(body !== undefined && { body: JSON.stringify(body) }),
-  });
+  const reply = await sendVersioned(PROTOCOL_VERSION, (version) =>
+    request(fetchImpl, `${base}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        [PROTOCOL_HEADER]: String(version),
+        ...(body !== undefined && { "Content-Type": "application/json" }),
+      },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    }),
+  );
   if (!reply) {
     return {
       ok: false,

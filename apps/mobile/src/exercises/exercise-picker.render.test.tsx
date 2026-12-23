@@ -470,6 +470,8 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("None"));
     await fireEvent.press(button("Save changes"));
     expect(await screen.findByText("Nordic drop")).toBeTruthy();
+    // No equipment says nothing, not "None".
+    expect(screen.queryByText("None")).toBeNull();
     expect(customRows()[0]).toMatchObject({
       name: "Nordic drop",
       kind: "repsOnly",

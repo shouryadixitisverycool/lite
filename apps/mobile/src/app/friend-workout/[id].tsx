@@ -1,9 +1,12 @@
 import {
   type FriendWorkoutDetail,
   type FriendWorkoutDetailEntry,
+  type ReactionEmoji,
   readFriendWorkoutDetail,
+  readWorkoutSocial,
   resolveExerciseName,
   type WeightUnit,
+  type WorkoutSocialView,
 } from "@lite/core";
 import {
   Stack,
@@ -11,20 +14,19 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
+  KeyboardAvoidingView,
   RefreshControl,
   ScrollView,
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import {
-  type ReactionTarget,
-  useHiddenFriends,
-  useToggleReaction,
-} from "@/friends/actions";
+import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
+import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
 import {
   Button,
   Card,
@@ -32,14 +34,17 @@ import {
   LiveDot,
   Note,
   ReactionChip,
+  ReactionPicker,
   StatRow,
   Tag,
   TagRow,
+  WorkoutReactions,
 } from "@/friends/components";
 import { useCopyFriendWorkout } from "@/friends/copy";
 import {
   durationLabel,
   elapsedLabel,
+  type ReactionSummary,
   reactionSummary,
   setValueLabel,
   whenLabel,
@@ -52,6 +57,7 @@ import {
   rpeLabel,
   volumeLabel,
 } from "@/friends/stats";
+import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -64,6 +70,8 @@ const LIVE_CLOCK_MS = 30_000;
 
 interface Loaded {
   detail: FriendWorkoutDetail | null;
+  /** Reactions and comments, with everyone's name. */
+  social: WorkoutSocialView | null;
   nowMs: number;
   /** Sets that weren't there on the previous read. They fade in. */
   fresh: ReadonlySet<string>;
@@ -83,6 +91,8 @@ export default function FriendWorkoutScreen() {
   const app = useAppStore();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -99,9 +109,15 @@ export default function FriendWorkoutScreen() {
     const nowMs = Date.now();
     const ticket = ++latest.current;
     return app.store
-      .read((db) => readFriendWorkoutDetail(db, { workoutId: id, nowMs }))
+      .read(async (db) => ({
+        detail: await readFriendWorkoutDetail(db, { workoutId: id, nowMs }),
+        social: await readWorkoutSocial(db, {
+          workoutId: id,
+          viewerId: app.ownerId,
+        }),
+      }))
       .then(
-        (detail) => {
+        ({ detail, social }) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
           setView((prev) => {
@@ -109,7 +125,7 @@ export default function FriendWorkoutScreen() {
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            return { detail, nowMs, fresh };
+            return { detail, social, nowMs, fresh };
           });
         },
         (e: unknown) => {
@@ -155,6 +171,7 @@ export default function FriendWorkoutScreen() {
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const unposted = useUnposted().filter((c) => c.workoutId === id);
 
   const onRefresh = () => {
     Haptic.tick();
@@ -177,7 +194,8 @@ export default function FriendWorkoutScreen() {
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
-  const { detail, nowMs, fresh } = view;
+  const { detail, social, nowMs, fresh } = view;
+  const reactions = social?.reactions ?? [];
   if (awaiting)
     return (
       <View style={styles.screen}>
@@ -191,108 +209,142 @@ export default function FriendWorkoutScreen() {
       <View style={styles.screen}>
         {header}
         <Text role="heading">This workout is no longer available.</Text>
-        <Text role="small">It was deleted, or you're no longer friends.</Text>
+        <Text role="small">
+          It was deleted or made private, or you're no longer friends.
+        </Text>
+        <UnpostedComments items={unposted} />
         <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
       </View>
     );
   }
 
+  const names = Object.fromEntries(
+    reactions.map((r) => [r.authorId, r.displayName ?? ""]),
+  );
+  // Null is the whole workout.
+  const summarize = (setId: string | null) =>
+    reactionSummary(
+      reactions
+        .filter((r) => r.setId === setId)
+        .map((r) => ({ ownerId: r.authorId, emoji: r.emoji })),
+      app.ownerId,
+      names,
+    );
+  const reactTo = (setId: string | null, emoji: ReactionEmoji) =>
+    react({
+      targetOwnerId: detail.owner.userId,
+      workoutId: detail.workout.id,
+      setId,
+      emoji,
+    });
+
   return (
-    <ScrollView
-      contentContainerStyle={styles.screen}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          tintColor={c.primary}
-          colors={[c.primary]}
-        />
-      }
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
     >
       {header}
-      <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
-      {detail.completedSetCount > 0 && (
-        <View style={styles.actions}>
-          <View style={styles.action}>
-            <Button
-              haptic="none"
-              label="Copy workout"
-              kind="primary"
-              busy={busy === "copy"}
-              disabled={busy !== null}
-              accessibilityLabel={`Copy ${title}'s workout and start it`}
-              onPress={copy}
-            />
-          </View>
-          <View style={styles.action}>
-            <Button
-              haptic="none"
-              label="Save as routine"
-              busy={busy === "routine"}
-              disabled={busy !== null}
-              onPress={() =>
-                saveRoutine(detail.workout.title.trim() || "Workout")
-              }
-            />
-          </View>
-        </View>
-      )}
-      {detail.isTrainingNow && detail.entries.length === 0 && (
-        <Text role="small" style={styles.waiting}>
-          Just started. Sets will appear here as they log them.
-        </Text>
-      )}
-      {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
-        (group) => {
-          const cards = group.items.map((entry) => (
-            <EntryCard
-              key={entry.entry.id}
-              entry={entry}
-              unit={app.weightUnit}
-              isNew={(setId) => fresh.has(setId)}
-              summarize={(list) =>
-                reactionSummary(list, app.ownerId, detail.ownerNames)
-              }
-              onReact={(setId) =>
-                react({
-                  targetOwnerId: detail.owner.userId,
-                  workoutId: detail.workout.id,
-                  setId,
-                })
-              }
-            />
-          ));
-          if (group.supersetGroup === null) return cards;
-          return (
-            <View
-              key={`superset-${group.items[0]?.entry.id}`}
-              style={styles.superset}
-            >
-              <View style={styles.supersetHead}>
-                <Tag label="Superset" tone="accent" />
-                <Text role="small">
-                  {countLabel(group.items.length, "exercise")}, back to back
-                </Text>
-              </View>
-              {cards}
-            </View>
-          );
-        },
-      )}
-      <View style={styles.footer}>
-        <Button
-          haptic="none"
-          label={`See ${title}'s profile`}
-          kind="plain"
-          onPress={() =>
-            router.push({
-              pathname: "/friend/[userId]",
-              params: { userId: detail.owner.userId },
-            })
-          }
+      <ScrollView
+        contentContainerStyle={styles.screen}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={c.primary}
+            colors={[c.primary]}
+          />
+        }
+      >
+        <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+        <WorkoutReactions
+          summary={summarize(null)}
+          onReact={(emoji) => reactTo(null, emoji)}
         />
-      </View>
-    </ScrollView>
+        {detail.completedSetCount > 0 && (
+          <View style={styles.actions}>
+            <View style={styles.action}>
+              <Button
+                haptic="none"
+                label="Copy workout"
+                kind="primary"
+                busy={busy === "copy"}
+                disabled={busy !== null}
+                accessibilityLabel={`Copy ${title}'s workout and start it`}
+                onPress={copy}
+              />
+            </View>
+            <View style={styles.action}>
+              <Button
+                haptic="none"
+                label="Save as routine"
+                busy={busy === "routine"}
+                disabled={busy !== null}
+                onPress={() =>
+                  saveRoutine(detail.workout.title.trim() || "Workout")
+                }
+              />
+            </View>
+          </View>
+        )}
+        {detail.isTrainingNow && detail.entries.length === 0 && (
+          <Text role="small" style={styles.waiting}>
+            Just started. Sets will appear here as they log them.
+          </Text>
+        )}
+        {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
+          (group) => {
+            const cards = group.items.map((entry) => (
+              <EntryCard
+                key={entry.entry.id}
+                entry={entry}
+                unit={app.weightUnit}
+                isNew={(setId) => fresh.has(setId)}
+                summarize={summarize}
+                onReact={reactTo}
+              />
+            ));
+            if (group.supersetGroup === null) return cards;
+            return (
+              <View
+                key={`superset-${group.items[0]?.entry.id}`}
+                style={styles.superset}
+              >
+                <View style={styles.supersetHead}>
+                  <Tag label="Superset" tone="accent" />
+                  <Text role="small">
+                    {countLabel(group.items.length, "exercise")}, back to back
+                  </Text>
+                </View>
+                {cards}
+              </View>
+            );
+          },
+        )}
+        {social && (
+          <Comments
+            social={social}
+            nowMs={nowMs + detail.serverClockOffsetMs}
+            onChanged={refresh}
+          />
+        )}
+        <View style={styles.footer}>
+          <Button
+            haptic="none"
+            label={`See ${title}'s profile`}
+            kind="plain"
+            onPress={() =>
+              router.push({
+                pathname: "/friend/[userId]",
+                params: { userId: detail.owner.userId },
+              })
+            }
+          />
+        </View>
+      </ScrollView>
+      {social && <CommentBar social={social} onChanged={refresh} />}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -403,12 +455,11 @@ function EntryCard({
   entry: FriendWorkoutDetailEntry;
   unit: WeightUnit;
   isNew: (setId: string) => boolean;
-  summarize: (
-    list: readonly { ownerId: string }[],
-  ) => ReturnType<typeof reactionSummary>;
-  onReact: (setId: ReactionTarget["setId"]) => void;
+  summarize: (setId: string) => ReactionSummary;
+  onReact: (setId: string, emoji: ReactionEmoji) => void;
 }) {
   const styles = useStyles();
+  const [open, setOpen] = useState<string | null>(null);
   const name =
     resolveExerciseName(entry.entry.exerciseId) ??
     entry.customExerciseName ??
@@ -421,10 +472,12 @@ function EntryCard({
         {name}
       </Text>
       {notes && <Note text={notes} />}
-      {entry.sets.map(({ set, reactions }, i) => {
+      {entry.sets.map(({ set }, i) => {
         const value = setValueLabel(set, unit);
         const label = labels[i] ?? "Set";
         const rpe = rpeLabel(set.rpe);
+        const pr = set.prKinds.length > 0;
+        const summary = summarize(set.id);
         return (
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
@@ -435,14 +488,15 @@ function EntryCard({
               </View>
               <View style={styles.setBody}>
                 <Text role="value">{value || "Done"}</Text>
-                {set.prKinds.length > 0 && <PrMark />}
+                {pr && <PrMark />}
                 {rpe && <Text role="small">{rpe}</Text>}
               </View>
-              {set.prKinds.length > 0 && (
+              {(pr || summary.count > 0) && (
                 <ReactionChip
-                  label={[name, value, "PR"].filter(Boolean).join(" ")}
-                  summary={summarize(reactions)}
-                  onPress={() => onReact(set.id)}
+                  label={[name, value, pr && "PR"].filter(Boolean).join(" ")}
+                  summary={summary}
+                  open={open === set.id}
+                  onPress={() => setOpen(open === set.id ? null : set.id)}
                 />
               )}
               {/* Every set a friend shares is logged, so the check only shows it. */}
@@ -454,6 +508,15 @@ function EntryCard({
                 <Icon name="check" color="onDone" />
               </View>
             </View>
+            {open === set.id && (
+              <ReactionPicker
+                summary={summary}
+                onPick={(emoji) => {
+                  setOpen(null);
+                  onReact(set.id, emoji);
+                }}
+              />
+            )}
           </FadeIn>
         );
       })}
@@ -463,6 +526,7 @@ function EntryCard({
 
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   status: { gap: 8 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },

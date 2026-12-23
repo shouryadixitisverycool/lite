@@ -11,6 +11,8 @@ import {
 const MIRA: Uuid = "00000000-0000-7000-8000-00000000f001";
 const JUN: Uuid = "00000000-0000-7000-8000-00000000f002";
 const NOA: Uuid = "00000000-0000-7000-8000-00000000f003";
+/** Jun's friend, not yours: a name on Jun's workouts and nothing else. */
+const DEE: Uuid = "00000000-0000-7000-8000-00000000f005";
 const ZERCHER: Uuid = "00000000-0000-7000-8000-00000000f004";
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-0f${n.toString(16).padStart(10, "0")}`;
@@ -270,7 +272,7 @@ export async function seedFakeFriends(
   }
 
   let n = 0x10;
-  const selfPrSets: { workoutId: Uuid; setId: Uuid }[] = [];
+  const prSets: { ownerId: Uuid; workoutId: Uuid; setId: Uuid }[] = [];
   for (const w of workouts) {
     const workoutId = id(n++);
     const finished = w.minutes === null ? null : w.started - w.minutes;
@@ -321,32 +323,65 @@ export async function seedFakeFriends(
           syncError: false,
         };
         await tx.upsertSet(set);
-        if (pr && w.ownerId === selfId)
-          selfPrSets.push({ workoutId, setId: set.id });
+        if (pr) prSets.push({ ownerId: w.ownerId, workoutId, setId: set.id });
       }
     }
   }
 
-  // Friends clapping for your PRs, so the reactions card has something to show.
-  const clappers: [Uuid, number][] = [
-    [JUN, 0],
-    [MIRA, 0],
-    [MIRA, 1],
-    [JUN, 2],
+  // Reactions to your PRs, to one of your whole workouts and to Jun's latest.
+  await tx.upsertPeople([{ userId: DEE, displayName: "Dee" }]);
+  const mine = prSets.filter((p) => p.ownerId === selfId);
+  const juns = prSets.find((p) => p.ownerId === JUN);
+  const seeds: [Uuid, (typeof prSets)[number] | undefined, string, "set"?][] = [
+    [JUN, mine[0], "👏", "set"],
+    [MIRA, mine[0], "🔥", "set"],
+    [MIRA, mine[1], "👏", "set"],
+    [JUN, mine[2], "💪", "set"],
+    [MIRA, mine[0], "💪"],
+    [MIRA, juns, "🔥"],
+    [DEE, juns, "👏"],
+    [DEE, juns, "🤯", "set"],
   ];
-  for (const [k, [ownerId, which]] of clappers.entries()) {
-    const target = selfPrSets[which];
+  for (const [k, [ownerId, target, emoji, on]] of seeds.entries()) {
     if (!target) continue;
     await tx.upsertReaction({
       id: id(0xff000 + k),
       ownerId,
-      targetOwnerId: selfId,
+      targetOwnerId: target.ownerId,
       updatedAt: ago(30 + k * 90),
       workoutId: target.workoutId,
-      setId: target.setId,
-      emoji: "👏",
+      setId: on === "set" ? target.setId : null,
+      emoji,
       removed: false,
       syncError: false,
     });
   }
+
+  // Comments on the same two workouts, two of them new to you.
+  const comments: [
+    Uuid,
+    (typeof prSets)[number] | undefined,
+    string,
+    number,
+  ][] = [
+    [JUN, mine[0], "80 at last. Dinner is on you.", 5],
+    [selfId, mine[0], "Only if you spot me on 85.", 3],
+    [MIRA, mine[2], "Straps or no straps?", 26 * 60],
+    [MIRA, juns, "That last set looked easy.", 130],
+    [JUN, juns, "Slept ten hours. That is the whole program.", 70],
+    [DEE, juns, "Teach me.", 40],
+  ];
+  for (const [k, [ownerId, target, text, min]] of comments.entries()) {
+    if (!target) continue;
+    await tx.upsertComment({
+      id: id(0xfe000 + k),
+      ownerId,
+      targetOwnerId: target.ownerId,
+      workoutId: target.workoutId,
+      text,
+      createdAt: ago(min),
+      syncError: false,
+    });
+  }
+  await tx.setMetadata({ activitySeenMs: nowMs - 45 * 60_000 });
 }

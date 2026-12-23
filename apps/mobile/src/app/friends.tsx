@@ -4,13 +4,14 @@ import {
   type FriendsOverview,
   type FriendWorkoutSummary,
   type GroupActivityLeaderboard,
-  type IncomingReaction,
+  type IncomingActivity,
   type RecentFriendActivity,
   readFriendsOverview,
   readGroupActivityLeaderboard,
-  readIncomingReactions,
+  readIncomingActivity,
   readRecentFriendActivity,
   resolveExerciseName,
+  type SqlDatabase,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
@@ -35,6 +36,7 @@ import {
   useHiddenFriends,
   useToggleReaction,
 } from "@/friends/actions";
+import { UnpostedComments } from "@/friends/comments";
 import {
   Avatar,
   Button,
@@ -43,6 +45,7 @@ import {
   LiveDot,
   Note,
   ReactionChip,
+  ReactionPicker,
   SectionTitle,
   Segmented,
   TagRow,
@@ -52,14 +55,13 @@ import {
   dayLetters,
   durationLabel,
   elapsedLabel,
-  namesLabel,
-  prKindLabel,
   reactionSummary,
   setsLabel,
   setValueLabel,
   trainingNowLabel,
   whenLabel,
 } from "@/friends/logic";
+import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import {
   countLabel,
   filterRankedEntries,
@@ -68,6 +70,7 @@ import {
   ordinal,
   volumeLabel,
 } from "@/friends/stats";
+import { useUnposted } from "@/friends/unposted";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -83,8 +86,6 @@ const SUMMARY_LINES = 4;
 // stays a short catch-up list, not a feed to scroll forever.
 const ACTIVITY_DAYS = 14;
 const ACTIVITY_LIMIT = 20;
-// The reactions card shows this many PRs until you ask for the rest.
-const REACTIONS_SHOWN = 3;
 const LEADERBOARD_DAYS = 30;
 
 type NameOf = (exerciseId: string) => string | undefined;
@@ -92,10 +93,18 @@ type Tab = "overview" | "activity";
 
 interface Loaded {
   overview: FriendsOverview;
-  reactions: IncomingReaction[];
+  incoming: IncomingActivity;
   activity: RecentFriendActivity;
   board: GroupActivityLeaderboard;
   nowMs: number;
+}
+
+/** What others left on your workouts, with every new one, since leaving the screen marks them all as seen. */
+async function readAllNew(db: SqlDatabase, ownerId: Uuid) {
+  const latest = await readIncomingActivity(db, { ownerId });
+  return latest.unreadCount > latest.items.length
+    ? readIncomingActivity(db, { ownerId, limit: latest.unreadCount })
+    : latest;
 }
 
 /** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database, which pull fills. */
@@ -131,7 +140,7 @@ export default function FriendsScreen() {
     return app.store
       .read(async (db) => ({
         overview: await readFriendsOverview(db, { nowMs }),
-        reactions: await readIncomingReactions(db, { ownerId: app.ownerId }),
+        incoming: await readAllNew(db, app.ownerId),
         activity: await readRecentFriendActivity(db, {
           nowMs,
           days: ACTIVITY_DAYS,
@@ -193,6 +202,7 @@ export default function FriendsScreen() {
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const unposted = useUnposted();
 
   const onRefresh = () => {
     Haptic.tick();
@@ -233,9 +243,8 @@ export default function FriendsScreen() {
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
   const openProfile = (userId: string) =>
     router.push({ pathname: "/friend/[userId]", params: { userId } });
-  const reactionsFor = (list: readonly { ownerId: string }[]) =>
+  const reactionsFor: Summarize = (list) =>
     reactionSummary(list, app.ownerId, overview.ownerNames);
-  const reactions = view.reactions.filter((r) => !removedIds.has(r.reactorId));
   const activityItems = view.activity.items.filter(
     (i) => !removedIds.has(i.owner.userId),
   );
@@ -269,6 +278,16 @@ export default function FriendsScreen() {
           </Text>
         </Pressable>
       ) : null}
+      {unposted.length > 0 && (
+        <View>
+          <SectionTitle title="Not posted" />
+          <Text role="small">
+            These didn't get there. The workout went private, was deleted, or
+            you're no longer friends.
+          </Text>
+          <UnpostedComments items={unposted} />
+        </View>
+      )}
       {friends.length === 0 ? (
         <EmptyState onAdd={() => router.push("/add-friend")} />
       ) : (
@@ -290,6 +309,12 @@ export default function FriendsScreen() {
           />
           {tab === "overview" ? (
             <>
+              <OnYourWorkouts
+                activity={view.incoming}
+                unit={app.weightUnit}
+                nowMs={serverNowMs}
+                marksSeen
+              />
               {live.length > 0 && <SectionTitle title="Training now" />}
               {live.map((f) => (
                 <LiveRow
@@ -303,16 +328,6 @@ export default function FriendsScreen() {
                   onReact={react}
                 />
               ))}
-              {reactions.length > 0 && (
-                <>
-                  <SectionTitle title="Claps on your PRs" />
-                  <IncomingReactions
-                    reactions={reactions}
-                    unit={app.weightUnit}
-                    nowMs={serverNowMs}
-                  />
-                </>
-              )}
               <SectionTitle title="This week" />
               <WeekStrip
                 letters={dayLetters(overview.dayBoundariesMs)}
@@ -410,8 +425,8 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
     <View style={styles.empty}>
       <Text role="heading">No friends yet</Text>
       <Text role="small">
-        Invite a friend to see when they train, follow their sets live and clap
-        for their PRs.
+        Invite a friend to see when they train, follow their sets live and react
+        to their workouts.
       </Text>
       <Button label="Invite a friend" kind="primary" onPress={onAdd} />
     </View>
@@ -419,10 +434,10 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
 }
 
 type Summarize = (
-  list: readonly { ownerId: string }[],
+  list: Parameters<typeof reactionSummary>[0],
 ) => ReturnType<typeof reactionSummary>;
 
-/** A friend's PR sets, each with a one-tap reaction. */
+/** A friend's PR sets, each with its reactions. */
 function PrRows({
   friend,
   workoutId,
@@ -441,6 +456,7 @@ function PrRows({
   onReact: (target: ReactionTarget) => void;
 }) {
   const styles = useStyles();
+  const [open, setOpen] = useState<Uuid | null>(null);
   const name = friend.owner.displayName;
   return prSets.map(({ set, exerciseId, reactions: list }) => {
     const exercise = exerciseId
@@ -448,24 +464,36 @@ function PrRows({
       : null;
     const value = setValueLabel(set, unit);
     const label = [exercise, value].filter(Boolean).join(" ");
+    const summary = reactions(list);
     return (
-      <View key={set.id} style={styles.prRow}>
-        {/* The name gives way before the numbers, which are the point. */}
-        <Text style={styles.prText}>
-          New best {exercise}
-          {value ? <Text style={styles.prValue}> {value}</Text> : null}
-        </Text>
-        <ReactionChip
-          label={`${name}'s ${label} PR`}
-          summary={reactions(list)}
-          onPress={() =>
-            onReact({
-              targetOwnerId: friend.owner.userId,
-              workoutId,
-              setId: set.id,
-            })
-          }
-        />
+      <View key={set.id}>
+        <View style={styles.prRow}>
+          {/* The name gives way before the numbers, which are the point. */}
+          <Text style={styles.prText}>
+            New best {exercise}
+            {value ? <Text style={styles.prValue}> {value}</Text> : null}
+          </Text>
+          <ReactionChip
+            label={`${name}'s ${label} PR`}
+            summary={summary}
+            open={open === set.id}
+            onPress={() => setOpen(open === set.id ? null : set.id)}
+          />
+        </View>
+        {open === set.id && (
+          <ReactionPicker
+            summary={summary}
+            onPick={(emoji) => {
+              setOpen(null);
+              onReact({
+                targetOwnerId: friend.owner.userId,
+                workoutId,
+                setId: set.id,
+                emoji,
+              });
+            }}
+          />
+        )}
       </View>
     );
   });
@@ -656,88 +684,6 @@ function FriendRow({
   );
 }
 
-interface ReactionGroup {
-  setId: Uuid;
-  first: IncomingReaction;
-  names: string[];
-}
-
-/** Reactions on the same set, newest set first, so three claps make one row. */
-function groupReactions(list: readonly IncomingReaction[]): ReactionGroup[] {
-  const bySet = new Map<Uuid, ReactionGroup>();
-  for (const r of list) {
-    const name = r.displayName?.trim() || "Friend";
-    const g = bySet.get(r.setId);
-    if (g) g.names.push(name);
-    else bySet.set(r.setId, { setId: r.setId, first: r, names: [name] });
-  }
-  return [...bySet.values()];
-}
-
-/** Friends' claps on your own PR sets, newest first (readIncomingReactions). */
-function IncomingReactions({
-  reactions,
-  unit,
-  nowMs,
-}: {
-  reactions: readonly IncomingReaction[];
-  unit: WeightUnit;
-  nowMs: number;
-}) {
-  const styles = useStyles();
-  const [all, setAll] = useState(false);
-  const groups = groupReactions(reactions);
-  const shown = all ? groups : groups.slice(0, REACTIONS_SHOWN);
-  return (
-    <View>
-      {shown.map(({ setId, first, names }, i) => {
-        const value = setValueLabel(first, unit);
-        const exercise = first.exerciseName ?? "Unknown exercise";
-        const what = [exercise, value].filter(Boolean).join(" ");
-        const kind = first.prKinds[0];
-        const when = whenLabel(
-          Date.parse(first.updatedAt ?? first.workoutStartedAt),
-          nowMs,
-        );
-        const who = namesLabel(names);
-        return (
-          <View
-            key={setId}
-            style={[styles.reactionRow, i > 0 && styles.divider]}
-            accessible
-            accessibilityLabel={`${who} clapped your ${what}${kind ? ` ${prKindLabel(kind)}` : ""}`}
-          >
-            <View style={styles.reactionBody}>
-              <Text numberOfLines={2}>
-                <Text style={styles.reactionWho}>{who}</Text> clapped your{" "}
-                {exercise}
-              </Text>
-              <Text role="small" numberOfLines={1}>
-                {[
-                  [kind ? prKindLabel(kind) : null, value]
-                    .filter(Boolean)
-                    .join(" "),
-                  first.workoutTitle.trim() || "Workout",
-                  when,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </Text>
-            </View>
-          </View>
-        );
-      })}
-      {groups.length > REACTIONS_SHOWN && (
-        <Button
-          kind="plain"
-          label={all ? "Show fewer" : `Show all ${groups.length}`}
-          onPress={() => setAll((a) => !a)}
-        />
-      )}
-    </View>
-  );
-}
-
 /** Finished workouts across friends, newest first, from the last two weeks only. */
 function ActivityList({
   items,
@@ -911,9 +857,6 @@ const useStyles = themedStyles((c) => ({
   prValue: { fontWeight: "600" },
   prCount: { fontSize: 14, fontWeight: "600" },
   divider: { borderTopWidth: 1, borderColor: c.line },
-  reactionRow: { paddingVertical: 10 },
-  reactionBody: { flex: 1, gap: 2 },
-  reactionWho: { fontWeight: "600" },
   activityRow: { flexDirection: "row", gap: 12, paddingVertical: 12 },
   activityBody: { flex: 1, gap: 2 },
   activityName: { flex: 1, fontWeight: "600" },

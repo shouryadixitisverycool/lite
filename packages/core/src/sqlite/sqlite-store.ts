@@ -486,9 +486,18 @@ function createSqliteTx(
 
     async listOutbox(limit) {
       check();
+      const rows = await db.all(`${OUTBOX_SELECT} ORDER BY seq LIMIT ?`, [
+        limit === undefined ? -1 : Math.max(0, limit),
+      ]);
+      return rows.map(decodeOutboxRow);
+    },
+
+    async listSendableOutbox(protocolVersion, limit) {
+      check();
+      // Unary + keeps the walk in seq order instead of using the index.
       const rows = await db.all(
-        "SELECT seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json FROM outbox ORDER BY seq LIMIT ?",
-        [limit === undefined ? -1 : Math.max(0, limit)],
+        `${OUTBOX_SELECT} WHERE +min_protocol <= ? ORDER BY seq LIMIT ?`,
+        [protocolVersion, limit === undefined ? -1 : Math.max(0, limit)],
       );
       return rows.map(decodeOutboxRow);
     },
@@ -504,7 +513,7 @@ function createSqliteTx(
       const fieldsJson = op.fields ? JSON.stringify(op.fields) : null;
       const result = count(
         await db.run(
-          "INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at, ancestry_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           [
             op.opId,
             op.entity,
@@ -513,6 +522,7 @@ function createSqliteTx(
             fieldsJson,
             op.createdAt,
             encodeOutboxAncestry(op),
+            op.minProtocol ?? 1,
           ],
         ),
       );
@@ -533,6 +543,9 @@ function createSqliteTx(
         ...(op.parentEntryId !== undefined
           ? { parentEntryId: op.parentEntryId }
           : {}),
+        ...(op.minProtocol !== undefined
+          ? { minProtocol: op.minProtocol }
+          : {}),
       };
       return entry;
     },
@@ -548,7 +561,7 @@ function createSqliteTx(
       const seq = Number(first.seq) - 1;
       count(
         await db.run(
-          "INSERT INTO outbox (seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO outbox (seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             seq,
             op.opId,
@@ -558,6 +571,7 @@ function createSqliteTx(
             op.fields ? JSON.stringify(op.fields) : null,
             op.createdAt,
             encodeOutboxAncestry(op),
+            op.minProtocol ?? 1,
           ],
         ),
       );
@@ -837,6 +851,9 @@ function createSqliteTx(
     },
   };
 }
+
+const OUTBOX_SELECT =
+  "SELECT seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol FROM outbox";
 
 const WATCH_INBOX_SELECT =
   "SELECT seq, msg_id, set_id, ok, reason, handled_at FROM watch_inbox";

@@ -2,6 +2,7 @@ import type {
   RoutineExerciseTemplate,
   Timestamp,
   Uuid,
+  Weekday,
 } from "../protocol/types.ts";
 import { compareByPosition } from "../workout/order.ts";
 import type { SqlDatabase } from "./driver.ts";
@@ -31,6 +32,8 @@ export interface RoutineSummary {
   setCount: number;
   /** Ordered unique exercise IDs (first-appearance order) for preview rendering. */
   exerciseIds: Uuid[];
+  /** Ascending. Empty means unscheduled. */
+  weekdays: Weekday[];
   syncError: boolean;
 }
 
@@ -52,6 +55,8 @@ export interface RoutineDetail {
   notes: string | null;
   updatedAt: Timestamp | null;
   exercises: RoutineExerciseTemplate[];
+  /** Ascending. Empty means unscheduled. */
+  weekdays: Weekday[];
   syncError: boolean;
 }
 
@@ -140,6 +145,7 @@ export async function readRoutines(
       exerciseCount,
       setCount,
       exerciseIds,
+      weekdays: routine.weekdays,
       syncError: routine.syncError,
     };
   });
@@ -193,6 +199,7 @@ export async function readRoutine(
     notes: stored.notes,
     updatedAt: stored.updatedAt,
     exercises: stored.exercises,
+    weekdays: stored.weekdays,
     syncError: stored.syncError,
   };
 }

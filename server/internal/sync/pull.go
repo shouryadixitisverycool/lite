@@ -652,7 +652,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 			 FROM profiles WHERE user_id = $1 AND rev `+cmp+` $2`,
 			owner, bound)
 		b.Queue(
-			`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises
+			`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays
 			 FROM routines WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 			owner, bound, entityLimit)
 		b.Queue(
@@ -807,7 +807,7 @@ func scanChunkRoutines(br pgx.BatchResults, dst *[]revRoutine) error {
 		var exJSON []byte
 		if err := rows.Scan(
 			&rr.row.ID, &rr.row.OwnerID, &rr.rev, &rr.deleted, &updatedAt,
-			&rr.row.Name, &rr.row.FolderID, &rr.row.Position, &rr.row.Notes, &exJSON,
+			&rr.row.Name, &rr.row.FolderID, &rr.row.Position, &rr.row.Notes, &exJSON, &rr.row.Weekdays,
 		); err != nil {
 			rows.Close()
 			return err

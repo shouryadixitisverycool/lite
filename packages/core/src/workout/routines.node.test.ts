@@ -28,6 +28,7 @@ import {
   startWorkoutFromRoutine,
   type Uuid,
   updateRoutine,
+  type Weekday,
 } from "../index.ts";
 import { inspectSqliteStore } from "../sqlite/testing.ts";
 
@@ -455,6 +456,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: maxName,
         folderId: missingFolderId,
         position: 0,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -486,6 +488,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: emojiName,
         folderId: null,
         position: 5,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -538,6 +541,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: "Dangling 1",
         folderId: deletedFolderId,
         position: 0,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -549,6 +553,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: "Dangling 2",
         folderId: deletedFolderId,
         position: 1,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -661,6 +666,42 @@ describe("routine CRUD, duplicate, and reorder", () => {
     ]);
 
     h.raw.close();
+  });
+
+  it("doesn't count the days towards the size of a routine", async () => {
+    const h = await openHarness();
+    const exercisesOf = (pad: number): RoutineExerciseTemplate[] =>
+      Array.from({ length: 16 }, (_, i) => ({
+        exerciseId: EX_DEADLIFT,
+        supersetGroup: null,
+        restSeconds: 120,
+        notes: "x".repeat(i === 0 ? pad : 850),
+        sets: [],
+      }));
+    const bytesOf = (pad: number) =>
+      JSON.stringify({
+        name: "Full",
+        folderId: null,
+        position: 0,
+        notes: null,
+        exercises: exercisesOf(pad),
+      }).length;
+    const exercises = exercisesOf(MAX_OP_FIELDS_BYTES - bytesOf(0));
+    const routineId = h.selfNextId();
+    await h.store.transaction((tx) =>
+      createRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId,
+        name: "Full",
+        exercises,
+        weekdays: [1, 2, 3, 4, 5, 6, 7],
+      }),
+    );
+    const outbox = await h.store.transaction((tx) => tx.listOutbox());
+    expect(JSON.stringify(outbox.at(-2)?.fields)).toHaveLength(
+      MAX_OP_FIELDS_BYTES,
+    );
+    expect(outbox.at(-1)?.fields).toEqual({ weekdays: [1, 2, 3, 4, 5, 6, 7] });
   });
 
   it("enforces all validation limits, MAX_OP_FIELDS_BYTES, and ownership checks", async () => {
@@ -1005,6 +1046,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: "Folder Routine At Int32 Max",
         folderId: maxFolderId,
         position: 2_147_483_647,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -1184,6 +1226,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
         name: "R3",
         folderId: null,
         position: 0,
+        weekdays: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -1589,5 +1632,123 @@ describe("startWorkoutFromRoutine", () => {
     expect(sawRoutinesFolderIndex).toBe(true);
 
     raw.close();
+  });
+});
+
+describe("routine weekdays", () => {
+  it("keeps days through folder moves, reorders, renames and workout starts, and copies them", async () => {
+    const h = await openHarness();
+    const id = h.selfNextId();
+    const second = h.selfNextId();
+    const folderId = h.selfNextId();
+    const copyId = h.selfNextId();
+    const days = async (routineId: Uuid) =>
+      (await readRoutine(h.driver, { ownerId: SELF, routineId }))?.weekdays;
+
+    await h.store.transaction(async (tx) => {
+      await createRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId: id,
+        name: "Push",
+        exercises: sampleExercises(),
+        weekdays: [4, 1],
+      });
+      await createRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId: second,
+        name: "Pull",
+        exercises: [],
+      });
+      await createRoutineFolder(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        folderId,
+        name: "Split",
+      });
+      await updateRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId: id,
+        folderId,
+        name: "Push A",
+      });
+    });
+    expect(await days(id)).toEqual([1, 4]);
+
+    await h.store.transaction(async (tx) => {
+      await deleteRoutineFolder(tx, h.selfWriter, { ownerId: SELF, folderId });
+      await reorderRoutines(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        orderedRoutineIds: [second, id],
+      });
+      await duplicateRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        sourceRoutineId: id,
+        routineId: copyId,
+      });
+      await startWorkoutFromRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId: id,
+        workoutId: h.selfNextId(),
+        startedAt: "2026-12-15T09:00:00.000Z",
+        nextId: h.selfNextId,
+      });
+    });
+    expect(await days(id)).toEqual([1, 4]);
+    expect(await days(copyId)).toEqual([1, 4]);
+    expect(await days(second)).toEqual([]);
+
+    // Only setting the days queues them, each time in an op of its own.
+    const dayOps = h.inspector
+      .getOutbox()
+      .filter((op) => op.fields && "weekdays" in op.fields);
+    expect(dayOps.map((op) => [op.rowId, op.fields])).toEqual([
+      [id, { weekdays: [1, 4] }],
+      [copyId, { weekdays: [1, 4] }],
+    ]);
+    h.raw.close();
+  });
+
+  it("writes days only when they change, apart from other edits, and rejects bad ones", async () => {
+    const h = await openHarness();
+    const routineId = h.selfNextId();
+    await h.store.transaction((tx) =>
+      createRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        routineId,
+        name: "Push",
+        exercises: [],
+        weekdays: [1, 4],
+      }),
+    );
+    const update = (name: string, weekdays: Weekday[]) =>
+      h.store.transaction((tx) =>
+        updateRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId,
+          name,
+          weekdays,
+        }),
+      );
+    const before = h.inspector.getOutbox().length;
+    await update("Push", [4, 1]);
+    expect(
+      h.inspector
+        .getOutbox()
+        .slice(before)
+        .some((op) => op.fields && "weekdays" in op.fields),
+    ).toBe(false);
+
+    const next = h.inspector.getOutbox().length;
+    await update("Push B", []);
+    const ops = h.inspector.getOutbox().slice(next);
+    expect(ops).toHaveLength(2);
+    expect(ops[0]?.fields).not.toHaveProperty("weekdays");
+    expect(ops[1]?.fields).toEqual({ weekdays: [] });
+
+    for (const bad of [[1, 1], [0], [8], [1.5]]) {
+      await expect(update("Push", bad as Weekday[])).rejects.toMatchObject({
+        reason: "invalid_weekdays",
+      });
+    }
+    h.raw.close();
   });
 });

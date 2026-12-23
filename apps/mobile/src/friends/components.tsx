@@ -1,10 +1,11 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { REACTION_EMOJI, type ReactionEmoji } from "@lite/core";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
-import { Icon } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
-import { namesLabel, type ReactionSummary } from "./logic";
+import { type ReactionSummary, reactedLabel } from "./logic";
 
 export { Button } from "@/ui/button";
 
@@ -136,45 +137,176 @@ export function SectionTitle({ title }: { title: string }) {
   );
 }
 
+/** A 40 tall control that opens the six emoji. Filled in `ink` once you've reacted. */
+function EmojiChip({
+  on,
+  ...props
+}: {
+  on: boolean;
+  open: boolean;
+  onPress: () => void;
+  label: string;
+  hint?: string | undefined;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      haptic="tap"
+      onPress={props.onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on, expanded: props.open }}
+      accessibilityLabel={props.label}
+      accessibilityHint={props.hint}
+      style={[styles.chip, on && styles.chipOn]}
+    >
+      {props.children}
+    </Pressable>
+  );
+}
+
 /**
- * One-tap clap on a friend's PR set: "Clap", or "Clapped" filled in `ink`
- * once you have. A second tap takes it back. The count follows in Small, and
- * the hint says who clapped, for screen readers.
+ * The reactions on a friend's set as one chip: a smiley, or the emoji used and
+ * how many people reacted. The caller shows `ReactionPicker` under the row
+ * while `open`.
  */
 export function ReactionChip({
   summary,
+  open,
   onPress,
   label,
 }: {
   summary: ReactionSummary;
+  open: boolean;
   onPress: () => void;
-  /** What the PR was, like "Bench press 65 kg × 5". */
+  /** What the set was, like "Bench press 65 kg × 5 PR". */
   label: string;
 }) {
   const styles = useStyles();
-  const who = namesLabel(summary.names);
-  const on = summary.reactedByMe;
+  const on = summary.mine !== null;
   return (
-    <Pressable
+    <EmojiChip
+      on={on}
+      open={open}
       onPress={onPress}
-      hitSlop={6}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-      accessibilityLabel={
-        on ? `Take back your clap on ${label}` : `Clap for ${label}`
-      }
-      accessibilityHint={who ? `Clapped: ${who}` : undefined}
-      style={[styles.chip, on && styles.chipOn]}
+      label={on ? `Change your reaction to ${label}` : `React to ${label}`}
+      hint={reactedLabel(summary.groups) || undefined}
     >
-      <Text style={[styles.chipText, on && styles.chipOnText]}>
-        {on ? "Clapped" : "Clap"}
-      </Text>
+      {summary.count === 0 ? (
+        <Icon name="mood" size="small" />
+      ) : (
+        <>
+          <Text style={styles.chipEmoji}>
+            {summary.groups
+              .slice(0, 3)
+              .map((g) => g.emoji)
+              .join("")}
+          </Text>
+          <Text style={[styles.chipText, on && styles.chipOnText]}>
+            {summary.count}
+          </Text>
+        </>
+      )}
+    </EmojiChip>
+  );
+}
+
+/** The six emoji, with yours marked, and who picked what. Tapping yours takes it back. */
+export function ReactionPicker({
+  summary,
+  onPick,
+}: {
+  summary: ReactionSummary;
+  onPick: (emoji: ReactionEmoji) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.picker}>
+      <View style={styles.pickerRow}>
+        {REACTION_EMOJI.map((emoji) => {
+          const on = emoji === summary.mine;
+          return (
+            <Pressable
+              key={emoji}
+              onPress={() => onPick(emoji)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={
+                on ? `Take back ${emoji}` : `React with ${emoji}`
+              }
+              style={[styles.pickerEmoji, on && styles.pickerEmojiOn]}
+            >
+              <Text style={styles.pickerText}>{emoji}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {summary.count > 0 && (
-        <Text role="small" style={on && styles.chipOnText}>
-          {summary.count}
+        <Text role="small" style={styles.pickerNames}>
+          {summary.groups
+            .map((g) => `${g.emoji} ${g.names.join(", ")}`)
+            .join("   ")}
         </Text>
       )}
-    </Pressable>
+    </View>
+  );
+}
+
+/** The reactions on a friend's whole workout: a chip per emoji, then React until you have. */
+export function WorkoutReactions({
+  summary,
+  onReact,
+}: {
+  summary: ReactionSummary;
+  onReact: (emoji: ReactionEmoji) => void;
+}) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen((o) => !o);
+  return (
+    <View>
+      <View style={styles.reactions}>
+        {summary.groups.map((g) => {
+          const on = g.emoji === summary.mine;
+          return (
+            <EmojiChip
+              key={g.emoji}
+              on={on}
+              open={open}
+              onPress={toggle}
+              label={reactedLabel([g])}
+              hint={on ? "Changes your reaction" : "Shows the reactions"}
+            >
+              <Text style={styles.chipEmoji}>{g.emoji}</Text>
+              <Text style={[styles.chipText, on && styles.chipOnText]}>
+                {g.names.length}
+              </Text>
+            </EmojiChip>
+          );
+        })}
+        {summary.mine === null && (
+          <EmojiChip
+            on={false}
+            open={open}
+            onPress={toggle}
+            label="React to this workout"
+          >
+            <Icon name="mood" size="small" />
+            <Text style={styles.chipText}>React</Text>
+          </EmojiChip>
+        )}
+      </View>
+      {open && (
+        <ReactionPicker
+          summary={summary}
+          onPick={(emoji) => {
+            setOpen(false);
+            onReact(emoji);
+          }}
+        />
+      )}
+    </View>
   );
 }
 
@@ -313,7 +445,7 @@ export function Segmented<T extends string>({
   onChange,
   label,
 }: {
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; icon?: IconName }[];
   value: T;
   onChange: (value: T) => void;
   /** What the choice is, for screen readers: "Time range". */
@@ -334,6 +466,13 @@ export function Segmented<T extends string>({
             accessibilityLabel={o.label}
             style={[styles.segment, on && styles.segmentOn]}
           >
+            {o.icon && (
+              <Icon
+                name={o.icon}
+                size="small"
+                color={on ? "onPrimary" : "text"}
+              />
+            )}
             <Text
               style={[styles.segmentText, on && styles.segmentOnText]}
               numberOfLines={1}
@@ -414,6 +553,8 @@ const useStyles = themedStyles((c, dark) => ({
   segmented: { flexDirection: "row", gap: 8 },
   segment: {
     flex: 1,
+    flexDirection: "row",
+    gap: 6,
     minHeight: 40,
     borderRadius: 8,
     alignItems: "center",
@@ -425,7 +566,7 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: dark ? c.secondary : undefined,
   },
   segmentOn: { backgroundColor: c.primary, borderColor: c.primary },
-  segmentText: { fontSize: 14, fontWeight: "600" },
+  segmentText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   segmentOnText: { color: c.onPrimary },
   linkRow: {
     flexDirection: "row",
@@ -455,8 +596,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     gap: 6,
     minHeight: 40,
-    // Wide enough for "Clapped" and a count, so clapping doesn't shift the row.
-    minWidth: 76,
+    minWidth: 44,
     paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1.5,
@@ -467,6 +607,27 @@ const useStyles = themedStyles((c, dark) => ({
   chipOn: { backgroundColor: c.primary, borderColor: c.primary },
   chipText: { fontSize: 14, fontWeight: "600" },
   chipOnText: { color: c.onPrimary },
+  chipEmoji: { fontSize: 18, lineHeight: 24 },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  picker: {
+    marginTop: 8,
+    padding: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.surface,
+  },
+  pickerRow: { flexDirection: "row" },
+  pickerEmoji: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pickerEmojiOn: { backgroundColor: c.secondary },
+  pickerText: { fontSize: 26, lineHeight: 34 },
+  pickerNames: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 },
   badge: {
     borderRadius: 8,
     paddingHorizontal: 6,

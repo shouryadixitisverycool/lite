@@ -58,7 +58,10 @@ export interface LiveClientOptions {
   baseUrl: string;
   getToken: () => string | null | Promise<string | null>;
   createSocket: LiveSocketFactory;
+  /** Sent when `getProtocolVersion` is absent. Defaults to PROTOCOL_VERSION. */
   protocolVersion?: number;
+  /** Read on each connect. Wire it to `SyncEngine.getLiveProtocolVersion()`. */
+  getProtocolVersion?: () => number | Promise<number>;
   connectTimeoutMs?: number;
   heartbeatTimeoutMs?: number;
   backoffBaseMs?: number;
@@ -86,6 +89,21 @@ export interface LiveClientOptions {
    * server is reachable. Wire it to `SyncEngine.noteServerReachable()`.
    */
   onAlive?: () => void;
+  /**
+   * Called with `v` from each `hello`, before its nudge. Wire it to
+   * `SyncEngine.noteServerVersion()`.
+   */
+  onHelloVersion?: (version: number) => void;
+  /**
+   * Called when the server refuses the version sent (4400 or 4426). Return a
+   * promise to reconnect, with backoff, once it settles. Return null to stop.
+   * Without this callback both codes stop the client. Wire it to
+   * `SyncEngine.handleLiveVersionRefused()`.
+   */
+  onVersionRefused?: (
+    code: number,
+    sentVersion: number,
+  ) => Promise<unknown> | null;
   onTerminalClose?: (reason: LiveTerminalReason, code: number) => void;
   onStatusChange?: (status: LiveClientStatus) => void;
 }
@@ -136,14 +154,17 @@ function terminalReasonForCloseCode(code: number): LiveTerminalReason | null {
  * State machine for the GET /v1/live nudge WebSocket.
  * Nudges on the leading edge of `hello` and `changed`, folds messages that arrive
  * during the nudge's cycle or the short window after it into one follow-up, enforces
- * the 50s silence timeout, stops on 4401/4426/4400, and reconnects with jittered
- * backoff up to 60s.
+ * the 50s silence timeout, and reconnects with jittered backoff up to 60s. It
+ * stops on 4401, and on 4426 or 4400 unless `onVersionRefused` says to go on.
  */
 export class LiveClient {
   private readonly url: string;
   private readonly getToken: () => string | null | Promise<string | null>;
   private readonly createSocket: LiveSocketFactory;
   private readonly protocolVersion: number;
+  private readonly getProtocolVersion: LiveClientOptions["getProtocolVersion"];
+  private readonly onHelloVersion: LiveClientOptions["onHelloVersion"];
+  private readonly onVersionRefused: LiveClientOptions["onVersionRefused"];
   private readonly debounceMs: number;
   private readonly connectTimeoutMs: number;
   private readonly heartbeatTimeoutMs: number;
@@ -186,6 +207,9 @@ export class LiveClient {
     this.getToken = options.getToken;
     this.createSocket = options.createSocket;
     this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
+    this.getProtocolVersion = options.getProtocolVersion;
+    this.onHelloVersion = options.onHelloVersion;
+    this.onVersionRefused = options.onVersionRefused;
     this.debounceMs = options.debounceMs ?? LIVE_DEBOUNCE_MS;
     this.connectTimeoutMs =
       options.connectTimeoutMs ?? CLIENT_CONNECT_TIMEOUT_MS;
@@ -293,6 +317,28 @@ export class LiveClient {
     }
   }
 
+  private emitHelloVersion(version: unknown): void {
+    if (typeof version !== "number") {
+      return;
+    }
+    try {
+      this.onHelloVersion?.(version);
+    } catch {
+      // Isolate observer exceptions.
+    }
+  }
+
+  private askAboutRefusal(
+    code: number,
+    sentVersion: number,
+  ): Promise<unknown> | null {
+    try {
+      return this.onVersionRefused?.(code, sentVersion) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private setStatus(next: LiveClientStatus): void {
     if (this.status !== next) {
       this.status = next;
@@ -318,8 +364,12 @@ export class LiveClient {
     this.setStatus("connecting");
 
     let token: string | null;
+    let version = this.protocolVersion;
     try {
       token = await this.getToken();
+      if (this.getProtocolVersion) {
+        version = await this.getProtocolVersion();
+      }
     } catch {
       if (this.desiredConnected && gen === this.generation) {
         this.scheduleReconnect();
@@ -341,7 +391,7 @@ export class LiveClient {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
-      [PROTOCOL_HEADER]: String(this.protocolVersion),
+      [PROTOCOL_HEADER]: String(version),
     };
 
     let ws: LiveSocket;
@@ -389,6 +439,7 @@ export class LiveClient {
         this.reachableKickUsed = false;
         this.pendingReachableKick = false;
         this.pendingHello = true;
+        this.emitHelloVersion((msg as { v?: unknown }).v);
         this.scheduleNudge();
       } else if (
         msg.t === "changed" &&
@@ -415,6 +466,24 @@ export class LiveClient {
       this.clearHeartbeatTimer();
 
       const terminal = terminalReasonForCloseCode(event.code);
+      const recheck =
+        terminal === "protocol_too_old" || terminal === "protocol_too_new"
+          ? this.askAboutRefusal(event.code, version)
+          : null;
+      if (gen !== this.generation) {
+        // The callback disconnected.
+        return;
+      }
+      if (recheck !== null && this.desiredConnected) {
+        this.setStatus("reconnecting");
+        const reconnect = () => {
+          if (gen === this.generation && this.desiredConnected) {
+            this.scheduleReconnect();
+          }
+        };
+        recheck.then(reconnect, reconnect);
+        return;
+      }
       if (terminal !== null) {
         this.desiredConnected = false;
         this.pendingReachableKick = false;

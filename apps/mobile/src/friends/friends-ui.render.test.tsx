@@ -37,6 +37,7 @@ import {
   type AlertButton,
   Animated,
   AppState,
+  Clipboard,
   Share,
   StyleSheet,
 } from "react-native";
@@ -48,6 +49,8 @@ let mockSqliteDb: DatabaseSync | null = null;
 // When set, the friends screen's reads wait for it, so a test can look at the
 // screen between a sync cycle and the re-read it triggers.
 let mockOverviewGate: Promise<void> | null = null;
+// The same for the line on Home. A rejected one makes that read fail.
+let mockBoostsGate: Promise<void> | null = null;
 
 jest.mock("@lite/core", () => {
   const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
@@ -58,6 +61,10 @@ jest.mock("@lite/core", () => {
     ) => {
       if (mockOverviewGate) await mockOverviewGate;
       return actual.readFriendsOverview(...args);
+    },
+    readBoosts: async (...args: Parameters<typeof actual.readBoosts>) => {
+      if (mockBoostsGate) await mockBoostsGate;
+      return actual.readBoosts(...args);
     },
   };
 });
@@ -257,6 +264,8 @@ function initialServer() {
     invitePreviewStatus: 200,
     /** How far the server's clock runs ahead of the device's. */
     clockOffsetMs: 0,
+    /** Authors who aren't your friends. */
+    people: [] as PullResponse["people"],
     /** When set, accept responses wait for it, so a test can tap twice mid-request. */
     holdAccept: null as Promise<void> | null,
     /** The same for unfriend responses. */
@@ -265,6 +274,11 @@ function initialServer() {
     holdPull: null as Promise<void> | null,
     /** Pulls answer 503 while set, like a server having a bad minute. */
     failPulls: false,
+    /** The same for pushes. */
+    failPushes: false,
+    /** Comments on these are refused, as on a workout that went private. */
+    closedWorkouts: new Set<Uuid>(),
+    deleted: [] as PullResponse["deleted"],
     /** Who accepting INVITE_TOKEN makes you friends with. */
     inviter: { userId: SAM, displayName: "Sam" },
   };
@@ -315,8 +329,31 @@ function storeReaction(
     ownerId: USER_ID,
     setId: setId ?? old?.setId ?? null,
     updatedAt: new Date().toISOString(),
-    emoji: "👏",
+    emoji: op.fields.emoji ?? old?.emoji ?? "👏",
   });
+}
+
+/** The same for comments. False when the server refuses it. */
+function storeComment(
+  server: ReturnType<typeof initialServer>,
+  op: PushRequest["ops"][number],
+): boolean {
+  if (op.entity !== "comment") return true;
+  if (op.kind === "delete") {
+    for (const w of server.workouts)
+      w.comments = w.comments.filter((c) => c.id !== op.id);
+    return true;
+  }
+  const { workoutId, text } = op.fields;
+  const target = server.workouts.find((w) => w.id === workoutId);
+  if (!target || server.closedWorkouts.has(target.id)) return false;
+  target.comments.push({
+    id: op.id,
+    ownerId: USER_ID,
+    text: text ?? "",
+    createdAt: new Date().toISOString(),
+  });
+  return true;
 }
 
 function installFakeServer() {
@@ -351,15 +388,28 @@ function installFakeServer() {
           minProtocolVersion: PROTOCOL_VERSION,
         });
       if (url.pathname === "/v1/sync/push" && method === "POST") {
+        if (server.failPushes) return json(503, { error: "unavailable" });
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
         rev += 1;
+        const refused = new Set<Uuid>();
         for (const op of req.ops) {
           pushedEntities.push(op.entity);
           if (op.entity === "reaction") storeReaction(server.workouts, op);
+          if (!storeComment(server, op)) refused.add(op.opId);
         }
         const res: PushResponse = {
           rev,
-          results: req.ops.map((op) => ({ opId: op.opId, status: "applied" })),
+          results: req.ops.map((op) =>
+            refused.has(op.opId)
+              ? {
+                  opId: op.opId,
+                  status: "rejected",
+                  code: "forbidden",
+                  message: "no",
+                  current: null,
+                }
+              : { opId: op.opId, status: "applied" },
+          ),
         };
         return json(200, res);
       }
@@ -376,8 +426,8 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          people: [],
-          deleted: [],
+          people: server.people,
+          deleted: server.deleted,
           cursor: String(++rev),
           hasMore: false,
           reset: false,
@@ -471,8 +521,16 @@ function opacityAround(text: string): unknown {
 
 const reactionRow = (setId: Uuid) =>
   mockSqliteDb
-    ?.prepare("SELECT removed FROM reactions WHERE set_id = ? AND owner_id = ?")
-    .get(setId, USER_ID) as { removed: number } | undefined;
+    ?.prepare(
+      "SELECT emoji, removed FROM reactions WHERE set_id = ? AND owner_id = ?",
+    )
+    .get(setId, USER_ID) as { emoji: string; removed: number } | undefined;
+
+/** Opens the six emoji with the button called `chip` and taps one. */
+async function pickEmoji(chip: string, choice: string) {
+  await fireEvent.press(await screen.findByRole("button", { name: chip }));
+  await fireEvent.press(await screen.findByRole("button", { name: choice }));
+}
 
 describe("friends and live follow-along", () => {
   let consoleErrors: string[] = [];
@@ -483,6 +541,7 @@ describe("friends and live follow-along", () => {
 
   beforeEach(() => {
     mockOverviewGate = null;
+    mockBoostsGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -596,35 +655,30 @@ describe("friends and live follow-along", () => {
       ).queryAllByRole("button"),
     ).toHaveLength(0);
 
-    // One tap reacts: written to SQLite, queued for push, shown at once.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Clap for Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    // React offers the six emoji. Picking one is written to SQLite, queued for push and shown at once.
+    const pr = "Jun's Incline Dumbbell Press 65 kg × 5 PR";
+    expect(screen.queryByRole("button", { name: /^React with / })).toBeNull();
+    await pickEmoji(`React to ${pr}`, "React with 🔥");
     expect(
       await screen.findByRole("button", {
-        name: "Take back your clap on Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: `Change your reaction to ${pr}`,
       }),
     ).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy();
-    expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
+    expect(screen.getByText("🔥")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^React with / })).toBeNull();
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "🔥", removed: 0 });
     await waitFor(() => expect(net.pushedEntities).toContain("reaction"));
 
-    // A second tap takes it back.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Take back your clap on Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    // Another emoji replaces it, and yours again takes it back.
+    await pickEmoji(`Change your reaction to ${pr}`, "React with 💪");
+    expect(await screen.findByText("💪")).toBeTruthy();
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "💪", removed: 0 });
+    await pickEmoji(`Change your reaction to ${pr}`, "Take back 💪");
     expect(
-      await screen.findByRole("button", {
-        name: "Clap for Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
+      await screen.findByRole("button", { name: `React to ${pr}` }),
     ).toBeTruthy();
-    expect(screen.queryByText("1")).toBeNull();
     // Once the push lands, the next pull leaves it out and the row goes too.
-    expect(reactionRow(JUN_PR_SET)).not.toEqual({ removed: 0 });
+    expect(reactionRow(JUN_PR_SET)?.removed).not.toBe(0);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -1005,17 +1059,165 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("Push")).toBeTruthy();
     expect(screen.getByText("Zercher carry")).toBeTruthy();
     expect(screen.getByLabelText("New best")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Clap for Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    const pr = "Incline Dumbbell Press 65 kg × 5 PR";
+    await pickEmoji(`React to ${pr}`, "React with 👏");
     expect(
       await screen.findByRole("button", {
-        name: "Take back your clap on Incline Dumbbell Press 65 kg × 5 PR",
+        name: `Change your reaction to ${pr}`,
       }),
     ).toBeTruthy();
-    expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "👏", removed: 0 });
+    // Sets without a record or a reaction don't offer one.
+    expect(
+      screen.getAllByRole("button", { name: /reaction to|^React to / }),
+    ).toHaveLength(2);
+  });
+
+  it("reacts to a whole workout beside people who aren't your friends", async () => {
+    const jun = net.server.workouts[1];
+    const plainSet = jun?.entries[0]?.sets[0];
+    if (!jun || !plainSet) throw new Error("fixture");
+    const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
+    net.server.people = [{ userId: DEE, displayName: "Dee" }];
+    jun.reactions = [
+      { ownerId: MIRA, setId: null, emoji: "🔥" },
+      { ownerId: DEE, setId: null, emoji: "🔥" },
+      { ownerId: DEE, setId: plainSet.id, emoji: "🤯" },
+    ].map((r, i) => ({
+      id: `0193c8a1-0000-7000-8000-0000000000a${i}`,
+      updatedAt: ago(60 - i),
+      ...r,
+    }));
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+
+    const theirs = "Mira and Dee reacted 🔥";
+    expect(await screen.findByRole("button", { name: theirs })).toBeTruthy();
+    // Someone already reacted to this set, so it offers one without a record.
+    expect(
+      screen.getByRole("button", {
+        name: "React to Incline Dumbbell Press 60 kg × 8",
+      }),
+    ).toBeTruthy();
+
+    // Dee is a name in the list, with nothing to open.
+    await fireEvent.press(screen.getByRole("button", { name: theirs }));
+    expect(await screen.findByText("🔥 Mira, Dee")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dee" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "React with 🔥" }),
+    );
+    const ours = "Mira, Dee and You reacted 🔥";
+    expect(await screen.findByRole("button", { name: ours })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "React to this workout" }),
+    ).toBeNull();
+    const saved = () =>
+      mockSqliteDb
+        ?.prepare(
+          "SELECT set_id, emoji, removed FROM reactions WHERE workout_id = ? AND owner_id = ?",
+        )
+        .get(JUN_WORKOUT, USER_ID);
+    expect(saved()).toEqual({ set_id: null, emoji: "🔥", removed: 0 });
+
+    await pickEmoji(ours, "Take back 🔥");
+    expect(
+      await screen.findByRole("button", { name: "React to this workout" }),
+    ).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  const typeComment = async (text: string) =>
+    fireEvent.changeText(await screen.findByLabelText("Add a comment"), text);
+  const postButton = () => screen.getByRole("button", { name: "Post comment" });
+
+  it("comments on a friend's workout offline, sends it later and deletes it", async () => {
+    const jun = net.server.workouts[1];
+    if (!jun) throw new Error("fixture");
+    jun.comments = [
+      {
+        id: "0193c8a1-0000-7000-8000-0000000000a9",
+        ownerId: MIRA,
+        text: "65 for five?",
+        createdAt: ago(120),
+      },
+    ];
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    const theirs = "Mira, 2 h: 65 for five?";
+    // Someone else's on a friend's workout can only be copied.
+    await fireEvent.press(await screen.findByRole("button", { name: theirs }));
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+
+    // Blank or too long can't be sent. An emoji counts as one character.
+    await typeComment("  ");
+    expect(postButton()).toBeDisabled();
+    await typeComment("💪".repeat(501));
+    expect(screen.getByText("501 of 500")).toBeTruthy();
+    expect(postButton()).toBeDisabled();
+    await typeComment("💪".repeat(500));
+    expect(postButton()).toBeEnabled();
+
+    net.server.failPushes = true;
+    await typeComment(" Leg day tomorrow then. ");
+    await fireEvent.press(postButton());
+    expect(
+      await screen.findByRole("button", {
+        name: "You, Sending: Leg day tomorrow then.",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Add a comment").props.value).toBe("");
+
+    net.server.failPushes = false;
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    await net.changed(JUN);
+    const posted = await screen.findByRole("button", {
+      name: /^You, (now|\d min): Leg day tomorrow then\.$/,
+    });
+    expect(jun.comments).toHaveLength(2);
+
+    await fireEvent.press(posted);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Delete comment" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^You, / })).toBeNull(),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(5_000));
+    expect(jun.comments).toHaveLength(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("gives back a comment that wasn't posted, also after leaving and reopening the app", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    const text = "Leg day tomorrow then.";
+    await typeComment(text);
+    // Jun hides the workout before the comment gets there.
+    net.server.closedWorkouts.add(JUN_WORKOUT);
+    net.server.workouts = net.server.workouts.filter(
+      (w) => w.id !== JUN_WORKOUT,
+    );
+    net.server.deleted = [{ entity: "workout", id: JUN_WORKOUT, ownerId: JUN }];
+    await fireEvent.press(postButton());
+    await net.changed(JUN);
+    expect(
+      await screen.findByText("This workout is no longer available."),
+    ).toBeTruthy();
+    expect(screen.getByText("Not posted")).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
+
+    // It's on the friends screen too, since the workout can't be opened any more.
+    await cleanup();
+    await open("/friends");
+    expect(await screen.findByText(text)).toBeTruthy();
+    const copy = jest.spyOn(Clipboard, "setString");
+    await fireEvent.press(screen.getByRole("button", { name: "Copy text" }));
+    expect(copy).toHaveBeenCalledWith(text);
+    await fireEvent.press(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(text)).toBeNull();
+    await waitFor(() =>
+      expect(mockKvStore.has("unposted-comments")).toBe(false),
+    );
   });
 
   it("removes a friend after confirming", async () => {
@@ -1317,7 +1519,7 @@ describe("friends and live follow-along", () => {
       const liveSet = live?.entries[0]?.sets[1];
       if (!live || !liveSet) throw new Error("fixture");
       liveSet.prKinds = ["weight"];
-      // Your own PR, which Mira and Jun clapped for.
+      // Your own PR, which Mira and Jun reacted to.
       const mine = finished(USER_ID, "Upper", 2, [
         [exerciseId("Incline Dumbbell Press"), 50, 6],
       ]);
@@ -1340,36 +1542,119 @@ describe("friends and live follow-along", () => {
           name: "Mira is training now, Legs. Barbell Squat, 2 sets done",
         }),
       ).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", {
-          name: "Clap for Mira's Barbell Squat 80 kg × 5 PR",
-        }),
-      );
+      const pr = "Mira's Barbell Squat 80 kg × 5 PR";
+      await pickEmoji(`React to ${pr}`, "React with 🤯");
       expect(
         await screen.findByRole("button", {
-          name: "Take back your clap on Mira's Barbell Squat 80 kg × 5 PR",
+          name: `Change your reaction to ${pr}`,
         }),
       ).toBeTruthy();
-      expect(reactionRow(liveSet.id)).toEqual({ removed: 0 });
+      expect(reactionRow(liveSet.id)).toEqual({ emoji: "🤯", removed: 0 });
 
-      // Both claps on your set make one row.
-      expect(screen.getByText("Claps on your PRs")).toBeTruthy();
+      // Newest first, each with its emoji. What the first sync brings isn't new.
+      expect(screen.getByText("On your workouts")).toBeTruthy();
       expect(
-        screen.getByLabelText(
-          "Jun and Mira clapped your Incline Dumbbell Press 50 kg × 6 Weight PR",
-        ),
+        screen.getByRole("button", {
+          name: "Jun reacted 👏. Incline Dumbbell Press 50 kg × 6, Upper, 29 min",
+        }),
       ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
 
       // The activity tab lists finished workouts, newest first.
       await fireEvent.press(screen.getByRole("tab", { name: "Activity 1" }));
       expect(
         await screen.findByRole("button", { name: /^Jun, Push, Yesterday/ }),
       ).toBeTruthy();
-      expect(screen.queryByText("Reactions to your PRs")).toBeNull();
+      expect(screen.queryByText("On your workouts")).toBeNull();
       expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
     });
 
-    it("shows times on a clapped set and in a friend's best times", async () => {
+    it("lists what people left on your workouts, and clears the dots once you've seen them all", async () => {
+      const mine = finished(USER_ID, "Upper", 2, [
+        [exerciseId("Incline Dumbbell Press"), 50, 6],
+      ]);
+      net.server.workouts.push(mine);
+      const router = await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(screen.queryByText("On your workouts")).toBeNull();
+
+      // Four arrive while the screen is open. Dee isn't your friend.
+      const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
+      net.server.people = [{ userId: DEE, displayName: "Dee" }];
+      mine.reactions = [
+        {
+          id: nextUuid(),
+          ownerId: MIRA,
+          updatedAt: ago(4),
+          setId: null,
+          emoji: "💪",
+        },
+      ];
+      mine.comments = [
+        { ownerId: JUN, text: "Dinner is on you." },
+        { ownerId: DEE, text: "Nice." },
+        { ownerId: JUN, text: "When?" },
+      ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i), ...c }));
+      await net.changed(USER_ID);
+      const oldest = /^New\. Mira reacted 💪\. Upper, 2 days ago, 4 min$/;
+      expect(
+        await screen.findByRole("button", {
+          name: /^New\. Dee commented: Nice\. ?\. Upper, 2 days ago, 2 min$/,
+        }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: oldest })).toBeNull();
+
+      // The fourth was behind "Show all", so leaving clears nothing.
+      const leaveAndReturn = async () => {
+        await act(async () => appRouter.push("/leaderboards"));
+        await waitFor(() => expect(router.getPathname()).toBe("/leaderboards"));
+        await act(async () => appRouter.back());
+        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+        await act(() => jest.advanceTimersByTimeAsync(100));
+      };
+      await leaveAndReturn();
+      expect(screen.getAllByRole("button", { name: /^New\. / })).toHaveLength(
+        3,
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Show all 4" }));
+      expect(screen.getByRole("button", { name: oldest })).toBeTruthy();
+      await leaveAndReturn();
+      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
+
+      // A row opens the workout.
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Mira reacted 💪/ }),
+      );
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/history/${mine.id}`),
+      );
+    });
+
+    it("lists every new one when there are more than the usual 30", async () => {
+      const mine = finished(USER_ID, "Upper", 2, [
+        [exerciseId("Incline Dumbbell Press"), 50, 6],
+      ]);
+      net.server.workouts.push(mine);
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      mine.comments = Array.from({ length: 35 }, (_, i) => ({
+        id: nextUuid(),
+        ownerId: JUN,
+        text: `Comment ${i}`,
+        createdAt: ago(40 - i),
+      }));
+      await net.changed(USER_ID);
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Show all 35" }),
+      );
+      expect(
+        screen.getByRole("button", {
+          name: /^New\. Jun commented: Comment 0\./,
+        }),
+      ).toBeTruthy();
+    });
+
+    it("shows times on a set someone reacted to and in a friend's best times", async () => {
       const plank = exerciseId("Plank");
       const hold = (workout: PullWorkout, durationS: number) => {
         const only = workout.entries[0]?.sets[0];
@@ -1395,7 +1680,9 @@ describe("friends and live follow-along", () => {
 
       await open("/friends");
       expect(
-        await screen.findByLabelText("Mira clapped your Plank 1:35"),
+        await screen.findByRole("button", {
+          name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+        }),
       ).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: "Jun's profile" }),
@@ -1801,6 +2088,233 @@ describe("friends and live follow-along", () => {
         readSpy.mockRestore();
         releaseOlder();
       }
+    });
+
+    it("opens your month from Home, steps back a month, and opens the year", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(
+        // Private ones count in your own recap.
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]], { private: true }),
+        finished(USER_ID, "Push", 5, [[bench, 50, 5]]),
+        finished(USER_ID, "Push", 40, [[bench, 40, 5]]),
+      );
+      const router = await open("/");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "June so far" }),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/recap"));
+      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
+      expect(screen.getByText("Compared with 1 to 15 May")).toBeTruthy();
+      expect(screen.getByLabelText("Trained on 2 days: 10, 12")).toBeTruthy();
+      expect(
+        screen.getByLabelText("Incline Dumbbell Press: 60 kg × 5"),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Previous month" }),
+      );
+      expect(await screen.findByLabelText("1 workout")).toBeTruthy();
+      expect(screen.getByText("Your first month")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Previous month" }),
+      ).toBeDisabled();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "2026 so far" }),
+      );
+      expect(await screen.findByLabelText("3 workouts")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "June, 2 days trained" }),
+      );
+      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
+    });
+
+    it("shows the group's month with names and leaves private workouts out, also your own", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      const long = "Maximiliana Featherstonehaugh";
+      net.server.owners = net.server.owners.map((o) =>
+        o.userId === MIRA ? { ...o, displayName: long } : o,
+      );
+      net.server.workouts.push(
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]]),
+        finished(USER_ID, "Secret", 4, [[bench, 200, 5]], { private: true }),
+        finished(MIRA, "Push", 3, [[bench, 30, 5]]),
+      );
+      await open("/recap?year=2026&month=6");
+      expect(await screen.findByLabelText("2 workouts")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "June, all of you" }),
+      );
+      // Mira's other workout is still running, so it isn't counted.
+      expect(
+        await screen.findByLabelText(
+          "3 workouts between the three of you, on 2 days",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("You: 1 workout")).toBeTruthy();
+      expect(screen.getByLabelText(`${long}: 1 workout`)).toBeTruthy();
+      // With the private one you would have 2,600 kg.
+      expect(
+        screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Days two or more trained: 1")).toBeTruthy();
+    });
+
+    it("asks for a friend when there's no group, and says when a month is empty", async () => {
+      net.server.owners = net.server.owners.filter((o) => o.self);
+      await open("/recap/group");
+      expect(await screen.findByText("Only you so far")).toBeTruthy();
+      await act(async () => appRouter.push("/recap"));
+      expect(await screen.findByText("No workouts in June yet")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "June, all of you" }),
+      ).toBeNull();
+    });
+
+    it("shows no recap until the first sync is done", async () => {
+      net.server.failPulls = true;
+      await open("/recap");
+      expect(
+        await screen.findByText("Your history is still syncing"),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Previous month" }),
+      ).toBeNull();
+      await act(async () => appRouter.push("/recap?year=2026"));
+      expect(screen.queryByText(/No workouts/)).toBeNull();
+      await act(async () => appRouter.push("/recap/group"));
+      expect(
+        await screen.findByText("This shows up once all of it is here."),
+      ).toBeTruthy();
+      expect(screen.queryByText("Only you so far")).toBeNull();
+    });
+
+    it("goes by the server's clock at a new year, and steps back from a month that hasn't started", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(finished(USER_ID, "Push", 3, [[bench, 60, 5]]));
+      // The phone says 15 June, the server 1 January.
+      net.server.clockOffsetMs = 200 * 24 * 60 * 60 * 1000;
+      await open("/");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "January so far" }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "2027 so far" }),
+      );
+      expect(await screen.findByText("No workouts in 2027 yet")).toBeTruthy();
+
+      for (const path of ["/recap", "/recap/group"] as const) {
+        await act(async () =>
+          appRouter.push({ pathname: path, params: { year: 2027, month: 2 } }),
+        );
+        expect(
+          await screen.findByText("No workouts in February yet"),
+        ).toBeTruthy();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Previous month" }),
+        );
+        expect(
+          await screen.findByText("No workouts in January yet"),
+        ).toBeTruthy();
+      }
+    });
+
+    describe("the line on Home", () => {
+      const wait = () => act(() => jest.advanceTimersByTimeAsync(1_000));
+      /** Nine workouts, so the next one is the tenth. */
+      const nine = () => {
+        for (let day = 1; day <= 9; day++)
+          net.server.workouts.push(
+            finished(USER_ID, "Push", day, [
+              [exerciseId("Barbell Curl"), 20, 5],
+            ]),
+          );
+      };
+
+      it("arrives after Home has drawn, and goes away while a workout runs", async () => {
+        nine();
+        let release = () => {};
+        mockBoostsGate = new Promise((r) => {
+          release = r;
+        });
+        const router = await open("/");
+        expect(
+          await screen.findByRole("button", { name: "June so far" }),
+        ).toBeTruthy();
+        await wait();
+        expect(screen.queryByText("One more workout makes 10")).toBeNull();
+        await act(async () => release());
+        expect(
+          await screen.findByText("One more workout makes 10"),
+        ).toBeTruthy();
+
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Start empty workout" }),
+        );
+        await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+        await act(async () => appRouter.back());
+        await wait();
+        expect(
+          await screen.findByRole("button", { name: "June so far" }),
+        ).toBeTruthy();
+        expect(screen.queryByText("One more workout makes 10")).toBeNull();
+      });
+
+      it("stays empty when its read fails, without an alert", async () => {
+        nine();
+        mockBoostsGate = Promise.reject(new Error("disk I/O error"));
+        mockBoostsGate.catch(() => {});
+        await open("/");
+        expect(
+          await screen.findByRole("button", { name: "June so far" }),
+        ).toBeTruthy();
+        await wait();
+        expect(screen.queryByText("One more workout makes 10")).toBeNull();
+        expect(alertSpy).not.toHaveBeenCalled();
+      });
+
+      it("doesn't name a friend you just removed", async () => {
+        net.server.workouts.push(
+          finished(JUN, "Pull", 0, [[exerciseId("Barbell Curl"), 20, 5]]),
+        );
+        const router = await open("/");
+        await wait();
+        expect(await screen.findByText("Jun trained today")).toBeTruthy();
+        await act(async () => appRouter.push(`/friend/${JUN}`));
+        net.server.failPulls = true;
+        await pressRemoveFriend();
+        const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
+        await act(async () =>
+          buttons.find((b) => b.text === "Remove")?.onPress?.(),
+        );
+        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+        await act(async () => appRouter.dismissTo("/"));
+        await wait();
+        expect(
+          await screen.findByRole("button", { name: "Start empty workout" }),
+        ).toBeTruthy();
+        expect(screen.queryByText("Jun trained today")).toBeNull();
+      });
+
+      it("says nothing until the first sync is done, also when workouts are here already", async () => {
+        nine();
+        await open("/");
+        await wait();
+        expect(
+          await screen.findByText("One more workout makes 10"),
+        ).toBeTruthy();
+        // A full resync starts over with the workouts still on the phone.
+        mockSqliteDb?.exec("UPDATE sync_meta SET first_sync_done = 0");
+        net.server.failPulls = true;
+        await act(async () => appRouter.push("/friends"));
+        await act(async () => appRouter.back());
+        await wait();
+        expect(
+          screen.getByRole("button", { name: "June so far" }),
+        ).toBeTruthy();
+        expect(screen.queryByText("One more workout makes 10")).toBeNull();
+      });
     });
   });
 });

@@ -95,6 +95,10 @@ class FakeLiveSocket implements LiveSocket {
   }
 }
 
+const flushPromises = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
 describe("LiveClient", () => {
   it("converts http/https base URLs to ws/wss /v1/live", () => {
     expect(buildLiveWebSocketUrl("https://lite.example.com/")).toBe(
@@ -296,6 +300,90 @@ describe("LiveClient", () => {
       scheduler.advanceBy(120_000);
       await Promise.resolve();
       expect(sockets).toHaveLength(1);
+    }
+  });
+
+  it("reads the version on each connect and reports hello.v before the nudge", async () => {
+    const scheduler = new FakeScheduler();
+    const sockets: FakeLiveSocket[] = [];
+    const sent: (string | undefined)[] = [];
+    const calls: string[] = [];
+    let version = 2;
+    const client = new LiveClient({
+      baseUrl: "https://lite.example.com",
+      getToken: () => "tok-123",
+      getProtocolVersion: async () => version,
+      scheduler,
+      createSocket: (req) => {
+        sent.push(req.headers["X-Lite-Protocol"]);
+        const ws = new FakeLiveSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      onHelloVersion: (v) => calls.push(`version ${v}`),
+      onNudge: () => calls.push("nudge"),
+    });
+    client.connect();
+    await flushPromises();
+    sockets[0]?.emitOpen();
+    sockets[0]?.emitMessage({ t: "hello", v: 3 });
+    expect(calls).toEqual(["version 3", "nudge"]);
+
+    version = 3;
+    sockets[0]?.emitClose(1006);
+    scheduler.advanceBy(60_000);
+    await flushPromises();
+    expect(sent).toEqual(["2", "3"]);
+    client.disconnect();
+  });
+
+  it("reconnects after a refused version only once the re-check settles", async () => {
+    for (const code of [WS_CLOSE_PROTOCOL_TOO_NEW, WS_CLOSE_PROTOCOL_TOO_OLD]) {
+      const scheduler = new FakeScheduler();
+      const sockets: FakeLiveSocket[] = [];
+      const refused: number[][] = [];
+      const terminals: number[] = [];
+      let settle = () => {};
+      let final = false;
+      const client = new LiveClient({
+        baseUrl: "https://lite.example.com",
+        getToken: () => "tok-123",
+        protocolVersion: 3,
+        scheduler,
+        createSocket: () => {
+          const ws = new FakeLiveSocket();
+          sockets.push(ws);
+          return ws;
+        },
+        onNudge: () => {},
+        onVersionRefused: (c, v) => {
+          refused.push([c, v]);
+          if (final) return null;
+          return new Promise<void>((resolve) => {
+            settle = resolve;
+          });
+        },
+        onTerminalClose: (_reason, c) => terminals.push(c),
+      });
+      client.connect();
+      await flushPromises();
+      sockets[0]?.emitClose(code);
+      expect(refused).toEqual([[code, 3]]);
+      scheduler.advanceBy(120_000);
+      await flushPromises();
+      expect(sockets).toHaveLength(1);
+
+      settle();
+      await flushPromises();
+      expect(sockets).toHaveLength(1);
+      scheduler.advanceBy(60_000);
+      await flushPromises();
+      expect(sockets).toHaveLength(2);
+
+      final = true;
+      sockets[1]?.emitClose(code);
+      expect(client.getStatus()).toBe("stopped_terminal");
+      expect(terminals).toEqual([code]);
     }
   });
 

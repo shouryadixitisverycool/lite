@@ -7,6 +7,7 @@ import { useState } from "react";
 import { type LayoutChangeEvent, View } from "react-native";
 import { durationLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
@@ -22,6 +23,7 @@ import {
   axisDateLabel,
   type DeltaItem,
   longDateLabel,
+  otherMonthLabel,
   shortDateLabel,
   signed,
   type WeekDay,
@@ -112,7 +114,8 @@ export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
 /**
  * One finished workout in a list (spec, "History", with dixit's exercise
  * lines): the day's date numeral and weekday, the name, "10 sets, 41 min,
- * 4,720 kg", the exercises, and the PR mark when it set a record.
+ * 4,720 kg", the exercises, a lock when only you can see it, and the PR mark
+ * when it set a record.
  */
 export function WorkoutSummaryRow({
   workout,
@@ -120,6 +123,7 @@ export function WorkoutSummaryRow({
   onPress,
   maxExercises = 3,
   divider = true,
+  nowMs,
 }: {
   workout: SelfWorkoutSummary;
   unit: WeightUnit;
@@ -127,17 +131,25 @@ export function WorkoutSummaryRow({
   maxExercises?: number;
   /** A line above the row, off for the first row under a heading. */
   divider?: boolean;
+  /** Adds the month to a day of an earlier one, for a list without month headers. */
+  nowMs?: number;
 }) {
   const styles = useStyles();
   const title = workout.title.trim() || "Workout";
   const startedMs = Date.parse(workout.startedAt);
   const day = new Date(startedMs);
+  const month = nowMs === undefined ? null : otherMonthLabel(startedMs, nowMs);
   const totals = [
     countLabel(workout.totalSets, "set"),
     durationLabel(workout.durationMs),
     volumeLabel(workout.totalVolumeG, unit),
+  ].filter(Boolean);
+  const social = [
     workout.reactionCount > 0
-      ? countLabel(workout.reactionCount, "clap")
+      ? countLabel(workout.reactionCount, "reaction")
+      : null,
+    workout.commentCount > 0
+      ? countLabel(workout.commentCount, "comment")
       : null,
   ].filter(Boolean);
   const shown = workout.exercisesPreview.slice(0, maxExercises);
@@ -151,7 +163,9 @@ export function WorkoutSummaryRow({
         title,
         longDateLabel(startedMs),
         ...totals,
+        ...social,
         workout.prCount > 0 ? countLabel(workout.prCount, "PR") : null,
+        workout.private ? "only you can see it" : null,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -165,10 +179,16 @@ export function WorkoutSummaryRow({
         <Text role="minimum">
           {Number.isFinite(startedMs) ? DAYS_SHORT[day.getDay()] : ""}
         </Text>
+        {month && (
+          <Text role="minimum" style={styles.rowMonth}>
+            {month}
+          </Text>
+        )}
       </View>
       <View style={styles.flex}>
         <Text style={styles.rowTitle}>{title}</Text>
         <Text role="small">{totals.join(", ")}</Text>
+        {social.length > 0 && <Text role="small">{social.join(", ")}</Text>}
         {shown.map((e) => (
           <Text key={e.entryId} role="small" numberOfLines={1}>
             {e.completedSetCount} × {e.exerciseName ?? "Unknown exercise"}
@@ -178,6 +198,7 @@ export function WorkoutSummaryRow({
           <Text role="small">and {countLabel(more, "more exercise")}</Text>
         )}
       </View>
+      {workout.private && <Icon name="lock" size="small" />}
       {workout.prCount > 0 && <PrMark />}
     </Pressable>
   );
@@ -419,6 +440,7 @@ const useStyles = themedStyles((c) => ({
   },
   divider: { borderTopWidth: 1, borderColor: c.line },
   rowDate: { width: 40, alignItems: "center" },
+  rowMonth: { textAlign: "center" },
   rowTitle: { fontWeight: "600" },
   deltas: { flexDirection: "row", gap: 16 },
   delta: { flex: 1, gap: 0 },

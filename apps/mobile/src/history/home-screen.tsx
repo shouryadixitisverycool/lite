@@ -1,30 +1,30 @@
 import {
-  type IncomingReaction,
+  readIncomingActivity,
+  readRoutines,
   readSelfHome,
   type SqlDatabase,
-  type WeightUnit,
 } from "@lite/core";
-import { type Href, Stack, useRouter } from "expo-router";
-import { useCallback, useEffect } from "react";
+import { type Href, Stack, usePathname, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { StatRow } from "@/friends/components";
-import { prKindLabel, setValueLabel, whenLabel } from "@/friends/logic";
+import { LinkRow, StatRow } from "@/friends/components";
+import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import { countLabel, groupDigits } from "@/friends/stats";
+import { currentMonth, recapTitle } from "@/recap/logic";
+import { useRoutineActions } from "@/routines/actions";
+import { useToday } from "@/routines/use-today";
+import { routinesOn } from "@/routines/weekdays";
 import { Button } from "@/ui/button";
-import { Pressable } from "@/ui/pressable";
+import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
+import { useActiveWorkout } from "@/workout/active-workout";
+import { BoostLine } from "./boost-line";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
-import {
-  compactVolume,
-  groupReactionsBySet,
-  todayTitle,
-  weekStrip,
-} from "./logic";
+import { compactVolume, todayTitle, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
-const REACTION_GROUPS_SHOWN = 3;
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
@@ -33,15 +33,23 @@ const ROUTINES_HREF = "/routines" as Href;
 
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
- * date, this week's days and streak, totals, friends' claps on your PRs, your
+ * date, the routines planned for today, this week's days and streak, one true
+ * line about your training, totals, what others left on your workouts, your
  * last three workouts, and Start pinned at the bottom. With no `onStart` a
- * workout is running, and the in-progress bar under home replaces Start.
+ * workout is running, so the planned routines and the line go too, and the
+ * in-progress bar under home replaces Start.
  */
-export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
+export function HomeScreen({
+  onStart,
+}: {
+  onStart: (() => Promise<void>) | undefined;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // The tab bar under home keeps clear of the home indicator. It hides under the add-friend sheet.
+  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const read = useCallback(
     async (db: SqlDatabase, nowMs: number) => ({
       home: await readSelfHome(db, {
@@ -50,8 +58,11 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
         // Monday is at most six days back, so a week of days covers the strip.
         calendarDays: 7,
         recentWorkoutsLimit: RECENT_READ,
-        incomingReactionsLimit: 20,
+        // The activity below has them, with comments.
+        incomingReactionsLimit: 0,
       }),
+      incoming: await readIncomingActivity(db, { ownerId: app.ownerId }),
+      routines: await readRoutines(db, { ownerId: app.ownerId }),
       // First run offers an invite only to someone with no friends yet.
       friends:
         (
@@ -63,6 +74,23 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
     [app.ownerId],
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load home");
+  const { refresh: refreshWorkout } = useActiveWorkout();
+  const actions = useRoutineActions(refresh, async () => {
+    // Home's Start buttons are gone before the workout covers them.
+    await refreshWorkout();
+    router.push("/workout");
+  });
+  // One guard for every Start here: a second tap, on any of them, must not start or open another workout.
+  const starting = useRef(false);
+  const startOnce = (start: () => Promise<void>) => {
+    if (starting.current) return;
+    starting.current = true;
+    void start().finally(() => {
+      starting.current = false;
+    });
+  };
+  // A plan follows the phone's own day, unlike the streak below.
+  const today = useToday();
   // Server time, the same clock core used for the streak and trained days.
   const serverNow = nowMs + (data?.home.serverClockOffsetMs ?? 0);
   // The date, the week and the streak move on when the day does.
@@ -75,11 +103,13 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
   if (!data) return header;
   const { home } = data;
   const days = weekStrip(home.trainedDays, serverNow);
+  const month = currentMonth(serverNow);
   const trainedThisWeek = days.filter((d) => d.trained).length;
   // A workout finished with nothing logged says nothing here.
   const recent = home.recentWorkouts
     .filter((w) => w.totalSets > 0)
     .slice(0, RECENT_SHOWN);
+  const planned = onStart ? routinesOn(data.routines, today) : [];
   const openWorkout = (id: string) =>
     router.push({ pathname: "/history/[id]", params: { id } });
 
@@ -98,6 +128,24 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
         />
       </View>
       <ScrollView contentContainerStyle={styles.scroll}>
+        {planned.length > 0 && (
+          <View style={styles.plan}>
+            {planned.map((r) => (
+              <View key={r.id} style={styles.planned}>
+                <Text role="heading" style={styles.flex} numberOfLines={2}>
+                  {r.name}
+                </Text>
+                <Button
+                  haptic="none"
+                  label="Start"
+                  accessibilityLabel={`Start ${r.name}`}
+                  busy={actions.busy?.id === r.id}
+                  onPress={() => startOnce(() => actions.start(r))}
+                />
+              </View>
+            ))}
+          </View>
+        )}
         <View style={styles.sectionHead}>
           <Text role="heading" style={styles.flex} accessibilityRole="header">
             This week
@@ -113,6 +161,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           current={home.streak.currentStreakWeeks}
           longest={home.streak.longestStreakWeeks}
         />
+        {onStart && <BoostLine readKey={data} />}
 
         <View style={styles.stats}>
           <StatRow
@@ -150,23 +199,29 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           </View>
         </View>
 
-        {home.incomingReactions.length > 0 && (
-          <>
-            <Text
-              role="heading"
-              style={styles.section}
-              accessibilityRole="header"
-            >
-              Claps
-            </Text>
-            <Reactions
-              reactions={home.incomingReactions}
-              unit={app.weightUnit}
-              nowMs={serverNow}
-              onPress={openWorkout}
+        {home.stats.totalWorkouts > 0 && (
+          <View style={styles.recap}>
+            <LinkRow
+              title={recapTitle(
+                { period: month, status: "partial" },
+                serverNow,
+              )}
+              accessibilityHint="Shows your month"
+              onPress={() =>
+                router.push({
+                  pathname: "/recap",
+                  params: { year: month.year, month: month.month },
+                })
+              }
             />
-          </>
+          </View>
         )}
+
+        <OnYourWorkouts
+          activity={data.incoming}
+          unit={app.weightUnit}
+          nowMs={serverNow}
+        />
 
         <View style={[styles.sectionHead, styles.recentHead]}>
           <Text role="heading" style={styles.flex} accessibilityRole="header">
@@ -205,84 +260,31 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
               unit={app.weightUnit}
               maxExercises={2}
               divider={i > 0}
+              nowMs={serverNow}
               onPress={() => openWorkout(w.id)}
             />
           ))
         )}
       </ScrollView>
       {onStart ? (
-        <View style={[styles.pinned, { paddingBottom: 16 + insets.bottom }]}>
+        <View style={[styles.pinned, { paddingBottom: 16 + bottom }]}>
           <Button
             label="Start empty workout"
             kind="primary"
-            onPress={onStart}
+            onPress={() => startOnce(onStart)}
           />
         </View>
       ) : (
         // The in-progress bar sits under home instead of Start.
-        <View style={{ height: insets.bottom }} />
+        <View style={{ height: bottom }} />
       )}
     </View>
   );
 }
 
-/** Friends' claps on your PR sets, one row per set. Tapping opens that workout. */
-function Reactions({
-  reactions,
-  unit,
-  nowMs,
-  onPress,
-}: {
-  reactions: readonly IncomingReaction[];
-  unit: WeightUnit;
-  nowMs: number;
-  onPress: (workoutId: string) => void;
-}) {
-  const styles = useStyles();
-  const groups = groupReactionsBySet(reactions).slice(0, REACTION_GROUPS_SHOWN);
-  return groups.map(({ setId, first, names }, i) => {
-    const exercise = first.exerciseName ?? "Unknown exercise";
-    const value = setValueLabel(first, unit);
-    const kind = first.prKinds[0];
-    const who =
-      names.length <= 2
-        ? names.join(" and ")
-        : `${names[0]} and ${names.length - 1} others`;
-    const when = whenLabel(
-      Date.parse(first.updatedAt ?? first.workoutStartedAt),
-      nowMs,
-    );
-    return (
-      <Pressable
-        feedback="dim"
-        key={setId}
-        onPress={() => onPress(first.workoutId)}
-        accessibilityRole="button"
-        accessibilityLabel={`${who} clapped your ${exercise} ${value}`}
-        accessibilityHint="Opens the workout"
-        style={[styles.reaction, i > 0 && styles.divider]}
-      >
-        <Text>
-          <Text style={styles.bold}>{who}</Text> clapped your {exercise}
-        </Text>
-        <Text role="small">
-          {[
-            [kind ? prKindLabel(kind) : null, value].filter(Boolean).join(" "),
-            first.workoutTitle.trim() || "Workout",
-            when,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-        </Text>
-      </Pressable>
-    );
-  });
-}
-
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1, minWidth: 0 },
-  bold: { fontWeight: "600" },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -294,12 +296,21 @@ const useStyles = themedStyles((c) => ({
   },
   scroll: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
   sectionHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  plan: { gap: 10, marginBottom: 14 },
+  planned: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingLeft: 16,
+    paddingRight: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: c.surface,
+  },
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
-  section: { marginTop: 14 },
   stats: { marginTop: 14 },
   actionRow: { flexDirection: "row", gap: 8, marginTop: 6 },
-  reaction: { paddingVertical: 10, gap: 2 },
-  divider: { borderTopWidth: 1, borderColor: c.line },
+  recap: { marginTop: 14 },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
   // Lines the text button's label up with the gutter.

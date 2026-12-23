@@ -400,6 +400,7 @@ export class Device {
   /**
    * Opens GET /v1/live. Nudges trigger the engine like the app does; terminal
    * closes are only recorded, so tests can check what HTTP says on its own.
+   * An explicit version is sent as is, and a refusal is then terminal.
    */
   connectLive(protocolVersion?: number): LiveClient {
     const live = new LiveClient({
@@ -409,7 +410,14 @@ export class Device {
         nodeLiveSocket(url, headers, (data, atMs) =>
           this.frames.push({ data, atMs }),
         ),
-      ...(protocolVersion !== undefined ? { protocolVersion } : {}),
+      ...(protocolVersion !== undefined
+        ? { protocolVersion }
+        : {
+            getProtocolVersion: () => this.engine.getLiveProtocolVersion(),
+            onHelloVersion: (v: number) => this.engine.noteServerVersion(v),
+            onVersionRefused: (code: number, sent: number) =>
+              this.engine.handleLiveVersionRefused(code, sent),
+          }),
       backoffBaseMs: this.options.liveBackoffBaseMs ?? 50,
       backoffMaxMs: this.options.liveBackoffMaxMs ?? 200,
       ...(this.options.random !== undefined

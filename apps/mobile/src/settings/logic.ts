@@ -42,7 +42,10 @@ export interface SyncSummary {
  * engine's state adds why it isn't done yet.
  */
 export function syncSummary(
-  diag: Pick<SyncDiagnostics, "firstSyncDone" | "pendingOutboxCount">,
+  diag: Pick<
+    SyncDiagnostics,
+    "firstSyncDone" | "pendingOutboxCount" | "heldOutboxCount"
+  >,
   engine: { status: SyncEngineStatus; block: SyncBlockState | null },
   nowMs: number,
   nextRetryAtMs: number | null = null,
@@ -77,7 +80,13 @@ export function syncSummary(
   if (diag.pendingOutboxCount > 0)
     return {
       title: `${plural(diag.pendingOutboxCount, "pending change")}`,
-      detail: detail ?? "They upload on the next sync.",
+      detail:
+        detail ??
+        (diag.heldOutboxCount === 0
+          ? "They upload on the next sync."
+          : diag.heldOutboxCount === diag.pendingOutboxCount
+            ? "Waiting for a server update."
+            : `${diag.heldOutboxCount} waiting for a server update.`),
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };

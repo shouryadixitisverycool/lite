@@ -27,6 +27,8 @@ export interface ReadSyncDiagnosticsOptions {
 
 export interface SyncDiagnostics {
   pendingOutboxCount: number;
+  /** Of those, ops that wait until the server is updated. */
+  heldOutboxCount: number;
   firstSyncDone: boolean;
   hevyDeletedSkippedCount: number;
   /** Total rows currently in `sync_errors` (may exceed `errors.length` when capped). */
@@ -53,6 +55,9 @@ interface ProfileDiagRow extends SqlRow {
 }
 
 const SELECT_OUTBOX_COUNT_SQL = "SELECT COUNT(*) AS count FROM outbox";
+// `min_protocol > 1` lets the count use the partial index `outbox_min_protocol`.
+const SELECT_HELD_COUNT_SQL =
+  "SELECT COUNT(*) AS count FROM outbox WHERE min_protocol > 1 AND min_protocol > (SELECT last_protocol_version FROM sync_meta WHERE id = 1)";
 const SELECT_SYNC_META_SQL =
   "SELECT first_sync_done, hevy_deleted_skipped_ids_json FROM sync_meta WHERE id = 1";
 const SELECT_SYNC_ERROR_COUNT_SQL = "SELECT COUNT(*) AS count FROM sync_errors";
@@ -81,6 +86,7 @@ function countSkippedIds(jsonText: string | undefined): number {
  * Reads Settings sync diagnostics and the signed-in user's profile directly
  * from SQLite:
  * - `pendingOutboxCount` (covering index count on `outbox`)
+ * - `heldOutboxCount` (partial index `outbox_min_protocol`)
  * - `firstSyncDone` and `hevyDeletedSkippedCount` (PK lookup on `sync_meta`)
  * - `totalErrorCount` and newest-first `errors` capped at `errorLimit` (default 50)
  * - `profile` (PK lookup on `profiles` by normalized lowercase `ownerId`)
@@ -98,9 +104,10 @@ export async function readSyncDiagnostics(
     ? Math.max(0, Math.floor(rawLimit))
     : DEFAULT_SYNC_ERRORS_LIMIT;
 
-  const [outboxRow, metaRow, errorCountRow, errorRows, profileRow] =
+  const [outboxRow, heldRow, metaRow, errorCountRow, errorRows, profileRow] =
     await Promise.all([
       db.get<CountRow>(SELECT_OUTBOX_COUNT_SQL),
+      db.get<CountRow>(SELECT_HELD_COUNT_SQL),
       db.get<MetaDiagRow>(SELECT_SYNC_META_SQL),
       db.get<CountRow>(SELECT_SYNC_ERROR_COUNT_SQL),
       safeLimit > 0
@@ -111,6 +118,7 @@ export async function readSyncDiagnostics(
 
   return {
     pendingOutboxCount: Number(outboxRow?.count ?? 0),
+    heldOutboxCount: Number(heldRow?.count ?? 0),
     firstSyncDone: Number(metaRow?.first_sync_done ?? 0) === 1,
     hevyDeletedSkippedCount: countSkippedIds(
       metaRow?.hevy_deleted_skipped_ids_json === undefined

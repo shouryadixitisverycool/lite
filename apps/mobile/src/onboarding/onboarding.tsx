@@ -3,12 +3,13 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   type WeightUnit,
 } from "@lite/core";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -127,6 +128,9 @@ function Account({
   const [inviteCode, setInviteCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const inviteInput = useRef<TextInputInstance>(null);
+  const usernameInput = useRef<TextInputInstance>(null);
+  const passwordInput = useRef<TextInputInstance>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(
     signInAgain
@@ -221,21 +225,27 @@ function Account({
         onChangeText={setServerUrl}
         placeholder="https://lite.example.com"
         keyboardType="url"
+        next={creating ? inviteInput : usernameInput}
       />
       {creating && (
         <Field
+          ref={inviteInput}
           label="Invite code"
           value={inviteCode}
           onChangeText={setInviteCode}
+          next={usernameInput}
         />
       )}
       <Field
+        ref={usernameInput}
         label="Username"
         value={username}
         onChangeText={setUsername}
         autoComplete="username"
+        next={passwordInput}
       />
       <Field
+        ref={passwordInput}
         label="Password"
         value={password}
         onChangeText={setPassword}
@@ -384,8 +394,13 @@ function StepScreen({
 
 function Field({
   label,
+  next,
   ...input
-}: { label: string } & React.ComponentProps<typeof TextField>) {
+}: {
+  label: string;
+  /** The field the keyboard's next key goes to. */
+  next?: RefObject<TextInputInstance | null>;
+} & React.ComponentProps<typeof TextField>) {
   const styles = useStyles();
   return (
     <View style={styles.field}>
@@ -394,6 +409,11 @@ function Field({
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
+        {...(next && {
+          returnKeyType: "next",
+          submitBehavior: "submit",
+          onSubmitEditing: () => next.current?.focus(),
+        })}
         {...input}
       />
     </View>

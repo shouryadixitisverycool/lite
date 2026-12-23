@@ -13,6 +13,7 @@ import {
   type SetType,
   type Uuid,
   unitToGrams,
+  type Weekday,
   type WeightUnit,
 } from "@lite/core";
 
@@ -203,6 +204,8 @@ export interface DraftExercise {
 export interface RoutineDraft {
   name: string;
   folderId: Uuid | null;
+  /** Ascending. Empty means unscheduled. */
+  weekdays: Weekday[];
   notes: string;
   exercises: DraftExercise[];
 }
@@ -210,6 +213,7 @@ export interface RoutineDraft {
 export const EMPTY_DRAFT: RoutineDraft = {
   name: "",
   folderId: null,
+  weekdays: [],
   notes: "",
   exercises: [],
 };
@@ -227,12 +231,16 @@ export function weightText(grams: number | null, unit: WeightUnit): string {
 }
 
 export function draftFromRoutine(
-  routine: Pick<RoutineDetail, "name" | "folderId" | "notes" | "exercises">,
+  routine: Pick<
+    RoutineDetail,
+    "name" | "folderId" | "weekdays" | "notes" | "exercises"
+  >,
   unit: WeightUnit,
 ): RoutineDraft {
   return {
     name: routine.name,
     folderId: routine.folderId,
+    weekdays: routine.weekdays,
     notes: routine.notes ?? "",
     exercises: routine.exercises.map((e) => ({
       key: draftKey(),
@@ -691,10 +699,11 @@ export function validationMessage(reason: RoutineValidationReason): {
 export function changedFields(
   initial: RoutineDraft,
   draft: RoutineDraft,
-): { name: boolean; folderId: boolean; notes: boolean; exercises: boolean } {
+): Record<keyof RoutineDraft, boolean> {
   return {
     name: draft.name !== initial.name,
     folderId: draft.folderId !== initial.folderId,
+    weekdays: draft.weekdays.join() !== initial.weekdays.join(),
     notes: draft.notes !== initial.notes,
     exercises: !sameDraft(
       { ...EMPTY_DRAFT, exercises: initial.exercises },

@@ -40,6 +40,7 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import { revealSet } from "@/workout/use-reveal-added";
 
 type Panel = "muscle" | "equipment" | null;
 
@@ -90,7 +91,7 @@ export default function ExercisePickerScreen() {
       writeLocal(app, (tx) =>
         app.actions.addExercise(tx, workoutId, item.id, {
           entryId: app.newId(),
-          setId: app.newId(),
+          setId: revealSet(app.newId()),
         }),
       ).then(
         (added) => {
