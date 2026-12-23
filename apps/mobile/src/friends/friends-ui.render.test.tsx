@@ -1623,6 +1623,30 @@ describe("friends and live follow-along", () => {
       );
     });
 
+    it("lists every new one when there are more than the usual 30", async () => {
+      const mine = finished(USER_ID, "Upper", 2, [
+        [exerciseId("Incline Dumbbell Press"), 50, 6],
+      ]);
+      net.server.workouts.push(mine);
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      mine.comments = Array.from({ length: 35 }, (_, i) => ({
+        id: nextUuid(),
+        ownerId: JUN,
+        text: `Comment ${i}`,
+        createdAt: ago(40 - i),
+      }));
+      await net.changed(USER_ID);
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Show all 35" }),
+      );
+      expect(
+        screen.getByRole("button", {
+          name: /^New\. Jun commented: Comment 0\./,
+        }),
+      ).toBeTruthy();
+    });
+
     it("shows times on a set someone reacted to and in a friend's best times", async () => {
       const plank = exerciseId("Plank");
       const hold = (workout: PullWorkout, durationS: number) => {

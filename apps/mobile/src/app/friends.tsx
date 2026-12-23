@@ -11,6 +11,7 @@ import {
   readIncomingActivity,
   readRecentFriendActivity,
   resolveExerciseName,
+  type SqlDatabase,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
@@ -98,6 +99,14 @@ interface Loaded {
   nowMs: number;
 }
 
+/** What others left on your workouts, with every new one, since leaving the screen marks them all as seen. */
+async function readAllNew(db: SqlDatabase, ownerId: Uuid) {
+  const latest = await readIncomingActivity(db, { ownerId });
+  return latest.unreadCount > latest.items.length
+    ? readIncomingActivity(db, { ownerId, limit: latest.unreadCount })
+    : latest;
+}
+
 /** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database, which pull fills. */
 export default function FriendsScreen() {
   const styles = useStyles();
@@ -131,7 +140,7 @@ export default function FriendsScreen() {
     return app.store
       .read(async (db) => ({
         overview: await readFriendsOverview(db, { nowMs }),
-        incoming: await readIncomingActivity(db, { ownerId: app.ownerId }),
+        incoming: await readAllNew(db, app.ownerId),
         activity: await readRecentFriendActivity(db, {
           nowMs,
           days: ACTIVITY_DAYS,
