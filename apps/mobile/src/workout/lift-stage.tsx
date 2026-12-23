@@ -17,9 +17,8 @@ import { type NativeTouchEvent, useWindowDimensions, View } from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
-import { people } from "@/stage/engine";
 import { me } from "@/stage/people";
-import { StageBox } from "@/stage/stage-box";
+import { StageBox, warmUp } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
 import { FigureControls, useLiftScene } from "./lift-figure";
@@ -189,13 +188,17 @@ export function LiftStage({
   useEffect(() => {
     if (!focused) return;
     let t: ReturnType<typeof setTimeout>;
+    let stop: (() => void) | undefined;
     const warm = () => {
       const left = WARM_MS - view.quietMs();
       if (left > 0) t = setTimeout(warm, left);
-      else people.warm(me());
+      else stop = warmUp(me());
     };
     t = setTimeout(warm, WARM_MS);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      stop?.();
+    };
   }, [lift.setId, focused]);
 
   // The fingers that came down here. iOS also lists those on the rest of the screen.

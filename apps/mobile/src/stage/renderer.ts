@@ -539,7 +539,6 @@ export class Renderer {
   /** The first frame needs the programs, so here it waits for them. */
   private finish() {
     const { gl } = this;
-    this.finished = true;
     check(gl, this.figure);
     check(gl, this.shape);
     for (const n of [
@@ -580,6 +579,7 @@ export class Renderer {
       "uInk",
     ])
       this.su[n] = gl.getUniformLocation(this.shape, n);
+    this.finished = true;
   }
 
   begin(look: FrameLook) {
