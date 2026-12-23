@@ -38,7 +38,8 @@ export function useLiftScene({
   width: number;
 }): Scene | null {
   const room = useRoom(ground);
-  const { exerciseId, name, kind, primaryMuscles, secondaryMuscles } = lift;
+  const { exerciseId, setId, name, kind, primaryMuscles, secondaryMuscles } =
+    lift;
   const move = ownMoveFor({ name, primaryMuscles, kind: kind ?? "" });
   // The lists are new after every read of the workout, but say the same.
   const muscles = JSON.stringify([primaryMuscles, secondaryMuscles]);
@@ -52,6 +53,9 @@ export function useLiftScene({
   // A turn by hand is for the lift you turned.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the lift or its rest changes
   useEffect(() => people.straighten(), [exerciseId, resting]);
+  // You stop after a while without a touch. The next set gets you going again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
+  useEffect(() => people.wake(), [setId]);
   return useMemo(() => {
     const person = me();
     if (!on || !person) return null;

@@ -1068,7 +1068,7 @@ describe("active workout", () => {
     fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
       nativeEvent: { actionName },
     });
-  const press = (name: string) =>
+  const press = (name: string | RegExp) =>
     fireEvent.press(screen.getByRole("button", { name }));
   const heavy = () => row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY);
 
@@ -1274,6 +1274,22 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: "Weight 15 kg" }),
     ).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 15_000 });
+  });
+
+  it("gets you going again for another set of the same exercise, but not for a write", async () => {
+    await open();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    await press("5 reps");
+    await screen.findByRole("button", { name: "Turn around" });
+    const wake = jest.spyOn(people, "wake");
+    await press("6 reps");
+    await screen.findByRole("button", { name: /^Set 2, 90 × 6/ });
+    expect(wake).not.toHaveBeenCalled();
+    await press(/^Set 1, .* × /);
+    expect(wake).toHaveBeenCalled();
+    wake.mockRestore();
   });
 
   it("puts the shelf back when a save fails under a finger that still holds it", async () => {
