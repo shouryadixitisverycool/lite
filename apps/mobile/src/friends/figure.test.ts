@@ -6,7 +6,8 @@ import {
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { solveRig } from "../stage/body";
-import { MOVES, type MoveName, type Tool } from "../stage/moves";
+import { figureLoad } from "../stage/figure-load";
+import { MOVES, type MoveName, swapTool, type Tool } from "../stage/moves";
 import {
   friendAtRest,
   friendLifting,
@@ -151,29 +152,58 @@ describe("who stands where", () => {
     }
   });
 
-  it("gives every move room for hands and feet", () => {
+  it("gives every move room for hands, feet and what they hold", () => {
+    // One end of a bar, from its middle, with four 25 kg plates on it.
+    const load = figureLoad({
+      plates: [25, 25, 25, 25],
+      unit: "kg",
+      ez: false,
+      grams: 220_000,
+    });
+    const end = load.plates.reduce((x, p) => x + p.t + 0.003, 0.6) + 0.06;
+    const plate = 0.225;
     const tight: string[] = [];
-    for (const move of Object.keys(MOVES) as MoveName[]) {
-      const { at: poseAt, yaw } = MOVES[move];
-      let reach = 0;
-      for (let t = 0; t <= 1; t += 0.1) {
-        const p = poseAt(t);
-        const { handL, handR } = solveRig(p, "male");
-        for (const [x, z] of [
-          [handL[0], handL[2]],
-          [handR[0], handR[2]],
-          [p.flx, p.flz],
-          [p.frx, p.frz],
-        ] as const)
-          reach = Math.max(
-            reach,
-            Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw)),
-          );
+    for (const move of Object.keys(MOVES) as MoveName[])
+      for (const tool of ["none", "bar", "dumbbells"] as const) {
+        const { at: poseAt, yaw, prop } = MOVES[move];
+        const holds = prop && swapTool(prop, tool);
+        const reach = (x: number, z: number) =>
+          Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw));
+        let most = 0;
+        for (let t = 0; t <= 1; t += 0.1) {
+          const p = poseAt(t);
+          const { handL, handR, gripL, gripR } = solveRig(p, "male");
+          const points = [
+            // The rest of a hand or a shoe.
+            reach(handL[0], handL[2]) + 0.08,
+            reach(handR[0], handR[2]) + 0.08,
+            reach(p.flx, p.flz) + 0.08,
+            reach(p.frx, p.frz) + 0.08,
+          ];
+          if (holds === "bar" || holds === "benchBar") {
+            const x = (handL[0] + handR[0]) / 2;
+            const z = (handL[2] + handR[2]) / 2;
+            for (const s of [-1, 1]) {
+              points.push(reach(x + s * end, z));
+              // The outer plate, seen from the side.
+              const far = x + s * (end - 0.06);
+              points.push(reach(far, z + plate), reach(far, z - plate));
+            }
+          }
+          if (holds === "dumbbells" || holds === "benchDumbbells")
+            for (const [h, along] of [
+              [handL, gripL],
+              [handR, gripR],
+            ] as const)
+              for (const s of [-0.2, 0.2])
+                points.push(
+                  reach(h[0] + along[0] * s, h[2] + along[2] * s) + 0.04,
+                );
+          most = Math.max(most, ...points);
+        }
+        const over = most - roomFor(doing(move, tool)) / 2;
+        if (over > 0) tight.push(`${move} ${tool} ${over.toFixed(2)}`);
       }
-      // The rest of a hand or a shoe.
-      const over = reach + 0.08 - roomFor(doing(move)) / 2;
-      if (over > 0) tight.push(`${move} ${over.toFixed(2)}`);
-    }
     expect(tight).toEqual([]);
   });
 
