@@ -1,0 +1,194 @@
+// One GL context for everything 3D on a screen. Each kind of thing, like the
+// equipment, is a layer with its own camera and shaders. This owns what they
+// share: the context, the frame loop, the clear, and the order they draw in.
+
+export type Gl = WebGL2RenderingContext & { endFrameEXP?: () => void };
+
+export interface Layer {
+  /** Set by the director. A layer calls it when it has something new to draw. */
+  request: () => void;
+  attach(gl: Gl): void;
+  detach(): void;
+  resize(width: number, height: number): void;
+  /** Moves its own time on. `draw` asks for a frame, `again` for another step. */
+  step(now: number): { draw: boolean; again: boolean };
+  /** Draws over what is there. The depth buffer is empty when it's called. */
+  paint(): void;
+}
+
+/**
+ * Resolves when everything drawn so far is in the view, with the milliseconds
+ * the last frame took. Leave it out where drawing isn't on another thread.
+ */
+export type Drawn = () => Promise<number>;
+
+/** The GPU's thread can hold two quick frames: one being drawn, and the next. */
+const AHEAD = 2;
+/** A frame that takes the phone this long is slow. Then the next one waits for it. */
+const SLOW_MS = 40;
+/** After a slow frame the rest of the app gets the GPU for as long as that took, up to this. */
+const REST_MS = 150;
+
+type Rgb = readonly [number, number, number];
+
+export class Director {
+  private gl: Gl | null = null;
+  private frame: number | null = null;
+  private paused = false;
+  private ground: Rgb = [0, 0, 0];
+  private dirty = true;
+  private drawn: Drawn | undefined;
+  /** Frames sent and not drawn yet. */
+  private ahead = 0;
+  private slow = false;
+  private resting: ReturnType<typeof setTimeout> | null = null;
+  /** Something asked for a frame while there was no room for one. */
+  private due = false;
+  private readonly layers: readonly Layer[];
+  private readonly onError: (error: unknown) => void;
+
+  /** `onError` hears about a GPU without what the shaders need. Nothing draws after that. */
+  constructor(layers: readonly Layer[], onError: (error: unknown) => void) {
+    this.layers = layers;
+    this.onError = onError;
+    for (const l of layers) l.request = () => this.wake();
+  }
+
+  /** Returns a detach that does nothing once a newer view has taken over. */
+  attach(gl: Gl, drawn?: Drawn): () => void {
+    this.gl = gl;
+    this.drawn = drawn;
+    this.ahead = 0;
+    this.slow = false;
+    this.due = false;
+    if (this.resting) clearTimeout(this.resting);
+    this.resting = null;
+    try {
+      for (const l of this.layers) l.attach(gl);
+    } catch (e) {
+      this.fail(e);
+      return () => {};
+    }
+    this.redraw();
+    return () => {
+      if (this.gl !== gl) return;
+      this.gl = null;
+      for (const l of this.layers) l.detach();
+    };
+  }
+
+  resize(width: number, height: number) {
+    if (width < 1 || height < 1) return;
+    for (const l of this.layers) l.resize(width, height);
+    this.redraw();
+  }
+
+  background(hex: string) {
+    const n = Number.parseInt(hex.slice(1), 16);
+    this.ground = [
+      ((n >> 16) & 255) / 255,
+      ((n >> 8) & 255) / 255,
+      (n & 255) / 255,
+    ];
+    this.redraw();
+  }
+
+  /** Draws nothing while the app is in the background. */
+  pause(paused: boolean) {
+    this.paused = paused;
+    if (!paused) this.redraw();
+  }
+
+  private fail(error: unknown) {
+    this.gl = null;
+    for (const l of this.layers) l.detach();
+    this.onError(error);
+  }
+
+  private redraw() {
+    this.dirty = true;
+    this.wake();
+  }
+
+  private wake() {
+    if (this.frame !== null || this.paused || !this.gl) return;
+    if (this.full()) return;
+    this.frame = requestAnimationFrame(this.tick);
+  }
+
+  private readonly tick = (now: number) => {
+    this.frame = null;
+    const { gl } = this;
+    // The last frame can turn out slow after this one was asked for.
+    if (this.paused || !gl || this.full()) return;
+    let again: boolean;
+    try {
+      again = this.draw(gl, now);
+    } catch (e) {
+      return this.fail(e);
+    }
+    if (again) this.wake();
+  };
+
+  /** One frame. True when something still moves. */
+  private draw(gl: Gl, now: number): boolean {
+    let draw = this.dirty;
+    let again = false;
+    for (const l of this.layers) {
+      const s = l.step(now);
+      draw ||= s.draw;
+      again ||= s.again;
+    }
+    this.dirty = false;
+    if (!draw) return again;
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.clearColor(...this.ground, 1);
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const l of this.layers) {
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      l.paint();
+    }
+    gl.endFrameEXP?.();
+    this.sent(gl);
+    return again;
+  }
+
+  /**
+   * Frames that pile up are drawn late, and keep the rest of the app from
+   * getting on the screen. So there are never more than the phone can draw.
+   */
+  private sent(gl: Gl) {
+    if (!this.drawn) return;
+    this.ahead++;
+    const done = (ms: number) => {
+      if (this.gl !== gl) return;
+      this.ahead--;
+      this.slow = ms > SLOW_MS;
+      if (this.slow && this.resting === null)
+        this.resting = setTimeout(
+          () => {
+            this.resting = null;
+            this.next();
+          },
+          Math.min(ms, REST_MS),
+        );
+      this.next();
+    };
+    this.drawn().then(done, () => done(0));
+  }
+
+  /** No room for a frame now. The one you wanted comes when there is. */
+  private full(): boolean {
+    const full = this.resting !== null || this.ahead >= (this.slow ? 1 : AHEAD);
+    if (full) this.due = true;
+    return full;
+  }
+
+  private next() {
+    if (!this.due) return;
+    this.due = false;
+    this.wake();
+  }
+}

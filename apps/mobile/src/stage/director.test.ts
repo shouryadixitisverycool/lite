@@ -1,0 +1,198 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Director, type Gl, type Layer } from "./director";
+
+const calls: string[] = [];
+let frames: ((t: number) => void)[] = [];
+
+const layer = (name: string, again: () => boolean): Layer => ({
+  request: () => {},
+  attach: () => calls.push(`${name} attach`),
+  detach: () => calls.push(`${name} detach`),
+  resize: () => {},
+  step: () => ({ draw: again(), again: again() }),
+  paint: () => calls.push(`${name} paint`),
+});
+const gl = () =>
+  ({
+    COLOR_BUFFER_BIT: 1,
+    DEPTH_BUFFER_BIT: 2,
+    viewport: () => {},
+    clearColor: () => {},
+    depthMask: () => {},
+    clear: (bit: number) => calls.push(bit === 1 ? "clear" : "clear depth"),
+    endFrameEXP: () => calls.push("end"),
+  }) as unknown as Gl;
+const fail = (e: unknown) => {
+  throw e;
+};
+const tick = () => {
+  const now = frames;
+  frames = [];
+  for (const f of now) f(16);
+};
+
+beforeEach(() => {
+  calls.length = 0;
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) =>
+    frames.push(f),
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Director", () => {
+  it("paints the layers in order, each over the last, in one frame", () => {
+    const d = new Director(
+      [layer("iron", () => false), layer("people", () => false)],
+      fail,
+    );
+    d.attach(gl());
+    calls.length = 0;
+    tick();
+    expect(calls).toEqual([
+      "clear",
+      "clear depth",
+      "iron paint",
+      "clear depth",
+      "people paint",
+      "end",
+    ]);
+  });
+
+  it("asks for frames only while a layer still moves", () => {
+    let moving = true;
+    const d = new Director([layer("iron", () => moving)], fail);
+    d.attach(gl());
+    tick();
+    expect(frames).toHaveLength(1);
+    moving = false;
+    tick();
+    expect(frames).toHaveLength(0);
+  });
+
+  it("keeps the newer view when an older one goes away late", () => {
+    const d = new Director([layer("iron", () => false)], fail);
+    const first = d.attach(gl());
+    d.attach(gl());
+    calls.length = 0;
+    first();
+    expect(calls).toEqual([]);
+  });
+
+  it("stops while paused and draws again after", () => {
+    const d = new Director([layer("iron", () => true)], fail);
+    d.attach(gl());
+    d.pause(true);
+    tick();
+    expect(frames).toHaveLength(0);
+    d.pause(false);
+    expect(frames).toHaveLength(1);
+  });
+
+  it("reports a GPU that can't draw, once, and stops", () => {
+    const errors: unknown[] = [];
+    const bad = layer("iron", () => true);
+    bad.paint = () => {
+      throw new Error("lost");
+    };
+    const d = new Director([bad], (e) => errors.push(e));
+    d.attach(gl());
+    tick();
+    tick();
+    expect(errors).toHaveLength(1);
+    expect(frames).toHaveLength(0);
+
+    bad.attach = () => {
+      throw new Error("no shader");
+    };
+    d.attach(gl())();
+    expect(errors).toHaveLength(2);
+    expect(frames).toHaveLength(0);
+  });
+
+  describe("on a phone that says when it has drawn", () => {
+    /** Answers for the frames sent, the oldest first. */
+    let sent: ((ms: number) => void)[] = [];
+    const drawn = () => new Promise<number>((r) => sent.push(r));
+    const land = async (ms: number) => {
+      sent.shift()?.(ms);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const moving = () => new Director([layer("iron", () => true)], fail);
+    const painted = () => calls.filter((c) => c === "end").length;
+    beforeEach(() => {
+      sent = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("never has more than two frames on the way", async () => {
+      moving().attach(gl(), drawn);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(2);
+      await land(4);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(3);
+    });
+
+    it("waits for a slow frame, and leaves the GPU alone for a while after it", async () => {
+      moving().attach(gl(), drawn);
+      tick();
+      await land(90);
+      tick();
+      expect(painted()).toBe(1);
+      vi.advanceTimersByTime(89);
+      tick();
+      expect(painted()).toBe(1);
+      vi.advanceTimersByTime(1);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(2);
+      // A very slow one, like the first, doesn't stop things for as long again.
+      await land(4000);
+      vi.advanceTimersByTime(150);
+      tick();
+      expect(painted()).toBe(3);
+      // Quick again.
+      await land(5);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(5);
+    });
+
+    it("asks for nothing while nothing changes", async () => {
+      const d = new Director([layer("iron", () => false)], fail);
+      d.attach(gl(), drawn);
+      tick();
+      await land(90);
+      vi.advanceTimersByTime(1000);
+      expect(frames).toHaveLength(0);
+    });
+
+    it("starts over with a new view, whatever the old one still owes", async () => {
+      const d = moving();
+      const first = d.attach(gl(), drawn);
+      tick();
+      tick();
+      tick();
+      expect(painted()).toBe(2);
+      first();
+      d.attach(gl(), drawn);
+      await land(4000);
+      await land(4000);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(4);
+    });
+
+    it("keeps drawing when the phone can't answer", async () => {
+      moving().attach(gl(), () => Promise.reject(new Error("gone")));
+      for (let i = 0; i < 4; i++) {
+        tick();
+        await land(0);
+        await Promise.resolve();
+      }
+      expect(painted()).toBe(4);
+    });
+  });
+});
