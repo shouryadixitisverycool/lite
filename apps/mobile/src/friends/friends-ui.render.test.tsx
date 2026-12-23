@@ -2044,6 +2044,38 @@ describe("friends and live follow-along", () => {
         expect((await field()).props.value).toBe("another");
       });
 
+      it("keeps the link and the code you made while another invite covers it", async () => {
+        await open("/friends");
+        await act(async () => appRouter.push("/add-friend"));
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Create invite link" }),
+        );
+        const link = (await screen.findByLabelText("Invite link")).props
+          .children;
+        await fireEvent.press(screen.getByText("New to lite"));
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Create sign-up code" }),
+        );
+        const code = await screen.findByLabelText(/^Sign-up code /);
+
+        await act(async () =>
+          appRouter.push(
+            `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+          ),
+        );
+        await waitFor(() =>
+          expect(screen.queryByLabelText(/^Sign-up code /)).toBeNull(),
+        );
+        await act(async () => appRouter.back());
+        expect(
+          await screen.findByLabelText(code.props.accessibilityLabel),
+        ).toBeTruthy();
+        await fireEvent.press(screen.getByText("Already on lite"));
+        expect(
+          (await screen.findByLabelText("Invite link")).props.children,
+        ).toBe(link);
+      });
+
       it("lets them stand there a moment, then buzzes when your hands meet", async () => {
         jest
           .spyOn(AccessibilityInfo, "isReduceMotionEnabled")

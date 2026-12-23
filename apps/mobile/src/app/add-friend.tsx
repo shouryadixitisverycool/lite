@@ -62,6 +62,8 @@ export default function AddFriendSheet() {
     AccessibilityInfo.announceForAccessibility(nowFriends(f));
   };
   const form = useAccept(meet);
+  const link = useFriendInvite();
+  const code = useServerInvite();
   const close = () => router.back();
   return (
     <Modal
@@ -116,10 +118,10 @@ export default function AddFriendSheet() {
             </View>
             {/* Both stay, so switching keeps a link you already made. */}
             <View style={who === "here" ? null : styles.gone}>
-              <FriendInviteCard />
+              <FriendInviteCard invite={link} />
             </View>
             <View style={who === "new" ? null : styles.gone}>
-              <ServerInviteCard />
+              <ServerInviteCard invite={code} />
             </View>
             <AcceptCard form={form} onGrow={toEnd} />
           </ScrollView>
@@ -152,22 +154,42 @@ function Section({
   );
 }
 
-function FriendInviteCard() {
-  const styles = useStyles();
-  const app = useAppStore();
-  const [state, setState] = useState<
-    Created<{ url: string; expiresAt: string }>
-  >({ kind: "idle" });
+/**
+ * Something the server makes for you. The sheet holds it like the invite you
+ * paste, because Android drops what's in a covered one.
+ */
+function useCreated<T>(
+  make: () => Promise<({ ok: true } & T) | { ok: false; message: string }>,
+) {
+  const [state, setState] = useState<Created<T>>({ kind: "idle" });
   const create = () => {
     setState({ kind: "busy" });
-    void createFriendInvite({ session: app.session }).then((r) =>
+    void make().then((r) =>
       setState(
-        r.ok
-          ? { kind: "ready", url: r.invite.url, expiresAt: r.invite.expiresAt }
-          : { kind: "error", message: r.message },
+        r.ok ? { ...r, kind: "ready" } : { kind: "error", message: r.message },
       ),
     );
   };
+  return { state, create };
+}
+
+function useFriendInvite() {
+  const app = useAppStore();
+  return useCreated(() => createFriendInvite({ session: app.session }));
+}
+
+function useServerInvite() {
+  const app = useAppStore();
+  return useCreated(() => createServerInvite({ session: app.session }));
+}
+
+function FriendInviteCard({
+  invite: { state, create },
+}: {
+  invite: ReturnType<typeof useFriendInvite>;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
   return (
     <Section first>
       <Text role="heading">Invite a friend</Text>
@@ -178,17 +200,19 @@ function FriendInviteCard() {
       {state.kind === "ready" ? (
         <>
           <Text style={styles.code} selectable accessibilityLabel="Invite link">
-            {state.url}
+            {state.invite.url}
           </Text>
-          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
+          <Text role="small">
+            {expiresLabel(state.invite.expiresAt, Date.now())}
+          </Text>
           <View style={styles.actions}>
             <Button
               label="Share link"
               kind="primary"
               onPress={() =>
                 void Share.share({
-                  message: `Add me as a friend on lite: ${state.url}`,
-                  url: state.url,
+                  message: `Add me as a friend on lite: ${state.invite.url}`,
+                  url: state.invite.url,
                 }).catch(() => {})
               }
             />
@@ -210,23 +234,14 @@ function FriendInviteCard() {
   );
 }
 
-function ServerInviteCard() {
+function ServerInviteCard({
+  invite: { state, create },
+}: {
+  invite: ReturnType<typeof useServerInvite>;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const host = serverHost(app.session.serverUrl);
-  const [state, setState] = useState<
-    Created<{ code: string; expiresAt: string }>
-  >({ kind: "idle" });
-  const create = () => {
-    setState({ kind: "busy" });
-    void createServerInvite({ session: app.session }).then((r) =>
-      setState(
-        r.ok
-          ? { kind: "ready", code: r.code, expiresAt: r.expiresAt }
-          : { kind: "error", message: r.message },
-      ),
-    );
-  };
   return (
     <Section first>
       <Text role="heading">Invite someone new</Text>
