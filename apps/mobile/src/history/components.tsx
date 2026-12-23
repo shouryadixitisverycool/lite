@@ -7,6 +7,7 @@ import { useState } from "react";
 import { type LayoutChangeEvent, View } from "react-native";
 import { durationLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
+import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
@@ -113,7 +114,8 @@ export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
 /**
  * One finished workout in a list (spec, "History", with dixit's exercise
  * lines): the day's date numeral and weekday, the name, "10 sets, 41 min,
- * 4,720 kg", the exercises, and the PR mark when it set a record.
+ * 4,720 kg", the exercises, a lock when only you can see it, and the PR mark
+ * when it set a record.
  */
 export function WorkoutSummaryRow({
   workout,
@@ -157,6 +159,7 @@ export function WorkoutSummaryRow({
         longDateLabel(startedMs),
         ...totals,
         workout.prCount > 0 ? countLabel(workout.prCount, "PR") : null,
+        workout.private ? "only you can see it" : null,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -188,6 +191,7 @@ export function WorkoutSummaryRow({
           <Text role="small">and {countLabel(more, "more exercise")}</Text>
         )}
       </View>
+      {workout.private && <Icon name="lock" size="small" />}
       {workout.prCount > 0 && <PrMark />}
     </Pressable>
   );

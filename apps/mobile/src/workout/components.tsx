@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Icon } from "@/ui/icon";
+import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
@@ -28,6 +28,8 @@ export interface SheetAction {
   onPress: () => void;
   /** A second line, like "Counts toward PRs". */
   hint?: string;
+  /** At the end of the row. */
+  icon?: IconName;
   danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
@@ -35,6 +37,18 @@ export interface SheetAction {
   haptic?: PressHaptic;
   /** Overrides the spoken label, e.g. to name the exercise. */
   accessibilityLabel?: string;
+}
+
+/** The menu's switch between "Make private" and "Share with friends", for a running or finished workout. */
+export function privacyAction(
+  isPrivate: boolean,
+  onChange: (isPrivate: boolean) => void,
+): SheetAction {
+  return {
+    label: isPrivate ? "Share with friends" : "Make private",
+    icon: isPrivate ? "group" : "lock",
+    onPress: () => onChange(!isPrivate),
+  };
 }
 
 /**
@@ -138,6 +152,7 @@ export function ActionSheet({
                     </Text>
                   ) : null}
                 </View>
+                {a.icon && <Icon name={a.icon} size="small" />}
                 {a.selected && <Icon name="check" />}
               </Pressable>
             ))}

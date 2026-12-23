@@ -137,6 +137,19 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 
+## Private workouts
+
+- A new workout is visible to friends, also while it runs. There is no setting for it.
+- Finish asks "Who can see it": Friends, or Only me. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it.
+- The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
+- Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
+- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Recent it has a lock.
+- [sync/social.md](sync/social.md#private-workouts) has the rules.
+
+## A finished workout
+
+- Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
+
 ## Progress
 
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.

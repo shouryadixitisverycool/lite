@@ -860,7 +860,7 @@ describe("settings and Hevy import", () => {
 
     it("keeps the workout on screen quiet", async () => {
       await open(`/history/${LITE_WORKOUT}`);
-      expect(await screen.findByText("Save as routine")).toBeTruthy();
+      expect(await screen.findByLabelText("Workout options")).toBeTruthy();
       expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(LITE_WORKOUT);
       await cleanup();
       expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith("");
@@ -870,7 +870,7 @@ describe("settings and Hevy import", () => {
       const other = LITE_WORKOUT.replace(/b1$/, "b2");
       net.server.workouts.push({ ...liteWorkout(), id: other });
       const screenRouter = await open(`/history/${LITE_WORKOUT}`);
-      expect(await screen.findByText("Save as routine")).toBeTruthy();
+      expect(await screen.findByLabelText("Workout options")).toBeTruthy();
       await act(async () => router.push(`/history/${other}`));
       await waitFor(() => expect(screenRouter.getPathname()).toContain(other));
       expect(mockPush.setVisibleWorkout).toHaveBeenLastCalledWith(other);

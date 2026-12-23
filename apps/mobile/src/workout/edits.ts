@@ -6,6 +6,7 @@ import {
   type SetType,
   type SyncStoreTx,
   setSetType,
+  setWorkoutPrivate,
   type Uuid,
   updateExerciseEntryMeta,
   updateWorkoutMeta,
@@ -29,6 +30,9 @@ export function workoutEdits(app: App) {
       workoutId: Uuid,
       patch: { title?: string; notes?: string | null },
     ) => updateWorkoutMeta(tx, writer, { ownerId, workoutId, ...patch }),
+    /** Hides a workout from friends, or shows it to them again. */
+    setPrivate: (tx: SyncStoreTx, workoutId: Uuid, isPrivate: boolean) =>
+      setWorkoutPrivate(tx, writer, workoutId, isPrivate),
     /** Deletes a workout and recomputes PRs it held for later workouts. */
     discard: (tx: SyncStoreTx, workoutId: Uuid) =>
       discardWorkout(tx, writer, db, { ownerId, workoutId }),

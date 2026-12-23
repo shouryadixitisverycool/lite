@@ -2679,6 +2679,65 @@ describe("active workout", () => {
     },
   );
 
+  const isPrivate = () =>
+    row("SELECT private FROM workouts WHERE id = ?", ACTIVE);
+
+  it("finishes for friends by default, or for only you when picked", async () => {
+    await open();
+    const sheet = () => within(screen.getByTestId("finish-sheet"));
+    const selected = (name: string) =>
+      sheet().getByRole("tab", { name }).props.accessibilityState.selected;
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(selected("Friends")).toBe(true);
+    await fireEvent.press(sheet().getByRole("tab", { name: "Only me" }));
+    expect(selected("Only me")).toBe(true);
+
+    // Keep going drops the pick, and nothing was saved.
+    await fireEvent.press(
+      sheet().getAllByRole("button", { name: "Keep going" }).at(-1) as never,
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    expect(selected("Friends")).toBe(true);
+    expect(isPrivate()).toEqual({ private: 0 });
+
+    await fireEvent.press(sheet().getByRole("tab", { name: "Only me" }));
+    await fireEvent.press(sheet().getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+    expect(screen.queryByText("Your friends see this workout.")).toBeNull();
+
+    // Right after Finish there's no header, so the menu sits by the title.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    // The one in the menu. The other is the button in the line above.
+    await fireEvent.press(
+      screen
+        .getAllByRole("button", { name: "Share with friends" })
+        .at(-1) as never,
+    );
+    expect(
+      await screen.findByText("Your friends see this workout."),
+    ).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 0 });
+  });
+
+  it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    expect(isPrivate()).toEqual({ private: 1 });
+  });
+
   it("finishes without covering a screen the user opened meanwhile", async () => {
     const router = await open();
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));

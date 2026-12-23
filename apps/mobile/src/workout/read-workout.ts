@@ -27,6 +27,8 @@ export interface WorkoutView {
   title: string;
   notes: string | null;
   startedAt: string;
+  /** Only you can see it. */
+  private: boolean;
   entries: EntryView[];
   /** Logged sets of this workout still waiting in the outbox. */
   unsynced: number;
@@ -55,8 +57,9 @@ export async function readActiveWorkout(
     title: string;
     notes: string | null;
     startedAt: string;
+    private: number;
   }>(
-    `SELECT id, title, notes, started_at AS startedAt FROM workouts
+    `SELECT id, title, notes, started_at AS startedAt, private FROM workouts
      WHERE owner_id = ? AND finished_at IS NULL
      ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
     [ownerId],
@@ -101,5 +104,10 @@ export async function readActiveWorkout(
       lastTimeAtMs: lastTime[0]?.startedAtMs ?? null,
     });
   }
-  return { ...workout, entries: views, unsynced: unsynced?.n ?? 0 };
+  return {
+    ...workout,
+    private: workout.private === 1,
+    entries: views,
+    unsynced: unsynced?.n ?? 0,
+  };
 }

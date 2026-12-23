@@ -42,10 +42,17 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { IconButton } from "@/ui/icon-button";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
+import {
+  ActionSheet,
+  NotesInput,
+  privacyAction,
+  TitleInput,
+  useDrafts,
+} from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
 import {
@@ -58,12 +65,15 @@ import {
   timeRange,
 } from "@/workout/summary-logic";
 
+const noMenu = () => null;
+
 /**
  * One of your finished workouts (UI v1 spec, "Finish"): the hour dial, sets
  * and volume, new bests against the old ones, "vs last time", and every set
- * with its records and who clapped. Title and notes edit in place; the
- * workout can become a routine or be deleted. `done=1` is the screen right
- * after Finish, which ends with Done instead of a back arrow.
+ * with its records and who clapped. Title and notes edit in place. The menu
+ * hides it from friends, saves it as a routine or deletes it. `done=1` is the
+ * screen right after Finish, which ends with Done instead of a back arrow and
+ * has the menu beside the title.
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
@@ -100,6 +110,7 @@ export default function SelfWorkoutScreen() {
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
   useVisibleWorkout(id);
@@ -125,8 +136,26 @@ export default function SelfWorkoutScreen() {
   useAndroidBack(afterFinish ? goHome : null);
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
+  // Stable, so the header isn't reset on every render.
+  const menuButton = useCallback(
+    () => (
+      <IconButton
+        icon="more_horiz"
+        color="text"
+        label="Workout options"
+        onPress={() => setMenuOpen(true)}
+      />
+    ),
+    [],
+  );
   const header = (
-    <Stack.Screen options={{ title: "", headerShown: !afterFinish }} />
+    <Stack.Screen
+      options={{
+        title: "",
+        headerShown: !afterFinish,
+        headerRight: data && !afterFinish ? menuButton : noMenu,
+      }}
+    />
   );
   if (data === undefined || left.current || training) return header;
 
@@ -165,6 +194,8 @@ export default function SelfWorkoutScreen() {
           return false;
         },
       );
+  const setPrivate = (isPrivate: boolean) =>
+    void write((tx) => edits.setPrivate(tx, workout.id, isPrivate));
   const title = workout.title.trim() || "Workout";
   const saveAsRoutine = () => {
     // A title typed with the keyboard still up saves first, and names the routine.
@@ -247,18 +278,21 @@ export default function SelfWorkoutScreen() {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.pad}>
-            <TitleInput
-              value={workout.title}
-              drafts={drafts}
-              onDraftChange={(t) => {
-                titleDraft.current = t;
-              }}
-              onCommit={(t) =>
-                write((tx) => edits.meta(tx, workout.id, { title: t }))
-              }
-            />
-            <Text role="small">{longDateLabel(startMs)}</Text>
+          <View style={[styles.pad, styles.head]}>
+            <View style={styles.grow}>
+              <TitleInput
+                value={workout.title}
+                drafts={drafts}
+                onDraftChange={(t) => {
+                  titleDraft.current = t;
+                }}
+                onCommit={(t) =>
+                  write((tx) => edits.meta(tx, workout.id, { title: t }))
+                }
+              />
+              <Text role="small">{longDateLabel(startMs)}</Text>
+            </View>
+            {afterFinish && menuButton()}
           </View>
 
           <View style={styles.hero}>
@@ -287,6 +321,23 @@ export default function SelfWorkoutScreen() {
             <Text role="small" style={styles.pad}>
               {muscles}
             </Text>
+          )}
+
+          {workout.private && (
+            <View style={[styles.block, styles.private]}>
+              <Icon name="lock" />
+              <View style={styles.grow}>
+                <Text style={styles.strong}>Only you can see this</Text>
+                <Text role="small">
+                  It isn't on leaderboards. It still counts in your own stats.
+                </Text>
+              </View>
+              <Button
+                label="Share"
+                accessibilityLabel="Share with friends"
+                onPress={() => setPrivate(false)}
+              />
+            </View>
           )}
 
           {records.length > 0 && (
@@ -385,30 +436,37 @@ export default function SelfWorkoutScreen() {
               </View>
             );
           })}
-
-          <View style={styles.actions}>
-            <Button
-              haptic="none"
-              label="Save as routine"
-              busy={saving}
-              disabled={deleting || data.completedSetCount === 0}
-              onPress={saveAsRoutine}
-            />
-            <Button
-              label="Delete workout"
-              kind="danger"
-              disabled={deleting || saving}
-              onPress={remove}
-            />
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-          <Text role="small">Your friends see this workout.</Text>
+          {!workout.private && (
+            <Text role="small">Your friends see this workout.</Text>
+          )}
           <Button haptic="none" label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
+      <ActionSheet
+        visible={menuOpen}
+        title={title}
+        subtitle={longDateLabel(startMs)}
+        actions={[
+          { ...privacyAction(workout.private, setPrivate), disabled: deleting },
+          {
+            label: "Save as routine",
+            haptic: "none",
+            disabled: deleting || saving || data.completedSetCount === 0,
+            onPress: saveAsRoutine,
+          },
+          {
+            label: "Delete workout",
+            danger: true,
+            disabled: deleting || saving,
+            onPress: remove,
+          },
+        ]}
+        onClose={() => setMenuOpen(false)}
+      />
     </View>
   );
 }
@@ -542,6 +600,9 @@ const useStyles = themedStyles((c) => ({
   scroll: { paddingBottom: 24 },
   pad: { paddingHorizontal: 16, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },
+  // The menu button's own margin makes up the rest of the padding.
+  head: { flexDirection: "row", alignItems: "flex-start", paddingRight: 4 },
+  private: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { fontWeight: "600" },
   message: { padding: 16, gap: 6 },
   messageAction: { marginTop: 12, alignItems: "flex-start" },
@@ -610,13 +671,6 @@ const useStyles = themedStyles((c) => ({
   cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
   reactions: { marginLeft: 48 },
-  actions: {
-    gap: 4,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderColor: c.line,
-  },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
