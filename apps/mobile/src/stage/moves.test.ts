@@ -29,6 +29,9 @@ describe("showing how an exercise goes", () => {
     ["Standing Dumbbell Press", "press"],
     ["Standing Military Press", "press"],
     ["Cable Shoulder Press", "press"],
+    ["Dumbbell One-Arm Shoulder Press", "press"],
+    ["Butt Kicks", "run"],
+    ["Split Squat with Dumbbells", "lunge"],
     ["Dumbbell Bicep Curl", "curl"],
     ["Smith Machine Bench Press", "bench"],
     ["Incline Dumbbell Press", "bench"],
@@ -68,6 +71,9 @@ describe("showing how an exercise goes", () => {
       );
     expect(machine("Shoulder Press (Machine)", "shoulders")).toBeNull();
     expect(machine("Chest Press (Machine)", "chest")).toBeNull();
+    expect(machine("Lateral Raise (Machine)", "shoulders")).toBeNull();
+    expect(machine("Chest Fly (Machine)", "chest")).toBeNull();
+    expect(machine("Pec Deck", "chest")).toBeNull();
     expect(machine("Bench Press (Smith Machine)", "chest")).toBe("bench");
   });
 
@@ -123,6 +129,16 @@ describe("showing how an exercise goes", () => {
     "Seated Triceps Press",
     "Seated Side Lateral Raise",
     "Side Hop-Sprint",
+    "Kettlebell Pistol Squat",
+    "Single-Leg High Box Squat",
+    "One Leg Barbell Squat",
+    "Kettlebell One-Legged Deadlift",
+    "Double Leg Butt Kick",
+    "Shotgun Row",
+    "Bodyweight Mid Row",
+    "Floor Press",
+    "Close-Grip Dumbbell Press",
+    "Vertical Swing",
     "Sled Overhead Triceps Extension",
     "Glute Kickback",
     "Cable Russian Twists",
