@@ -16,6 +16,19 @@ export interface Layer {
   paint(): void;
 }
 
+/**
+ * Resolves when the phone has drawn everything so far, with the milliseconds
+ * the last frame took it. Leave it out where drawing isn't on another thread.
+ */
+export type Drawn = () => Promise<number>;
+
+/** The GPU's thread can hold two quick frames: one being drawn, and the next. */
+const AHEAD = 2;
+/** A frame that takes the phone this long is slow. Then the next one waits for it. */
+const SLOW_MS = 40;
+/** After a slow frame the rest of the app gets the GPU for as long as that took, up to this. */
+const REST_MS = 150;
+
 type Rgb = readonly [number, number, number];
 
 export class Director {
@@ -24,6 +37,13 @@ export class Director {
   private paused = false;
   private ground: Rgb = [0, 0, 0];
   private dirty = true;
+  private drawn: Drawn | undefined;
+  /** Frames sent and not drawn yet. */
+  private ahead = 0;
+  private slow = false;
+  private resting: ReturnType<typeof setTimeout> | null = null;
+  /** Something asked for a frame while there was no room for one. */
+  private due = false;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
 
@@ -35,8 +55,14 @@ export class Director {
   }
 
   /** Returns a detach that does nothing once a newer view has taken over. */
-  attach(gl: Gl): () => void {
+  attach(gl: Gl, drawn?: Drawn): () => void {
     this.gl = gl;
+    this.drawn = drawn;
+    this.ahead = 0;
+    this.slow = false;
+    this.due = false;
+    if (this.resting) clearTimeout(this.resting);
+    this.resting = null;
     try {
       for (const l of this.layers) l.attach(gl);
     } catch (e) {
@@ -86,13 +112,15 @@ export class Director {
 
   private wake() {
     if (this.frame !== null || this.paused || !this.gl) return;
+    if (this.full()) return;
     this.frame = requestAnimationFrame(this.tick);
   }
 
   private readonly tick = (now: number) => {
     this.frame = null;
     const { gl } = this;
-    if (this.paused || !gl) return;
+    // The last frame can turn out slow after this one was asked for.
+    if (this.paused || !gl || this.full()) return;
     let again: boolean;
     try {
       again = this.draw(gl, now);
@@ -123,6 +151,44 @@ export class Director {
       l.paint();
     }
     gl.endFrameEXP?.();
+    this.sent(gl);
     return again;
+  }
+
+  /**
+   * Frames that pile up are drawn late, and keep the rest of the app from
+   * getting on the screen. So there are never more than the phone can draw.
+   */
+  private sent(gl: Gl) {
+    if (!this.drawn) return;
+    this.ahead++;
+    const done = (ms: number) => {
+      if (this.gl !== gl) return;
+      this.ahead--;
+      this.slow = ms > SLOW_MS;
+      if (this.slow && this.resting === null)
+        this.resting = setTimeout(
+          () => {
+            this.resting = null;
+            this.next();
+          },
+          Math.min(ms, REST_MS),
+        );
+      this.next();
+    };
+    this.drawn().then(done, () => done(0));
+  }
+
+  /** No room for a frame now. The one you wanted comes when there is. */
+  private full(): boolean {
+    const full = this.resting !== null || this.ahead >= (this.slow ? 1 : AHEAD);
+    if (full) this.due = true;
+    return full;
+  }
+
+  private next() {
+    if (!this.due) return;
+    this.due = false;
+    this.wake();
   }
 }
