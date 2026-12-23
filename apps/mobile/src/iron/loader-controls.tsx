@@ -44,6 +44,7 @@ export function Controls({
   put,
   take,
   set,
+  rest,
   cycleBar,
   origin,
   exact,
@@ -60,7 +61,8 @@ export function Controls({
   put: (value: number, key?: string) => void;
   take: (index: number) => void;
   /** True when the new load is last time's weight. */
-  set: (value: number) => boolean;
+  set: (value: number, sliding?: boolean) => boolean;
+  rest: (value: number) => void;
   cycleBar: () => void;
   origin: RefObject<{ x: number; y: number }>;
   exact: string;
@@ -71,8 +73,10 @@ export function Controls({
   letGo.current = () => {
     setFlying(null);
     if (!slider.held) return;
-    slider.settle(slider.glide(0, sizes.length));
+    const to = slider.glide(0, sizes.length);
+    slider.settle(to);
     stage.wake();
+    rest(sizes[to] ?? total);
   };
   useEffect(() => () => letGo.current(), []);
   const plates = PLATES[unit];
@@ -82,7 +86,7 @@ export function Controls({
   // From here on, everything steps through one function, so drags, taps and a screen reader agree.
   // A fast swipe steps again before the last step is drawn, so it counts from `live`.
   const live = useRef(total);
-  live.current = total;
+  if (!slider.held) live.current = total;
   const nudge = (by: number) => {
     const total = live.current;
     let next = total;
@@ -110,10 +114,10 @@ export function Controls({
     if (by > 0 ? next <= total : next >= total) return Haptic.reject();
     go(next);
   };
-  const go = (next: number) => {
+  const go = (next: number, sliding = false) => {
     if (next === live.current) return;
     live.current = next;
-    if (set(next)) return Haptic.confirm();
+    if (set(next, sliding)) return Haptic.confirm();
     if (rig.kind === "stack") Haptic.click();
     else Haptic.tick();
   };
@@ -195,7 +199,7 @@ export function Controls({
         const past = x < -0.6 || x > sizes.length - 0.4;
         if (past && !d.past) Haptic.reject();
         d.past = past;
-        go(sizes[slider.glide(0, sizes.length)] ?? total);
+        go(sizes[slider.glide(0, sizes.length)] ?? total, true);
         return;
       }
       const at = Math.trunc(dy / (l.size * 0.31));
@@ -220,7 +224,9 @@ export function Controls({
       const to = slider.glide(v, sizes.length);
       slider.settle(to, v);
       stage.wake();
-      go(sizes[to] ?? total);
+      const value = sizes[to] ?? total;
+      go(value);
+      rest(value);
     },
   });
 

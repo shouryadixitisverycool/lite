@@ -205,11 +205,12 @@ export function useLoader(p: LoaderProps) {
     if (Date.now() - touchedMs.current < TOUCHED_MS) Haptic.click();
   });
 
-  const change = (next: Loaded) => {
+  /** `draw` is false while a finger slides the shelf. The slider moves that, so only the number has to change. */
+  const change = (next: Loaded, draw = true) => {
     touchedMs.current = Date.now();
     const from = total;
     const to = barTotal(next.load, sides);
-    setLoaded(next);
+    if (draw) setLoaded(next);
     // The stored grams for the same number, as above.
     const grams =
       gramsToUnit(stored.current, unit) === to
@@ -238,9 +239,9 @@ export function useLoader(p: LoaderProps) {
       keys: loaded.keys.filter((_, i) => i !== index),
     });
   };
-  const set = (value: number) => {
+  const set = (value: number, sliding = false) => {
     const next = make(toGrams(value, unit));
-    if (rig.kind !== "bar") return change(next);
+    if (rig.kind !== "bar") return change(next, !sliding);
     // Reuse the plates that stay, so only the difference moves.
     const pool = loaded.load.plates.map((v, i) => ({
       v,
@@ -253,6 +254,10 @@ export function useLoader(p: LoaderProps) {
         : (pool.splice(j, 1)[0]?.k as string);
     });
     return change({ ...next, keys });
+  };
+  /** The finger let go of the shelf, with this weight in front. */
+  const rest = (value: number) => {
+    if (value !== total) setLoaded(make(toGrams(value, unit)));
   };
   const cycleBar = () => {
     if (rig.kind !== "bar") return;
@@ -305,6 +310,7 @@ export function useLoader(p: LoaderProps) {
         put={put}
         take={take}
         set={set}
+        rest={rest}
         cycleBar={cycleBar}
         origin={p.origin}
         exact={bare(grams, unit)}
