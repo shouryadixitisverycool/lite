@@ -17,7 +17,7 @@ export const Haptic: {
   reject(): void;
   /** A personal record. */
   success(): void;
-  /** The rest timer changes phase. */
+  /** The rest timer changes phase, or an achievement's plate lands. */
   phase(): void;
   /** A timed set starts counting. A real vibration, because the phone may be on the floor. */
   start(): void;

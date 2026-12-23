@@ -33,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { justFinished } from "@/achievements/use-moment";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
@@ -377,12 +378,13 @@ export function WorkoutScreen({
       // The summary, with "vs last time", is the reward for finishing. Skip it
       // if a slow write let the user move on, so it doesn't cover their next screen.
       // Replace, so back from the summary goes home, not to an ended workout.
-      if (navigation.isFocused())
+      if (navigation.isFocused()) {
+        justFinished(workoutId);
         router.replace({
           pathname: "/history/[id]",
           params: { id: workoutId, done: "1" },
         });
-      else onEnding(false);
+      } else onEnding(false);
     });
   };
   const finish = async () => {

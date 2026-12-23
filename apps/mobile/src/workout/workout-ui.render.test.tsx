@@ -67,6 +67,21 @@ const mockRestNotification = {
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
+// Holds back the read of what a finish reached. A rejected one makes it fail.
+let mockReachedGate: Promise<void> | null = null;
+
+jest.mock("@lite/core", () => {
+  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
+  return {
+    ...actual,
+    readAchievementsEarnedByWorkout: async (
+      ...args: Parameters<typeof actual.readAchievementsEarnedByWorkout>
+    ) => {
+      if (mockReachedGate) await mockReachedGate;
+      return actual.readAchievementsEarnedByWorkout(...args);
+    },
+  };
+});
 
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
@@ -419,6 +434,7 @@ describe("active workout", () => {
   let appStateSpy: jest.SpiedFunction<typeof AppState.addEventListener>;
 
   beforeEach(() => {
+    mockReachedGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -1466,6 +1482,9 @@ describe("active workout", () => {
       }
       await waitFor(() => expect(mockRestNotification.hide).toHaveBeenCalled());
       const shows = mockRestNotification.show.mock.calls.length;
+      // The set is a first record, so its plate lands with the same buzz.
+      await tick(1_000);
+      haptics().mockClear();
       await tick(4 * MIN);
       expect(mockRestNotification.show).toHaveBeenCalledTimes(shows);
       expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
@@ -2765,6 +2784,166 @@ describe("active workout", () => {
     // Back skips the finished workout.
     await act(async () => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  describe("achievements after Finish", () => {
+    /** `record` logs the 90 kg set first, which is your first record. */
+    async function finish({ record = true } = {}) {
+      const router = await open();
+      if (record)
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+      await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
+      );
+      return router;
+    }
+    const seeWorkout = () =>
+      screen.findByRole("button", { name: "See the workout" });
+    const moment = () =>
+      screen.queryByRole("button", { name: "See the workout" });
+    const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    const buzzes = () =>
+      (
+        require("expo-haptics") as { performAndroidHapticsAsync: jest.Mock }
+      ).performAndroidHapticsAsync.mock.calls.filter(
+        ([type]) => type === "Long_Press",
+      ).length;
+    const plate = () => screen.findByRole("button", { name: /^1 record\./ });
+
+    it("shows the plate once with one buzz, then keeps it on the summary", async () => {
+      const announce = jest.spyOn(
+        AccessibilityInfo,
+        "announceForAccessibility",
+      );
+      const before = buzzes();
+      const router = await finish();
+      const button = await seeWorkout();
+      expect(screen.getByText("1 record")).toBeTruthy();
+      expect(screen.getByText("10 is next")).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith("Reached today: 1 record");
+      // The summary isn't under it for a screen reader to find.
+      expect(screen.queryByText("vs last time")).toBeNull();
+      expect(buzzes()).toBe(before + 1);
+
+      await fireEvent.press(button);
+      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(moment()).toBeNull();
+      expect(screen.getByText("Reached today")).toBeTruthy();
+      expect(await plate()).toBeTruthy();
+      expect(buzzes()).toBe(before + 1);
+
+      // Opened again later, the plate is there and the moment isn't.
+      await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+      await act(async () => expoRouter.push(`/history/${ACTIVE}`));
+      expect(await screen.findByText("Reached here")).toBeTruthy();
+      expect(moment()).toBeNull();
+      expect(buzzes()).toBe(before + 1);
+
+      await fireEvent.press(await plate());
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/achievements/records"),
+      );
+    });
+
+    it("drops the plate in when motion is on, and buzzes when it lands", async () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+      const timing = jest.spyOn(Animated, "timing");
+      const before = buzzes();
+      await finish();
+      await seeWorkout();
+      await wait(1_000);
+      expect(timing.mock.calls.map(([, config]) => config.duration)).toContain(
+        420,
+      );
+      expect(buzzes()).toBe(before + 1);
+    });
+
+    it("goes straight to the summary when nothing was reached", async () => {
+      await finish({ record: false });
+      expect(await screen.findByText("vs last time")).toBeTruthy();
+      await wait(1_000);
+      expect(moment()).toBeNull();
+      expect(screen.queryByText("Reached today")).toBeNull();
+    });
+
+    it("shows everything a first workout reached on one screen", async () => {
+      net.server.workouts = [active()];
+      await finish({ record: false });
+      const button = await seeWorkout();
+      // The highest bench plate only, and it's the big one.
+      expect(screen.getByText("80 kg bench press")).toBeTruthy();
+      expect(screen.queryByText("60 kg bench press")).toBeNull();
+      expect(screen.getByText("1 workout")).toBeTruthy();
+      await fireEvent.press(button);
+      expect(
+        await screen.findByRole("button", { name: /^80 kg bench press/ }),
+      ).toBeTruthy();
+      expect(moment()).toBeNull();
+    });
+
+    it("closes the moment with Android's back, then goes home with the next one", async () => {
+      const router = await finish();
+      await seeWorkout();
+      const back = () =>
+        act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
+      await back();
+      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(router.getPathname()).toBe(`/history/${ACTIVE}`);
+      await back();
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
+    });
+
+    it("doesn't keep the summary waiting for a slow read, and adds the plate when it comes", async () => {
+      let release = () => {};
+      mockReachedGate = new Promise((r) => {
+        release = r;
+      });
+      await finish();
+      await wait(700);
+      expect(screen.getByText("vs last time")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+      await act(async () => release());
+      expect(await plate()).toBeTruthy();
+      expect(moment()).toBeNull();
+    });
+
+    it("shows the summary as usual when the read fails", async () => {
+      mockReachedGate = Promise.reject(new Error("disk I/O error"));
+      mockReachedGate.catch(() => {});
+      await finish();
+      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(moment()).toBeNull();
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing before the first sync is done", async () => {
+      const exec = () =>
+        db().exec("UPDATE sync_meta SET first_sync_done = 0 WHERE id = 1");
+      net.server.pushFails = "network";
+      const router = await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      exec();
+      await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await waitFor(() =>
+        expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
+      );
+      expect(await screen.findByText("vs last time")).toBeTruthy();
+      await wait(1_000);
+      expect(moment()).toBeNull();
+      expect(screen.queryByText("Reached today")).toBeNull();
+    });
   });
 
   it("discards the workout after confirming and goes back to Home", async () => {

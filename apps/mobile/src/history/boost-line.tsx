@@ -1,7 +1,11 @@
 import { type Boost, readBoosts } from "@lite/core";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends } from "@/friends/actions";
+import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { boostNames, boostText } from "./boosts";
 
@@ -14,10 +18,12 @@ const EMPTY = "\u00a0";
 /**
  * One true line about your training, read after Home has drawn because it goes
  * through your whole history. It always takes up its one line, so nothing
- * under it moves when the words arrive. `readKey` is new each time Home reads.
+ * under it moves when the words arrive. One about an achievement opens it.
+ * `readKey` is new each time Home reads.
  */
 export function BoostLine({ readKey }: { readKey: unknown }) {
   const styles = useStyles();
+  const router = useRouter();
   const { store, ownerId, weightUnit } = useAppStore();
   const removedIds = useHiddenFriends();
   const [boost, setBoost] = useState<Boost>();
@@ -42,7 +48,7 @@ export function BoostLine({ readKey }: { readKey: unknown }) {
     boost && !boostNames(boost, removedIds)
       ? boostText(boost, weightUnit)
       : null;
-  return (
+  const line = (
     <Text
       role="small"
       style={styles.line}
@@ -56,8 +62,35 @@ export function BoostLine({ readKey }: { readKey: unknown }) {
       {text ?? EMPTY}
     </Text>
   );
+  if (!text || boost?.kind !== "milestone_near") return line;
+  const { achievementId } = boost;
+  return (
+    <Pressable
+      feedback="dim"
+      // The line is 17 tall, and nothing right around it can be tapped.
+      hitSlop={14}
+      onPress={() =>
+        router.push({
+          pathname: "/achievements/[id]",
+          params: { id: achievementId },
+        })
+      }
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityHint="Shows this achievement"
+      style={styles.link}
+    >
+      {line}
+      <View style={styles.arrow}>
+        <Icon name="chevron_right" size="small" color="muted" />
+      </View>
+    </Pressable>
+  );
 }
 
 const useStyles = themedStyles((c) => ({
-  line: { color: c.text, fontWeight: "600" },
+  line: { flexShrink: 1, color: c.text, fontWeight: "600" },
+  link: { flexDirection: "row", alignItems: "center", gap: 2 },
+  // Taller than the text, and the row must not grow when it appears.
+  arrow: { marginVertical: -4 },
 }));
