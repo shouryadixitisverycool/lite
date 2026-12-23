@@ -255,9 +255,11 @@ export function useLoader(p: LoaderProps) {
     });
     return change({ ...next, keys });
   };
-  /** The finger let go of the shelf, with this weight in front. */
-  const rest = (value: number) => {
-    if (value !== total) setLoaded(make(toGrams(value, unit)));
+  /** The finger let go of the shelf. Returns the weight the set has now, which a failed save or a sync may have changed meanwhile. */
+  const rest = () => {
+    const now = gramsToUnit(unsaved.current?.grams ?? stored.current, unit);
+    if (now !== total) setLoaded(make(toGrams(now, unit)));
+    return now;
   };
   const cycleBar = () => {
     if (rig.kind !== "bar") return;

@@ -62,7 +62,7 @@ export function Controls({
   take: (index: number) => void;
   /** True when the new load is last time's weight. */
   set: (value: number, sliding?: boolean) => boolean;
-  rest: (value: number) => void;
+  rest: () => number;
   cycleBar: () => void;
   origin: RefObject<{ x: number; y: number }>;
   exact: string;
@@ -72,11 +72,13 @@ export function Controls({
   const letGo = useRef(() => {});
   letGo.current = () => {
     setFlying(null);
-    if (!slider.held) return;
-    const to = slider.glide(0, sizes.length);
-    slider.settle(to);
+    if (slider.held) settle(slider.glide(0, sizes.length), 0);
+  };
+  /** Lets the shelf go to a place, or to the set's own weight if that isn't the one there. */
+  const settle = (to: number, v: number) => {
+    const own = sizes.indexOf(rest());
+    slider.settle(own < 0 ? to : own, v);
     stage.wake();
-    rest(sizes[to] ?? total);
   };
   useEffect(() => () => letGo.current(), []);
   const plates = PLATES[unit];
@@ -222,11 +224,8 @@ export function Controls({
       const flicked = !cancelled && Date.now() - d.movedMs < RESTED_MS;
       const v = flicked ? (-vx * 1000) / SLOT : 0;
       const to = slider.glide(v, sizes.length);
-      slider.settle(to, v);
-      stage.wake();
-      const value = sizes[to] ?? total;
-      go(value);
-      rest(value);
+      go(sizes[to] ?? total);
+      settle(to, v);
     },
   });
 

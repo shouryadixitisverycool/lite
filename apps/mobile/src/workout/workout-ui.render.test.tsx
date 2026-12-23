@@ -1239,6 +1239,68 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 15_000 });
   });
 
+  it("puts the shelf back when a save fails under a finger that still holds it", async () => {
+    await open();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Dumbbell Shoulder Press")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    await press("5 reps");
+    await screen.findByRole("button", { name: "Heavier" });
+    const shown = () => screen.getByLabelText("Weight").props;
+    const before = shown().accessibilityValue.text;
+    db().exec(
+      "CREATE TRIGGER full BEFORE UPDATE OF weight_g ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    let at = 0;
+    let last = 200;
+    const touch = (x: number) => {
+      at += 16;
+      const from = last;
+      last = x;
+      const touches = {
+        touchActive: true,
+        startPageX: 200,
+        startPageY: 150,
+        startTimeStamp: 0,
+        previousPageX: from,
+        previousPageY: 150,
+        previousTimeStamp: at - 16,
+        currentPageX: x,
+        currentPageY: 150,
+        currentTimeStamp: at,
+      };
+      return {
+        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        touchHistory: {
+          touchBank: [touches],
+          numberActiveTouches: 1,
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: at,
+        },
+      };
+    };
+    await act(async () => {
+      shown().onStartShouldSetResponder(touch(200));
+      shown().onResponderGrant(touch(200));
+      for (const x of [230, 280, 330]) shown().onResponderMove(touch(x));
+    });
+    // It moved the number, and the save fails with the finger still down.
+    expect(
+      screen.queryByRole("button", { name: `Weight ${before}` }),
+    ).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+    );
+    await screen.findByRole("button", { name: `Weight ${before}` });
+    await act(async () => shown().onResponderRelease(touch(330)));
+    expect(shown().accessibilityValue.text).toBe(before);
+    expect(
+      screen.getByRole("button", { name: `Weight ${before}` }),
+    ).toBeTruthy();
+    db().exec("DROP TRIGGER full");
+  });
+
   it("has the flat stepper and bar when 3D doesn't work", async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await open();

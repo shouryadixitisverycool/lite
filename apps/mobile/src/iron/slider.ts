@@ -6,7 +6,7 @@ import { type Spring, stepSpring } from "./math";
 const STIFFNESS = 190;
 /** Just short of critical, so it stops with a hint of weight. */
 const DAMPING = 2 * Math.sqrt(STIFFNESS) * 0.85;
-/** A far jump starts at most this many places away, so it stays a short move. */
+/** A jump to a weight you didn't slide to starts at most this many places away, so it stays a short move. */
 const FAR = 6;
 /** How far a flick carries on, in seconds of its own speed. */
 const GLIDE_S = 0.18;
@@ -50,10 +50,13 @@ export class Slider {
 
   /** Springs to a place, `v` places a second to begin with. */
   settle(to: number, v = 0): void {
+    // Under a finger it's already in view, so it goes on from right there.
+    if (!this.held) this.s.x = Math.min(to + FAR, Math.max(to - FAR, this.s.x));
     this.held = false;
     this.s.to = to;
-    this.s.v = v;
-    this.s.x = Math.min(to + FAR, Math.max(to - FAR, this.s.x));
+    // Faster than this and it would shoot past, most of all at the ends.
+    const most = Math.sqrt(STIFFNESS) * Math.abs(to - this.s.x);
+    this.s.v = Math.min(most, Math.max(-most, v));
   }
 
   /** There at once. */
