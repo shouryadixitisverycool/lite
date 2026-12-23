@@ -83,7 +83,15 @@ export function Controls({
     } else if (rig.kind === "stack")
       next = Math.min(
         max,
-        Math.max(0, (Math.floor(total / slab + 1e-6) + by) * slab),
+        Math.max(
+          0,
+          // One step down from 57.5 takes the add-on off.
+          ((by > 0
+            ? Math.floor(total / slab + 1e-6)
+            : Math.ceil(total / slab - 1e-6)) +
+            by) *
+            slab,
+        ),
       );
     else {
       const small = (plates.at(-1)?.value ?? 1) * (rig.kind === "bar" ? 2 : 1);
@@ -145,7 +153,9 @@ export function Controls({
           best = n;
         }
       }
-      if (best !== v.count) latest.current.nudge(best - v.count);
+      const by = best - v.count;
+      // Down counts the add-on as a step.
+      if (by !== 0) latest.current.nudge(by < 0 && v.extra > 0 ? by - 1 : by);
     },
     onStart: ({ x0, y0 }) => {
       drag.current = { plate: plateAt(x0, y0), stepped: 0 };

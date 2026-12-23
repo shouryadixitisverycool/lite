@@ -128,6 +128,8 @@ interface PadHandle {
   setId: Uuid;
   /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
   save(): Promise<boolean>;
+  /** Saves a valid number, drops any other, and closes the pad. */
+  close(): void;
 }
 
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
@@ -474,7 +476,8 @@ export function WorkoutScreen({
     toggling.current.add(set.id);
     try {
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
-      if (pad.current?.setId === set.id && !(await savePad())) return;
+      if (stage.current && !(await stage.current.save())) return;
+      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
       const wasTiming = timing?.setId === set.id;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
@@ -877,7 +880,11 @@ export function WorkoutScreen({
               )
             }
             hidden={padOpen && windowHeight < ROOM_FOR_BOTH}
-            onLive={(setId, grams) => setLive({ setId, grams })}
+            padOpen={padOpen}
+            onClosePad={() => pad.current?.close()}
+            onLive={(setId, grams) =>
+              setLive(grams === null ? null : { setId, grams })
+            }
             onWeight={async (setId, grams) => {
               const saved = await write((tx) =>
                 app.actions.setWeight(tx, setId, grams),
@@ -1574,7 +1581,11 @@ function useDeckPad(o: {
     cantSave();
     return false;
   }
-  useImperativeHandle(o.ref, () => ({ setId: o.setId, save: savePad }));
+  useImperativeHandle(o.ref, () => ({
+    setId: o.setId,
+    save: savePad,
+    close: closePad,
+  }));
 
   return {
     pad,

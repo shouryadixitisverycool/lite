@@ -1,6 +1,6 @@
 // Loading a set's weight by hand: plates onto a bar, a pick from the shelf, a
 // pin in the stack. This keeps what's on the equipment and saves it.
-import type { WeightUnit } from "@lite/core";
+import { gramsToUnit, type WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
@@ -14,7 +14,6 @@ import {
   removePlate,
   rigFor,
   toGrams,
-  toUnit,
 } from "./load";
 import { Controls } from "./loader-controls";
 import { buildNodes, type Loaded, type LoaderBox, place } from "./scene";
@@ -46,8 +45,8 @@ export interface LoaderProps {
   racked: boolean;
   box: LoaderBox;
   origin: RefObject<{ x: number; y: number }>;
-  /** The weight on the bar, on every change. */
-  onLive: (grams: number) => void;
+  /** The weight on the bar, on every change. Null when it ends up as it was. */
+  onLive: (grams: number | null) => void;
   /** Saves it, once the plates settle. False if it couldn't. Until that lands, the store's old value is ignored. */
   onWeight: (grams: number) => Promise<boolean>;
 }
@@ -59,7 +58,7 @@ export function useLoader(p: LoaderProps) {
     [equipment, unit, kind],
   );
   const make = (grams: number): Loaded => {
-    const total = toUnit(grams, unit);
+    const total = gramsToUnit(grams, unit);
     const load =
       rig.kind === "bar"
         ? loadBar(total, rig.bars, unit)
@@ -80,31 +79,38 @@ export function useLoader(p: LoaderProps) {
   const total = barTotal(loaded.load, sides);
   // The stored grams while they show the same number, so looking at a pound weight never rewrites it.
   const grams =
-    toUnit(p.grams, unit) === total ? p.grams : toGrams(total, unit);
+    gramsToUnit(p.grams, unit) === total ? p.grams : toGrams(total, unit);
 
-  const now = useRef({ grams, p });
-  now.current = { grams, p };
-  const saved = useRef(p.grams);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The weight on the bar that isn't saved yet, with the props of the set it's for.
+  const unsaved = useRef<{ grams: number; p: LoaderProps } | null>(null);
+  const stored = useRef(p.grams);
   const saving = useRef(0);
   const lastSave = useRef(Promise.resolve(true));
+  const shownId = useRef(p.id);
+  const [, setSettled] = useState(0);
   const flush = useRef((): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const { grams, p } = now.current;
+    const change = unsaved.current;
+    unsaved.current = null;
     // Already saved, or still on its way.
-    if (grams === saved.current) return lastSave.current;
-    saved.current = grams;
+    if (!change) return lastSave.current;
+    const here = shownId.current === change.p.id;
+    // A plate on and off again: nothing to save.
+    if (here && change.grams === stored.current) {
+      change.p.onLive(null);
+      return lastSave.current;
+    }
+    if (here) stored.current = change.grams;
     saving.current++;
-    lastSave.current = p.onWeight(grams).finally(() => {
+    lastSave.current = change.p.onWeight(change.grams).finally(() => {
       saving.current--;
+      // A weight that came from elsewhere meanwhile gets its turn now.
+      setSettled((n) => n + 1);
     });
     return lastSave.current;
   }).current;
-  const later = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SETTLE_MS);
-  };
   // Follow the store only when it changes itself. Between our save and the
   // re-read it still shows the old value, and going by that would undo the
   // plate you just put on.
@@ -116,36 +122,35 @@ export function useLoader(p: LoaderProps) {
   const swapped = seen.current.id !== p.id || seen.current.rig !== rig;
   const moved = seen.current.grams !== p.grams;
   // A weight that was typed keeps its place on the shelf after you pick another.
-  const [typed, setTyped] = useState<readonly number[]>([]);
+  const [typed, setTyped] = useState<readonly number[]>([p.grams]);
   const shelfOf = `${p.exerciseId} ${unit}`;
   const [typedFor, setTypedFor] = useState(shelfOf);
   if (typedFor !== shelfOf) {
     setTypedFor(shelfOf);
     setTyped([]);
   }
-  if (swapped || moved) {
+  shownId.current = p.id;
+  // Our own save coming back, or a drag still going, leaves the bar alone.
+  if (swapped || (moved && !unsaved.current && saving.current === 0)) {
     const rigSame = seen.current.rig === rig;
     seen.current = { id: p.id, rig, grams: p.grams };
-    // Our own save coming back, or a drag still going, leaves the bar alone.
-    const ours =
-      !swapped &&
-      (timer.current !== null ||
-        saving.current > 0 ||
-        p.grams === saved.current);
-    if (!ours) {
-      saved.current = p.grams;
-      // An earlier failed save is over, so it mustn't block the next tick.
-      lastSave.current = Promise.resolve(true);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      if (!swapped) setTyped((t) => [...t, toUnit(p.grams, unit)]);
-      // The same load for the next set stays on the bar, as it would in the gym.
-      if (!rigSame || toUnit(p.grams, unit) !== total) setLoaded(make(p.grams));
-    }
+    // Also one that was typed, which keeps its place on the shelf.
+    if (swapped || p.grams !== stored.current) setTyped((t) => [...t, p.grams]);
+    stored.current = p.grams;
+    // An earlier failed save is over, so it mustn't block the next tick.
+    lastSave.current = Promise.resolve(true);
+    // The same load for the next set stays on the bar, as it would in the gym.
+    if (!rigSame || gramsToUnit(p.grams, unit) !== total)
+      setLoaded(make(p.grams));
   }
-  useEffect(() => () => void flush(), [flush]);
+  // The deck can move on before the plates settle. They still count for the set they were for.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
+  useEffect(() => () => void flush(), [flush, p.id, unit]);
   const own = useMemo(
-    () => [...p.ownGrams.map((g) => toUnit(g, unit)), ...typed],
+    () =>
+      [...p.ownGrams, ...typed]
+        .filter((g) => g > 0)
+        .map((g) => gramsToUnit(g, unit)),
     [p.ownGrams, typed, unit],
   );
   const sizes = useMemo(
@@ -166,10 +171,16 @@ export function useLoader(p: LoaderProps) {
     const from = total;
     const to = barTotal(next.load, sides);
     setLoaded(next);
-    now.current.grams = toGrams(to, unit);
-    p.onLive(now.current.grams);
-    later();
-    const last = p.lastGrams === null ? null : toUnit(p.lastGrams, unit);
+    // The stored grams for the same number, as above.
+    const grams =
+      gramsToUnit(stored.current, unit) === to
+        ? stored.current
+        : toGrams(to, unit);
+    unsaved.current = { grams, p };
+    p.onLive(grams);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SETTLE_MS);
+    const last = p.lastGrams === null ? null : gramsToUnit(p.lastGrams, unit);
     return last !== null && to === last && from !== last;
   };
   const put = (value: number, key = newKey()) => {
@@ -212,7 +223,9 @@ export function useLoader(p: LoaderProps) {
   const cycleBar = () => {
     if (rig.kind !== "bar") return;
     const i = rig.bars.indexOf(loaded.load.bar);
-    const bar = rig.bars[(i + 1) % rig.bars.length] ?? rig.bars[0] ?? 0;
+    // An empty bar that isn't counted yet comes first.
+    const next = total === 0 && loaded.load.bar > 0 ? i : i + 1;
+    const bar = rig.bars[next % rig.bars.length] ?? 0;
     Haptic.tick();
     change({ ...loaded, load: { ...loaded.load, bar, odd: 0 } });
   };

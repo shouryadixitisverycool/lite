@@ -52,6 +52,8 @@ export function LiftStage({
   restingEntryId,
   isDone,
   hidden,
+  padOpen,
+  onClosePad,
   onLive,
   onWeight,
 }: {
@@ -63,8 +65,11 @@ export function LiftStage({
   isDone: (setId: Uuid) => boolean;
   /** Keeps its state but takes no room, for the number pad on a short screen. */
   hidden: boolean;
+  /** While you type a number the weight can't be loaded, so there's one place it changes. A touch closes the pad. */
+  padOpen: boolean;
+  onClosePad: () => void;
   /** The weight on the bar while plates still move. */
-  onLive: (setId: Uuid, grams: number) => void;
+  onLive: (setId: Uuid, grams: number | null) => void;
   /** Saves the weight. False if it couldn't. */
   onWeight: (setId: Uuid, grams: number) => Promise<boolean>;
 }) {
@@ -143,6 +148,10 @@ export function LiftStage({
 
   const { flush } = loader;
   useImperativeHandle(ref, () => ({ save: flush }), [flush]);
+  // Saved first, so a typed number comes after it.
+  useEffect(() => {
+    if (padOpen) void flush();
+  }, [padOpen, flush]);
 
   return (
     <View
@@ -153,7 +162,9 @@ export function LiftStage({
       onLayout={({ nativeEvent: { layout } }) =>
         layout.width > 0 && setWidth(layout.width)
       }
-      onTouchStart={parting ? () => setParting(null) : undefined}
+      onTouchStart={
+        padOpen ? onClosePad : parting ? () => setParting(null) : undefined
+      }
     >
       <StageBox
         testID="lift-stage"
@@ -161,7 +172,7 @@ export function LiftStage({
         ground={c.surface}
         style={{ height }}
       >
-        {!parting && loader.controls}
+        {!parting && !padOpen && loader.controls}
       </StageBox>
     </View>
   );

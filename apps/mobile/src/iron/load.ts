@@ -169,9 +169,6 @@ export function heft(grams: number): number {
   return Math.min(1, Math.sqrt(grams / 200_000));
 }
 
-export const toUnit = (grams: number, unit: WeightUnit) =>
-  gramsToUnit(grams, unit);
-
 export const toGrams = (value: number, unit: WeightUnit) =>
   Math.min(1_000_000, Math.max(0, unitToGrams(value, unit)));
 

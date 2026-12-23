@@ -1060,6 +1060,70 @@ describe("active workout", () => {
     );
   });
 
+  const step = (actionName: "increment" | "decrement") =>
+    fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
+      nativeEvent: { actionName },
+    });
+  const press = (name: string) =>
+    fireEvent.press(screen.getByRole("button", { name }));
+  const heavy = () => row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY);
+
+  it("shows a typed weight after a plate went on and off again", async () => {
+    await open();
+    await step("increment");
+    await step("decrement");
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await press("Weight 90 kg");
+    for (const key of ["1", "2", "0", "Done"]) await press(key);
+    expect(
+      await screen.findByRole("button", { name: "Weight 120 kg" }),
+    ).toBeTruthy();
+    expect(heavy()).toEqual({ weight_g: 120_000 });
+  });
+
+  it("changes the weight in one place at a time while the pad is open", async () => {
+    await open();
+    await step("increment");
+    await press("Weight 92.5 kg");
+    // The plates save before the typed number, not over it.
+    await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
+    expect(screen.queryByLabelText("Weight")).toBeNull();
+    for (const key of ["1", "0", "0"]) await press(key);
+    await fireEvent(screen.getByTestId("lift-stage"), "touchStart");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    await waitFor(() => expect(heavy()).toEqual({ weight_g: 100_000 }));
+    expect(screen.getByLabelText("Weight").props.accessibilityValue).toEqual({
+      text: "100 kg",
+    });
+  });
+
+  it("saves plates for their own set when the deck moves before they settle", async () => {
+    await open();
+    await step("increment");
+    // Unticking an earlier set takes the deck back to it.
+    await fireEvent.press(screen.getByRole("checkbox", { name: /^Set 1/ }));
+    await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
+  });
+
+  it("keeps plates that still settle when the unit changes on another device", async () => {
+    await open();
+    await step("increment");
+    net.server.profile = {
+      id: USER_ID,
+      displayName: "alex",
+      weightUnit: "lb",
+      updatedAt: new Date(NOW + 1000).toISOString(),
+    };
+    await net.changed();
+    await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
+    expect(
+      await screen.findByRole("button", { name: /^Weight 203\.\d+ lb$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("Weight").props.accessibilityValue.text,
+    ).toMatch(/^203\.\d+ lb$/);
+  });
+
   it("racks the bar you just used before the next exercise's equipment comes", async () => {
     jest
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
