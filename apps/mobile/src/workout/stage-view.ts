@@ -81,8 +81,10 @@ export function useStageView({
   const still = useReduceMotion() !== false;
   const reader = useScreenReader();
   const running = useBefore(restSetId === null ? null : endsAt);
-  // What you asked for holds until the rest starts or ends, or another exercise comes.
-  const moment = `${entryId} ${running ? restSetId : ""} ${swaps}`;
+  // What you asked for holds until the rest starts or ends, or another exercise
+  // comes. For a screen reader, a rest changes nothing.
+  const rest = running && !reader ? restSetId : "";
+  const moment = `${entryId} ${rest} ${swaps}`;
   const [asked, setAsked] = useState<{
     moment: string;
     figure: boolean;

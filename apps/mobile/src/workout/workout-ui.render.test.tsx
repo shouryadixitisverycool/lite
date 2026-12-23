@@ -1093,7 +1093,9 @@ describe("active workout", () => {
     await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
     expect(screen.queryByLabelText("Weight")).toBeNull();
     for (const key of ["1", "0", "0"]) await press(key);
-    await fireEvent(screen.getByTestId("lift-stage"), "touchStart");
+    await fireEvent(screen.getByTestId("lift-stage"), "touchStart", {
+      nativeEvent: { changedTouches: [], touches: [] },
+    });
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     await waitFor(() => expect(heavy()).toEqual({ weight_g: 100_000 }));
     expect(screen.getByLabelText("Weight").props.accessibilityValue).toEqual({
@@ -1404,12 +1406,22 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByLabelText("Set 3 of 3");
     const area = screen.getByTestId("lift-stage");
-    await fireEvent(area, "touchStart");
+    const finger = (identifier: string) => ({ identifier });
+    const touch = (type: string, changed: string, all: string[]) =>
+      fireEvent(area, type, {
+        nativeEvent: {
+          changedTouches: [finger(changed)],
+          touches: all.map(finger),
+        },
+      });
+    await touch("touchStart", "1", ["1"]);
+    await touch("touchStart", "2", ["1", "2"]);
     // The second finger goes, the first one stays.
-    await fireEvent(area, "touchEnd", { nativeEvent: { touches: [{}] } });
+    await touch("touchEnd", "2", ["1"]);
     await later(20_000);
     expect(inView()).toBe("the weight");
-    await fireEvent(area, "touchEnd", { nativeEvent: { touches: [] } });
+    // The finger still down is on the list under it.
+    await touch("touchEnd", "1", ["3"]);
     await later(3000);
     // Another plate starts the wait again, with a tap or without one.
     await step("increment");
@@ -1505,6 +1517,39 @@ describe("active workout", () => {
     expect(inView()).toBe("the weight");
     await press("Show the muscles");
     expect(inView()).toBe("you");
+    await later(125_000);
+    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(inView()).toBe("you");
+  });
+
+  it("names the muscles only once the weight is gone from under them", async () => {
+    await open();
+    await press("Show the muscles");
+    const names = () => screen.getByLabelText(/^Works /);
+    expect(names()).toHaveStyle({ opacity: 0 });
+    await later(100);
+    expect(names()).not.toHaveStyle({ opacity: 0 });
+  });
+
+  it("gets you ready ahead of time, but not under a finger", async () => {
+    const warm = jest.spyOn(people, "warm");
+    await open();
+    const area = screen.getByTestId("lift-stage");
+    const finger = { identifier: "1" };
+    await fireEvent(area, "touchStart", {
+      nativeEvent: { changedTouches: [finger], touches: [finger] },
+    });
+    warm.mockClear();
+    await later(20_000);
+    expect(warm).not.toHaveBeenCalled();
+    await fireEvent(area, "touchEnd", {
+      nativeEvent: { changedTouches: [finger], touches: [] },
+    });
+    await later(2000);
+    expect(warm).not.toHaveBeenCalled();
+    await later(3000);
+    expect(warm).toHaveBeenCalled();
+    warm.mockRestore();
   });
 
   it("goes back to the weight for another exercise", async () => {

@@ -3,6 +3,7 @@
 // equipment. It stays mounted from set to set, so there's one GL view for the
 // whole workout and the bar isn't rebuilt between sets.
 import type { Uuid, WeightUnit } from "@lite/core";
+import { useIsFocused } from "expo-router";
 import {
   type ComponentRef,
   type Ref,
@@ -12,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type NativeTouchEvent, useWindowDimensions, View } from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
@@ -180,9 +181,12 @@ export function LiftStage({
     width,
   });
 
-  // The first rest would start with a hitch otherwise.
+  // The first rest would start with a hitch otherwise. Back from another
+  // screen there's a new GL view, with nothing ready.
+  const focused = useIsFocused();
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => {
+    if (!focused) return;
     let t: ReturnType<typeof setTimeout>;
     const warm = () => {
       const left = WARM_MS - view.quietMs();
@@ -191,7 +195,22 @@ export function LiftStage({
     };
     t = setTimeout(warm, WARM_MS);
     return () => clearTimeout(t);
-  }, [lift.setId]);
+  }, [lift.setId, focused]);
+
+  // The fingers that came down here. iOS also lists those on the rest of the screen.
+  const fingers = useRef<readonly NativeTouchEvent["identifier"][]>([]);
+  const touched = (
+    { touches, changedTouches }: NativeTouchEvent,
+    down: boolean,
+  ) => {
+    const ours = down
+      ? [...fingers.current, ...changedTouches.map((t) => t.identifier)]
+      : fingers.current;
+    fingers.current = ours.filter((id) =>
+      touches.some((t) => t.identifier === id),
+    );
+    view.touch(fingers.current.length > 0);
+  };
 
   const { flush } = loader;
   useImperativeHandle(ref, () => ({ save: flush }), [flush]);
@@ -209,14 +228,17 @@ export function LiftStage({
       onLayout={({ nativeEvent: { layout } }) =>
         layout.width > 0 && setWidth(layout.width)
       }
-      onTouchStart={() => {
-        view.touch(true);
+      onTouchStart={(e) => {
+        touched(e.nativeEvent, true);
         if (padBusy) onClosePad();
         else if (parting) setParting(null);
       }}
       // One of two fingers can stay.
-      onTouchEnd={(e) => view.touch(e.nativeEvent.touches.length > 0)}
-      onTouchCancel={() => view.touch(false)}
+      onTouchEnd={(e) => touched(e.nativeEvent, false)}
+      onTouchCancel={() => {
+        fingers.current = [];
+        view.touch(false);
+      }}
     >
       <StageBox
         testID="lift-stage"
