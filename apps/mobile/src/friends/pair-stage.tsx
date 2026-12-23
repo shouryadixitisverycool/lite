@@ -62,9 +62,12 @@ export function PairStage({
     const meet = setTimeout(Haptic.confirm, still ? 0 : ARRIVE_MS + MEET_MS);
     // The picture stops while you're away and the timer doesn't, so they'd no
     // longer meet at the buzz.
-    const away = AppState.addEventListener("change", (s) => {
+    const look = (s: typeof AppState.currentState) => {
       if (s !== "active") clearTimeout(meet);
-    });
+    };
+    // The answer can come while you're away already.
+    look(AppState.currentState);
+    const away = AppState.addEventListener("change", look);
     return () => {
       away.remove();
       clearTimeout(start);
