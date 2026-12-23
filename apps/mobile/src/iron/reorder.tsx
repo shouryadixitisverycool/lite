@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
+import { useReduceMotion } from "@/friends/components";
 import { Haptic } from "@/ui/haptic";
 import { useColors } from "@/ui/theme";
 import { Glyph } from "./glyph";
@@ -78,9 +79,10 @@ function Row({
   grip: ReactNode;
   children: ReactNode;
 }) {
+  const reduce = useReduceMotion() !== false;
   const at = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (shift === 0) return at.setValue(0);
+    if (shift === 0 || reduce) return at.setValue(shift);
     Animated.spring(at, {
       toValue: shift,
       stiffness: 360,
@@ -88,7 +90,7 @@ function Row({
       mass: 1,
       useNativeDriver: true,
     }).start();
-  }, [shift, at]);
+  }, [shift, at, reduce]);
   return (
     <Animated.View
       style={{

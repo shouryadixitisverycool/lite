@@ -403,7 +403,7 @@ describe("active workout", () => {
     jest.mocked(askQuestion).mockClear();
     jest.mocked(tell).mockClear();
     // It outlives the screen, so a rest from the last test would still run.
-    setSession({ parked: false, rest: null, running: null });
+    setSession({ parked: false, rest: null, running: null, at: null });
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       consoleErrors.push(format(...args));
@@ -544,6 +544,57 @@ describe("active workout", () => {
     });
     await expectProgress("2 of 4 sets done");
     expect(tell).not.toHaveBeenCalled();
+  });
+
+  it("logs one set for a double tap", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    // The next set is already on the bar, so the same spot would log it.
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Set 3 done" }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(100));
+    expect(setRow(SET_EMPTY)).toMatchObject({ completed_at: null });
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await fireEvent.press(button("Set 3 done"));
+    await waitFor(() =>
+      expect(setRow(SET_EMPTY)).toMatchObject({
+        completed_at: expect.any(String),
+      }),
+    );
+  });
+
+  it("moves on once an exercise has no sets left", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByRole("tab", { name: BENCH_NAME })).toBeSelected();
+    await fireEvent.press(button("Set 3 done"));
+    await waitFor(() =>
+      expect(setRow(SET_EMPTY)).toMatchObject({
+        completed_at: expect.any(String),
+      }),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByRole("tab", { name: ROW_NAME })).toBeSelected();
+    expect(button("Set 1 done")).toBeTruthy();
+  });
+
+  it("keeps what you picked right after a set, and when you leave and come back", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    await screen.findByRole("button", { name: "Set 3 done" });
+    await fireEvent.press(screen.getByRole("tab", { name: ROW_NAME }));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByRole("tab", { name: ROW_NAME })).toBeSelected();
+
+    await fireEvent.press(button("Leave the workout running"));
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: new RegExp(`^Back to your workout\\. ${ROW_NAME}, `),
+      }),
+    );
+    expect(await screen.findByRole("tab", { name: ROW_NAME })).toBeSelected();
   });
 
   it("logs the weight and reps you changed on the set control", async () => {

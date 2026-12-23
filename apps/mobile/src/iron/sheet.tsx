@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useReduceMotion } from "@/friends/components";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { Glyph, type GlyphName } from "./glyph";
@@ -29,6 +30,7 @@ export function Sheet({
 }) {
   const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
+  const reduce = useReduceMotion() !== false;
   const y = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (visible) y.setValue(0);
@@ -38,6 +40,7 @@ export function Sheet({
     onMove: ({ dy }) => y.setValue(Math.max(0, dy)),
     onEnd: ({ dy, vy }, cancelled) => {
       if (!cancelled && (dy > 110 || vy > 0.9)) return onClose();
+      if (reduce) return y.setValue(0);
       Animated.spring(y, {
         toValue: 0,
         stiffness: 300,
@@ -51,7 +54,7 @@ export function Sheet({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reduce ? "fade" : "slide"}
       onRequestClose={onClose}
       statusBarTranslucent
       navigationBarTranslucent

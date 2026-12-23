@@ -48,6 +48,8 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   drive?:
     | ((t: number) => { pos?: V3; rot?: V3; roll?: number } | null)
     | undefined;
+  /** Epoch ms when `drive` has settled for good, so the stage can stop drawing. */
+  driveUntil?: number | undefined;
   /** Fires once, the moment a new object lands. */
   onSeat?: (() => void) | undefined;
 }
@@ -324,7 +326,8 @@ export class Stage {
     const h = dt / steps;
     for (const [id, node] of this.nodes) {
       const heft = node.spec.heft ?? 0.3;
-      const k = node.held ? 900 : 290 - 170 * heft;
+      // What's leaving goes quickly, so it isn't in the way of the next screen.
+      const k = node.held ? 900 : (290 - 170 * heft) * (node.leaving ? 2 : 1);
       const d = node.held ? 60 : 2 * Math.sqrt(k) * (0.62 + 0.16 * heft);
       let busy = false;
       node.springs.forEach((s, i) => {
@@ -348,7 +351,8 @@ export class Stage {
         moving = true;
         continue;
       }
-      if (node.spec.drive && !this.reduced) {
+      const { drive, driveUntil = Number.POSITIVE_INFINITY } = node.spec;
+      if (drive && !this.reduced && Date.now() < driveUntil) {
         node.driveT += dt;
         looping = true;
       }

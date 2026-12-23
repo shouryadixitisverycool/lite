@@ -1148,7 +1148,9 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     await fireEvent.press(
-      button(new RegExp(`^Back to your workout\\. ${BENCH}, 1/5 sets, rest `)),
+      button(
+        new RegExp(`^Back to your workout\\. ${BENCH}, 1/5 sets, Resting `),
+      ),
     );
     expect(await findButton("Skip rest")).toBeTruthy();
     // The same timer, not a new one.

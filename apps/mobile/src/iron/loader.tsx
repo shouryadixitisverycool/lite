@@ -3,7 +3,8 @@
 // rolling the bar. The workout and the routine editor both use it.
 import type { WeightUnit } from "@lite/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { useReduceMotion } from "@/friends/components";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { Glyph } from "./glyph";
@@ -104,6 +105,10 @@ export function useLoader(p: LoaderProps) {
   const [flying, setFlying] = useState<{ key: string; value: number } | null>(
     null,
   );
+  /** The number pad is up. It draws over everything, but its touches still pass through here. */
+  const [typing, setTyping] = useState(false);
+  /** Goes up each time a set without reps was refused. */
+  const [asked, setAsked] = useState(0);
   const sides = rig.kind === "bar" ? 2 : 1;
   const total = barTotal(loaded.load, sides);
   // The stored grams while they show the same number, so looking at a pound weight never rewrites it.
@@ -256,6 +261,13 @@ export function useLoader(p: LoaderProps) {
     flush,
     rig,
     addReps,
+    typing,
+    /** Points at the reps: a set can't be done with none. */
+    askReps: () => {
+      Haptic.stop();
+      setAsked((n) => n + 1);
+      AccessibilityInfo.announceForAccessibility("Set the reps first");
+    },
     controls: (
       <Controls
         rig={rig}
@@ -274,6 +286,9 @@ export function useLoader(p: LoaderProps) {
         addReps={addReps}
         touch={touch}
         exact={bare(grams, unit)}
+        typing={typing}
+        setTyping={setTyping}
+        asked={reps === 0 ? asked : 0}
       />
     ),
   };
@@ -627,6 +642,9 @@ function Controls({
   addReps,
   touch,
   exact,
+  typing,
+  setTyping,
+  asked,
 }: {
   rig: Rig;
   box: LoaderBox;
@@ -645,10 +663,29 @@ function Controls({
   addReps: (by: number) => void;
   touch: () => void;
   exact: string;
+  typing: boolean;
+  setTyping: (on: boolean) => void;
+  asked: number;
 }) {
   const styles = useStyles();
   const c = useColors();
-  const [typing, setTyping] = useState(false);
+  const reduce = useReduceMotion() !== false;
+  const nod = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (asked === 0 || reduce) return;
+    nod.setValue(1);
+    Animated.spring(nod, {
+      toValue: 0,
+      stiffness: 700,
+      damping: 9,
+      mass: 1,
+      useNativeDriver: true,
+    }).start();
+  }, [asked, reduce, nod]);
+  // Taken off screen mid-drag: a plate still in hand goes back to the tray.
+  const letGo = useRef(setFlying);
+  letGo.current = setFlying;
+  useEffect(() => () => letGo.current(null), []);
   const plates = PLATES[unit];
   const step = (box.width - 32) / plates.length;
   const sizes = rig.kind === "pick" ? pickSizes(rig.shape, unit, total) : [];
@@ -880,16 +917,30 @@ function Controls({
         >
           <Glyph name="up" size={30} color={c.muted} weight={3} />
         </Pressable>
-        <Text
-          style={styles.repCount}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.1}
-          accessibilityLabel={`${reps} reps`}
-          accessibilityLiveRegion="polite"
+        <Animated.View
+          style={{
+            transform: [
+              {
+                translateX: nod.interpolate({
+                  inputRange: [-1, 1],
+                  outputRange: [-14, 14],
+                }),
+              },
+            ],
+          }}
         >
-          <Text style={styles.times}>×</Text>
-          {reps}
-        </Text>
+          <Text
+            style={[styles.repCount, asked > 0 && { color: c.error }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.1}
+            accessibilityLabel={`${reps} reps`}
+            accessibilityLiveRegion="polite"
+          >
+            <Text style={styles.times}>×</Text>
+            {reps}
+          </Text>
+        </Animated.View>
         <Pressable
           onPress={() => addReps(-1)}
           accessibilityRole="button"

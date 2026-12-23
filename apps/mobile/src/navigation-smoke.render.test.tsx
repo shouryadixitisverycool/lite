@@ -332,7 +332,7 @@ const findButton = (name: string | RegExp) =>
 const tab = (name: string) => screen.getByRole("tab", { name });
 /** The running workout, on home and in the strip above the tabs. */
 const WAY_BACK =
-  /^Back to your workout\. Barbell Squat, 1\/1 sets, rest \d+:\d\d$/;
+  /^Back to your workout\. Barbell Squat, 1\/1 sets, Resting \d+:\d\d$/;
 const seconds = (label: unknown) => {
   const [, m, s] = /(\d+):(\d\d)$/.exec(String(label)) ?? [];
   if (!m || !s) throw new Error(`no time in ${String(label)}`);

@@ -4,6 +4,7 @@ import {
   epley1RM,
   formatWeight,
   type PrKind,
+  type RestPhase,
   resolveExercise,
   restSecondsAfter,
   type SetType,
@@ -25,8 +26,8 @@ import {
   SET_TYPES,
 } from "@/history/logic";
 import { displayNodes } from "@/iron/display";
-import { equipmentGlyph, Glyph } from "@/iron/glyph";
-import { Detents, IconButton, Pad } from "@/iron/kit";
+import { equipmentGlyph, Glyph, type GlyphName } from "@/iron/glyph";
+import { Detents, IconButton, Pad, useInView } from "@/iron/kit";
 import { bare, heft, loadColor, PLATES } from "@/iron/load";
 import { type LoaderMode, useLoader } from "@/iron/loader";
 import { prBell, restPlate } from "@/iron/props";
@@ -43,7 +44,13 @@ import { cleanNotes, workoutEdits } from "./edits";
 import { hintFor, progress, setLabels } from "./logic";
 import { Overview } from "./overview";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
-import { setSession, useRest, useSession } from "./session";
+import {
+  getSession,
+  REST_NAMES,
+  setSession,
+  useRest,
+  useSession,
+} from "./session";
 import { WorkoutFinishedError } from "./set-actions";
 
 const now = () => new Date().toISOString();
@@ -52,6 +59,8 @@ const now = () => new Date().toISOString();
 const PR_MS = 6000;
 /** The bar sits on the hooks this long before the rest plate drops in. */
 const RACKED_MS = 650;
+/** One press, one set: a second tap this soon is a bounce. */
+const BOUNCE_MS = 500;
 
 interface PrMoment {
   setId: Uuid;
@@ -90,9 +99,7 @@ export function WorkoutScreen({
   const { rest } = useSession();
   const restNow = useRest(rest);
 
-  const [at, setAt] = useState<{ entryId: Uuid; setId: Uuid | null } | null>(
-    null,
-  );
+  const [at, setAt] = useState(() => getSession().at);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [mode, setMode] = useState<LoaderMode>(rest ? "back" : "front");
   const [pr, setPr] = useState<PrMoment | null>(null);
@@ -101,6 +108,15 @@ export function WorkoutScreen({
   const busy = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => clearTimeout(settle.current ?? undefined), []);
+  const pressedAt = useRef(0);
+  const entries = useRef(view.entries);
+  entries.current = view.entries;
+  // Counts the times you took over, so a set that's still landing leaves your pick alone.
+  const hands = useRef(0);
+  const takeOver = () => {
+    hands.current++;
+    clearTimeout(settle.current ?? undefined);
+  };
 
   const write = (
     fn: (tx: SyncStoreTx) => Promise<unknown>,
@@ -141,6 +157,7 @@ export function WorkoutScreen({
     entry?.sets.find((s) => s.id === at?.setId) ??
     entry?.sets.find((s) => s.completedAt === null) ??
     entry?.sets.at(-1);
+  const { strip, place } = useInView(set?.id);
   const setAtIndex = entry && set ? entry.sets.indexOf(set) : -1;
   const hint = entry ? hintFor(setAtIndex, entry.lastTime) : null;
   // No last time for this set: the bar stays as the set before left it.
@@ -152,6 +169,10 @@ export function WorkoutScreen({
   const done = set?.completedAt != null;
   const item = itemOf(entry);
   const equipment = item?.equipment ?? null;
+  // Planks and runs are done without any.
+  const countsReps =
+    item !== null &&
+    !["duration", "weightDuration", "distanceDuration"].includes(item.kind);
 
   // Everything is measured from the pad up, so the thumb's half never moves.
   const padTop = height - insets.bottom - 14 - 78;
@@ -176,7 +197,10 @@ export function WorkoutScreen({
       set && write((tx) => app.actions.setWeight(tx, set.id, grams)),
     onReps: (delta) =>
       set && write((tx) => app.actions.addReps(tx, set.id, delta, start.reps)),
-    onTouch: () => setMode((m) => (m === "back" ? "front" : m)),
+    onTouch: () => {
+      takeOver();
+      setMode("front");
+    },
   });
 
   const resting = rest !== null && mode === "back";
@@ -257,6 +281,7 @@ export function WorkoutScreen({
     Haptic.rack(heft(loader.grams) * 0.6);
     setSession({
       parked: true,
+      at: entry ? { entryId: entry.id, setId: at?.setId ?? null } : null,
       running: running.current ?? {
         workoutId: view.id,
         exercise: view.title.trim() || "Workout",
@@ -277,6 +302,8 @@ export function WorkoutScreen({
   const goTo = (to: EntryView | undefined, setId: Uuid | null = null) => {
     if (!to) return Haptic.stop();
     loader.flush();
+    takeOver();
+    setMode((m) => (m === "racked" ? "front" : m));
     if (to.id !== entry?.id) {
       Haptic.click();
       // The bell belongs to the lift you've left.
@@ -288,7 +315,15 @@ export function WorkoutScreen({
   /** The one action. The bar drops and buzzes at once; the save happens behind it. */
   const press = async () => {
     if (!set || !entry || busy.current) return;
+    if (Date.now() - pressedAt.current < BOUNCE_MS) return;
+    if (!done && loader.reps === 0 && countsReps) {
+      setMode("front");
+      return loader.askReps();
+    }
+    pressedAt.current = Date.now();
     busy.current = true;
+    takeOver();
+    const hand = hands.current;
     try {
       loader.flush();
       if (done) {
@@ -329,22 +364,29 @@ export function WorkoutScreen({
         Haptic.bell();
         setPr({ setId: set.id, kinds: out.earned, at: Date.now() });
       }
-      clearTimeout(settle.current ?? undefined);
+      // You've already picked something else, or picked up a plate.
+      if (hands.current !== hand) {
+        setAt((a) =>
+          a?.setId === set.id ? { entryId: entry.id, setId: null } : a,
+        );
+        return;
+      }
       settle.current = setTimeout(() => {
         // Stay with this exercise while it has sets left, then follow the workout on.
-        setAt((a) =>
-          a?.setId === set.id || !a ? null : { ...a, setId: null },
-        );
+        const open = (e: EntryView) =>
+          e.sets.some((s) => s.completedAt === null);
+        const here = entries.current.find((e) => e.id === entry.id);
+        if (!(here && open(here)) && entries.current.some(open)) setAt(null);
         setMode(seconds === null ? "front" : "back");
       }, RACKED_MS);
-      // Nothing is held here: another tap in the meantime logs the next set.
       setAt({ entryId: entry.id, setId: null });
     } finally {
       busy.current = false;
     }
   };
 
-  const leave = () => setSession({ rest: null, running: null, parked: false });
+  const leave = () =>
+    setSession({ rest: null, running: null, parked: false, at: null });
   const discard = async () => {
     setSheet(null);
     const ok = await confirmAction({
@@ -435,20 +477,32 @@ export function WorkoutScreen({
       goTo(view.entries[index + (dx < 0 ? 1 : -1)]);
     },
   });
-  // Straight down anywhere on the floor: slam it.
+  // Straight down, on the bar or anywhere on the floor: slam it.
+  const inHand = loader.nodes.filter((n) =>
+    n.id.startsWith("pick-")
+      ? n.shadow !== undefined
+      : /^(bar|belt|clip|plate-.*)$/.test(n.id),
+  );
   const slam = usePan({
     axis: "y",
+    // A sheet draws over the floor, but its touches still pass through here.
+    claim: (_x, _y, _dx, dy) =>
+      dy > 0 &&
+      mode === "front" &&
+      set !== undefined &&
+      !done &&
+      !prLive &&
+      sheet === null &&
+      !loader.typing,
     onMove: ({ dy }) => {
-      if (mode !== "front" || done) return;
       // The load comes down with your thumb.
       const by = Math.min(90, Math.max(0, dy));
-      for (const n of loader.nodes)
-        if (n.id === "bar" || n.id.startsWith("plate-") || n.id === "clip")
-          stage.hold(n.id, { pos: [n.pos[0], n.pos[1] + by, n.pos[2]] });
+      for (const n of inHand)
+        stage.hold(n.id, { pos: [n.pos[0], n.pos[1] + by, n.pos[2]] });
     },
     onEnd: ({ dy, vy }, cancelled) => {
-      for (const n of loader.nodes) stage.release(n.id);
-      if (!cancelled && !done && (dy > 90 || vy > 1)) void press();
+      for (const n of inHand) stage.release(n.id);
+      if (!cancelled && (dy > 90 || (dy > 36 && vy > 1))) void press();
     },
   });
 
@@ -514,10 +568,20 @@ export function WorkoutScreen({
           <Pressable
             onPress={() => setMode("back")}
             accessibilityRole="button"
-            accessibilityLabel={`Rest ${restNow.label}`}
-            style={styles.restTag}
+            accessibilityLabel={`${REST_NAMES[restNow.phase]} ${restNow.label}`}
+            style={[
+              styles.restTag,
+              restNow.phase !== "resting" && { backgroundColor: c.primary },
+            ]}
           >
-            <Text style={styles.restTagText}>{restNow.label}</Text>
+            <Text
+              style={[
+                styles.restTagText,
+                restNow.phase !== "resting" && { color: c.onPrimary },
+              ]}
+            >
+              {restNow.label}
+            </Text>
           </Pressable>
         )}
         <IconButton
@@ -596,6 +660,7 @@ export function WorkoutScreen({
           top={box.top}
           height={tray + 44 - box.top}
           load={load}
+          glyph={equipmentGlyph(equipment)}
           onShift={(s) => {
             Haptic.tick();
             setSession({ rest: { ...rest, endsAt: rest.endsAt + s * 1000 } });
@@ -614,6 +679,7 @@ export function WorkoutScreen({
 
       {entry && (
         <ScrollView
+          ref={strip}
           horizontal
           showsHorizontalScrollIndicator={false}
           style={[styles.tokens, { top: tokensTop }]}
@@ -632,6 +698,7 @@ export function WorkoutScreen({
             return (
               <Pressable
                 key={s.id}
+                onLayout={place(s.id)}
                 onPress={() => {
                   goTo(entry, s.id);
                   setMode("front");
@@ -714,6 +781,7 @@ export function WorkoutScreen({
               kind="iron"
               tall
               glyph="flag"
+              hold
               label="Finish"
               accessibilityLabel="Finish workout"
               onPress={() => void finish()}
@@ -902,21 +970,22 @@ function RestControls({
   top,
   height,
   load,
+  glyph,
   onShift,
   onSkip,
   onLoad,
 }: {
   label: string;
-  phase: "resting" | "ready" | "over";
+  phase: RestPhase;
   top: number;
   height: number;
   load: string;
+  glyph: GlyphName;
   onShift: (seconds: number) => void;
   onSkip: () => void;
   onLoad: () => void;
 }) {
   const styles = useStyles();
-  const c = useColors();
   const wound = useRef(0);
   const shift = useRef(onShift);
   shift.current = onShift;
@@ -932,8 +1001,6 @@ function RestControls({
       wound.current = at;
     },
   });
-  const name =
-    phase === "resting" ? "Resting" : phase === "ready" ? "Ready" : "Rest over";
   return (
     <View {...wind} style={[styles.rest, { top, height }]}>
       <View style={styles.countRow}>
@@ -946,11 +1013,11 @@ function RestControls({
           <Text style={styles.windText}>−15</Text>
         </Pressable>
         <Text
-          style={[styles.count, phase === "over" && { color: c.error }]}
+          style={[styles.count, phase !== "resting" && styles.ready]}
           numberOfLines={1}
           adjustsFontSizeToFit
           maxFontSizeMultiplier={1.1}
-          accessibilityLabel={`${name} ${label}`}
+          accessibilityLabel={`${REST_NAMES[phase]} ${label}`}
         >
           {label}
         </Text>
@@ -967,7 +1034,7 @@ function RestControls({
       <View style={styles.restFoot}>
         <Pad
           kind="steel"
-          glyph="bar"
+          glyph={glyph}
           accessibilityLabel={`Load the next set, ${load}`}
           onPress={onLoad}
           style={styles.flex}
@@ -1078,9 +1145,16 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     paddingHorizontal: 10,
     justifyContent: "center",
-    backgroundColor: c.primary,
+    backgroundColor: c.well,
   },
-  restTagText: { fontSize: 22, fontWeight: "800", color: c.onPrimary },
+  restTagText: { fontSize: 22, fontWeight: "800" },
+  /** Rest is up: the digits flip over. */
+  ready: {
+    color: c.onPrimary,
+    backgroundColor: c.primary,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
   head: {
     position: "absolute",
     left: 20,

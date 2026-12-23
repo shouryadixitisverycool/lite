@@ -13,7 +13,7 @@ const light = {
   /** The room behind everything. The stage paints it, so screens stay see-through. */
   background: "#CDD3D6",
   text: "#14171A",
-  muted: "#49525A",
+  muted: "#424A52",
   /** Raised: sheets, tags. */
   surface: "#E1E5E7",
   /** Pressed in: fields, empty slots. */

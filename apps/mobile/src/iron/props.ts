@@ -64,6 +64,7 @@ export function restPlate(o: {
           };
         }
       : undefined,
+    driveUntil: o.endsAt,
   };
 }
 
@@ -90,9 +91,10 @@ export function prBell(o: {
       ? () => {
           const t = (Date.now() - rungAt) / 1000;
           const a = 0.62 * Math.exp(-t * 0.75) * Math.sin(t * 6.4);
-          return { rot: [0, 0, t > 5 ? 0 : a] };
+          return { rot: [0, 0, t >= 5 ? 0 : a] };
         }
       : undefined,
+    driveUntil: rungAt === null ? undefined : rungAt + 5000,
   };
 }
 

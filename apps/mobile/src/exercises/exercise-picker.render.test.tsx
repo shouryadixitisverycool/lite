@@ -422,8 +422,14 @@ describe("exercise picker and custom exercises", () => {
     expect(await findButton(BENCH.name)).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
 
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
     // Plates go on in pairs, so equipment resolved.
     await fireEvent.press(button("Add 20 kg each side"));
+    // Never done before, so it has no reps yet, and none can't be logged.
+    await fireEvent.press(button("Set 1 done"));
+    expect(announce).toHaveBeenCalledWith("Set the reps first");
+    expect(screen.queryByRole("button", { name: "Set 1 not done" })).toBeNull();
+    await fireEvent.press(button("One rep more"));
     await fireEvent.press(button("Set 1 done"));
     expect(await findButton("Set 1 not done")).toBeTruthy();
     await fireEvent.press(button("Workout options"));

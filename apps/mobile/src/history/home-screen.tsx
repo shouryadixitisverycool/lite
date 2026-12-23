@@ -23,7 +23,12 @@ import { usePan } from "@/iron/use-pan";
 import { useStage } from "@/iron/use-stage";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { type Running, useRest, useSession } from "@/workout/session";
+import {
+  REST_NAMES,
+  type Running,
+  useRest,
+  useSession,
+} from "@/workout/session";
 import { groupReactionsBySet, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
 
@@ -195,7 +200,8 @@ export function HomeScreen({
       go();
     },
   });
-  const left = parked ? `${parked.done}/${parked.total}` : "";
+  // An empty workout has nothing to count yet.
+  const left = parked?.total ? `${parked.done}/${parked.total}` : "";
 
   if (!data)
     return <Reading what="home" error={error} onRetry={() => void refresh()} />;
@@ -258,7 +264,7 @@ export function HomeScreen({
           accessibilityRole="button"
           accessibilityLabel={
             parked
-              ? `Back to your workout. ${parked.exercise}, ${left} sets${restNow ? `, rest ${restNow.label}` : ""}`
+              ? `Back to your workout. ${parked.exercise}${left ? `, ${left} sets` : ""}${restNow ? `, ${REST_NAMES[restNow.phase]} ${restNow.label}` : ""}`
               : "Start empty workout"
           }
         >
@@ -269,16 +275,18 @@ export function HomeScreen({
                 <Text style={styles.muted} numberOfLines={1}>
                   {parked.exercise}
                 </Text>
-                <Text style={styles.parkedLoad} numberOfLines={1}>
-                  {bare(parked.grams, unit)}×{parked.reps}
-                </Text>
+                {left !== "" && (
+                  <Text style={styles.parkedLoad} numberOfLines={1}>
+                    {bare(parked.grams, unit)}×{parked.reps}
+                  </Text>
+                )}
               </View>
               <View style={styles.cue}>
                 <Glyph name="up" size={34} color={c.text} weight={3.2} />
                 <Text
                   style={[
                     styles.parkedTime,
-                    restNow?.phase === "over" && { color: c.error },
+                    restNow && restNow.phase !== "resting" && styles.ready,
                   ]}
                 >
                   {restNow?.label ?? left}
@@ -413,6 +421,14 @@ const useStyles = themedStyles((c) => ({
   parked: { flexDirection: "row", alignItems: "flex-end", gap: 12 },
   parkedLoad: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
   parkedTime: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
+  /** Rest is up: the digits flip over. */
+  ready: {
+    color: c.onPrimary,
+    backgroundColor: c.primary,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    overflow: "hidden",
+  },
   cueText: { fontSize: 30, fontWeight: "800" },
   last: {
     position: "absolute",

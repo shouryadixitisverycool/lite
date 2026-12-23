@@ -121,6 +121,15 @@ describe("stage", () => {
     expect(s.frames - drawn).toBeLessThanOrEqual(2);
   });
 
+  it("stops drawing once an object's own motion has run out", () => {
+    const s = live();
+    const drive = () => ({ roll: 1 });
+    s.set([plate({ drive, driveUntil: Date.now() + 60_000 })]);
+    expect(run(s, 1)).toBe("loop");
+    s.set([plate({ drive, driveUntil: Date.now() - 1 })]);
+    expect(run(s, 1)).toBe("still");
+  });
+
   it("clears a part's objects only while they're still the ones on", () => {
     const s = new Stage(() => 0);
     const part = [plate()];

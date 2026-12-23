@@ -24,8 +24,8 @@ const SLOP = 7;
  */
 export function usePan(options: {
   axis: "x" | "y" | "any";
-  /** Return false to leave this touch to whatever is underneath. */
-  claim?: (x: number, y: number) => boolean;
+  /** Where it started and how far it's gone. Return false to leave it to whatever is underneath. */
+  claim?: (x: number, y: number, dx: number, dy: number) => boolean;
   onStart?: (m: PanMove) => void;
   onMove?: (m: PanMove) => void;
   onEnd?: (m: PanMove, cancelled: boolean) => void;
@@ -51,8 +51,8 @@ export function usePan(options: {
       if (axis === "y") return ay > ax * 1.3;
       return true;
     };
-    const claims = (x: number, y: number) =>
-      latest.current.claim?.(x, y) !== false;
+    const claims = (x: number, y: number, dx = 0, dy = 0) =>
+      latest.current.claim?.(x, y, dx, dy) !== false;
     return PanResponder.create({
       onStartShouldSetPanResponder: (e) => {
         pressed =
@@ -62,7 +62,7 @@ export function usePan(options: {
       },
       onMoveShouldSetPanResponder: (_e, g) =>
         wants(g.dx, g.dy, g.x0 || g.moveX) &&
-        claims(g.x0 || g.moveX, g.y0 || g.moveY),
+        claims(g.x0 || g.moveX, g.y0 || g.moveY, g.dx, g.dy),
       onPanResponderGrant: (_e, g) => {
         // Granted mid-drag, it's already past the slop.
         started = !pressed;
@@ -91,10 +91,10 @@ export function usePan(options: {
         started = false;
         pressed = false;
       },
-      // Until it's a drag, a sideways control gives way to an up-and-down one
-      // behind it. Anything that drags vertically itself keeps the touch.
+      // Until it's a drag, a control gives way to one behind it that wants this
+      // direction. Anything that only drags vertically keeps the touch.
       onPanResponderTerminationRequest: () =>
-        !started && latest.current.axis === "x",
+        !started && latest.current.axis !== "y",
     }).panHandlers;
   }, []);
 }

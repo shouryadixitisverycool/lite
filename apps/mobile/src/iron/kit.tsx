@@ -1,9 +1,16 @@
 import { type Href, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   type ScrollViewProps,
@@ -333,8 +340,8 @@ export function Detents<T extends string>({
         Haptic.click();
       }
     },
-    onEnd: ({ dx }) => {
-      const i = stopAt(from.current + dx);
+    onEnd: ({ dx }, cancelled) => {
+      const i = cancelled ? at : stopAt(from.current + dx);
       settle(i);
       const next = options[i];
       if (next && next.value !== value) onChange(next.value);
@@ -379,7 +386,11 @@ export function Detents<T extends string>({
             {o.glyph ? (
               <Glyph name={o.glyph} size={24} color={ink} />
             ) : (
-              <Text style={[styles.stopText, { color: ink }]} numberOfLines={1}>
+              <Text
+                style={[styles.stopText, { color: ink }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
                 {o.text ?? o.label}
               </Text>
             )}
@@ -420,6 +431,28 @@ export function Field({
   );
 }
 
+/** Keeps the chosen item of a sideways strip in view, however long the strip gets. */
+export function useInView(id: string | undefined) {
+  const reduce = useReduceMotion() !== false;
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const places = useRef(new Map<string, number>()).current;
+  const show = () => {
+    const x = id === undefined ? undefined : places.get(id);
+    if (x !== undefined)
+      strip.current?.scrollTo({ x: Math.max(0, x - 100), animated: !reduce });
+  };
+  const latest = useRef(show);
+  latest.current = show;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: moves when another item is chosen
+  useEffect(() => latest.current(), [id]);
+  /** Goes on each item's `onLayout`. */
+  const place = (key: string) => (e: LayoutChangeEvent) => {
+    places.set(key, e.nativeEvent.layout.x);
+    if (key === id) latest.current();
+  };
+  return { strip, place };
+}
+
 /** What went wrong, next to where it went wrong. */
 export function Fault({ children }: { children: string }) {
   const styles = useStyles();
@@ -451,9 +484,11 @@ export function Slide({
 }) {
   const styles = useStyles();
   const c = useColors();
+  const reduce = useReduceMotion() !== false;
   const x = useRef(new Animated.Value(0)).current;
   const armed = useRef(0);
-  const back = () =>
+  const back = () => {
+    if (reduce) return x.setValue(0);
     Animated.spring(x, {
       toValue: 0,
       stiffness: 260,
@@ -461,6 +496,7 @@ export function Slide({
       mass: 1,
       useNativeDriver: true,
     }).start();
+  };
   const pan = usePan({
     axis: "x",
     onMove: ({ dx }) => {

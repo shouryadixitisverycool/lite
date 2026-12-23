@@ -4,9 +4,9 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { useEffect, useMemo, useRef } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Fault, IconButton, Pad } from "@/iron/kit";
+import { Fault, IconButton, Pad, useInView } from "@/iron/kit";
 import { bare, loadColor, toGrams } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import { useStage } from "@/iron/use-stage";
@@ -214,6 +214,7 @@ export function SetLoader({
       patch((s) => ({ reps: String(Math.max(0, Number(s.reps || 0) + d)) })),
   });
   useStage(loader.nodes);
+  const { strip, place } = useInView(setKey);
   const done = () => {
     loader.flush();
     Haptic.rack(0.4);
@@ -236,12 +237,19 @@ export function SetLoader({
         </Text>
       </View>
       {loader.controls}
-      <View style={[styles.strip, { top: padTop - 68 }]}>
+      <ScrollView
+        ref={strip}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={[styles.strip, { top: padTop - 68 }]}
+        contentContainerStyle={styles.stripIn}
+      >
         {exercise.sets.map((s, i) => {
           const on = s.key === setKey;
           return (
             <Pressable
               key={s.key}
+              onLayout={place(s.key)}
               onPress={() => {
                 loader.flush();
                 Haptic.click();
@@ -260,7 +268,7 @@ export function SetLoader({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
       <View style={[styles.pad, { top: padTop }]}>
         <Pad
           kind="iron"
@@ -294,16 +302,8 @@ const useStyles = themedStyles((c) => ({
   bad: { borderWidth: 3, borderColor: c.error },
   head: { position: "absolute", left: 20, right: 20, zIndex: 2 },
   name: { fontSize: 28, lineHeight: 34 },
-  strip: {
-    position: "absolute",
-    left: 14,
-    right: 14,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    height: 56,
-    overflow: "hidden",
-    gap: 8,
-  },
+  strip: { position: "absolute", left: 0, right: 0, height: 56 },
+  stripIn: { paddingHorizontal: 14, gap: 8 },
   dot: {
     height: 52,
     minWidth: 62,

@@ -2,7 +2,7 @@
 // here instead of on the workout screen, so you can walk away from the bar,
 // look at a friend's lift, and still feel the knock when rest is up.
 import { type RestPhase, type RestTimer, restState } from "@lite/core";
-import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Haptic } from "@/ui/haptic";
 import {
   hideRestNotification,
@@ -25,9 +25,11 @@ export interface Session {
   // shortcut: in memory, so restarting the app drops the rest timer. Persist endsAt if that matters on a phone.
   rest: RestTimer | null;
   running: Running | null;
+  /** The exercise and set you stepped away from, so you come back to the same bar. */
+  at: { entryId: string; setId: string | null } | null;
 }
 
-let session: Session = { parked: false, rest: null, running: null };
+let session: Session = { parked: false, rest: null, running: null, at: null };
 const listeners = new Set<() => void>();
 
 export function setSession(patch: Partial<Session>): void {
@@ -35,6 +37,7 @@ export function setSession(patch: Partial<Session>): void {
   if (
     next.parked === session.parked &&
     next.rest === session.rest &&
+    next.at === session.at &&
     JSON.stringify(next.running) === JSON.stringify(session.running)
   )
     return;
@@ -55,12 +58,22 @@ export function useSession(): Session {
   );
 }
 
-/** Re-renders four times a second while a rest runs. */
+/** What a screen reader calls each phase. The digits flip to dark on light, or back, once rest is up. */
+export const REST_NAMES: Record<RestPhase, string> = {
+  resting: "Resting",
+  ready: "Ready",
+  over: "Rest over",
+};
+
+/** Looks four times a second while a rest runs, and re-renders when the clock shows something new. */
 export function useRest(timer: RestTimer | null) {
-  const [, tick] = useReducer((n: number) => n + 1, 0);
+  const [, show] = useState("");
   useEffect(() => {
     if (!timer) return;
-    const id = setInterval(tick, 250);
+    const id = setInterval(() => {
+      const { phase, label } = restState(timer, Date.now());
+      show(`${phase} ${label}`);
+    }, 250);
     return () => clearInterval(id);
   }, [timer]);
   return timer ? restState(timer, Date.now()) : null;

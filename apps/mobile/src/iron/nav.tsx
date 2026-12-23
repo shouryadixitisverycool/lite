@@ -7,7 +7,7 @@ import { useReduceMotion } from "@/friends/components";
 import { Haptic } from "@/ui/haptic";
 import { TABS, type TabKey, tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { setSession, useRest, useSession } from "@/workout/session";
+import { REST_NAMES, setSession, useRest, useSession } from "@/workout/session";
 import { Glyph, type GlyphName } from "./glyph";
 import { bare, heft } from "./load";
 import { BarSide } from "./pegs";
@@ -148,7 +148,6 @@ function Parked() {
   const path = usePathname();
   const tab = tabForPath(path);
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const { bottom } = useSafeAreaInsets();
   const state = useRest(rest);
@@ -168,13 +167,15 @@ function Parked() {
   });
   // On home it's the bar in the rack, so the rail doesn't say it twice.
   if (!running || tab === "workout") return null;
-  const left = `${running.done}/${running.total}`;
+  // An empty workout has nothing to count yet.
+  const left = running.total > 0 ? `${running.done}/${running.total}` : "";
+  const ready = state !== null && state.phase !== "resting";
   return (
     <Animated.View {...pan} style={{ transform: [{ translateY: y }] }}>
       <Pressable
         onPress={back}
         accessibilityRole="button"
-        accessibilityLabel={`Back to your workout. ${running.exercise}, ${left} sets${state ? `, rest ${state.label}` : ""}`}
+        accessibilityLabel={`Back to your workout. ${running.exercise}${left ? `, ${left} sets` : ""}${state ? `, ${REST_NAMES[state.phase]} ${state.label}` : ""}`}
         style={({ pressed }) => [
           styles.parked,
           tab === null && { paddingBottom: 10 + bottom },
@@ -192,11 +193,13 @@ function Parked() {
           <Text style={styles.name} numberOfLines={1}>
             {running.exercise}
           </Text>
-          <Text style={styles.load}>
-            {bare(running.grams, app.weightUnit)} × {running.reps}
-          </Text>
+          {running.total > 0 && (
+            <Text style={styles.load}>
+              {bare(running.grams, app.weightUnit)} × {running.reps}
+            </Text>
+          )}
         </View>
-        <Text style={[styles.time, state?.phase === "over" && { color: c.pr }]}>
+        <Text style={[styles.time, ready && styles.ready]}>
           {state?.label ?? left}
         </Text>
       </Pressable>
@@ -272,4 +275,12 @@ const useStyles = themedStyles((c) => ({
   name: { fontSize: 17, color: c.onPrimary },
   load: { fontSize: 22, fontWeight: "800", color: c.onPrimary },
   time: { fontSize: 38, fontWeight: "800", color: c.onPrimary },
+  /** Rest is up: the digits flip over. */
+  ready: {
+    color: c.primary,
+    backgroundColor: c.onPrimary,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    overflow: "hidden",
+  },
 }));
