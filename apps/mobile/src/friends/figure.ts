@@ -23,8 +23,11 @@ const DAY_MS = 86_400_000;
 const HALF_LIFE_DAYS = 1.5;
 /** Sets that light a muscle about two thirds of the way. A usual week shouldn't light everything. */
 const SCALE = 8;
-/** Muscles that did less than this part of the most worked one stay their own colour. */
-const FAINT = 0.5;
+/**
+ * Muscles that did less than this part of the most worked one stay their own
+ * colour. As much work two days earlier is 0.4 of it, and still counts.
+ */
+const FAINT = 1 / 3;
 /** Longer than a rest since their last set, and nobody is still lifting. */
 export const LIFTING_MS = 10 * 60_000;
 
