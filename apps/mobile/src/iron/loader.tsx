@@ -123,10 +123,9 @@ export function useLoader(p: LoaderProps) {
   const moved = seen.current.grams !== p.grams;
   // A weight that was typed keeps its place on the shelf after you pick another.
   const [typed, setTyped] = useState<readonly number[]>([p.grams]);
-  const shelfOf = `${p.exerciseId} ${unit}`;
-  const [typedFor, setTypedFor] = useState(shelfOf);
-  if (typedFor !== shelfOf) {
-    setTypedFor(shelfOf);
+  const [typedFor, setTypedFor] = useState(p.exerciseId);
+  if (typedFor !== p.exerciseId) {
+    setTypedFor(p.exerciseId);
     setTyped([]);
   }
   shownId.current = p.id;

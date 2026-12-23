@@ -1100,9 +1100,41 @@ describe("active workout", () => {
   it("saves plates for their own set when the deck moves before they settle", async () => {
     await open();
     await step("increment");
-    // Unticking an earlier set takes the deck back to it.
-    await fireEvent.press(screen.getByRole("checkbox", { name: /^Set 1/ }));
+    // Another phone unticks an earlier set, which takes the deck back to it.
+    const next = active();
+    const opener = next.entries[0]?.sets[0];
+    if (!opener) throw new Error("no set");
+    opener.completedAt = null;
+    net.server.next = [
+      { ...next, updatedAt: new Date(NOW + 1000).toISOString() },
+    ];
+    await net.changed();
+    expect(await screen.findByLabelText("Set 1 of 3")).toBeTruthy();
     await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
+  });
+
+  it("loads no plates until a typed weight is stored", async () => {
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "2", "0"]) await press(key);
+    let finishRead = () => {};
+    const read = readWorkout.readActiveWorkout;
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        return read(...args);
+      });
+    await press("Done");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    // A plate now would go on the old 90 kg and be saved over the 120.
+    expect(screen.queryByLabelText("Weight")).toBeNull();
+    await act(async () => finishRead());
+    await step("increment");
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(heavy()).toEqual({ weight_g: 122_500 });
   });
 
   it("keeps plates that still settle when the unit changes on another device", async () => {

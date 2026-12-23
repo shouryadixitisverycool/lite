@@ -123,6 +123,9 @@ const isTimed = (exercise: ExerciseItem | null) =>
 /** On a shorter screen than this the open number pad takes the 3D weight's place. */
 const ROOM_FOR_BOTH = 720;
 
+/** "saving" is after it closes, until its number is stored. */
+type PadPhase = "closed" | "open" | "saving";
+
 /** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
   setId: Uuid;
@@ -188,7 +191,8 @@ export function WorkoutScreen({
   // The weight on the bar while its plates still move, before it's saved.
   const [live, setLive] = useState<{ setId: Uuid; grams: number } | null>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
-  const [padOpen, setPadOpen] = useState(false);
+  const [padPhase, setPadPhase] = useState<PadPhase>("closed");
+  const padOpen = padPhase === "open";
   const [confirming, setConfirming] = useState(false);
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
@@ -850,7 +854,7 @@ export function WorkoutScreen({
             onStart={() => startTiming(deckSet.id)}
             onStop={() => void stopTiming()}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
-            onPadOpen={setPadOpen}
+            onPadPhase={setPadPhase}
           />
         )}
         {in3D && deckEntry && deckSet && !deckTimed && (
@@ -880,7 +884,7 @@ export function WorkoutScreen({
               )
             }
             hidden={padOpen && windowHeight < ROOM_FOR_BOTH}
-            padOpen={padOpen}
+            padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
             onLive={(setId, grams) =>
               setLive(grams === null ? null : { setId, grams })
@@ -910,7 +914,7 @@ export function WorkoutScreen({
             write={write}
             justTicked={deckSet.id === justTicked}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
-            onPadOpen={setPadOpen}
+            onPadPhase={setPadPhase}
           />
         )}
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
@@ -1524,15 +1528,16 @@ function useDeckPad(o: {
   /** The draft puts the weight on last time's. */
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
-  const { onPadOpen } = o;
+  const { onPadPhase } = o;
   const [pad, setPad] = useState<PadState | null>(null);
-  const padShown = pad !== null;
+  const [isSaving, setIsSaving] = useState(false);
+  const phase = pad ? "open" : isSaving ? "saving" : "closed";
   useEffect(() => {
-    onPadOpen(padShown);
-    return () => onPadOpen(false);
-  }, [padShown, onPadOpen]);
+    onPadPhase(phase);
+    return () => onPadPhase("closed");
+  }, [phase, onPadPhase]);
 
   const typed = pad !== null && !pad.fresh;
   const draftValid = pad !== null && pad.draft !== "" && o.valid(pad.draft);
@@ -1546,8 +1551,11 @@ function useDeckPad(o: {
     setPad(null);
     const save = o.save(pad.draft);
     saving.current = save;
+    setIsSaving(true);
     void save.then(() => {
-      if (saving.current === save) saving.current = null;
+      if (saving.current !== save) return;
+      saving.current = null;
+      setIsSaving(false);
     });
     return save;
   };
@@ -1678,7 +1686,7 @@ function Deck(props: {
   justTicked: boolean;
   onToggle(): void;
   /** Tells the screen to hide the rest strip while the pad is open. */
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
   const { app, set, hint, write, in3D } = props;
@@ -1743,7 +1751,7 @@ function Deck(props: {
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
-    onPadOpen: props.onPadOpen,
+    onPadPhase: props.onPadPhase,
   });
 
   async function setWeight(grams: number) {
@@ -1913,7 +1921,7 @@ function TimedDeck(props: {
   /** Keeps the time, or cancels the countdown. */
   onStop(): void;
   onToggle(): void;
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
   const { app, set, hintS, lastS, write } = props;
@@ -1933,7 +1941,7 @@ function TimedDeck(props: {
       },
       save: (digits) =>
         write((tx) => app.actions.setTime(tx, set.id, digitsToSeconds(digits))),
-      onPadOpen: props.onPadOpen,
+      onPadPhase: props.onPadPhase,
     });
 
   const pressTime = () => {

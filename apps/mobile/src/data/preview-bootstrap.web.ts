@@ -63,8 +63,9 @@ async function seedPreviewActiveWorkout(
   nowMs: number,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
-  const lift = new URLSearchParams(window.location.search).get("lift");
-  const [name, weightG, reps] = LIFTS[lift ?? "bench"] ?? LIFTS.bench ?? [];
+  const lift = new URLSearchParams(window.location.search).get("lift") ?? "";
+  const [name, weightG, reps] =
+    (Object.hasOwn(LIFTS, lift) ? LIFTS[lift] : LIFTS.bench) ?? [];
   if (!name || !weightG || !reps) return;
   const bench = exerciseId(name);
   const row = exerciseId("Bent Over Barbell Row");
