@@ -506,20 +506,20 @@ export function Moment({
   );
 }
 
-// `done` is the app's orange. Every use of it for achievements is here.
+// `accent` is the app's orange. Every use of it for achievements is here.
 const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   centre: { textAlign: "center" },
   shrink: { flexShrink: 1 },
   plate: { alignItems: "center", justifyContent: "center" },
-  reached: { backgroundColor: c.done },
-  reachedInk: { color: c.onDone },
+  reached: { backgroundColor: c.accent },
+  reachedInk: { color: c.onAccent },
   ahead: { backgroundColor: c.secondary },
   aheadInk: { color: c.text },
-  moment: { backgroundColor: c.onDone },
-  momentInk: { color: c.done },
-  rim: { borderColor: c.done },
-  rimEnd: { position: "absolute", top: 0, backgroundColor: c.done },
+  moment: { backgroundColor: c.onAccent },
+  momentInk: { color: c.accent },
+  rim: { borderColor: c.accent },
+  rimEnd: { position: "absolute", top: 0, backgroundColor: c.accent },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 18 },
   tile: { width: "33.33%", alignItems: "center", paddingHorizontal: 4 },
   tileName: {
@@ -535,8 +535,8 @@ const useStyles = themedStyles((c) => ({
     borderTopWidth: 1,
     borderColor: c.line,
   },
-  screen: { flex: 1, backgroundColor: c.done },
-  onOrange: { color: c.onDone },
+  screen: { flex: 1, backgroundColor: c.accent },
+  onOrange: { color: c.onAccent },
   momentScroll: {
     flexGrow: 1,
     alignItems: "center",
@@ -551,7 +551,7 @@ const useStyles = themedStyles((c) => ({
     right: 0,
     bottom: 0,
     borderWidth: 6,
-    borderColor: c.onDone,
+    borderColor: c.onAccent,
   },
   words: { alignSelf: "stretch", alignItems: "center", gap: 8 },
   momentTitle: {
@@ -559,7 +559,7 @@ const useStyles = themedStyles((c) => ({
     lineHeight: 38,
     fontWeight: "600",
     textAlign: "center",
-    color: c.onDone,
+    color: c.onAccent,
   },
   extras: { marginTop: 20, gap: 14, maxWidth: "100%" },
   extra: { flexDirection: "row", alignItems: "center", gap: 14 },
@@ -569,7 +569,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.onDone,
+    backgroundColor: c.onAccent,
   },
   // White in both themes, because the screen is orange in both.
   buttonText: { fontWeight: "600", color: "#FFFFFF" },
