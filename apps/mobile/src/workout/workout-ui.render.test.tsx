@@ -46,6 +46,7 @@ import { stage } from "@/iron/stage";
 import { Director } from "@/stage/director";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import * as stageBox from "@/stage/stage-box";
 import { Haptic } from "@/ui/haptic";
 import * as readWorkout from "@/workout/read-workout";
 
@@ -1124,6 +1125,33 @@ describe("active workout", () => {
       expect(screen.queryByTestId("lift-stage")).toBeTruthy();
     } finally {
       insets.mockReturnValue(none);
+      await act(() => Dimensions.set({ window: before }));
+    }
+  });
+
+  it("gets the figure ready again after the pad hid the weight, and not while it's hidden", async () => {
+    const before = Dimensions.get("window");
+    const warmUp = jest.spyOn(stageBox, "warmUp");
+    const wait = () =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+    Dimensions.set({
+      window: { width: 412, height: 700, scale: 2, fontScale: 1 },
+    });
+    try {
+      await open();
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(1);
+      await press("Weight 90 kg");
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(1);
+      await press("Done");
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(2);
+    } finally {
+      warmUp.mockRestore();
       await act(() => Dimensions.set({ window: before }));
     }
   });

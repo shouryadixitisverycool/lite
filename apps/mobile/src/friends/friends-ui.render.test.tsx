@@ -2148,6 +2148,31 @@ describe("friends and live follow-along", () => {
         expect(buzz).not.toHaveBeenCalled();
       });
 
+      it("doesn't buzz when the answer comes while you're away", async () => {
+        const buzz = jest.spyOn(Haptic, "confirm").mockImplementation(() => {});
+        await open("/add-friend");
+        let release = () => {};
+        net.server.holdAccept = new Promise((r) => {
+          release = r;
+        });
+        await fireEvent.changeText(
+          await screen.findByLabelText("Invite link or code"),
+          `${SERVER_URL}/i/${INVITE_TOKEN}`,
+        );
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        (AppState as { currentState: unknown }).currentState = "background";
+        await act(async () => release());
+        expect(
+          await screen.findByText("You and Sam are now friends"),
+        ).toBeTruthy();
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(3000);
+        });
+        expect(buzz).not.toHaveBeenCalled();
+      });
+
       it("shows who sent an invite the way they'll look on Friends", async () => {
         const setScene = jest.spyOn(people, "setScene");
         const sam = () =>
