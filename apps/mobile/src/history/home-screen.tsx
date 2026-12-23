@@ -20,6 +20,7 @@ import { Button } from "@/ui/button";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
+import { BoostLine } from "./boost-line";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
 import { compactVolume, todayTitle, weekStrip } from "./logic";
 import { useSelfRead } from "./use-self-read";
@@ -32,10 +33,11 @@ const ROUTINES_HREF = "/routines" as Href;
 
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
- * date, the routines planned for today, this week's days and streak, totals,
- * what others left on your workouts, your last three workouts, and Start pinned at the
- * bottom. With no `onStart` a workout is running, so the planned routines go
- * too, and the in-progress bar under home replaces Start.
+ * date, the routines planned for today, this week's days and streak, one true
+ * line about your training, totals, what others left on your workouts, your
+ * last three workouts, and Start pinned at the bottom. With no `onStart` a
+ * workout is running, so the planned routines and the line go too, and the
+ * in-progress bar under home replaces Start.
  */
 export function HomeScreen({
   onStart,
@@ -159,6 +161,7 @@ export function HomeScreen({
           current={home.streak.currentStreakWeeks}
           longest={home.streak.longestStreakWeeks}
         />
+        {onStart && <BoostLine readKey={data} />}
 
         <View style={styles.stats}>
           <StatRow

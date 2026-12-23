@@ -155,7 +155,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
 - No muscle model.
-- Achievements and small boosts on Home. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+- Achievements. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
 
 ## Recaps
 
@@ -181,6 +181,8 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
 - The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
+- One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words.
+- That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
 
 ## A routine's days
 
