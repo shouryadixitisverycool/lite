@@ -1,7 +1,7 @@
 // You, doing the exercise, with the muscles it works lit up. It takes the
 // place of the equipment.
 import { muscleLabel, type WeightUnit } from "@lite/core";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import type { Rig } from "@/iron/load";
 import { kettleColor, plateSpec } from "@/iron/plates";
@@ -24,6 +24,9 @@ const NAMES = 0.4;
 const PLATE = 0.225;
 /** This heavy, a dumbbell or kettlebell is as big as it's drawn. */
 const BIG_G = 40_000;
+
+/** The 3D draws on its own thread. By now the weight you replaced is gone, so the names don't land on it. */
+const CLEARED_MS = 80;
 
 const ME = "me";
 
@@ -134,6 +137,11 @@ export function FigureControls({
   origin: RefObject<{ x: number; y: number }>;
 }) {
   const styles = useStyles();
+  const [cleared, setCleared] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setCleared(true), CLEARED_MS);
+    return () => clearTimeout(t);
+  }, []);
   const last = useRef(0);
   const drag = usePan({
     origin,
@@ -163,7 +171,7 @@ export function FigureControls({
   return (
     <>
       <View
-        style={styles.names}
+        style={[styles.names, !cleared && styles.unseen]}
         accessible={label !== ""}
         accessibilityLabel={label || undefined}
       >
@@ -201,6 +209,7 @@ const useStyles = themedStyles((c) => ({
     width: `${NAMES * 100 - 4}%`,
     gap: 4,
   },
+  unseen: { opacity: 0 },
   muted: { color: c.muted },
   body: {
     position: "absolute",

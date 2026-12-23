@@ -1362,6 +1362,32 @@ describe("active workout", () => {
     expect(inView()).toBe("the weight");
   });
 
+  it("shows the bar in its rack before you take its place", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(1000);
+    expect(inView()).toBe("the weight");
+    await later(1000);
+    expect(inView()).toBe("you");
+  });
+
+  it("waits with taking the weight's place until the pad closes", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await press(/^Weight \d/);
+    await later(10_000);
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(inView()).toBe("the weight");
+    await press("Done");
+    await later(6000);
+    expect(inView()).toBe("you");
+  });
+
   it("brings the weight back by itself when the time is up", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));

@@ -2,7 +2,7 @@
 // while you rest, or when you ask for it. Nothing swaps under a finger.
 import type { Uuid } from "@lite/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { useReduceMotion } from "@/ui/reduce-motion";
 
 /** Long enough to see the bar land in its rack first. */
@@ -45,6 +45,8 @@ function useBefore(endsAt: number | null): boolean {
 function useScreenReader(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
+    // A browser can't tell, and react-native-web always says yes.
+    if (Platform.OS === "web") return;
     AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => {});
     const sub = AccessibilityInfo.addEventListener(
       "screenReaderChanged",

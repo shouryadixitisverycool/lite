@@ -78,7 +78,7 @@ async function seedPreviewActiveWorkout(
   const [name, weightG, reps] =
     (Object.hasOwn(LIFTS, lift) && LIFTS[lift]) ||
     (LIBRARY_EXERCISES.some((e) => e.name === named)
-      ? [named, Number(kg) * 1000, 8]
+      ? [named, (Number(kg) || 40) * 1000, 8]
       : LIFTS.bench) ||
     [];
   if (!name || !weightG || !reps) return;
