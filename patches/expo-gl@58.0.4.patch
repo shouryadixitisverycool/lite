@@ -1,0 +1,17 @@
+diff --git a/android/src/main/java/expo/modules/gl/GLContext.java b/android/src/main/java/expo/modules/gl/GLContext.java
+index 082c40f7ecb32c186a76935c9b58384903f79db3..305318feb7bee21fc49b4fe097f703fb18b4c648 100644
+--- a/android/src/main/java/expo/modules/gl/GLContext.java
++++ b/android/src/main/java/expo/modules/gl/GLContext.java
+@@ -426,7 +426,11 @@ public class GLContext {
+     }
+ 
+     private void deinitEGL() {
+-      makeEGLContextCurrent();
++      // EGL keeps a surface alive for as long as it's current. Without this it was
++      // destroyed when the thread exits, which is after join() returns, and could
++      // deadlock with the main thread releasing the same SurfaceTexture.
++      mEGL.eglMakeCurrent(mEGLDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
++      checkEGLError();
+       destroySurface(mEGLSurface);
+       checkEGLError();
+       mEGL.eglDestroyContext(mEGLDisplay, mEGLContext);
