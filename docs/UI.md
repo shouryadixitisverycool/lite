@@ -37,6 +37,7 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 - Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a screen under 700 tall, the bar hides so the sets keep the room. Large text stacks its two buttons.
 - Folder and rest are one chip each, showing the current value. The chip opens a sheet with every choice on screen.
+- The days a routine is planned for are seven toggles in a row, Monday first, all off by default. They sit under the folder chip and not in a sheet: a sheet would cost two more taps, and the row already shows what's picked.
 - A note is a "Note" chip until it has text. Then its field shows.
 - An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
 - Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
@@ -79,6 +80,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Number pad key | Tap |
 | One stepper step | Tick |
 | Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set | Tick |
+| A routine's day on or off | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
 | Pull to refresh, when it triggers | Tick |
@@ -155,6 +157,12 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 - A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
+- The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
+
+## A routine's days
+
+- A card on the Routines tab lists its days above the counts ("Mon Thu") with today's filled in. All seven read "Every day". A routine with none shows nothing.
+- "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front.
 
 ## Friends screen
 

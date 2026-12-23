@@ -70,6 +70,7 @@ import {
   validationMessage,
 } from "@/routines/logic";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
+import { WeekdayPicker } from "@/routines/weekday-picker";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -392,6 +393,7 @@ export default function RoutineEditorScreen() {
               // to the other fields survive.
               ...(changed.name && { name: draft.name }),
               ...(changed.folderId && { folderId: draft.folderId }),
+              ...(changed.weekdays && { weekdays: draft.weekdays }),
               ...(changed.notes && { notes: check.notes }),
               ...(changed.exercises && { exercises: check.exercises }),
             })
@@ -400,6 +402,7 @@ export default function RoutineEditorScreen() {
               routineId: createId,
               name: draft.name,
               folderId: draft.folderId,
+              weekdays: draft.weekdays,
               notes: check.notes,
               exercises: check.exercises,
             }),
@@ -577,6 +580,10 @@ export default function RoutineEditorScreen() {
           {problemsFor("folder").map((m) => (
             <FieldError key={m} message={m} />
           ))}
+          <WeekdayPicker
+            days={draft.weekdays}
+            onChange={(weekdays) => change((d) => ({ ...d, weekdays }))}
+          />
           {note.shown && (
             <NotesField
               {...note.field}

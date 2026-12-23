@@ -4,6 +4,7 @@ import {
   type SyncStoreTx,
   type SyncTransport,
   type Uuid,
+  type Weekday,
 } from "@lite/core";
 import type { Session } from "@/account/client";
 import { seedFakeFriends } from "@/friends/dev-seed";
@@ -177,6 +178,72 @@ async function seedPreviewActiveWorkout(
   });
 }
 
+/** One routine for today, one for other days, one every day and one unscheduled. */
+async function seedPreviewRoutines(
+  tx: SyncStoreTx,
+  ownerId: Uuid,
+  nowMs: number,
+): Promise<void> {
+  const updatedAt = new Date(nowMs - 60 * 60_000).toISOString();
+  const today = new Date(nowMs).getDay() || 7;
+  const day = (offset: number) => (((today - 1 + offset) % 7) + 1) as Weekday;
+  const folderId: Uuid = "00000000-0000-7000-8000-00000000d000";
+  await tx.upsertRoutineFolder({
+    id: folderId,
+    ownerId,
+    updatedAt,
+    name: "Upper / lower",
+    position: 0,
+    syncError: false,
+  });
+  const routines: [string, Uuid | null, Weekday[], string[]][] = [
+    [
+      "Upper",
+      folderId,
+      [day(0), day(3)],
+      ["Barbell Bench Press - Medium Grip", "Bent Over Barbell Row"],
+    ],
+    [
+      "Lower",
+      folderId,
+      [day(1), day(4)],
+      ["Barbell Squat", "Romanian Deadlift"],
+    ],
+    [
+      "Core",
+      null,
+      [day(0), day(1), day(2), day(3), day(4), day(5), day(6)],
+      ["Plank"],
+    ],
+    ["Travel", null, [], ["Dumbbell Bench Press"]],
+  ];
+  for (const [i, [name, folder, weekdays, exercises]] of routines.entries())
+    await tx.upsertRoutine({
+      id: `00000000-0000-7000-8000-00000000d00${i + 1}`,
+      ownerId,
+      updatedAt,
+      name,
+      folderId: folder,
+      position: i,
+      weekdays: weekdays.sort((a, b) => a - b),
+      notes: null,
+      exercises: exercises.map((e) => ({
+        exerciseId: exerciseId(e),
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: [1, 2, 3].map(() => ({
+          type: "normal",
+          weightG: e === "Plank" ? null : 60_000,
+          reps: e === "Plank" ? null : 8,
+          durationS: e === "Plank" ? 60 : null,
+          distanceM: null,
+        })),
+      })),
+      syncError: false,
+    });
+}
+
 const offlineTransport: SyncTransport = {
   async getMeta() {
     throw new Error("web preview is offline");
@@ -241,6 +308,7 @@ export async function bootstrapWebPreview(
       syncError: false,
     });
     await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
     }

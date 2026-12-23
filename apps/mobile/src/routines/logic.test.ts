@@ -179,6 +179,7 @@ describe("drafts", () => {
       {
         name: "Legs",
         folderId: null,
+        weekdays: [],
         notes: null,
         exercises: [
           {
@@ -246,6 +247,7 @@ describe("drafts", () => {
       {
         name: "Legs",
         folderId: null,
+        weekdays: [],
         notes: null,
         exercises: [
           {
@@ -306,6 +308,7 @@ describe("drafts", () => {
       {
         name: "Bench",
         folderId: null,
+        weekdays: [],
         notes: null,
         exercises: [
           {
@@ -474,6 +477,7 @@ describe("drafts", () => {
     expect(changedFields(initial, initial)).toEqual({
       name: false,
       folderId: false,
+      weekdays: false,
       notes: false,
       exercises: false,
     });
@@ -481,6 +485,7 @@ describe("drafts", () => {
     expect(changedFields(initial, renamed)).toEqual({
       name: true,
       folderId: false,
+      weekdays: false,
       notes: false,
       exercises: false,
     });
@@ -492,6 +497,15 @@ describe("drafts", () => {
       })),
     };
     expect(changedFields(initial, reps).exercises).toBe(true);
+    const planned: RoutineDraft = { ...initial, weekdays: [1, 4] };
+    expect(changedFields(initial, planned)).toEqual({
+      name: false,
+      folderId: false,
+      weekdays: true,
+      notes: false,
+      exercises: false,
+    });
+    expect(sameDraft(initial, planned)).toBe(false);
   });
 
   it("ignores row keys when comparing drafts", () => {
@@ -525,6 +539,7 @@ describe("filling sets from the first one", () => {
       {
         name: "Push",
         folderId: null,
+        weekdays: [],
         notes: null,
         exercises: [
           {

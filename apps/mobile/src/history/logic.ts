@@ -2,8 +2,9 @@
 import { formatWeight, type WeightUnit } from "@lite/core";
 import { groupDigits, localDateKey, volumeLabel } from "../friends/stats";
 
-const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAYS_LONG = [
+/** Sunday first, like `Date.getDay()`. */
+export const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const DAYS_LONG = [
   "Sunday",
   "Monday",
   "Tuesday",
