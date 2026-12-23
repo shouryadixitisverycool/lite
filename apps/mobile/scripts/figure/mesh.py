@@ -78,6 +78,59 @@ class Skin:
         return pos, no / np.linalg.norm(no, axis=1, keepdims=True), w / w.sum(1, keepdims=True)
 
 
+def on_face(p):
+    return p.z > 1.55 and p.z < 1.74 and p.y < -0.045
+
+
+def even(co, tri, skin, rounds=8):
+    """Triangles of one size all over the face, finer at the nose, so paint and shape changes follow it."""
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in co.tolist()]
+    for t in tri.tolist():
+        bm.faces.new([vs[i] for i in t])
+
+    def size(p):
+        nose = np.exp(-((p.x / 0.02) ** 2) - ((p.z - 1.648) / 0.022) ** 2)
+        return 0.0062 - 0.0024 * nose
+
+    inside = lambda e: all(on_face(v.co) for v in e.verts)
+    for _ in range(rounds):
+        long = [e for e in bm.edges if inside(e) and e.calc_length() > 1.35 * size(e.verts[0].co)]
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+        used, short = set(), []
+        for e in sorted(bm.edges, key=lambda e: e.calc_length()):
+            if e.calc_length() > 0.72 * size(e.verts[0].co):
+                continue
+            near = {w for v in e.verts for f in v.link_faces for w in f.verts}
+            seam = [abs(v.co.x) < 0.0015 for v in e.verts]
+            if not inside(e) or used & near or any(v.is_boundary for v in e.verts) and not all(seam):
+                continue
+            used |= near
+            short.append(e)
+        bmesh.ops.collapse(bm, edges=short)
+        faces = [f for f in bm.faces if all(on_face(v.co) for v in f.verts)]
+        edges = [e for e in {e for f in faces for e in f.edges} if len(e.link_faces) == 2]
+        bmesh.ops.beautify_fill(bm, faces=faces, edges=edges, method="ANGLE")
+        move = {}
+        for v in bm.verts:
+            if on_face(v.co):
+                near = [e.other_vert(v).co for e in v.link_edges]
+                seam = abs(v.co.x) < 0.0015
+                if seam:
+                    near = [p for p in near if abs(p.x) < 0.0015]
+                elif v.is_boundary:
+                    continue
+                move[v] = v.co.lerp(sum(near, Vector()) / len(near), 0.6)
+                if seam:
+                    move[v].x = 0
+        at = skin.at(np.array([p[:] for p in move.values()]))[0]
+        for v, p in zip(move, at.tolist()):
+            v.co = (0 if abs(v.co.x) < 0.0015 else p[0], *p[1:])
+    bm.verts.index_update()
+    return np.array([v.co[:] for v in bm.verts]), np.array([[v.index for v in f.verts] for f in bm.faces])
+
+
 def left_half(body, skin):
     """The left half: fewer triangles on the head, long edges split everywhere else."""
     ob = make_object(body["co"], body["faces"])
@@ -88,7 +141,7 @@ def left_half(body, skin):
     # The feet are inside shoes.
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < 0.072 and v.co.x > 0.05], context="VERTS")
     bm.to_mesh(ob.data)
-    where = {"head": lambda p: p.x > 0.0015 and p.z > 1.55, "hand": lambda p: p.x > 0.38 and p.z < 0.9}
+    where = {"head": lambda p: p.x > 0.0015 and p.z > 1.55 and not on_face(p), "hand": lambda p: p.x > 0.38 and p.z < 0.9}
     share = {"head": 0.5, "hand": 0.62}
     total = sum(len(f.vertices) - 2 for f in ob.data.polygons)
     for name, inside in where.items():
@@ -116,6 +169,7 @@ def left_half(body, skin):
     bm.verts.index_update()
     co = np.array([v.co[:] for v in bm.verts])
     tri = np.array([[v.index for v in f.verts] for f in bm.faces])
+    co, tri = even(co, tri, skin)
     middle = np.abs(co[:, 0]) < 0.0015
     co = skin.at(co)[0]
     co[middle, 0] = 0

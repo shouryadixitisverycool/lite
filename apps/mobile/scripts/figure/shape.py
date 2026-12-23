@@ -356,9 +356,20 @@ def plain_face(co, faces, net):
     ax, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
     face = smoothstep(-0.02, -0.05, y) * smoothstep(1.566, 1.584, z) * (1 - smoothstep(1.715, 1.75, z)) * (1 - smoothstep(0.044, 0.062, ax))
     co = net.relax(co, 24, face * 0.6)
-    # What is left of lips and lids lies in folds. Spread it out like a stretched net.
-    knots = (ax < 0.04) & (np.abs(z - 1.612) < 0.034) | (np.abs(z - 1.682) < 0.022) & (ax < 0.058)
-    co = net.relax(co, 250, (knots & (y < -0.05)) * 0.9)
+    # What is left of lips, lids and nostrils lies in folds. Spread it flat like a net held at its rim.
+    ax, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
+    inner = np.where((ax < 0.052) & (z > 1.586) & (z < 1.708) & (y < -0.045))[0]
+    row = np.full(len(co), -1)
+    row[inner] = np.arange(len(inner))
+    lhs, rhs = np.eye(len(inner)), np.zeros((len(inner), 3))
+    for i, v in enumerate(inner):
+        near = net.near[v]
+        for w in near:
+            if row[w] >= 0:
+                lhs[i, row[w]] -= 1 / len(near)
+            else:
+                rhs[i] += co[w] / len(near)
+    flat = np.linalg.solve(lhs, rhs)
     # A rounder chin.
     chin = smoothstep(1.615, 1.59, z) * smoothstep(-0.03, -0.06, y) * smoothstep(1.55, 1.57, z)
     co = net.relax(co, 22, chin * 0.6)
@@ -389,19 +400,39 @@ def plain_face(co, faces, net):
     deep[skip] = np.linalg.solve(lhs, rhs)
     keep = ~np.isnan(deep)
     ix, iz = np.where(keep)
+    co[inner, 0], co[inner, 2] = flat[:, 0], flat[:, 2]
+    face[inner] = 1
     out = co.copy()
     for v in np.where(face > 0)[0]:
         p = co[v]
         # A plane fitted to what is near, so slopes stay slopes.
         d2 = (gx[ix] - p[0]) ** 2 + (gz[iz] - p[2]) ** 2
-        k = np.sqrt(np.exp(-d2 / (2 * 0.008**2)))
+        k = np.sqrt(np.exp(-d2 / (2 * 0.013**2)))
         m = np.stack([np.ones(len(ix)), gx[ix] - p[0], gz[iz] - p[2]], 1)
         depth = np.linalg.lstsq(m * k[:, None], deep[ix, iz] * k, rcond=None)[0][0]
-        down = np.clip((1.694 - p[2]) / 0.05, 0, 1)
-        wide = 0.0095 + 0.0055 * down
-        nose = 0.0105 * down * smoothstep(1.604, 1.65, p[2]) * np.exp(-((p[0] / wide) ** 2) / 1.6)
-        eye = 0.0025 * np.exp(-(((abs(p[0]) - 0.031) / 0.014) ** 2) - ((p[2] - 1.68) / 0.011) ** 2)
-        out[v, 1] += (depth - nose + eye - p[1]) * face[v]
+        out[v, 1] += (depth - p[1]) * face[v]
+    out = net.relax(out, 30, face * 0.5)
+    ax, y, z = np.abs(out[:, 0]), out[:, 1], out[:, 2]
+    # Slimmer beside the mouth, so the outline runs in one curve from cheekbone to chin.
+    out[:, 0] *= 1 - 0.035 * np.exp(-(((z - 1.614) / 0.024) ** 2)) * smoothstep(0.03, -0.025, y)
+    ax = np.abs(out[:, 0])
+    cheek = smoothstep(0.022, 0.04, ax) * smoothstep(1.565, 1.585, z) * smoothstep(1.675, 1.655, z) * smoothstep(-0.05, -0.07, y)
+    out = net.relax(out, 60, cheek * 0.5)
+    ax, y, z = np.abs(out[:, 0]), out[:, 1], out[:, 2]
+    chin = np.exp(-((out[:, 0] / 0.026) ** 2) - ((z - 1.578) / 0.014) ** 2) * smoothstep(-0.05, -0.08, y)
+    out[:, 1] -= 0.004 * chin
+    under = smoothstep(1.54, 1.552, z) * smoothstep(1.592, 1.578, z) * smoothstep(-0.05, -0.07, y)
+    out = net.relax(out, 30, under * 0.5)
+    ax, y, z = np.abs(out[:, 0]), out[:, 1], out[:, 2]
+    # Soft sockets under a brow, then the nose: a narrow bridge that widens to a round tip.
+    ahead = smoothstep(-0.03, -0.06, y)
+    eye = np.exp(-(((ax - 0.031) / 0.017) ** 2) - ((z - 1.68) / 0.0105) ** 2)
+    out[:, 1] += 0.0042 * eye * ahead
+    down = np.clip((1.692 - z) / (1.692 - 1.643), 0, 1)
+    ridge = (0.003 + 0.006 * down) * smoothstep(1.632, 1.642, z) * smoothstep(1.704, 1.682, z) * np.exp(-((ax / 0.0085) ** 2))
+    tip = 0.0085 * np.exp(-((ax / 0.0095) ** 2) - ((z - 1.6435) / 0.0085) ** 2)
+    wing = 0.0035 * np.exp(-(((ax - 0.0105) / 0.0048) ** 2) - ((z - 1.6395) / 0.006) ** 2)
+    out[:, 1] -= (ridge + tip + wing) * ahead
     return out
 
 

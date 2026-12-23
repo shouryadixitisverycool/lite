@@ -2,6 +2,7 @@
 // their head. The body and the head can be chosen. What nobody chose comes from
 // the order people joined.
 import { useColorScheme } from "@/ui/color-scheme";
+import { type FaceLook, plainFace } from "./face";
 import type { Figure } from "./figure-data";
 import { HEADS, type HeadShape } from "./heads";
 import { hex, mix, type Rgb } from "./math";
@@ -62,6 +63,8 @@ export interface Person extends Look {
   hairRgb: Rgb;
   hat: string;
   hatRgb: Rgb;
+  /** Null leaves the head plain. */
+  face: FaceLook | null;
   light: Room;
   dark: Room;
 }
@@ -115,6 +118,7 @@ function person(id: string, slot: number, look: Partial<Look>): Person {
   const coat = COATS[slot % COATS.length] as Coat;
   const hair = mix(coat.body, "#0A0E14", 0.62);
   const hat = mix(coat.body, "#0A0E14", 0.36);
+  const figure = look.figure ?? (slot % 2 ? "female" : "male");
   return {
     id,
     body: coat.body,
@@ -124,7 +128,8 @@ function person(id: string, slot: number, look: Partial<Look>): Person {
     hairRgb: hex(hair),
     hat,
     hatRgb: hex(hat),
-    figure: look.figure ?? (slot % 2 ? "female" : "male"),
+    figure,
+    face: plainFace(figure, hair),
     head: look.head ?? (HEADS[slot % HEADS.length] as HeadShape),
     light: room(coat.body, false),
     dark: room(coat.body, true),

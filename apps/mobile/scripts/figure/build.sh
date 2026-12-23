@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds the figure: src/stage/figure-data.ts and src/stage/mini-paths.ts.
+# Rebuilds the figure: src/stage/figure-data.ts, hair-data.ts and src/stage/mini-paths.ts.
 #
 #   BLENDER=/path/to/blender pnpm figure
 #
@@ -26,6 +26,6 @@ echo "$sum  $zip" | sha256sum -c - >/dev/null || {
 blend="$cache/$name/human_base_meshes_bundle.blend"
 [ -f "$blend" ] || unzip -q "$zip" -d "$cache"
 "${BLENDER:-blender}" -b -t "${THREADS:-4}" --disable-autoexec --python-exit-code 1 \
-  --python "$here/build.py" -- "$blend" "$app/src/stage/figure-data.ts"
+  --python "$here/build.py" -- "$blend" "$app/src/stage/figure-data.ts" "$app/src/stage/hair-data.ts"
 node "$here/mini.mjs"
-cd "$app" && pnpm exec biome format --write src/stage/figure-data.ts src/stage/mini-paths.ts
+cd "$app" && pnpm exec biome format --write src/stage/figure-data.ts src/stage/hair-data.ts src/stage/mini-paths.ts
