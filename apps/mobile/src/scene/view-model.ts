@@ -18,6 +18,9 @@ export const WEEK_PPD = 56;
 /** Where a finger zooming in on something that isn't open stops. It opens when you let go. */
 const SILL = 2.75;
 
+/** Under this the nearest stop would be Session, which the finger isn't in yet. */
+const DEEPEST = 2.55;
+
 /**
  * The closest a finger that started zooming at `from` can bring you. `door`
  * means the camera is on something that opens as a page of its own.
@@ -25,6 +28,22 @@ const SILL = 2.75;
 export function zoomFloor(from: number, door: boolean): number {
   "worklet";
   return from > 2.5 && door ? SILL : 0;
+}
+
+/** Where the zoom stands with a finger on it asking for `l`. Soft at both ends. */
+export function heldZoom(
+  l: number,
+  from: number,
+  door: boolean,
+  min: number,
+  max: number,
+): number {
+  "worklet";
+  const lo = Math.max(min, zoomFloor(from, door));
+  if (l > max) return max + (l - max) * 0.2;
+  if (l >= lo) return l;
+  const held = lo - (lo - l) * 0.1;
+  return lo > 0 ? Math.max(lo - (SILL - DEEPEST), held) : held;
 }
 
 /**

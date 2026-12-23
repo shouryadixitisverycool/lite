@@ -12,6 +12,7 @@ import {
   anchorX,
   climbStop,
   dayX,
+  heldZoom,
   LEVEL,
   laneAt,
   laneClimb,
@@ -109,6 +110,15 @@ describe("camera", () => {
     expect(throughDoor(2, 4, true)).toBe("week");
     expect(throughDoor(2.9, 3, true)).toBeNull();
     expect(throughDoor(2, 3, false)).toBeNull();
+  });
+  it("never lets a held zoom slip past the door", () => {
+    expect(heldZoom(3.4, 3, true, 0, 4.6)).toBe(3.4);
+    // However far the finger goes, the nearest stop is still Week.
+    for (const l of [2.5, 1, -3])
+      expect(Math.round(heldZoom(l, 3, true, 0, 4.6))).toBe(LEVEL.week);
+    expect(heldZoom(1, 3, false, 0, 4.6)).toBe(1);
+    expect(heldZoom(1, 2, false, 2, 4.6)).toBeCloseTo(1.9);
+    expect(heldZoom(5.6, 3, true, 0, 4.6)).toBeCloseTo(4.8);
   });
   it("finds the tower under a finger", () => {
     const t = [1.4, 3.5].map((day) => ({ day }) as never);

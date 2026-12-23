@@ -346,6 +346,8 @@ function useSession(
   // A rest belongs to its workout, also when another device ends that workout.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workout changes
   useEffect(() => setRest(null), [openId, setRest]);
+  // The set the running rest came from.
+  const restFor = useRef<Uuid | null>(null);
 
   // An exercise added after the last set: on to it, off the finished one.
   const seen = useRef<{ id: Uuid; entries: Set<Uuid> } | null>(null);
@@ -443,6 +445,7 @@ function useSession(
           entry.restSeconds,
         );
         setRest(seconds === null ? null : startRest(Date.now(), seconds));
+        restFor.current = setId;
         const out: { earned: PrKind[] | null } = { earned: null };
         void write(async (tx) => {
           // Core fills last time's numbers itself. Ones carried from the set
@@ -484,6 +487,8 @@ function useSession(
         Haptic.lift();
         patch(setId, { done: false });
         setFocused(setId);
+        // Its rest goes with it. A rest from an earlier set keeps counting.
+        if (restFor.current === setId) setRest(null);
         void write((tx) => app.actions.uncompleteSet(tx, setId)).then(() => {
           busy.current.delete(setId);
           patch(setId, null);

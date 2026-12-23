@@ -9,7 +9,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import Svg, { Rect } from "react-native-svg";
-import { LEVEL_NAMES, throughDoor, zoomFloor } from "@/scene/view-model";
+import { heldZoom, LEVEL_NAMES, throughDoor } from "@/scene/view-model";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -58,6 +58,7 @@ export function Lens({
   door,
   go,
   enter,
+  onHold,
   width,
 }: {
   level: SharedValue<number>;
@@ -69,6 +70,8 @@ export function Lens({
   go: (level: number) => void;
   /** Opens what the camera is on. */
   enter: () => void;
+  /** A worklet for when a finger takes hold of the zoom. */
+  onHold: (from: number) => void;
   width: number;
 }) {
   const styles = useStyles();
@@ -101,14 +104,12 @@ export function Lens({
         .minDistance(4)
         .onStart(() => {
           from.value = level.value;
+          onHold(from.value);
         })
         .onUpdate((e) => {
           const l = from.value + e.translationX / stop;
           wanted.value = l;
-          const lo = Math.max(min, zoomFloor(from.value, door));
-          // Soft walls at both ends.
-          level.value =
-            l < lo ? lo - (lo - l) * 0.1 : l > 4 ? 4 + (l - 4) * 0.3 : l;
+          level.value = heldZoom(l, from.value, door, min, 4);
         })
         .onEnd((e) => {
           const l = wanted.value + (e.velocityX / stop) * 0.12;
@@ -125,7 +126,7 @@ export function Lens({
               ),
             );
         }),
-    [from, level, min, door, settle, goIn, wanted, stop],
+    [from, level, min, door, settle, goIn, onHold, wanted, stop],
   );
 
   const thumb = useAnimatedStyle(() => ({

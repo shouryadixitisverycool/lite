@@ -13,6 +13,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
   useAnimatedReaction,
+  useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
@@ -28,6 +29,7 @@ import { useEngineState } from "@/settings/hooks";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { LENS_HEIGHT, Lens } from "@/space/lens";
+import type { MuscleGroup } from "@/space/muscles";
 import { type Joint, useNest } from "@/space/nest";
 import { growFrom, setOrigin } from "@/space/origin";
 import { Page, Unread } from "@/space/page";
@@ -41,6 +43,7 @@ import { useActive } from "@/workout/session";
 import { ActiveLayers } from "./active-layers";
 import { Lanes } from "./lanes";
 import { PlanCards } from "./plan-cards";
+import { HangingBlock } from "./satellite";
 import { readSpace, type SpaceData } from "./space-data";
 import { STAGE_DOCK } from "./stage";
 import { Timeline } from "./timeline";
@@ -55,6 +58,7 @@ import {
 import {
   anchorX,
   climbStop,
+  heldZoom,
   LEVEL,
   laneAt,
   laneClimb,
@@ -98,6 +102,7 @@ export function SpaceScreen() {
   const active = useActive();
   const session = active.session ?? null;
   const training = session !== null;
+  const hasSets = (session?.total ?? 0) > 0;
 
   const read = useCallback(
     async (db: Parameters<typeof readSpace>[0], nowMs: number) => {
@@ -158,15 +163,21 @@ export function SpaceScreen() {
     },
   );
 
-  // Friends' minutes only show from the week out, so a set never pays for them.
+  // Friends' minutes only show from the week out, and only while one of them
+  // trains. What they lifted comes with a sync, so the clock reads nothing.
+  const [clockMs, setClockMs] = useState(0);
+  const someoneOn = (data?.friends ?? []).some(
+    (f) => f.overview.activity.kind === "training_now",
+  );
   useFocusEffect(
     useCallback(() => {
+      if (!someoneOn) return;
       const t = setInterval(() => {
         if (level.value > 2.5 && AppState.currentState === "active")
-          void refresh();
+          setClockMs(Date.now());
       }, CLOCK_MS);
       return () => clearInterval(t);
-    }, [refresh, level]),
+    }, [someoneOn, level]),
   );
 
   const move = useCallback(
@@ -205,14 +216,20 @@ export function SpaceScreen() {
     },
     [still, tilt, climb, kept, cam, level, width, today],
   );
+  // A finger zooming in on something that opens as its own page must not see
+  // the open workout behind it. Set while it holds, until you do go in there.
+  const shut = useSharedValue(0);
   const goTo = useCallback(
-    (l: number, here?: number) => {
+    (to: number, here?: number) => {
+      // Nothing in it yet means there's no set or lift to stand at.
+      const l = hasSets ? to : Math.max(LEVEL.session, to);
+      if (l < LEVEL.week) shut.value = 0;
       // Up close there's only you, so nothing may stay raised behind it.
       if (l < LEVEL.week && tilt.value > 0) raise(false, undefined, here);
       aim.current = l;
       move(level, l);
     },
-    [move, level, tilt, raise],
+    [move, level, tilt, raise, hasSets, shut],
   );
 
   // ---- What's in the space ----
@@ -369,7 +386,6 @@ export function SpaceScreen() {
   const workoutId = session?.view.id ?? null;
   const known = useRef<Uuid | null | undefined>(undefined);
   const hadSets = useRef(false);
-  const hasSets = (session?.total ?? 0) > 0;
   useEffect(() => {
     if (active.session === undefined) return;
     const before = known.current;
@@ -379,6 +395,9 @@ export function SpaceScreen() {
     if (before === workoutId) {
       // The first exercise went into an empty workout: on to its first set.
       if (first && workoutId !== null) goTo(LEVEL.set);
+      // The last one went out of it: there's no set to stand at any more.
+      if (workoutId !== null && !hasSets && aim.current < LEVEL.session)
+        goTo(LEVEL.session);
       return;
     }
     if (workoutId === null) {
@@ -474,24 +493,35 @@ export function SpaceScreen() {
     [dive, router, towerRect],
   );
   // Close to a week, going in means going into whatever the camera is on: a
-  // past workout, a plan, or the one that's open.
-  const door = !focus?.live;
+  // past workout, a plan, the place for a new one, or the workout that's open.
+  // With everyone up nothing is picked out, so in is back to you.
+  const door = up || !focus?.live;
+  const inside = training && (zone < LEVEL.week || up || !!focus?.live);
   const plan = plans.find((_, i) => planDay(today, i) === focusDay);
+  const fresh = focusDay === planDay(today, plans.length);
   const enter = useCallback(() => {
+    if (inside) return dive(LEVEL.session);
     goTo(LEVEL.week);
+    if (up) return raise(false);
     if (focus) return openMine(focus);
-    if (!plan) return training ? dive(LEVEL.session) : undefined;
+    if (!plan && !fresh) return;
     Haptic.zoomIn();
-    const h = plan.sets * slab;
+    const h = plan ? plan.sets * slab : 120;
     setOrigin({ x: width / 2 - 38, y: floorY - h, w: 76, h });
-    router.push({ pathname: "/routines/edit", params: { id: plan.id } });
+    router.push({
+      pathname: "/routines/edit",
+      params: plan ? { id: plan.id } : {},
+    });
   }, [
+    inside,
+    dive,
     goTo,
+    up,
+    raise,
     focus,
     openMine,
     plan,
-    training,
-    dive,
+    fresh,
     slab,
     width,
     floorY,
@@ -500,14 +530,11 @@ export function SpaceScreen() {
   const go = useCallback(
     (l: number) => {
       if (l >= LEVEL.week) return goTo(l);
-      if (!training) return enter();
-      // From further out, Session is what you're looking at. The set and the
-      // lift are only ever the open one's.
+      if (!inside) return enter();
       if (zone < LEVEL.week) return goTo(l);
-      if (l === LEVEL.session && door) return enter();
       dive(l);
     },
-    [training, goTo, enter, zone, door, dive],
+    [goTo, inside, enter, zone, dive],
   );
 
   const tapAt = useCallback(
@@ -679,19 +706,34 @@ export function SpaceScreen() {
     const to = stopList[i + by];
     if (to !== undefined) move(cam, to);
   };
-  const min = training ? LEVEL.set : focus || plan ? LEVEL.session : LEVEL.week;
+  // The set and the lift are only ever the open workout's.
+  const min = inside
+    ? hasSets
+      ? LEVEL.set
+      : LEVEL.session
+    : !up && (focus || plan || fresh)
+      ? LEVEL.session
+      : LEVEL.week;
   const js = useRef({ go, enter });
   js.current = { go, enter };
   const settle = useCallback((l: number) => js.current.go(l), []);
   const goIn = useCallback(() => js.current.enter(), []);
   const wanted = useSharedValue(0);
   const pinching = useSharedValue(false);
+  const onHold = useCallback(
+    (from: number) => {
+      "worklet";
+      shut.value = zoomFloor(from, door) > 0 ? 1 : 0;
+    },
+    [shut, door],
+  );
   const pinch = useMemo(
     () =>
       Gesture.Pinch()
         .onStart(() => {
           pinching.value = true;
           from.value = level.value;
+          onHold(from.value);
           runOnJS(onDrag)();
         })
         .onUpdate((e) => {
@@ -699,13 +741,7 @@ export function SpaceScreen() {
           wanted.value = l;
           // Only the open workout has something nearer than a week. Anything
           // else opens when you let go.
-          const lo = zoomFloor(from.value, door);
-          level.value =
-            l < lo
-              ? lo - (lo - l) * (lo > 0 ? 0.1 : 0.2)
-              : l > 4.6
-                ? 4.6 + (l - 4.6) * 0.2
-                : l;
+          level.value = heldZoom(l, from.value, door, 0, 4.6);
         })
         .onEnd((e) => {
           const l = wanted.value - e.velocity * 0.12;
@@ -723,7 +759,7 @@ export function SpaceScreen() {
         .onFinalize(() => {
           pinching.value = false;
         }),
-    [from, level, settle, goIn, door, wanted, pinching, setAim, onDrag],
+    [from, level, settle, goIn, door, wanted, pinching, setAim, onDrag, onHold],
   );
   const hands = useMemo(() => Gesture.Simultaneous(pinch, pan), [pinch, pan]);
   const space = useMemo(() => ({ pinch, pinching }), [pinch, pinching]);
@@ -741,6 +777,7 @@ export function SpaceScreen() {
       far: { x: width / 2 - 24, y: floorY - h, w: 48, h },
     };
   }, [seam, width, height, floorY, liveSets, slab]);
+  const shutStyle = useAnimatedStyle(() => ({ opacity: 1 - shut.value }));
   const timelineStyle = useNest(level, LEVEL.week, width, height, null, seam);
 
   if (!data || active.session === undefined)
@@ -840,7 +877,7 @@ export function SpaceScreen() {
             up={up}
             floorY={floorY}
             top={top}
-            nowMs={nowMs + data.offsetMs}
+            nowMs={Math.max(nowMs, clockMs) + data.offsetMs}
             refresh={refresh}
             onRaise={() => {
               Haptic.zoomOut();
@@ -851,6 +888,7 @@ export function SpaceScreen() {
             bottom={height - sceneH}
             training={training}
             rest={active.rest}
+            group={session?.current?.entry.group ?? "other"}
             up={up}
             canStart={active.session === null}
             onStart={() => void active.start()}
@@ -869,19 +907,24 @@ export function SpaceScreen() {
 
         {session && (
           <PinchContext.Provider value={space}>
-            <ActiveLayers
-              session={session}
-              rest={active.rest}
-              setRest={active.setRest}
-              level={level}
-              zone={zone}
-              seam={seam}
-              width={width}
-              height={height}
-              sceneH={sceneH}
-              insetTop={insets.top}
-              goTo={goTo}
-            />
+            <Animated.View
+              style={[styles.fill, shutStyle]}
+              pointerEvents="box-none"
+            >
+              <ActiveLayers
+                session={session}
+                rest={active.rest}
+                setRest={active.setRest}
+                level={level}
+                zone={zone}
+                seam={seam}
+                width={width}
+                height={height}
+                sceneH={sceneH}
+                insetTop={insets.top}
+                goTo={goTo}
+              />
+            </Animated.View>
           </PinchContext.Provider>
         )}
 
@@ -892,6 +935,7 @@ export function SpaceScreen() {
             door={door}
             go={go}
             enter={enter}
+            onHold={onHold}
             width={width - 32}
           />
         </View>
@@ -1083,6 +1127,7 @@ function Dock({
   bottom,
   training,
   rest,
+  group,
   up,
   canStart,
   onStart,
@@ -1092,6 +1137,7 @@ function Dock({
   bottom: number;
   training: boolean;
   rest: RestTimer | null;
+  group: MuscleGroup;
   up: boolean;
   canStart: boolean;
   onStart: () => void;
@@ -1137,7 +1183,12 @@ function Dock({
             />
           )}
           {training ? (
-            <Return rest={rest} small={onToday !== null} onPress={onReturn} />
+            <Return
+              rest={rest}
+              group={group}
+              small={onToday !== null}
+              onPress={onReturn}
+            />
           ) : (
             !onToday && (
               <Key
@@ -1165,10 +1216,12 @@ function Dock({
 /** One move back into your set from anywhere out here, with the rest still counting on it. */
 function Return({
   rest,
+  group,
   small,
   onPress,
 }: {
   rest: RestTimer | null;
+  group: MuscleGroup;
   small: boolean;
   onPress: () => void;
 }) {
@@ -1176,13 +1229,16 @@ function Return({
   const clock = useRestClock(rest);
   return (
     <Key
-      glyph="play"
-      tone="ink"
       size={small ? 56 : 72}
       onPress={onPress}
       style={{ width: small ? 112 : 128 }}
       a11y={`Back to your set${clock ? `, rest ${clock.label}` : ""}`}
     >
+      <HangingBlock
+        group={group}
+        left={clock ? clock.left : null}
+        size={small ? 30 : 38}
+      />
       {clock && (
         <Text style={styles.clock} maxFontSizeMultiplier={1}>
           {clock.label}
@@ -1242,7 +1298,6 @@ const useStyles = themedStyles((c) => ({
   clock: {
     fontSize: 24,
     fontWeight: "800",
-    color: c.onPrimary,
     fontVariant: ["tabular-nums"],
   },
   dot: {

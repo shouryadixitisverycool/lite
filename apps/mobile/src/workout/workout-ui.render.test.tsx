@@ -481,6 +481,21 @@ describe("active workout", () => {
     expect(await screen.findByLabelText("Start a rest")).toBeTruthy();
   });
 
+  it("ends the rest with the set it came from", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 2" }));
+    expect(screen.getByLabelText(/^Rest, .*Tap to skip$/)).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(400));
+    await fireEvent(screen.getByLabelText("Sets"), "accessibilityAction", {
+      nativeEvent: { actionName: "decrement" },
+    });
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Undo set 2" }),
+    );
+    await waitFor(() => expect(savedSet(SET_HEAVY)).toMatchObject({ done: 0 }));
+    expect(screen.queryByLabelText(/^Rest, .*Tap to skip$/)).toBeNull();
+  });
+
   it("closes the number pad with Back and keeps what was typed", async () => {
     await open();
     await fireEvent.press(screen.getByLabelText("Weight"));

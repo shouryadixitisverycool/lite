@@ -2,7 +2,7 @@ import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { Pressable } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
-import { HUES } from "@/space/muscles";
+import { HUES, type MuscleGroup } from "@/space/muscles";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useRestClock } from "@/workout/rest";
@@ -39,8 +39,6 @@ export function Satellite() {
   const { session, rest } = useActive();
   const clock = useRestClock(rest);
   if (!session || !out) return null;
-  const hue = HUES[session.current?.entry.group ?? "other"];
-  const lift = clock ? 4 + Math.min(1, clock.left / 180) * 18 : 0;
   return (
     <Pressable
       onPress={() => {
@@ -51,12 +49,11 @@ export function Satellite() {
       accessibilityLabel={`Back to your workout${clock ? `, rest ${clock.label}` : ""}`}
       style={[styles.root, { bottom: 14 + bottom }]}
     >
-      <Svg width={clock ? 30 : 42} height={clock ? 40 : 58} viewBox="0 0 42 58">
-        <Rect x={0} y={52} width={42} height={4} fill={c.text} />
-        <Path d={`M4 ${28 - lift}l6 -6h28l-6 6z`} fill={hue.top} />
-        <Path d={`M32 ${28 - lift}l6 -6v24l-6 6z`} fill={hue.side} />
-        <Rect x={4} y={28 - lift} width={28} height={24} fill={hue.front} />
-      </Svg>
+      <HangingBlock
+        group={session.current?.entry.group ?? "other"}
+        left={clock ? clock.left : null}
+        size={clock ? 30 : 42}
+      />
       {clock && (
         <Text
           style={[styles.time, clock.phase === "over" && { color: c.error }]}
@@ -66,6 +63,30 @@ export function Satellite() {
         </Text>
       )}
     </Pressable>
+  );
+}
+
+/** The set you're on as a small block, hanging higher the more rest is left. */
+export function HangingBlock({
+  group,
+  left,
+  size = 42,
+}: {
+  group: MuscleGroup;
+  /** Seconds of rest left, or null when there's no rest. */
+  left: number | null;
+  size?: number;
+}) {
+  const c = useColors();
+  const hue = HUES[group];
+  const lift = left === null ? 0 : 4 + Math.min(1, left / 180) * 18;
+  return (
+    <Svg width={size} height={(size * 58) / 42} viewBox="0 0 42 58">
+      <Rect x={0} y={52} width={42} height={4} fill={c.text} />
+      <Path d={`M4 ${28 - lift}l6 -6h28l-6 6z`} fill={hue.top} />
+      <Path d={`M32 ${28 - lift}l6 -6v24l-6 6z`} fill={hue.side} />
+      <Rect x={4} y={28 - lift} width={28} height={24} fill={hue.front} />
+    </Svg>
   );
 }
 
