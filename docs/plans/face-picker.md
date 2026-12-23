@@ -26,7 +26,7 @@ Three rules keep old and new apps drawing the same person:
 
 One digit allows 36 choices per part. Hair has 14 today. Beards and hair share one colour. A separate beard colour later would go on the end.
 
-If the first character isn't one the app knows, the person draws as if they never picked.
+If the first character isn't one the app knows, the person draws as the plain figure. That isn't the same as never picking. For your own look, the app hides the Home card, and "Change look" asks for an app update instead of opening the picker. Otherwise an old phone could save over a newer look it can't read.
 
 ## Protocol 5
 
@@ -86,7 +86,10 @@ ALTER TABLE owners ADD COLUMN look TEXT;
 - The app draws you from `profiles.look`, never from your own row in `owners`. That row is out of date while an op waits.
 - A version 4 server sends no `look` at all. Missing has to mean "keep what you have", and only `null` clears. Two places in `sync/apply.ts` would get this wrong as they are today:
   - `applyProfileRow` takes the server's value when no op is waiting, so a missing `look` would erase yours.
-  - `applyPullPageInTx` saves `page.owners` as it came, and both stores replace the whole list. The first pull after a rollback would erase every friend's look. It has to copy the saved looks onto owners that came without one.
+  - `applyPullPageInTx` saves `page.owners` as it came, and both stores replace the whole list. The first pull after a rollback would erase every friend's look. It has to copy a saved look onto an owner only when that owner has no `look` key at all. `look: null` replaces the saved look like any other value.
+- These queries name their columns, so each needs `look` or it is dropped without an error:
+  - `packages/core/src/sqlite/sqlite-store.ts`: the read and the insert for `owners`. Without both, friends' looks vanish on save.
+  - The owner queries in `friends-internal.ts`, `friends.ts` and `compare.ts`, wherever that screen draws a figure.
 - Saving happens on Done, not on each tap. Closing the app halfway through loses the face being made.
 
 ## Old and new together
@@ -111,11 +114,15 @@ They get a plain figure in their own colour with no face, hair or skin tone. The
 
 The body still has to be something. The two bodies share the same triangles, so the app can draw one halfway between them. I'd use that instead of giving people one of the two at random. The mocks don't have it yet.
 
-An old account finds the picker in two places: a card on Home that goes away for good once it's closed or used, and "Change look" in Settings. Closing the card is remembered on that phone only, so it needs no sync.
+Anyone without a look, whether the account is old or they skipped, finds the picker in two places: a card on Home that goes away for good once it's closed or used, and "Change look" in Settings. Someone who skipped gets the card too, once. Closing the card is remembered on that phone only, so it needs no sync.
 
 ## Where it goes in onboarding
 
 After the account and the two questions `docs/UI.md` allows, and before Home. It is two screens, and Skip is on both. `docs/UI.md` needs a line for it when it is built, because it says "at most two questions" today.
+
+Skip on either screen saves nothing, even if a body was already picked.
+
+"Change look" in Settings opens the same two screens, with the saved body ticked and Back in place of Skip. Someone who never picked sees neither body ticked. Nothing is saved until Save.
 
 Neither body is chosen to begin with. Tapping straight through can't make anyone male or female by accident.
 

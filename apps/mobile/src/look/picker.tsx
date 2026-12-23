@@ -123,6 +123,17 @@ const TABS: Record<Tab, TabSpec> = {
   extras: { label: "Glasses and marks", view: [0.37, 1.685, 0.3] },
 };
 const SUNGLASSES = GLASSES.length - 1;
+/** The part each tab's tiles choose. */
+const PART: Partial<Record<Tab, Field>> = {
+  head: "shape",
+  hair: "hair",
+  eyes: "eyes",
+  brows: "brows",
+  nose: "nose",
+  mouth: "mouth",
+  beard: "beard",
+  extras: "glasses",
+};
 const ORDER = Object.keys(TABS) as Tab[];
 
 export function usePicker(first: Look) {
@@ -132,6 +143,9 @@ export function usePicker(first: Look) {
     look,
     canUndo: past.length > 0,
     set: (next: Partial<Look>) => {
+      // Tapping what is already chosen shouldn't cost an undo.
+      if (Object.entries(next).every(([k, v]) => look[k as Field] === v))
+        return;
       setPast((p) => [...p.slice(-49), look]);
       setLook({ ...look, ...next });
     },
@@ -284,6 +298,18 @@ export function Tray({
   useEffect(() => {
     strip.current?.scrollTo({ x: Math.max(0, ORDER.indexOf(tab) - 4) * 50 });
   }, [tab]);
+  // Opens each row at the chosen tile, one in from the edge.
+  const field = PART[tab];
+  const start = useRef({ tab: "" as string, x: 0 });
+  if (start.current.tab !== tab)
+    start.current = {
+      tab,
+      x: field ? Math.max(0, look[field] - 1) * 88 : 0,
+    };
+  const row = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    if (tab) row.current?.scrollTo({ x: start.current.x, animated: false });
+  }, [tab]);
   const iris = EYE_COLORS[look.eyeColor]?.[1] ?? "#000";
   // Dark hair on a dark tile would vanish, so tiles have one middle grey in both modes.
   const ink = "#1B1614";
@@ -399,6 +425,7 @@ export function Tray({
       </ScrollView>
       <ScrollView
         key={tab}
+        ref={row}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tiles}

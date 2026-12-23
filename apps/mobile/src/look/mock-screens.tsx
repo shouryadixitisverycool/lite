@@ -24,7 +24,8 @@ import {
 } from "./picker";
 import { usePageRoom } from "./room";
 
-export type Mock = "body" | "face" | "settings" | "home" | "friends" | "edit";
+export type Mock =
+  "body" | "face" | "settings" | "settings-new" | "home" | "friends";
 const CREW = castCrew("me", ["1", "2", "3", "4"]);
 const who = (id: string) => CREW.get(id) as Person;
 /** Someone who never picked: one colour, and no guesses. */
@@ -43,20 +44,21 @@ export function MockFlow({
   tab?: Tab | undefined;
 }) {
   const styles = useStyles();
-  const [at, setAt] = useState<Mock>(first);
-  const picker = usePicker(starter(0, 0));
+  const [at, setAt] = useState(first === "settings-new" ? "settings" : first);
+  // What the app would have saved. Null is someone who never picked.
+  const [saved, setSaved] = useState<Look | null>(
+    first === "settings" ? starter(0, 0) : null,
+  );
+  const picker = usePicker(saved ?? starter(0, 0));
   const [body, setBody] = useState<number | null>(null);
-  const [skipped, setSkipped] = useState(false);
-  const [before, setBefore] = useState(picker.look);
-  const skip = () => {
-    setSkipped(true);
-    setAt("friends");
-  };
+  const editing = first === "settings" || first === "settings-new";
+  const skip = () => setAt("friends");
   return (
     <View style={styles.page}>
       <LookCanvas />
       {at === "body" && (
         <Body
+          look={saved ?? DEFAULT_LOOK}
           chosen={body}
           onPick={(figure) => {
             setBody(figure);
@@ -64,53 +66,59 @@ export function MockFlow({
             picker.reset({ ...picker.look, figure });
           }}
           onNext={() => setAt("face")}
-          onSkip={skip}
+          {...(editing
+            ? { onBack: () => setAt("settings") }
+            : { onSkip: skip })}
         />
       )}
-      {(at === "face" || at === "edit") && (
+      {at === "face" && (
         <Face
           picker={picker}
           first={firstTab ?? "faces"}
-          editing={at === "edit"}
-          onBack={() => {
-            if (at === "edit") picker.reset(before);
-            setAt(at === "edit" ? "settings" : "body");
-          }}
+          editing={editing}
+          onBack={() => setAt("body")}
           onSkip={skip}
-          onDone={() => setAt(at === "edit" ? "settings" : "friends")}
+          onDone={() => {
+            setSaved(picker.look);
+            setAt(editing ? "settings" : "friends");
+          }}
         />
       )}
       {at === "settings" && (
         <Settings
-          look={picker.look}
+          look={saved}
           onEdit={() => {
-            setBefore(picker.look);
-            picker.reset(picker.look);
-            setAt("edit");
+            // Starts from what was saved, so leaving halfway changes nothing.
+            picker.reset(saved ?? starter(0, 0));
+            setBody(saved ? saved.figure : null);
+            setAt("body");
           }}
         />
       )}
       {at === "home" && <Home onMake={() => setAt("body")} />}
       {at === "friends" && (
-        <Friends
-          you={first === "friends" ? undefined : skipped ? null : picker.look}
-        />
+        <Friends you={first === "friends" ? undefined : saved} />
       )}
     </View>
   );
 }
 
 function Body({
+  look,
   chosen,
   onPick,
   onNext,
+  onBack,
   onSkip,
 }: {
+  look: Look;
   /** Nobody is picked for you. */
   chosen: number | null;
   onPick: (f: number) => void;
   onNext: () => void;
-  onSkip: () => void;
+  /** Settings has Back, onboarding has Skip. */
+  onBack?: () => void;
+  onSkip?: () => void;
 }) {
   const styles = useStyles();
   const room = usePageRoom();
@@ -120,7 +128,7 @@ function Body({
         const on = chosen === f;
         return {
           id: f ? "female" : "male",
-          person: dress(who("me"), { ...DEFAULT_LOOK, figure: f }),
+          person: dress(who("me"), { ...look, figure: f }),
           at: [f ? 0.42 : -0.42, chosen === null ? -0.2 : on ? 0.25 : -0.7],
           yaw: f ? -0.25 : 0.25,
         };
@@ -130,7 +138,7 @@ function Body({
       inset: { top: 104, bottom: 112 },
       floor: { radius: 0 },
     }),
-    [chosen, room],
+    [look, chosen, room],
   );
   useScene(scene);
   const pick = (f: number) => {
@@ -141,12 +149,18 @@ function Body({
   return (
     <>
       <View style={styles.bar}>
-        <View style={styles.side} />
+        <View style={[styles.side, { alignItems: "flex-start" }]}>
+          {onBack && (
+            <IconButton icon="arrow_back" label="Back" onPress={onBack} />
+          )}
+        </View>
         <Text style={styles.title} accessibilityRole="header">
           Pick a body
         </Text>
         <View style={styles.side}>
-          <Button label="Skip" kind="plain" haptic="none" onPress={onSkip} />
+          {onSkip && (
+            <Button label="Skip" kind="plain" haptic="none" onPress={onSkip} />
+          )}
         </View>
       </View>
       <BodyTouch
@@ -234,13 +248,18 @@ function Face({
   );
 }
 
-function Settings({ look, onEdit }: { look: Look; onEdit: () => void }) {
+function Settings({ look, onEdit }: { look: Look | null; onEdit: () => void }) {
   const styles = useStyles();
   const room = usePageRoom();
   const scene = useMemo<Scene>(
     () => ({
       figures: [
-        { id: "me", person: dress(who("me"), look), at: [0, 0], yaw: 0.3 },
+        {
+          id: "me",
+          person: look ? dress(who("me"), look) : plain(who("me")),
+          at: [0, 0],
+          yaw: 0.3,
+        },
       ],
       camera: { at: [0, 1.5, 0], height: 0.78, pitch: 0.02 },
       room,
