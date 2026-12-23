@@ -27,6 +27,9 @@ export default function InviteScreen() {
   );
   const inviter = useInviter(parsed.ok ? parsed.token : null);
   const works = useGlWorks();
+  // There's more room once you've accepted, but a new size would start the 3D
+  // view over in the middle of the high five.
+  const [stageHeight, setStageHeight] = useState(0);
   const [met, setMet] = useState<typeof inviter>(null);
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two taps in one frame both see busy false.
@@ -71,7 +74,16 @@ export default function InviteScreen() {
       {parsed.ok ? (
         <>
           <View style={styles.top}>
-            <View style={styles.stage}>
+            <View
+              testID="invite-stage"
+              style={[
+                styles.stage,
+                met && stageHeight > 0 && { height: stageHeight },
+              ]}
+              onLayout={(e) => {
+                if (!met) setStageHeight(e.nativeEvent.layout.height);
+              }}
+            >
               <PairStage
                 them={(met ?? inviter)?.userId ?? null}
                 met={met !== null}

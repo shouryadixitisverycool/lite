@@ -2,6 +2,7 @@ import type { AcceptInviteResponse } from "@lite/core";
 import { useIsFocused, useRouter } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -10,6 +11,7 @@ import {
   type ScrollViewInstance,
   Share,
   View,
+  type ViewProps,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -47,17 +49,16 @@ export default function AddFriendSheet() {
   const [who, setWho] = useState<"here" | "new">("here");
   const [friend, setFriend] = useState<Friend | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
-  // Accepting is at the end, and the keyboard would cover its button.
-  const typing = useRef(false);
-  const keepEnd = () => {
-    if (typing.current) scroll.current?.scrollToEnd();
-  };
+  const shown = useRef(0);
+  const toEnd = () => scroll.current?.scrollToEnd();
   // It's said at the top, under the two of you.
   const meet = (f: Friend) => {
-    typing.current = false;
     setFriend(f);
+    // The answer can come after you've left, when the keyboard is another screen's.
+    if (!scroll.current) return;
     Keyboard.dismiss();
-    scroll.current?.scrollTo({ y: 0 });
+    scroll.current.scrollTo({ y: 0 });
+    AccessibilityInfo.announceForAccessibility(nowFriends(f));
   };
   const close = () => router.back();
   return (
@@ -84,8 +85,12 @@ export default function AddFriendSheet() {
           </View>
           <ScrollView
             ref={scroll}
-            onLayout={keepEnd}
-            onContentSizeChange={keepEnd}
+            onLayout={(e) => {
+              const { height } = e.nativeEvent.layout;
+              // The keyboard came up. Its field is at the end, and it would cover the button.
+              if (height < shown.current) toEnd();
+              shown.current = height;
+            }}
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             keyboardShouldPersistTaps="handled"
           >
@@ -95,11 +100,7 @@ export default function AddFriendSheet() {
               ground={c.surface}
               height={190}
             />
-            {friend && (
-              <Text style={styles.success} accessibilityRole="alert">
-                You and {friend.displayName} are now friends
-              </Text>
-            )}
+            {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
             <View style={styles.who}>
               <Segmented
                 label="Who to invite"
@@ -118,12 +119,7 @@ export default function AddFriendSheet() {
             <View style={who === "new" ? null : styles.gone}>
               <ServerInviteCard />
             </View>
-            <AcceptCard
-              onAccepted={meet}
-              onTyping={(on) => {
-                typing.current = on;
-              }}
-            />
+            <AcceptCard onAccepted={meet} onGrow={toEnd} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -131,17 +127,26 @@ export default function AddFriendSheet() {
   );
 }
 
+const nowFriends = (f: Friend) => `You and ${f.displayName} are now friends`;
+
 /** One part of the sheet. Parts are split by a divider, with no cards. */
 function Section({
   first,
+  onLayout,
   children,
 }: {
   first?: boolean;
+  onLayout?: ViewProps["onLayout"];
   children: ReactNode;
 }) {
   const styles = useStyles();
   return (
-    <View style={[styles.section, !first && styles.divider]}>{children}</View>
+    <View
+      style={[styles.section, !first && styles.divider]}
+      {...(onLayout && { onLayout })}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -270,10 +275,11 @@ function ServerInviteCard() {
 
 function AcceptCard({
   onAccepted,
-  onTyping,
+  onGrow,
 }: {
   onAccepted: (friend: Friend) => void;
-  onTyping: (on: boolean) => void;
+  /** Who it's from, or what went wrong, just took up more room. */
+  onGrow: () => void;
 }) {
   const styles = useStyles();
   const app = useAppStore();
@@ -298,8 +304,15 @@ function AcceptCard({
       onAccepted(r.friend);
     });
   };
+  const height = useRef(0);
   return (
-    <Section>
+    <Section
+      onLayout={(e) => {
+        const now = e.nativeEvent.layout.height;
+        if (height.current > 0 && now > height.current) onGrow();
+        height.current = now;
+      }}
+    >
       <Text role="heading">Have an invite?</Text>
       <Text role="small" style={styles.label}>
         Invite link or code
@@ -315,8 +328,6 @@ function AcceptCard({
         autoCorrect={false}
         returnKeyType="go"
         onSubmitEditing={accept}
-        onFocus={() => onTyping(true)}
-        onBlur={() => onTyping(false)}
       />
       {inviter && (
         <Text role="small">{inviter.displayName} wants to be friends</Text>

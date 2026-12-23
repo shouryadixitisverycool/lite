@@ -1,7 +1,8 @@
 // Adding a friend: you with a hand up, and an outline where they'll stand. Once
 // you're friends they stand there and your hands meet.
 import { readFriendNames, type SqlDatabase, type Uuid } from "@lite/core";
-import { useEffect, useMemo, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import type { Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
@@ -44,17 +45,26 @@ export function PairStage({
   const { data: ids } = useFocusedRead(readIds, {
     errorTitle: "Couldn't load friends",
   });
-  const [five, setFive] = useState(false);
+  const focused = useIsFocused();
+  // Whose hand you've met. It waits until you're looking, and happens once.
+  const [fived, setFived] = useState<Uuid | null>(null);
+  const greeted = useRef<Uuid | null>(null);
   useEffect(() => {
-    setFive(false);
-    if (!works || !met || !them) return;
-    const start = setTimeout(() => setFive(true), still ? 0 : ARRIVE_MS);
+    if (!works || !focused || !met || !them || greeted.current === them) return;
+    const start = setTimeout(
+      () => {
+        greeted.current = them;
+        setFived(them);
+      },
+      still ? 0 : ARRIVE_MS,
+    );
     const meet = setTimeout(Haptic.confirm, still ? 0 : ARRIVE_MS + MEET_MS);
     return () => {
       clearTimeout(start);
       clearTimeout(meet);
     };
-  }, [works, met, them, still]);
+  }, [works, focused, met, them, still]);
+  const five = met && fived !== null && fived === them;
   const scene = useMemo((): Scene | null => {
     if (!ids) return null;
     // Among your friends, so they look the way they will on Friends.

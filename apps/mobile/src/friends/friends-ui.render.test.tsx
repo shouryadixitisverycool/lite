@@ -38,11 +38,13 @@ import {
   Animated,
   AppState,
   Clipboard,
+  Keyboard,
   Share,
   StyleSheet,
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { Haptic } from "@/ui/haptic";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -1928,6 +1930,88 @@ describe("friends and live follow-along", () => {
             [SAM, false, "five"],
           ]),
         );
+      });
+
+      it("keeps the 3D view's size through the high five", async () => {
+        await open(
+          `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+        );
+        const layout = (height: number) =>
+          fireEvent(screen.getByTestId("invite-stage"), "layout", {
+            nativeEvent: { layout: { x: 0, y: 0, width: 360, height } },
+          });
+        await screen.findByRole("button", { name: "Accept invite" });
+        await layout(230);
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        expect(
+          await screen.findByText("You and Sam are now friends"),
+        ).toBeTruthy();
+        expect(screen.getByTestId("invite-stage")).toHaveStyle({ height: 230 });
+      });
+
+      it("says you're friends out loud, and leaves the keyboard alone once you've left", async () => {
+        const say = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+        const dismiss = jest.spyOn(Keyboard, "dismiss");
+        const accept = async () => {
+          await fireEvent.changeText(
+            await screen.findByLabelText("Invite link or code"),
+            `${SERVER_URL}/i/${INVITE_TOKEN}`,
+          );
+          await fireEvent.press(
+            screen.getByRole("button", { name: "Accept invite" }),
+          );
+        };
+        const router = await open("/friends");
+        await act(async () => appRouter.push("/add-friend"));
+        await accept();
+        await waitFor(() =>
+          expect(say).toHaveBeenCalledWith("You and Sam are now friends"),
+        );
+        expect(dismiss).toHaveBeenCalled();
+
+        let release = () => {};
+        net.server.holdAccept = new Promise((r) => {
+          release = r;
+        });
+        await accept();
+        await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+        say.mockClear();
+        dismiss.mockClear();
+        await act(async () => release());
+        await waitFor(() =>
+          expect(net.calls.filter((c) => c.endsWith("/accept"))).toHaveLength(
+            2,
+          ),
+        );
+        expect(say).not.toHaveBeenCalled();
+        expect(dismiss).not.toHaveBeenCalled();
+      });
+
+      it("lets them stand there a moment, then buzzes when your hands meet", async () => {
+        jest
+          .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+          .mockResolvedValue(false);
+        const seen: string[] = [];
+        jest.spyOn(people, "setScene").mockImplementation((scene) => {
+          const sam = scene.figures.find((f) => f.id === SAM);
+          if (sam?.move && seen.at(-1) !== sam.move) seen.push(sam.move);
+        });
+        const buzz = jest.spyOn(Haptic, "confirm").mockImplementation(() => {
+          seen.push("buzz");
+        });
+        await open("/add-friend");
+        await fireEvent.changeText(
+          await screen.findByLabelText("Invite link or code"),
+          `${SERVER_URL}/i/${INVITE_TOKEN}`,
+        );
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        await waitFor(() => expect(buzz).toHaveBeenCalled(), { timeout: 3000 });
+        expect(seen).toEqual(["offer", "five", "buzz"]);
       });
 
       it("shows who sent an invite the way they'll look on Friends", async () => {
