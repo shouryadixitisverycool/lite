@@ -90,7 +90,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
-| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front |
+| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
 | Routine card picked up | Firmer click |
 | Dragged card enters another folder | Tick |
@@ -119,10 +119,17 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
+- A set rests for the exercise's own rest, or else the default: 1:30, or any time up to an hour typed in Settings. The default stays on the phone, so the watch still uses 1:30.
+- "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest. The watch doesn't follow it.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
-- The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and vibrates each time (two pulses, no sound). That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead, so each phase alerts once. The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
+- The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and alerts each time: two short vibrations, and a banner over other apps. That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead.
+- Settings has "Sound" (off, the phone's notification sound), "Vibration" (on), "Long vibration" (off, three one-second pulses in place of the two short ones) and "Keep ringing" (off). Keep ringing repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With Sound or Keep ringing on, the notification also alerts with the app in front, and there Keep ringing goes on until you do one of the others.
+- Android fixes a channel's sound and vibration when the app makes it, so each mix has its own "Rest timer" category. The app makes one when it's first needed. The first one takes over what someone turned off for the old category: silenced, blocked, or only its vibration. Another sound can be picked in Android's own settings for the category.
+- "Keep screen on" (off) holds the screen while resting and ready, on any screen of the app. Once over, it may turn off.
+- Android 12 and 12L let people turn exact alarms off, and then alerts can be late. Only then, Settings shows "Alerts can be late" with Allow.
+- The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
 - The notification names the exercise and set ("Bench press, set 2") and has Stop and "+1 min", in all three phases. A tap opens the workout. "+1 min" after the end starts a minute from now. The buttons work with the app closed: the phone's native side keeps the rest, moves the alarm and hands the change to the app when it next runs.
 - No progress bar on the notification. Without a foreground service nothing could move it between alarms. The system's own timer does run.
 - Without notification permission nothing alerts in the background. The timer in the app works the same.
@@ -228,7 +235,7 @@ ARCHITECTURE.md describes the screen. From the research:
 One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
-- **Workout.** Rest timer: "Counts down" (default) or "Counts up" (see "Rest timer"). On this phone only.
+- **Rest timer.** Start after each set, Default rest, "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.

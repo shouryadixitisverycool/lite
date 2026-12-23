@@ -5,8 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The rest on the lock screen, and what its buttons did that JS hasn't saved yet. On disk, so both
- * outlive the process. Writes wait for the disk, because Android can end the process right after.
+ * The rest on the lock screen, what its buttons did that JS hasn't saved yet, and how it alerts. On
+ * disk, so they outlive the process. Writes wait for the disk, because Android can end the process right after.
  */
 internal class RestStore(context: Context) {
   private val prefs = context.getSharedPreferences("rest_timer", Context.MODE_PRIVATE)
@@ -17,6 +17,24 @@ internal class RestStore(context: Context) {
       prefs.edit()
         .putString("rest", value.rest?.let(::json))
         .putString("change", value.change?.let(::json))
+        .commit()
+    }
+
+  var alerts: AlertSettings
+    get() = AlertSettings().let {
+      AlertSettings(
+        prefs.getBoolean("sound", it.sound),
+        prefs.getBoolean("vibration", it.vibration),
+        prefs.getBoolean("longVibration", it.longVibration),
+        prefs.getBoolean("keepRinging", it.keepRinging)
+      )
+    }
+    set(value) {
+      prefs.edit()
+        .putBoolean("sound", value.sound)
+        .putBoolean("vibration", value.vibration)
+        .putBoolean("longVibration", value.longVibration)
+        .putBoolean("keepRinging", value.keepRinging)
         .commit()
     }
 

@@ -1,5 +1,4 @@
 import {
-  DEFAULT_REST_SECONDS,
   type ExerciseItem,
   epley1RM,
   formatWeight,
@@ -191,8 +190,15 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const pad = useRef<PadHandle>(null);
-  const { rest, setRest, endRestOf, restDirection, stopwatch, setStopwatch } =
-    useActiveWorkout();
+  const {
+    rest,
+    setRest,
+    endRestOf,
+    restDirection,
+    restSettings,
+    stopwatch,
+    setStopwatch,
+  } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
   // The last set ticked here, so its check pops. One that another phone ticked doesn't.
@@ -474,6 +480,7 @@ export function WorkoutScreen({
       types,
       entry.sets.indexOf(set),
       entry.restSeconds,
+      restSettings.defaultSeconds,
     );
     const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
     setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
@@ -560,12 +567,13 @@ export function WorkoutScreen({
     if (sheet?.kind === "entry")
       return {
         title: name,
-        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`,
+        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, restSettings.defaultSeconds).toLowerCase()}`,
         actions: entryActions({
           entry: sheetEntry,
           index: sheetIndex,
           count: view.entries.length,
           name,
+          defaultRest: restSettings.defaultSeconds,
           onMove: (d) => move(sheetEntry.id, d),
           onNote: () =>
             setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
@@ -578,7 +586,7 @@ export function WorkoutScreen({
         title: "Rest timer",
         subtitle: `After each set of ${name}`,
         actions: REST_OPTIONS.map((seconds) => ({
-          label: restLabel(seconds, DEFAULT_REST_SECONDS),
+          label: restLabel(seconds, restSettings.defaultSeconds),
           selected: sheetEntry.restSeconds === seconds,
           onPress: () =>
             void write((tx) =>
@@ -826,7 +834,10 @@ export function WorkoutScreen({
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
         {/* A timed set has its Start there, so the strip shows only while resting. */}
         <View
-          style={(padOpen || (deckSet && deckTimed && !rest)) && styles.hidden}
+          style={
+            (padOpen || !restSettings.on || (deckSet && deckTimed && !rest)) &&
+            styles.hidden
+          }
         >
           <RestBar
             timer={rest}
@@ -984,6 +995,7 @@ function entryActions(o: {
   index: number;
   count: number;
   name: string;
+  defaultRest: number;
   onMove: (direction: -1 | 1) => void;
   onNote: () => void;
   onRest: () => void;
@@ -1008,7 +1020,7 @@ function entryActions(o: {
     },
     {
       label: "Rest timer",
-      hint: restLabel(o.entry.restSeconds, DEFAULT_REST_SECONDS),
+      hint: restLabel(o.entry.restSeconds, o.defaultRest),
       onPress: o.onRest,
     },
     {

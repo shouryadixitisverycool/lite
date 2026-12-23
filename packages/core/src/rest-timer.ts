@@ -21,7 +21,7 @@ export interface RestTimer {
   readyMs: number;
 }
 
-/** The rest when an entry has no `restSeconds`. LiftLog's default `Rest.medium` starts ready at 90 s. */
+/** The rest when an entry has no `restSeconds` and the phone has no other default. LiftLog's default `Rest.medium` starts ready at 90 s. */
 export const DEFAULT_REST_SECONDS = 90;
 
 /**
@@ -32,10 +32,11 @@ export function restSecondsAfter(
   setTypes: readonly string[],
   index: number,
   restSeconds: number | null,
+  defaultSeconds = DEFAULT_REST_SECONDS,
 ): number | null {
   if (setTypes[index] === "warmup" || setTypes[index + 1] === "drop")
     return null;
-  return restSeconds === 0 ? null : (restSeconds ?? DEFAULT_REST_SECONDS);
+  return restSeconds === 0 ? null : (restSeconds ?? defaultSeconds);
 }
 
 export function startRest(nowMs: number, restSeconds: number): RestTimer {
