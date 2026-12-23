@@ -61,6 +61,11 @@ describe("what a friend worked lately", () => {
     expect(mostWorked(heat)).toEqual(["chest"]);
   });
 
+  it("keeps what they trained as much two days earlier", () => {
+    const heat = heatOfWork([work(["quadriceps"], 12), work(["chest"], 12, 2)]);
+    expect(mostWorked(heat)).toEqual(["quadriceps", "chest"]);
+  });
+
   it("is nothing for someone who hasn't trained", () => {
     expect(mostWorked(friendAtRest(undefined).heat)).toEqual([]);
   });
