@@ -9,14 +9,21 @@ import {
   bare,
   barTotal,
   loadBar,
-  loadBelt,
   rackSizes,
   removePlate,
   rigFor,
   toGrams,
 } from "./load";
 import { Controls } from "./loader-controls";
-import { buildNodes, type Loaded, type LoaderBox, place } from "./scene";
+import {
+  buildNodes,
+  type Loaded,
+  type LoaderBox,
+  place,
+  shelfNodes,
+} from "./scene";
+import { Slider } from "./slider";
+import { stage } from "./stage";
 
 /** Ten plates on and off is one change to save, not ten. */
 const SETTLE_MS = 450;
@@ -28,15 +35,13 @@ const newKey = () => `mine-${++serial}`;
 
 export interface LoaderProps {
   exerciseId: string | null;
-  /** The set being loaded. A new id starts over from `grams` and `reps`. */
+  /** The set being loaded. A new id starts over from `grams`. */
   id: string;
   equipment: string | null;
   /** How the exercise is logged, like `weightReps`. */
   kind: string | null;
   unit: WeightUnit;
   grams: number;
-  /** Rolls the bar a little with every rep. */
-  reps: number;
   /** Last time's weight. Passing through it clicks. */
   lastGrams: number | null;
   /** Every weight this person has used here, in grams. They get a place on the shelf. */
@@ -51,6 +56,46 @@ export interface LoaderProps {
   onWeight: (grams: number) => Promise<boolean>;
 }
 
+interface Shelf {
+  /** Light to heavy. */
+  sizes: readonly number[];
+  slider: Slider;
+}
+
+/** The shelf and where it has slid to. It follows `total` when that changes by anything but a finger on it. */
+function useShelf(
+  shape: string | null,
+  unit: WeightUnit,
+  sizes: readonly number[],
+  total: number,
+): Shelf {
+  const kind = `${shape} ${unit}`;
+  const key = `${kind} ${sizes.join(" ")}`;
+  const at = Math.max(0, sizes.indexOf(total));
+  const [shelf, setShelf] = useState(() => ({
+    kind,
+    key,
+    sizes,
+    slider: new Slider(at),
+  }));
+  // Another place on the shelf moves the ones after it. The same weight stays in front, and slides on from there.
+  let now = shelf;
+  if (shelf.key !== key) {
+    const front = shelf.sizes[Math.round(shelf.slider.x)];
+    const from =
+      shelf.kind === kind && front !== undefined ? sizes.indexOf(front) : -1;
+    now = { kind, key, sizes, slider: new Slider(from < 0 ? at : from) };
+    setShelf(now);
+  }
+  const { slider } = now;
+  useEffect(() => {
+    if (slider.held || slider.to === at) return;
+    slider.settle(at);
+    stage.wake();
+  }, [slider, at]);
+  return now;
+}
+
 export function useLoader(p: LoaderProps) {
   const { unit, equipment, kind, box } = p;
   const rig = useMemo(
@@ -62,14 +107,8 @@ export function useLoader(p: LoaderProps) {
     const load =
       rig.kind === "bar"
         ? loadBar(total, rig.bars, unit)
-        : rig.kind === "belt"
-          ? loadBelt(total, unit)
-          : { bar: total, plates: [], odd: 0 };
-    return {
-      load,
-      keys: rig.kind === "pick" ? [newKey()] : load.plates.map(newKey),
-      slot: 0,
-    };
+        : { bar: total, plates: [], odd: 0 };
+    return { load, keys: load.plates.map(newKey) };
   };
   const [loaded, setLoaded] = useState<Loaded>(() => make(p.grams));
   const [flying, setFlying] = useState<{ key: string; value: number } | null>(
@@ -145,18 +184,19 @@ export function useLoader(p: LoaderProps) {
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
   useEffect(() => () => void flush(), [flush, p.id, unit]);
-  const own = useMemo(
-    () =>
-      [...p.ownGrams, ...typed]
-        .filter((g) => g > 0)
-        .map((g) => gramsToUnit(g, unit)),
-    [p.ownGrams, typed, unit],
-  );
+  const shape = rig.kind === "pick" ? rig.shape : null;
   const sizes = useMemo(
     () =>
-      rig.kind === "pick" ? rackSizes(rig.shape, unit, [...own, total]) : [],
-    [rig, unit, own, total],
+      shape
+        ? rackSizes(shape, unit, [
+            ...p.ownGrams.filter((g) => g > 0).map((g) => gramsToUnit(g, unit)),
+            // A set with no weight yet has its place too, for as long as the shelf is here.
+            ...typed.map((g) => gramsToUnit(g, unit)),
+          ])
+        : [],
+    [shape, unit, p.ownGrams, typed],
   );
+  const shelf = useShelf(shape, unit, sizes, total);
 
   // A plate you put on clicks when it lands. The ones already there when a
   // set opens, or that a sync brought, land silently.
@@ -187,7 +227,7 @@ export function useLoader(p: LoaderProps) {
     const at = load.plates.lastIndexOf(value);
     const keys = [...loaded.keys];
     keys.splice(at, 0, key);
-    change({ load, keys, slot: 0 });
+    change({ load, keys });
   };
   const take = (index: number) => {
     const value = loaded.load.plates[index];
@@ -196,16 +236,11 @@ export function useLoader(p: LoaderProps) {
     change({
       load: removePlate(loaded.load, index),
       keys: loaded.keys.filter((_, i) => i !== index),
-      slot: 0,
     });
   };
   const set = (value: number) => {
     const next = make(toGrams(value, unit));
-    if (rig.kind === "pick")
-      return change({
-        ...next,
-        slot: sizes.indexOf(value) - sizes.indexOf(total),
-      });
+    if (rig.kind !== "bar") return change(next);
     // Reuse the plates that stay, so only the difference moves.
     const pool = loaded.load.plates.map((v, i) => ({
       v,
@@ -230,24 +265,26 @@ export function useLoader(p: LoaderProps) {
   };
   const dark = useColorScheme() === "dark";
   const layout = place(rig, box, loaded, unit, p.racked);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `layout` follows from the rest
+  // The shelf moves by its slider, so another weight in front changes nothing here.
+  const onShelf = shape ? null : loaded;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `layout`, `total` and `loaded` follow from the rest
   const nodes = useMemo(
     () =>
-      buildNodes({
-        rig,
-        box,
-        loaded,
-        unit,
-        total,
-        reps: p.reps,
-        flying,
-        layout,
-        racked: p.racked,
-        dark,
-        sizes,
-        onSeat,
-      }),
-    [p.racked, dark, rig, box, loaded, unit, total, p.reps, flying, sizes],
+      shape
+        ? shelfNodes({ shape, box, unit, layout, ...shelf, dark })
+        : buildNodes({
+            rig,
+            box,
+            loaded,
+            unit,
+            total,
+            flying,
+            layout,
+            racked: p.racked,
+            dark,
+            onSeat,
+          }),
+    [shape, shelf, p.racked, dark, rig, box, onShelf, unit, flying],
   );
 
   return {
@@ -261,7 +298,7 @@ export function useLoader(p: LoaderProps) {
         loaded={loaded}
         unit={unit}
         total={total}
-        sizes={sizes}
+        shelf={shelf}
         layout={layout}
         newKey={newKey}
         setFlying={setFlying}

@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { usesRack } from "@/iron/load";
+import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import { StageBox } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -34,7 +34,6 @@ export interface Lift {
   /** How the exercise is logged. */
   kind: string | null;
   grams: number;
-  reps: number;
   lastGrams: number | null;
   /** Every weight this person has used for the exercise. */
   ownGrams: readonly number[];
@@ -126,6 +125,8 @@ export function LiftStage({
   // Bumped when a save fails, which puts the stored weight back on the bar.
   const [tries, setTries] = useState(0);
   const on = parting ?? lift;
+  // Your own weight has nothing to load. Added weight is typed on the number.
+  const bodyweight = rigFor(on.equipment, unit, on.kind).kind === "body";
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
@@ -133,7 +134,6 @@ export function LiftStage({
     kind: on.kind,
     unit,
     grams: on.grams,
-    reps: on.reps,
     lastGrams: on.lastGrams,
     ownGrams: on.ownGrams,
     racked:
@@ -170,14 +170,16 @@ export function LiftStage({
         padBusy ? onClosePad : parting ? () => setParting(null) : undefined
       }
     >
-      <StageBox
-        testID="lift-stage"
-        nodes={loader.nodes}
-        ground={c.surface}
-        style={{ height }}
-      >
-        {!parting && !padBusy && !idle && loader.controls}
-      </StageBox>
+      {!bodyweight && (
+        <StageBox
+          testID="lift-stage"
+          nodes={loader.nodes}
+          ground={c.surface}
+          style={{ height }}
+        >
+          {!parting && !padBusy && !idle && loader.controls}
+        </StageBox>
+      )}
     </View>
   );
 }

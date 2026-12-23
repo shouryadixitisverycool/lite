@@ -78,6 +78,7 @@ import {
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
+import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
   deckTarget,
   type Focus,
@@ -198,8 +199,6 @@ export function WorkoutScreen({
   const in3D = useGlWorks();
   const { height: windowHeight } = useWindowDimensions();
   const stage = useRef<StageHandle>(null);
-  // The weight on the bar while its plates still move, before it's saved.
-  const [live, setLive] = useState<{ setId: Uuid; grams: number } | null>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padPhase, setPadPhase] = useState<PadPhase>("closed");
   const padOpen = padPhase === "open";
@@ -587,7 +586,6 @@ export function WorkoutScreen({
           equipment: liftExercise?.equipment ?? null,
           kind: liftExercise?.kind ?? null,
           grams: liftSet.weightG ?? liftHint?.weightG ?? 0,
-          reps: liftSet.reps ?? liftHint?.reps ?? 0,
           lastGrams: liftHint?.weightG ?? null,
           ownGrams: liftEntry.ownWeightsG,
         }
@@ -914,15 +912,12 @@ export function WorkoutScreen({
             hidden={padOpen && windowHeight < ROOM_FOR_BOTH}
             padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
-            onLive={(setId, grams) =>
-              setLive(grams === null ? null : { setId, grams })
-            }
+            onLive={showLiveWeight}
             onWeight={async (setId, grams) => {
               const saved = await write((tx) =>
                 app.actions.setWeight(tx, setId, grams),
               );
-              // Another plate may have gone on meanwhile.
-              setLive((l) => (saved && l?.grams !== grams ? l : null));
+              endLiveWeight(setId, grams, saved);
               return saved;
             }}
           />
@@ -937,7 +932,6 @@ export function WorkoutScreen({
             set={deckSet}
             hint={deckHint}
             in3D={in3D}
-            stageG={live?.setId === deckSet.id ? live.grams : null}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
@@ -1456,15 +1450,16 @@ function SetRowView(props: {
   const styles = useStyles();
   const { app, set, hint, last, timed } = props;
   const running = useStopwatchState(timed?.stopwatch ?? null);
+  const weightG = useLiveWeight(set.id) ?? set.weightG;
   const done = set.completedAt !== null;
   const own = timed
     ? running !== null || !!set.durationS
-    : set.weightG !== null || set.reps !== null;
+    : weightG !== null || set.reps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
   const value = timed
     ? timeLabel(seconds)
     : valueText(
-        set.weightG ?? hint?.weightG ?? null,
+        weightG ?? hint?.weightG ?? null,
         set.reps ?? hint?.reps ?? null,
         app,
       );
@@ -1707,8 +1702,6 @@ function Deck(props: {
   set: SetRow;
   hint: WeightReps | null;
   in3D: boolean;
-  /** The weight on the bar while plates still move. */
-  stageG: number | null;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
@@ -1731,7 +1724,8 @@ function Deck(props: {
   if (stripMiddle !== stripAt) setStripAt(stripMiddle);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const weightG = props.stageG ?? live ?? storedG;
+  const stageG = useLiveWeight(set.id);
+  const weightG = stageG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;

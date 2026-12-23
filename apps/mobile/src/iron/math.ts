@@ -42,26 +42,6 @@ export function compose(pos: V3, rot: V3, scale: number): M4 {
   ]);
 }
 
-/** Turns a model around its own X axis before anything else: a bar rolling in its hooks. */
-export function rollX(m: M4, a: number): M4 {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const out = new Float32Array(m);
-  for (let r = 0; r < 3; r++) {
-    const y = at(m, 4 + r);
-    const z = at(m, 8 + r);
-    out[4 + r] = y * c + z * s;
-    out[8 + r] = z * c - y * s;
-  }
-  return out;
-}
-
-/** Which way a model's X axis points once turned by `rot`. Plates sit along it. */
-export function axisOf(rot: V3): V3 {
-  const m = compose([0, 0, 0], rot, 1);
-  return [at(m, 0), at(m, 1), at(m, 2)];
-}
-
 /**
  * A camera that looks straight at the screen: at z = 0 one world unit is one
  * layout pixel, x right, y down from the top left. So a node placed at a

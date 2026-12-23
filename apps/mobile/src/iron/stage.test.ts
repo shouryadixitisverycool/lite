@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { toScreen } from "./math";
 import type { Renderer } from "./renderer";
+import { Slider } from "./slider";
 import { EYE, KEPT, type NodeSpec, Stage } from "./stage";
 
 const fakeRenderer = () =>
@@ -205,8 +206,68 @@ describe("stage", () => {
     for (let n = 1; n <= KEPT + 2; n++) {
       s.set([stays, rod(n)]);
       s.paint();
+      // On a slow machine the second model waits for the next frame.
+      s.paint();
     }
     // The clip was made first and is still in use. The rods after it go.
     expect(freed).toEqual([1, 2, 3]);
+  });
+
+  it("builds what's out of view while nothing moves, nearest first", () => {
+    let built = 0;
+    const s = new Stage();
+    s.use({
+      upload: () => {
+        built++;
+        return {} as never;
+      },
+      draw: () => {},
+    });
+    const slider = new Slider(0);
+    s.set(
+      [0, 1, 2, 3].map((index) =>
+        plate({
+          id: `w${index}`,
+          model: { kind: "dumbbell", weight: index + 1, heavy: 0 },
+          track: {
+            slider,
+            index,
+            at: (d) =>
+              Math.abs(d) > 1
+                ? null
+                : {
+                    pos: [d, 0, 0],
+                    rot: [0, 0, 0],
+                    size: 1,
+                    fade: 1,
+                    shadow: 0,
+                  },
+          },
+        }),
+      ),
+      false,
+    );
+    s.step(0);
+    s.paint();
+    s.paint();
+    expect(built).toBe(2);
+    // Each idle step builds one and draws nothing.
+    expect(s.step(16)).toEqual({ draw: false, again: true });
+    expect(built).toBe(3);
+    s.step(32);
+    expect(s.step(48)).toEqual({ draw: false, again: false });
+    expect(built).toBe(4);
+  });
+
+  it("lands what rides on a slider at once with motion off, or without a GL view", () => {
+    for (const s of [live(), new Stage()]) {
+      const slider = new Slider(0);
+      s.reduced = true;
+      s.set([plate({ track: { slider, index: 0, at: () => null } })]);
+      slider.settle(3);
+      s.wake();
+      s.advance(1 / 60);
+      expect(slider.x).toBe(3);
+    }
   });
 });

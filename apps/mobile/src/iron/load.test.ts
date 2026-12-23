@@ -5,7 +5,6 @@ import {
   barTotal,
   heft,
   loadBar,
-  loadBelt,
   rackSizes,
   removePlate,
   rigFor,
@@ -34,8 +33,6 @@ describe("loading a bar", () => {
       if (rig.kind !== "bar") throw new Error("a barbell is a bar");
       for (let w = 0; w <= 400; w += 0.25)
         expect(barTotal(loadBar(w, rig.bars, unit), 2)).toBe(w);
-      for (let w = 0; w <= 100; w += 0.25)
-        expect(barTotal(loadBelt(w, unit), 1)).toBe(w);
     }
   });
   it("counts the bar once there's a plate on it", () => {
@@ -57,10 +54,10 @@ describe("loading a bar", () => {
 describe("rigs", () => {
   it("matches the control to the equipment", () => {
     expect(rigFor("cable", "kg")).toEqual({ kind: "stack" });
-    expect(rigFor("bodyweight", "kg")).toEqual({ kind: "belt" });
+    expect(rigFor("bodyweight", "kg")).toEqual({ kind: "body" });
     expect(rigFor("dumbbell", "kg")).toMatchObject({ shape: "dumbbell" });
-    // Dips say "other". A bodyweight lift takes a belt, but a machine keeps its stack.
-    expect(rigFor("other", "kg", "weightedBodyweight").kind).toBe("belt");
+    // Dips say "other". Your own weight is the load, but a machine keeps its stack.
+    expect(rigFor("other", "kg", "weightedBodyweight").kind).toBe("body");
     expect(rigFor("machine", "kg", "assistedBodyweight").kind).toBe("stack");
     expect(rigFor("other", "kg", "weightReps").kind).toBe("bar");
     // Unknown equipment still takes any weight, from nothing up.

@@ -5,7 +5,8 @@ import { PLATES } from "./plates";
 /** How a piece of equipment takes weight, which decides the control. */
 export type Rig =
   | { kind: "bar"; ez?: true; bars: readonly number[] }
-  | { kind: "belt" }
+  /** Your own weight. Added weight is typed. */
+  | { kind: "body" }
   | { kind: "pick"; shape: "dumbbell" | "kettlebell" | "ball" | "band" }
   | { kind: "stack" };
 
@@ -25,7 +26,7 @@ export function rigFor(
         bars: unit === "kg" ? [10, 7.5] : [25, 15],
       };
     case "bodyweight":
-      return { kind: "belt" };
+      return { kind: "body" };
     case "dumbbell":
       return { kind: "pick", shape: "dumbbell" };
     case "kettlebell":
@@ -41,9 +42,9 @@ export function rigFor(
       return { kind: "pick", shape: "ball" };
     // No equipment set, or something this app doesn't know: a bar takes any weight.
     default:
-      // Dips and pull-ups: the weight hangs from you.
+      // Dips and pull-ups.
       if (kind === "repsOnly" || kind?.endsWith("Bodyweight"))
-        return { kind: "belt" };
+        return { kind: "body" };
       return {
         kind: "bar",
         bars: unit === "kg" ? [20, 15, 10, 0] : [45, 35, 15, 0],
@@ -79,18 +80,6 @@ export function loadBar(
       left -= p.value;
     }
   return { bar, plates, odd: round(total < bar ? total - bar : left * 2) };
-}
-
-/** The belt hangs its plates in one pile, so nothing is doubled. */
-export function loadBelt(total: number, unit: WeightUnit): BarLoad {
-  let left = total;
-  const plates: number[] = [];
-  for (const p of PLATES[unit])
-    while (left >= p.value - 1e-6) {
-      plates.push(p.value);
-      left -= p.value;
-    }
-  return { bar: 0, plates, odd: round(left) };
 }
 
 export function barTotal(load: BarLoad, sides: 1 | 2): number {

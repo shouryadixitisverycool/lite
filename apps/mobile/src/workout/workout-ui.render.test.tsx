@@ -40,6 +40,7 @@ import {
   ScrollView,
   Vibration,
 } from "react-native";
+import { stage } from "@/iron/stage";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import * as readWorkout from "@/workout/read-workout";
@@ -1185,6 +1186,57 @@ describe("active workout", () => {
     // Unticking the set in the open exercise gives you a weight to load again.
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByLabelText("Weight")).toBeTruthy();
+  });
+
+  it("leaves the equipment where it is when you pick reps", async () => {
+    const set = jest.spyOn(stage, "set");
+    const poses = () =>
+      (set.mock.lastCall?.[0] ?? []).map(({ id }) => [id, stage.pose(id)]);
+    await open();
+    const before = poses();
+    expect(before.length).toBeGreaterThan(3);
+    await press("5 reps");
+    await waitFor(() =>
+      expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+        reps: 5,
+      }),
+    );
+    expect(poses()).toEqual(before);
+    set.mockRestore();
+  });
+
+  it("shows the same weight in the set's row and the big number while it still moves", async () => {
+    await open();
+    await step("increment");
+    expect(screen.getByRole("button", { name: "Weight 92.5 kg" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Set 2, 92\.5 × / }),
+    ).toBeTruthy();
+    // Not saved yet.
+    expect(heavy()).toEqual({ weight_g: 90_000 });
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(heavy()).toEqual({ weight_g: 92_500 });
+    expect(
+      screen.getByRole("button", { name: /^Set 2, 92\.5 × / }),
+    ).toBeTruthy();
+  });
+
+  it("has no plates for your own weight, and takes added weight on the pad", async () => {
+    await open();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    // Any write reads the workout again.
+    await press("5 reps");
+    await waitFor(() => expect(screen.queryByTestId("lift-stage")).toBeNull());
+    expect(screen.queryByLabelText("Weight")).toBeNull();
+    // The weight it was logged with stays.
+    await press("Weight 90 kg");
+    for (const key of ["1", "5", "Done"]) await press(key);
+    expect(
+      await screen.findByRole("button", { name: "Weight 15 kg" }),
+    ).toBeTruthy();
+    expect(heavy()).toEqual({ weight_g: 15_000 });
   });
 
   it("has the flat stepper and bar when 3D doesn't work", async () => {

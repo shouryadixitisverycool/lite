@@ -66,16 +66,19 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 
 | Equipment | What you see | By hand | With a tap |
 |---|---|---|---|
-| Barbell, EZ bar, unknown | A bar, with a tray of plates under it | Drag a plate on, or pull one off | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
-| Bodyweight, dips, pull-ups | A belt with plates on a chain | The same | The same |
-| Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Swipe along the shelf | Minus and plus, or one on the shelf |
+| Barbell, EZ bar, unknown | The whole bar with both loaded ends, and a tray of plates under it | Drag a plate on, or pull one off either end | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
+| Bodyweight, dips, pull-ups | No equipment | Nothing | Added weight is typed: tap the number |
+| Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Slide the shelf | Minus and plus, or one on the shelf |
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
+- The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
+- Nothing on the stage moves when you pick reps.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
 - Tapping either number opens lite's own number pad, never the system keyboard. The five rep counts are always there. While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What no plate covers is kept until you change the load.
 
