@@ -1,21 +1,15 @@
-import {
-  createLocalWriter,
-  createRoutine,
-  createRoutineFolder,
-  LIBRARY_EXERCISES,
-  SyncEngine,
-  type SyncStoreTx,
-  type SyncTransport,
-  type Uuid,
-} from "@lite/core";
-import type { Session } from "@/account/client";
+import type { SyncStoreTx, Uuid } from "@lite/core";
 import { seedFakeFriends } from "@/friends/dev-seed";
-import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
 import type { PreviewBootstrap } from "./preview-bootstrap";
+import {
+  createOfflineSyncLoop,
+  exerciseId,
+  PREVIEW_USER_ID,
+  previewSession,
+  seedPreviewRoutines,
+} from "./preview-data";
 
-const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
-const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
 const PREVIEW_WORKOUT_ID: Uuid = "00000000-0000-7000-8000-00000000e001";
 const PREVIEW_BENCH_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e002";
 const PREVIEW_ROW_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e003";
@@ -41,12 +35,6 @@ function readPreviewMode(): PreviewMode {
   if (env === "1" || env === "true" || env === "active") return "active";
   return null;
 }
-
-const exerciseId = (name: string): Uuid => {
-  const found = LIBRARY_EXERCISES.find((e) => e.name === name);
-  if (!found) throw new Error(`exercise library has no ${name}`);
-  return found.id;
-};
 
 async function seedPreviewActiveWorkout(
   tx: SyncStoreTx,
@@ -214,131 +202,6 @@ async function seedPreviewActiveWorkout(
   }
 }
 
-/** A folder and three routines, so the rack has something on it. */
-async function seedPreviewRoutines(
-  local: LocalDb,
-  ownerId: Uuid,
-): Promise<void> {
-  const writer = createLocalWriter({ ownerId, generateId: local.newId });
-  const folderId = local.newId();
-  const plan = (name: string, sets: [number, number][]) => ({
-    exerciseId: exerciseId(name),
-    supersetGroup: null,
-    restSeconds: null,
-    notes: null,
-    sets: sets.map(([kg, reps]) => ({
-      type: "normal" as const,
-      weightG: kg * 1000,
-      reps,
-      durationS: null,
-      distanceM: null,
-    })),
-  });
-  const routines = [
-    {
-      name: "Push",
-      folderId: null,
-      exercises: [
-        plan("Barbell Bench Press - Medium Grip", [
-          [60, 8],
-          [80, 5],
-          [80, 5],
-        ]),
-        plan("Standing Military Press", [
-          [45, 8],
-          [45, 8],
-        ]),
-        plan("Side Lateral Raise", [
-          [12, 15],
-          [12, 15],
-        ]),
-        plan("Triceps Pushdown", [
-          [40, 12],
-          [40, 12],
-        ]),
-      ],
-    },
-    {
-      name: "Pull",
-      folderId: null,
-      exercises: [
-        plan("Barbell Deadlift", [
-          [120, 5],
-          [140, 3],
-        ]),
-        plan("Bent Over Barbell Row", [
-          [65, 8],
-          [65, 8],
-          [65, 8],
-        ]),
-        plan("Barbell Curl", [[30, 12]]),
-      ],
-    },
-    {
-      name: "Legs",
-      folderId,
-      exercises: [
-        plan("Barbell Squat", [
-          [80, 8],
-          [100, 5],
-          [110, 3],
-        ]),
-        plan("Romanian Deadlift", [
-          [80, 10],
-          [80, 10],
-        ]),
-      ],
-    },
-  ];
-  await local.store.transaction(async (tx) => {
-    await createRoutineFolder(tx, writer, local.db, {
-      ownerId,
-      folderId,
-      name: "Winter block",
-    });
-    for (const r of routines)
-      await createRoutine(tx, writer, local.db, {
-        ownerId,
-        routineId: local.newId(),
-        notes: null,
-        ...r,
-      });
-  });
-}
-
-const offlineTransport: SyncTransport = {
-  async getMeta() {
-    throw new Error("web preview is offline");
-  },
-  async push() {
-    throw new Error("web preview is offline");
-  },
-  async pull() {
-    throw new Error("web preview is offline");
-  },
-};
-
-function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
-  const engine = new SyncEngine({
-    store: local.store,
-    transport: offlineTransport,
-    selfUserId: ownerId,
-    generateId: local.newId,
-    recomputePrs: async () => {},
-  });
-  // Stopped from the start so requestCycle() resolves immediately without
-  // network requests or console errors.
-  engine.stop();
-  return {
-    engine,
-    trigger() {},
-    setForeground() {},
-    stop() {
-      engine.stop();
-    },
-  };
-}
-
 /**
  * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
@@ -350,16 +213,7 @@ export async function bootstrapWebPreview(
   if (!mode) return null;
 
   const nowMs = Date.now();
-  const session: Session = {
-    serverUrl: "https://preview.local",
-    user: {
-      id: PREVIEW_USER_ID,
-      username: "you",
-      createdAt: new Date(nowMs - 90 * 24 * 60 * 60_000).toISOString(),
-    },
-    deviceId: PREVIEW_DEVICE_ID,
-    token: "web-preview-token",
-  };
+  const session = previewSession("https://preview.local", nowMs);
 
   await local.store.transaction(async (tx) => {
     await tx.upsertProfile({
@@ -378,7 +232,9 @@ export async function bootstrapWebPreview(
   });
 
   if (!new URLSearchParams(window.location.search).has("empty"))
-    await seedPreviewRoutines(local, PREVIEW_USER_ID);
+    await local.store.transaction((tx) =>
+      seedPreviewRoutines(tx, local, PREVIEW_USER_ID),
+    );
 
   return {
     session,

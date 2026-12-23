@@ -7,3 +7,8 @@ jest.mock("react-native-safe-area-context", () => {
   const mock = require("react-native-safe-area-context/jest/mock");
   return mock.default ?? mock;
 });
+
+// The try-out app always opens signed in with made-up data. The tests bring their own.
+jest.mock("@/data/preview-bootstrap", () => ({
+  bootstrapWebPreview: async () => null,
+}));

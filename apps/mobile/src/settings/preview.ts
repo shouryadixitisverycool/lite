@@ -1,13 +1,14 @@
 import type { Session } from "@/account/client";
 import type { AppStore } from "@/data/app-store";
+import { PREVIEW_TOKEN } from "@/data/preview-data";
 import type { AccountApi } from "./account-api";
+import { fakeAccountApi } from "./preview-account";
 
-/** Native builds never run the web preview. */
-export function previewAccountApi(_session: Session): AccountApi | null {
-  return null;
+export function previewAccountApi(session: Session): AccountApi | null {
+  return session.token === PREVIEW_TOKEN ? fakeAccountApi(session) : null;
 }
 
-/** Native builds never run the web preview. Resolves true when it seeded something. */
+/** The try-out app seeds everything at launch. */
 export async function seedSettingsPreview(
   _app: Pick<AppStore, "session" | "store">,
 ): Promise<boolean> {

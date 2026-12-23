@@ -1,13 +1,12 @@
-import type { Uuid } from "@lite/core";
-import type { AccountDevice, Session } from "@/account/client";
+import type { Session } from "@/account/client";
 import type { AppStore } from "@/data/app-store";
+import { PREVIEW_TOKEN } from "@/data/preview-data";
 import type { AccountApi } from "./account-api";
+import { fakeAccountApi } from "./preview-account";
 
 // Dev-only stand-ins for the web preview (`?preview=1`, see apps/mobile/README.md),
 // which has no server. They let Settings and the Hevy import render with data
 // for PR screenshots. `&settings=errors` also seeds sync errors.
-
-const PREVIEW_TOKEN = "web-preview-token";
 
 const isPreview = (session: Session) =>
   __DEV__ && session.token === PREVIEW_TOKEN;
@@ -17,64 +16,8 @@ const settingsMode = () =>
     ? null
     : new URLSearchParams(window.location.search).get("settings");
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export function previewAccountApi(session: Session): AccountApi | null {
-  if (!isPreview(session)) return null;
-  const now = Date.now();
-  let devices: AccountDevice[] = [
-    {
-      id: session.deviceId,
-      name: "Pixel 8",
-      platform: "android",
-      createdAt: new Date(now - 40 * 86_400_000).toISOString(),
-      lastSeenAt: new Date(now).toISOString(),
-      current: true,
-    },
-    {
-      id: "00000000-0000-7000-8000-00000000d002",
-      name: "iPad Air",
-      platform: "ios",
-      createdAt: new Date(now - 20 * 86_400_000).toISOString(),
-      lastSeenAt: new Date(now - 3 * 86_400_000).toISOString(),
-      current: false,
-    },
-    {
-      id: "00000000-0000-7000-8000-00000000d003",
-      name: "Galaxy S21",
-      platform: "android",
-      createdAt: new Date(now - 200 * 86_400_000).toISOString(),
-      lastSeenAt: new Date(now - 45 * 86_400_000).toISOString(),
-      current: false,
-    },
-  ];
-  return {
-    async listDevices() {
-      await wait(300);
-      return { ok: true, devices };
-    },
-    async revokeDevice(deviceId: Uuid) {
-      await wait(300);
-      devices = devices.filter((d) => d.id !== deviceId);
-      return { ok: true };
-    },
-    async createServerInvite() {
-      await wait(300);
-      return {
-        ok: true,
-        code: "K7QM-2WXP",
-        expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-      };
-    },
-    async signOut() {
-      return {
-        ok: false,
-        kind: "unreachable",
-        message:
-          "Couldn't reach the server. Check your connection and try again.",
-      };
-    },
-  };
+  return isPreview(session) ? fakeAccountApi(session) : null;
 }
 
 let seeded = false;
