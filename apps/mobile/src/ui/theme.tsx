@@ -25,9 +25,9 @@ const light = {
   muted: "#5F5F5F",
   faint: "#9A9A9A",
   line: "#D4D4D4",
-  // Logged sets and nothing else.
-  done: "#FF6B1A",
-  onDone: "#111111",
+  // Training: work done, progress, and the button that moves you on (docs/UI.md). A fill, never text: 2.6:1 on `bg`.
+  accent: "#FF6B1A",
+  onAccent: "#111111",
   // Error text only, never a fill.
   error: "#B42318",
 };
@@ -45,8 +45,8 @@ const dark: Colors = {
   muted: "#A3A3A3",
   faint: "#626262",
   line: "#2A2A2A",
-  done: "#FF7A2E",
-  onDone: "#000000",
+  accent: "#FF7A2E",
+  onAccent: "#000000",
   error: "#FF8A80",
 };
 

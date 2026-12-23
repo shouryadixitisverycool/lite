@@ -531,9 +531,9 @@ const useStyles = themedStyles((c) => ({
   // Pulled left by a day's padding, so its text lines up with the counts.
   days: { flexDirection: "row", flexWrap: "wrap", marginLeft: -5 },
   dayBox: { paddingHorizontal: 5, borderRadius: 4 },
-  today: { backgroundColor: c.primary },
+  today: { backgroundColor: c.accent },
   dayText: { fontSize: 13, fontWeight: "600", color: c.muted },
-  todayText: { color: c.onPrimary },
+  todayText: { color: c.onAccent },
   counts: {
     fontSize: 13,
     fontWeight: "600",

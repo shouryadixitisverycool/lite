@@ -238,7 +238,7 @@ export function YearMonths({
   );
 }
 
-// `done` is the app's orange. Every use of it on the recaps is here.
+// `accent` is the app's orange. Every use of it on the recaps is here.
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1, minWidth: 0 },
   strong: { fontWeight: "600" },
@@ -263,7 +263,7 @@ const useStyles = themedStyles((c) => ({
     overflow: "hidden",
     backgroundColor: c.secondary,
   },
-  fill: { height: 6, borderRadius: 3, backgroundColor: c.done },
+  fill: { height: 6, borderRadius: 3, backgroundColor: c.accent },
   grid: { gap: 6 },
   gridRow: { flexDirection: "row", gap: 6 },
   letter: { flex: 1, textAlign: "center" },
@@ -282,7 +282,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
   },
   cell: { backgroundColor: c.secondary },
-  cellOn: { backgroundColor: c.done },
-  onText: { color: c.onDone },
+  cellOn: { backgroundColor: c.accent },
+  onText: { color: c.onAccent },
   none: { color: c.muted },
 }));

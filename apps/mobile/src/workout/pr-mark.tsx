@@ -12,7 +12,7 @@ export function PrMark() {
       accessibilityLabel="New best"
       accessibilityRole="image"
     >
-      <Icon name="arrow_upward" size="small" color="onDone" />
+      <Icon name="arrow_upward" size="small" color="onAccent" />
     </View>
   );
 }
@@ -22,7 +22,7 @@ const useStyles = themedStyles((c) => ({
     width: 22,
     height: 22,
     borderRadius: 6,
-    backgroundColor: c.done,
+    backgroundColor: c.accent,
     alignItems: "center",
     justifyContent: "center",
   },

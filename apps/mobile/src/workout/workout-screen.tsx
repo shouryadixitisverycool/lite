@@ -1416,7 +1416,7 @@ function SetRowView(props: {
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Icon name="check" color={done ? "onDone" : "faint"} />
+          <Icon name="check" color={done ? "onAccent" : "faint"} />
         </Pressable>
       </Pop>
     </View>
@@ -1561,7 +1561,11 @@ function BigCheck(props: {
         accessibilityState={{ checked: done, disabled }}
         accessibilityLabel="This set done"
       >
-        <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
+        <Icon
+          name="check"
+          size="large"
+          color={done ? "onAccent" : "onPrimary"}
+        />
       </Pressable>
     </Pop>
   );
@@ -2009,8 +2013,8 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // The done colour marks logged sets and nothing else (docs/UI.md).
-  cellDone: { backgroundColor: c.done },
+  // A logged set is orange, like all training (docs/UI.md, "Orange and ink").
+  cellDone: { backgroundColor: c.accent },
   cellTodo: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
@@ -2018,7 +2022,7 @@ const useStyles = themedStyles((c, dark) => ({
   cellWide: { width: "auto", minWidth: 36, paddingHorizontal: 6 },
   cellText: { fontSize: 16, fontWeight: "600" },
   faintText: { color: c.faint },
-  onDone: { color: c.onDone },
+  onDone: { color: c.onAccent },
   open: { borderBottomWidth: 1, borderColor: c.line, paddingBottom: 8 },
   openHead: {
     flexDirection: "row",
@@ -2066,7 +2070,7 @@ const useStyles = themedStyles((c, dark) => ({
   checkTodo: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
-  checkDone: { backgroundColor: c.done },
+  checkDone: { backgroundColor: c.accent },
   addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
   addExercise: { padding: 4, alignItems: "flex-start" },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
@@ -2099,7 +2103,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingTop: 14,
   },
   mark: { width: 20, height: 6, borderRadius: 3, backgroundColor: c.line },
-  markDone: { backgroundColor: c.done },
+  markDone: { backgroundColor: c.accent },
   markHere: { backgroundColor: c.primary },
   readout: {
     flexDirection: "row",

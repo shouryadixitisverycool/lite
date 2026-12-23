@@ -145,24 +145,21 @@ export function WorkoutBar({
       <View style={styles.row}>
         <View style={styles.flex}>
           <Text
-            style={[styles.title, inverted && styles.onInk]}
+            style={[styles.title, inverted && styles.onAccent]}
             numberOfLines={1}
           >
             {title}
           </Text>
-          <Text role="small" style={inverted && styles.onInk}>
+          <Text role="small" style={inverted && styles.onAccent}>
             {elapsed}
           </Text>
         </View>
         {timeText !== null && (
-          <Text role="value" style={[styles.rest, inverted && styles.onInk]}>
+          <Text role="value" style={[styles.rest, inverted && styles.onAccent]}>
             {timeText}
           </Text>
         )}
-        <Icon
-          name="keyboard_arrow_up"
-          color={inverted ? "onPrimary" : "text"}
-        />
+        <Icon name="keyboard_arrow_up" color={inverted ? "onAccent" : "text"} />
       </View>
     </Pressable>
   );
@@ -175,7 +172,7 @@ const useStyles = themedStyles((c, dark) => ({
     // Light mode needs the line to part the bar from a light screen; dark has the surface step.
     ...(dark ? {} : { borderTopWidth: 1, borderColor: c.line }),
   },
-  inverted: { backgroundColor: c.primary, borderColor: c.primary },
+  inverted: { backgroundColor: c.accent, borderColor: c.accent },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -187,5 +184,5 @@ const useStyles = themedStyles((c, dark) => ({
   },
   title: { fontSize: 16, fontWeight: "600" },
   rest: { fontVariant: ["tabular-nums"] },
-  onInk: { color: c.onPrimary },
+  onAccent: { color: c.onAccent },
 }));

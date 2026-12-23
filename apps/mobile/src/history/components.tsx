@@ -55,7 +55,7 @@ export function StreakLine({
 
 /**
  * Monday to Sunday: the day letters, then a 40 px cell per day with its date.
- * A trained day is an `ink` cell; today, before you train, is outlined.
+ * A trained day is an orange cell; today, before you train, is outlined.
  * Today's letter is `ink` SemiBold (spec call 26).
  */
 export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
@@ -426,10 +426,10 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  weekDayOn: { backgroundColor: c.text },
+  weekDayOn: { backgroundColor: c.accent },
   weekDayToday: { borderWidth: 2, borderColor: c.text },
   weekNumber: { fontSize: 14, color: c.muted },
-  weekNumberOn: { color: c.background, fontWeight: "600" },
+  weekNumberOn: { color: c.onAccent, fontWeight: "600" },
   weekNumberFuture: { color: c.faint },
   row: {
     flexDirection: "row",
@@ -482,15 +482,15 @@ const useStyles = themedStyles((c) => ({
     position: "absolute",
     height: 2,
     borderRadius: 1,
-    backgroundColor: c.primary,
+    backgroundColor: c.accent,
   },
   dot: {
     position: "absolute",
-    backgroundColor: c.primary,
+    backgroundColor: c.accent,
     borderWidth: 2,
     borderColor: c.background,
   },
-  dotBest: { backgroundColor: c.secondary, borderColor: c.primary },
+  dotBest: { backgroundColor: c.secondary, borderColor: c.accent },
   dotOn: { borderColor: c.text, borderWidth: 3 },
   xAxis: { flexDirection: "row", justifyContent: "space-between" },
   axisText: { fontSize: 13, color: c.muted },

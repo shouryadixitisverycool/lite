@@ -9,7 +9,7 @@ import { type ReactionSummary, reactedLabel } from "./logic";
 
 export { Button } from "@/ui/button";
 
-/** The `ink` "training now" dot. A soft ring pulses around it unless reduce motion is on. */
+/** The orange "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
   const styles = useStyles();
   const reduce = useReduceMotion() !== false;
@@ -319,7 +319,7 @@ export function PrBadge({ children }: { children: string }) {
   );
 }
 
-/** A friend's initial in a radius 8 square, or yours in `ink`. */
+/** A friend's initial in a radius 8 square, or yours in orange. */
 export function Avatar({
   name,
   size = 40,
@@ -355,25 +355,25 @@ export function Avatar({
   );
 }
 
-/** A small `raised` label, like "Superset". `accent` fills it with `ink`. */
+/** A small `raised` label, like "Superset". `ink` fills it. */
 export function Tag({
   label,
   tone = "plain",
 }: {
   label: string;
-  tone?: "plain" | "accent" | "pr";
+  tone?: "plain" | "ink" | "pr";
 }) {
   const styles = useStyles();
   return (
     <View
       style={[
         styles.tag,
-        tone === "accent" && styles.tagAccent,
+        tone === "ink" && styles.tagInk,
         tone === "pr" && styles.tagPr,
       ]}
     >
       <Text
-        style={[styles.tagText, tone === "accent" && styles.tagAccentText]}
+        style={[styles.tagText, tone === "ink" && styles.tagInkText]}
         numberOfLines={1}
       >
         {label}
@@ -528,9 +528,9 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  avatarSelf: { backgroundColor: c.primary },
+  avatarSelf: { backgroundColor: c.accent },
   avatarText: { fontWeight: "600" },
-  avatarSelfText: { color: c.onPrimary },
+  avatarSelfText: { color: c.onAccent },
   tag: {
     borderRadius: 8,
     paddingHorizontal: 8,
@@ -538,10 +538,10 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: c.secondary,
     flexShrink: 1,
   },
-  tagAccent: { backgroundColor: c.primary },
+  tagInk: { backgroundColor: c.primary },
   tagPr: { backgroundColor: c.secondary },
   tagText: { fontSize: 13, fontWeight: "600" },
-  tagAccentText: { color: c.onPrimary },
+  tagInkText: { color: c.onPrimary },
   statRow: { flexDirection: "row", gap: 16 },
   stat: { flex: 1, gap: 0 },
   note: {
@@ -581,8 +581,8 @@ const useStyles = themedStyles((c, dark) => ({
   linkBody: { flex: 1, gap: 2 },
   linkTitle: { fontWeight: "600" },
   dotBox: { alignItems: "center", justifyContent: "center" },
-  dot: { backgroundColor: c.text },
-  dotRing: { position: "absolute", backgroundColor: c.text },
+  dot: { backgroundColor: c.accent },
+  dotRing: { position: "absolute", backgroundColor: c.accent },
   card: {
     paddingTop: 4,
     paddingBottom: 16,
