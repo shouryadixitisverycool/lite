@@ -74,6 +74,22 @@ jest.mock("@lite/core", () => {
   };
 });
 
+// When set, the Locker can't read, so a test can see it say so.
+let mockFailDiagnostics = false;
+
+jest.mock("@lite/core", () => {
+  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
+  return {
+    ...actual,
+    readSyncDiagnostics: async (
+      ...args: Parameters<typeof actual.readSyncDiagnostics>
+    ) => {
+      if (mockFailDiagnostics) throw new Error("disk I/O error");
+      return actual.readSyncDiagnostics(...args);
+    },
+  };
+});
+
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
@@ -490,6 +506,18 @@ describe("settings and Hevy import", () => {
   const findSignUp = () => screen.findByRole("header", { name: "Join" });
 
   describe("settings", () => {
+    it("offers another go when it can't be read", async () => {
+      mockFailDiagnostics = true;
+      try {
+        await open("/settings");
+        expect(await screen.findByText("Couldn't load settings")).toBeTruthy();
+      } finally {
+        mockFailDiagnostics = false;
+      }
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByLabelText("Display name")).toBeTruthy();
+    });
+
     it("saves the display name and switches kg and lb", async () => {
       await open("/settings");
       const field = await screen.findByLabelText("Display name");

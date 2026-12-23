@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Screen } from "@/iron/kit";
-import { Waiting } from "@/iron/missing";
+import { Reading } from "@/iron/missing";
 import { Line } from "@/iron/parts";
 import { useStage } from "@/iron/use-stage";
 import { DevicesSection, SignOutSection } from "@/settings/account-sections";
@@ -20,7 +20,7 @@ export default function SettingsScreen() {
   useStage();
   const app = useAppStore();
   const router = useRouter();
-  const { data: diag, refresh } = useSyncDiagnostics();
+  const { data: diag, error, refresh } = useSyncDiagnostics();
 
   // Dev-only: the web preview has no server, so it pretends the first sync happened.
   useEffect(() => {
@@ -33,7 +33,7 @@ export default function SettingsScreen() {
   return (
     <Screen title="Locker" scroll>
       {!diag ? (
-        <Waiting label="Loading settings" />
+        <Reading what="settings" error={error} onRetry={() => void refresh()} />
       ) : (
         <>
           <ProfileSection

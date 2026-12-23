@@ -22,7 +22,7 @@ import {
 } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { Pad, Screen } from "@/iron/kit";
-import { Waiting } from "@/iron/missing";
+import { Reading } from "@/iron/missing";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 import { plural } from "./logic";
@@ -99,7 +99,13 @@ export function RoutineExercisePicker({
         }}
         onClear={() => setFilter(NO_FILTER)}
       />
-      {!catalog.ready && <Waiting label="Loading exercises" />}
+      {!catalog.ready && (
+        <Reading
+          what="exercises"
+          error={catalog.error}
+          onRetry={() => void catalog.refresh()}
+        />
+      )}
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
           sections={sections}

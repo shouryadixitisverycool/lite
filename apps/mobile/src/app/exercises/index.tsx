@@ -26,7 +26,7 @@ import {
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { IconButton, Pad, Screen } from "@/iron/kit";
-import { Waiting } from "@/iron/missing";
+import { Reading } from "@/iron/missing";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
@@ -133,7 +133,13 @@ export default function ExercisePickerScreen() {
         }}
         onClear={() => setFilter(NO_FILTER)}
       />
-      {!catalog.ready && <Waiting label="Loading exercises" />}
+      {!catalog.ready && (
+        <Reading
+          what="exercises"
+          error={catalog.error}
+          onRetry={() => void catalog.refresh()}
+        />
+      )}
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
           sections={sections}

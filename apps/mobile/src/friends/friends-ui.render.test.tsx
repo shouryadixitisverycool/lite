@@ -1060,10 +1060,8 @@ describe("friends and live follow-along", () => {
       await screen.findByRole("button", { name: "Create invite link" }),
     );
     const link = `${SERVER_URL}/i/${INVITE_TOKEN}`;
-    // The tag shows the server and the end of the link. Sharing sends all of it.
-    expect(await screen.findByLabelText("Invite link")).toHaveTextContent(
-      `lite.example.test · ${INVITE_TOKEN.slice(-4)}`,
-    );
+    // The whole link is on the tag, so a long press can copy it.
+    expect(await screen.findByLabelText("Invite link")).toHaveTextContent(link);
     expect(screen.getByText("Expires in 7 days")).toBeTruthy();
     await fireEvent.press(button("Share link"));
     expect(shareSpy).toHaveBeenCalledWith({

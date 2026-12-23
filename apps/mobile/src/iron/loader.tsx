@@ -168,6 +168,7 @@ export function useLoader(p: LoaderProps) {
       (timer.current !== null ||
         saving.current > 0 ||
         (p.grams === saved.current.grams && p.reps === saved.current.reps));
+    if (swapped && asked > 0) setAsked(0);
     if (!ours) {
       saved.current = { grams: p.grams, reps: p.reps };
       // The same load for the next set stays on the bar, as it would in the gym.

@@ -8,7 +8,7 @@ import { HomeScreen } from "@/history/home-screen";
 import { Reading } from "@/iron/missing";
 import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
-import { hintFor, progress } from "@/workout/logic";
+import { inFront, progress } from "@/workout/logic";
 import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
 import { setSession, useSession } from "@/workout/session";
 import { WorkoutScreen } from "@/workout/workout-screen";
@@ -21,7 +21,7 @@ export default function IndexScreen() {
   const starting = useRef(false);
   const loaded = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const { parked, running } = useSession();
+  const { parked, running, at } = useSession();
 
   const refresh = useCallback(
     () =>
@@ -61,27 +61,27 @@ export default function IndexScreen() {
   useEffect(() => {
     if (view === undefined) return;
     if (view === null)
-      return setSession({ running: null, parked: false, rest: null });
+      return setSession({
+        running: null,
+        parked: false,
+        rest: null,
+        at: null,
+      });
     const p = progress(view.entries);
-    const entry =
-      view.entries.find((e) => e.sets.some((s) => s.id === p.currentSetId)) ??
-      view.entries.at(-1);
-    const i = entry ? entry.sets.findIndex((s) => s.id === p.currentSetId) : -1;
-    const set = entry?.sets[i] ?? entry?.sets.at(-1);
-    const hint = entry ? hintFor(i, entry.lastTime) : null;
+    const { entry, grams, reps } = inFront(view.entries, at);
     const item = entry ? resolveExercise(entry.exerciseId, customById) : null;
     setSession({
       running: {
         workoutId: view.id,
         exercise: item?.name ?? (view.title.trim() || "Workout"),
         equipment: item?.equipment ?? null,
-        grams: set?.weightG ?? hint?.weightG ?? 0,
-        reps: set?.reps ?? hint?.reps ?? 0,
+        grams,
+        reps,
         done: p.done,
         total: p.total,
       },
     });
-  }, [view, customById]);
+  }, [view, customById, at]);
 
   const start = () => {
     // A second tap before the re-read must not start a second write.
@@ -109,8 +109,11 @@ export default function IndexScreen() {
     return (
       <Reading
         what="your workout"
-        error={error}
-        onRetry={() => void refresh()}
+        error={error ?? catalog.error}
+        onRetry={() => {
+          void refresh();
+          void catalog.refresh();
+        }}
       />
     );
   if (view === null || parked)

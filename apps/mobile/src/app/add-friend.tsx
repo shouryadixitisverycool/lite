@@ -128,23 +128,28 @@ export default function AddFriendScreen() {
             <View style={[styles.face, { width: tag * 0.86 }]}>
               <Text
                 style={styles.stamped}
-                selectable
+                selectable={now.kind === "ready" && mode === "server"}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 accessibilityLabel={
-                  now.kind === "ready"
-                    ? mode === "friend"
-                      ? "Invite link"
-                      : `Sign-up code ${now.text}`
+                  now.kind === "ready" && mode === "server"
+                    ? `Sign-up code ${now.text}`
                     : host
                 }
               >
-                {now.kind !== "ready"
-                  ? host
-                  : mode === "friend"
-                    ? `${host} · ${now.text.slice(-4)}`
-                    : now.text}
+                {now.kind === "ready" && mode === "server" ? now.text : host}
               </Text>
+              {now.kind === "ready" && mode === "friend" && (
+                // The whole link, so a long press can copy it.
+                <Text
+                  style={styles.link}
+                  selectable
+                  numberOfLines={3}
+                  accessibilityLabel="Invite link"
+                >
+                  {now.text}
+                </Text>
+              )}
               <Text style={styles.expires}>
                 {now.kind === "ready"
                   ? expiresLabel(now.expiresAt, Date.now())
@@ -253,6 +258,12 @@ const useStyles = themedStyles(() => ({
     fontSize: 34,
     lineHeight: 38,
     fontWeight: "800",
+    textAlign: "center",
+  },
+  link: {
+    color: "#F1EFEA",
+    fontSize: 16,
+    lineHeight: 18,
     textAlign: "center",
   },
   expires: { color: "#DCE4F0", fontSize: 18 },

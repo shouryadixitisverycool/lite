@@ -25,7 +25,7 @@ export interface Session {
   // shortcut: in memory, so restarting the app drops the rest timer. Persist endsAt if that matters on a phone.
   rest: RestTimer | null;
   running: Running | null;
-  /** The exercise and set you stepped away from, so you come back to the same bar. */
+  /** The exercise and set you picked, so you come back to the same bar. Null follows the workout. */
   at: { entryId: string; setId: string | null } | null;
 }
 

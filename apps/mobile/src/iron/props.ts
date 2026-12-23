@@ -22,17 +22,18 @@ export function restPlate(o: {
   size: number;
   endsAt: number;
   totalMs: number;
+  /** How far round it is. Kept by the caller, so a new spec carries on from there. */
+  spin: { turn: number; last: number };
 }): NodeSpec {
-  let turn = 0;
-  let last = 0;
+  const { spin } = o;
   const VIEW = 0.62;
   const flat = aimX([0, -Math.cos(VIEW), Math.sin(VIEW)]);
   const lean = (left: number) => 0.06 + 0.62 * Math.sqrt(left);
   const pose = (left: number) => {
     const t = left <= 0 ? 0 : lean(left);
     // The axis leans off vertical by t, and the lean goes round.
-    const x = Math.sin(t) * Math.cos(turn);
-    const z = Math.sin(t) * Math.sin(turn);
+    const x = Math.sin(t) * Math.cos(spin.turn);
+    const z = Math.sin(t) * Math.sin(spin.turn);
     const y = -Math.cos(t);
     const c = Math.cos(VIEW);
     const s = Math.sin(VIEW);
@@ -54,9 +55,10 @@ export function restPlate(o: {
     drive: resting
       ? (t) => {
           const left = leftNow();
-          turn +=
-            Math.min(0.1, Math.max(0, t - last)) * (4 + 16 * (1 - left) ** 2);
-          last = t;
+          spin.turn +=
+            Math.min(0.1, Math.max(0, t - spin.last)) *
+            (4 + 16 * (1 - left) ** 2);
+          spin.last = t;
           const p = pose(left);
           return {
             pos: [0, -p.rise * o.size * 0.62, 0],

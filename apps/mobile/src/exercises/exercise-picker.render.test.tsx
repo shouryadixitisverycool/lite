@@ -41,6 +41,23 @@ const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
 
+// When set, the exercise list can't read, so a test can see it say so.
+let mockFailCatalog = false;
+
+jest.mock("@/exercises/data", () => {
+  const actual =
+    jest.requireActual<typeof import("@/exercises/data")>("@/exercises/data");
+  return {
+    ...actual,
+    readExerciseCatalog: async (
+      ...args: Parameters<typeof actual.readExerciseCatalog>
+    ) => {
+      if (mockFailCatalog) throw new Error("disk I/O error");
+      return actual.readExerciseCatalog(...args);
+    },
+  };
+});
+
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
@@ -354,6 +371,26 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(add);
     return screen.findByLabelText("Search exercises");
   }
+
+  it.each([
+    ["/", "Couldn't load your workout", "Start empty workout"],
+    ["/exercises", "Couldn't load exercises", "New custom exercise"],
+  ])(
+    "offers another go when %s can't read the exercises",
+    async (url, title, then) => {
+      jest.useFakeTimers({ now: NOW });
+      mockFailCatalog = true;
+      try {
+        await renderRouter("./src/app", { initialUrl: url });
+        expect(await screen.findByText(title)).toBeTruthy();
+      } finally {
+        mockFailCatalog = false;
+      }
+      await fireEvent.press(button("Try again"));
+      expect(await screen.findByRole("button", { name: then })).toBeTruthy();
+      expect(screen.queryByText(title)).toBeNull();
+    },
+  );
 
   it("searches, filters, shows instructions, adds a library exercise and remembers it as recent", async () => {
     const router = await startWorkout();

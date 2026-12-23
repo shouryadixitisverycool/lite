@@ -19,7 +19,6 @@ import { groupDigits } from "@/friends/stats";
 import { Glyph } from "@/iron/glyph";
 import { Fault, Field, Pad, Screen } from "@/iron/kit";
 import { PLATES } from "@/iron/load";
-import { Waiting } from "@/iron/missing";
 import { Num } from "@/iron/parts";
 import type { NodeSpec } from "@/iron/stage";
 import { useStage } from "@/iron/use-stage";
@@ -52,6 +51,7 @@ export default function ImportHevyScreen() {
   const app = useAppStore();
   const { step, setStep, preview, run, reset } = useHevyImport();
   const running = step.kind === "running";
+  const reading = step.kind === "reading";
 
   // The importer checks firstSyncDone itself; this only says so before a file is picked.
   useEffect(() => {
@@ -101,6 +101,12 @@ export default function ImportHevyScreen() {
         heft: 0.6,
         from: { pos: [x, y - 600, 0] },
         exit: { pos: [x, y - 700, 0], fade: 0 },
+        // Someone's going through it.
+        drive: reading
+          ? (t) => ({
+              rot: [0, 0.05 * Math.sin(t * 5), 0.07 * Math.sin(t * 9)],
+            })
+          : undefined,
         shadow: { y: y + size * 0.9, w: size * 1.9 },
       },
       ...Array.from({ length: filled }, (_, i): NodeSpec => {
@@ -118,7 +124,7 @@ export default function ImportHevyScreen() {
         };
       }),
     ];
-  }, [width, top, filled]);
+  }, [width, top, filled, reading]);
   useStage(nodes);
 
   return (
@@ -147,7 +153,13 @@ function StepView({
     case "pick":
       return <PickStep onFile={preview} />;
     case "reading":
-      return <Waiting label={`Reading ${step.name}`} />;
+      return (
+        <View
+          style={styles.flex}
+          accessible
+          accessibilityLabel={`Reading ${step.name}`}
+        />
+      );
     case "not_ready":
       return (
         <NotReady

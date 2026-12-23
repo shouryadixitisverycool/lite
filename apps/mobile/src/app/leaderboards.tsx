@@ -165,7 +165,9 @@ export default function LeaderboardsScreen() {
       name: e.owner.userId === app.ownerId ? "You" : e.owner.displayName,
     });
     if (board === "activity") {
-      if (activity.data?.days !== windowDays) return null;
+      // The last board stands until the new one lands.
+      if (!activity.data) return null;
+      if (activity.data.days !== windowDays && activity.error) return null;
       return filterRankedEntries(activity.data.entries, removedIds).map(
         (e) => ({
           ...base(e),
@@ -182,7 +184,9 @@ export default function LeaderboardsScreen() {
       );
     }
     const d = exercise.data;
-    if (!d || d.exerciseId !== exerciseId || d.range !== range) return null;
+    if (!d) return null;
+    if ((d.exerciseId !== exerciseId || d.range !== range) && exercise.error)
+      return null;
     return filterRankedEntries(d.entries, removedIds).map((e) => ({
       ...base(e),
       score: e.bestOneRmG ?? e.bestSet?.reps ?? e.completedSetCount,
@@ -204,8 +208,10 @@ export default function LeaderboardsScreen() {
   }, [
     board,
     activity.data,
+    activity.error,
     windowDays,
     exercise.data,
+    exercise.error,
     exerciseId,
     range,
     removedIds,

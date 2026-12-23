@@ -108,6 +108,8 @@ export function SetToken({
     .filter(Boolean)
     .join(", ");
   const ink = pr ? c.onBrass : c.text;
+  // The weight is already the biggest thing on the tag. Other records say which.
+  const record = pr && !prLabel?.startsWith("Weight") ? prLabel : null;
   return (
     <View style={[styles.token, pr && styles.tokenPr]}>
       <View
@@ -121,9 +123,9 @@ export function SetToken({
           {/^\d+$/.test(letter) ? "" : `${letter} `}
           {text}
         </Text>
-        {(rpe || (pr && prLabel)) && (
+        {(rpe || record) && (
           <Text style={[styles.tokenSmall, { color: pr ? ink : c.muted }]}>
-            {[pr ? prLabel : null, rpe].filter(Boolean).join(" ")}
+            {[record, rpe].filter(Boolean).join(" ")}
           </Text>
         )}
       </View>

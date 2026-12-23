@@ -13,6 +13,8 @@ import { type ExerciseCatalogRows, readExerciseCatalog } from "./data";
 export interface ExerciseCatalog {
   /** False until the first read finishes. */
   ready: boolean;
+  /** Why the last read failed, or null. Show it while it isn't ready. */
+  error: string | null;
   /** Library plus custom exercises, archived ones included, A to Z. */
   items: readonly ExerciseItem[];
   custom: readonly StoredCustomExercise[];
@@ -31,6 +33,7 @@ const EMPTY: ExerciseCatalogRows = { custom: [], recentIds: [] };
 export function useExerciseCatalog(): ExerciseCatalog {
   const app = useAppStore();
   const [rows, setRows] = useState<ExerciseCatalogRows | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -42,9 +45,16 @@ export function useExerciseCatalog(): ExerciseCatalog {
     () =>
       app.store
         .read((db) => readExerciseCatalog(db, app.ownerId))
-        .then((r) => {
-          if (live.current) setRows(r);
-        }),
+        .then(
+          (r) => {
+            if (!live.current) return;
+            setError(null);
+            setRows(r);
+          },
+          (e: unknown) => {
+            if (live.current) setError(String(e));
+          },
+        ),
     [app],
   );
   useFocusEffect(
@@ -70,6 +80,7 @@ export function useExerciseCatalog(): ExerciseCatalog {
   );
   return {
     ready: rows !== null,
+    error,
     items,
     custom: data.custom,
     customById,

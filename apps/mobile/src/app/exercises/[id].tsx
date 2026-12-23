@@ -22,7 +22,7 @@ import { useSelfRead } from "@/history/use-self-read";
 import { displayGrams, displayNodes } from "@/iron/display";
 import { Fault, IconButton, Pad, Screen } from "@/iron/kit";
 import { bare } from "@/iron/load";
-import { Missing, Waiting } from "@/iron/missing";
+import { Missing, Reading } from "@/iron/missing";
 import { Num } from "@/iron/parts";
 import { Sheet } from "@/iron/sheet";
 import { useStage } from "@/iron/use-stage";
@@ -96,7 +96,11 @@ export default function ExerciseDetailsScreen() {
   if (!catalog.ready)
     return (
       <Screen onBack="auto">
-        <Waiting label="Loading exercise" />
+        <Reading
+          what="exercise"
+          error={catalog.error}
+          onRetry={() => void catalog.refresh()}
+        />
       </Screen>
     );
   if (!exercise)

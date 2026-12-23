@@ -597,6 +597,27 @@ describe("active workout", () => {
     expect(await screen.findByRole("tab", { name: ROW_NAME })).toBeSelected();
   });
 
+  it("moves on when you leave right after an exercise's last set", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    await fireEvent.press(button("Set 3 done"));
+    await waitFor(() =>
+      expect(setRow(SET_EMPTY)).toMatchObject({
+        completed_at: expect.any(String),
+      }),
+    );
+    // Before the bar has settled.
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    await fireEvent.press(button("Leave the workout running"));
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: new RegExp(`^Back to your workout\\. ${ROW_NAME}, `),
+      }),
+    );
+    expect(await screen.findByRole("tab", { name: ROW_NAME })).toBeSelected();
+  });
+
   it("logs the weight and reps you changed on the set control", async () => {
     await open();
     const weight = () => screen.getByRole("adjustable", { name: "Weight" });

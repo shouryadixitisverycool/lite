@@ -41,7 +41,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useBack } from "@/ui/use-back";
 import { NotesInput, useDrafts } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
-import { hintFor, progress, setLabels } from "./logic";
+import { carried, hintFor, inFront, progress, setLabels } from "./logic";
 import { Overview } from "./overview";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import {
@@ -96,10 +96,10 @@ export function WorkoutScreen({
   const insets = useSafeAreaInsets();
   const edits = workoutEdits(app);
   const drafts = useDrafts();
-  const { rest } = useSession();
+  const { rest, at } = useSession();
+  const setAt = (to: typeof at) => setSession({ at: to });
   const restNow = useRest(rest);
 
-  const [at, setAt] = useState(() => getSession().at);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [mode, setMode] = useState<LoaderMode>(rest ? "back" : "front");
   const [pr, setPr] = useState<PrMoment | null>(null);
@@ -145,27 +145,10 @@ export function WorkoutScreen({
     itemOf(entry)?.name ?? "Unknown exercise";
 
   // Where you are: the exercise you picked, or the one with the next set.
-  const next = view.entries.find((e) =>
-    e.sets.some((s) => s.id === p.currentSetId),
-  );
-  const entry =
-    view.entries.find((e) => e.id === at?.entryId) ??
-    next ??
-    view.entries.at(-1);
+  const start = inFront(view.entries, at);
+  const { entry, set, setIndex: setAtIndex, hint } = start;
   const index = entry ? view.entries.indexOf(entry) : -1;
-  const set =
-    entry?.sets.find((s) => s.id === at?.setId) ??
-    entry?.sets.find((s) => s.completedAt === null) ??
-    entry?.sets.at(-1);
   const { strip, place } = useInView(set?.id);
-  const setAtIndex = entry && set ? entry.sets.indexOf(set) : -1;
-  const hint = entry ? hintFor(setAtIndex, entry.lastTime) : null;
-  // No last time for this set: the bar stays as the set before left it.
-  const before = entry ? carried(entry, setAtIndex) : null;
-  const start = {
-    grams: set?.weightG ?? hint?.weightG ?? before?.weightG ?? 0,
-    reps: set?.reps ?? hint?.reps ?? before?.reps ?? 0,
-  };
   const done = set?.completedAt != null;
   const item = itemOf(entry);
   const equipment = item?.equipment ?? null;
@@ -227,6 +210,8 @@ export function WorkoutScreen({
     plates.find((s) => s.color === loadColor(loader.grams, app.weightUnit)) ??
     (plates[0] as (typeof plates)[number]);
   const phase = restNow?.phase;
+  // Outside the plate, so adding time doesn't make it jump.
+  const spin = useRef({ turn: 0, last: 0 });
   // Rebuilt only when the timer changes, or the plate would start over on every tick.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the phase decides whether it still wobbles
   const spinning = useMemo(
@@ -238,6 +223,7 @@ export function WorkoutScreen({
             size: 118 / restSpec.r,
             endsAt: rest.endsAt,
             totalMs: rest.readyMs,
+            spin: spin.current,
           })
         : null,
     [rest, restSpec, width, mid, phase],
@@ -275,13 +261,21 @@ export function WorkoutScreen({
       }
     : null;
 
+  /** Stay with an exercise while it has sets left, then follow the workout on. */
+  const moveOn = (entryId: string) => {
+    const open = (e: EntryView) => e.sets.some((s) => s.completedAt === null);
+    const here = entries.current.find((e) => e.id === entryId);
+    if (!(here && open(here)) && entries.current.some(open)) setAt(null);
+  };
+
   const park = () => {
+    // Left before the bar settled, so it settles now.
+    if (entry && !at?.setId) moveOn(entry.id);
     loader.flush();
     drafts.flush();
     Haptic.rack(heft(loader.grams) * 0.6);
     setSession({
       parked: true,
-      at: entry ? { entryId: entry.id, setId: at?.setId ?? null } : null,
       running: running.current ?? {
         workoutId: view.id,
         exercise: view.title.trim() || "Workout",
@@ -366,17 +360,12 @@ export function WorkoutScreen({
       }
       // You've already picked something else, or picked up a plate.
       if (hands.current !== hand) {
-        setAt((a) =>
-          a?.setId === set.id ? { entryId: entry.id, setId: null } : a,
-        );
+        if (getSession().at?.setId === set.id)
+          setAt({ entryId: entry.id, setId: null });
         return;
       }
       settle.current = setTimeout(() => {
-        // Stay with this exercise while it has sets left, then follow the workout on.
-        const open = (e: EntryView) =>
-          e.sets.some((s) => s.completedAt === null);
-        const here = entries.current.find((e) => e.id === entry.id);
-        if (!(here && open(here)) && entries.current.some(open)) setAt(null);
+        moveOn(entry.id);
         setMode(seconds === null ? "front" : "back");
       }, RACKED_MS);
       setAt({ entryId: entry.id, setId: null });
@@ -486,8 +475,10 @@ export function WorkoutScreen({
   const slam = usePan({
     axis: "y",
     // A sheet draws over the floor, but its touches still pass through here.
-    claim: (_x, _y, _dx, dy) =>
+    // The pad and the set strip are for pressing, also with a thumb that slips.
+    claim: (_x, y, _dx, dy) =>
       dy > 0 &&
+      y < tokensTop &&
       mode === "front" &&
       set !== undefined &&
       !done &&
@@ -923,18 +914,6 @@ export function WorkoutScreen({
       </Sheet>
     </View>
   );
-}
-
-/** What the nearest earlier set of this exercise holds, or shows. */
-function carried(entry: EntryView, index: number) {
-  for (let i = index - 1; i >= 0; i--) {
-    const s = entry.sets[i];
-    const h = hintFor(i, entry.lastTime);
-    const weightG = s?.weightG ?? h?.weightG ?? null;
-    const reps = s?.reps ?? h?.reps ?? null;
-    if (weightG !== null || reps !== null) return { weightG, reps };
-  }
-  return null;
 }
 
 function liveVolume(view: WorkoutView): number {

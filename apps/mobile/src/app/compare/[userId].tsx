@@ -78,7 +78,8 @@ export default function CompareScreen() {
   const [metric, setMetric] = useState<Metric>("volume");
   const { width } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
-  const current = data?.range === range ? data : null;
+  // The last range stays on the balance until the new one lands.
+  const current = data && (data.range === range || !error) ? data : null;
   const unit = app.weightUnit;
   const totals = current && {
     volume: [current.self.totalVolumeG, current.friend.totalVolumeG] as const,
@@ -101,7 +102,8 @@ export default function CompareScreen() {
     const side = (dir: -1 | 1, share: number, color: string): NodeSpec[] => {
       const x = width / 2 + dir * reach * Math.cos(tilt);
       const floor = y + dir * reach * Math.sin(tilt) - size * 0.1;
-      const count = Math.round(share * DISCS);
+      // Nothing against nothing: two empty pans.
+      const count = a + b > 0 ? Math.round(share * DISCS) : 0;
       return [
         {
           id: `pan${dir}`,
@@ -216,7 +218,10 @@ export default function CompareScreen() {
         <View style={styles.hero} pointerEvents="none" />
         <View style={styles.names}>
           <Text style={styles.who}>You</Text>
-          <Text style={[styles.who, styles.right]} numberOfLines={1}>
+          <Text
+            style={[styles.who, styles.right, styles.friend]}
+            numberOfLines={1}
+          >
             {friendName}
           </Text>
         </View>
@@ -253,6 +258,7 @@ export default function CompareScreen() {
                   style={[
                     styles.value,
                     styles.right,
+                    styles.friend,
                     lead === -1 && styles.behind,
                   ]}
                 >
@@ -349,12 +355,22 @@ function Best({
   const oneRm = oneRmLabel(stats.bestOneRmG, unit);
   return (
     <View
-      style={[styles.best, !ahead && styles.faded]}
+      style={styles.best}
       accessible
       accessibilityLabel={`${who}: best ${label || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${ahead ? ", ahead" : ""}`}
     >
-      <BarSide grams={best?.weightG ?? 0} unit={unit} height={52} width={150} />
-      <Text style={styles.bestText} numberOfLines={1}>
+      <View style={!ahead && styles.faded}>
+        <BarSide
+          grams={best?.weightG ?? 0}
+          unit={unit}
+          height={52}
+          width={150}
+        />
+      </View>
+      <Text
+        style={[styles.bestText, !ahead && styles.behind]}
+        numberOfLines={1}
+      >
         {best?.weightG != null && best.reps != null
           ? `${bare(best.weightG, unit)}×${best.reps}`
           : label || "–"}
@@ -380,7 +396,9 @@ const useStyles = themedStyles((c) => ({
   },
   totalOn: { backgroundColor: c.well },
   value: { flex: 1, fontSize: 28, fontWeight: "800" },
-  behind: { color: c.muted },
+  // Dark is you and grey is them, on the balance too. The heavier type is ahead.
+  friend: { color: c.muted },
+  behind: { fontWeight: "600" },
   label: { fontSize: 18, color: c.muted },
   muscle: { flexDirection: "row", alignItems: "center", gap: 10, height: 28 },
   muscleName: { width: 92, fontSize: 17, textAlign: "center" },

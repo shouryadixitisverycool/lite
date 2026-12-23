@@ -39,7 +39,7 @@ import { displayGrams, displayNodes } from "@/iron/display";
 import { Glyph } from "@/iron/glyph";
 import { Fault, Field, Pad, Screen } from "@/iron/kit";
 import { rigFor, toGrams } from "@/iron/load";
-import { Missing, Waiting } from "@/iron/missing";
+import { Missing, Reading } from "@/iron/missing";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";
@@ -60,7 +60,11 @@ export default function EditExerciseScreen() {
   if (!catalog.ready)
     return (
       <Screen onBack="auto">
-        <Waiting label="Loading exercise" />
+        <Reading
+          what="exercise"
+          error={catalog.error}
+          onRetry={() => void catalog.refresh()}
+        />
       </Screen>
     );
   const existing = id ? catalog.customById.get(id) : undefined;

@@ -1,9 +1,60 @@
 import { describe, expect, it } from "vitest";
-import { fillFromHint, hintFor, progress, setLabels } from "./logic";
+import { fillFromHint, hintFor, inFront, progress, setLabels } from "./logic";
 
 const done = (weightG: number | null, reps: number | null) => ({
   weightG,
   reps,
+});
+
+describe("inFront", () => {
+  const set = (
+    id: string,
+    completedAt: string | null,
+    weightG: number | null = null,
+    reps: number | null = null,
+  ) => ({ id, completedAt, weightG, reps });
+  const entries = [
+    {
+      id: "bench",
+      lastTime: [done(60_000, 8)],
+      sets: [set("b1", "then", 65_000, 8), set("b2", null), set("b3", null)],
+    },
+    { id: "row", lastTime: [done(40_000, 10)], sets: [set("r1", null)] },
+    { id: "curl", lastTime: [], sets: [set("c1", "then", 20_000, 12)] },
+  ];
+  const at = (entryId: string, setId: string | null = null) => {
+    const f = inFront(entries, { entryId, setId });
+    return [f.entry?.id, f.set?.id, f.grams, f.reps];
+  };
+
+  it("follows the workout, and carries the last set's load when there's no hint", () => {
+    const f = inFront(entries, null);
+    expect([f.entry?.id, f.set?.id, f.grams, f.reps]).toEqual([
+      "bench",
+      "b2",
+      65_000,
+      8,
+    ]);
+  });
+
+  it("stays on what you picked", () => {
+    expect(at("row")).toEqual(["row", "r1", 40_000, 10]);
+    expect(at("bench", "b1")).toEqual(["bench", "b1", 65_000, 8]);
+    expect(at("curl")).toEqual(["curl", "c1", 20_000, 12]);
+  });
+
+  it("goes back to the next set when your pick is gone", () => {
+    expect(at("deleted", "x").slice(0, 2)).toEqual(["bench", "b2"]);
+    expect(at("bench", "x").slice(0, 2)).toEqual(["bench", "b2"]);
+  });
+
+  it("has nothing in front in an empty workout", () => {
+    expect(inFront([], null)).toMatchObject({
+      grams: 0,
+      reps: 0,
+      setIndex: -1,
+    });
+  });
 });
 
 describe("hintFor", () => {
