@@ -76,7 +76,7 @@ export function decodeLook(code: string | null | undefined): Look | null {
 
 /** Where each body's head starts from, the same as plainFace in stage/face.ts. */
 const BASE: Record<Figure, readonly number[]> = {
-  male: [0.55, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
+  male: [0.3, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
   female: [-0.15, -0.15, 0.1, 0, -0.2, -0.15, -0.2, 0],
 };
 

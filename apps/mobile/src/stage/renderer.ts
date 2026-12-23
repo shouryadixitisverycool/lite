@@ -26,6 +26,7 @@ uniform vec4 uBones[${BONES * 3}];
 uniform vec4 uHeat[18]; // heat left, right, pump left, right
 uniform float uSelect;
 uniform vec3 uZones[5];
+uniform vec3 uThroat;
 uniform vec4 uShadow; // light xz slope, floor height, on
 uniform float uFaced;
 out vec3 vRest;
@@ -70,6 +71,8 @@ void main() {
   vPos = world;
   vArea = aArea;
   vColor = uZones[int(aPart.y + 0.5)];
+  // The neck, which a headscarf covers.
+  if (aPart.y < 0.5 && rest.y > 1.36 && rest.y < 1.55 && abs(rest.x) < 0.15) vColor = uThroat;
   vMuscle = vec3(right ? heat.y : heat.x, abs(float(m) - uSelect) < 0.5 ? 1.0 : 0.0, m < 17 ? 1.0 : 0.0);
   gl_Position = uVP * vec4(world, 1.0);
 }`;
@@ -516,6 +519,7 @@ export class Renderer {
       "uWarp",
       "uFace",
       "uIris",
+      "uThroat",
       "uHairInk",
     ])
       this.fu[n] = gl.getUniformLocation(this.figure, n);
@@ -703,6 +707,8 @@ export class Renderer {
     heat: Float32Array;
     /** Colours of skin, shorts, top, shoes and soles, three numbers each. */
     zones: Float32Array;
+    /** Colour of the neck: skin, or cloth under a headscarf. */
+    throat: Rgb;
     select: number;
     ghost: GhostPass;
     map: boolean;
@@ -719,6 +725,7 @@ export class Renderer {
     gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost);
     gl.uniform1f(fu.uMap as WebGLUniformLocation, o.map ? 1 : 0);
     gl.uniform3fv(fu.uZones as WebGLUniformLocation, o.zones);
+    gl.uniform3fv(fu.uThroat as WebGLUniformLocation, o.throat);
     gl.uniform1f(fu.uFaced as WebGLUniformLocation, o.face ? 1 : 0);
     if (o.face) {
       gl.uniform4fv(fu.uWarp as WebGLUniformLocation, o.face.warp);

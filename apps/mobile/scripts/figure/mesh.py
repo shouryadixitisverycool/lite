@@ -595,9 +595,10 @@ def build(body):
     a = np.array([k[2] for k in out])
     P, N, WT = co[v].copy(), no[v].copy(), w[v].copy()
     rise = {SKIN: 0, SHORTS: 0.0075, TOP: 0.0045}
-    P += N * np.array([rise[k] for k in z.tolist()], float)[:, None]
     # The top hangs a little loose at the waist.
-    P += N * ((z == TOP) * 0.011 * np.exp(-(((co[v][:, 2] - 1.1) / 0.055) ** 2)) * np.abs(N[:, 0]))[:, None]
+    loose = 0.011 * np.exp(-(((co[:, 2] - 1.1) / 0.055) ** 2)) * np.abs(no[:, 0])
+    out_to = lambda vert, zone_: rise[zone_] + (loose[vert] if zone_ == TOP else 0)
+    P += N * np.array([out_to(k[0], k[1]) for k in out])[:, None]
     P[co[v][:, 0] == 0, 0] = 0
     peak = np.array([hills[k[2]].get(k[0], 0) if k[2] >= 0 else 0 for k in out])
     edge = np.array([max(0, c.col[f"m{k[2]}"][k[0], 0]) if k[2] >= 0 else 0 for k in out])
@@ -611,11 +612,12 @@ def build(body):
     n0 = len(P)
     for (p, q), (zz, aa) in count.items():
         other = count.get((q, p), (None,))[0]
-        if other is None or rise[zz] <= rise[other]:
+        if other is None or other == zz or max(out_to(p, zz) - out_to(p, other), out_to(q, zz) - out_to(q, other)) <= 0:
             continue
         s = len(wall_v)
-        for vert, depth in ((p, rise[zz]), (q, rise[zz]), (p, rise[other] - 0.002), (q, rise[other] - 0.002)):
-            wall_v.append((vert, depth, zz, aa))
+        for vert, under in ((p, 0), (q, 0), (p, 1), (q, 1)):
+            high, low = out_to(vert, zz), out_to(vert, other)
+            wall_v.append((vert, min(high, low) - 0.002 if under else high, zz, aa))
         wall_f += [[n0 + s, n0 + s + 2, n0 + s + 1], [n0 + s + 1, n0 + s + 2, n0 + s + 3]]
     if wall_v:
         wv = np.array([x[0] for x in wall_v])
