@@ -277,7 +277,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
-- Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than half of the most worked one isn't lit.
+- Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
