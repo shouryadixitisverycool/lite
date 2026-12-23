@@ -94,7 +94,7 @@ vec3 paint(vec3 skin, vec3 rest, vec2 dx, vec2 dy) {
   }
   // Under the nose, so the middle of the face holds together from far away.
   float under = length(vec2(max(abs(x - 7.5) - 2.0, 0.0), q.y + 50.0));
-  c = mix(c, deep, marks.z * stroke(under, 1.3, px));
+  c = mix(c, deep, marks.z * 0.75 * stroke(under, 1.5, max(px, 1.0)));
 
   // Beard: moustache, chin and cheeks each have their own strength.
   vec4 beard = uFace[11];

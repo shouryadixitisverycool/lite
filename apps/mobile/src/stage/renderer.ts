@@ -3,9 +3,9 @@
 import { type FaceLook, NO_WARP } from "./face";
 import { PAINT, WARP } from "./face-glsl";
 import type { Figure } from "./figure-data";
-import { bytes, figureMesh, STRIDE, unpack } from "./figure-mesh";
+import { bytes, corners, figureMesh, STRIDE, unpack } from "./figure-mesh";
 import { HAIR_INDICES, HAIR_PARTS, HAIR_VERTICES } from "./hair-data";
-import { HEADS, type HeadShape } from "./heads";
+import type { HeadShape } from "./heads";
 import type { Mat4, Rgb, Vec3 } from "./math";
 import type { Person } from "./people";
 import { BONES } from "./skeleton";
@@ -286,13 +286,13 @@ function sphereish(
 
 const spow = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
 
-let hair: { at: Int16Array; index: Uint16Array } | null = null;
+let hair: { at: Int16Array; index: Uint8Array } | null = null;
 
 /** Hair and a hat, already in their place on the modelled head. */
 function hairSoup(name: HeadShape): Soup {
   hair ??= {
     at: new Int16Array(bytes(HAIR_VERTICES).buffer),
-    index: new Uint16Array(bytes(HAIR_INDICES).buffer),
+    index: bytes(HAIR_INDICES),
   };
   const [first, count, from, indices, hat] = HAIR_PARTS[name];
   const { at, index } = hair;
@@ -304,7 +304,7 @@ function hairSoup(name: HeadShape): Soup {
   }
   return {
     data,
-    index: Array.from(index.subarray(from, from + indices + hat)),
+    index: Array.from(corners(index, from, indices + hat)),
   };
 }
 
@@ -468,35 +468,43 @@ export class Renderer {
       ["disc", discSoup()],
       ["cylinder", cylinderSoup()],
       ["box", boxSoup()],
-      ...HEADS.map((h): [ShapeName, Soup] => [h, hairSoup(h)]),
     ];
-    for (const [name, soup] of soups) {
-      const vao = this.vao(
-        new Float32Array(soup.data),
-        this.indexBuffer(new Uint16Array(soup.index)),
-        () => {
-          gl.enableVertexAttribArray(0);
-          gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-          gl.enableVertexAttribArray(1);
-          gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-        },
-      );
-      this.shapes.set(name, { vao, from: 0, count: soup.index.length });
-      const parts = HAIR_PARTS[name as HeadShape];
-      if (!parts) continue;
-      // Hair and hat are one mesh in two colours.
-      const [, , , count, hat] = parts;
-      this.shapes.set(name, { vao, from: 0, count });
-      this.shapes.set(`${name as HeadShape} hat`, {
-        vao,
-        from: count * 2,
-        count: hat,
+    for (const [name, soup] of soups)
+      this.shapes.set(name, {
+        vao: this.soupArray(soup),
+        from: 0,
+        count: soup.index.length,
       });
-    }
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     // Alpha stays 1, or a browser would let the page show through soft edges.
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+  }
+
+  private soupArray(soup: Soup) {
+    const { gl } = this;
+    return this.vao(
+      new Float32Array(soup.data),
+      this.indexBuffer(new Uint16Array(soup.index)),
+      () => {
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+      },
+    );
+  }
+
+  /** Unpacks a hair style the first time somebody wears it. Hair and hat are one mesh in two colours. */
+  private hairShape(name: ShapeName): Shape | undefined {
+    const head = name.replace(" hat", "") as HeadShape;
+    const parts = HAIR_PARTS[head];
+    if (!parts) return undefined;
+    const [, , , count, hat] = parts;
+    const vao = this.soupArray(hairSoup(head));
+    this.shapes.set(head, { vao, from: 0, count });
+    this.shapes.set(`${head} hat`, { vao, from: count * 2, count: hat });
+    return this.shapes.get(name);
   }
 
   private indexBuffer(index: Uint16Array) {
@@ -646,7 +654,7 @@ export class Renderer {
     } = {},
   ) {
     const { gl, su } = this;
-    const shape = this.shapes.get(name);
+    const shape = this.shapes.get(name) ?? this.hairShape(name);
     if (!shape?.count) return;
     this.bind(this.shape);
     const shadowAt = o.shadowAt ?? null;

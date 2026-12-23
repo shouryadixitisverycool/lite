@@ -11,7 +11,7 @@ registerHooks({
 });
 const stage = new URL("../../src/stage/", import.meta.url);
 const load = (name) => import(new URL(`${name}.ts`, stage));
-const { figureMesh, bytes, STRIDE } = await load("figure-mesh");
+const { figureMesh, bytes, corners, STRIDE } = await load("figure-mesh");
 const { solveRig, pose, BONE } = await load("skeleton");
 const { FACE } = await load("figure-data");
 const { HAIR_INDICES, HAIR_PARTS, HAIR_VERTICES } = await load("hair-data");
@@ -34,7 +34,7 @@ const move = (m, w, p, out) => {
     out[r] += w * (m[r] * p[0] + m[r + 4] * p[1] + m[r + 8] * p[2] + m[r + 12]);
 };
 const hairAt = new Int16Array(bytes(HAIR_VERTICES).buffer);
-const hairIndex = new Uint16Array(bytes(HAIR_INDICES).buffer);
+const hairIndex = bytes(HAIR_INDICES);
 
 /** Fills triangles into a depth buffer and remembers what is in front. */
 function fill(buffer, points, tris, idOf, turn) {
@@ -249,8 +249,9 @@ function draw(figure) {
         points.push(at);
       }
       const both = { z: seen.z.slice(), id: new Int16Array(W * H).fill(-1) };
-      fill(both, points, hairIndex.subarray(from, from + n), () => 0, turn);
-      const rest = hairIndex.subarray(from + n, from + n + hat);
+      const tris = corners(hairIndex, from, n + hat);
+      fill(both, points, tris.subarray(0, n), () => 0, turn);
+      const rest = tris.subarray(n);
       fill(both, points, rest, () => 1, turn);
       hair[name] = [0, 1].map((k) =>
         both.id.includes(k)

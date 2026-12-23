@@ -21,6 +21,26 @@ export function bytes(base64: string): Uint8Array {
   return out;
 }
 
+/** Triangles from `at` on. Each corner is stored as how far it is behind the next new vertex. */
+export function corners(data: Uint8Array, at: number, count: number) {
+  const out = new Uint16Array(count);
+  let next = 0;
+  let o = at;
+  for (let i = 0; i < count; i++) {
+    let code = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = data[o++] as number;
+      code |= (byte & 127) << shift;
+      shift += 7;
+    } while (byte > 127);
+    out[i] = next - code;
+    if (code === 0) next++;
+  }
+  return out;
+}
+
 /** The same bone on the other side. Middle bones are their own. */
 const across = (bone: number) =>
   bone < FIRST_SIDE
@@ -117,7 +137,7 @@ export function figureMesh(figure: Figure): FigureMesh {
 }
 
 function triangles(): Uint16Array {
-  const left = new Uint16Array(bytes(INDICES).buffer);
+  const left = corners(bytes(INDICES), 0, INDEX_COUNT);
   const indices = new Uint16Array(INDEX_COUNT * 2);
   indices.set(left);
   // Mirroring turns a triangle around, so two of its corners swap.

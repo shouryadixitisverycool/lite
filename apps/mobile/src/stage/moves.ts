@@ -694,20 +694,20 @@ const RULES: [RegExp, MoveName][] = [
   [/stretch|\bpose\b|\bsmr\b|foam roll/, "idle"],
   [/shrug/, "carry"],
   [/plank|hold|l-sit|hollow/, "plank"],
-  [/(internal|external) rotation|rear delt|(reverse|back) fly/, "raise"],
+  [/(internal|external) rotation|rear delt|\b(reverse|back)\b.*\bfly/, "raise"],
   [/flye/, "fly"],
   [/russian twist|twist|woodchop|pallof|rotation/, "twist"],
   [
     /crunch|sit-?up|leg raise|knee raise|ab roller|rollout|v-up|jackknife|air bike/,
     "crunch",
   ],
-  [/push[- ]?up|\bdips?\b/, "pushup"],
+  [/push[- ]?up|\bdips?\b(?! squat)/, "pushup"],
   [/calf|calves/, "calf"],
   [/lunge|split squat|step[- ]?ups?\b|pistol/, "lunge"],
   [/leg extension|leg press/, "legext"],
   [/leg curl|hamstring curl|nordic|ham raise/, "legcurl"],
   [/squat|thruster|wall sit/, "squat"],
-  [/thrust|bridge|hip raise|kickback.*glute|glute kick/, "thrust"],
+  [/(?<!bag )thrust|bridge|hip raise|kickback.*glute|glute kick/, "thrust"],
   [
     /romanian|stiff|straight-leg|good morning|swing|hyperextension|back extension|pull through/,
     "hinge",
@@ -720,7 +720,7 @@ const RULES: [RegExp, MoveName][] = [
     /skull|triceps? ext|french press|overhead (ext|tricep)|triceps press/,
     "extension",
   ],
-  [/fly|flye|pec deck|crossover|butterfly|pullover/, "fly"],
+  [/fly|pec deck|crossover(?!.*\((legs|glutes)\))|butterfly|pullover/, "fly"],
   [
     /bench press|chest press|floor press|(grip|jm|board).* press|(jm|board) press/,
     "bench",
@@ -730,7 +730,7 @@ const RULES: [RegExp, MoveName][] = [
     /lateral(?! box| hop| bound)|(side|front|shoulder).*raise|face pull|upright/,
     "raise",
   ],
-  [/curl/, "curl"],
+  [/(?<!back )curl/, "curl"],
   [/\braises?\b/, "raise"],
   [/\brow/, "row"],
   [/carry|walk|farmer/, "carry"],
@@ -759,6 +759,8 @@ const BY_MUSCLE: Record<string, MoveName> = {
   triceps: "pushdown",
 };
 
+const LEGS = new Set(["quadriceps", "abductors", "adductors"]);
+
 /** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
 export function moveFor(
   exercise:
@@ -769,8 +771,10 @@ export function moveFor(
   if (!exercise) return "idle";
   if (exercise.kind === "distanceDuration") return "run";
   const main = exercise.primaryMuscles[0] ?? "";
-  // "Kickback" is an arm lift or a leg lift. The muscle tells which.
-  const name = `${exercise.name.toLowerCase()}${main === "glutes" ? " (glutes)" : ""}`;
+  // "Kickback" and "crossover" are arm lifts or leg lifts. The muscle tells which.
+  const part =
+    main === "glutes" ? " (glutes)" : LEGS.has(main) ? " (legs)" : "";
+  const name = exercise.name.toLowerCase() + part;
   for (const [rule, move] of RULES) if (rule.test(name)) return move;
   return BY_MUSCLE[main] ?? "idle";
 }
