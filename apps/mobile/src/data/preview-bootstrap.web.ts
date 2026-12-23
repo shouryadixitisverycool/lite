@@ -62,6 +62,9 @@ const LIFTS: Record<string, [name: string, weightG: number, reps: number]> = {
   air: ["Bodyweight Squat", 5_000, 15],
   situp: ["3/4 Sit-Up", 5_000, 20],
   lunge: ["Bodyweight Walking Lunge", 5_000, 12],
+  back: ["Hyperextensions (Back Extensions)", 5_000, 12],
+  kick: ["Leg Lift", 5_000, 12],
+  flutter: ["Flutter Kicks", 5_000, 20],
 };
 
 async function seedPreviewActiveWorkout(

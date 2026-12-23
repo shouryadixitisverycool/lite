@@ -85,6 +85,13 @@ const FLAT = {
   curl: -0.12,
 };
 
+const HIPS = {
+  thumb: [-0.1, 1, 0.2] as Vec3,
+  fingers: [-0.35, -0.35, 1] as Vec3,
+  curl: 0.25,
+  elbow: [1, 0, -0.35] as Vec3,
+};
+
 /** The ankle of a foot that stands at (x, z) and lifts its heel by `angle`. The ball stays where it is. */
 function heelUp(x: number, z: number, angle: number): Vec3 {
   const [y0, z0] = [-0.068, 0.125];
@@ -145,11 +152,8 @@ export const MOVES = {
         bend: 0.05 - t * 0.07,
         nod: 0.06 - t * 0.08,
         foot: [0.16, ANKLE, 0],
+        ...HIPS,
         hand: [0.2, 0.985, 0.03],
-        thumb: [-0.1, 1, 0.2],
-        fingers: [-0.35, -0.35, 1],
-        curl: 0.25,
-        elbow: [1, 0, -0.35],
       }),
     prop: null,
     yaw: 0,
@@ -225,6 +229,74 @@ export const MOVES = {
     },
     prop: "bar",
     yaw: -0.95,
+  },
+  /** A hinge with nothing to hold: hands by the head. */
+  airhinge: {
+    at: (t) => {
+      const p = pose({
+        py: lerp(0.94, 0.85, t),
+        pz: lerp(0, -0.2, t),
+        pitch: lerp(0, 1.25, t),
+        bend: lerp(-0.05, 0.05, t),
+        nod: lerp(0, -0.3, t),
+        foot: [0.13, ANKLE, 0],
+        knee: [0.25, 0, 1],
+        thumb: [0, -1, 0],
+        fingers: [-1, 0.3, 0],
+        curl: 0.2,
+        elbow: [1, 0.2, 0],
+      });
+      return hold(p, [0.13, 1.6, 0.02]);
+    },
+    prop: null,
+    yaw: -0.95,
+  },
+  /** On one leg, hands on hips, the other leg straight back. */
+  kickback: {
+    at: (t) => {
+      const a = lerp(0, 0.75, t);
+      return pose({
+        px: 0.05,
+        py: 0.94,
+        pitch: lerp(0.03, 0.3, t),
+        nod: lerp(0, -0.2, t),
+        flx: 0.09,
+        frx: -0.1,
+        fry: 0.94 - Math.cos(a) * 0.84,
+        frz: -Math.sin(a) * 0.84,
+        tr: lerp(0, 0.9, t),
+        ...HIPS,
+        hand: [0.2, 0.985, lerp(0.03, 0.05, t)],
+      });
+    },
+    prop: null,
+    yaw: -1.2,
+  },
+  /** Face down on a bench, straight legs up and down in turn. */
+  flutter: {
+    at: (t) =>
+      pose({
+        py: 0.58,
+        pz: 0,
+        pitch: HALF,
+        nod: -0.35,
+        flx: 0.1,
+        fly: lerp(0.61, 0.88, t),
+        flz: -0.84,
+        frx: -0.1,
+        fry: lerp(0.88, 0.61, t),
+        frz: -0.84,
+        toe: 1.6,
+        knee: [0.05, -1, 0],
+        ...NEUTRAL,
+        thumb: [0, 0, 1],
+        hand: [0.185, 0.385, 0.3],
+        elbow: [1, 0.3, -0.5],
+      }),
+    prop: "bench",
+    yaw: -1.2,
+    tall: 1.2,
+    seconds: 1.2,
   },
   /** From the floor: the plates touch down at the far end. */
   deadlift: {
@@ -423,7 +495,7 @@ export const MOVES = {
     },
     prop: "low",
     yaw: -1.15,
-    tall: 1.2,
+    tall: 1.35,
   },
   pulldown: {
     at: (t) =>
@@ -881,25 +953,30 @@ const BY_MUSCLE: Record<string, MoveName> = {
 
 /** Your own weight, by names that mean something else with equipment. */
 const OWN_RULES: [RegExp, MoveName][] = [
-  [/mountain climber/, "plank"],
+  [/mountain climber|spider crawl/, "plank"],
   [/burpee|push[- ]?ups? to side plank/, "pushup"],
   [/bent-knee hip raise/, "crunch"],
+  [/flutter kick.*\(glutes\)/, "flutter"],
+  [/(kickback|leg lift).*\(glutes\)/, "kickback"],
+  [/hamstring slide/, "thrust"],
   [/rope climb|london bridge/, "pullup"],
   [/\brows?\b/, "under"],
   [
-    /\bhops?\b|bound\b|leap|quick step|shuffle|butt kick|cone|sprint|stride|start technique|wall drill|arm drill/,
+    /\bhops?\b|bound\b|leap|quick step|shuffle|butt kick|cone|sprint|stride|start technique|wall drill|arm drill|claw series/,
     "run",
   ],
 ];
 /** Without equipment, a lift is one of these. The rest need something to push or pull. */
 const OWN_MOVES = new Set<MoveName>([
+  "airhinge",
   "airsquat",
   "calf",
   "crunch",
   "dip",
+  "flutter",
   "hang",
-  "hinge",
   "idle",
+  "kickback",
   "legcurl",
   "lunge",
   "plank",
@@ -920,9 +997,9 @@ const OWN_BY_MUSCLE: Record<string, MoveName> = {
   chest: "pushup",
   forearms: "pullup",
   glutes: "thrust",
-  hamstrings: "hinge",
+  hamstrings: "airhinge",
   lats: "pullup",
-  lower_back: "hinge",
+  lower_back: "airhinge",
   middle_back: "under",
   quadriceps: "airsquat",
   shoulders: "pushup",
@@ -931,6 +1008,17 @@ const OWN_BY_MUSCLE: Record<string, MoveName> = {
 };
 
 const LEGS = new Set(["quadriceps", "abductors", "adductors"]);
+
+/** The name to look for, with the muscle where that decides. */
+function named(
+  exercise: Pick<ExerciseItem, "name" | "primaryMuscles">,
+): string {
+  const main = exercise.primaryMuscles[0] ?? "";
+  // "Kickback" and "crossover" are arm lifts or leg lifts. The muscle tells which.
+  const part =
+    main === "glutes" ? " (glutes)" : LEGS.has(main) ? " (legs)" : "";
+  return exercise.name.toLowerCase() + part;
+}
 
 /** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
 export function moveFor(
@@ -941,23 +1029,20 @@ export function moveFor(
 ): MoveName {
   if (!exercise) return "idle";
   if (exercise.kind === "distanceDuration") return "run";
-  const main = exercise.primaryMuscles[0] ?? "";
-  // "Kickback" and "crossover" are arm lifts or leg lifts. The muscle tells which.
-  const part =
-    main === "glutes" ? " (glutes)" : LEGS.has(main) ? " (legs)" : "";
-  const name = exercise.name.toLowerCase() + part;
+  const name = named(exercise);
   for (const [rule, move] of RULES) if (rule.test(name)) return move;
-  return BY_MUSCLE[main] ?? "idle";
+  return BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
 }
 
 /** The same for a lift with your own weight, so without a bar, a bench press or a machine. */
 export function ownMoveFor(
   exercise: Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">,
 ): MoveName {
-  const name = exercise.name.toLowerCase();
+  const name = named(exercise);
   for (const [rule, move] of OWN_RULES) if (rule.test(name)) return move;
   const move = moveFor(exercise);
   if (move === "squat") return "airsquat";
+  if (move === "hinge") return "airhinge";
   if (OWN_MOVES.has(move)) return move;
   return OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
 }
