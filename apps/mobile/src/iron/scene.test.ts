@@ -14,7 +14,7 @@ import { buildModel, type Model, modelKey } from "./models";
 import { plateSpec } from "./plates";
 import {
   along,
-  barNameX,
+  barNameSpan,
   buildNodes,
   carriedAt,
   farId,
@@ -178,14 +178,17 @@ describe("what fits in the box", () => {
       it("has room for the bar's name between the plates", () => {
         for (const rig of [bar, ez])
           for (const total of [60, 142.5, 320]) {
-            const { nodes, layout } = loadedNodes(rig, total, { at });
-            const x = barNameX(rig, layout, at);
+            // Only the straight bar goes in a rack.
+            const racked = rig === bar && total === 142.5;
+            const { nodes, layout } = loadedNodes(rig, total, { at, racked });
+            const { left, width } = barNameSpan(rig, layout, at);
+            // Its button, which may not cover a plate, and "20 kg bar" in it.
+            expect(width).toBeGreaterThan(64);
             for (const a of areas(nodes, at)) {
               if (!/^p\d/.test(a.id)) continue;
               const far = a.id.endsWith("-far");
-              // "7.5 kg bar" at the largest text it grows to is about 70 wide.
-              if (far) expect(a.x1, a.id).toBeLessThan(x - 35);
-              else expect(a.x0, a.id).toBeGreaterThan(x + 35);
+              if (far) expect(a.x1, a.id).toBeLessThan(left + 1);
+              else expect(a.x0, a.id).toBeGreaterThan(left + width - 1);
             }
           }
         // A rack stands above it.
@@ -220,7 +223,8 @@ describe("a loaded bar", () => {
     const p = toScreen(far, box.width, box.height, EYE);
     expect(at(p.x, p.y + 20)).toMatchObject({ index: 0, far: true });
     // The middle of the bar isn't a plate.
-    expect(at(barNameX(rig, layout, box), box.height - TRAY - 20)).toBeNull();
+    const { left, width } = barNameSpan(rig, layout, box);
+    expect(at(left + width / 2, box.height - TRAY - 20)).toBeNull();
   });
 
   it("keeps a plate in your hand in view", () => {

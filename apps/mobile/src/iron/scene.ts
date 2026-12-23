@@ -371,15 +371,20 @@ export function plateUnder(
   );
 }
 
-/** Where the bar's name goes: in the middle of the gap between the biggest plates. */
-export function barNameX(rig: Rig, l: Layout, box: LoaderBox): number {
+/** Where the bar's name goes: the gap between the biggest plates, so its button never covers one. */
+export function barNameSpan(
+  rig: Rig,
+  l: Layout,
+  box: LoaderBox,
+): { left: number; width: number } {
   const edge = (at: number, side: 1 | -1) => {
     const p = along(l, at);
     const r = (l.size * EYE) / (EYE - p[2]);
     const { x } = toScreen(p, box.width, box.height, EYE);
     return x + side * r * Math.abs(Math.sin(l.rot[1]));
   };
-  return (edge(-shaftOf(rig), 1) + edge(0, -1)) / 2;
+  const left = edge(-shaftOf(rig), 1);
+  return { left, width: edge(0, -1) - left };
 }
 
 const mix = (a: number, b: number, f: number) => a + (b - a) * f;

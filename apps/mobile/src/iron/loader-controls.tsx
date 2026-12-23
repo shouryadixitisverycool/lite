@@ -10,7 +10,7 @@ import { Text, themedStyles } from "@/ui/theme";
 import { type Rig, STACK } from "./load";
 import { PLATES } from "./plates";
 import {
-  barNameX,
+  barNameSpan,
   carriedAt,
   farId,
   type Layout,
@@ -29,7 +29,6 @@ import { usePan } from "./use-pan";
 
 /** A finger that rested this long before it let go wasn't a flick. */
 const RESTED_MS = 80;
-const NAME_WIDTH = 104;
 
 export function Controls({
   rig,
@@ -281,16 +280,14 @@ export function Controls({
           accessibilityRole="button"
           accessibilityLabel={`${loaded.load.bar} ${unit} bar`}
           accessibilityHint="Swaps the bar"
-          style={[
-            styles.barTag,
-            { left: barNameX(rig, l, box) - NAME_WIDTH / 2 },
-          ]}
+          style={[styles.barTag, barNameSpan(rig, l, box)]}
         >
           <Text
             role="small"
             style={styles.barText}
             numberOfLines={1}
             // There's only so much room between the plates.
+            adjustsFontSizeToFit
             maxFontSizeMultiplier={1.3}
           >
             {loaded.load.bar} {unit} bar
@@ -361,7 +358,6 @@ const useStyles = themedStyles((c) => ({
   area: { position: "absolute", left: 0, right: 0, top: 0 },
   barTag: {
     position: "absolute",
-    width: NAME_WIDTH,
     bottom: TRAY - 14,
     minHeight: 48,
     alignItems: "center",
