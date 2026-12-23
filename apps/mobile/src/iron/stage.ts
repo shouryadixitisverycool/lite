@@ -87,9 +87,18 @@ export class Stage implements Layer {
   private dark = 0;
   width = 390;
   height = 844;
-  /** Everything lands at once. */
-  reduced = false;
-  frames = 0;
+  private still = false;
+
+  /** "Remove animations": everything lands at once, also what is already on its way. */
+  set reduced(on: boolean) {
+    this.still = on;
+    if (!on) return;
+    for (const [id, node] of this.nodes) {
+      if (node.leaving) this.nodes.delete(id);
+      else this.land(node);
+    }
+    this.wake();
+  }
 
   attach(gl: WebGL2RenderingContext): void {
     this.use(new Renderer(gl));
@@ -150,11 +159,10 @@ export class Stage implements Layer {
         seated: !spec.from,
       };
       this.nodes.set(spec.id, node);
-      if (this.still) this.snap(node);
     }
     for (const [id, node] of this.nodes) {
       if (wanted.has(id)) continue;
-      if (this.still) {
+      if (this.still || !this.renderer) {
         this.nodes.delete(id);
         continue;
       }
@@ -162,17 +170,13 @@ export class Stage implements Layer {
       node.held = null;
       this.aim(node);
     }
-    if (this.still) for (const n of this.nodes.values()) this.settle(n);
+    if (this.still) for (const n of this.nodes.values()) this.land(n);
     this.wake();
   }
 
   /** Empties the floor, for the next screen. */
   reset(): void {
     this.nodes.clear();
-  }
-
-  private get still() {
-    return this.reduced || this.renderer === null;
   }
 
   private aim(node: Node): void {
@@ -185,20 +189,23 @@ export class Stage implements Layer {
     node.springs.forEach((s, i) => {
       s.to = t[i] as number;
     });
-    if (this.still) this.snap(node);
   }
 
-  private snap(node: Node): void {
+  private land(node: Node): void {
     for (const s of node.springs) {
       s.x = s.to;
       s.v = 0;
     }
+    this.settle(node);
   }
 
   private settle(node: Node): void {
-    if (node.seated) return;
+    // In your hand it hasn't landed yet.
+    if (node.seated || node.held) return;
     node.seated = true;
-    node.spec.onSeat?.();
+    const { onSeat } = node.spec;
+    // Outside the frame, so a mistake in a screen isn't taken for broken 3D.
+    if (onSeat) queueMicrotask(onSeat);
   }
 
   /** A finger has it: follow these values closely instead of the screen's. */
@@ -207,6 +214,7 @@ export class Stage implements Layer {
     if (!n) return;
     n.held = { ...n.held, ...pose };
     this.aim(n);
+    if (this.still) this.land(n);
     this.wake();
   }
 
@@ -216,6 +224,7 @@ export class Stage implements Layer {
     if (!n) return;
     n.held = null;
     this.aim(n);
+    if (this.still) this.land(n);
     this.wake();
   }
 
@@ -305,7 +314,6 @@ export class Stage implements Layer {
   paint(): void {
     const { renderer } = this;
     if (!renderer) return;
-    this.frames++;
     const items: DrawItem[] = [];
     const shadows: ShadowItem[] = [];
     for (const n of this.nodes.values()) {

@@ -270,7 +270,8 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
     const s = gl.createShader(type) as WebGLShader;
     gl.shaderSource(s, source);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    // No answer at all means the context is gone. A new one is on its way.
+    if (gl.getShaderParameter(s, gl.COMPILE_STATUS) === false)
       throw new Error(`stage shader: ${gl.getShaderInfoLog(s) ?? "failed"}`);
     return s;
   };
@@ -278,7 +279,7 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   gl.attachShader(p, make(gl.VERTEX_SHADER, vs));
   gl.attachShader(p, make(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+  if (gl.getProgramParameter(p, gl.LINK_STATUS) === false)
     throw new Error(`stage program: ${gl.getProgramInfoLog(p) ?? "failed"}`);
   return p;
 }

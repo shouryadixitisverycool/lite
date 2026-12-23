@@ -35,6 +35,7 @@ export function StageBox({
   nodes,
   ground,
   style,
+  testID,
   children,
 }: {
   /** The equipment, in this box's own pixels. Memoize it. */
@@ -42,6 +43,7 @@ export function StageBox({
   /** The colour behind it, the page's unless it sits on something else. */
   ground?: string;
   style?: StyleProp<ViewStyle>;
+  testID?: string;
   children?: ReactNode;
 }) {
   const c = useColors();
@@ -78,14 +80,16 @@ export function StageBox({
   }, [focused, nodes]);
   return (
     <View
+      testID={testID}
       style={[styles.box, { backgroundColor: color }, style]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         setSize({ width, height });
       }}
     >
-      {focused && works && (
-        <Guard>
+      {focused && works && size.width > 0 && size.height > 0 && (
+        // Android keeps the first size of a GL view, so a new size is a new view.
+        <Guard key={`${size.width}x${size.height}`}>
           <View
             style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
             accessibilityElementsHidden

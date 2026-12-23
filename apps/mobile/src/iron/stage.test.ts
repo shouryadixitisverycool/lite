@@ -18,6 +18,8 @@ const plate = (over: Partial<NodeSpec> = {}): NodeSpec => ({
   pos: [100, 200, 0],
   ...over,
 });
+/** `onSeat` runs just after the frame. */
+const landed = () => Promise.resolve();
 const run = (s: Stage, seconds: number) => {
   let state = "moving";
   for (let t = 0; t < seconds; t += 1 / 60) state = s.advance(1 / 60);
@@ -37,7 +39,7 @@ describe("stage", () => {
     expect(s.pose("p")?.pos).toEqual([300, 200, 0]);
   });
 
-  it("lands once, and again when a carried plate gets its seat", () => {
+  it("lands once, and again when a carried plate gets its seat", async () => {
     const s = live();
     const seat = vi.fn();
     s.set([plate({ from: { pos: [100, 700, 0] } })]);
@@ -47,9 +49,11 @@ describe("stage", () => {
     expect(seat).not.toHaveBeenCalled();
     s.release("p");
     run(s, 3);
+    await landed();
     expect(seat).toHaveBeenCalledTimes(1);
     s.set([plate({ onSeat: seat, pos: [150, 200, 0] })]);
     run(s, 3);
+    await landed();
     expect(seat).toHaveBeenCalledTimes(1);
   });
 
@@ -85,15 +89,56 @@ describe("stage", () => {
     expect(s.pose("p")?.fade).toBe(1);
   });
 
-  it("puts everything in place at once with reduced motion", () => {
+  it("puts everything in place at once with reduced motion", async () => {
     const s = live();
     s.reduced = true;
     const seat = vi.fn();
     s.set([plate({ from: { pos: [0, 0, 0] }, onSeat: seat })]);
     expect(s.pose("p")?.pos).toEqual([100, 200, 0]);
+    await landed();
     expect(seat).toHaveBeenCalledTimes(1);
     s.set([]);
     expect(s.pose("p")).toBeNull();
+  });
+
+  it("waits for the GL view before anything enters", async () => {
+    const s = new Stage();
+    const seat = vi.fn();
+    s.set([plate({ from: { pos: [100, 700, 0] }, onSeat: seat })]);
+    await landed();
+    expect(s.pose("p")?.pos[1]).toBe(700);
+    expect(seat).not.toHaveBeenCalled();
+    s.use(fakeRenderer());
+    run(s, 3);
+    await landed();
+    expect(seat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    "doesn't land in your hand (reduced motion %s)",
+    async (reduced) => {
+      const s = live();
+      s.reduced = reduced;
+      const seat = vi.fn();
+      s.set([plate()]);
+      s.hold("p", { pos: [200, 300, 0] });
+      s.set([plate({ onSeat: seat })]);
+      run(s, 1);
+      await landed();
+      expect(seat).not.toHaveBeenCalled();
+      expect(s.pose("p")?.pos[0]).toBeCloseTo(200, 0);
+      s.release("p");
+      run(s, 3);
+      await landed();
+      expect(seat).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stops what is moving when animations are turned off", () => {
+    const s = live();
+    s.set([plate({ from: { pos: [100, 700, 0] } })]);
+    s.reduced = true;
+    expect(s.pose("p")?.pos).toEqual([100, 200, 0]);
   });
 
   it("asks for frames only while something moves", () => {

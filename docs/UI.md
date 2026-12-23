@@ -129,7 +129,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
 - With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
 - It draws only while something moves. A still screen costs nothing.
-- The box keeps one size. Android doesn't resize the drawing with the view.
+- Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.
 
 ## Rest timer
