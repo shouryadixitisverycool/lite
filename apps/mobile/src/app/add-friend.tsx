@@ -1,5 +1,5 @@
 import type { AcceptInviteResponse } from "@lite/core";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -42,6 +42,7 @@ type Created<T> =
 export default function AddFriendSheet() {
   const styles = useStyles();
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
   const focused = useIsFocused();
@@ -55,7 +56,7 @@ export default function AddFriendSheet() {
   const meet = (f: Friend) => {
     setFriend(f);
     // The answer can come after you've left, when the keyboard is another screen's.
-    if (!scroll.current) return;
+    if (!scroll.current || !navigation.isFocused()) return;
     Keyboard.dismiss();
     scroll.current.scrollTo({ y: 0 });
     AccessibilityInfo.announceForAccessibility(nowFriends(f));
