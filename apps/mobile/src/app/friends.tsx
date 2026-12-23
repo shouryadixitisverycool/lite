@@ -43,6 +43,7 @@ import {
   LiveDot,
   Note,
   ReactionChip,
+  ReactionPicker,
   SectionTitle,
   Segmented,
   TagRow,
@@ -233,7 +234,7 @@ export default function FriendsScreen() {
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
   const openProfile = (userId: string) =>
     router.push({ pathname: "/friend/[userId]", params: { userId } });
-  const reactionsFor = (list: readonly { ownerId: string }[]) =>
+  const reactionsFor: Summarize = (list) =>
     reactionSummary(list, app.ownerId, overview.ownerNames);
   const reactions = view.reactions.filter((r) => !removedIds.has(r.reactorId));
   const activityItems = view.activity.items.filter(
@@ -305,7 +306,7 @@ export default function FriendsScreen() {
               ))}
               {reactions.length > 0 && (
                 <>
-                  <SectionTitle title="Claps on your PRs" />
+                  <SectionTitle title="Reactions to your PRs" />
                   <IncomingReactions
                     reactions={reactions}
                     unit={app.weightUnit}
@@ -410,8 +411,8 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
     <View style={styles.empty}>
       <Text role="heading">No friends yet</Text>
       <Text role="small">
-        Invite a friend to see when they train, follow their sets live and clap
-        for their PRs.
+        Invite a friend to see when they train, follow their sets live and react
+        to their workouts.
       </Text>
       <Button label="Invite a friend" kind="primary" onPress={onAdd} />
     </View>
@@ -419,10 +420,10 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
 }
 
 type Summarize = (
-  list: readonly { ownerId: string }[],
+  list: Parameters<typeof reactionSummary>[0],
 ) => ReturnType<typeof reactionSummary>;
 
-/** A friend's PR sets, each with a one-tap reaction. */
+/** A friend's PR sets, each with its reactions. */
 function PrRows({
   friend,
   workoutId,
@@ -441,6 +442,7 @@ function PrRows({
   onReact: (target: ReactionTarget) => void;
 }) {
   const styles = useStyles();
+  const [open, setOpen] = useState<Uuid | null>(null);
   const name = friend.owner.displayName;
   return prSets.map(({ set, exerciseId, reactions: list }) => {
     const exercise = exerciseId
@@ -448,24 +450,36 @@ function PrRows({
       : null;
     const value = setValueLabel(set, unit);
     const label = [exercise, value].filter(Boolean).join(" ");
+    const summary = reactions(list);
     return (
-      <View key={set.id} style={styles.prRow}>
-        {/* The name gives way before the numbers, which are the point. */}
-        <Text style={styles.prText}>
-          New best {exercise}
-          {value ? <Text style={styles.prValue}> {value}</Text> : null}
-        </Text>
-        <ReactionChip
-          label={`${name}'s ${label} PR`}
-          summary={reactions(list)}
-          onPress={() =>
-            onReact({
-              targetOwnerId: friend.owner.userId,
-              workoutId,
-              setId: set.id,
-            })
-          }
-        />
+      <View key={set.id}>
+        <View style={styles.prRow}>
+          {/* The name gives way before the numbers, which are the point. */}
+          <Text style={styles.prText}>
+            New best {exercise}
+            {value ? <Text style={styles.prValue}> {value}</Text> : null}
+          </Text>
+          <ReactionChip
+            label={`${name}'s ${label} PR`}
+            summary={summary}
+            open={open === set.id}
+            onPress={() => setOpen(open === set.id ? null : set.id)}
+          />
+        </View>
+        {open === set.id && (
+          <ReactionPicker
+            summary={summary}
+            onPick={(emoji) => {
+              setOpen(null);
+              onReact({
+                targetOwnerId: friend.owner.userId,
+                workoutId,
+                setId: set.id,
+                emoji,
+              });
+            }}
+          />
+        )}
       </View>
     );
   });
@@ -662,7 +676,7 @@ interface ReactionGroup {
   names: string[];
 }
 
-/** Reactions on the same set, newest set first, so three claps make one row. */
+/** Reactions on the same set, newest set first, so three reactions make one row. */
 function groupReactions(list: readonly IncomingReaction[]): ReactionGroup[] {
   const bySet = new Map<Uuid, ReactionGroup>();
   for (const r of list) {
@@ -674,7 +688,7 @@ function groupReactions(list: readonly IncomingReaction[]): ReactionGroup[] {
   return [...bySet.values()];
 }
 
-/** Friends' claps on your own PR sets, newest first (readIncomingReactions). */
+/** Friends' reactions to your own PR sets, newest first (readIncomingReactions). */
 function IncomingReactions({
   reactions,
   unit,
@@ -705,11 +719,11 @@ function IncomingReactions({
             key={setId}
             style={[styles.reactionRow, i > 0 && styles.divider]}
             accessible
-            accessibilityLabel={`${who} clapped your ${what}${kind ? ` ${prKindLabel(kind)}` : ""}`}
+            accessibilityLabel={`${who} reacted to your ${what}${kind ? ` ${prKindLabel(kind)}` : ""}`}
           >
             <View style={styles.reactionBody}>
               <Text numberOfLines={2}>
-                <Text style={styles.reactionWho}>{who}</Text> clapped your{" "}
+                <Text style={styles.reactionWho}>{who}</Text> reacted to your{" "}
                 {exercise}
               </Text>
               <Text role="small" numberOfLines={1}>

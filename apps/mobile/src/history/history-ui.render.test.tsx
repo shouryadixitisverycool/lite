@@ -379,8 +379,15 @@ describe("home, history and progress", () => {
       ownerId,
       updatedAt: ago(60 - i),
       setId: benchSet.id,
-      emoji: "👏",
+      emoji: i === 0 ? "👏" : "🔥",
     }));
+    push.reactions.push({
+      id: nextUuid(),
+      ownerId: MIRA,
+      updatedAt: ago(50),
+      setId: null,
+      emoji: "💪",
+    });
     return { push, pull, legs, old, benchSet };
   }
 
@@ -413,22 +420,22 @@ describe("home, history and progress", () => {
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Old bench, / })).toBeNull();
 
-    // Both claps on one set make one row, and it opens that workout.
+    // Both reactions on one set make one row, and it opens that workout.
     const reaction = screen.getByRole("button", {
-      name: `Jun and Mira clapped your ${BENCH_NAME} 100 kg × 5`,
+      name: `Jun and Mira reacted to your ${BENCH_NAME} 100 kg × 5`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     expect(await screen.findByLabelText("Workout title")).toBeTruthy();
-    // Oldest clap first on the set itself.
+    // Oldest first on the set itself.
     expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
+      screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
     ).toBeTruthy();
   });
 
-  it("shows the time of a clapped Plank on Home", async () => {
+  it("shows the time of a Plank someone reacted to on Home", async () => {
     const w = finished("Core", 1, [[exerciseId("Plank"), 0, 0]]);
     const only = w.entries[0]?.sets[0];
     if (!only) throw new Error("fixture");
@@ -446,7 +453,7 @@ describe("home, history and progress", () => {
     await open("/");
     expect(
       await screen.findByRole("button", {
-        name: "Mira clapped your Plank 1:35",
+        name: "Mira reacted to your Plank 1:35",
       }),
     ).toBeTruthy();
   });
@@ -608,12 +615,14 @@ describe("home, history and progress", () => {
       ).toEqual({ notes: "Felt strong" }),
     );
 
+    // The reaction to the whole workout sits under its numbers.
+    expect(screen.getByLabelText("Mira reacted 💪")).toBeTruthy();
     expect(screen.getByText("vs last time")).toBeTruthy();
     expect(screen.getByLabelText(/^Sets [+−±]\d+$/)).toBeTruthy();
     expect(screen.getByLabelText(/^Volume [+−±]/)).toBeTruthy();
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
     expect(
-      screen.getByLabelText("Mira and Jun reacted to this set"),
+      screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
     ).toBeTruthy();
     // Bench beat the old 90 kg session, so its set holds PRs, shown old to new.
     expect(

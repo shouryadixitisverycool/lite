@@ -325,22 +325,13 @@ export function weightOrDash(grams: number | null, unit: WeightUnit): string {
   return grams !== null && grams > 0 ? formatWeight(grams, unit) : "–";
 }
 
-/** Who reacted, from detail reactions: "Mira", "Mira and Jun", "Mira, Jun and Sam". */
-export function reactorNames(
-  reactions: readonly { displayName: string | null }[],
-): string {
-  const names = reactions.map((r) => r.displayName?.trim() || "Friend");
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
 export interface ReactionGroup<R> {
   setId: string;
   first: R;
   names: string[];
 }
 
-/** Reactions on the same set as one row, newest set first, so three claps read as one line. */
+/** Reactions on the same set as one row, newest set first, so three reactions read as one line. */
 export function groupReactionsBySet<
   R extends { setId: string; displayName: string | null },
 >(list: readonly R[]): ReactionGroup<R>[] {

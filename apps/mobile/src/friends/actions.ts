@@ -1,4 +1,4 @@
-import { toggleReaction, type Uuid } from "@lite/core";
+import { type ReactionEmoji, toggleReaction, type Uuid } from "@lite/core";
 import {
   useCallback,
   useEffect,
@@ -15,21 +15,25 @@ import { acceptFriendInvite, getFriendInvite, unfriendUser } from "./client";
 export interface ReactionTarget {
   targetOwnerId: Uuid;
   workoutId: Uuid;
-  setId: Uuid;
+  /** Null for the whole workout. */
+  setId: Uuid | null;
+  /** Your own emoji again takes it back, another one replaces it. */
+  emoji: ReactionEmoji;
 }
 
 /**
- * Returns a function that toggles your reaction on a friend's set in one
- * local transaction, then marks sync dirty and calls `onChanged` to re-read.
- * A second tap on the same set while the first is saving is dropped.
+ * Returns a function that toggles your reaction on a friend's workout or set
+ * in one local transaction, then marks sync dirty and calls `onChanged` to
+ * re-read. A second tap on the same one while the first is saving is dropped.
  */
 export function useToggleReaction(onChanged: () => unknown) {
   const app = useAppStore();
   const saving = useRef(new Set<Uuid>());
   return useCallback(
     (target: ReactionTarget) => {
-      if (saving.current.has(target.setId)) return;
-      saving.current.add(target.setId);
+      const key = target.setId ?? target.workoutId;
+      if (saving.current.has(key)) return;
+      saving.current.add(key);
       void app.store
         .transaction((tx) =>
           toggleReaction(tx, app.writer, { ownerId: app.ownerId, ...target }),
@@ -43,7 +47,7 @@ export function useToggleReaction(onChanged: () => unknown) {
           },
           (e: unknown) => Alert.alert("Couldn't save reaction", String(e)),
         )
-        .finally(() => saving.current.delete(target.setId));
+        .finally(() => saving.current.delete(key));
     },
     [app, onChanged],
   );

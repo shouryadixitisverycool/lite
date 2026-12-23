@@ -11,6 +11,8 @@ import {
 const MIRA: Uuid = "00000000-0000-7000-8000-00000000f001";
 const JUN: Uuid = "00000000-0000-7000-8000-00000000f002";
 const NOA: Uuid = "00000000-0000-7000-8000-00000000f003";
+/** Jun's friend, not yours: a name on Jun's workouts and nothing else. */
+const DEE: Uuid = "00000000-0000-7000-8000-00000000f005";
 const ZERCHER: Uuid = "00000000-0000-7000-8000-00000000f004";
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-0f${n.toString(16).padStart(10, "0")}`;
@@ -270,7 +272,7 @@ export async function seedFakeFriends(
   }
 
   let n = 0x10;
-  const selfPrSets: { workoutId: Uuid; setId: Uuid }[] = [];
+  const prSets: { ownerId: Uuid; workoutId: Uuid; setId: Uuid }[] = [];
   for (const w of workouts) {
     const workoutId = id(n++);
     const finished = w.minutes === null ? null : w.started - w.minutes;
@@ -321,30 +323,35 @@ export async function seedFakeFriends(
           syncError: false,
         };
         await tx.upsertSet(set);
-        if (pr && w.ownerId === selfId)
-          selfPrSets.push({ workoutId, setId: set.id });
+        if (pr) prSets.push({ ownerId: w.ownerId, workoutId, setId: set.id });
       }
     }
   }
 
-  // Friends clapping for your PRs, so the reactions card has something to show.
-  const clappers: [Uuid, number][] = [
-    [JUN, 0],
-    [MIRA, 0],
-    [MIRA, 1],
-    [JUN, 2],
+  // Reactions to your PRs, to one of your whole workouts and to Jun's latest.
+  await tx.upsertPeople([{ userId: DEE, displayName: "Dee" }]);
+  const mine = prSets.filter((p) => p.ownerId === selfId);
+  const juns = prSets.find((p) => p.ownerId === JUN);
+  const seeds: [Uuid, (typeof prSets)[number] | undefined, string, "set"?][] = [
+    [JUN, mine[0], "👏", "set"],
+    [MIRA, mine[0], "🔥", "set"],
+    [MIRA, mine[1], "👏", "set"],
+    [JUN, mine[2], "💪", "set"],
+    [MIRA, mine[0], "💪"],
+    [MIRA, juns, "🔥"],
+    [DEE, juns, "👏"],
+    [DEE, juns, "🤯", "set"],
   ];
-  for (const [k, [ownerId, which]] of clappers.entries()) {
-    const target = selfPrSets[which];
+  for (const [k, [ownerId, target, emoji, on]] of seeds.entries()) {
     if (!target) continue;
     await tx.upsertReaction({
       id: id(0xff000 + k),
       ownerId,
-      targetOwnerId: selfId,
+      targetOwnerId: target.ownerId,
       updatedAt: ago(30 + k * 90),
       workoutId: target.workoutId,
-      setId: target.setId,
-      emoji: "👏",
+      setId: on === "set" ? target.setId : null,
+      emoji,
       removed: false,
       syncError: false,
     });

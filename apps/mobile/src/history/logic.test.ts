@@ -16,7 +16,6 @@ import {
   otherMonthLabel,
   prBadgeLabel,
   prBannerTitle,
-  reactorNames,
   restLabel,
   roundOneRm,
   shortDateLabel,
@@ -213,7 +212,7 @@ describe("numbers", () => {
 });
 
 describe("reactions", () => {
-  it("groups claps by set and names friends without repeats", () => {
+  it("groups reactions by set and names friends without repeats", () => {
     const groups = groupReactionsBySet([
       { setId: "s1", displayName: "Mira" },
       { setId: "s2", displayName: null },
@@ -224,13 +223,6 @@ describe("reactions", () => {
       ["s1", ["Mira", "Jun"]],
       ["s2", ["Friend"]],
     ]);
-    expect(
-      reactorNames([
-        { displayName: "Mira" },
-        { displayName: "Jun" },
-        { displayName: " " },
-      ]),
-    ).toBe("Mira, Jun and Friend");
   });
 });
 

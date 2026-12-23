@@ -144,7 +144,7 @@ export function WorkoutSummaryRow({
     durationLabel(workout.durationMs),
     volumeLabel(workout.totalVolumeG, unit),
     workout.reactionCount > 0
-      ? countLabel(workout.reactionCount, "clap")
+      ? countLabel(workout.reactionCount, "reaction")
       : null,
   ].filter(Boolean);
   const shown = workout.exercisesPreview.slice(0, maxExercises);
