@@ -67,7 +67,7 @@ Then:
 
 - `push.go`: a `look` case in the profile patch. The flag that tells friends about a new name covers a new look too.
 - `pull.go`: `look` in the two `owners` queries and in the profile row.
-- `push.go` again: when the server refuses a profile op it sends back the current profile, from a query of its own (`loadCurrent` for `EntityProfile`). That query needs `look` too. Without it the reply would say `look: null`, and the app would clear a real look.
+- `push.go` again: when the server refuses a profile op it sends back the current profile, from a query of its own (`loadCurrentForRejection` for `EntityProfile`). That query needs `look` too. Without it the reply would say `look: null`, and the app would clear a real look.
 - `types.go`: the field on `Profile` and `Owner`, sent as `null` when empty rather than left out.
 - `docs/sync/`: `data-model.md`, `push-pull.md`, `social.md`, `server.md`, and the line in `sync-protocol.md` that says `routine.weekdays` is the only field that waits.
 
@@ -123,7 +123,7 @@ Neither body is chosen to begin with. Tapping straight through can't make anyone
 
 Up close, yes. The eight starter faces are clearly eight people.
 
-On the Friends screen a head is about 22 points wide. Hair, skin, beard, glasses and shirt colour do all the work there, and four people are easy to tell apart. Eyes, noses, mouths and head shapes don't show at that size. Four people with one skin and one haircut look like the same person in different shirts. Head shapes are subtle even up close.
+On the Friends screen a head is about 18 points wide. Hair, skin, beard, glasses and shirt colour do all the work there, and four people are easy to tell apart. Eyes, noses, mouths and head shapes don't show at that size. Four people with one skin and one haircut look like the same person in different shirts. Head shapes are subtle even up close.
 
 A small portrait beside each name on the Friends screen would fix that, since faces would show where people read names. It needs the user's say, because another branch owns that screen.
 
