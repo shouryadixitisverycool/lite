@@ -487,6 +487,22 @@ describe("exercise picker and custom exercises", () => {
     expect(tell).not.toHaveBeenCalled();
   });
 
+  it("goes to the exercise you add once the one before it is done", async () => {
+    await startWorkout();
+    const add = async (name: string) => {
+      await fireEvent.changeText(await openPicker(), name);
+      await fireEvent.press(await findButton(row(name)));
+      expect(await screen.findByRole("tab", { name })).toBeSelected();
+      expect(button("Set 1 done")).toBeTruthy();
+    };
+    await add(BENCH.name);
+    await fireEvent.press(button("One rep more"));
+    await fireEvent.press(button("Set 1 done"));
+    await findButton("Set 1 not done");
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    await add("Barbell Squat");
+  });
+
   it("creates a custom exercise from a search, adds it, edits it, archives and unarchives it", async () => {
     const router = await startWorkout();
     const search = await openPicker();

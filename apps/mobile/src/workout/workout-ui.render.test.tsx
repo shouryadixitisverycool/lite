@@ -699,6 +699,26 @@ describe("active workout", () => {
     await expectProgress("0 of 2 sets done");
   });
 
+  it("moves on when you delete an exercise's last open set", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    await userEvent.accessibilityAction(
+      button(/^Set 3, Normal, /),
+      "longpress",
+    );
+    await fireEvent.press(button("Delete set"));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: ROW_NAME })).toBeSelected(),
+    );
+    expect(button("Set 1 done")).toBeTruthy();
+
+    // You can still go back and look.
+    await fireEvent.press(screen.getByRole("tab", { name: BENCH_NAME }));
+    expect(screen.getByRole("tab", { name: BENCH_NAME })).toBeSelected();
+    expect(button("Set 2 not done")).toBeTruthy();
+  });
+
   it("asks before removing an exercise with logged sets", async () => {
     await open();
     // A note typed but never blurred goes with the exercise, without an error.

@@ -78,7 +78,7 @@ Web preview is strictly for UI inspection and screenshots. Real server sync, nat
 
 ## The stage
 
-Every screen sits on one 3D view (`src/iron/stage-view.tsx`), drawn with WebGL through `expo-gl`. A screen passes `useStage` a list of objects with ids, models, positions and sizes. When the list changes, or you move to another screen, objects with the same id move to their new place, new ones come in and the others leave. The loop stops when nothing moves, and with reduced motion on, objects go straight to their place.
+Every screen sits on one 3D view (`src/iron/stage-view.tsx`), drawn with WebGL through `expo-gl`. A screen passes `useStage` a list of objects with ids, models, positions and sizes. When the list changes, or you move to another screen, objects with the same id move to their new place, new ones come in and the others leave. An object that moves by itself has a `drive`, and `driveUntil` says when it's finished. Parts of a screen add their own objects with `useStagePart`. The loop stops when nothing moves, and with reduced motion on, objects go straight to their place.
 
 - `src/iron/models.ts` builds the meshes and `src/iron/renderer.ts` draws them. There are no model or texture files.
 - `src/iron/load.ts` works out which plates, dumbbells or stack pin make a weight. It has no drawing code, so test it with `pnpm test`.

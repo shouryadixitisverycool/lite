@@ -55,25 +55,6 @@ jest.mock("@/iron/sheet", () => {
   };
 });
 
-jest.mock("@lite/core", () => {
-  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
-  return {
-    ...actual,
-    previewHevyCsvImport: (
-      text: string,
-      options: Parameters<typeof actual.previewHevyCsvImport>[1],
-    ) =>
-      actual.previewHevyCsvImport(text, {
-        ...options,
-        // One workout per transaction, so there's a yield between workouts.
-        maxRowsPerTransaction: 1,
-        yieldToUi: async () => {
-          if (mockImportGate) await mockImportGate;
-        },
-      }),
-  };
-});
-
 // When set, the Locker can't read, so a test can see it say so.
 let mockFailDiagnostics = false;
 
@@ -87,6 +68,18 @@ jest.mock("@lite/core", () => {
       if (mockFailDiagnostics) throw new Error("disk I/O error");
       return actual.readSyncDiagnostics(...args);
     },
+    previewHevyCsvImport: (
+      text: string,
+      options: Parameters<typeof actual.previewHevyCsvImport>[1],
+    ) =>
+      actual.previewHevyCsvImport(text, {
+        ...options,
+        // One workout per transaction, so there's a yield between workouts.
+        maxRowsPerTransaction: 1,
+        yieldToUi: async () => {
+          if (mockImportGate) await mockImportGate;
+        },
+      }),
   };
 });
 

@@ -36,6 +36,7 @@ import { type NodeSpec, stage } from "@/iron/stage";
 import { usePan } from "@/iron/use-pan";
 import { useStage } from "@/iron/use-stage";
 import { confirmAction, notify } from "@/settings/confirm";
+import { useMounted } from "@/settings/hooks";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useBack } from "@/ui/use-back";
@@ -106,16 +107,20 @@ export function WorkoutScreen({
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   const busy = useRef(false);
+  const mounted = useMounted();
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => clearTimeout(settle.current ?? undefined), []);
+  const unsettle = () => {
+    clearTimeout(settle.current ?? undefined);
+    settle.current = null;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it closes
+  useEffect(() => unsettle, []);
   const pressedAt = useRef(0);
-  const entries = useRef(view.entries);
-  entries.current = view.entries;
   // Counts the times you took over, so a set that's still landing leaves your pick alone.
   const hands = useRef(0);
   const takeOver = () => {
     hands.current++;
-    clearTimeout(settle.current ?? undefined);
+    unsettle();
   };
 
   const write = (
@@ -261,16 +266,9 @@ export function WorkoutScreen({
       }
     : null;
 
-  /** Stay with an exercise while it has sets left, then follow the workout on. */
-  const moveOn = (entryId: string) => {
-    const open = (e: EntryView) => e.sets.some((s) => s.completedAt === null);
-    const here = entries.current.find((e) => e.id === entryId);
-    if (!(here && open(here)) && entries.current.some(open)) setAt(null);
-  };
-
   const park = () => {
     // Left before the bar settled, so it settles now.
-    if (entry && !at?.setId) moveOn(entry.id);
+    if (settle.current && entry) setAt({ entryId: entry.id, setId: null });
     loader.flush();
     drafts.flush();
     Haptic.rack(heft(loader.grams) * 0.6);
@@ -303,7 +301,10 @@ export function WorkoutScreen({
       // The bell belongs to the lift you've left.
       setPr(null);
     }
-    setAt({ entryId: to.id, setId });
+    // Without a set in hand, a finished exercise would send you on to the next.
+    const finished = to.sets.every((s) => s.completedAt !== null);
+    const last = finished ? (to.sets.at(-1)?.id ?? null) : null;
+    setAt({ entryId: to.id, setId: setId ?? last });
   };
 
   /** The one action. The bar drops and buzzes at once; the save happens behind it. */
@@ -335,12 +336,21 @@ export function WorkoutScreen({
       Haptic.rack(heft(loader.grams));
       setMode("racked");
       const out: { earned: PrKind[] | null } = { earned: null };
+      const from = getSession().at;
+      const left = entry.sets.some(
+        (s) => s.id !== set.id && s.completedAt === null,
+      );
       // Null: a second tap on a set that was already done. No bell, no new rest.
       const rested = () => {
-        if (out.earned !== null)
-          setSession({
-            rest: seconds === null ? null : startRest(Date.now(), seconds),
-          });
+        if (out.earned === null) return;
+        setSession({
+          rest: seconds === null ? null : startRest(Date.now(), seconds),
+        });
+        // You've picked something else since.
+        if (getSession().at !== from) return;
+        // An exercise's last set stays in the rack for a moment before the workout moves on.
+        const linger = !left && mounted.current && hands.current === hand;
+        setAt({ entryId: entry.id, setId: linger ? set.id : null });
       };
       const saved = await write(async (tx) => {
         // What's on the bar is what's logged, also when there was no last time to fill it in.
@@ -358,17 +368,17 @@ export function WorkoutScreen({
         Haptic.bell();
         setPr({ setId: set.id, kinds: out.earned, at: Date.now() });
       }
-      // You've already picked something else, or picked up a plate.
-      if (hands.current !== hand) {
+      const settled = () => {
+        settle.current = null;
         if (getSession().at?.setId === set.id)
           setAt({ entryId: entry.id, setId: null });
-        return;
-      }
+      };
+      // You've already left, picked something else, or picked up a plate.
+      if (!mounted.current || hands.current !== hand) return settled();
       settle.current = setTimeout(() => {
-        moveOn(entry.id);
+        settled();
         setMode(seconds === null ? "front" : "back");
       }, RACKED_MS);
-      setAt({ entryId: entry.id, setId: null });
     } finally {
       busy.current = false;
     }
@@ -455,6 +465,8 @@ export function WorkoutScreen({
   const add = () => {
     setSheet(null);
     loader.flush();
+    // Done here, so you come back to what you add.
+    if (done && entry) setAt({ entryId: entry.id, setId: null });
     router.push({ pathname: "/exercises", params: { workoutId: view.id } });
   };
 

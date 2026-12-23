@@ -79,6 +79,8 @@ export function carried(
 /**
  * The exercise and set in front of you, and what's on the bar: the ones you
  * picked, or the next set to do. The workout, home and the rail all ask this.
+ * An exercise picked without a set holds you while it has sets left, then the
+ * workout moves on. To look back at a finished one, pick one of its sets.
  */
 export function inFront<
   S extends PlannedSet,
@@ -99,10 +101,12 @@ export function inFront<
   reps: number;
 } {
   const open = (s: S) => s.completedAt === null;
+  const picked = entries.find((e) => e.id === at?.entryId);
+  const next = entries.find((e) => e.sets.some(open));
+  const finished =
+    !at?.setId && !!picked?.sets.length && !picked.sets.some(open);
   const entry =
-    entries.find((e) => e.id === at?.entryId) ??
-    entries.find((e) => e.sets.some(open)) ??
-    entries.at(-1);
+    (finished ? (next ?? picked) : picked) ?? next ?? entries.at(-1);
   const set =
     entry?.sets.find((s) => s.id === at?.setId) ??
     entry?.sets.find(open) ??

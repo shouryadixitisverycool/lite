@@ -40,7 +40,17 @@ describe("inFront", () => {
   it("stays on what you picked", () => {
     expect(at("row")).toEqual(["row", "r1", 40_000, 10]);
     expect(at("bench", "b1")).toEqual(["bench", "b1", 65_000, 8]);
-    expect(at("curl")).toEqual(["curl", "c1", 20_000, 12]);
+    expect(at("curl", "c1")).toEqual(["curl", "c1", 20_000, 12]);
+  });
+
+  it("moves on from a finished exercise, unless nothing is left or it has no sets yet", () => {
+    expect(at("curl").slice(0, 2)).toEqual(["bench", "b2"]);
+    const curl = { id: "curl", lastTime: [], sets: [set("c1", "then")] };
+    const bare = { id: "bare", lastTime: [], sets: [] };
+    const front = (id: string, ...list: (typeof curl)[]) =>
+      inFront(list, { entryId: id, setId: null }).entry?.id;
+    expect(front("curl", curl)).toBe("curl");
+    expect(front("bare", ...[entries[0] as typeof curl, bare])).toBe("bare");
   });
 
   it("goes back to the next set when your pick is gone", () => {
