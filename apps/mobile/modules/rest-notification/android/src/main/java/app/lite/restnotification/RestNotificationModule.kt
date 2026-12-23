@@ -1,5 +1,11 @@
 package app.lite.restnotification
 
+import android.app.AlarmManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import io.github.expo.modules.v2.ExpoModule
 import io.github.expo.modules.v2.JS
 import io.github.expo.modules.v2.Module
@@ -11,16 +17,51 @@ class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest before it. Times are epoch ms:
    * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`. `label` names the set.
+   * `began` says a phase just began with the app in front. True when the notification vibrates for it.
    */
   @JS
-  fun show(startedAt: Double, endsAt: Double, overAt: Double, goneAt: Double, countUp: Boolean, label: String) =
-    RestAlerts.set(
-      reactContext,
-      Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label)
-    )
+  fun show(
+    startedAt: Double,
+    endsAt: Double,
+    overAt: Double,
+    goneAt: Double,
+    countUp: Boolean,
+    label: String,
+    began: Boolean
+  ): Boolean = RestAlerts.set(
+    reactContext,
+    Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label),
+    began
+  )
 
   @JS
-  fun hide() = RestAlerts.set(reactContext, null)
+  fun hide() {
+    RestAlerts.set(reactContext, null, began = false)
+  }
+
+  /** How the next alert sounds and feels. Kept for when the app isn't running. */
+  @JS
+  fun setAlerts(sound: Boolean, vibration: Boolean, longVibration: Boolean, keepRinging: Boolean) =
+    RestAlerts.setAlerts(reactContext, AlertSettings(sound, vibration, longVibration, keepRinging))
+
+  /** Android 12 and 12L let the user turn exact alarms off. Then alerts can come late. */
+  @JS
+  fun exactAlarmsOff(): Boolean = !reactContext.getSystemService(AlarmManager::class.java).exactAllowed()
+
+  /** Opens the system screen that turns them on. */
+  @JS
+  fun openExactAlarmSettings() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val intent = Intent(
+      Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+      Uri.parse("package:${reactContext.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+      reactContext.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+      // Some phones leave this screen out. The alert still comes, maybe late.
+    }
+  }
 
   /** Vibrates at `at` (epoch ms) if the app isn't in front then. See [StartAlarm]. */
   @JS

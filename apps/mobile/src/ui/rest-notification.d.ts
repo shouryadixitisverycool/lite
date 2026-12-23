@@ -1,16 +1,31 @@
 import type { RestDirection, RestTimer } from "@lite/core";
+import type { RestSettings } from "@/workout/rest-settings";
 
 /**
- * Puts the rest timer on the lock screen, without a vibration, and sets the
- * alarm for its next phase. Each call replaces the one before. The alarm moves
- * the notification on by itself, and vibrates when the app isn't in front.
+ * Puts the rest timer on the lock screen and sets the alarm for its next phase.
+ * Each call replaces the one before and silences its alert. The alarm moves the
+ * notification on by itself, and alerts when the app isn't in front. Returns true
+ * when the notification vibrates for a phase that `began`, so the app needn't.
  */
 export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   /** "Bench press, set 2", or "" when no set started the rest. */
   label: string,
+  /** A phase just began with the app in front. A sound or a ring that goes on then comes from the notification. */
+  began: boolean,
+): boolean;
+/** How the notification alerts from now on, also while the app is closed. */
+export function setRestAlerts(
+  settings: Pick<
+    RestSettings,
+    "sound" | "vibration" | "longVibration" | "keepRinging"
+  >,
 ): void;
+/** True when Android 12 or 12L has exact alarms off for lite, so alerts can be late. */
+export function exactAlarmsOff(): boolean;
+/** Opens the system screen that allows them. */
+export function openExactAlarmSettings(): void;
 /** Takes the rest timer off the lock screen and cancels its alarm. */
 export function hideRestNotification(): void;
 /** Vibrates once at this time (epoch ms) if the app isn't in front then. Replaces the one before. */

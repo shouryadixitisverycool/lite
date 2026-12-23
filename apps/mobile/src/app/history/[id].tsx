@@ -643,7 +643,7 @@ function ExerciseBlock({
               >
                 {pr && (
                   <View style={styles.cellArrow}>
-                    <Icon name="arrow_upward" size="tiny" color="onDone" />
+                    <Icon name="arrow_upward" size="tiny" color="onAccent" />
                   </View>
                 )}
                 <Text style={styles.cellText}>{label}</Text>
@@ -714,7 +714,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.line,
   },
   innerTick: { marginTop: 16 },
-  tickLit: { backgroundColor: c.primary },
+  tickLit: { backgroundColor: c.accent },
   dialValue: { fontSize: 36, lineHeight: 36 },
   stats: { gap: 12 },
   stat: { fontSize: 44, lineHeight: 44 },
@@ -742,11 +742,11 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    // Every set on a finished workout is logged, so every cell is the done colour.
-    backgroundColor: c.done,
+    // Every set on a finished workout is logged, so every cell is orange.
+    backgroundColor: c.accent,
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },
-  cellText: { fontSize: 16, fontWeight: "600", color: c.onDone },
+  cellText: { fontSize: 16, fontWeight: "600", color: c.onAccent },
   setReactions: { flex: 1, textAlign: "right" },
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   reaction: {

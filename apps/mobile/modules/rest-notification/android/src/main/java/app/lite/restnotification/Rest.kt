@@ -87,3 +87,66 @@ internal data class RestState(val rest: Rest?, val change: RestChange?) {
   fun acknowledge(saved: RestChange?): RestState =
     if (saved == change) copy(change = null) else this
 }
+
+/** Two short pulses. The gap at the end keeps a repeat from running into them. */
+private val SHORT_VIBRATION = longArrayOf(0, 300, 200, 300, 700)
+/** Three of a second each, with the gap at the start. */
+private val LONG_VIBRATION = longArrayOf(300, 1000, 300, 1000, 300, 1000)
+
+/** How a phase alerts, from the app's Settings. The defaults match src/workout/rest-settings.ts. */
+internal data class AlertSettings(
+  val sound: Boolean = false,
+  val vibration: Boolean = true,
+  /** Three long pulses in place of two short ones. Only counts with `vibration`. */
+  val longVibration: Boolean = false,
+  /** Repeats the alert until someone reacts to it. */
+  val keepRinging: Boolean = false
+) {
+  /**
+   * With the app in front JS plays a haptic, which is enough unless the alert should be heard or
+   * go on.
+   */
+  val alertsInFront get() = sound || (vibration && keepRinging)
+
+  /**
+   * What to do when a phase begins. JS and the alarm can both report it, and the second one finds it
+   * `posted`. Posting again would cut the alert short, or repeat it once the user left the app.
+   */
+  fun announce(inFront: Boolean, posted: Boolean): Announce = when {
+    posted -> Announce.NOTHING
+    !inFront || alertsInFront -> Announce.ALERT
+    else -> Announce.SILENT
+  }
+
+  /** Off and on in turn, in ms. Only for `vibration`. */
+  val pattern get() = if (longVibration) LONG_VIBRATION else SHORT_VIBRATION
+
+  /** Android fixes a channel's sound and vibration when it is made, so each mix has its own. */
+  val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") +
+    (if (!vibration) "" else if (longVibration) "_long" else "_short")
+
+  val channelName: String get() {
+    val pulses = if (longVibration) "long vibration" else "vibration"
+    return "Rest timer, " + when {
+      sound && vibration -> "sound and $pulses"
+      sound -> "sound"
+      vibration -> pulses
+      else -> "silent"
+    }
+  }
+
+  companion object {
+    val ALL = listOf(true, false).flatMap { sound ->
+      listOf(
+        AlertSettings(sound, vibration = false),
+        AlertSettings(sound),
+        AlertSettings(sound, longVibration = true)
+      )
+    }
+  }
+}
+
+internal enum class Announce { NOTHING, SILENT, ALERT }
+
+/** A phase of a rest, as last put on the lock screen. */
+internal data class Posted(val rest: Rest, val phase: Rest.Phase)

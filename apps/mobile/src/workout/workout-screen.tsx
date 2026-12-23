@@ -1,5 +1,4 @@
 import {
-  DEFAULT_REST_SECONDS,
   type ExerciseItem,
   epley1RM,
   formatWeight,
@@ -45,7 +44,6 @@ import {
   moveEntry,
   nextSetType,
   prBannerTitle,
-  REST_OPTIONS,
   restLabel,
   SET_TYPE_HINTS,
   SET_TYPE_LABELS,
@@ -93,6 +91,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
+import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import {
   digitsLabel,
@@ -131,6 +130,7 @@ type SheetState =
   | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
   | { kind: "rest"; entryId: Uuid }
+  | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | null;
 
@@ -192,8 +192,16 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const pad = useRef<PadHandle>(null);
-  const { rest, setRest, endRestOf, restDirection, stopwatch, setStopwatch } =
-    useActiveWorkout();
+  const {
+    rest,
+    setRest,
+    endRestOf,
+    restDirection,
+    restSettings,
+    setExerciseRest,
+    stopwatch,
+    setStopwatch,
+  } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
   // The last set ticked here, so its check pops. One that another phone ticked doesn't.
@@ -255,6 +263,18 @@ export function WorkoutScreen({
     resolveExercise(exerciseId, catalog.customById);
   const nameOf = (exerciseId: Uuid) =>
     exerciseOf(exerciseId)?.name ?? "Unknown exercise";
+  /** The routine's rest, or else the one remembered on this phone. Null: the default. */
+  const restOf = (entry: EntryView) =>
+    entry.restSeconds ?? restSettings.exercises[entry.exerciseId] ?? null;
+  /** A rest from the routine changes for this workout only. Default drops both. */
+  const pickRest = (entry: EntryView, seconds: number | null) => {
+    if (seconds === null || entry.restSeconds === null)
+      setExerciseRest(entry.exerciseId, seconds);
+    if (entry.restSeconds !== null)
+      void write((tx) =>
+        edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
+      );
+  };
   // The set being timed. Its set can go or get logged from another device, and that ends the stopwatch.
   const timingEntry = stopwatch
     ? view.entries.find((e) =>
@@ -475,7 +495,8 @@ export function WorkoutScreen({
     const s = restSecondsAfter(
       types,
       entry.sets.indexOf(set),
-      entry.restSeconds,
+      restOf(entry),
+      restSettings.defaultSeconds,
     );
     const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
     setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
@@ -562,12 +583,13 @@ export function WorkoutScreen({
     if (sheet?.kind === "entry")
       return {
         title: name,
-        subtitle: `Rest ${restLabel(sheetEntry.restSeconds, DEFAULT_REST_SECONDS).toLowerCase()}`,
+        subtitle: `Rest ${restLabel(restOf(sheetEntry), restSettings.defaultSeconds).toLowerCase()}`,
         actions: entryActions({
           entry: sheetEntry,
           index: sheetIndex,
           count: view.entries.length,
           name,
+          rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
           onMove: (d) => move(sheetEntry.id, d),
           onNote: () =>
             setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
@@ -579,14 +601,12 @@ export function WorkoutScreen({
       return {
         title: "Rest timer",
         subtitle: `After each set of ${name}`,
-        actions: REST_OPTIONS.map((seconds) => ({
-          label: restLabel(seconds, DEFAULT_REST_SECONDS),
-          selected: sheetEntry.restSeconds === seconds,
-          onPress: () =>
-            void write((tx) =>
-              edits.entryMeta(tx, sheetEntry.id, { restSeconds: seconds }),
-            ),
-        })),
+        actions: restActions({
+          seconds: restOf(sheetEntry),
+          defaultSeconds: restSettings.defaultSeconds,
+          onPick: (seconds) => pickRest(sheetEntry, seconds),
+          onOther: () => setSheet({ kind: "restTime", entryId: sheetEntry.id }),
+        }),
       };
     if (sheet?.kind === "set")
       return setSheetContent({
@@ -709,6 +729,7 @@ export function WorkoutScreen({
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
+                rest={restOf(entry)}
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
@@ -828,7 +849,10 @@ export function WorkoutScreen({
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
         {/* A timed set has its Start there, so the strip shows only while resting. */}
         <View
-          style={(padOpen || (deckSet && deckTimed && !rest)) && styles.hidden}
+          style={
+            (padOpen || !restSettings.on || (deckSet && deckTimed && !rest)) &&
+            styles.hidden
+          }
         >
           <RestBar
             timer={rest}
@@ -867,6 +891,17 @@ export function WorkoutScreen({
         actions={content?.actions ?? []}
         onClose={() => setSheet(null)}
       />
+      {sheet?.kind === "restTime" && sheetEntry && (
+        <RestSheet
+          title={nameOf(sheetEntry.exerciseId)}
+          seconds={restOf(sheetEntry) || restSettings.defaultSeconds}
+          onDone={(seconds) => {
+            setSheet(null);
+            pickRest(sheetEntry, seconds);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </View>
   );
 }
@@ -986,6 +1021,7 @@ function entryActions(o: {
   index: number;
   count: number;
   name: string;
+  rest: string;
   onMove: (direction: -1 | 1) => void;
   onNote: () => void;
   onRest: () => void;
@@ -1010,7 +1046,7 @@ function entryActions(o: {
     },
     {
       label: "Rest timer",
-      hint: restLabel(o.entry.restSeconds, DEFAULT_REST_SECONDS),
+      hint: o.rest,
       onPress: o.onRest,
     },
     {
@@ -1179,6 +1215,8 @@ function OpenEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
+  /** Its own rest, or null for the default. */
+  rest: number | null;
   onLayout(e: LayoutChangeEvent): void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
@@ -1205,9 +1243,7 @@ function OpenEntry(props: {
   const name = props.exercise?.name ?? "Unknown exercise";
   const subtitle = [
     props.exercise ? exerciseSubtitle(props.exercise) : "",
-    entry.restSeconds !== null
-      ? `rest ${restLabel(entry.restSeconds).toLowerCase()}`
-      : "",
+    props.rest !== null ? `rest ${restLabel(props.rest).toLowerCase()}` : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -1382,7 +1418,7 @@ function SetRowView(props: {
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Icon name="check" color={done ? "onDone" : "faint"} />
+          <Icon name="check" color={done ? "onAccent" : "faint"} />
         </Pressable>
       </Pop>
     </View>
@@ -1527,7 +1563,11 @@ function BigCheck(props: {
         accessibilityState={{ checked: done, disabled }}
         accessibilityLabel="This set done"
       >
-        <Icon name="check" size="large" color={done ? "onDone" : "onPrimary"} />
+        <Icon
+          name="check"
+          size="large"
+          color={done ? "onAccent" : "onPrimary"}
+        />
       </Pressable>
     </Pop>
   );
@@ -1975,8 +2015,8 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // The done colour marks logged sets and nothing else (docs/UI.md).
-  cellDone: { backgroundColor: c.done },
+  // A logged set is orange, like all training (docs/UI.md, "Orange and ink").
+  cellDone: { backgroundColor: c.accent },
   cellTodo: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
@@ -1984,7 +2024,7 @@ const useStyles = themedStyles((c, dark) => ({
   cellWide: { width: "auto", minWidth: 36, paddingHorizontal: 6 },
   cellText: { fontSize: 16, fontWeight: "600" },
   faintText: { color: c.faint },
-  onDone: { color: c.onDone },
+  onDone: { color: c.onAccent },
   open: { borderBottomWidth: 1, borderColor: c.line, paddingBottom: 8 },
   openHead: {
     flexDirection: "row",
@@ -2032,7 +2072,7 @@ const useStyles = themedStyles((c, dark) => ({
   checkTodo: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
-  checkDone: { backgroundColor: c.done },
+  checkDone: { backgroundColor: c.accent },
   addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
   addExercise: { padding: 4, alignItems: "flex-start" },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
@@ -2065,7 +2105,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingTop: 14,
   },
   mark: { width: 20, height: 6, borderRadius: 3, backgroundColor: c.line },
-  markDone: { backgroundColor: c.done },
+  markDone: { backgroundColor: c.accent },
   markHere: { backgroundColor: c.primary },
   readout: {
     flexDirection: "row",

@@ -19,7 +19,7 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * timer it shows the presets, so a rest is always one tap away. While resting
  * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid ink (UI v1 spec, call 1).
+ * logged. Ready and over turn the strip solid orange.
  *
  * −15 and +15 move only this timer's end. The exercise's rest stays as it was,
  * so the next logged set rests for the usual time again.
@@ -183,7 +183,7 @@ function useRestTick(timer: RestTimer | null, direction: RestDirection) {
   return timer ? restState(timer, Date.now(), direction) : null;
 }
 
-const useStyles = themedStyles((c, dark) => ({
+const useStyles = themedStyles((c) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -193,10 +193,9 @@ const useStyles = themedStyles((c, dark) => ({
   },
   grow: { flex: 1 },
   track: { height: 6, backgroundColor: c.line },
-  fill: { height: 6, backgroundColor: c.primary },
-  inverted: { backgroundColor: c.primary, paddingTop: 18 },
-  invertedText: { color: c.onPrimary },
-  // Skip on the ink strip: light outlines in `bg`, dark fills light grey (mockup).
+  fill: { height: 6, backgroundColor: c.accent },
+  inverted: { backgroundColor: c.accent, paddingTop: 18 },
+  invertedText: { color: c.onAccent },
   skip: {
     minHeight: 48,
     minWidth: 48,
@@ -204,14 +203,13 @@ const useStyles = themedStyles((c, dark) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    ...(dark
-      ? { backgroundColor: "#D4D4D4" }
-      : { borderWidth: 1.5, borderColor: c.onPrimary }),
+    borderWidth: 1.5,
+    borderColor: c.onAccent,
   },
   skipText: {
     fontSize: 16,
     fontWeight: "600",
-    color: dark ? "#000000" : c.onPrimary,
+    color: c.onAccent,
   },
   backdrop: {
     flex: 1,

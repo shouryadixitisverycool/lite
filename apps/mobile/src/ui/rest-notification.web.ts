@@ -1,6 +1,9 @@
 // Web preview shows the in-app rest bar only.
-export function showRestNotification() {}
+export const showRestNotification = () => false;
 export function hideRestNotification() {}
+export function setRestAlerts() {}
+export const exactAlarmsOff = () => false;
+export function openExactAlarmSettings() {}
 export function setStartAlarm() {}
 export function cancelStartAlarm() {}
 export function readRestChange() {

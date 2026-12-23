@@ -17,6 +17,7 @@ import {
   type PullWorkout,
   type PushRequest,
   type PushResponse,
+  SyncEngine,
   type Uuid,
 } from "@lite/core";
 import { router as expoRouter } from "expo-router";
@@ -52,8 +53,20 @@ const mockRestNotification = {
       goneAt: number,
       countUp: boolean,
       label: string,
-    ) => void
-  >(),
+      began: boolean,
+    ) => boolean
+  >(() => false),
+  setAlerts:
+    jest.fn<
+      (
+        sound: boolean,
+        vibration: boolean,
+        longVibration: boolean,
+        keepRinging: boolean,
+      ) => void
+    >(),
+  exactAlarmsOff: jest.fn(() => false),
+  openExactAlarmSettings: jest.fn(),
   hide: jest.fn(),
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
@@ -114,6 +127,18 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async (key: string) => {
     mockSecureStore.delete(key);
   }),
+}));
+
+const mockScreen = { keptOn: false };
+jest.mock("expo-keep-awake", () => ({
+  useKeepAwake: () => {
+    (require("react") as typeof import("react")).useEffect(() => {
+      mockScreen.keptOn = true;
+      return () => {
+        mockScreen.keptOn = false;
+      };
+    }, []);
+  },
 }));
 
 jest.mock("expo-crypto", () => ({
@@ -551,21 +576,16 @@ describe("active workout", () => {
       ).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
 
-    // Rest override, from the exercise's menu.
+    // A rest from the exercise's menu, remembered on the phone.
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
     await fireEvent.press(screen.getByRole("button", { name: "Rest timer" }));
     await fireEvent.press(await screen.findByRole("button", { name: "2:00" }));
-    await waitFor(() =>
-      expect(
-        row(
-          "SELECT rest_seconds FROM exercise_entries WHERE id = ?",
-          ROW_ENTRY,
-        ),
-      ).toEqual({ rest_seconds: 120 }),
-    );
     expect(await screen.findByText(/rest 2:00$/)).toBeTruthy();
+    expect(JSON.parse(mockKvStore.get("restSettings") ?? "")).toMatchObject({
+      exercises: { [ROW]: 120 },
+    });
 
     // An exercise note.
     await fireEvent.press(
@@ -1005,6 +1025,7 @@ describe("active workout", () => {
       expect.any(Number),
       false,
       expect.any(String),
+      expect.any(Boolean),
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -1047,6 +1068,7 @@ describe("active workout", () => {
       expect.any(Number),
       true,
       expect.any(String),
+      expect.any(Boolean),
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -1065,6 +1087,7 @@ describe("active workout", () => {
       expect.any(Number),
       true,
       expect.any(String),
+      expect.any(Boolean),
     );
   });
 
@@ -1159,6 +1182,429 @@ describe("active workout", () => {
       expect(mockRestNotification.hide).toHaveBeenCalledTimes(hidden + 1);
       await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
       expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+    });
+
+    describe("settings", () => {
+      const set = (settings: object) =>
+        mockKvStore.set("restSettings", JSON.stringify(settings));
+      const flip = (name: string) =>
+        fireEvent.press(screen.getByRole("switch", { name }));
+      const press = (name: string | RegExp) =>
+        fireEvent.press(screen.getByRole("button", { name }));
+      const openSettings = async () => {
+        await act(async () => expoRouter.push("/settings"));
+        await screen.findByRole("switch", { name: "Start after each set" });
+      };
+      const alerts = () => mockRestNotification.setAlerts.mock.lastCall;
+      beforeEach(() => {
+        mockRestNotification.setAlerts.mockClear();
+      });
+
+      it("tells the notification how to alert, also after a restart", async () => {
+        await open();
+        await waitFor(() =>
+          expect(alerts()).toEqual([false, true, false, false]),
+        );
+        await openSettings();
+        // It ends a ring, so another setting mustn't call it.
+        mockRestNotification.setAlerts.mockClear();
+        await flip("Keep screen on");
+        expect(alerts()).toBeUndefined();
+        await flip("Long vibration");
+        expect(alerts()).toEqual([false, true, true, false]);
+        await flip("Long vibration");
+        await flip("Sound");
+        await flip("Keep ringing");
+        expect(alerts()).toEqual([true, true, false, true]);
+        await flip("Vibration");
+        expect(alerts()).toEqual([true, false, false, true]);
+        expect(
+          screen.queryByRole("switch", { name: "Long vibration" }),
+        ).toBeNull();
+        await flip("Sound");
+        // Nothing is left to go on ringing.
+        expect(
+          screen.queryByRole("switch", { name: "Keep ringing" }),
+        ).toBeNull();
+
+        await cleanup();
+        mockRestNotification.setAlerts.mockClear();
+        await renderRouter("./src/app", { initialUrl: "/settings" });
+        await waitFor(() =>
+          expect(alerts()).toEqual([false, false, false, true]),
+        );
+        expect(mockRestNotification.setAlerts).toHaveBeenCalledTimes(1);
+      });
+
+      it("has the notification alert when a phase begins in front, and only then", async () => {
+        await open();
+        await logSet2();
+        await press("15 seconds less");
+        const alerted = () =>
+          mockRestNotification.show.mock.calls.filter((c) => c[6]).length;
+        expect(alerted()).toBe(0);
+        await tick(76_000);
+        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(alerted()).toBe(1);
+        await tick(90_000);
+        expect(alerted()).toBe(2);
+      });
+
+      it("leaves the haptic out when the notification vibrates in front", async () => {
+        await open();
+        await logSet2();
+        mockRestNotification.show.mockReturnValue(true);
+        await tick(91_000);
+        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+        mockRestNotification.show.mockReturnValue(false);
+        await tick(90_000);
+        expect(haptics()).toHaveBeenCalledWith("Long_Press");
+      });
+
+      it("posts silently when you come back, which ends a ring", async () => {
+        await open();
+        await logSet2();
+        const before = shown();
+        await appState("background");
+        mockRestNotification.show.mockClear();
+        await appState("active");
+        expect(shown()).toEqual(before);
+        expect(mockRestNotification.show.mock.calls.map((c) => c[6])).toEqual([
+          false,
+        ]);
+      });
+
+      it("leaves a phase that begins in the background to the alarm", async () => {
+        await open();
+        await logSet2();
+        await appState("background");
+        mockRestNotification.show.mockClear();
+        await tick(91_000);
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        await appState("active");
+        await tick(500);
+        expect(mockRestNotification.show).toHaveBeenCalled();
+        expect(mockRestNotification.show.mock.calls.some((c) => c[6])).toBe(
+          false,
+        );
+        expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+      });
+
+      it("keeps the saved settings under a change made before they're read", async () => {
+        set({ defaultSeconds: 135, sound: true });
+        const storage = require("expo-sqlite/kv-store").default as {
+          getItem: jest.Mock<(key: string) => Promise<string | null>>;
+        };
+        const read = storage.getItem.getMockImplementation();
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        storage.getItem.mockImplementation(async (key) => {
+          if (key === "restSettings") await held;
+          return mockKvStore.get(key) ?? null;
+        });
+        await open();
+        await openSettings();
+        await flip("Keep screen on");
+        await act(async () => land());
+        if (read) storage.getItem.mockImplementation(read);
+        await waitFor(() =>
+          expect(
+            JSON.parse(mockKvStore.get("restSettings") ?? ""),
+          ).toMatchObject({
+            defaultSeconds: 135,
+            sound: true,
+            keepScreenOn: true,
+          }),
+        );
+      });
+
+      it("plays no haptic at a phase with vibration off", async () => {
+        set({ vibration: false });
+        await open();
+        await logSet2();
+        await tick(91_000);
+        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
+      });
+
+      it("rests for the typed default, but not where the exercise has its own", async () => {
+        await open();
+        await openSettings();
+        await press("Default rest, 1 minute 30 seconds");
+        await press("0");
+        expect(
+          screen.getByRole("button", { name: "Done" }).props.accessibilityState,
+        ).toMatchObject({ disabled: true });
+        for (const key of ["2", "1", "5"]) await press(key);
+        await press("Done");
+        expect(
+          screen.getByRole("button", {
+            name: "Default rest, 2 minutes 15 seconds",
+          }),
+        ).toBeTruthy();
+        await act(async () => expoRouter.back());
+        await logSet2();
+        expect(shown().endsAt - shown().startedAt).toBe(135_000);
+        await press(`${BENCH_NAME} options`);
+        await press("Rest timer");
+        await press("1:00");
+        await screen.findByText(/rest 1:00/);
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 3 done" }),
+        );
+        await waitFor(() =>
+          expect(shown().endsAt - shown().startedAt).toBe(60_000),
+        );
+      });
+
+      describe("by exercise", () => {
+        const rests = () =>
+          JSON.parse(mockKvStore.get("restSettings") ?? "{}").exercises;
+        const length = () => shown().endsAt - shown().startedAt;
+        const entryRest = () =>
+          row(
+            "SELECT rest_seconds FROM exercise_entries WHERE id = ?",
+            BENCH_ENTRY,
+          );
+        const menu = async () => {
+          await press(`${BENCH_NAME} options`);
+          await press("Rest timer");
+        };
+
+        it("remembers any typed rest, also after a restart, and forgets it on Default", async () => {
+          set({ defaultSeconds: 60 });
+          await open();
+          await menu();
+          await press("Other");
+          for (const key of ["2", "1", "5"]) await press(key);
+          await press("Done");
+          await screen.findByText(/rest 2:15/);
+          expect(rests()).toEqual({ [BENCH]: 135 });
+          expect(entryRest()).toEqual({ rest_seconds: null });
+
+          await cleanup();
+          await open();
+          await screen.findByText(/rest 2:15/);
+          await logSet2();
+          expect(length()).toBe(135_000);
+
+          await menu();
+          expect(
+            screen.getByRole("button", { name: "2:15" }).props
+              .accessibilityState,
+          ).toMatchObject({ selected: true });
+          await press("Default (1:00)");
+          expect(rests()).toEqual({});
+          await fireEvent.press(
+            screen.getByRole("checkbox", { name: "Set 3 done" }),
+          );
+          await waitFor(() => expect(length()).toBe(60_000));
+        });
+
+        it("keeps both of two quick picks when the first save is slow", async () => {
+          await open();
+          const storage = require("expo-sqlite/kv-store").default as {
+            setItem: jest.Mock<(key: string, value: string) => Promise<void>>;
+          };
+          const save = storage.setItem.getMockImplementation();
+          if (!save) throw new Error("no setItem");
+          let land = () => {};
+          const held = new Promise<void>((resolve) => {
+            land = resolve;
+          });
+          let saves = 0;
+          storage.setItem.mockImplementation(async (key, value) => {
+            if (key === "restSettings" && ++saves === 1) await held;
+            await save(key, value);
+          });
+          await menu();
+          await press("1:00");
+          await menu();
+          await press("2:00");
+          await act(async () => land());
+          storage.setItem.mockImplementation(save);
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          expect(saves).toBe(2);
+        });
+
+        it("starts no rest after an exercise set to Off", async () => {
+          set({ exercises: { [BENCH]: 0 } });
+          await open();
+          await screen.findByText(/rest off/);
+          await fireEvent.press(
+            screen.getByRole("checkbox", { name: "Set 2 done" }),
+          );
+          await screen.findByText(/ 2 of 4 sets/);
+          expect(mockRestNotification.show).not.toHaveBeenCalled();
+        });
+
+        it("lets a routine's rest win, and changes that one for this workout only", async () => {
+          set({ exercises: { [BENCH]: 45 } });
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          await press("2:00");
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: 120 }),
+          );
+          expect(rests()).toEqual({ [BENCH]: 45 });
+          await logSet2();
+          expect(length()).toBe(120_000);
+          // Default means the default, so it drops both.
+          await menu();
+          await press("Default (1:30)");
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: null }),
+          );
+          expect(rests()).toEqual({});
+        });
+
+        it("lists them in Settings, to change or remove", async () => {
+          set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
+          await open();
+          await openSettings();
+          await press("Rest by exercise, 2");
+          await press(`${ROW_NAME}, Off`);
+          await press("1:00");
+          await screen.findByRole("button", { name: `${ROW_NAME}, 1:00` });
+          await press(`${BENCH_NAME}, 2:15`);
+          await press("Default (1:30)");
+          await waitFor(() => expect(rests()).toEqual({ [ROW]: 60 }));
+          expect(
+            screen.queryByRole("button", { name: `${BENCH_NAME}, 2:15` }),
+          ).toBeNull();
+          await press(`${ROW_NAME}, 1:00`);
+          await press("Default (1:30)");
+          await act(async () => expoRouter.back());
+          await screen.findByRole("switch", { name: "Start after each set" });
+          expect(
+            screen.queryByRole("button", { name: /^Rest by exercise/ }),
+          ).toBeNull();
+          expect(rests()).toEqual({});
+          expect(JSON.parse(mockKvStore.get("restSettings") ?? "").sound).toBe(
+            true,
+          );
+        });
+      });
+
+      it("refuses a default over an hour", async () => {
+        await open();
+        await openSettings();
+        await press(/^Default rest, /);
+        for (const key of ["6", "0", "0", "1"]) await press(key);
+        expect(
+          screen.getByRole("button", { name: "Done" }).props.accessibilityState,
+        ).toMatchObject({ disabled: true });
+      });
+
+      it("ends the running rest when turned off, and starts none", async () => {
+        await open();
+        await logSet2();
+        await openSettings();
+        await flip("Start after each set");
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(mockRestNotification.hide).toHaveBeenCalled();
+        expect(screen.queryByRole("switch", { name: "Sound" })).toBeNull();
+        await act(async () => expoRouter.back());
+        mockRestNotification.show.mockClear();
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 3 done" }),
+        );
+        await screen.findByText(/ 3 of 4 sets/);
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        // Hidden, so there is no preset to start one with either.
+        expect(
+          screen.queryByRole("button", { name: "Rest 1 minute" }),
+        ).toBeNull();
+      });
+
+      it("ends a rest started before it read that rests are off", async () => {
+        set({ on: false });
+        const storage = require("expo-sqlite/kv-store").default as {
+          getItem: jest.Mock<(key: string) => Promise<string | null>>;
+        };
+        const read = storage.getItem.getMockImplementation();
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        storage.getItem.mockImplementation(async (key) => {
+          if (key === "restSettings") await held;
+          return mockKvStore.get(key) ?? null;
+        });
+        await open();
+        await logSet2();
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(true));
+        await act(async () => land());
+        if (read) storage.getItem.mockImplementation(read);
+        await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+        expect(mockRestNotification.hide).toHaveBeenCalled();
+      });
+
+      it("starts no rest when turned off while the set was saving", async () => {
+        await open();
+        let land = () => {};
+        const held = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        // The save waits for this between its write and its re-read.
+        const trigger = jest
+          .spyOn(SyncEngine.prototype, "trigger")
+          .mockImplementation((reason) =>
+            reason === "local_write"
+              ? (held as unknown as undefined)
+              : undefined,
+          );
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+        await openSettings();
+        await flip("Start after each set");
+        await act(async () => land());
+        trigger.mockRestore();
+        await tick(1000);
+        await act(async () => expoRouter.back());
+        await screen.findByText(/ 2 of 4 sets/);
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        expect(mockKvStore.has("rest")).toBe(false);
+      });
+
+      it("keeps the screen on until the rest is over", async () => {
+        set({ keepScreenOn: true });
+        await open();
+        expect(mockScreen.keptOn).toBe(false);
+        await logSet2();
+        expect(mockScreen.keptOn).toBe(true);
+        await tick(95_000);
+        expect(mockScreen.keptOn).toBe(true);
+        await tick(90_000);
+        expect(mockScreen.keptOn).toBe(false);
+      });
+
+      it("leaves the screen alone by default", async () => {
+        await open();
+        await logSet2();
+        expect(mockScreen.keptOn).toBe(false);
+      });
+
+      it("offers exact alarms only while Android has them off", async () => {
+        mockRestNotification.exactAlarmsOff.mockReturnValue(true);
+        await open();
+        await openSettings();
+        await press("Allow exact alarms");
+        expect(mockRestNotification.openExactAlarmSettings).toHaveBeenCalled();
+        mockRestNotification.exactAlarmsOff.mockReturnValue(false);
+        await appState("active");
+        expect(screen.queryByText("Alerts can be late")).toBeNull();
+      });
     });
 
     describe("the notification's buttons", () => {
@@ -1373,6 +1819,8 @@ describe("active workout", () => {
         expect(app.getPathname()).toBe("/");
         await tap();
         await waitFor(() => expect(app.getPathname()).toBe("/workout"));
+        await act(async () => expoRouter.back());
+        expect(app.getPathname()).toBe("/");
       });
     });
 

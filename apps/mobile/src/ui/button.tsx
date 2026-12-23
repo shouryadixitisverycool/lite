@@ -4,7 +4,7 @@ import { Text, themedStyles, useColors } from "./theme";
 
 export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 
-/** A button. Primary is the one `ink` button on a screen; `plain` and `danger` are text-only. */
+/** A button. Primary is the one orange button on a screen; `plain` and `danger` are text-only. */
 export function Button({
   label,
   onPress,
@@ -43,7 +43,7 @@ export function Button({
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={kind === "primary" ? c.onPrimary : c.text} />
+        <ActivityIndicator color={kind === "primary" ? c.onAccent : c.text} />
       ) : (
         <Text
           style={[
@@ -68,7 +68,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  primary: { minHeight: 56, backgroundColor: c.primary },
+  primary: { minHeight: 56, backgroundColor: c.accent },
   // 1.5 px outlines disappear on black, so dark mode fills instead.
   secondary: dark
     ? { backgroundColor: c.secondary }
@@ -76,7 +76,7 @@ const useStyles = themedStyles((c, dark) => ({
   plain: { paddingHorizontal: 12 },
   disabled: { opacity: 0.5 },
   text: { fontSize: 16, fontWeight: "600" },
-  primaryText: { color: c.onPrimary },
+  primaryText: { color: c.onAccent },
   plainText: { color: c.primary },
   dangerText: { color: c.error },
 }));

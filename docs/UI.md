@@ -19,10 +19,20 @@ Every app in the research shows the same row: last time's values greyed out, and
 - If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way: `completeSet` throws `TimeMissingError`, and the phone says "Add a time first". The phone and the watch share both checks (`assertSetLogged` in `core`). Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
-- One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
-- A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.
+- A logged set's check is orange. See "Orange and ink" for what else is.
+- A logged set that set a record shows a PR mark: a small orange square with an up arrow. Only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
+
+## Orange and ink
+
+Orange (`accent` in `theme.tsx`) means training: work you did, how far along you are, and the button that moves you on. `ink`, black in light mode and white in dark, means a choice or a control.
+
+- Orange: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the selected tab.
+- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, and the plates on the bar.
+- Never make text or a thin icon orange. On the light background its contrast is about 2.6 to 1. Text and icons on orange use `onAccent`.
+- Errors stay red.
+- Two orange buttons never sit side by side. On Routines the cards' Start buttons are orange, so New routine is a secondary button.
 
 ## Planning sets in a routine
 
@@ -90,7 +100,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
-| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front |
+| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
 | An achievement's plate lands, right after Finish | One firm buzz, the same as a rest phase |
 | Routine card picked up | Firmer click |
@@ -115,15 +125,25 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
 
-- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
+- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with orange while you rest. Ready and over turn the whole strip orange with "Ready" or "Rest over", and the in-progress bar under the other screens turns orange with it.
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
+- A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
+- "Rest timer" in the exercise's menu picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
+- Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
+- The remembered rests and the default stay on the phone. So the watch rests as the routine says, or else 1:30.
+- "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest. The watch doesn't follow it.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
 - -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
-- The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and vibrates each time (two pulses, no sound). That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead, so each phase alerts once. The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
+- The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and alerts each time: two short vibrations, and a banner over other apps. That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead.
+- Settings has "Sound" (off, the phone's notification sound), "Vibration" (on), "Long vibration" (off, three one-second pulses in place of the two short ones) and "Keep ringing" (off). Keep ringing repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With Sound or Keep ringing on, the notification also alerts with the app in front, and there Keep ringing goes on until you do one of the others.
+- Android fixes a channel's sound and vibration when the app makes it, so each mix has its own "Rest timer" category. The app makes one when it's first needed. The first one takes over what someone turned off for the old category: silenced, blocked, or only its vibration. Another sound can be picked in Android's own settings for the category.
+- "Keep screen on" (off) holds the screen while resting and ready, on any screen of the app. Once over, it may turn off.
+- Android 12 and 12L let people turn exact alarms off, and then alerts can be late. Only then, Settings shows "Alerts can be late" with Allow.
+- The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
 - The notification names the exercise and set ("Bench press, set 2") and has Stop and "+1 min", in all three phases. A tap opens the workout. "+1 min" after the end starts a minute from now. The buttons work with the app closed: the phone's native side keeps the rest, moves the alarm and hands the change to the app when it next runs.
 - No progress bar on the notification. Without a foreground service nothing could move it between alarms. The system's own timer does run.
 - Without notification permission nothing alerts in the background. The timer in the app works the same.
@@ -242,7 +262,7 @@ ARCHITECTURE.md describes the screen. From the research:
 One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
-- **Workout.** Rest timer: "Counts down" (default) or "Counts up" (see "Rest timer"). On this phone only.
+- **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.

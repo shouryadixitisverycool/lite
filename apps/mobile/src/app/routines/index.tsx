@@ -190,7 +190,6 @@ export default function RoutinesScreen() {
                 <Button
                   haptic="none"
                   label="New routine"
-                  kind="primary"
                   onPress={() => newRoutine()}
                 />
               </View>

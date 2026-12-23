@@ -2,7 +2,9 @@ package app.lite.restnotification
 
 import app.lite.restnotification.Rest.Phase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestTest {
@@ -112,5 +114,50 @@ class RestTest {
   fun `a press without a rest does nothing`() {
     val none = RestState(null, null)
     assertEquals(none, none.press(false, 50_000))
+  }
+
+  @Test
+  fun `each mix of sound and vibration has its own channel, with the short one by default`() {
+    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
+    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
+    // A new ID here loses what people changed in Android's settings.
+    assertEquals("rest_timer_2_short", AlertSettings().channelId)
+    assertEquals(AlertSettings().channelId, AlertSettings(keepRinging = true).channelId)
+    assertEquals(
+      AlertSettings(vibration = false).channelId,
+      AlertSettings(vibration = false, longVibration = true).channelId
+    )
+  }
+
+  @Test
+  fun `it vibrates in two short pulses, or three long ones when picked`() {
+    fun pulses(alerts: AlertSettings) = alerts.pattern.filterIndexed { i, _ -> i % 2 == 1 }
+    assertEquals(listOf(300L, 300L), pulses(AlertSettings()))
+    assertEquals(listOf(1000L, 1000L, 1000L), pulses(AlertSettings(longVibration = true)))
+  }
+
+  @Test
+  fun `the notification alerts with the app in front only when a haptic is not enough`() {
+    assertFalse(AlertSettings().alertsInFront)
+    assertTrue(AlertSettings(sound = true, vibration = false).alertsInFront)
+    assertTrue(AlertSettings(keepRinging = true).alertsInFront)
+    assertFalse(AlertSettings(vibration = false, keepRinging = true).alertsInFront)
+  }
+
+  @Test
+  fun `a phase alerts once, whichever of JS and the alarm sees it first`() {
+    val loud = AlertSettings(sound = true)
+    assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
+    assertEquals(Announce.NOTHING, loud.announce(inFront = true, posted = true))
+    // The haptic is enough.
+    assertEquals(Announce.SILENT, AlertSettings().announce(inFront = true, posted = false))
+  }
+
+  @Test
+  fun `the alarm alerts with the app away, unless the phase was announced before you left`() {
+    for (alerts in AlertSettings.ALL) {
+      assertEquals(Announce.ALERT, alerts.announce(inFront = false, posted = false))
+      assertEquals(Announce.NOTHING, alerts.announce(inFront = false, posted = true))
+    }
   }
 }
