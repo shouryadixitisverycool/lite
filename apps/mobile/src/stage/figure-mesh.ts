@@ -1,4 +1,6 @@
 import {
+  CHANGE,
+  type Figure,
   INDEX_COUNT,
   INDICES,
   LEFT_ANCHORS,
@@ -26,23 +28,6 @@ const across = (bone: number) =>
     : bone < FIRST_SIDE + SIDE_BONES
       ? bone + SIDE_BONES
       : bone - SIDE_BONES;
-
-/** Middle points of the muscles on both sides: muscle, bone, place, way it faces. */
-export const ANCHORS: readonly (readonly number[])[] = LEFT_ANCHORS.flatMap(
-  (a) => {
-    const [m, b, x, y, z, nx, ny, nz] = a as [
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-    ];
-    return x < 0.01 ? [a] : [a, [m, across(b), -x, y, z, -nx, ny, nz]];
-  },
-);
 
 export interface FigureMesh {
   vertices: Uint8Array;
@@ -83,13 +68,33 @@ function coarse(vertices: Uint8Array, indices: Uint16Array): Uint16Array {
   return new Uint16Array(out);
 }
 
-let cache: FigureMesh | null = null;
+/** The second body is stored as what it adds to the first, one column after another. */
+function change(vertices: Uint8Array) {
+  const view = new DataView(vertices.buffer);
+  const all = bytes(CHANGE);
+  const add = new DataView(all.buffer);
+  for (let i = 0; i < VERTEX_COUNT; i++) {
+    const o = i * STRIDE;
+    for (let k = 0; k < 5; k++)
+      view.setInt16(
+        o + k * 2,
+        view.getInt16(o + k * 2, true) +
+          add.getInt16((k * VERTEX_COUNT + i) * 2, true),
+        true,
+      );
+    vertices[o + 22] =
+      (vertices[o + 22] as number) + (all[VERTEX_COUNT * 10 + i] as number);
+  }
+}
 
-/** The whole body. Only the left half is stored; the right one is its mirror. */
-export function figureMesh(): FigureMesh {
-  if (cache) return cache;
+const cache = new Map<Figure, FigureMesh>();
+
+/** A whole body. Only the left half is stored; the right one is its mirror. Both bodies share their triangles. */
+export function figureMesh(figure: Figure): FigureMesh {
+  const done = cache.get(figure);
+  if (done) return done;
   const left = bytes(VERTICES);
-  const leftIndex = new Uint16Array(bytes(INDICES).buffer);
+  if (figure === "female") change(left);
   const vertices = new Uint8Array(left.length * 2);
   vertices.set(left);
   vertices.set(left, left.length);
@@ -103,13 +108,63 @@ export function figureMesh(): FigureMesh {
       vertices[o + k] = across(vertices[o + k] as number);
     vertices[o + 18] = (vertices[o + 18] as number) + RIGHT;
   }
+  const [other] = cache.values();
+  const indices = other?.indices ?? triangles();
+  const shadow = other?.shadow ?? coarse(vertices, indices);
+  const mesh = { vertices, indices, shadow };
+  cache.set(figure, mesh);
+  return mesh;
+}
+
+function triangles(): Uint16Array {
+  const left = new Uint16Array(bytes(INDICES).buffer);
   const indices = new Uint16Array(INDEX_COUNT * 2);
-  indices.set(leftIndex);
+  indices.set(left);
   // Mirroring turns a triangle around, so two of its corners swap.
   for (let i = 0; i < INDEX_COUNT; i += 3)
     for (const [k, from] of [0, 2, 1].entries())
-      indices[INDEX_COUNT + i + k] =
-        (leftIndex[i + from] as number) + VERTEX_COUNT;
-  cache = { vertices, indices, shadow: coarse(vertices, indices) };
-  return cache;
+      indices[INDEX_COUNT + i + k] = (left[i + from] as number) + VERTEX_COUNT;
+  return indices;
+}
+
+/** A direction from the two numbers it is packed in. */
+export function unpack(a: number, b: number): [number, number, number] {
+  const x = a / 32767;
+  const y = b / 32767;
+  const z = 1 - Math.abs(x) - Math.abs(y);
+  const fold = Math.max(-z, 0);
+  const n = [x - Math.sign(x) * fold, y - Math.sign(y) * fold, z] as const;
+  const l = Math.hypot(...n);
+  return [n[0] / l, n[1] / l, n[2] / l];
+}
+
+/** A middle point of a muscle: muscle, bone, place, way it faces. */
+export type Anchor = readonly [
+  muscle: number,
+  bone: number,
+  x: number,
+  y: number,
+  z: number,
+  nx: number,
+  ny: number,
+  nz: number,
+];
+const anchors = new Map<Figure, readonly Anchor[]>();
+
+/** Middle points of a body's muscles, on both sides. */
+export function anchorsOf(figure: Figure): readonly Anchor[] {
+  const done = anchors.get(figure);
+  if (done) return done;
+  const view = new DataView(figureMesh(figure).vertices.buffer);
+  const out = LEFT_ANCHORS.flatMap(([muscle, bone, vertex]): Anchor[] => {
+    const at = (k: number) => view.getInt16(vertex * STRIDE + k, true);
+    const [x, y, z] = [at(0) / 16000, at(2) / 16000, at(4) / 16000];
+    const [nx, ny, nz] = unpack(at(6), at(8));
+    const left: Anchor = [muscle, bone, x, y, z, nx, ny, nz];
+    return x < 0.01
+      ? [left]
+      : [left, [muscle, across(bone), -x, y, z, -nx, ny, nz]];
+  });
+  anchors.set(figure, out);
+  return out;
 }

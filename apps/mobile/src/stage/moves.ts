@@ -30,6 +30,8 @@ export interface Move {
   prop: Prop;
   /** The turn that shows the lift best, in radians. */
   yaw: number;
+  /** How far the camera looks down, when level would hide what works. */
+  pitch?: number;
   /** How far up the figure reaches, so the camera can frame it. */
   tall?: number;
   /** Runs around instead of back and forth. */
@@ -163,7 +165,7 @@ export const MOVES = {
         knee: [0.55, 0, 1],
         elbow: [0.35, -1, -0.45],
       });
-      return hold(p, [0.33, 1.462, -0.118]);
+      return hold(p, [0.33, 1.466, -0.126]);
     },
     prop: "bar",
     yaw: -0.75,
@@ -183,7 +185,7 @@ export const MOVES = {
       });
       const y = lerp(0.83, 0.38, t) + Math.sin(t * Math.PI) * 0.04;
       // The bar slides down the thighs and shins, never through them.
-      const z = lerp(0.155, 0.19, t) + Math.sin(t * Math.PI) * 0.035;
+      const z = lerp(0.168, 0.196, t) + Math.sin(t * Math.PI) * 0.035;
       return {
         ...p,
         hlx: 0.24,
@@ -211,7 +213,7 @@ export const MOVES = {
         elbow: [0.4, 0, -1],
       });
       const y = lerp(0.83, 0.175, t) + Math.sin(t * Math.PI) * 0.06;
-      const z = lerp(0.155, 0.16, t) + Math.sin(t * Math.PI) * 0.06;
+      const z = lerp(0.168, 0.166, t) + Math.sin(t * Math.PI) * 0.06;
       return {
         ...p,
         hlx: 0.25,
@@ -233,7 +235,9 @@ export const MOVES = {
         elbow: [1, -0.7, 0.45],
       }),
     prop: "benchBar",
-    yaw: -1.05,
+    // From above the head, where the chest shows and no plate is in front of it.
+    yaw: -2.35,
+    pitch: 0.46,
     tall: 1.35,
   },
   fly: {
@@ -245,7 +249,8 @@ export const MOVES = {
         elbow: [0.4, -1, 0.2],
       }),
     prop: "benchDumbbells",
-    yaw: -0.8,
+    yaw: -2.35,
+    pitch: 0.46,
     tall: 1.35,
   },
   press: {

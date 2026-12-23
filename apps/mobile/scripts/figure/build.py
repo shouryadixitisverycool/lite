@@ -16,4 +16,5 @@ source, out = sys.argv[sys.argv.index("--") + 1 :][:2]
 for ob in list(bpy.context.scene.objects):
     bpy.data.objects.remove(ob)
 body = shape.build(source)
-export.write(mesh.build(body), hair.grow(mesh.Skin(body)), out)
+skin = mesh.Skin(body)
+export.write(mesh.build(body), hair.grow(skin), mesh.face_marks(skin), out)

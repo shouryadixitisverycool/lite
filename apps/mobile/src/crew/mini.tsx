@@ -2,6 +2,7 @@
 import { MUSCLES } from "@lite/core";
 import { memo } from "react";
 import Svg, { G, Path } from "react-native-svg";
+import type { Figure as Build } from "@/stage/figure-data";
 import { MINI } from "@/stage/mini-paths";
 import { HEAT, HEAT_HIGH, type Person, zonesOf } from "@/stage/people";
 import { bestSide, type Heat } from "./heat";
@@ -29,30 +30,34 @@ function petals(d: string): Petal[] {
       return { d: `${part}Z`, x: x / c, y: y / c };
     });
 }
-const PETALS = (["front", "back"] as const).reduce(
-  (out, side) => {
-    out[side] = Object.entries(MINI[side].muscles).map(([m, d]) => ({
-      index: (MUSCLES as readonly string[]).indexOf(m),
-      petals: petals(d),
-    }));
-    return out;
-  },
-  {} as Record<"front" | "back", { index: number; petals: Petal[] }[]>,
-);
+const petalsOf = (figure: Build) =>
+  (["front", "back"] as const).reduce(
+    (out, side) => {
+      out[side] = Object.entries(MINI[figure][side].muscles).map(([m, d]) => ({
+        index: (MUSCLES as readonly string[]).indexOf(m),
+        petals: petals(d),
+      }));
+      return out;
+    },
+    {} as Record<"front" | "back", { index: number; petals: Petal[] }[]>,
+  );
+const PETALS = { male: petalsOf("male"), female: petalsOf("female") };
 
 type Zones = [skin: string, shorts: string, top: string, shoe: string];
 
 /** The person without any heat: skin, clothes, shoes and what is on their head. */
 function Figure({ person, side }: { person: Person; side: "front" | "back" }) {
   const [skin, shorts, top, shoe] = zonesOf(person.body) as Zones;
-  const m = MINI[side];
+  const m = MINI[person.figure][side];
+  const [hair, hat] = person.head === "bare" ? [] : m.hair[person.head];
   return (
     <>
       <Path d={m.body} fill={skin} />
       <Path d={m.top} fill={top} />
       <Path d={m.shorts} fill={shorts} />
       <Path d={m.shoes} fill={shoe} />
-      <Path d={m.hair[person.head]} fill={person.hair} />
+      {hair && <Path d={hair} fill={person.hair} />}
+      {hat && <Path d={hat} fill={person.hat} />}
     </>
   );
 }
@@ -87,7 +92,7 @@ export const MiniBody = memo(function MiniBody({
       opacity={faded ? 0.35 : 1}
     >
       <Figure person={person} side={view} />
-      {PETALS[view].map(({ index, petals: blobs }) => {
+      {PETALS[person.figure][view].map(({ index, petals: blobs }) => {
         const h = heat[index] ?? 0;
         if (h < 0.03) return null;
         const k = 0.6 + 0.45 * h;

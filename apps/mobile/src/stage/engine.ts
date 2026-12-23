@@ -2,7 +2,9 @@
 // doing what, and the stage springs from wherever things are now to that, so
 // moving between screens is the same bodies walking to new places. Every value
 // can be redirected halfway.
-import { ANCHORS } from "./figure-mesh";
+
+import { BLINK, type FaceLook } from "./face";
+import { anchorsOf } from "./figure-mesh";
 import {
   basis,
   clamp,
@@ -64,6 +66,7 @@ export interface CameraSpec {
   /** Metres that must fit in the free part, top to bottom and side to side. */
   height: number;
   width?: number | undefined;
+  /** Left out, one figure alone gets the angle that suits its move. */
   pitch?: number | undefined;
   yaw?: number | undefined;
 }
@@ -91,12 +94,14 @@ const lookOf = (s: Scene): string =>
     s.figures.map(({ person, heat, ...f }) => [
       f,
       person.body,
+      person.figure,
       person.head,
       person.hair,
       person.face && [
         Array.from(person.face.paint),
         Array.from(person.face.warp),
         person.face.iris,
+        person.face.glasses,
       ],
       Array.from(person.zones),
       Array.from(heat ?? [], (h) => Math.round(h * 50)),
@@ -134,6 +139,8 @@ interface Actor {
   glow: Float32Array;
   world: Mat4[];
   rig: Rig | null;
+  /** The face on its way to the one that was picked. */
+  face: FaceLook | null;
 }
 
 interface Spring {
@@ -323,6 +330,7 @@ export class StageEngine {
       glow: new Float32Array(HEAT_SLOTS * 4),
       world: [],
       rig: null,
+      face: null,
     };
     return a;
   }
@@ -343,7 +351,9 @@ export class StageEngine {
     cam.y.to = c.at[1];
     cam.z.to = c.at[2];
     cam.height.to = Math.log((height * H) / freeH);
-    cam.pitch.to = c.pitch ?? 0.1;
+    const [only, more] = scene.figures;
+    const best = only && !more ? moveOf(only.move ?? "idle").pitch : undefined;
+    cam.pitch.to = c.pitch ?? best ?? 0.1;
     cam.yaw.to = c.yaw ?? 0;
     cam.ox.to = ((left + freeW / 2) / W) * 2 - 1;
     cam.oy.to = 1 - ((top + freeH / 2) / H) * 2;
@@ -524,25 +534,9 @@ export class StageEngine {
     let y = 0;
     let n = 0;
     let toward = 0;
-    for (const [
-      m,
-      bone,
-      ax,
-      ay,
-      az,
-      nx,
-      ny,
-      nz,
-    ] of ANCHORS as readonly (readonly [
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-    ])[]) {
+    for (const [m, bone, ax, ay, az, nx, ny, nz] of anchorsOf(
+      a.spec.person.figure,
+    )) {
       const mat = a.world[bone];
       if (m !== muscle || !mat) continue;
       const p = transform(mat, [ax, ay, az]);
@@ -587,24 +581,13 @@ export class StageEngine {
       if (!head || !feet) continue;
       const tall = Math.max(40, Math.abs(feet.y - head.y));
       let near: Hit = { id, muscle: null, distance: Number.POSITIVE_INFINITY };
-      for (const [
-        m,
-        bone,
-        x,
-        y,
-        z,
-        nx,
-        ny,
-        nz,
-      ] of ANCHORS as readonly number[][]) {
-        const mat = a.world[bone as number];
+      for (const [m, bone, x, y, z, nx, ny, nz] of anchorsOf(
+        a.spec.person.figure,
+      )) {
+        const mat = a.world[bone];
         if (!mat) continue;
-        const p = transform(mat, [x as number, y as number, z as number]);
-        const n = transform(mat, [
-          (x as number) + (nx as number),
-          (y as number) + (ny as number),
-          (z as number) + (nz as number),
-        ]);
+        const p = transform(mat, [x, y, z]);
+        const n = transform(mat, [x + nx, y + ny, z + nz]);
         const facing =
           (n[0] - p[0]) * (this.eye[0] - p[0]) +
           (n[1] - p[1]) * (this.eye[1] - p[1]) +
@@ -612,7 +595,7 @@ export class StageEngine {
         if (facing < 0) continue;
         const s = this.toScreen(p);
         const d = Math.hypot(s.x - px, s.y - py);
-        if (d < near.distance) near = { id, muscle: m as number, distance: d };
+        if (d < near.distance) near = { id, muscle: m, distance: d };
       }
       const toBody = Math.max(
         0,
@@ -769,6 +752,21 @@ export class StageEngine {
           (a.pose[i] as number) +
           ((this.want[i] as number) - (a.pose[i] as number)) * k;
       if (a.settle < 1 || a.once) busy = true;
+      const { face } = a.spec.person;
+      if (!face) a.face = null;
+      else {
+        // Parts grow into the ones you pick, so nothing on a face ever jumps.
+        const from = a.face;
+        const f = jump || !from ? 1 : 1 - Math.exp(-dt * 16);
+        const ease = (key: "paint" | "warp") =>
+          face[key].map((to, i) => {
+            const v = from?.[key][i] ?? to;
+            if (f === 1 || Math.abs(to - v) < 0.002) return to;
+            busy = true;
+            return v + (to - v) * f;
+          });
+        a.face = { ...face, paint: ease("paint"), warp: ease("warp") };
+      }
       for (let m = 0; m < HEAT_SLOTS * 2; m++) {
         const to = heatAt(a.spec.heat, m);
         const h = a.heat[m] as number;
@@ -836,7 +834,8 @@ export class StageEngine {
       -(z[0] * ex + z[1] * ey + z[2] * ez),
       1,
     ]);
-    const near = Math.max(0.3, dist - 9);
+    // Close enough to a face, 0.3 would cut the nose off.
+    const near = Math.max(Math.min(0.3, dist * 0.35), dist - 9);
     const far = dist + 16;
     const proj = new Float32Array([
       f / aspect,
@@ -863,7 +862,7 @@ export class StageEngine {
     const p = {} as Pose;
     for (let i = 0; i < POSE_SIZE; i++)
       p[POSE_KEYS[i] as keyof Pose] = a.pose[i] as number;
-    const rig = solveRig(p);
+    const rig = solveRig(p, a.spec.person.figure);
     a.rig = rig;
     for (let m = 0; m < HEAT_SLOTS; m++) {
       a.glow[m * 4] = a.heat[m] as number;
@@ -999,19 +998,21 @@ export class StageEngine {
         const { person } = a.spec;
         if (a.spec.ghost) continue;
         r.drawBody({
+          figure: a.spec.person.figure,
           bones: a.bones,
           heat: a.glow,
           zones: person.zones,
           select: a.spec.select ?? -1,
           ghost: 0,
           map: a.spec.map === true,
-          face: person.face ?? null,
+          face: this.faceOf(a),
           shadowAt,
         });
-        r.drawShape(person.head, a.world[BONE.head] as Mat4, person.hairRgb, {
+        r.drawHead(
+          { ...person, face: a.face ?? undefined },
+          a.world[BONE.head] as Mat4,
           shadowAt,
-          warp: person.face?.warp,
-        });
+        );
         const move = moveOf(a.once?.move ?? a.spec.move ?? "idle");
         const busyWithBar = a.settle > 0.35 || a.spec.motion === "reps";
         if (move.prop && busyWithBar && !a.leaving)
@@ -1022,6 +1023,7 @@ export class StageEngine {
       if (!a.spec.ghost) continue;
       r.drawGhost((ghost) => {
         r.drawBody({
+          figure: a.spec.person.figure,
           bones: a.bones,
           heat: a.glow,
           zones: a.spec.person.zones,
@@ -1034,6 +1036,17 @@ export class StageEngine {
       });
     }
     gl.endFrameEXP?.();
+  }
+
+  /** Lids drop for a moment every few seconds, at a different time for everyone. */
+  private faceOf(a: Actor): FaceLook | null {
+    if (!a.face || this.calm) return a.face;
+    const every = 3.7 + (a.spec.id.charCodeAt(a.spec.id.length - 1) % 7) * 0.31;
+    const t = (a.clock + every / 2) % every;
+    if (t > 0.16) return a.face;
+    const paint = Float32Array.from(a.face.paint);
+    paint[BLINK] = Math.sin((t / 0.16) * Math.PI) ** 0.7;
+    return { ...a.face, paint };
   }
 
   /** Just enough equipment for a lift to read. Hands decide where the bar is. */

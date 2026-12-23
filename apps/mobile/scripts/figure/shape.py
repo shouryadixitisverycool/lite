@@ -1,4 +1,8 @@
-"""Step 1: one neutral body from the two source bodies, with bones and weights.
+"""Step 1: a body halfway between the two sources, with bones and weights, and the way from it to each.
+
+Muscles, cloth and weights are worked out once, on the halfway body. The male
+and the female figure are that body with every point moved, so they share all
+of it. From the jaw up nothing moves, so one head fits both.
 
 Blender axes: z up, the body faces -y, its left is +x. Metres, 1.80 m tall.
 """
@@ -42,6 +46,9 @@ THUMB = [(0.394, -0.09, 0.91), (0.3875, -0.138, 0.8955), (0.3905, -0.158, 0.876)
 
 # Blender's heat weights give up on finger-sized bones, so bind a giant.
 BIG = 10
+
+
+FIGURES = ("male", "female")
 
 
 def load_source(blend):
@@ -154,6 +161,7 @@ def neutral(male, female, faces):
     tree.balance()
     twin = np.array([tree.find((-p[0], p[1], p[2]))[1] for p in co])
     co = (co + co[twin] * [-1, 1, 1]) / 2
+    ways = [toward(net, co, body * 1.8 / body[:, 2].max(), twin) for body in (male, female)]
 
     ax, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
     eyes = (np.abs(ax - 0.034) < 0.027) & (np.abs(z - 1.681) < 0.017) & (y < -0.055)
@@ -180,7 +188,39 @@ def neutral(male, female, faces):
     form = smoothstep(0.12, 0.2, z) * (1 - smoothstep(1.46, 1.52, z))
     form *= 1 - smoothstep(0.3, 0.36, ax)
     form *= 1 - 0.8 * bust - 0.9 * groin
-    return co + (co - soft) * (0.35 * form)[:, None], crammed, twin
+    return co + (co - soft) * (0.35 * form)[:, None], crammed, twin, ways
+
+
+def toward(net, co, body, twin):
+    """How far each point of the halfway body is from one of the sources."""
+    body = (body + body[twin] * [-1, 1, 1]) / 2
+    way = body - co
+    ax, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
+    # Under a shirt only the large shape shows.
+    trunk = smoothstep(0.8, 0.86, z) * (1 - smoothstep(1.36, 1.44, z)) * (1 - smoothstep(0.17, 0.2, ax))
+    way = net.relax(way, 14, trunk * 0.7)
+    # Soles stay on the floor, and the head is the same for both.
+    way[:, 2] *= smoothstep(0.08, 0.2, z)
+    return way * (1 - smoothstep(1.47, 1.56, z))[:, None]
+
+
+def moved(joints, co, way):
+    """The joints of a figure. The middle ones stay, so every pose means the same on both."""
+    out = {}
+
+    def at(p):
+        p = np.array(p, float)
+        far = np.linalg.norm(co - p, axis=1)
+        k = np.exp(-((far / max(0.012, np.sort(far)[40])) ** 2))
+        return tuple(p + (way * k[:, None]).sum(0) / k.sum())
+
+    for name, p in joints.items():
+        if isinstance(p, list):
+            out[name] = [at(q) for q in p]
+        else:
+            out[name] = p if p[0] == 0 else at(p)
+    out["ankle"] = (*out["ankle"][:2], joints["ankle"][2])
+    return out
 
 
 def armature():
@@ -240,7 +280,7 @@ def bind(co, faces, twin):
     return names, w / w.sum(1, keepdims=True)
 
 
-def close_fingers(co, names, w):
+def close_fingers(co, names, w, ways):
     """The source spreads its fingers. Bring them most of the way together."""
     out = co.copy()
     aim = np.array(FINGERS["f2"][2]) - np.array(FINGERS["f2"][0])
@@ -252,6 +292,8 @@ def close_fingers(co, names, w):
             turn = np.array(now.rotation_difference(now.lerp(to, 0.62).normalized()).to_matrix())
             own = w[:, [names.index(f"{name}{i}{k}") for i in range(3)]].sum(1)[:, None]
             out += ((co - np.array(root)) @ turn.T + np.array(root) - co) * own
+            for way in ways:
+                way += (way @ turn.T - way) * own
             if s == 1:
                 FINGERS[name] = [tuple(turn @ (np.array(p) - np.array(root)) + np.array(root)) for p in pts]
     return out
@@ -365,8 +407,12 @@ def plain_face(co, faces, net):
 
 def build(blend):
     male, female, faces = load_source(blend)
-    co, crammed, twin = neutral(male, female, faces)
+    co, crammed, twin, ways = neutral(male, female, faces)
     names, w = bind(co, faces, twin)
-    co = close_fingers(co, names, w)
-    co, faces, w = without(co, faces, w, crammed)
-    return {"co": co, "faces": faces, "names": names, "w": w, "joints": {**J, **FINGERS, "th": THUMB}}
+    co = close_fingers(co, names, w, ways)
+    co, faces, more = without(co, faces, np.hstack([w, *ways]), crammed)
+    n = len(names)
+    w, ways = more[:, :n], [more[:, n : n + 3], more[:, n + 3 :]]
+    joints = {**J, **FINGERS, "th": THUMB}
+    figures = {f: {"co": co + way, "joints": moved(joints, co, way)} for f, way in zip(FIGURES, ways)}
+    return {"co": co, "faces": faces, "names": names, "w": w, "joints": joints, "figures": figures}

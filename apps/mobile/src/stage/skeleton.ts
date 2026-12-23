@@ -1,4 +1,4 @@
-import { JOINTS } from "./figure-data";
+import { type Figure, JOINTS } from "./figure-data";
 import {
   basis,
   clamp,
@@ -54,7 +54,8 @@ const S = Object.fromEntries(SIDE.map((n, i) => [n, i])) as Record<
   number
 >;
 
-const J = JOINTS as Record<keyof typeof BONE, Vec3>;
+/** The middle joints are the same on both bodies, so a pose means the same on both. */
+const J = JOINTS.male as Record<keyof typeof BONE, Vec3>;
 /** Ankle height with the foot flat. */
 export const ANKLE = 0.09;
 
@@ -316,9 +317,9 @@ type Side = 1 | -1;
 const flip = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
 
 /** One side's joints and the axes its bones have in the mesh. */
-function sideRest(side: Side) {
+function sideRest(figure: Figure, side: Side) {
   const j = (name: string): Vec3 => {
-    const p = JOINTS[name] as Vec3;
+    const p = JOINTS[figure][name] as Vec3;
     return side === 1 ? p : flip(p);
   };
   const shoulder = j("shoulder");
@@ -368,10 +369,10 @@ function sideRest(side: Side) {
     splay: Math.atan2(ball[0] - ankle[0], ball[2] - ankle[2]),
   };
 }
-const REST_OF = { 1: sideRest(1), [-1]: sideRest(-1) } as Record<
-  Side,
-  ReturnType<typeof sideRest>
->;
+type SideRest = ReturnType<typeof sideRest>;
+const restOf = (f: Figure) =>
+  ({ 1: sideRest(f, 1), [-1]: sideRest(f, -1) }) as Record<Side, SideRest>;
+const REST_OF = { male: restOf("male"), female: restOf("female") };
 
 export interface Rig {
   /** World matrix of each bone, times the inverse of its rest position. Ready for the shader. */
@@ -394,7 +395,7 @@ interface Hand {
 }
 
 /** The hand's turn, for a forearm that points along `fore`. */
-function handTurn(r: ReturnType<typeof sideRest>, h: Hand, fore: Vec3): Turn {
+function handTurn(r: SideRest, h: Hand, fore: Vec3): Turn {
   const free = v3.len(h.fingers);
   // A free wrist stays straight. A hand on a bar turns with the bar.
   const hold = clamp(h.curl * 1.6 - 0.6, 0, 1);
@@ -408,8 +409,7 @@ function handTurn(r: ReturnType<typeof sideRest>, h: Hand, fore: Vec3): Turn {
   return after([thumb, fingers, v3.cross(thumb, fingers)], r.hand);
 }
 
-function solveArm(side: Side, chest: Mat4, h: Hand, skin: Mat4[]) {
-  const r = REST_OF[side];
+function solveArm(r: SideRest, side: Side, chest: Mat4, h: Hand, skin: Mat4[]) {
   const body = turnOf(chest);
   const local = (v: Vec3) => apply(back(body), v);
   const inChest = (v: Vec3) => transform(chest, v3.sub(v, J.chest));
@@ -510,6 +510,7 @@ function solveArm(side: Side, chest: Mat4, h: Hand, skin: Mat4[]) {
 }
 
 function solveLeg(
+  r: SideRest,
   side: Side,
   pelvis: Mat4,
   foot: Vec3,
@@ -517,7 +518,6 @@ function solveLeg(
   tilt: number,
   skin: Mat4[],
 ) {
-  const r = REST_OF[side];
   const body = turnOf(pelvis);
   const hip = transform(pelvis, v3.sub(r.hip, J.pelvis));
   const s = solve(hip, foot, r.thighLength, r.shinLength, pole);
@@ -541,7 +541,8 @@ function solveLeg(
 }
 
 /** Solves a pose into bone matrices, all in the figure's own space. */
-export function solveRig(p: Pose): Rig {
+export function solveRig(p: Pose, figure: Figure): Rig {
+  const rest = REST_OF[figure];
   const skin: Mat4[] = new Array(BONES);
   const child = (
     parent: Mat4,
@@ -565,6 +566,7 @@ export function solveRig(p: Pose): Rig {
     );
 
   const l = solveArm(
+    rest[1],
     1,
     chest,
     {
@@ -577,6 +579,7 @@ export function solveRig(p: Pose): Rig {
     skin,
   );
   const r = solveArm(
+    rest[-1],
     -1,
     chest,
     {
@@ -588,8 +591,17 @@ export function solveRig(p: Pose): Rig {
     },
     skin,
   );
-  solveLeg(1, pelvis, [p.flx, p.fly, p.flz], [p.klx, p.kly, p.klz], p.tl, skin);
   solveLeg(
+    rest[1],
+    1,
+    pelvis,
+    [p.flx, p.fly, p.flz],
+    [p.klx, p.kly, p.klz],
+    p.tl,
+    skin,
+  );
+  solveLeg(
+    rest[-1],
     -1,
     pelvis,
     [p.frx, p.fry, p.frz],

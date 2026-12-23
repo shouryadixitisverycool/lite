@@ -3,6 +3,11 @@
 // Every line is a cubic curve over a width, given by four heights. That is also a
 // cubic Bezier in SVG, so face.ts draws the picker's tiles from the same numbers.
 
+import { FACE } from "./figure-data";
+
+const f = (n: number) => n.toFixed(4);
+const NOSE = FACE.noseTip[1];
+
 /** vec4s in uFace and in uWarp. face.ts packs both. */
 export const FACE_SIZE = 13;
 export const WARP_SIZE = 2;
@@ -16,8 +21,8 @@ vec3 warp(vec3 p) {
   float head = smoothstep(1.535, 1.575, p.y);
   float jaw = (1.0 - smoothstep(1.59, 1.665, p.y)) * head * front;
   float cheek = exp(-pow((p.y - 1.648) / 0.026, 2.0)) * front;
-  float nose = exp(-pow(p.x / 0.017, 2.0)) * smoothstep(1.618, 1.642, p.y)
-    * (1.0 - smoothstep(1.652, 1.695, p.y)) * smoothstep(0.125, 0.155, p.z);
+  float nose = exp(-pow(p.x / 0.017, 2.0)) * smoothstep(${f(NOSE - 0.034)}, ${f(NOSE + 0.001)}, p.y)
+    * (1.0 - smoothstep(${f(NOSE + 0.007)}, ${f(NOSE + 0.05)}, p.y)) * smoothstep(${f(FACE.noseTip[2] - 0.042)}, ${f(FACE.noseTip[2] - 0.012)}, p.z);
   vec3 o = p;
   o.x *= 1.0 + uWarp[0].x * 0.17 * jaw + uWarp[0].z * 0.09 * cheek;
   o.x *= 1.0 + uWarp[1].w * 0.07 * head;
@@ -73,7 +78,7 @@ float band(vec2 p, vec4 up, vec4 low, float hw) {
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 paint(vec3 skin, vec3 rest, vec2 dx, vec2 dy) {
-  vec2 q = vec2(atan(rest.x, rest.z - 0.05) * 95.0, (rest.y - 1.68) * 1000.0);
+  vec2 q = vec2(atan(rest.x, rest.z - 0.05) * 95.0, (rest.y - ${f(FACE.eye[1])}) * 1000.0);
   float px = max(0.05, max(length(dx), length(dy)) * 1000.0);
   float x = abs(q.x);
   float side = q.x < 0.0 ? -1.0 : 1.0;
@@ -83,17 +88,22 @@ vec3 paint(vec3 skin, vec3 rest, vec2 dx, vec2 dy) {
   vec4 marks = uFace[12];
 
   // Blush and freckles.
-  c = mix(c, skin * vec3(1.06, 0.72, 0.68), marks.y * 0.55 * (1.0 - smoothstep(4.0, 17.0, length((q - vec2(side * 41.0, -31.0)) * vec2(0.8, 1.0)))));
+  c = mix(c, skin * vec3(1.06, 0.72, 0.68), marks.y * 0.4 * (1.0 - smoothstep(4.0, 17.0, length((q - vec2(side * 41.0, -31.0)) * vec2(0.8, 1.0)))));
   if (marks.x > 0.0) {
-    vec2 g = q / 5.2;
+    vec2 g = (q + 3.0 * vec2(sin(q.y * 0.31), sin(q.x * 0.27))) / 5.4;
     vec2 id = floor(g);
-    vec2 at = fract(g) - 0.5 - (vec2(hash(id), hash(id + 7.3)) - 0.5) * 0.55;
+    vec2 at = fract(g) - 0.5 - (vec2(hash(id), hash(id + 7.3)) - 0.5) * 0.7;
     float zone = (1.0 - smoothstep(20.0, 48.0, x)) * (1.0 - smoothstep(8.0, 15.0, abs(q.y + 27.0)));
-    float on = step(hash(id + 3.1), zone * 0.85);
-    c = mix(c, deep, on * marks.x * 0.62 * cover(length(at) * 5.2 - 0.95, px));
+    float on = step(hash(id + 3.1) + 0.06, zone * 0.62);
+    c = mix(c, deep, on * marks.x * 0.62 * cover(length(at) * 5.4 - 0.55 - 0.6 * hash(id + 5.7), px));
+  }
+  // Hair cut to the skin, from the forehead round behind the ears.
+  if (marks.w > 0.0) {
+    float edge = mix(60.0, 6.0, smoothstep(48.0, 104.0, x)) - 62.0 * smoothstep(150.0, 200.0, x);
+    c = mix(c, uHairInk, marks.w * cover(edge - q.y, max(px, 2.5)) * (0.9 + 0.1 * hash(floor(q * 1.3))));
   }
   // Under the nose, so the middle of the face holds together from far away.
-  float under = length(vec2(max(abs(x - 7.5) - 2.0, 0.0), q.y + 50.0));
+  float under = length(vec2(max(abs(x - uFace[7].w) - 2.0, 0.0), q.y + ${f((FACE.eye[1] - NOSE) * 1000 + 15)}));
   c = mix(c, deep, marks.z * stroke(under, 1.3, px));
 
   // Beard: moustache, chin and cheeks each have their own strength.
@@ -107,7 +117,7 @@ vec3 paint(vec3 skin, vec3 rest, vec2 dx, vec2 dy) {
     float tash = cover(lip, soft);
     // Down to the jaw's edge, then out before the neck starts.
     float neck = smoothstep(-134.0, -120.0, q.y);
-    float top = mix(-7.0, 34.0, smoothstep(26.0, 120.0, x));
+    float top = mix(-7.0, 44.0, smoothstep(26.0, 122.0, x));
     float chin = cover(max(x - 25.0, my + 9.0 - 3.0 * smoothstep(4.0, 12.0, x)), soft) * neck;
     float cheeks = cover(my - top, soft * 1.5) * smoothstep(21.0, 24.0, x) * (1.0 - smoothstep(116.0, 128.0, x)) * neck;
     float full = max(max(tash * beard.y, chin * beard.z), cheeks * beard.w);
