@@ -46,4 +46,8 @@ describe("a saved look", () => {
     for (const c of [null, undefined, "", "2000"])
       expect(decodeLook(c)).toBeNull();
   });
+
+  it("matches the example in docs/plans/face-picker.md", () => {
+    expect(encodeLook(DEFAULT_LOOK)).toBe("1030010100000033333333");
+  });
 });

@@ -9,7 +9,7 @@ It was written against protocol 4, SQLite schema 7 and server migration 7. Other
 A look is one short string on the profile:
 
 ```
-"look": "1030010000000033333333"
+"look": "1030010100000033333333"
 ```
 
 The first character is the format version. The other 21 are one base-36 digit each, always in the same order: body, skin, head shape, hair, hair colour, eyes, eye colour, brows, nose, mouth, beard, glasses, marks, then eight sizes and positions. `apps/mobile/src/look/look.ts` has the order.
@@ -24,6 +24,8 @@ Three rules keep old and new apps drawing the same person:
 - A missing field, or a part number the app doesn't know, draws as the usual one for that field. The rest of the face still shows.
 - When an older app edits a look from a newer one, it keeps the characters it didn't change, including any after the ones it knows. The mock's `encodeLook` doesn't do this yet.
 
+One digit allows 36 choices per part. Hair has 14 today. Beards and hair share one colour. A separate beard colour later would go on the end.
+
 If the first character isn't one the app knows, the person draws as if they never picked.
 
 ## Protocol 5
@@ -36,7 +38,7 @@ If the first character isn't one the app knows, the person draws as if they neve
 
 `PROTOCOL_VERSION` becomes 5. `minProtocolVersion` stays 1 and the app's `MIN_SERVER_PROTOCOL_VERSION` stays 3. A new `LOOK_PROTOCOL_VERSION = 5` marks the ops that have to wait.
 
-`owners` goes out with every pull page, so size matters there. A look adds about 34 bytes per person before compression. Ten friends is about 340 bytes a page.
+`owners` goes out with every pull page, so size matters there. A look adds 32 bytes per person before compression. You and ten friends is about 350 bytes a page.
 
 `people`, the names of commenters you aren't friends with, doesn't get a look. A look can include skin colour, so it goes to friends and nobody else. This matches how names in `people` are already kept apart from `owners`.
 
@@ -65,6 +67,7 @@ Then:
 
 - `push.go`: a `look` case in the profile patch. The flag that tells friends about a new name covers a new look too.
 - `pull.go`: `look` in the two `owners` queries and in the profile row.
+- `push.go` again: when the server refuses a profile op it sends back the current profile, from a query of its own (`loadCurrent` for `EntityProfile`). That query needs `look` too. Without it the reply would say `look: null`, and the app would clear a real look.
 - `types.go`: the field on `Profile` and `Owner`, sent as `null` when empty rather than left out.
 - `docs/sync/`: `data-model.md`, `push-pull.md`, `social.md`, `server.md`, and the line in `sync-protocol.md` that says `routine.weekdays` is the only field that waits.
 
@@ -78,9 +81,12 @@ ALTER TABLE owners ADD COLUMN look TEXT;
 ```
 
 - `patchProfile` queues `look` as an op of its own with `min_protocol` 5, as weekdays do. If someone changes their name and look together, that is two ops, so an older server still gets the name.
-- Saving a look removes any earlier look op that hasn't been sent. Otherwise ten edits against an old server would leave ten waiting.
-- A pull doesn't overwrite `look` while an op for it is waiting, the same as other profile fields.
-- The check on `owners` in `sync/engine.ts` must accept an owner with no `look`, because a version 4 server won't send one. A missing field leaves the saved value alone. `null` clears it.
+- Looks saved while offline each stay in the outbox and go out in order. The last one wins. The outbox rule is never to merge or edit a waiting op, and a few extra ops do no harm.
+- A pull doesn't overwrite `look` on the profile while an op for it is waiting, the same as other profile fields.
+- The app draws you from `profiles.look`, never from your own row in `owners`. That row is out of date while an op waits.
+- A version 4 server sends no `look` at all. Missing has to mean "keep what you have", and only `null` clears. Two places in `sync/apply.ts` would get this wrong as they are today:
+  - `applyProfileRow` takes the server's value when no op is waiting, so a missing `look` would erase yours.
+  - `applyPullPageInTx` saves `page.owners` as it came, and both stores replace the whole list. The first pull after a rollback would erase every friend's look. It has to copy the saved looks onto owners that came without one.
 - Saving happens on Done, not on each tap. Closing the app halfway through loses the face being made.
 
 ## Old and new together
@@ -91,9 +97,13 @@ ALTER TABLE owners ADD COLUMN look TEXT;
 | New | Old, protocol 4 | You can make a face and see it on your own phone. It waits in the outbox, and Settings counts it as a change waiting. Friends draw as if they never picked. When the server updates, the app does a full pull, then sends it. |
 | Old | New | The old app ignores `look` and draws what it draws today. It can't erase a look, because patches only carry the fields they change. |
 | Old, then updated | New | The version goes up, so the app does a full pull and gets every look it skipped. |
-| New | Rolled back to 4 | The column stays in the database, and phones keep the looks they have. |
+| New | Rolled back to 4 | The column stays in the database, and phones keep the looks they have, given the two fixes above. |
 
-One case loses a look: a server restored from a backup made before the look was saved. The app takes the server's copy, as it does with everything else in the profile.
+A look can still be lost in these cases:
+
+- The server is restored from a backup made before the look was saved. The app takes the server's copy, as it does with the rest of the profile.
+- The server is restored from a backup and is also older than protocol 5. It sends `reset: true`, and the app replaces its rows. The look comes back with the server update if the backup had it. Weekdays have the same gap.
+- Someone signs in to another account on the phone while a look is waiting. The app warns about unsent changes first.
 
 ## People who never picked
 
@@ -103,10 +113,40 @@ The body still has to be something. The two bodies share the same triangles, so 
 
 An old account finds the picker in two places: a card on Home that goes away for good once it's closed or used, and "Change look" in Settings. Closing the card is remembered on that phone only, so it needs no sync.
 
+## Where it goes in onboarding
+
+After the account and the two questions `docs/UI.md` allows, and before Home. It is two screens, and Skip is on both. `docs/UI.md` needs a line for it when it is built, because it says "at most two questions" today.
+
+Neither body is chosen to begin with. Tapping straight through can't make anyone male or female by accident.
+
+## Does it tell people apart?
+
+Up close, yes. The eight starter faces are clearly eight people.
+
+On the Friends screen a head is about 22 points wide. Hair, skin, beard, glasses and shirt colour do all the work there, and four people are easy to tell apart. Eyes, noses, mouths and head shapes don't show at that size. Four people with one skin and one haircut look like the same person in different shirts. Head shapes are subtle even up close.
+
+A small portrait beside each name on the Friends screen would fix that, since faces would show where people read names. It needs the user's say, because another branch owns that screen.
+
+## What it costs
+
+Measured on the web preview on a machine with no GPU, so the times only compare one drawing with another. Nothing was timed on a phone.
+
+| | Cost |
+|---|---|
+| Pictures for the picker, 56 PNGs | 252 KB |
+| Picker and face code, minified | 32 KB, 12.5 KB gzipped |
+| Extra triangles for a face | None. The shader paints it on the head. |
+| Extra triangles for glasses | About 800 a pair, drawn twice when there is a shadow |
+| Four friends, one with glasses | 160,700 triangles and 28 draw calls. 159,116 and 26 without faces. |
+| Time to draw the four | 113 to 114 ms with faces, 113 ms without |
+| Time to draw one big face | 70 ms with or without the face |
+
+The hair meshes belong to the figure branch and aren't counted here.
+
 ## Tests to write with it
 
 - Core: encode and decode with a longer string, an unknown part, an unknown version and junk.
-- Sync suite: the weekdays cases, repeated for `look`. These are a held op, a server upgrade, a downgrade, a name and look saved together, several looks saved while waiting, and an owner without the field.
+- Sync suite: a rollback to version 4 keeps your look and your friends' looks, and a refused profile op doesn't clear one. Also the weekdays cases, repeated for `look`. These are a held op, a server upgrade, a downgrade, a name and look saved together, several looks saved while waiting, and an owner without the field.
 - Server: a valid look, `null`, 65 characters, capitals, a number instead of a string, a friend receiving it, a stranger in `people` not receiving it.
 - Migration 8 on a database made by schema 7, and the previous server release against migration 0008.
 

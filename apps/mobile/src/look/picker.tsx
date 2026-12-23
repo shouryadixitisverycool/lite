@@ -135,6 +135,11 @@ export function usePicker(first: Look) {
       setPast((p) => [...p.slice(-49), look]);
       setLook({ ...look, ...next });
     },
+    /** Starts again from here, with nothing to undo. */
+    reset: (to: Look) => {
+      setPast([]);
+      setLook(to);
+    },
     undo: () => {
       const last = past.at(-1);
       if (last) setLook(last);
@@ -363,7 +368,7 @@ export function Tray({
     ),
   };
   return (
-    <View style={styles.tray}>
+    <View style={[styles.tray, { height: trayHeight(tab) }]}>
       <ScrollView
         ref={strip}
         horizontal
@@ -404,6 +409,7 @@ export function Tray({
         {spec.colors && (
           <ScrollView
             horizontal
+            style={styles.colorRow}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.colors}
           >
@@ -549,7 +555,9 @@ function Steps({
   );
 }
 
-export const TRAY_HEIGHT = 48 + 8 + 80 + 12 + 56 + 8;
+/** Eyes have both colours and sizes, so they get a second row. */
+export const trayHeight = (tab: Tab) =>
+  48 + 8 + 80 + 12 + 56 + 8 + (TABS[tab].colors && TABS[tab].rails ? 56 : 0);
 const useStyles = themedStyles((c, dark) => ({
   dice: {
     position: "absolute",
@@ -567,7 +575,7 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
     backgroundColor: dark ? c.secondary : c.surface,
   },
-  tray: { height: TRAY_HEIGHT, backgroundColor: c.background, paddingTop: 0 },
+  tray: { backgroundColor: c.background, paddingTop: 0 },
   tabs: { paddingHorizontal: 12, gap: 2 },
   tab: {
     width: 48,
@@ -590,8 +598,9 @@ const useStyles = themedStyles((c, dark) => ({
     overflow: "hidden",
   },
   tileOn: { borderColor: c.text },
-  under: { height: 56, marginTop: 12, justifyContent: "center" },
-  colors: { paddingHorizontal: 12, flexGrow: 1 },
+  under: { marginTop: 12, minHeight: 56, justifyContent: "center" },
+  colorRow: { height: 56, flexGrow: 0 },
+  colors: { paddingHorizontal: 12, flexGrow: 1, alignItems: "center" },
   swatch: {
     width: 44,
     height: 48,

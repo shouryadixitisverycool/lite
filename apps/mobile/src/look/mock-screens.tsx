@@ -17,8 +17,8 @@ import {
   Dice,
   FaceTouch,
   type Tab,
-  TRAY_HEIGHT,
   Tray,
+  trayHeight,
   useFaceScene,
   usePicker,
 } from "./picker";
@@ -27,6 +27,8 @@ import { usePageRoom } from "./room";
 export type Mock = "body" | "face" | "settings" | "home" | "friends" | "edit";
 const CREW = castCrew("me", ["1", "2", "3", "4"]);
 const who = (id: string) => CREW.get(id) as Person;
+/** Someone who never picked: one colour, and no guesses. */
+const plain = (p: Person): Person => ({ ...p, head: "bare", face: null });
 const starter = (i: number, figure: number): Look => ({
   ...(STARTERS[i] as Look),
   figure,
@@ -42,16 +44,27 @@ export function MockFlow({
 }) {
   const styles = useStyles();
   const [at, setAt] = useState<Mock>(first);
-  const picker = usePicker(first === "body" ? DEFAULT_LOOK : starter(0, 0));
+  const picker = usePicker(starter(0, 0));
+  const [body, setBody] = useState<number | null>(null);
+  const [skipped, setSkipped] = useState(false);
+  const [before, setBefore] = useState(picker.look);
+  const skip = () => {
+    setSkipped(true);
+    setAt("friends");
+  };
   return (
     <View style={styles.page}>
       <LookCanvas />
       {at === "body" && (
         <Body
-          look={picker.look}
-          onPick={(figure) => picker.set({ figure })}
+          chosen={body}
+          onPick={(figure) => {
+            setBody(figure);
+            // A new body isn't something to undo on the next screen.
+            picker.reset({ ...picker.look, figure });
+          }}
           onNext={() => setAt("face")}
-          onSkip={() => setAt("friends")}
+          onSkip={skip}
         />
       )}
       {(at === "face" || at === "edit") && (
@@ -59,28 +72,42 @@ export function MockFlow({
           picker={picker}
           first={firstTab ?? "faces"}
           editing={at === "edit"}
-          onBack={() => setAt(at === "edit" ? "settings" : "body")}
+          onBack={() => {
+            if (at === "edit") picker.reset(before);
+            setAt(at === "edit" ? "settings" : "body");
+          }}
+          onSkip={skip}
           onDone={() => setAt(at === "edit" ? "settings" : "friends")}
         />
       )}
       {at === "settings" && (
-        <Settings look={picker.look} onEdit={() => setAt("edit")} />
+        <Settings
+          look={picker.look}
+          onEdit={() => {
+            setBefore(picker.look);
+            picker.reset(picker.look);
+            setAt("edit");
+          }}
+        />
       )}
       {at === "home" && <Home onMake={() => setAt("body")} />}
       {at === "friends" && (
-        <Friends you={first === "friends" ? null : picker.look} />
+        <Friends
+          you={first === "friends" ? undefined : skipped ? null : picker.look}
+        />
       )}
     </View>
   );
 }
 
 function Body({
-  look,
+  chosen,
   onPick,
   onNext,
   onSkip,
 }: {
-  look: Look;
+  /** Nobody is picked for you. */
+  chosen: number | null;
   onPick: (f: number) => void;
   onNext: () => void;
   onSkip: () => void;
@@ -90,11 +117,11 @@ function Body({
   const scene = useMemo<Scene>(
     () => ({
       figures: [0, 1].map((f): FigureSpec => {
-        const on = look.figure === f;
+        const on = chosen === f;
         return {
           id: f ? "female" : "male",
-          person: dress(who("me"), { ...look, figure: f }),
-          at: [f ? 0.42 : -0.42, on ? 0.25 : -0.7],
+          person: dress(who("me"), { ...DEFAULT_LOOK, figure: f }),
+          at: [f ? 0.42 : -0.42, chosen === null ? -0.2 : on ? 0.25 : -0.7],
           yaw: f ? -0.25 : 0.25,
         };
       }),
@@ -103,11 +130,11 @@ function Body({
       inset: { top: 104, bottom: 112 },
       floor: { radius: 0 },
     }),
-    [look, room],
+    [chosen, room],
   );
   useScene(scene);
   const pick = (f: number) => {
-    if (f === look.figure) return;
+    if (f === chosen) return;
     Haptic.tick();
     onPick(f);
   };
@@ -129,18 +156,21 @@ function Body({
         onSwipe={(d) => pick(d < 0 ? 1 : 0)}
         onStep={(d) => pick(d > 0 ? 1 : 0)}
         label="Body"
-        valueText={look.figure ? "Female" : "Male"}
+        valueText={chosen === null ? "None" : chosen ? "Female" : "Male"}
       />
-      <Follow
-        id={look.figure ? "female" : "male"}
-        point="feet"
-        dy={14}
-        width={40}
-      >
-        <Icon name="check" />
-      </Follow>
+      {chosen !== null && (
+        <Follow id={chosen ? "female" : "male"} point="feet" dy={14} width={40}>
+          <Icon name="check" />
+        </Follow>
+      )}
       <View style={styles.foot}>
-        <Button label="Next" kind="primary" haptic="none" onPress={onNext} />
+        <Button
+          label="Next"
+          kind="primary"
+          haptic="none"
+          disabled={chosen === null}
+          onPress={onNext}
+        />
       </View>
     </>
   );
@@ -151,12 +181,14 @@ function Face({
   first,
   editing,
   onBack,
+  onSkip,
   onDone,
 }: {
   picker: ReturnType<typeof usePicker>;
   first: Tab;
   editing: boolean;
   onBack: () => void;
+  onSkip: () => void;
   onDone: () => void;
 }) {
   const styles = useStyles();
@@ -164,7 +196,7 @@ function Face({
   useScene(
     useFaceScene(who("me"), picker.look, tab, {
       top: 56,
-      bottom: TRAY_HEIGHT + 88 + 24,
+      bottom: trayHeight(tab) + 88 + 24,
     }),
   );
   return (
@@ -178,7 +210,7 @@ function Face({
         </Text>
         <View style={styles.side}>
           {!editing && (
-            <Button label="Skip" kind="plain" haptic="none" onPress={onDone} />
+            <Button label="Skip" kind="plain" haptic="none" onPress={onSkip} />
           )}
         </View>
       </View>
@@ -273,7 +305,7 @@ function Home({ onMake }: { onMake: () => void }) {
             },
             {
               id: "me",
-              person: { ...who("me"), head: "bare", face: null },
+              person: plain(who("me")),
               at: [0, 0.1],
               yaw: 0,
             },
@@ -339,14 +371,15 @@ const PEOPLE = [
   { id: "4", name: "Theo", what: "Trained chest today", look: starter(4, 0) },
 ] as const;
 
-function Friends({ you }: { you: Look | null }) {
+/** Null is you after skipping. Undefined shows four friends and no you. */
+function Friends({ you }: { you: Look | null | undefined }) {
   const styles = useStyles();
   const room = usePageRoom();
   // ?same=1 gives everyone one skin and one haircut, to see what the face alone does.
   const { same } = useLocalSearchParams<{ same?: string }>();
   const people = useMemo(
     () => [
-      ...PEOPLE.slice(0, you ? 3 : 4).map((p) =>
+      ...PEOPLE.slice(0, you === undefined ? 4 : 3).map((p) =>
         same
           ? {
               ...p,
@@ -362,7 +395,7 @@ function Friends({ you }: { you: Look | null }) {
             }
           : p,
       ),
-      ...(you
+      ...(you !== undefined
         ? [{ id: "me", name: "You", what: "Trained chest today", look: you }]
         : []),
     ],
@@ -373,7 +406,7 @@ function Friends({ you }: { you: Look | null }) {
       figures: people.map(
         (p, i): FigureSpec => ({
           id: p.id,
-          person: dress(who(p.id), p.look),
+          person: p.look ? dress(who(p.id), p.look) : plain(who(p.id)),
           at: [(i - 1.5) * 0.82, i === 0 ? 0.15 : -0.25],
           yaw: i === 0 ? 0.5 : -0.15,
           ...(i === 0 && {
