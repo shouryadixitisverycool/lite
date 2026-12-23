@@ -28,6 +28,30 @@ jest.mock("expo-gl", () => ({
   },
 }));
 
+let mockLand: ((ms: number) => void) | undefined;
+jest.mock("expo", () => {
+  const actual = jest.requireActual<typeof import("expo")>("expo");
+  return {
+    ...actual,
+    requireOptionalNativeModule: (name: string) =>
+      name === "ExpoGL"
+        ? {
+            whenDrawnAsync: () =>
+              new Promise<number>((r) => {
+                mockLand = r;
+              }),
+          }
+        : actual.requireOptionalNativeModule(name),
+  };
+});
+
+/** A context that says yes to everything. */
+const anyGl = () =>
+  new Proxy(
+    {},
+    { get: (_, key) => (/^[A-Z_\d]+$/.test(String(key)) ? 1 : () => ({})) },
+  );
+
 const NODES = [] as const;
 function someone(): Scene {
   const person = castCrew("me", []).get("me");
@@ -139,6 +163,32 @@ describe("StageBox", () => {
     await screen.rerender(<StageBox nodes={NODES} scene={someone()} />);
     inside.renderer = null;
     expect(inside.nodes.size).toBe(0);
+  });
+
+  it("covers the weight until the person who replaces it is on the screen", async () => {
+    const cover = () =>
+      screen.queryByTestId("stage-cover", { includeHiddenElements: true });
+    const frame = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    const land = () => act(async () => mockLand?.(5));
+    const scene = someone();
+    await render(<StageBox nodes={NODES} testID="box" />);
+    await show();
+    await act(async () => mockCreate?.(anyGl()));
+    await frame();
+    await land();
+    expect(cover()).toBeNull();
+    await screen.rerender(
+      <StageBox nodes={NODES} scene={scene} testID="box" />,
+    );
+    expect(cover()).not.toBeNull();
+    await frame();
+    // Sent, but the phone hasn't drawn it.
+    expect(cover()).not.toBeNull();
+    await land();
+    expect(cover()).toBeNull();
   });
 
   it("shows the flat controls when the GL view can't mount", async () => {
