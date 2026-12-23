@@ -57,6 +57,16 @@ describe("stage", () => {
     expect(seat).toHaveBeenCalledTimes(1);
   });
 
+  it("puts everything in its place at once when you come back to a screen", async () => {
+    const s = live();
+    const seat = vi.fn();
+    s.set([plate({ from: { pos: [100, 700, 0] }, onSeat: seat })], false);
+    expect(s.pose("p")?.pos).toEqual([100, 200, 0]);
+    run(s, 1);
+    await landed();
+    expect(seat).not.toHaveBeenCalled();
+  });
+
   it("follows a finger and springs back from where it was let go", () => {
     const s = live();
     s.set([plate()]);

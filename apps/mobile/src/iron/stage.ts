@@ -48,7 +48,7 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   tintAmount?: number | undefined;
   /** A soft shadow on the floor at this screen height, `w` px wide. */
   shadow?: { y: number; w: number; strength?: number } | undefined;
-  /** Fires once, the moment a new object lands. */
+  /** The moment a new object lands. For a haptic or sound only: without a GL view it may never come. */
   onSeat?: (() => void) | undefined;
 }
 
@@ -133,8 +133,8 @@ export class Stage implements Layer {
     this.wake();
   }
 
-  /** Replaces what's on stage. Objects with a known id move, new ones enter, missing ones leave. */
-  set(specs: readonly NodeSpec[]): void {
+  /** Replaces what's on stage. Objects with a known id move, new ones enter, missing ones leave. Without `enter`, new ones are just there. */
+  set(specs: readonly NodeSpec[], enter = true): void {
     const wanted = new Set<string>();
     for (const spec of specs) {
       wanted.add(spec.id);
@@ -149,14 +149,14 @@ export class Stage implements Layer {
         continue;
       }
       const target = full(spec);
-      const start = channels({ ...target, ...spec.from });
+      const start = channels(enter ? { ...target, ...spec.from } : target);
       const end = channels(target);
       const node: Node = {
         spec,
         springs: end.map((to, i) => ({ x: start[i] as number, v: 0, to })),
         held: null,
         leaving: false,
-        seated: !spec.from,
+        seated: !enter || !spec.from,
       };
       this.nodes.set(spec.id, node);
     }

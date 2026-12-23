@@ -6,7 +6,9 @@ import type { Director } from "./director";
 /** The GL surface on a phone. */
 export function GlCanvas({ director }: { director: Director }) {
   const detach = useRef<(() => void) | null>(null);
+  const gone = useRef(false);
   useEffect(() => {
+    gone.current = false;
     // Android can drop the surface's picture in the background.
     director.pause(AppState.currentState === "background");
     const sub = AppState.addEventListener("change", (s) =>
@@ -14,6 +16,7 @@ export function GlCanvas({ director }: { director: Director }) {
     );
     return () => {
       sub.remove();
+      gone.current = true;
       detach.current?.();
     };
   }, [director]);
@@ -22,6 +25,8 @@ export function GlCanvas({ director }: { director: Director }) {
       style={StyleSheet.absoluteFill}
       msaaSamples={4}
       onContextCreate={(gl: ExpoWebGLRenderingContext) => {
+        // Too late: this view is gone, and the next one may already be drawing.
+        if (gone.current) return;
         detach.current?.();
         detach.current = director.attach(gl);
       }}

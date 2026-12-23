@@ -38,12 +38,13 @@ export const PLATES: Record<WeightUnit, readonly PlateSpec[]> = {
   ],
 };
 
-/** A size no gym has looks like the smallest plate, with its own number. */
-export const plateSpec = (value: number, unit: WeightUnit): PlateSpec =>
-  PLATES[unit].find((p) => p.value === value) ?? {
-    ...(PLATES[unit].at(-1) as PlateSpec),
-    value,
-  };
+/** A size that isn't listed looks like the nearest one, with its own number. */
+export const plateSpec = (value: number, unit: WeightUnit): PlateSpec => ({
+  ...PLATES[unit].reduce((a, b) =>
+    Math.abs(b.value - value) < Math.abs(a.value - value) ? b : a,
+  ),
+  value,
+});
 
 const KETTLE: readonly [number, string][] = [
   [32, RED],

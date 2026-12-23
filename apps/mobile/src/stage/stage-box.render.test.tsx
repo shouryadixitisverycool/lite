@@ -74,6 +74,16 @@ describe("StageBox", () => {
     expect(gl()).toBeNull();
   });
 
+  it("ignores a GL view that is ready only after its screen has gone", async () => {
+    await render(<Screen />);
+    await show();
+    mockFocused = false;
+    await screen.rerender(<Screen />);
+    // Using it would fail, and turn 3D off for the whole app.
+    await act(async () => mockCreate?.({}));
+    expect(screen.getByText("Weights")).toBeTruthy();
+  });
+
   it("shows the flat controls when the GL view can't mount", async () => {
     mockBroken = true;
     await render(<Screen />);

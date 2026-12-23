@@ -1,7 +1,7 @@
 // Everything 3D on a screen goes in one StageBox. Only the screen in front has
 // a GL view, so there is never more than one.
 import { useIsFocused } from "expo-router";
-import { Component, type ReactNode, useEffect, useState } from "react";
+import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { stage as iron, type NodeSpec } from "@/iron/stage";
 import { useColorScheme } from "@/ui/color-scheme";
@@ -54,12 +54,16 @@ export function StageBox({
   const works = useGlWorks();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const color = ground ?? c.background;
+  // Everything comes in once. Back from another screen, it's where you left it.
+  const entered = useRef(false);
+  const enter = useRef(true);
   // Every screen starts with an empty floor.
   useEffect(() => {
     if (!focused) return;
     const me = {};
     owner = me;
     iron.reset();
+    enter.current = !entered.current;
     return () => {
       if (owner !== me) return;
       owner = null;
@@ -76,7 +80,10 @@ export function StageBox({
     if (focused) director.resize(size.width, size.height);
   }, [focused, size]);
   useEffect(() => {
-    if (focused) iron.set(nodes);
+    if (!focused) return;
+    iron.set(nodes, enter.current);
+    entered.current = true;
+    enter.current = true;
   }, [focused, nodes]);
   return (
     <View
