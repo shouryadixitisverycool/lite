@@ -54,14 +54,13 @@ export interface FigureMesh {
 /** Corners that share a small cube and a bone become one. Triangles that lose their area go. */
 function coarse(vertices: Uint8Array, indices: Uint16Array): Uint16Array {
   const view = new DataView(vertices.buffer);
-  const first = new Map<string, number>();
+  const first = new Map<number, number>();
   const to = new Uint16Array(vertices.length / STRIDE);
   for (let i = 0; i < to.length; i++) {
     const o = i * STRIDE;
-    const cell = [0, 2, 4].map((k) =>
-      Math.round(view.getInt16(o + k, true) / 400),
-    );
-    const key = `${cell.join()},${vertices[o + 10]}`;
+    let key = vertices[o + 10] as number;
+    for (let k = 0; k < 6; k += 2)
+      key = key * 256 + Math.round(view.getInt16(o + k, true) / 400) + 100;
     const at = first.get(key) ?? i;
     first.set(key, at);
     to[i] = at;
@@ -69,19 +68,14 @@ function coarse(vertices: Uint8Array, indices: Uint16Array): Uint16Array {
   const out: number[] = [];
   const seen = new Set<number>();
   for (let i = 0; i < indices.length; i += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => to[indices[i + k] as number]) as [
-      number,
-      number,
-      number,
-    ];
+    const a = to[indices[i] as number] as number;
+    const b = to[indices[i + 1] as number] as number;
+    const c = to[indices[i + 2] as number] as number;
     if (a === b || b === c || a === c) continue;
     // A shadow is one flat colour, so a triangle that is there twice adds nothing.
-    const [x, y, z] = [a, b, c].sort((p, q) => p - q) as [
-      number,
-      number,
-      number,
-    ];
-    const id = (x * 65536 + y) * 65536 + z;
+    const low = Math.min(a, b, c);
+    const high = Math.max(a, b, c);
+    const id = (low * 65536 + (a + b + c - low - high)) * 65536 + high;
     if (seen.has(id)) continue;
     seen.add(id);
     out.push(a, b, c);

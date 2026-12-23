@@ -14,7 +14,7 @@ MIDDLE = np.array([0, -0.035, 1.69])
 ROUND = 60
 # Height of the edge at the front, temple, sideburn, before the ear, over it, behind it, and at the nape.
 ANGLES = np.radians([0, 28, 46, 58, 70, 80, 94, 118, 150, 180])
-HAIRLINE = [1.741, 1.74, 1.733, 1.716, 1.69, 1.682, 1.69, 1.645, 1.61, 1.602]
+HAIRLINE = [1.752, 1.746, 1.734, 1.716, 1.69, 1.682, 1.69, 1.645, 1.61, 1.602]
 CAP = [1.728, 1.727, 1.724, 1.722, 1.718, 1.716, 1.712, 1.7, 1.688, 1.684]
 BEANIE = [1.716, 1.715, 1.713, 1.711, 1.706, 1.704, 1.700, 1.690, 1.676, 1.670]
 
@@ -150,7 +150,7 @@ def grow(skin):
     skull = Skull(skin)
     steps = [-0.003, 0.0, 0.004, 0.012, 0.022]
     top = lambda p: smoothstep(1.67, 1.79, p[2])
-    out = {"crop": skull.dome(HAIRLINE, rolled(lambda e, p, d: 0.005 + 0.018 * top(p), 0.04), steps)}
+    out = {"crop": skull.dome(HAIRLINE, rolled(lambda e, p, d: 0.005 + 0.018 * top(p) + 0.009 * top(p) * np.exp(-(((p[1] + 0.085) / 0.045) ** 2) - ((p[0] - 0.02) / 0.05) ** 2), 0.03), steps)}
     # Curls: the nearest of many points on the head is the top of its curl.
     i = np.arange(70) + 0.5
     h = 1 - 2 * i / 70

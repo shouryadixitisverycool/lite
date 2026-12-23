@@ -257,15 +257,21 @@ function sphereish(
 
 const spow = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
 
+let hair: { at: Int16Array; index: Uint16Array } | null = null;
+
 /** Hair or a hat, already in its place on the modelled head. */
 function hairSoup(name: HeadShape): Soup {
+  hair ??= {
+    at: new Int16Array(bytes(HAIR_VERTICES).buffer),
+    index: new Uint16Array(bytes(HAIR_INDICES).buffer),
+  };
   const [first, count, from, indices] = HAIR_PARTS[name] as readonly [
     number,
     number,
     number,
     number,
   ];
-  const at = new Int16Array(bytes(HAIR_VERTICES).buffer);
+  const { at, index } = hair;
   const data: number[] = [];
   for (let i = first; i < first + count; i++) {
     const v = (k: number) => at[i * 5 + k] as number;
@@ -278,7 +284,6 @@ function hairSoup(name: HeadShape): Soup {
     data.push(v(0) / 16000, v(1) / 16000, v(2) / 16000);
     data.push(n[0] / l, n[1] / l, n[2] / l);
   }
-  const index = new Uint16Array(bytes(HAIR_INDICES).buffer);
   return { data, index: Array.from(index.subarray(from, from + indices)) };
 }
 

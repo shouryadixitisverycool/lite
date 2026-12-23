@@ -317,6 +317,9 @@ def plain_face(co, faces, net):
     # What is left of lips and lids lies in folds. Spread it out like a stretched net.
     knots = (ax < 0.04) & (np.abs(z - 1.612) < 0.034) | (np.abs(z - 1.682) < 0.022) & (ax < 0.058)
     co = net.relax(co, 250, (knots & (y < -0.05)) * 0.9)
+    # A rounder chin.
+    chin = smoothstep(1.615, 1.59, z) * smoothstep(-0.03, -0.06, y) * smoothstep(1.55, 1.57, z)
+    co = net.relax(co, 22, chin * 0.6)
     # How far forward the face is on a grid, without its features, then blurred.
     tree = BVHTree.FromPolygons(co.tolist(), faces)
     gx, gz = np.arange(-0.08, 0.0801, 0.0025), np.arange(1.54, 1.78, 0.0025)
@@ -354,8 +357,8 @@ def plain_face(co, faces, net):
         depth = np.linalg.lstsq(m * k[:, None], deep[ix, iz] * k, rcond=None)[0][0]
         down = np.clip((1.694 - p[2]) / 0.05, 0, 1)
         wide = 0.0095 + 0.0055 * down
-        nose = 0.0155 * down**1.1 * smoothstep(1.62, 1.648, p[2]) * np.exp(-((p[0] / wide) ** 2) / 1.6)
-        eye = 0.0045 * np.exp(-(((abs(p[0]) - 0.031) / 0.014) ** 2) - ((p[2] - 1.68) / 0.011) ** 2)
+        nose = 0.0105 * down * smoothstep(1.604, 1.65, p[2]) * np.exp(-((p[0] / wide) ** 2) / 1.6)
+        eye = 0.0025 * np.exp(-(((abs(p[0]) - 0.031) / 0.014) ** 2) - ((p[2] - 1.68) / 0.011) ** 2)
         out[v, 1] += (depth - nose + eye - p[1]) * face[v]
     return out
 

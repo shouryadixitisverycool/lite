@@ -224,6 +224,8 @@ export class StageEngine {
     this.wake();
   }
   detach() {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.frame = null;
     this.gl = null;
     this.renderer = null;
   }

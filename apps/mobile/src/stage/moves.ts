@@ -685,26 +685,30 @@ export function repCurve(u: number): number {
 }
 
 const RULES: [RegExp, MoveName][] = [
+  // Nothing here looks like a stretch, and a barbell in one would be wrong.
+  [/stretch|\bpose\b|\bsmr\b|foam roll/, "idle"],
+  [/shrug/, "carry"],
   [/plank|hold|l-sit|hollow/, "plank"],
   [/(internal|external) rotation|rear delt|(reverse|back) fly/, "raise"],
+  [/flye/, "fly"],
   [/russian twist|twist|woodchop|pallof|rotation/, "twist"],
   [
     /crunch|sit-?up|leg raise|knee raise|ab roller|rollout|v-up|jackknife|air bike/,
     "crunch",
   ],
-  [/push-?up/, "pushup"],
+  [/push[- ]?up|\bdips?\b/, "pushup"],
   [/calf|calves/, "calf"],
-  [/lunge|split squat|step-?up|pistol/, "lunge"],
+  [/lunge|split squat|step[- ]?ups?\b|pistol/, "lunge"],
   [/leg extension|leg press/, "legext"],
   [/leg curl|hamstring curl|nordic|ham raise/, "legcurl"],
   [/squat|thruster|wall sit/, "squat"],
-  [/thrust|bridge|kickback.*glute|glute kick/, "thrust"],
+  [/thrust|bridge|hip raise|kickback.*glute|glute kick/, "thrust"],
   [
     /romanian|stiff|straight-leg|good morning|swing|hyperextension|back extension|pull through/,
     "hinge",
   ],
   [/deadlift|clean|snatch/, "deadlift"],
-  [/pull-?up|chin-?up|muscle up/, "pullup"],
+  [/pull[- ]?ups?\b|(?<!to )\bchins?\b|muscle up/, "pullup"],
   [/pulldown|pull-down/, "pulldown"],
   [/pushdown|push-down|kickback/, "pushdown"],
   [
@@ -712,15 +716,19 @@ const RULES: [RegExp, MoveName][] = [
     "extension",
   ],
   [/fly|flye|pec deck|crossover|butterfly|pullover/, "fly"],
-  [/bench press|chest press|floor press|dip/, "bench"],
+  [
+    /bench press|chest press|floor press|(grip|jm|board).* press|(jm|board) press/,
+    "bench",
+  ],
   [/military|shoulder press|overhead press|arnold|push press|jerk/, "press"],
   [
     /lateral(?! box| hop| bound)|(side|front|shoulder).*raise|face pull|upright/,
     "raise",
   ],
   [/curl/, "curl"],
+  [/\braises?\b/, "raise"],
   [/\brow/, "row"],
-  [/shrug|carry|walk|farmer/, "carry"],
+  [/carry|walk|farmer/, "carry"],
   [
     /\brun|jog|sprint|bike|cycling|elliptical|treadmill|skip|jump|stair|cardio/,
     "run",
@@ -755,7 +763,9 @@ export function moveFor(
 ): MoveName {
   if (!exercise) return "idle";
   if (exercise.kind === "distanceDuration") return "run";
-  const name = exercise.name.toLowerCase();
+  const main = exercise.primaryMuscles[0] ?? "";
+  // "Kickback" is an arm lift or a leg lift. The muscle tells which.
+  const name = `${exercise.name.toLowerCase()}${main === "glutes" ? " (glutes)" : ""}`;
   for (const [rule, move] of RULES) if (rule.test(name)) return move;
-  return BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+  return BY_MUSCLE[main] ?? "idle";
 }

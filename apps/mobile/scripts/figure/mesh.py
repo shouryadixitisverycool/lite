@@ -207,7 +207,8 @@ def allowed(where, w, names, co):
     arm = own(*ARM)
     return {
         "trunk": 0.62 - arm,
-        "arm+": own("armL", "clavL", "chest") - 0.5,
+        # Low down, only the arm itself, or the area would run down the ribs when the arm goes up.
+        "arm+": np.minimum(own("armL", "clavL", "chest") - 0.5, own("armL") - 0.45 + np.maximum(co[:, 2] - 1.33, 0) * 12),
         "arm": own("armL", "foreL") - 0.3,
         "fore": own("foreL", "handL", "armL") - 0.5,
         "leg": own("thighL", "shinL", "pelvis") - 0.6,
@@ -305,10 +306,14 @@ def cloth_fields(co, w, names, chart):
     hem = 0.266 - 0.22 * y + 0.16 * (x - 0.12)
     shorts = np.minimum(waist - z, hem - leg)
     shorts = np.minimum(shorts, (0.75 - arm) * 0.08)
-    armhole = np.linalg.norm((co - [0.222, 0.006, 1.405]) * np.stack([x * 0 + 1, x * 0 + 0.75, np.where(z < 1.405, 0.64, 0.82)], 1), axis=1) - 0.088
+    # Short sleeves. They end square to the arm, halfway to the elbow.
+    # The ribs are as far down as the arm's hem but on the body's side of the armpit, so they stay covered.
+    beyond = x - 0.19 + np.maximum(0, z - 1.29) * 0.2
+    sleeve = 0.125 + chart["arm"].flat(co)[:, 1] + np.maximum(0, 0.015 - beyond) * 8
+    sleeve = np.where(arm > 0.05, sleeve, 0.08)
     neckline = np.linalg.norm((co - [0, -0.01, 1.53]) * [1.0, 0.85, 1], axis=1) - 0.112
-    top = np.minimum(np.minimum(z - waist, armhole), neckline)
-    top = np.minimum(np.minimum(top, 1.525 - z), (0.75 - arm) * 0.08)
+    top = np.minimum(np.minimum(z - waist, sleeve), neckline)
+    top = np.minimum(top, 1.525 - z)
     return shorts, top
 
 
@@ -409,10 +414,10 @@ def free_flank(body):
         past = x - pit[0] + np.maximum(0, z - pit[2]) * 0.2
         want = smoothstep(-0.025, 0.035, past)
         want = np.where(past < 0, want * smoothstep(1.2, 1.32, z), np.maximum(want, smoothstep(1.3, 1.22, z)))
-        near = 1 - smoothstep(0.09, 0.16, np.abs(z - 1.29))
+        near = 1 - smoothstep(0.1, 0.2, np.abs(z - 1.3))
         want = np.where(arm > 1e-6, arm + (want - arm) * near, 0)
         want = np.where((past < 0) & (z < 1.2), 0, want)
-        for _ in range(24):
+        for _ in range(50):
             total, n = np.zeros(len(co)), np.zeros(len(co))
             np.add.at(total, pairs[:, 0], want[pairs[:, 1]])
             np.add.at(n, pairs[:, 0], 1)
@@ -430,6 +435,13 @@ def free_flank(body):
         w[:, names.index("spine")] += np.maximum(spare, 0) * (1 - z)
         shrink = np.where(spare < 0, (1 - want) / np.maximum(now, 1e-9), 1)
         w[:, rest] *= shrink[:, None]
+        # Every bone fades evenly through the armpit, so the fold there stays smooth.
+        soft = (1 - smoothstep(0.05, 0.13, np.linalg.norm((p - [0.185, 0.0, 1.315]) * [1, 0.8, 0.8], axis=1)))[:, None]
+        for _ in range(40):
+            total, n = np.zeros_like(w), np.zeros(len(co))
+            np.add.at(total, pairs[:, 0], w[pairs[:, 1]])
+            np.add.at(n, pairs[:, 0], 1)
+            w += soft * 0.5 * (total / np.maximum(n, 1)[:, None] - w)
     return w / w.sum(1, keepdims=True)
 
 
