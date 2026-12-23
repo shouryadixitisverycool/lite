@@ -89,6 +89,16 @@ describe("Director", () => {
     expect(frames).toHaveLength(1);
   });
 
+  it("tells its layers when it draws again", () => {
+    const resume = vi.fn();
+    const d = new Director([{ ...layer("people", () => false), resume }], fail);
+    d.attach(gl());
+    d.pause(true);
+    expect(resume).not.toHaveBeenCalled();
+    d.pause(false);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a GPU that can't draw, once, and stops", () => {
     const errors: unknown[] = [];
     const bad = layer("iron", () => true);

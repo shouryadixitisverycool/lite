@@ -882,11 +882,12 @@ const BY_MUSCLE: Record<string, MoveName> = {
 /** Your own weight, by names that mean something else with equipment. */
 const OWN_RULES: [RegExp, MoveName][] = [
   [/mountain climber/, "plank"],
-  [/burpee|side plank/, "pushup"],
+  [/burpee|push[- ]?ups? to side plank/, "pushup"],
   [/bent-knee hip raise/, "crunch"],
-  [/climb|london bridge/, "pullup"],
+  [/rope climb|london bridge/, "pullup"],
+  [/\brows?\b/, "under"],
   [
-    /\bhops?\b|bound\b|leap|quick|shuffle|butt kick|cone|sprint|stride|start technique|wall drill|arm drill/,
+    /\bhops?\b|bound\b|leap|quick step|shuffle|butt kick|cone|sprint|stride|start technique|wall drill|arm drill/,
     "run",
   ],
 ];

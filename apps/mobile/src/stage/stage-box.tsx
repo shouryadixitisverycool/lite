@@ -61,6 +61,7 @@ export function StageBox({
   // Everything comes in once. Back from another screen, it's where you left it.
   const entered = useRef(false);
   const enter = useRef(true);
+  const person = !!scene;
   // Every screen starts with an empty floor.
   useEffect(() => {
     if (!focused) return;
@@ -89,11 +90,11 @@ export function StageBox({
   useEffect(() => {
     if (!focused) return;
     // Nothing flies off behind a person who takes its place.
-    if (nodes.length === 0) iron.reset();
+    if (person && nodes.length === 0) iron.reset();
     else iron.set(nodes, enter.current);
     entered.current = true;
     enter.current = true;
-  }, [focused, nodes]);
+  }, [focused, nodes, person]);
   useEffect(() => {
     if (!focused) return;
     if (scene) people.setScene(scene);

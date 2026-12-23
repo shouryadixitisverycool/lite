@@ -102,10 +102,24 @@ describe("lifts with your own weight", () => {
     ["Body-Up", "triceps", "pushup"],
     ["Push Up to Side Plank", "chest", "pushup"],
     ["Bent-Knee Hip Raise", "abdominals", "crunch"],
+    ["Side Plank Raises", "abdominals", "plank"],
+    ["Quick Push-Ups", "chest", "pushup"],
+    ["Ring Row", "lats", "under"],
+    ["Carioca Quick Step", "adductors", "run"],
     ["Bodyweight Squat", "quadriceps", "airsquat"],
     ["Pushups", "chest", "pushup"],
     ["My thing", "", "idle"],
   ] as const)("%s", (name, muscle, move) => {
     expect(ownMove(name, muscle)).toBe(move);
+  });
+
+  it("run when you log a distance, whatever the name", () => {
+    expect(
+      ownMoveFor({
+        name: "Stair Climb",
+        primaryMuscles: ["quadriceps"],
+        kind: "distanceDuration",
+      }),
+    ).toBe("run");
   });
 });

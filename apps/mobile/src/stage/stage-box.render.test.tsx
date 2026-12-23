@@ -29,6 +29,24 @@ jest.mock("expo-gl", () => ({
 }));
 
 const NODES = [] as const;
+function someone(): Scene {
+  const person = castCrew("me", []).get("me");
+  if (!person) throw new Error("nobody");
+  return {
+    figures: [{ id: "me", person, at: [0, 0], yaw: Math.PI }],
+    camera: { at: [0, 1, 0], height: 2 },
+    room: {
+      dark: false,
+      wall: "#FFFFFF",
+      floor: "#EEEEEE",
+      shadow: "#CCCCCC",
+      ink: "#111111",
+      hot: "#FF6A1A",
+      hotter: "#FFB060",
+    },
+  };
+}
+
 function Screen() {
   const works = useGlWorks();
   return (
@@ -88,21 +106,7 @@ describe("StageBox", () => {
   });
 
   it("empties the floor when its person or its screen goes", async () => {
-    const person = castCrew("me", []).get("me");
-    if (!person) throw new Error("nobody");
-    const scene: Scene = {
-      figures: [{ id: "me", person, at: [0, 0], yaw: Math.PI }],
-      camera: { at: [0, 1, 0], height: 2 },
-      room: {
-        dark: false,
-        wall: "#FFFFFF",
-        floor: "#EEEEEE",
-        shadow: "#CCCCCC",
-        ink: "#111111",
-        hot: "#FF6A1A",
-        hotter: "#FFB060",
-      },
-    };
+    const scene = someone();
     // Only someone who is there can have their back to you.
     const there = () => people.sideOf("me") === "back";
     await render(<StageBox nodes={NODES} scene={scene} />);
@@ -132,7 +136,7 @@ describe("StageBox", () => {
     // Things only fly off while there's something to draw them with.
     inside.renderer = {};
     expect(inside.nodes.size).toBe(1);
-    await screen.rerender(<StageBox nodes={NODES} />);
+    await screen.rerender(<StageBox nodes={NODES} scene={someone()} />);
     inside.renderer = null;
     expect(inside.nodes.size).toBe(0);
   });
