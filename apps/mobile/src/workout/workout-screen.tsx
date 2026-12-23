@@ -543,12 +543,13 @@ export function WorkoutScreen({
       });
     }
     // Once the deck has moved on, it doesn't go back to what you picked before.
-    setFocus(
-      (f) =>
-        f &&
-        (fromDeck || f.entryId !== entry.id
-          ? { entryId: entry.id, setId: null }
-          : f),
+    // What you picked while this saved stays.
+    setFocus((f) =>
+      f &&
+      (f === focus || f.setId === set.id) &&
+      (fromDeck || f.entryId !== entry.id)
+        ? { entryId: entry.id, setId: null }
+        : f,
     );
   }
 

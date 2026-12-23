@@ -1252,6 +1252,34 @@ describe("active workout", () => {
     set.mockRestore();
   });
 
+  it("stays on the exercise you opened while a tick was still saving", async () => {
+    await open();
+    await press(/^Set 1, .* × /);
+    let finishRead = () => {};
+    const read = readWorkout.readActiveWorkout;
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        return read(...args);
+      });
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await press(/^Bent Over Barbell Row/);
+    await act(async () => finishRead());
+    await act(() => jest.advanceTimersByTimeAsync(100));
+    expect(
+      row(
+        "SELECT completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+        SET_HEAVY,
+      ),
+    ).toEqual({ done: 1 });
+    expect(
+      screen.getByRole("button", { name: "Bent Over Barbell Row" }),
+    ).toBeTruthy();
+  });
+
   it("leaves the equipment where it is when you pick reps", async () => {
     const set = jest.spyOn(stage, "set");
     const poses = () =>
