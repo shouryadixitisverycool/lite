@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { AppState, Platform, View } from "react-native";
 import { Button } from "@/ui/button";
@@ -15,12 +16,14 @@ export function RestSection() {
   const styles = useStyles();
   const { restDirection, setRestDirection, restSettings, setRestSettings } =
     useActiveWorkout();
+  const router = useRouter();
   const [picking, setPicking] = useState(false);
+  const remembered = Object.keys(restSettings.exercises).length;
   const { on, defaultSeconds, sound, vibration } = restSettings;
 
   const toggle = (
     title: string,
-    key: Exclude<keyof RestSettings, "defaultSeconds">,
+    key: Exclude<keyof RestSettings, "defaultSeconds" | "exercises">,
   ): ReactNode => (
     <Row
       title={title}
@@ -49,6 +52,18 @@ export function RestSection() {
             chevron
             onPress={() => setPicking(true)}
           />
+          {remembered > 0 && (
+            <>
+              <Divider />
+              <Row
+                title="Rest by exercise"
+                accessibilityLabel={`Rest by exercise, ${remembered}`}
+                right={<Text style={styles.value}>{remembered}</Text>}
+                chevron
+                onPress={() => router.push("/settings/rests")}
+              />
+            </>
+          )}
           <Divider />
           <Block>
             <View

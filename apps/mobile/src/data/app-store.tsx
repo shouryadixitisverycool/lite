@@ -44,6 +44,7 @@ import {
 import { hideRestNotification } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
+import { forgetExerciseRests } from "@/workout/rest-settings";
 import { saveRest } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
@@ -250,6 +251,8 @@ export function AppStoreProvider({
         await clearSession().catch(() => {});
         setApp(null);
         setSession(null);
+        // Only here: an expired sign-in keeps them. Last, so it goes behind every save of this account.
+        forgetExerciseRests().catch(() => {});
         return true;
       },
       refreshProfile: () => refreshUnit.current(),

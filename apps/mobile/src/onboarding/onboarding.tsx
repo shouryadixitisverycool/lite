@@ -41,6 +41,7 @@ import { Chip } from "@/ui/chip";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import { forgetExerciseRests } from "@/workout/rest-settings";
 import { createAccountSubmit } from "./account-submit";
 import { Splash } from "./splash";
 
@@ -156,6 +157,7 @@ function Account({
           if (pending > 0 && !(await confirmDataLoss(pending)))
             return { ok: false, message: null };
           await wipeLocalData(local.store, local.db);
+          await forgetExerciseRests();
         }
         await setLocalDataOwner(owner);
       } catch {
