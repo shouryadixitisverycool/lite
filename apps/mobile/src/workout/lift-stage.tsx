@@ -182,24 +182,20 @@ export function LiftStage({
   });
 
   // The first rest would start with a hitch otherwise. Back from another
-  // screen there's a new GL view, with nothing ready.
+  // screen, or from the number pad on a short one, there's a new GL view.
   const focused = useIsFocused();
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => {
-    if (!focused) return;
-    let t: ReturnType<typeof setTimeout>;
-    let stop: (() => void) | undefined;
-    const warm = () => {
-      const left = WARM_MS - view.quietMs();
-      if (left > 0) t = setTimeout(warm, left);
-      else stop = warmUp(me());
-    };
-    t = setTimeout(warm, WARM_MS);
+    if (!focused || hidden) return;
+    let stop = () => {};
+    const t = setTimeout(() => {
+      stop = warmUp(me(), () => WARM_MS - view.quietMs());
+    }, WARM_MS);
     return () => {
       clearTimeout(t);
-      stop?.();
+      stop();
     };
-  }, [lift.setId, focused]);
+  }, [lift.setId, focused, hidden]);
 
   // The fingers that came down here. iOS also lists those on the rest of the screen.
   const fingers = useRef<readonly NativeTouchEvent["identifier"][]>([]);
