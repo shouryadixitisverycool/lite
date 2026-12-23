@@ -1,16 +1,18 @@
 diff --git a/android/src/main/java/expo/modules/gl/GLContext.java b/android/src/main/java/expo/modules/gl/GLContext.java
-index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb4139011149ddfa62d 100644
+index 082c40f7ecb32c186a76935c9b58384903f79db3..7ef3f6b337868a65b8c3dc997b68b5abd9ec7ac9 100644
 --- a/android/src/main/java/expo/modules/gl/GLContext.java
 +++ b/android/src/main/java/expo/modules/gl/GLContext.java
-@@ -41,6 +41,7 @@ public class GLContext {
+@@ -41,6 +41,9 @@ public class GLContext {
  
    private final GLModule mManager;
    private GLThread mGLThread;
 +  private double mFrameMs = 0;
++  // Set before the context leaves the module's map, so a late start can't put it back.
++  private volatile boolean mIsDestroyed = false;
    private EGLDisplay mEGLDisplay;
    private EGLSurface mEGLSurface;
    private EGLContext mEGLContext;
-@@ -65,6 +66,11 @@ public class GLContext {
+@@ -65,6 +68,11 @@ public class GLContext {
      return true;
    }
  
@@ -22,7 +24,7 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
    public void runAsync(Runnable r) {
      mEventQueue.add(r);
    }
-@@ -120,6 +126,7 @@ public class GLContext {
+@@ -120,6 +128,7 @@ public class GLContext {
          // called on the JS thread (see above in the implementation of `initialize(...)`)
  
          if (mEXGLCtxId > 0) {
@@ -30,7 +32,7 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
            EXGLContextFlush(mEXGLCtxId);
  
            if (!isHeadless() && EXGLContextNeedsRedraw(mEXGLCtxId)) {
-@@ -127,6 +134,7 @@ public class GLContext {
+@@ -127,6 +136,7 @@ public class GLContext {
                Log.e("EXGL", "Cannot swap buffers!");
              }
              EXGLContextDrawEnded(mEXGLCtxId);
@@ -38,7 +40,21 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
            }
          }
        }
-@@ -175,6 +183,22 @@ public class GLContext {
+@@ -160,8 +170,13 @@ public class GLContext {
+     return mEGL.eglDestroySurface(mEGLDisplay, eglSurface);
+   }
+ 
++  public boolean isDestroyed() {
++    return mIsDestroyed;
++  }
++
+   public void destroy() {
+     if (mGLThread != null) {
++      mIsDestroyed = true;
+       mManager.deleteContextWithId(mEXGLCtxId);
+       EXGLContextDestroy(mEXGLCtxId);
+ 
+@@ -175,6 +190,23 @@ public class GLContext {
      }
    }
  
@@ -47,6 +63,7 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
 +  // Nobody else may release the surface texture: the GL thread can still be drawing to it.
 +  public void destroyLater(final SurfaceTexture surfaceTexture) {
 +    if (mGLThread != null) {
++      mIsDestroyed = true;
 +      mManager.deleteContextWithId(mEXGLCtxId);
 +    }
 +    new Thread(new Runnable() {
@@ -61,7 +78,7 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
    // must be called in GL thread
    public Map<String, Object> getViewportRect() {
      int[] viewport = new int[4];
-@@ -426,7 +450,11 @@ public class GLContext {
+@@ -426,7 +458,11 @@ public class GLContext {
      }
  
      private void deinitEGL() {
@@ -75,7 +92,7 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
        checkEGLError();
        mEGL.eglDestroyContext(mEGLDisplay, mEGLContext);
 diff --git a/android/src/main/java/expo/modules/gl/GLModule.kt b/android/src/main/java/expo/modules/gl/GLModule.kt
-index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..88faab555a94cb46c4d23dc93c34ba69b21f9a54 100644
+index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..d38a2c1c25c3389e6ea55df4170651d0ac261eee 100644
 --- a/android/src/main/java/expo/modules/gl/GLModule.kt
 +++ b/android/src/main/java/expo/modules/gl/GLModule.kt
 @@ -2,6 +2,8 @@
@@ -119,7 +136,7 @@ index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..88faab555a94cb46c4d23dc93c34ba69
      View(GLView::class) {
        Events("onSurfaceCreate")
        Prop("enableExperimentalWorkletSupport") { view: GLView, enableExperimentalWorkletSupport: Boolean? ->
-@@ -97,14 +117,18 @@ class GLModule : Module() {
+@@ -97,14 +117,20 @@ class GLModule : Module() {
      }
    }
  
@@ -131,7 +148,10 @@ index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..88faab555a94cb46c4d23dc93c34ba69
  
 +  @Synchronized
    fun saveContext(glContext: GLContext) {
-     mGLContextMap.put(glContext.contextId, glContext)
+-    mGLContextMap.put(glContext.contextId, glContext)
++    if (!glContext.isDestroyed) {
++      mGLContextMap.put(glContext.contextId, glContext)
++    }
    }
  
 +  @Synchronized
