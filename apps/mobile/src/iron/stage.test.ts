@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeshData } from "./geometry";
 import { toScreen } from "./math";
 import { buildModel } from "./models";
@@ -28,6 +28,13 @@ const run = (s: Stage, seconds: number) => {
   for (let t = 0; t < seconds; t += 1 / 60) state = s.advance(1 / 60);
   return state;
 };
+
+// How many models fit in a frame goes by the clock, so a busy machine would change the result.
+let clockMs = 0;
+beforeEach(() => {
+  clockMs = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clockMs);
+});
 
 describe("stage", () => {
   it("moves an object that keeps its id instead of replacing it", () => {
@@ -208,8 +215,6 @@ describe("stage", () => {
     for (let n = 1; n <= KEPT + 2; n++) {
       s.set([stays, rod(n)]);
       s.paint();
-      // On a slow machine the second model waits for the next frame.
-      s.paint();
     }
     // The clip was made first and is still in use. The rods after it go.
     expect(freed).toEqual([1, 2, 3]);
@@ -251,7 +256,6 @@ describe("stage", () => {
     );
     s.step(0);
     s.paint();
-    s.paint();
     expect(built).toBe(2);
     // Each idle step builds one and draws nothing.
     expect(s.step(16)).toEqual({ draw: false, again: true });
@@ -267,6 +271,8 @@ describe("stage", () => {
     s.use({
       upload: (mesh: MeshData) => {
         sizes.push(mesh.vertices.length);
+        // A slow phone: one model takes the whole frame.
+        clockMs += 10;
         return {} as never;
       },
       draw: () => {},
@@ -291,6 +297,7 @@ describe("stage", () => {
       false,
     );
     s.paint();
+    expect(sizes).toHaveLength(1);
     s.paint();
     expect(sizes).toEqual(
       [models[2], models[0]].map(
