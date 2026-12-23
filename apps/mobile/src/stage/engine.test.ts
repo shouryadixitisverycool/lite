@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Scene, StageEngine } from "./engine";
 import { castCrew, type Room } from "./people";
+import { Renderer } from "./renderer";
 
 vi.mock("./renderer", () => ({
   Renderer: vi.fn(
     class {
+      prepare() {}
       begin() {}
       drawShape() {}
       drawBody() {}
@@ -116,12 +118,16 @@ describe("the people on stage", () => {
 
   it("gets ready for the first person ahead of time, once", () => {
     const stage = new StageEngine();
-    stage.warm();
+    stage.warm(person);
     expect(Renderer).not.toHaveBeenCalled();
     stage.attach({} as WebGL2RenderingContext);
-    stage.warm();
-    stage.warm();
+    expect(frame(stage).draw).toBe(false);
+    stage.warm(person);
+    stage.warm(person);
     expect(Renderer).toHaveBeenCalledTimes(1);
+    // A frame takes the work to the GPU's thread, also with nobody there.
+    expect(frame(stage).draw).toBe(true);
+    expect(frame(stage).draw).toBe(false);
   });
 
   it("stops doing reps when nobody has touched it for a while", () => {

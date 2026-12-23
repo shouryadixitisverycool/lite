@@ -233,6 +233,8 @@ export class StageEngine implements Layer {
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
+  /** There's work for the GPU's thread that no frame has taken along yet. */
+  private warming = false;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -284,14 +286,18 @@ export class StageEngine implements Layer {
     this.wake();
   }
   /**
-   * Gets ready for the first person ahead of time, which takes a while. For a
-   * moment when nothing moves. Broken 3D shows when someone is really drawn.
+   * Gets ready for the first person ahead of time, for a moment when nothing
+   * moves. The next frame takes the slow part to the GPU's thread. Broken 3D
+   * shows when someone is really drawn.
    */
-  warm() {
+  warm({ figure }: Person) {
     if (!this.gl || this.renderer) return;
     try {
       this.renderer = new Renderer(this.gl);
+      this.renderer.prepare(figure);
     } catch {}
+    this.warming = true;
+    this.request();
   }
 
   /** Empties the floor, for the next screen. */
@@ -468,7 +474,9 @@ export class StageEngine implements Layer {
   }
 
   step(now: number): { draw: boolean; again: boolean } {
-    if (!this.awake || !this.scene) return { draw: false, again: false };
+    const { warming } = this;
+    this.warming = false;
+    if (!this.awake || !this.scene) return { draw: warming, again: false };
     const dt =
       this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.25);
     this.last = now;
@@ -491,7 +499,7 @@ export class StageEngine implements Layer {
       busy || this.calm || now - this.lastDraw >= (live ? REP_MS : 30);
     if (draw) this.lastDraw = now;
     this.awake = busy || ambient;
-    return { draw, again: this.awake };
+    return { draw: draw || warming, again: this.awake };
   }
 
   /** The pose a figure should be in right now. */

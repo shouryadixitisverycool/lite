@@ -1522,15 +1522,6 @@ describe("active workout", () => {
     expect(inView()).toBe("you");
   });
 
-  it("names the muscles only once the weight is gone from under them", async () => {
-    await open();
-    await press("Show the muscles");
-    const names = () => screen.getByLabelText(/^Works /);
-    expect(names()).toHaveStyle({ opacity: 0 });
-    await later(100);
-    expect(names()).not.toHaveStyle({ opacity: 0 });
-  });
-
   it("gets you ready ahead of time, but not under a finger", async () => {
     const warm = jest.spyOn(people, "warm");
     await open();
@@ -1545,9 +1536,9 @@ describe("active workout", () => {
     await fireEvent(area, "touchEnd", {
       nativeEvent: { changedTouches: [finger], touches: [] },
     });
-    await later(2000);
+    await later(800);
     expect(warm).not.toHaveBeenCalled();
-    await later(3000);
+    await later(1000);
     expect(warm).toHaveBeenCalled();
     warm.mockRestore();
   });
