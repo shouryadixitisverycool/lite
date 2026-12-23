@@ -120,16 +120,34 @@ describe("the people on stage", () => {
 
   it("gets ready for the first person ahead of time, once", () => {
     const stage = new StageEngine();
-    stage.warm(person);
+    const calls: string[] = [];
+    const gl = {
+      enable: () => calls.push("one pixel"),
+      scissor: () => {},
+      disable: () => calls.push("everything"),
+    } as unknown as WebGL2RenderingContext;
+    expect(stage.warm(person)).toBe(false);
     expect(Renderer).not.toHaveBeenCalled();
-    stage.attach({} as WebGL2RenderingContext);
+    stage.attach(gl);
     expect(frame(stage).draw).toBe(false);
-    stage.warm(person);
-    stage.warm(person);
+    expect(stage.warm(person)).toBe(true);
     expect(Renderer).toHaveBeenCalledTimes(1);
     // A frame takes the work to the GPU's thread, also with nobody there.
     expect(frame(stage).draw).toBe(true);
+    stage.paint();
     expect(frame(stage).draw).toBe(false);
+    expect(calls).toEqual([]);
+    // The first drawing is out of sight, and the next frame wipes it.
+    stage.rehearse(person);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(calls).toEqual(["one pixel", "everything"]);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(frame(stage).draw).toBe(false);
+    expect(stage.warm(person)).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(Renderer).toHaveBeenCalledTimes(1);
   });
 
   it("stops doing reps when nobody has touched it for a while", () => {

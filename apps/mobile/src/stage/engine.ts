@@ -235,8 +235,12 @@ export class StageEngine implements Layer {
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
-  /** There's work for the GPU's thread that no frame has taken along yet. */
+  /** Asks for a frame with nobody there, to take work to the GPU's thread. */
   private warming = false;
+  /** Someone has been drawn with this renderer. */
+  private drawn = false;
+  /** Who to draw once out of sight. */
+  private rehearsal: Person | null = null;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -275,6 +279,7 @@ export class StageEngine implements Layer {
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.renderer = null;
+    this.drawn = false;
     this.wake();
   }
   detach() {
@@ -289,15 +294,25 @@ export class StageEngine implements Layer {
   }
   /**
    * Gets ready for the first person ahead of time, for a moment when nothing
-   * moves. The next frame takes the slow part to the GPU's thread. Broken 3D
-   * shows when someone is really drawn.
+   * moves. The next frame takes the slow part to the GPU's thread. Once that's
+   * done, `rehearse`. Broken 3D shows when someone is really drawn.
+   * False when there's nothing left to do.
    */
-  warm({ figure }: Person) {
-    if (!this.gl || this.renderer) return;
+  warm({ figure }: Person): boolean {
+    if (!this.gl || this.drawn) return false;
     try {
-      this.renderer = new Renderer(this.gl);
+      this.renderer ??= new Renderer(this.gl);
       this.renderer.prepare(figure);
     } catch {}
+    this.warming = true;
+    this.request();
+    return true;
+  }
+
+  /** The first time something is drawn is slow too, so this does that out of sight. */
+  rehearse(person: Person) {
+    if (!this.renderer || this.actors.size > 0) return;
+    this.rehearsal = person;
     this.warming = true;
     this.request();
   }
@@ -718,13 +733,31 @@ export class StageEngine implements Layer {
   }
 
   paint() {
-    if (!this.gl || this.actors.size === 0) return;
+    const { gl, rehearsal } = this;
+    this.rehearsal = null;
+    if (!gl) return;
+    if (this.actors.size > 0) return this.draw(gl, [...this.actors.values()]);
+    if (!rehearsal || !this.renderer) return;
+    // One pixel in a corner, gone with the next frame.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    try {
+      const spec = { id: "", person: rehearsal, at: [0, 0] } as const;
+      this.draw(gl, [this.enter(spec, 0, true)]);
+    } catch {}
+    gl.disable(gl.SCISSOR_TEST);
+    this.warming = true;
+    this.request();
+  }
+
+  private draw(gl: WebGL2RenderingContext, actors: readonly Actor[]) {
+    this.drawn = true;
     this.camera();
-    const placed = [...this.actors.values()].map((a) => ({
+    const placed = actors.map((a) => ({
       a,
       w: this.solve(a),
     }));
-    this.renderer ??= new Renderer(this.gl);
+    this.renderer ??= new Renderer(gl);
     const r = this.renderer;
     const { colors } = this;
     r.begin({
