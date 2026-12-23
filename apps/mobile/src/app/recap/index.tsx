@@ -16,11 +16,13 @@ import {
 import {
   comparedWith,
   groupTitle,
+  hasEarlier,
   liftLabel,
   periodFromParams,
   periodName,
   recapStats,
   recapTitle,
+  serverNow,
 } from "@/recap/logic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -35,6 +37,7 @@ export default function RecapScreen() {
   );
   const read = useCallback(
     async (db: SqlDatabase, nowMs: number) => ({
+      nowMs: await serverNow(db, nowMs),
       recap: await readRecap(db, { ownerId: app.ownerId, period, nowMs }),
       friends:
         (
@@ -45,13 +48,13 @@ export default function RecapScreen() {
     }),
     [app.ownerId, period],
   );
-  const { data, nowMs } = useFocusedRead(read, {
+  const { data } = useFocusedRead(read, {
     errorTitle: "Couldn't load your recap",
   });
   if (!data) return <Stack.Screen options={{ title: "" }} />;
 
   // What's on screen follows the read, so a title never sits over another month's numbers.
-  const { recap } = data;
+  const { recap, nowMs } = data;
   const shown = recap.period;
   const name = periodName(shown, nowMs);
   const compared = comparedWith(recap, nowMs);
@@ -64,8 +67,7 @@ export default function RecapScreen() {
           recap.historyComplete && (
             <PeriodArrows
               period={shown}
-              // Nothing to compare with means nothing earlier.
-              canGoBack={recap.previous !== null}
+              canGoBack={hasEarlier(recap)}
               canGoForward={recap.status === "complete"}
               onChange={setPeriod}
             />

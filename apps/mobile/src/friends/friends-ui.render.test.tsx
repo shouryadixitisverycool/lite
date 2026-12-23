@@ -2182,5 +2182,35 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.queryByText("Only you so far")).toBeNull();
     });
+
+    it("goes by the server's clock at a new year, and steps back from a month that hasn't started", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(finished(USER_ID, "Push", 3, [[bench, 60, 5]]));
+      // The phone says 15 June, the server 1 January.
+      net.server.clockOffsetMs = 200 * 24 * 60 * 60 * 1000;
+      await open("/");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "January so far" }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "2027 so far" }),
+      );
+      expect(await screen.findByText("No workouts in 2027 yet")).toBeTruthy();
+
+      for (const path of ["/recap", "/recap/group"] as const) {
+        await act(async () =>
+          appRouter.push({ pathname: path, params: { year: 2027, month: 2 } }),
+        );
+        expect(
+          await screen.findByText("No workouts in February yet"),
+        ).toBeTruthy();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Previous month" }),
+        );
+        expect(
+          await screen.findByText("No workouts in January yet"),
+        ).toBeTruthy();
+      }
+    });
   });
 });

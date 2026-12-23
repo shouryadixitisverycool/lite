@@ -10,9 +10,11 @@ import {
   currentMonth,
   groupSummary,
   groupTitle,
+  hasEarlier,
   mostOf,
   periodFromParams,
   periodName,
+  serverNow,
 } from "@/recap/logic";
 import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
@@ -30,14 +32,18 @@ export default function GroupRecapScreen() {
     return asked.kind === "month" ? asked : currentMonth(now);
   });
   const read = useCallback(
-    (db: SqlDatabase, nowMs: number) => readGroupRecap(db, { period, nowMs }),
+    async (db: SqlDatabase, nowMs: number) => ({
+      nowMs: await serverNow(db, nowMs),
+      recap: await readGroupRecap(db, { period, nowMs }),
+    }),
     [period],
   );
-  const { data: recap, nowMs } = useFocusedRead(read, {
+  const { data } = useFocusedRead(read, {
     errorTitle: "Couldn't load this month",
   });
-  if (!recap) return <Stack.Screen options={{ title: "" }} />;
+  if (!data) return <Stack.Screen options={{ title: "" }} />;
 
+  const { recap, nowMs } = data;
   const { members } = recap;
   const name = periodName(recap.period, nowMs);
   // Before the first sync there may be nobody here yet, not even you.
@@ -52,7 +58,7 @@ export default function GroupRecapScreen() {
           synced && (
             <PeriodArrows
               period={recap.period}
-              canGoBack={members.some((m) => m.recap.previous !== null)}
+              canGoBack={members.some((m) => hasEarlier(m.recap))}
               canGoForward={recap.status === "complete"}
               onChange={setPeriod}
             />

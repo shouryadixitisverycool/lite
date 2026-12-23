@@ -5,11 +5,23 @@ import {
   gramsToUnit,
   type Recap,
   type RecapPeriod,
+  type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
 import { durationLabel, namesLabel } from "../friends/logic";
 import { groupDigits, localDateKey } from "../friends/stats";
 import { compactVolume, MONTHS_LONG, MONTHS_SHORT } from "../history/logic";
+
+/** The server's clock, which core uses for recaps, so a label names the same month and year. */
+export async function serverNow(
+  db: SqlDatabase,
+  nowMs: number,
+): Promise<number> {
+  const meta = await db.get<{ ms: number }>(
+    "SELECT server_clock_offset_ms AS ms FROM sync_meta WHERE id = 1",
+  );
+  return nowMs + (meta?.ms ?? 0);
+}
 
 type MonthPeriod = Extract<RecapPeriod, { kind: "month" }>;
 
@@ -44,6 +56,13 @@ export function shiftPeriod(period: RecapPeriod, by: number): RecapPeriod {
   const d = new Date(period.year, period.month - 1 + by, 1);
   return { kind: "month", year: d.getFullYear(), month: d.getMonth() + 1 };
 }
+
+/** Core has nothing to compare with before your first workout, or in a month that hasn't started. */
+export const hasEarlier = ({
+  previous,
+  status,
+}: Pick<Recap, "previous" | "status">): boolean =>
+  previous !== null || status === "upcoming";
 
 /** "December", "December 2025" for another year, or "2026". */
 export function periodName(
