@@ -19,10 +19,20 @@ Every app in the research shows the same row: last time's values greyed out, and
 - If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way: `completeSet` throws `TimeMissingError`, and the phone says "Add a time first". The phone and the watch share both checks (`assertSetLogged` in `core`). Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
-- One accent color, used only for "done" (Ischys). Completed rows use it. Nothing else does.
-- A logged set that set a record shows a PR mark: a small square in the done colour with an up arrow. It stays inside the "done only" rule because only a logged set can carry it.
+- A logged set's check is orange. See "Orange and ink" for what else is.
+- A logged set that set a record shows a PR mark: a small orange square with an up arrow. Only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
+
+## Orange and ink
+
+Orange (`accent` in `theme.tsx`) means training: work you did, how far along you are, and the button that moves you on. `ink`, black in light mode and white in dark, means a choice or a control.
+
+- Orange: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the selected tab.
+- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, and the plates on the bar.
+- Never make text or a thin icon orange. On the light background its contrast is about 2.6 to 1. Text and icons on orange use `onAccent`.
+- Errors stay red.
+- Two orange buttons never sit side by side. On Routines the cards' Start buttons are orange, so New routine is a secondary button.
 
 ## Planning sets in a routine
 
@@ -114,7 +124,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
 
-- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. Ready and over turn the rest strip solid `ink` with "Ready" or "Rest over". No green or orange: orange means a logged set (UI v1 spec, call 1).
+- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with orange while you rest. Ready and over turn the whole strip orange with "Ready" or "Rest over", and the in-progress bar under the other screens turns orange with it.
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).

@@ -932,5 +932,5 @@ const useStyles = themedStyles((c) => ({
   cellBox: { flex: 1 },
   // Rest days stay blank (UI v1 spec, "Friends").
   day: { height: 24, borderRadius: 8 },
-  dayOn: { backgroundColor: c.text },
+  dayOn: { backgroundColor: c.accent },
 }));

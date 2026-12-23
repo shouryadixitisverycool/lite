@@ -58,7 +58,10 @@ export function AppTabBar() {
               collapsable={false}
               style={[styles.pill, selected && styles.pillOn]}
             >
-              <Icon name={ICONS[tab.key]} color={selected ? "text" : "muted"} />
+              <Icon
+                name={ICONS[tab.key]}
+                color={selected ? "onAccent" : "muted"}
+              />
             </View>
             <Text
               style={[styles.label, selected && styles.labelOn]}
@@ -96,7 +99,7 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  pillOn: { backgroundColor: c.secondary },
+  pillOn: { backgroundColor: c.accent },
   label: { fontSize: 13, fontWeight: "500", color: c.muted },
   labelOn: { fontWeight: "700", color: c.text },
 }));

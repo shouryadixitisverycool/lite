@@ -529,7 +529,7 @@ function Done({ result }: { result: HevyImportResult }) {
     <>
       <View style={styles.doneHero}>
         <View style={styles.doneCheck}>
-          <Icon name="check" size="large" color="onPrimary" />
+          <Icon name="check" size="large" color="onAccent" />
         </View>
         <Text style={styles.h1} accessibilityRole="header">
           {result.workoutsImported > 0
@@ -658,6 +658,6 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.primary,
+    backgroundColor: c.accent,
   },
 }));

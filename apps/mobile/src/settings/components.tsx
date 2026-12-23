@@ -257,7 +257,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
     overflow: "hidden",
   },
-  fill: { height: 8, borderRadius: 4, backgroundColor: c.primary },
+  fill: { height: 8, borderRadius: 4, backgroundColor: c.accent },
   toggle: {
     width: 52,
     height: 32,

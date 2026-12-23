@@ -725,7 +725,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   calOut: { backgroundColor: "transparent" },
-  calOn: { backgroundColor: c.text },
+  calOn: { backgroundColor: c.accent },
   calToday: { borderWidth: 1.5, borderColor: c.text },
   calSummary: { marginTop: 10, textAlign: "center" },
   prRow: {

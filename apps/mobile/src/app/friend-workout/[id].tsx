@@ -269,7 +269,7 @@ export default function FriendWorkoutScreen() {
               style={styles.superset}
             >
               <View style={styles.supersetHead}>
-                <Tag label="Superset" tone="accent" />
+                <Tag label="Superset" tone="ink" />
                 <Text role="small">
                   {countLabel(group.items.length, "exercise")}, back to back
                 </Text>
@@ -451,7 +451,7 @@ function EntryCard({
                 importantForAccessibility="no"
                 accessibilityElementsHidden
               >
-                <Icon name="check" color="onDone" />
+                <Icon name="check" color="onAccent" />
               </View>
             </View>
           </FadeIn>
@@ -489,7 +489,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: c.done,
+    backgroundColor: c.accent,
   },
   footer: { alignItems: "center", marginTop: 4 },
   // Primary is 56 high and secondary 48, so center them on one line.

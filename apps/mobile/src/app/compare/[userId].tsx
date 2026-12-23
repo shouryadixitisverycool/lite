@@ -421,7 +421,7 @@ const useStyles = themedStyles((c) => ({
   },
   splitPart: { height: 6 },
   splitEmpty: { backgroundColor: c.line },
-  selfFill: { backgroundColor: c.primary },
+  selfFill: { backgroundColor: c.accent },
   friendFill: { backgroundColor: c.muted },
   legend: { flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 3 },
@@ -449,7 +449,7 @@ const useStyles = themedStyles((c) => ({
     borderLeftWidth: 2,
     borderColor: c.line,
   },
-  leadBorderSelf: { borderColor: c.primary },
+  leadBorderSelf: { borderColor: c.accent },
   leadBorderFriend: { borderColor: c.muted },
   lifterBest: { fontSize: 20, fontWeight: "600" },
 }));
