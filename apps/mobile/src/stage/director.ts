@@ -17,8 +17,8 @@ export interface Layer {
 }
 
 /**
- * Resolves when the phone has drawn everything so far, with the milliseconds
- * the last frame took it. Leave it out where drawing isn't on another thread.
+ * Resolves when everything drawn so far is in the view, with the milliseconds
+ * the last frame took. Leave it out where drawing isn't on another thread.
  */
 export type Drawn = () => Promise<number>;
 
