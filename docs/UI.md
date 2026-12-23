@@ -77,8 +77,8 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):
   - You take the weight's place while you rest. The weight comes back when the rest is over.
   - "Muscles", above the check, shows you at any other time, and then says "Weight". What you pick holds until a rest starts or ends, or you open another exercise.
-  - Your tap switches at once. A switch the app makes waits until the bar is in its rack and nobody has touched the weight for 4 seconds. It never happens under a finger or with the pad open.
-  - There is no switch for an exercise without main muscles, for your own weight, or once every set is done.
+  - Your tap switches at once. A switch the app makes waits until the bar is in its rack and nobody has touched the weight for 4 seconds. It never happens under a finger or with the pad open. With a screen reader on, only your tap switches to you.
+  - There is no switch for an exercise without main muscles, for your own weight, or once every set is done. Those show the weight, or you for your own weight.
 - Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. While you rest it stands still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
 - `moveFor` in `src/stage/moves.ts`, or `ownMoveFor` for your own weight, picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.

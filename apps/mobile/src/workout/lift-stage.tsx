@@ -23,7 +23,7 @@ import { themedStyles, useColors } from "@/ui/theme";
 import { FigureControls, useLiftScene } from "./lift-figure";
 import { RACK_MS, type StageView } from "./stage-view";
 
-/** After this long without a change of set, nobody minds a moment spent getting you ready. */
+/** After this long without a touch or another set, nobody minds a moment spent getting you ready. */
 const WARM_MS = 2500;
 /** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
 const TICKED_MS = 1000;
@@ -175,7 +175,7 @@ export function LiftStage({
     unit,
     grams: loader.grams,
     plates: loader.plates,
-    resting: idle || restingEntryId === on.entryId,
+    resting: idle || view.resting,
     ground: c.surface,
     width,
   });
@@ -183,7 +183,13 @@ export function LiftStage({
   // The first rest would start with a hitch otherwise.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => {
-    const t = setTimeout(() => people.warm(), WARM_MS);
+    let t: ReturnType<typeof setTimeout>;
+    const warm = () => {
+      const left = WARM_MS - view.quietMs();
+      if (left > 0) t = setTimeout(warm, left);
+      else people.warm();
+    };
+    t = setTimeout(warm, WARM_MS);
     return () => clearTimeout(t);
   }, [lift.setId]);
 
@@ -208,7 +214,8 @@ export function LiftStage({
         if (padBusy) onClosePad();
         else if (parting) setParting(null);
       }}
-      onTouchEnd={() => view.touch(false)}
+      // One of two fingers can stay.
+      onTouchEnd={(e) => view.touch(e.nativeEvent.touches.length > 0)}
       onTouchCancel={() => view.touch(false)}
     >
       <StageBox

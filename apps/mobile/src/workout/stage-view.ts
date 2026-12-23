@@ -1,7 +1,8 @@
 // Whether the 3D area shows the weight or you. You take the weight's place
 // while you rest, or when you ask for it. Nothing swaps under a finger.
 import type { Uuid } from "@lite/core";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo } from "react-native";
 import { useReduceMotion } from "@/ui/reduce-motion";
 
 /** Long enough to see the bar land in its rack first. */
@@ -16,12 +17,16 @@ const TURNED_MS = 800;
 export interface StageView {
   /** You are in view, not the weight. */
   figure: boolean;
+  /** You're resting from a set of this exercise, and the time isn't up. */
+  resting: boolean;
   /** Shows the other one. */
   swap(): void;
   /** A finger went down on the 3D area, or came off it. */
   touch(down: boolean): void;
   /** The weight changed by hand. */
   moved(): void;
+  /** Milliseconds since the last touch or change. 0 while a finger is down. */
+  quietMs(): number;
 }
 
 /** True until `endsAt`, and not after. */
@@ -36,8 +41,23 @@ function useBefore(endsAt: number | null): boolean {
   return before;
 }
 
+/** With a screen reader on, controls that go away by themselves take the focus with them. */
+function useScreenReader(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => {});
+    const sub = AccessibilityInfo.addEventListener(
+      "screenReaderChanged",
+      setOn,
+    );
+    return () => sub.remove();
+  }, []);
+  return on;
+}
+
 export function useStageView({
   entryId,
+  swaps,
   restSetId,
   endsAt,
   racks,
@@ -45,6 +65,8 @@ export function useStageView({
 }: {
   /** The exercise in the 3D area. */
   entryId: Uuid | null;
+  /** There are two things to show. If not, it's always the weight. */
+  swaps: boolean;
   /** The set of this exercise you're resting from. */
   restSetId: Uuid | null;
   /** When that rest is over. */
@@ -55,20 +77,28 @@ export function useStageView({
   busy: boolean;
 }): StageView {
   const still = useReduceMotion() !== false;
+  const reader = useScreenReader();
   const running = useBefore(restSetId === null ? null : endsAt);
   // What you asked for holds until the rest starts or ends, or another exercise comes.
-  const moment = `${entryId} ${running ? restSetId : ""}`;
+  const moment = `${entryId} ${running ? restSetId : ""} ${swaps}`;
   const [asked, setAsked] = useState<{
     moment: string;
     figure: boolean;
   } | null>(null);
-  const want = asked?.moment === moment ? asked.figure : running;
+  // Gone for good, or it would come back after the rest.
+  if (asked && asked.moment !== moment) setAsked(null);
+  const want =
+    swaps && (asked?.moment === moment ? asked.figure : running && !reader);
   const [shown, setShown] = useState({ entryId, figure: want });
   // Another exercise never waits, or the last one would stay in view.
   if (shown.entryId !== entryId) setShown({ entryId, figure: want });
   const figure = shown.entryId === entryId ? shown.figure : want;
 
   const hand = useRef({ down: false, atMs: 0 });
+  const quietMs = useCallback(
+    () => (hand.current.down ? 0 : Date.now() - hand.current.atMs),
+    [],
+  );
   useEffect(() => {
     if (want === figure || busy) return;
     const ready =
@@ -76,18 +106,18 @@ export function useStageView({
     const quiet = want ? LOADED_MS : TURNED_MS;
     let t: ReturnType<typeof setTimeout>;
     const look = () => {
-      const { down, atMs } = hand.current;
-      const now = Date.now();
-      const left = Math.max(ready - now, (down ? now : atMs) + quiet - now);
+      const left = Math.max(ready - Date.now(), quiet - quietMs());
       if (left > 0) t = setTimeout(look, left);
       else setShown({ entryId, figure: want });
     };
     look();
     return () => clearTimeout(t);
-  }, [want, figure, busy, racks, still, entryId]);
+  }, [want, figure, busy, racks, still, entryId, quietMs]);
 
   return {
     figure,
+    resting: running,
+    quietMs,
     swap: () => {
       setAsked({ moment, figure: !figure });
       setShown({ entryId, figure: !figure });

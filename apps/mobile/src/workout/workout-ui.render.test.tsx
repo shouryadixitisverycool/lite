@@ -1379,6 +1379,8 @@ describe("active workout", () => {
     await screen.findByLabelText("Set 3 of 3");
     const area = screen.getByTestId("lift-stage");
     await fireEvent(area, "touchStart");
+    // The second finger goes, the first one stays.
+    await fireEvent(area, "touchEnd", { nativeEvent: { touches: [{}] } });
     await later(20_000);
     expect(inView()).toBe("the weight");
     await fireEvent(area, "touchEnd", { nativeEvent: { touches: [] } });
@@ -1409,6 +1411,74 @@ describe("active workout", () => {
     await press("Show the weight");
     await later(30_000);
     expect(inView()).toBe("the weight");
+  });
+
+  it("forgets what you asked for once the rest has started", async () => {
+    await open();
+    await press("Show the muscles");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    await press("Skip rest");
+    await later(1500);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("shows you again when you untick a set and rest from it once more", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    await press("Show the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 2 of 3");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(6000);
+    expect(inView()).toBe("you");
+  });
+
+  it("stands still while you rest, and does the lift again once the time is up", async () => {
+    const scenes = jest.spyOn(people, "setScene");
+    const motion = () => scenes.mock.lastCall?.[0]?.figures[0]?.motion;
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(motion()).toBe("still");
+    await later(125_000);
+    await press("Show the muscles");
+    expect(motion()).toBe("reps");
+    scenes.mockRestore();
+  });
+
+  it("keeps the weight in view after the workout's last set, also when you were looking at the muscles", async () => {
+    await open();
+    db().exec(
+      `UPDATE sets SET completed_at = '${ago(1)}' WHERE id IN ('${SET_EMPTY}', '${SET_ROW}')`,
+    );
+    await press("Show the muscles");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull(),
+    );
+    await later(10_000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("leaves the weight for a screen reader, which would lose its place", async () => {
+    // Already a mock in tests. Restoring it would leave it with no answer.
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValueOnce(true);
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(10_000);
+    expect(inView()).toBe("the weight");
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
   });
 
   it("goes back to the weight for another exercise", async () => {

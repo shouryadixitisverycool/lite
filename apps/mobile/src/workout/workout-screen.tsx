@@ -602,14 +602,17 @@ export function WorkoutScreen({
   const restingEntryId =
     view.entries.find((e) => e.sets.some((s) => s.id === restSetId))?.id ??
     null;
-  // With no muscles to show, and for your own weight, there is only one thing to see.
+  // With no muscles to show, and for your own weight, there is only one thing
+  // to see. With every set done there is no button, so the weight stays.
   const swaps =
     lift !== null &&
+    deckSet !== undefined &&
     lift.primaryMuscles.length > 0 &&
     rigFor(lift.equipment, app.weightUnit, lift.kind).kind !== "body";
   const stageView = useStageView({
     entryId: lift?.entryId ?? null,
-    restSetId: swaps && restingEntryId === lift.entryId ? restSetId : null,
+    swaps,
+    restSetId: restingEntryId === lift?.entryId ? restSetId : null,
     endsAt: rest?.endsAt ?? null,
     racks: lift !== null && usesRack(lift.name, lift.equipment),
     busy: padPhase !== "closed",
@@ -2276,7 +2279,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingHorizontal: 16,
     paddingTop: 14,
   },
-  marksBesideSwap: { paddingRight: 104 },
+  marksBesideSwap: { paddingRight: 124 },
   swap: {
     position: "absolute",
     top: 0,
