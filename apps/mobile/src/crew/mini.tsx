@@ -53,6 +53,7 @@ function Figure({ person, side }: { person: Person; side: "front" | "back" }) {
   return (
     <>
       <Path d={m.body} fill={skin} />
+      {person.head === "scarf" && <Path d={m.neck} fill={person.hat} />}
       <Path d={m.top} fill={top} />
       <Path d={m.shorts} fill={shorts} />
       <Path d={m.shoes} fill={shoe} />

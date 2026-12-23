@@ -263,8 +263,16 @@ function draw(figure) {
       );
     }
     hairs[side] = hair;
+    // What a headscarf covers below the head.
+    const neck = Uint8Array.from(seen.id, (id, i) => {
+      const [x, y] = [(i % W) / R - 24, (99.6 - i / W / R) / SCALE];
+      return id >= 0 && id >> 5 === 0 && y > 1.36 && y < 1.55 && Math.abs(x) < 8
+        ? 1
+        : 0;
+    });
     sides[side] = {
       body: zone(() => true),
+      neck: pathOf(neck),
       top: zone((z) => z === TOP),
       shorts: zone((z) => z === SHORTS),
       shoes: zone((z) => z >= SHOE),
@@ -299,6 +307,7 @@ import type { HeadShape } from "./heads";
 
 interface Side {
   body: string;
+  neck: string;
   top: string;
   shorts: string;
   shoes: string;

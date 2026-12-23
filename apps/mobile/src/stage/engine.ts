@@ -243,7 +243,7 @@ export class StageEngine {
   /** Whoever a finger is moving across the floor, and where they were picked up. */
   private carried: { id: string; dx: number; dz: number } | null = null;
   /** Skips springs and loops. Set from the system's reduced-motion switch. */
-  calm = false;
+  private still = false;
 
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl as typeof this.gl;
@@ -419,8 +419,9 @@ export class StageEngine {
     const aim = a.spin.v + velocity * 0.22;
     const half = Math.round((base + aim) / Math.PI);
     a.spin.to = half * Math.PI - base;
-    // Keep the best angle for a lift when it lands near it.
-    if (Math.abs(aim) < 0.7) a.spin.to = 0;
+    // Keep the best angle for a lift when it lands near it, after whole turns too.
+    const whole = Math.round(aim / (2 * Math.PI)) * 2 * Math.PI;
+    if (Math.abs(aim - whole) < 0.7) a.spin.to = whole;
     a.spin.dv = this.calm ? 0 : velocity;
     this.wake();
     return this.sideOf(id);
@@ -627,6 +628,17 @@ export class StageEngine {
   // --- the loop --------------------------------------------------------------
 
   /** Something changed or was touched: run the loop, and let ambient motion play a while. */
+  get calm() {
+    return this.still;
+  }
+
+  /** The switch can change on a stage that has gone quiet, so it wakes it. */
+  set calm(on: boolean) {
+    if (on === this.still) return;
+    this.still = on;
+    this.wake();
+  }
+
   wake() {
     this.lively = Date.now();
     if (this.frame === null && !this.paused) {

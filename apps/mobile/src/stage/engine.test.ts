@@ -14,6 +14,10 @@ const scene = (more: object): Scene => ({
   room: person.light,
 });
 
+type Inside = { actors: Map<string, { spin: { to: number } }> };
+const turnOf = (stage: StageEngine) =>
+  (stage as unknown as Inside).actors.get("a")?.spin.to;
+
 let frames: FrameRequestCallback[] = [];
 let now = 1000;
 const frame = (ms: number) => {
@@ -30,7 +34,10 @@ beforeEach(() => {
   );
   vi.stubGlobal("cancelAnimationFrame", () => {});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("the stage", () => {
   it("draws every change with reduced motion on, however soon", () => {
@@ -49,6 +56,21 @@ describe("the stage", () => {
     expect(drawn).toBe(5);
   });
 
+  it("draws again when reduced motion changes on a quiet stage", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({}));
+    const quiet = Date.now() + 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(quiet);
+    for (let i = 0; i < 400 && frames.length > 0; i++) frame(16);
+    expect(frames).toHaveLength(0);
+    stage.calm = true;
+    expect(frames).toHaveLength(1);
+    frame(16);
+    expect(frames).toHaveLength(0);
+    stage.calm = false;
+    expect(frames).toHaveLength(1);
+  });
+
   it("turns someone alone to the best side of their lift", () => {
     const stage = new StageEngine();
     stage.setScene(scene({ move: "bench" }));
@@ -59,6 +81,14 @@ describe("the stage", () => {
     expect(stage.sideOf("a")).toBe("back");
     stage.setScene(scene({ move: "bench", yaw: 0 }));
     expect(stage.sideOf("a")).toBe("front");
+  });
+
+  it("comes back to the best angle after a whole turn", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "bench" }));
+    stage.spinBy("a", 2 * Math.PI + 0.1);
+    stage.release("a", 0);
+    expect(turnOf(stage)).toBeCloseTo(2 * Math.PI);
   });
 
   it("says which side it comes to rest on after a small turn", () => {
