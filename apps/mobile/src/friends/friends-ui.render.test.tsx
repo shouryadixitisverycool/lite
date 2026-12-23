@@ -1435,6 +1435,26 @@ describe("friends and live follow-along", () => {
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
   });
 
+  it("drops the old error when the same invite works the second time", async () => {
+    const error =
+      "Couldn't reach the server. Check your connection and try again.";
+    net.server.holdAccept = Promise.reject(new Error("offline"));
+    net.server.holdAccept.catch(() => {});
+    await open("/add-friend");
+    const input = await screen.findByLabelText("Invite link or code");
+    await fireEvent.changeText(input, `${SERVER_URL}/i/${INVITE_TOKEN}`);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Accept invite" }),
+    );
+    expect(await screen.findByText(error)).toBeTruthy();
+    net.server.holdAccept = null;
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Accept invite" }),
+    );
+    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(screen.queryByText(error)).toBeNull();
+  });
+
   it("accepts once when Go is pressed again while the first accept is in flight", async () => {
     let release = () => {};
     net.server.holdAccept = new Promise((r) => {
