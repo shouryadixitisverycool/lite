@@ -47,8 +47,14 @@ export default function AddFriendSheet() {
   const [who, setWho] = useState<"here" | "new">("here");
   const [friend, setFriend] = useState<Friend | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
+  // Accepting is at the end, and the keyboard would cover its button.
+  const typing = useRef(false);
+  const keepEnd = () => {
+    if (typing.current) scroll.current?.scrollToEnd();
+  };
   // It's said at the top, under the two of you.
   const meet = (f: Friend) => {
+    typing.current = false;
     setFriend(f);
     Keyboard.dismiss();
     scroll.current?.scrollTo({ y: 0 });
@@ -78,6 +84,8 @@ export default function AddFriendSheet() {
           </View>
           <ScrollView
             ref={scroll}
+            onLayout={keepEnd}
+            onContentSizeChange={keepEnd}
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             keyboardShouldPersistTaps="handled"
           >
@@ -110,7 +118,12 @@ export default function AddFriendSheet() {
             <View style={who === "new" ? null : styles.gone}>
               <ServerInviteCard />
             </View>
-            <AcceptCard onAccepted={meet} />
+            <AcceptCard
+              onAccepted={meet}
+              onTyping={(on) => {
+                typing.current = on;
+              }}
+            />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -255,7 +268,13 @@ function ServerInviteCard() {
   );
 }
 
-function AcceptCard({ onAccepted }: { onAccepted: (friend: Friend) => void }) {
+function AcceptCard({
+  onAccepted,
+  onTyping,
+}: {
+  onAccepted: (friend: Friend) => void;
+  onTyping: (on: boolean) => void;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const [input, setInput] = useState("");
@@ -296,6 +315,8 @@ function AcceptCard({ onAccepted }: { onAccepted: (friend: Friend) => void }) {
         autoCorrect={false}
         returnKeyType="go"
         onSubmitEditing={accept}
+        onFocus={() => onTyping(true)}
+        onBlur={() => onTyping(false)}
       />
       {inviter && (
         <Text role="small">{inviter.displayName} wants to be friends</Text>
