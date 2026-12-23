@@ -277,7 +277,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
-- Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than half of the most worked one isn't lit.
+- Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up code. "Have an invite?" is under both.
