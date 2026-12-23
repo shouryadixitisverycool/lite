@@ -21,7 +21,8 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { Pad, Screen, Waiting } from "@/iron/kit";
+import { Pad, Screen } from "@/iron/kit";
+import { Waiting } from "@/iron/missing";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 import { plural } from "./logic";

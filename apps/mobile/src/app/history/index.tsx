@@ -11,8 +11,8 @@ import { useAppStore } from "@/data/app-store";
 import { whenLabel } from "@/friends/logic";
 import { countLabel } from "@/friends/stats";
 import { compactVolume, groupByMonth, shortDateLabel } from "@/history/logic";
-import { Pad, Screen, Waiting } from "@/iron/kit";
-import { Missing } from "@/iron/missing";
+import { Pad, Screen } from "@/iron/kit";
+import { Missing, Reading } from "@/iron/missing";
 import { WorkoutRow } from "@/iron/parts";
 import type { PegSet } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -62,6 +62,8 @@ export default function HistoryScreen() {
   const loadedCount = useRef(0);
   const mounted = useRef(true);
   const failing = useRef(false);
+  const loaded = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -72,7 +74,8 @@ export default function HistoryScreen() {
   const fail = useCallback((e: unknown) => {
     if (!mounted.current || failing.current) return;
     failing.current = true;
-    notify("Couldn't load history", String(e));
+    setError(String(e));
+    if (loaded.current) notify("Couldn't load history", String(e));
   }, []);
 
   // Re-reads from the top, keeping as many rows as are already loaded.
@@ -98,6 +101,8 @@ export default function HistoryScreen() {
       .then((page) => {
         if (!mounted.current || mine !== refreshTicket.current) return;
         failing.current = false;
+        loaded.current = true;
+        setError(null);
         loadedCount.current = page.workouts.length;
         cursorRef.current = page.nextCursor;
         setData({
@@ -201,7 +206,7 @@ export default function HistoryScreen() {
   if (!data)
     return (
       <Screen title="History" onBack="auto">
-        <Waiting label="Loading history" />
+        <Reading what="history" error={error} onRetry={() => void refresh()} />
       </Screen>
     );
 

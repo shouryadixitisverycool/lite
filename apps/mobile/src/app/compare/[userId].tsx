@@ -32,9 +32,9 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
-import { Detents, Pad, Screen, Waiting } from "@/iron/kit";
+import { Detents, Pad, Screen } from "@/iron/kit";
 import { bare } from "@/iron/load";
-import { Missing } from "@/iron/missing";
+import { Missing, Reading } from "@/iron/missing";
 import { BarSide } from "@/iron/pegs";
 import type { NodeSpec } from "@/iron/stage";
 import { useStage } from "@/iron/use-stage";
@@ -69,7 +69,7 @@ export default function CompareScreen() {
       }),
     [app.ownerId, userId, range],
   );
-  const { data, refreshing, onRefresh } = useFocusedRead(read, {
+  const { data, error, refresh, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't compare",
   });
   const removedIds = useHiddenFriends();
@@ -166,7 +166,11 @@ export default function CompareScreen() {
   if (!data?.friend.owner)
     return (
       <Screen onBack="auto">
-        <Waiting label="Loading" />
+        <Reading
+          what="comparison"
+          error={error}
+          onRetry={() => void refresh()}
+        />
       </Screen>
     );
 

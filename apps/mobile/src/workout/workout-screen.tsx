@@ -102,9 +102,14 @@ export function WorkoutScreen({
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => clearTimeout(settle.current ?? undefined), []);
 
-  const write = (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
+  const write = (
+    fn: (tx: SyncStoreTx) => Promise<unknown>,
+    /** Runs as soon as it's saved, before the screen reads it back. */
+    onSaved?: () => void,
+  ) =>
     app.store
       .transaction(fn)
+      .then(onSaved)
       .then(() => app.sync.trigger("local_write"))
       .then(refresh)
       .then(
@@ -301,6 +306,13 @@ export function WorkoutScreen({
       Haptic.rack(heft(loader.grams));
       setMode("racked");
       const out: { earned: PrKind[] | null } = { earned: null };
+      // Null: a second tap on a set that was already done. No bell, no new rest.
+      const rested = () => {
+        if (out.earned !== null)
+          setSession({
+            rest: seconds === null ? null : startRest(Date.now(), seconds),
+          });
+      };
       const saved = await write(async (tx) => {
         // What's on the bar is what's logged, also when there was no last time to fill it in.
         if (set.weightG === null && hint?.weightG == null && loader.grams > 0)
@@ -308,8 +320,7 @@ export function WorkoutScreen({
         if (set.reps === null && hint?.reps == null)
           await app.actions.addReps(tx, set.id, 0, loader.reps);
         out.earned = await app.actions.completeSet(tx, set.id, now());
-      });
-      // Null: a second tap on a set that was already done. No bell, no new rest.
+      }, rested);
       if (!saved || out.earned === null) {
         setMode("front");
         return;
@@ -318,9 +329,6 @@ export function WorkoutScreen({
         Haptic.bell();
         setPr({ setId: set.id, kinds: out.earned, at: Date.now() });
       }
-      setSession({
-        rest: seconds === null ? null : startRest(Date.now(), seconds),
-      });
       clearTimeout(settle.current ?? undefined);
       settle.current = setTimeout(() => {
         // Stay with this exercise while it has sets left, then follow the workout on.
@@ -487,6 +495,8 @@ export function WorkoutScreen({
                   color={on ? c.text : c.muted}
                   weight={on ? 3 : 2}
                 />
+                {/* One rail with a collar on it, like the tabs: it slides sideways. */}
+                <View style={styles.rail} />
                 <View style={[styles.under, on && styles.underOn]} />
               </Pressable>
             );
@@ -724,6 +734,10 @@ export function WorkoutScreen({
             onPress={() => void press()}
             accessibilityLabel={`Set ${labels[setAtIndex] ?? ""} done`}
           >
+            {/* Down goes the bar: the pad is where a slam lands. */}
+            <View style={styles.slam}>
+              <Glyph name="down" size={18} color={c.onPrimary} weight={3} />
+            </View>
             <Glyph name="check" size={34} color={c.onPrimary} weight={3.4} />
             {resting && <Text style={styles.padLoad}>{load}</Text>}
           </Pad>
@@ -1041,6 +1055,15 @@ const useStyles = themedStyles((c) => ({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
+  },
+  slam: { position: "absolute", top: 3, opacity: 0.6 },
+  rail: {
+    position: "absolute",
+    bottom: 4,
+    left: 0,
+    right: 0,
+    height: 2,
+    backgroundColor: c.well,
   },
   under: {
     position: "absolute",

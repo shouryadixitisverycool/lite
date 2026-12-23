@@ -1,12 +1,12 @@
-import { useIsFocused } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { Text, themedStyles } from "@/ui/theme";
 import { Pad } from "./kit";
 import { BAR_ROT } from "./loader";
 import type { V3 } from "./math";
-import { type NodeSpec, stage } from "./stage";
+import type { NodeSpec } from "./stage";
 import { tagNode } from "./tag-hero";
+import { useStagePart } from "./use-stage";
 
 /** What's left when the iron isn't there. */
 export type Bare = "rack" | "pegs" | "fallen" | "tag" | "crate" | "bar";
@@ -115,16 +115,12 @@ export function Missing({
   onAction?: () => void;
 }) {
   const styles = useStyles();
-  const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
   const nodes = useMemo(
     () => bareNodes(bare, width, height * 0.4),
     [bare, width, height],
   );
-  // No deps: a screen that redraws puts its own empty stage back first.
-  useEffect(() => {
-    if (focused) stage.set(nodes);
-  });
+  useStagePart(nodes);
   return (
     <View style={[styles.missing, { minHeight: height * 0.72 }]}>
       <Text style={styles.title} accessibilityRole="alert">
@@ -138,6 +134,56 @@ export function Missing({
   );
 }
 
+const NONE: readonly NodeSpec[] = [];
+/** Most reads land sooner, and a bar that only flashes by is worse than none. */
+const PATIENCE_MS = 250;
+
+/** Waiting: the empty bar turns. */
+export function Waiting({ label = "Loading" }: { label?: string }) {
+  const styles = useStyles();
+  const { width, height } = useWindowDimensions();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), PATIENCE_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const nodes = useMemo(
+    () =>
+      late
+        ? bareNodes("bar", width, height * 0.4).map((n) => ({
+            ...n,
+            drive: (t: number) => ({ roll: t * 2.6 }),
+          }))
+        : NONE,
+    [late, width, height],
+  );
+  useStagePart(nodes);
+  return <View style={styles.wait} accessible accessibilityLabel={label} />;
+}
+
+/** Before a screen's first read lands. If it fails, it says so and offers another go. */
+export function Reading({
+  what,
+  error,
+  onRetry,
+}: {
+  /** Finishes "Loading" and "Couldn't load". */
+  what: string;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (error === null) return <Waiting label={`Loading ${what}`} />;
+  return (
+    <Missing
+      bare="bar"
+      title={`Couldn't load ${what}`}
+      detail={error}
+      action="Try again"
+      onAction={onRetry}
+    />
+  );
+}
+
 const useStyles = themedStyles((c) => ({
   missing: {
     flex: 1,
@@ -146,6 +192,7 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 14,
     paddingBottom: 14,
   },
+  wait: { flex: 1 },
   title: {
     fontSize: 32,
     lineHeight: 36,

@@ -9,6 +9,8 @@ import { cycleChangedRows } from "@/sync/sync-loop";
 export interface SelfRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
+  /** Why the last read failed, or null. Show it when there's no `data`. */
+  error: string | null;
   /** The device clock when `data` was read. */
   nowMs: number;
   refresh: () => Promise<void>;
@@ -18,8 +20,8 @@ export interface SelfRead<T> {
  * Reads your own rows while the screen is focused: on focus, when the app
  * comes back to the foreground, and after a sync cycle that changed rows
  * (`cycleChangedRows`), so a workout finished on another phone or a friend's
- * new 👏 shows. A failing read alerts once until
- * one succeeds. Keep `read` in a `useCallback`; a new one re-reads.
+ * new 👏 shows. A first read that
+ * fails sets `error`; later ones alert once until one succeeds. Keep `read` in a `useCallback`; a new one re-reads.
  */
 export function useSelfRead<T>(
   read: (db: SqlDatabase, nowMs: number) => Promise<T>,
@@ -27,7 +29,9 @@ export function useSelfRead<T>(
 ): SelfRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
+  const [error, setError] = useState<string | null>(null);
   const failing = useRef(false);
+  const loaded = useRef(false);
   // A slow read from an older `read` must not overwrite a newer one.
   const latest = useRef(0);
   const mounted = useRef(true);
@@ -47,13 +51,17 @@ export function useSelfRead<T>(
         (data) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          loaded.current = true;
+          setError(null);
           setState({ data, nowMs });
         },
         (e: unknown) => {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          notify(errorTitle, String(e));
+          setError(String(e));
+          // With nothing to show yet, the screen says it instead.
+          if (loaded.current) notify(errorTitle, String(e));
         },
       );
   }, [app, read, errorTitle]);
@@ -75,5 +83,5 @@ export function useSelfRead<T>(
     }, [app, refresh]),
   );
 
-  return { data: state?.data, nowMs: state?.nowMs ?? 0, refresh };
+  return { data: state?.data, error, nowMs: state?.nowMs ?? 0, refresh };
 }

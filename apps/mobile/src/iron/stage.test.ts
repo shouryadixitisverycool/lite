@@ -121,6 +121,40 @@ describe("stage", () => {
     expect(s.frames - drawn).toBeLessThanOrEqual(2);
   });
 
+  it("clears a part's objects only while they're still the ones on", () => {
+    const s = new Stage(() => 0);
+    const part = [plate()];
+    const next = [plate({ id: "next" })];
+    s.set(part);
+    s.set(next);
+    s.clear(part);
+    expect(s.has("next")).toBe(true);
+    s.clear(next);
+    expect(s.has("next")).toBe(false);
+  });
+
+  it("draws a loop at up to 60 frames a second, also on a 120 Hz screen", () => {
+    const perSecond = (hz: number) => {
+      const queue: ((ms: number) => void)[] = [];
+      const s = new Stage((cb) => queue.push(cb));
+      s.attach(fakeRenderer(), () => {});
+      s.set([plate({ drive: () => ({ roll: 1 }) })]);
+      let ms = 1000;
+      const run = (n: number) => {
+        for (let i = 0; i < n; i++) {
+          ms += 1000 / hz;
+          queue.shift()?.(ms);
+        }
+      };
+      run(hz);
+      const before = s.frames;
+      run(hz);
+      return s.frames - before;
+    };
+    expect(perSecond(60)).toBe(60);
+    expect(perSecond(120)).toBe(60);
+  });
+
   it("lands heavier things with less bounce", () => {
     const over = (heft: number) => {
       const s = live();

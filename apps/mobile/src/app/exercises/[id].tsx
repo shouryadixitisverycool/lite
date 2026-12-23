@@ -20,9 +20,9 @@ import { compactVolume, roundOneRm, weightOrDash } from "@/history/logic";
 import { Progress } from "@/history/progress";
 import { useSelfRead } from "@/history/use-self-read";
 import { displayGrams, displayNodes } from "@/iron/display";
-import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { Fault, IconButton, Pad, Screen } from "@/iron/kit";
 import { bare } from "@/iron/load";
-import { Missing } from "@/iron/missing";
+import { Missing, Waiting } from "@/iron/missing";
 import { Num } from "@/iron/parts";
 import { Sheet } from "@/iron/sheet";
 import { useStage } from "@/iron/use-stage";
@@ -35,6 +35,8 @@ import { Text, themedStyles } from "@/ui/theme";
  * library's step-by-step instructions. Custom exercises can be edited and
  * archived here.
  */
+const NO_PROGRESS = "Couldn't load progress";
+
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
   const app = useAppStore();
@@ -67,7 +69,7 @@ export default function ExerciseDetailsScreen() {
   const { top } = useSafeAreaInsets();
   const [scrub, setScrub] = useState<number | null>(null);
   const [steps, setSteps] = useState(false);
-  const progress = useSelfRead(readProgress, "Couldn't load progress");
+  const progress = useSelfRead(readProgress, NO_PROGRESS);
 
   const equipment = exercise?.equipment ?? null;
   const known = exercise !== null && catalog.ready;
@@ -249,6 +251,16 @@ export default function ExerciseDetailsScreen() {
               .join("\u2003")}
           </Text>
         </View>
+        {!progress.data && progress.error !== null && (
+          <>
+            <Fault>{NO_PROGRESS}</Fault>
+            <Pad
+              glyph="sync"
+              label="Try again"
+              onPress={() => void progress.refresh()}
+            />
+          </>
+        )}
         {progress.data && summary && summary.totalSessions > 0 && (
           <>
             <Progress

@@ -36,6 +36,7 @@ import { compactVolume } from "@/history/logic";
 import { equipmentGlyph, Glyph } from "@/iron/glyph";
 import { Detents, Field, Screen } from "@/iron/kit";
 import { bare, loadColor } from "@/iron/load";
+import { Reading } from "@/iron/missing";
 import { Choice, Sheet } from "@/iron/sheet";
 import type { NodeSpec } from "@/iron/stage";
 import { useStage } from "@/iron/use-stage";
@@ -290,6 +291,16 @@ export default function LeaderboardsScreen() {
           .filter((e): e is ExerciseItem => e !== undefined)
   ).map((e) => ({ id: e.id, equipment: e.equipment }));
 
+  if (focus.data === undefined)
+    return (
+      <Screen onBack="auto">
+        <Reading
+          what="leaderboard"
+          error={focus.error}
+          onRetry={() => void focus.refresh()}
+        />
+      </Screen>
+    );
   return (
     <Screen onBack="auto">
       <ScrollView

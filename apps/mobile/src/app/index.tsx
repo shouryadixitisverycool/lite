@@ -5,6 +5,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { HomeScreen } from "@/history/home-screen";
+import { Reading } from "@/iron/missing";
 import { notify } from "@/settings/confirm";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { hintFor, progress } from "@/workout/logic";
@@ -18,14 +19,24 @@ export default function IndexScreen() {
   const catalog = useExerciseCatalog();
   const [view, setView] = useState<WorkoutView | null | undefined>(undefined);
   const starting = useRef(false);
+  const loaded = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   const { parked, running } = useSession();
 
   const refresh = useCallback(
     () =>
       app.store
         .read((db) => readActiveWorkout(db, app.ownerId))
-        .then(setView, (e: unknown) =>
-          notify("Couldn't load your workout", String(e)),
+        .then(
+          (v) => {
+            loaded.current = true;
+            setError(null);
+            setView(v);
+          },
+          (e: unknown) => {
+            setError(String(e));
+            if (loaded.current) notify("Couldn't load your workout", String(e));
+          },
         ),
     [app],
   );
@@ -94,7 +105,14 @@ export default function IndexScreen() {
 
   // Wait for the catalog too, or a custom exercise would show as
   // "Unknown exercise" with barbell steps until its read lands.
-  if (view === undefined || !catalog.ready) return null;
+  if (view === undefined || !catalog.ready)
+    return (
+      <Reading
+        what="your workout"
+        error={error}
+        onRetry={() => void refresh()}
+      />
+    );
   if (view === null || parked)
     return (
       <HomeScreen

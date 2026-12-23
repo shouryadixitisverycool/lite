@@ -39,6 +39,20 @@ export function useLooseStage(nodes: readonly NodeSpec[] = NOTHING): void {
   }, [nodes]);
 }
 
+/**
+ * For a part of a screen that brings its own objects: they go on after the
+ * screen's, and leave with it.
+ */
+export function useStagePart(nodes: readonly NodeSpec[]): void {
+  const focused = useIsFocused();
+  // No deps: a screen that sets its own stage again must not win.
+  useEffect(() => {
+    if (focused) stage.set(nodes);
+  });
+  // A layout cleanup, so the objects the screen puts on next stay.
+  useLayoutEffect(() => () => stage.clear(nodes), [nodes]);
+}
+
 /** An empty floor, for the part of a screen that swaps with a 3D one. */
 export function BareFloor(): null {
   useStage();

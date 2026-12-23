@@ -32,10 +32,28 @@ import {
   within,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, AppState } from "react-native";
+import { stage } from "@/iron/stage";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
+// When set, home and history can't read, so a test can see the error states.
+let mockFailReads = false;
+
+jest.mock("@lite/core", () => {
+  const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
+  const failing =
+    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      if (mockFailReads) throw new Error("disk I/O error");
+      return fn(...args);
+    };
+  return {
+    ...actual,
+    readSelfHome: failing(actual.readSelfHome),
+    readSelfWorkouts: failing(actual.readSelfWorkouts),
+  };
+});
 
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
@@ -295,6 +313,7 @@ describe("home, history and progress", () => {
   let appStateBefore: unknown;
 
   beforeEach(() => {
+    mockFailReads = false;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -443,6 +462,32 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
     expect(rowTitles()).toEqual(["Push", "Pull", "Legs", "Old bench"]);
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("offers another go when home or history can't be read, and clears its bar after", async () => {
+    seedHistory();
+    mockFailReads = true;
+    const alert = jest.spyOn(Alert, "alert");
+    const router = await open("/");
+    expect(await screen.findByText("Couldn't load home")).toBeTruthy();
+    mockFailReads = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    const history = await screen.findByRole("button", { name: "History" });
+
+    mockFailReads = true;
+    await fireEvent.press(history);
+    await waitFor(() => expect(router.getPathname()).toBe("/history"));
+    expect(await screen.findByText("Couldn't load history")).toBeTruthy();
+    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    expect(stage.has("bar")).toBe(true);
+    // The screen says it, so no alert on top.
+    expect(alert).not.toHaveBeenCalled();
+    mockFailReads = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: /^Old bench, / }),
+    ).toBeTruthy();
+    expect(stage.has("bar")).toBe(false);
   });
 
   it("shows an empty Home for a new account", async () => {

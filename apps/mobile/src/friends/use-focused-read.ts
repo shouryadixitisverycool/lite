@@ -8,6 +8,8 @@ import { notify } from "@/settings/confirm";
 export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
+  /** Why the last read failed, or null. Show it when there's no `data`. */
+  error: string | null;
   /** The device clock when `data` was read. */
   nowMs: number;
   refresh: () => Promise<void>;
@@ -19,7 +21,8 @@ export interface FocusedRead<T> {
 /**
  * Reads local rows while the screen is focused: on focus, after every sync
  * cycle (so a friend's pulled sets or an unfriend show), and every `clockMs`
- * while the app is active, if given. A read that keeps failing alerts once.
+ * while the app is active, if given. A first read that fails sets
+ * `error`; later ones alert once.
  * Re-runs whenever `read` changes, so keep it in a `useCallback`.
  */
 export function useFocusedRead<T>(
@@ -29,7 +32,9 @@ export function useFocusedRead<T>(
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const failing = useRef(false);
+  const loaded = useRef(false);
   // A slow read from an older `read` (a range the user already left) must
   // not overwrite a newer one.
   const latest = useRef(0);
@@ -50,13 +55,17 @@ export function useFocusedRead<T>(
         (data) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          loaded.current = true;
+          setError(null);
           setState({ data, nowMs });
         },
         (e: unknown) => {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          notify(errorTitle, String(e));
+          setError(String(e));
+          // With nothing to show yet, the screen says it instead.
+          if (loaded.current) notify(errorTitle, String(e));
         },
       );
   }, [app, read, errorTitle]);
@@ -106,6 +115,7 @@ export function useFocusedRead<T>(
   return {
     data: state?.data,
     nowMs: state?.nowMs ?? 0,
+    error,
     refresh,
     refreshing,
     onRefresh,

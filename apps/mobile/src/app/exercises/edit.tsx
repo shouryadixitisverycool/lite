@@ -37,9 +37,9 @@ import {
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { displayGrams, displayNodes } from "@/iron/display";
 import { Glyph } from "@/iron/glyph";
-import { Fault, Field, Pad, Screen, Waiting } from "@/iron/kit";
+import { Fault, Field, Pad, Screen } from "@/iron/kit";
 import { rigFor, toGrams } from "@/iron/load";
-import { Missing } from "@/iron/missing";
+import { Missing, Waiting } from "@/iron/missing";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";

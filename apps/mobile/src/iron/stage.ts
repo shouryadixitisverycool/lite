@@ -45,7 +45,9 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   /** A soft shadow on the floor at this screen height, `w` px wide. */
   shadow?: { y: number; w: number; strength?: number } | undefined;
   /** Runs every frame while set, on top of the springs. Seconds since it started. */
-  drive?: ((t: number) => { pos?: V3; rot?: V3 } | null) | undefined;
+  drive?:
+    | ((t: number) => { pos?: V3; rot?: V3; roll?: number } | null)
+    | undefined;
   /** Fires once, the moment a new object lands. */
   onSeat?: (() => void) | undefined;
 }
@@ -92,6 +94,9 @@ export class Stage {
   private requested = false;
   private last = 0;
   private skip = false;
+  /** When the last frame came in, drawn or skipped. */
+  private beat = 0;
+  private shown: readonly NodeSpec[] = [];
   private ground: V3 = [0.8, 0.8, 0.8];
   private dark = 0;
   width = 390;
@@ -144,6 +149,7 @@ export class Stage {
 
   /** Replaces what's on stage. Objects with a known id move, new ones enter, missing ones leave. */
   set(specs: readonly NodeSpec[]): void {
+    this.shown = specs;
     const wanted = new Set<string>();
     for (const spec of specs) {
       wanted.add(spec.id);
@@ -193,6 +199,11 @@ export class Stage {
     }
     if (this.still) for (const n of this.nodes.values()) this.settle(n);
     this.wake();
+  }
+
+  /** Clears the floor, unless something else has been put on since. */
+  clear(specs: readonly NodeSpec[]): void {
+    if (this.shown === specs) this.set([]);
   }
 
   private get still() {
@@ -285,7 +296,9 @@ export class Stage {
   private tick = (ms: number): void => {
     this.requested = false;
     const gap = this.last === 0 ? 16 : ms - this.last;
-    // Only loops are running (a spinning rest plate): half rate is smooth enough and half the battery.
+    const fast = this.beat !== 0 && ms - this.beat < 12;
+    this.beat = ms;
+    // Only a loop is running (the rest plate): a 120 Hz screen draws it at 60 to save battery.
     if (this.skip) {
       this.skip = false;
       this.wake();
@@ -296,9 +309,10 @@ export class Stage {
     this.render();
     if (moving === "still") {
       this.last = 0;
+      this.beat = 0;
       return;
     }
-    this.skip = moving === "loop";
+    this.skip = fast && moving === "loop";
     this.wake();
   };
 
@@ -359,7 +373,7 @@ export class Stage {
         [x(3) + r[0], x(4) + r[1], x(5) + r[2]],
         Math.max(0.0001, x(6)),
       ),
-      x(8),
+      x(8) + (extra?.roll ?? 0),
     );
     const parent = node.spec.parent
       ? this.nodes.get(node.spec.parent)

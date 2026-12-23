@@ -36,9 +36,9 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { Glyph } from "@/iron/glyph";
-import { Detents, IconButton, Screen, Waiting } from "@/iron/kit";
+import { Detents, IconButton, Screen } from "@/iron/kit";
 import { bare } from "@/iron/load";
-import { Missing } from "@/iron/missing";
+import { Missing, Reading } from "@/iron/missing";
 import { Pucks, WorkoutRow } from "@/iron/parts";
 import { BarSide, type PegSet, Pegs } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -84,6 +84,8 @@ export default function FriendsScreen() {
 
   // Reads repeat on a timer, so a read that keeps failing alerts once, not every tick.
   const failing = useRef(false);
+  const loaded = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -129,6 +131,8 @@ export default function FriendsScreen() {
         (read) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          loaded.current = true;
+          setError(null);
           setView({ ...read, nowMs });
           // Same tick as the new view, so a caught-up friend is never shown
           // from the read before.
@@ -138,7 +142,8 @@ export default function FriendsScreen() {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          notify("Couldn't load friends", String(e));
+          setError(String(e));
+          if (loaded.current) notify("Couldn't load friends", String(e));
         },
       );
   }, [app]);
@@ -208,7 +213,7 @@ export default function FriendsScreen() {
   if (!view)
     return (
       <Screen title="Friends" right={add}>
-        <Waiting label="Loading friends" />
+        <Reading what="friends" error={error} onRetry={() => void refresh()} />
       </Screen>
     );
   const { overview, nowMs } = view;

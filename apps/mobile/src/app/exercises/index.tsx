@@ -25,7 +25,8 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen } from "@/iron/kit";
+import { Waiting } from "@/iron/missing";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
 import { Haptic } from "@/ui/haptic";

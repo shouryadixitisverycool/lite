@@ -501,17 +501,6 @@ export function Slide({
   );
 }
 
-/** Waiting: the empty bar turns. */
-export function Waiting({ label = "Loading" }: { label?: string }) {
-  const c = useColors();
-  const styles = useStyles();
-  return (
-    <View style={styles.center} accessible accessibilityLabel={label}>
-      <ActivityIndicator color={c.text} size="large" />
-    </View>
-  );
-}
-
 /** Something isn't there, or couldn't be read. One line and one way out. */
 export function Dead({
   glyph,

@@ -33,8 +33,8 @@ import {
 } from "@/friends/stats";
 import { compactVolume, prPillLabel } from "@/history/logic";
 import { PILE_HEIGHT, usePile } from "@/history/pile";
-import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
-import { Missing } from "@/iron/missing";
+import { IconButton, Pad, Screen } from "@/iron/kit";
+import { Missing, Reading } from "@/iron/missing";
 import { Num, SetToken } from "@/iron/parts";
 import { useStage } from "@/iron/use-stage";
 import { notify } from "@/settings/confirm";
@@ -69,6 +69,8 @@ export default function FriendWorkoutScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const failing = useRef(false);
+  const loaded = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -86,6 +88,8 @@ export default function FriendWorkoutScreen() {
         (detail) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
+          loaded.current = true;
+          setError(null);
           setView((prev) => {
             const before = prev ? new Set(setIds(prev.detail)) : null;
             const fresh = new Set(
@@ -98,7 +102,8 @@ export default function FriendWorkoutScreen() {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          notify("Couldn't load workout", String(e));
+          setError(String(e));
+          if (loaded.current) notify("Couldn't load workout", String(e));
         },
       );
   }, [app, id]);
@@ -173,7 +178,7 @@ export default function FriendWorkoutScreen() {
   if (view === undefined)
     return (
       <Screen onBack={goBack}>
-        <Waiting label="Loading workout" />
+        <Reading what="workout" error={error} onRetry={() => void refresh()} />
       </Screen>
     );
   if (!detail)

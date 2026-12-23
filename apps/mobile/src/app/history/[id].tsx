@@ -30,8 +30,8 @@ import { PILE_HEIGHT, usePile } from "@/history/pile";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { Glyph } from "@/iron/glyph";
-import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
-import { Missing } from "@/iron/missing";
+import { IconButton, Pad, Screen } from "@/iron/kit";
+import { Missing, Reading } from "@/iron/missing";
 import { Brass, Num, SetToken } from "@/iron/parts";
 import { useStage } from "@/iron/use-stage";
 import { confirmAction, notify } from "@/settings/confirm";
@@ -60,7 +60,10 @@ export default function SelfWorkoutScreen() {
       readSelfWorkoutDetail(db, { ownerId: app.ownerId, workoutId: id }),
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const { data, error, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load workout",
+  );
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
@@ -102,7 +105,7 @@ export default function SelfWorkoutScreen() {
   if (data === undefined || left.current)
     return (
       <Screen onBack={goBack}>
-        <Waiting label="Loading workout" />
+        <Reading what="workout" error={error} onRetry={() => void refresh()} />
       </Screen>
     );
   if (data === null)

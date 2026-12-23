@@ -36,9 +36,9 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
-import { IconButton, Pad, Screen, Waiting } from "@/iron/kit";
+import { IconButton, Pad, Screen } from "@/iron/kit";
 import { bare } from "@/iron/load";
-import { Missing } from "@/iron/missing";
+import { Missing, Reading } from "@/iron/missing";
 import { Num, WorkoutRow } from "@/iron/parts";
 import { BarSide, type PegSet } from "@/iron/pegs";
 import { readPegs } from "@/iron/read-pegs";
@@ -100,10 +100,13 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
-    errorTitle: "Couldn't load profile",
-    clockMs: CLOCK_MS,
-  });
+  const { data, error, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(
+    read,
+    {
+      errorTitle: "Couldn't load profile",
+      clockMs: CLOCK_MS,
+    },
+  );
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
 
@@ -199,7 +202,7 @@ export default function FriendProfileScreen() {
   if (!hidden && data === undefined)
     return (
       <Screen onBack="auto">
-        <Waiting label="Loading profile" />
+        <Reading what="profile" error={error} onRetry={() => void refresh()} />
       </Screen>
     );
   if (hidden || data === null || data === undefined)

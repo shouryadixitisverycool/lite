@@ -12,6 +12,7 @@ import { IconButton, Pad } from "@/iron/kit";
 import { bare, heft, loadBar, plateSpec, toUnit } from "@/iron/load";
 import { BAR_ROT } from "@/iron/loader";
 import { axisOf } from "@/iron/math";
+import { Reading } from "@/iron/missing";
 import { Pucks } from "@/iron/parts";
 import { Pegs } from "@/iron/pegs";
 import { prBell } from "@/iron/props";
@@ -70,7 +71,10 @@ export function HomeScreen({
     },
     [app.ownerId],
   );
-  const { data, nowMs } = useSelfRead(read, "Couldn't load home");
+  const { data, error, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load home",
+  );
   const { rest } = useSession();
   const restNow = useRest(rest);
 
@@ -193,7 +197,8 @@ export function HomeScreen({
   });
   const left = parked ? `${parked.done}/${parked.total}` : "";
 
-  if (!data) return null;
+  if (!data)
+    return <Reading what="home" error={error} onRetry={() => void refresh()} />;
   const { home, pegs } = data;
   // Server time, the same clock core used for the streak and trained days.
   const serverNow = nowMs + home.serverClockOffsetMs;
