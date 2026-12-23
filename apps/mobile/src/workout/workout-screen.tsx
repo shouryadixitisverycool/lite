@@ -592,6 +592,8 @@ export function WorkoutScreen({
           grams: liftSet.weightG ?? liftHint?.weightG ?? 0,
           lastGrams: liftHint?.weightG ?? null,
           ownGrams: liftEntry.ownWeightsG,
+          primaryMuscles: liftExercise?.primaryMuscles ?? [],
+          secondaryMuscles: liftExercise?.secondaryMuscles ?? [],
         }
       : null;
 

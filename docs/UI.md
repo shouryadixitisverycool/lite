@@ -67,13 +67,15 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 | Equipment | What you see | By hand | With a tap |
 |---|---|---|---|
 | Barbell, EZ bar, unknown | The whole bar with both loaded ends, and a tray of plates under it | Drag a plate on, or pull one off either end | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
-| Bodyweight, dips, pull-ups | No equipment | Nothing | Added weight is typed: tap the number |
+| Bodyweight, dips, pull-ups | You, doing the exercise | Turn yourself around | A tap turns you around. Added weight is typed: tap the number |
 | Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Slide the shelf | Minus and plus, or one on the shelf |
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
+- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. While you rest it stands still, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
+- `ownMoveFor` in `src/stage/moves.ts` picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
@@ -157,6 +159,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Anything 3D goes in a `StageBox` (`src/stage/stage-box.tsx`). It draws with `expo-gl`, and only the screen in front has a GL view, so there is never more than one.
 - `expo-gl` is patched (`patches/`) so closing a GL view can't freeze the app on phones that use ANGLE. Android builds it from source for that. Drop both once Expo fixes `deinitEGL`.
 - Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
+- People are in `src/stage`. `engine.ts` poses and draws them, `moves.ts` has the exercises, and `body/` has the mesh and skeleton behind one `index.ts`. `pnpm figure` rebuilds the mesh with Blender. A person's look comes only from their `Person` value (`people.ts`).
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
 - With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
 - It draws only while something moves. A still screen costs nothing.

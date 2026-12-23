@@ -8,10 +8,11 @@ import { useColorScheme } from "@/ui/color-scheme";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useColors } from "@/ui/theme";
 import { Director } from "./director";
+import { people, type Scene } from "./engine";
 import { GlCanvas } from "./gl-canvas";
 import { glFailed, useGlWorks } from "./gl-support";
 
-const director = new Director([iron], glFailed);
+const director = new Director([iron, people], glFailed);
 
 /** The box whose things are on stage. The next screen can take over before the last one lets go. */
 let owner: object | null = null;
@@ -33,6 +34,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 /** Where the 3D goes, with labels and controls as children on top of it. */
 export function StageBox({
   nodes,
+  scene = null,
   ground,
   style,
   testID,
@@ -40,6 +42,8 @@ export function StageBox({
 }: {
   /** The equipment, in this box's own pixels. Memoize it. */
   nodes: readonly NodeSpec[];
+  /** The people, drawn over the equipment. Memoize it. */
+  scene?: Scene | null;
   /** The colour behind it, the page's unless it sits on something else. */
   ground?: string;
   style?: StyleProp<ViewStyle>;
@@ -57,22 +61,34 @@ export function StageBox({
   // Everything comes in once. Back from another screen, it's where you left it.
   const entered = useRef(false);
   const enter = useRef(true);
+  const person = !!scene;
+  // The 3D gets to the screen later than the labels do. When you and the weight
+  // take each other's place, a cover hides the old one until the new one is there.
+  const [last, setLast] = useState(person);
+  const [covered, setCovered] = useState(false);
+  if (last !== person) {
+    setLast(person);
+    setCovered(true);
+  }
   // Every screen starts with an empty floor.
   useEffect(() => {
     if (!focused) return;
     const me = {};
     owner = me;
     iron.reset();
+    people.reset();
     enter.current = !entered.current;
     return () => {
       if (owner !== me) return;
       owner = null;
       iron.reset();
+      people.reset();
     };
   }, [focused]);
   useEffect(() => {
     if (!focused) return;
     iron.reduced = reduced;
+    people.calm = reduced;
     iron.theme(dark, color);
     director.background(color);
   }, [focused, reduced, dark, color]);
@@ -81,10 +97,22 @@ export function StageBox({
   }, [focused, size]);
   useEffect(() => {
     if (!focused) return;
-    iron.set(nodes, enter.current);
+    // Nothing flies off behind a person who takes its place.
+    if (person && nodes.length === 0) iron.reset();
+    else iron.set(nodes, enter.current);
     entered.current = true;
     enter.current = true;
-  }, [focused, nodes]);
+  }, [focused, nodes, person]);
+  useEffect(() => {
+    if (!focused) return;
+    if (scene) people.setScene(scene);
+    else people.reset();
+  }, [focused, scene]);
+  // After the ones above, so the frame it waits for has the new things in it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a second swap waits for its own frame
+  useEffect(() => {
+    if (focused && covered) return director.whenShown(() => setCovered(false));
+  }, [focused, covered, person]);
   return (
     <View
       testID={testID}
@@ -103,6 +131,12 @@ export function StageBox({
             importantForAccessibility="no-hide-descendants"
           >
             <GlCanvas director={director} />
+            {covered && (
+              <View
+                testID="stage-cover"
+                style={[StyleSheet.absoluteFill, { backgroundColor: color }]}
+              />
+            )}
           </View>
         </Guard>
       )}

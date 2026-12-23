@@ -89,6 +89,16 @@ describe("Director", () => {
     expect(frames).toHaveLength(1);
   });
 
+  it("tells its layers when it draws again", () => {
+    const resume = vi.fn();
+    const d = new Director([{ ...layer("people", () => false), resume }], fail);
+    d.attach(gl());
+    d.pause(true);
+    expect(resume).not.toHaveBeenCalled();
+    d.pause(false);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a GPU that can't draw, once, and stops", () => {
     const errors: unknown[] = [];
     const bad = layer("iron", () => true);
@@ -194,5 +204,59 @@ describe("Director", () => {
       }
       expect(painted()).toBe(4);
     });
+
+    it("says when what's on stage now is on the screen", async () => {
+      const d = moving();
+      const seen: string[] = [];
+      const first = d.attach(gl(), drawn);
+      tick();
+      d.whenShown(() => seen.push("a"));
+      const stop = d.whenShown(() => seen.push("b"));
+      stop();
+      // The frame that was already on its way doesn't have it yet.
+      await land(4);
+      expect(seen).toEqual([]);
+      tick();
+      expect(seen).toEqual([]);
+      // The view goes away before it's drawn. The next one shows it.
+      first();
+      d.attach(gl(), drawn);
+      await land(4);
+      expect(seen).toEqual([]);
+      tick();
+      await land(4);
+      expect(seen).toEqual(["a"]);
+      tick();
+      await land(4);
+      expect(seen).toEqual(["a"]);
+    });
+  });
+
+  it("counts a frame as shown two frames later where the phone can't tell", () => {
+    const d = new Director([layer("iron", () => false)], fail);
+    const then = vi.fn();
+    d.whenShown(then);
+    d.attach(gl());
+    tick();
+    tick();
+    expect(then).not.toHaveBeenCalled();
+    tick();
+    expect(then).toHaveBeenCalledTimes(1);
+    // Nobody waits any more, so nothing keeps drawing.
+    expect(frames).toHaveLength(0);
+  });
+
+  it("waits for the frame that has everything in it", () => {
+    let whole = false;
+    const iron = { ...layer("iron", () => false), whole: () => whole };
+    const d = new Director([iron], fail);
+    const then = vi.fn();
+    d.whenShown(then);
+    d.attach(gl());
+    for (let i = 0; i < 5; i++) tick();
+    expect(then).not.toHaveBeenCalled();
+    whole = true;
+    for (let i = 0; i < 3; i++) tick();
+    expect(then).toHaveBeenCalledTimes(1);
   });
 });

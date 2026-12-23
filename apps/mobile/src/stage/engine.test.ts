@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Scene, StageEngine } from "./engine";
+import { castCrew, type Room } from "./people";
+
+vi.mock("./renderer", () => ({
+  Renderer: vi.fn(
+    class {
+      begin() {}
+      drawShape() {}
+      drawBody() {}
+      drawHead() {}
+    },
+  ),
+}));
+
+const person = castCrew("me", []).get("me");
+if (!person) throw new Error("nobody");
+const room: Room = {
+  dark: false,
+  wall: "#FFFFFF",
+  floor: "#EEEEEE",
+  shadow: "#CCCCCC",
+  ink: "#111111",
+  hot: "#FF6A1A",
+  hotter: "#FFB060",
+};
+const scene = (more: object): Scene => ({
+  figures: [{ id: "a", person, at: [0, 0], ...more }],
+  camera: { at: [0, 1, 0], height: 2 },
+  room,
+});
+
+type Inside = {
+  actors: Map<
+    string,
+    { spin: { to: number }; yaw: { v: number }; pose: Float32Array }
+  >;
+};
+const inside = (stage: StageEngine) =>
+  (stage as unknown as Inside).actors.get("a");
+const turnOf = (stage: StageEngine) => inside(stage)?.spin.to;
+
+let now = 0;
+/** One frame. */
+const frame = (stage: StageEngine, ms = 16) => {
+  now += ms;
+  return stage.step(now);
+};
+/** Runs until nothing moves any more. The milliseconds it took. */
+const settle = (stage: StageEngine) => {
+  const from = now;
+  while (frame(stage).again)
+    if (now - from > 10 * 60_000) throw new Error("it never stops");
+  return now - from;
+};
+
+beforeEach(() => {
+  now = 1_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the people on stage", () => {
+  it("draws every change with reduced motion on, however soon", () => {
+    const stage = new StageEngine();
+    stage.calm = true;
+    stage.setScene(scene({}));
+    frame(stage);
+    let drawn = 0;
+    for (let i = 0; i < 5; i++) {
+      stage.spinBy("a", 0.1);
+      if (frame(stage, 8).draw) drawn++;
+    }
+    expect(drawn).toBe(5);
+  });
+
+  it("holds one pose with reduced motion on, and then asks for no more frames", () => {
+    const stage = new StageEngine();
+    stage.calm = true;
+    stage.setScene(scene({ move: "pushup", motion: "reps" }));
+    expect(frame(stage)).toEqual({ draw: true, again: false });
+    const held = [...(inside(stage)?.pose ?? [])];
+    stage.wake();
+    expect(frame(stage, 900).draw).toBe(true);
+    expect([...(inside(stage)?.pose ?? [])]).toEqual(held);
+  });
+
+  it("draws again when reduced motion changes on a quiet stage", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({}));
+    settle(stage);
+    const request = vi.fn();
+    stage.request = request;
+    stage.calm = true;
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(frame(stage)).toEqual({ draw: true, again: false });
+    stage.calm = false;
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops doing reps when nobody has touched it for a while", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "pullup", motion: "reps" }));
+    const took = settle(stage);
+    expect(took).toBeGreaterThan(110_000);
+    expect(took).toBeLessThan(130_000);
+    stage.spinBy("a", 0.1);
+    expect(frame(stage).again).toBe(true);
+    settle(stage);
+    // Back from a locked phone.
+    stage.resume();
+    expect(frame(stage).again).toBe(true);
+  });
+
+  it("gets where it's going in the same time on a slow phone", () => {
+    const turned = (ms: number) => {
+      const stage = new StageEngine();
+      stage.setScene(scene({ yaw: 0 }));
+      frame(stage, ms);
+      stage.setScene(scene({ yaw: 1 }));
+      for (let i = 0; i < 400 / ms; i++) frame(stage, ms);
+      return inside(stage)?.yaw.v ?? 0;
+    };
+    expect(turned(200)).toBeCloseTo(turned(16), 0);
+    expect(turned(200)).toBeGreaterThan(0.6);
+  });
+
+  it("asks for nothing with nobody there", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "pullup", motion: "reps" }));
+    frame(stage);
+    stage.reset();
+    expect(frame(stage)).toEqual({ draw: false, again: false });
+  });
+
+  it("turns someone alone to the best side of their lift", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "bench" }));
+    expect(stage.sideOf("a")).toBe("back");
+    const alone = scene({ move: "bench" });
+    const empty = { id: "b", person, at: [1, 0] as const, ghost: true };
+    stage.setScene({ ...alone, figures: [...alone.figures, empty] });
+    expect(stage.sideOf("a")).toBe("back");
+    stage.setScene(scene({ move: "bench", yaw: 0 }));
+    expect(stage.sideOf("a")).toBe("front");
+  });
+
+  it("comes back to the best angle after a whole turn", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "bench" }));
+    stage.spinBy("a", 2 * Math.PI + 0.1);
+    stage.release("a", 0);
+    expect(turnOf(stage)).toBeCloseTo(2 * Math.PI);
+  });
+
+  it("says which side it comes to rest on after a small turn", () => {
+    const stage = new StageEngine();
+    stage.setScene(scene({ move: "legcurl", yaw: -1.2 }));
+    stage.spinBy("a", -0.5);
+    expect(stage.release("a", 0)).toBe("front");
+    expect(stage.sideOf("a")).toBe("front");
+  });
+});

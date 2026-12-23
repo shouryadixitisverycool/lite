@@ -43,6 +43,7 @@ import {
 } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
+import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import * as readWorkout from "@/workout/read-workout";
@@ -1312,22 +1313,48 @@ describe("active workout", () => {
     ).toBeTruthy();
   });
 
-  it("has no plates for your own weight, and takes added weight on the pad", async () => {
+  it("shows you doing a lift with your own weight, and takes added weight on the pad", async () => {
     await open();
     db().exec(
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     // Any write reads the workout again.
     await press("5 reps");
-    await waitFor(() => expect(screen.queryByTestId("lift-stage")).toBeNull());
+    expect(
+      await screen.findByLabelText("Works Lats. Biceps, Middle Back help"),
+    ).toBeTruthy();
+    const side = () => people.sideOf("me");
+    const before = side();
+    await press("Turn around");
+    expect(side()).not.toBe(before);
+    // No plates and no shelf.
     expect(screen.queryByLabelText("Weight")).toBeNull();
+    expect(screen.queryByRole("button", { name: /plate/ })).toBeNull();
     // The weight it was logged with stays.
     await press("Weight 90 kg");
+    // A touch on the figure closes the pad, so it can't turn it too.
+    expect(screen.queryByRole("button", { name: "Turn around" })).toBeNull();
     for (const key of ["1", "5", "Done"]) await press(key);
     expect(
       await screen.findByRole("button", { name: "Weight 15 kg" }),
     ).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 15_000 });
+  });
+
+  it("gets you going again for another set of the same exercise, but not for a write", async () => {
+    await open();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    await press("5 reps");
+    await screen.findByRole("button", { name: "Turn around" });
+    const wake = jest.spyOn(people, "wake");
+    await press("6 reps");
+    await screen.findByRole("button", { name: /^Set 2, 90 × 6/ });
+    expect(wake).not.toHaveBeenCalled();
+    await press(/^Set 1, .* × /);
+    expect(wake).toHaveBeenCalled();
+    wake.mockRestore();
   });
 
   it("puts the shelf back when a save fails under a finger that still holds it", async () => {

@@ -12,15 +12,22 @@ export interface Layer {
   resize(width: number, height: number): void;
   /** Moves its own time on. `draw` asks for a frame, `again` for another step. */
   step(now: number): { draw: boolean; again: boolean };
+  /** The app is back in front. */
+  resume?(): void;
   /** Draws over what is there. The depth buffer is empty when it's called. */
   paint(): void;
+  /** False when the last frame left something out that a later one will have. */
+  whole?(): boolean;
 }
 
 /**
  * Resolves when everything drawn so far is in the view, with the milliseconds
- * the last frame took. Leave it out where drawing isn't on another thread.
+ * the last frame took. Leave it out where the phone can't tell, like on iOS.
  */
 export type Drawn = () => Promise<number>;
+
+/** Without `Drawn`, a frame counts as shown when this many more have been sent. */
+const LATER = 2;
 
 /** The GPU's thread can hold two quick frames: one being drawn, and the next. */
 const AHEAD = 2;
@@ -44,6 +51,9 @@ export class Director {
   private resting: ReturnType<typeof setTimeout> | null = null;
   /** Something asked for a frame while there was no room for one. */
   private due = false;
+  /** Who waits for what's on stage to be on the screen, and the frame it's in. */
+  private readonly watchers = new Set<{ then: () => void; frame: number }>();
+  private frames = 0;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
 
@@ -63,6 +73,8 @@ export class Director {
     this.due = false;
     if (this.resting) clearTimeout(this.resting);
     this.resting = null;
+    // The old view may never have shown them.
+    for (const w of this.watchers) w.frame = 0;
     try {
       for (const l of this.layers) l.attach(gl);
     } catch (e) {
@@ -96,7 +108,23 @@ export class Director {
   /** Draws nothing while the app is in the background. */
   pause(paused: boolean) {
     this.paused = paused;
-    if (!paused) this.redraw();
+    if (paused) return;
+    for (const l of this.layers) l.resume?.();
+    this.redraw();
+  }
+
+  /** Calls once what's on stage now is on the screen. Returns a way to stop waiting. */
+  whenShown(then: () => void): () => void {
+    const watcher = { then, frame: 0 };
+    this.watchers.add(watcher);
+    this.redraw();
+    return () => this.watchers.delete(watcher);
+  }
+
+  /** The screen shows this frame. */
+  private shown(frame: number) {
+    for (const w of [...this.watchers])
+      if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.then();
   }
 
   private fail(error: unknown) {
@@ -160,10 +188,18 @@ export class Director {
    * getting on the screen. So there are never more than the phone can draw.
    */
   private sent(gl: Gl) {
-    if (!this.drawn) return;
+    const frame = ++this.frames;
+    if (this.layers.every((l) => l.whole?.() ?? true))
+      for (const w of this.watchers) if (w.frame === 0) w.frame = frame;
+    if (!this.drawn) {
+      this.shown(frame - LATER);
+      if (this.watchers.size > 0) this.redraw();
+      return;
+    }
     this.ahead++;
     const done = (ms: number) => {
       if (this.gl !== gl) return;
+      this.shown(frame);
       this.ahead--;
       this.slow = ms > SLOW_MS;
       if (this.slow && this.resting === null)

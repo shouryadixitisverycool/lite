@@ -1,0 +1,132 @@
+import { LIBRARY_EXERCISES, MUSCLES } from "@lite/core";
+import { describe, expect, it } from "vitest";
+import { rigFor } from "../iron/load";
+import { moveFor, moveOf, ownMoveFor, swapTool } from "./moves";
+
+describe("exercise names", () => {
+  it.each([
+    ["Barbell Deadlift", "deadlift"],
+    ["Romanian Deadlift", "hinge"],
+    ["Kettlebell Thruster", "squat"],
+    ["Barbell Hack Squat", "squat"],
+    ["Cable Rear Delt Fly", "raise"],
+    ["Dumbbell Flyes", "fly"],
+    ["Incline Dumbbell Flyes - With A Twist", "fly"],
+    ["Bent Over Barbell Row", "row"],
+    ["Narrow Stance Squats", "squat"],
+    ["Weighted Pull Ups", "pullup"],
+    ["Side To Side Chins", "pullup"],
+    ["Mixed Grip Chin", "pullup"],
+    ["Barbell Step Ups", "lunge"],
+    ["Parallel Bar Dip", "dip"],
+    ["Bench Dips", "dip"],
+    ["Hanging Leg Raise", "hang"],
+    ["Knee/Hip Raise On Parallel Bars", "hang"],
+    ["Step-up with Knee Raise", "lunge"],
+    ["Inverted Row", "under"],
+    ["Calf-Machine Shoulder Shrug", "carry"],
+    ["Clean Shrug", "carry"],
+    ["Close-Grip EZ-Bar Press", "bench"],
+    ["JM Press", "bench"],
+    ["Dumbbell Raise", "raise"],
+    ["Smith Machine Hip Raise", "thrust"],
+    ["Lying Close-Grip Barbell Triceps Press To Chin", "extension"],
+    ["Hamstring Stretch", "idle"],
+    ["Child's Pose", "idle"],
+    ["Reverse Machine Flyes", "raise"],
+    ["Jerk Dip Squat", "squat"],
+  ] as const)("%s", (name, move) => {
+    expect(moveFor({ name, primaryMuscles: [], kind: "weightReps" })).toBe(
+      move,
+    );
+  });
+
+  it.each([
+    ["Lying Crossover", "abductors", "lunge"],
+    ["Cable Crossover", "chest", "fly"],
+    ["Heavy Bag Thrust", "chest", "bench"],
+    ["Lower Back Curl", "abdominals", "crunch"],
+  ] as const)("%s, by its muscle", (name, muscle, move) => {
+    expect(
+      moveFor({ name, primaryMuscles: [muscle], kind: "weightReps" }),
+    ).toBe(move);
+  });
+
+  it("tells a leg kickback from an arm kickback", () => {
+    const kick = (muscle: string) =>
+      moveFor({
+        name: "Cable Kickback",
+        primaryMuscles: [muscle],
+        kind: "weightReps",
+      });
+    expect(kick("glutes")).toBe("thrust");
+    expect(kick("triceps")).toBe("pushdown");
+  });
+});
+
+describe("lifts with your own weight", () => {
+  const ownMove = (name: string, muscle: string) =>
+    ownMoveFor({ name, primaryMuscles: [muscle], kind: "weightReps" });
+  /** What is there besides the person. Bars you hang from or push up on, and a bench to lie on. */
+  const allowed = [null, "high", "low", "parallel", "bench"];
+  const propOf = (name: string, muscle: string) =>
+    swapTool(moveOf(ownMove(name, muscle)).prop, "none");
+
+  it("never show a weight or a machine", () => {
+    const own = LIBRARY_EXERCISES.filter(
+      (e) => rigFor(e.equipment, "kg", e.kind).kind === "body",
+    );
+    expect(own.length).toBeGreaterThan(100);
+    for (const e of own)
+      expect([e.name, allowed]).toEqual([
+        e.name,
+        expect.arrayContaining([propOf(e.name, e.primaryMuscles[0] ?? "")]),
+      ]);
+  });
+
+  it("never do for an exercise you made up either", () => {
+    for (const muscle of [...MUSCLES, ""])
+      for (const name of ["My thing", "Cable press", "Kettlebell swing"])
+        expect(allowed).toContain(propOf(name, muscle));
+  });
+
+  it.each([
+    ["Rope Climb", "lats", "pullup"],
+    ["London Bridges", "lats", "pullup"],
+    ["Muscle-up", "lats", "pullup"],
+    ["Mountain Climbers", "quadriceps", "plank"],
+    ["Lateral Cone Hops", "adductors", "run"],
+    ["Hurdle Hops", "hamstrings", "run"],
+    ["Single Leg Butt Kick", "quadriceps", "run"],
+    ["Isometric Wipers", "chest", "pushup"],
+    ["Body-Up", "triceps", "pushup"],
+    ["Push Up to Side Plank", "chest", "pushup"],
+    ["Bent-Knee Hip Raise", "abdominals", "crunch"],
+    ["Side Plank Raises", "abdominals", "plank"],
+    ["Quick Push-Ups", "chest", "pushup"],
+    ["Ring Row", "lats", "under"],
+    ["Carioca Quick Step", "adductors", "run"],
+    ["Flutter Kicks", "glutes", "flutter"],
+    ["Leg Lift", "glutes", "kickback"],
+    ["Glute Kickback", "glutes", "kickback"],
+    ["Spider Crawl", "abdominals", "plank"],
+    ["Moving Claw Series", "hamstrings", "run"],
+    ["Platform Hamstring Slides", "hamstrings", "thrust"],
+    ["Hyperextensions (Back Extensions)", "lower_back", "airhinge"],
+    ["Bodyweight Squat", "quadriceps", "airsquat"],
+    ["Pushups", "chest", "pushup"],
+    ["My thing", "", "idle"],
+  ] as const)("%s", (name, muscle, move) => {
+    expect(ownMove(name, muscle)).toBe(move);
+  });
+
+  it("run when you log a distance, whatever the name", () => {
+    expect(
+      ownMoveFor({
+        name: "Stair Climb",
+        primaryMuscles: ["quadriceps"],
+        kind: "distanceDuration",
+      }),
+    ).toBe("run");
+  });
+});
