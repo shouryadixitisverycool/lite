@@ -17,11 +17,14 @@ export function hintFor(
   return set ? { weightG: set.weightG, reps: set.reps } : null;
 }
 
-export type Suggestion = WeightReps & { from: "last time" | "your last set" };
+type Source = "last time" | "your last set";
+export type Suggestion = WeightReps & {
+  from: { weight: Source; reps: Source };
+};
 
 /**
- * What an empty set logs. That's last time's set in the same place, or past last time's count, the
- * nearest set of the same type you did just before it.
+ * What an empty set logs, each number on its own. That's last time's set in the same place, or if
+ * that has no such number, the nearest set of the same type you did just before it.
  */
 export function suggestionFor(
   index: number,
@@ -29,14 +32,19 @@ export function suggestionFor(
   lastTime: readonly WeightReps[],
 ): Suggestion | null {
   const last = hintFor(index, lastTime);
-  if (last) return { ...last, from: "last time" };
-  const set = sets[index];
+  const type = sets[index]?.type;
   const before = sets
     .slice(0, Math.max(0, index))
-    .findLast((s) => s.completedAt !== null && s.type === set?.type);
-  return before
-    ? { weightG: before.weightG, reps: before.reps, from: "your last set" }
-    : null;
+    .findLast((s) => s.completedAt !== null && s.type === type);
+  if (!last && !before) return null;
+  return {
+    weightG: last?.weightG ?? before?.weightG ?? null,
+    reps: last?.reps ?? before?.reps ?? null,
+    from: {
+      weight: last?.weightG != null ? "last time" : "your last set",
+      reps: last?.reps != null ? "last time" : "your last set",
+    },
+  };
 }
 
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */

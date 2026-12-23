@@ -39,7 +39,7 @@ describe("suggestionFor", () => {
     expect(suggestionFor(0, [set(null, "normal", false)], lastTime)).toEqual({
       weightG: 60_000,
       reps: 8,
-      from: "last time",
+      from: { weight: "last time", reps: "last time" },
     });
   });
 
@@ -55,7 +55,20 @@ describe("suggestionFor", () => {
     expect(suggestionFor(5, sets, [])).toEqual({
       weightG: 82_500,
       reps: 5,
-      from: "your last set",
+      from: { weight: "your last set", reps: "your last set" },
+    });
+  });
+
+  it("fills a weight last time didn't have from your last set", () => {
+    const sets = [set(20_000), set(null, "normal", false)];
+    const lastTime = [
+      { weightG: null, reps: 8 },
+      { weightG: null, reps: 7 },
+    ];
+    expect(suggestionFor(1, sets, lastTime)).toEqual({
+      weightG: 20_000,
+      reps: 7,
+      from: { weight: "your last set", reps: "last time" },
     });
   });
 

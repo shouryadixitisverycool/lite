@@ -688,7 +688,7 @@ function Training({
                     key={`w${current.id}`}
                     name={`Weight in ${unit}`}
                     ask={ask.weight}
-                    from={hint?.from}
+                    from={hint?.from.weight}
                     start={before?.weightG ?? undefined}
                     value={grams}
                     suggested={current.weightG === null}
@@ -754,7 +754,7 @@ function Training({
                     key={`r${current.id}`}
                     name="Reps"
                     ask={ask.reps}
-                    from={hint?.from}
+                    from={hint?.from.reps}
                     start={before?.reps ?? 8}
                     value={reps}
                     suggested={current.reps === null}

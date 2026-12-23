@@ -260,6 +260,12 @@ export function BodyTouch({
         stage.drop();
         if (e.canceled) return;
         if (beside.current) return onCarry?.(beside.current);
+        // Set down short of everyone. Only a flick sideways still means the next person.
+        if (
+          Math.abs(e.velocityX) < 400 ||
+          Math.abs(e.translationX) < Math.abs(e.translationY)
+        )
+          return;
       }
       if (id) {
         const now = stage.release(id, e.canceled ? 0 : e.velocityX * 0.0125);

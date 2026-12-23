@@ -251,6 +251,8 @@ function Pad({
   useEffect(() => {
     if (open) setPad({ draft: initial === "–" ? "" : initial, fresh: true });
   }, [open]);
+  // No weight is a weight of 0. No reps isn't a set, so that waits for a number.
+  const blank = decimal ? "0" : "";
   const keys = [
     "1",
     "2",
@@ -273,7 +275,7 @@ function Pad({
         style={{ textAlign: "center" }}
         accessibilityLiveRegion="polite"
       >
-        {pad.draft || "0"}
+        {pad.draft || blank || "–"}
       </T>
       <View style={styles.keys}>
         {keys.map((k) =>
@@ -299,8 +301,12 @@ function Pad({
       <Bar
         icon="check"
         label="Set"
-        haptic="confirm"
-        onPress={() => onDone(pad.draft)}
+        haptic={null}
+        onPress={() => {
+          const text = pad.draft || blank;
+          Haptic[text ? "confirm" : "refuse"]();
+          if (text) onDone(text);
+        }}
       />
     </Sheet>
   );

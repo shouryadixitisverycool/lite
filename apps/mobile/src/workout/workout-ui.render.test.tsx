@@ -173,12 +173,14 @@ describe("active workout", () => {
         id("f4"),
       );
     await press("Log set 1");
-    await press("0");
+    // The pad shows 0 for no weight, and Set takes it.
     await press("Set");
     await waitFor(() =>
       expect(logged()).toEqual({ weight_g: 0, reps: null, done: 0 }),
     );
     await press("Log set 1");
+    // No reps isn't a set, so the pad waits for a number.
+    await press("Set");
     await press("6");
     await press("Set");
     await waitFor(() =>
