@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
+  type ReactionTarget,
   useHiddenFriends,
   useRemoveFriend,
   useToggleReaction,
@@ -23,6 +24,7 @@ import {
   Card,
   LiveDot,
   ReactionChip,
+  ReactionPicker,
   SectionTitle,
   StatRow,
   TagRow,
@@ -263,8 +265,8 @@ export default function FriendProfileScreen() {
         nameOf={nameOf}
         selfId={app.ownerId}
         onOpen={openWorkout}
-        onReact={(workoutId, setId) =>
-          react({ targetOwnerId: data.owner.userId, workoutId, setId })
+        onReact={(target) =>
+          react({ targetOwnerId: data.owner.userId, ...target })
         }
       />
 
@@ -497,9 +499,10 @@ function LiveCard({
   nameOf: (id: string) => string | undefined;
   selfId: string;
   onOpen: (workoutId: string) => void;
-  onReact: (workoutId: string, setId: string) => void;
+  onReact: (target: Omit<ReactionTarget, "targetOwnerId">) => void;
 }) {
   const styles = useStyles();
+  const [open, setOpen] = useState<string | null>(null);
   const { activity } = profile;
   if (activity.kind !== "training_now") return null;
   const status = trainingNowLabel(activity, nameOf);
@@ -528,17 +531,36 @@ function LiveCard({
           : null;
         const value = setValueLabel(set, unit);
         const label = [exercise, value].filter(Boolean).join(" ");
+        const summary = reactionSummary(reactions, selfId, profile.ownerNames);
         return (
-          <View key={set.id} style={styles.livePr}>
-            <Text style={styles.livePrText}>
-              New best {exercise}
-              {value ? <Text style={styles.livePrValue}> {value}</Text> : null}
-            </Text>
-            <ReactionChip
-              label={`${profile.owner.displayName}'s ${label} PR`}
-              summary={reactionSummary(reactions, selfId, profile.ownerNames)}
-              onPress={() => onReact(activity.workout.id, set.id)}
-            />
+          <View key={set.id}>
+            <View style={styles.livePr}>
+              <Text style={styles.livePrText}>
+                New best {exercise}
+                {value ? (
+                  <Text style={styles.livePrValue}> {value}</Text>
+                ) : null}
+              </Text>
+              <ReactionChip
+                label={`${profile.owner.displayName}'s ${label} PR`}
+                summary={summary}
+                open={open === set.id}
+                onPress={() => setOpen(open === set.id ? null : set.id)}
+              />
+            </View>
+            {open === set.id && (
+              <ReactionPicker
+                summary={summary}
+                onPick={(emoji) => {
+                  setOpen(null);
+                  onReact({
+                    workoutId: activity.workout.id,
+                    setId: set.id,
+                    emoji,
+                  });
+                }}
+              />
+            )}
           </View>
         );
       })}

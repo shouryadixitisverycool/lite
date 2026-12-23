@@ -40,7 +40,7 @@ const ROUTINES_HREF = "/routines" as Href;
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
  * date, the routines planned for today, this week's days and streak, totals,
- * friends' claps on your PRs, your last three workouts, and Start pinned at the
+ * friends' reactions to your PRs, your last three workouts, and Start pinned at the
  * bottom. With no `onStart` a workout is running, so the planned routines go
  * too, and the in-progress bar under home replaces Start.
  */
@@ -207,7 +207,7 @@ export function HomeScreen({
               style={styles.section}
               accessibilityRole="header"
             >
-              Claps
+              Reactions
             </Text>
             <Reactions
               reactions={home.incomingReactions}
@@ -277,7 +277,7 @@ export function HomeScreen({
   );
 }
 
-/** Friends' claps on your PR sets, one row per set. Tapping opens that workout. */
+/** Friends' reactions to your PR sets, one row per set. Tapping opens that workout. */
 function Reactions({
   reactions,
   unit,
@@ -309,12 +309,12 @@ function Reactions({
         key={setId}
         onPress={() => onPress(first.workoutId)}
         accessibilityRole="button"
-        accessibilityLabel={`${who} clapped your ${exercise} ${value}`}
+        accessibilityLabel={`${who} reacted to your ${exercise} ${value}`}
         accessibilityHint="Opens the workout"
         style={[styles.reaction, i > 0 && styles.divider]}
       >
         <Text>
-          <Text style={styles.bold}>{who}</Text> clapped your {exercise}
+          <Text style={styles.bold}>{who}</Text> reacted to your {exercise}
         </Text>
         <Text role="small">
           {[

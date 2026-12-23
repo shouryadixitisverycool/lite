@@ -1,9 +1,12 @@
 import {
   type FriendWorkoutDetail,
   type FriendWorkoutDetailEntry,
+  type ReactionEmoji,
   readFriendWorkoutDetail,
+  readWorkoutSocial,
   resolveExerciseName,
   type WeightUnit,
+  type WorkoutReactionView,
 } from "@lite/core";
 import {
   Stack,
@@ -20,11 +23,7 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import {
-  type ReactionTarget,
-  useHiddenFriends,
-  useToggleReaction,
-} from "@/friends/actions";
+import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
 import {
   Button,
   Card,
@@ -32,14 +31,17 @@ import {
   LiveDot,
   Note,
   ReactionChip,
+  ReactionPicker,
   StatRow,
   Tag,
   TagRow,
+  WorkoutReactions,
 } from "@/friends/components";
 import { useCopyFriendWorkout } from "@/friends/copy";
 import {
   durationLabel,
   elapsedLabel,
+  type ReactionSummary,
   reactionSummary,
   setValueLabel,
   whenLabel,
@@ -64,6 +66,8 @@ const LIVE_CLOCK_MS = 30_000;
 
 interface Loaded {
   detail: FriendWorkoutDetail | null;
+  /** On the workout and its sets, with everyone's name. */
+  reactions: readonly WorkoutReactionView[];
   nowMs: number;
   /** Sets that weren't there on the previous read. They fade in. */
   fresh: ReadonlySet<string>;
@@ -99,9 +103,15 @@ export default function FriendWorkoutScreen() {
     const nowMs = Date.now();
     const ticket = ++latest.current;
     return app.store
-      .read((db) => readFriendWorkoutDetail(db, { workoutId: id, nowMs }))
+      .read(async (db) => ({
+        detail: await readFriendWorkoutDetail(db, { workoutId: id, nowMs }),
+        social: await readWorkoutSocial(db, {
+          workoutId: id,
+          viewerId: app.ownerId,
+        }),
+      }))
       .then(
-        (detail) => {
+        ({ detail, social }) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
           setView((prev) => {
@@ -109,7 +119,8 @@ export default function FriendWorkoutScreen() {
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            return { detail, nowMs, fresh };
+            const reactions = social?.reactions ?? [];
+            return { detail, reactions, nowMs, fresh };
           });
         },
         (e: unknown) => {
@@ -177,7 +188,7 @@ export default function FriendWorkoutScreen() {
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
-  const { detail, nowMs, fresh } = view;
+  const { detail, reactions, nowMs, fresh } = view;
   if (awaiting)
     return (
       <View style={styles.screen}>
@@ -197,6 +208,26 @@ export default function FriendWorkoutScreen() {
     );
   }
 
+  const names = Object.fromEntries(
+    reactions.map((r) => [r.authorId, r.displayName ?? ""]),
+  );
+  // Null is the whole workout.
+  const summarize = (setId: string | null) =>
+    reactionSummary(
+      reactions
+        .filter((r) => r.setId === setId)
+        .map((r) => ({ ownerId: r.authorId, emoji: r.emoji })),
+      app.ownerId,
+      names,
+    );
+  const reactTo = (setId: string | null, emoji: ReactionEmoji) =>
+    react({
+      targetOwnerId: detail.owner.userId,
+      workoutId: detail.workout.id,
+      setId,
+      emoji,
+    });
+
   return (
     <ScrollView
       contentContainerStyle={styles.screen}
@@ -211,6 +242,10 @@ export default function FriendWorkoutScreen() {
     >
       {header}
       <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+      <WorkoutReactions
+        summary={summarize(null)}
+        onReact={(emoji) => reactTo(null, emoji)}
+      />
       {detail.completedSetCount > 0 && (
         <View style={styles.actions}>
           <View style={styles.action}>
@@ -250,16 +285,8 @@ export default function FriendWorkoutScreen() {
               entry={entry}
               unit={app.weightUnit}
               isNew={(setId) => fresh.has(setId)}
-              summarize={(list) =>
-                reactionSummary(list, app.ownerId, detail.ownerNames)
-              }
-              onReact={(setId) =>
-                react({
-                  targetOwnerId: detail.owner.userId,
-                  workoutId: detail.workout.id,
-                  setId,
-                })
-              }
+              summarize={summarize}
+              onReact={reactTo}
             />
           ));
           if (group.supersetGroup === null) return cards;
@@ -403,12 +430,11 @@ function EntryCard({
   entry: FriendWorkoutDetailEntry;
   unit: WeightUnit;
   isNew: (setId: string) => boolean;
-  summarize: (
-    list: readonly { ownerId: string }[],
-  ) => ReturnType<typeof reactionSummary>;
-  onReact: (setId: ReactionTarget["setId"]) => void;
+  summarize: (setId: string) => ReactionSummary;
+  onReact: (setId: string, emoji: ReactionEmoji) => void;
 }) {
   const styles = useStyles();
+  const [open, setOpen] = useState<string | null>(null);
   const name =
     resolveExerciseName(entry.entry.exerciseId) ??
     entry.customExerciseName ??
@@ -421,10 +447,12 @@ function EntryCard({
         {name}
       </Text>
       {notes && <Note text={notes} />}
-      {entry.sets.map(({ set, reactions }, i) => {
+      {entry.sets.map(({ set }, i) => {
         const value = setValueLabel(set, unit);
         const label = labels[i] ?? "Set";
         const rpe = rpeLabel(set.rpe);
+        const pr = set.prKinds.length > 0;
+        const summary = summarize(set.id);
         return (
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
@@ -435,14 +463,15 @@ function EntryCard({
               </View>
               <View style={styles.setBody}>
                 <Text role="value">{value || "Done"}</Text>
-                {set.prKinds.length > 0 && <PrMark />}
+                {pr && <PrMark />}
                 {rpe && <Text role="small">{rpe}</Text>}
               </View>
-              {set.prKinds.length > 0 && (
+              {(pr || summary.count > 0) && (
                 <ReactionChip
-                  label={[name, value, "PR"].filter(Boolean).join(" ")}
-                  summary={summarize(reactions)}
-                  onPress={() => onReact(set.id)}
+                  label={[name, value, pr && "PR"].filter(Boolean).join(" ")}
+                  summary={summary}
+                  open={open === set.id}
+                  onPress={() => setOpen(open === set.id ? null : set.id)}
                 />
               )}
               {/* Every set a friend shares is logged, so the check only shows it. */}
@@ -454,6 +483,15 @@ function EntryCard({
                 <Icon name="check" color="onAccent" />
               </View>
             </View>
+            {open === set.id && (
+              <ReactionPicker
+                summary={summary}
+                onPick={(emoji) => {
+                  setOpen(null);
+                  onReact(set.id, emoji);
+                }}
+              />
+            )}
           </FadeIn>
         );
       })}

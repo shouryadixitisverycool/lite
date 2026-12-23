@@ -193,8 +193,17 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- A clap on your set, here and on Home, shows the set's numbers, with its time and distance if it has them.
+- A reaction to your set, here and on Home, says who reacted and shows the set's numbers, with its time and distance if it has them.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
+
+## Reactions
+
+- React opens six emoji in place: 👏 🔥 💪 ❤️ 😂 🤯. Picking one closes them. Your own emoji again takes it back, and another one replaces it. [sync/social.md](sync/social.md#reactions) has the rules.
+- A friend's workout has a chip per emoji with its count under the numbers, then React. Once you've reacted, your chip is filled and React goes away. Any chip opens the emoji, with everyone's names under them.
+- A set has one chip: the emoji used and how many people reacted, or a smiley. It shows on sets with a record and on sets someone already reacted to.
+- On your own workout each emoji has the names beside it. You can't react there.
+- Someone who isn't your friend is a name only, with no link.
+- History counts reactions to the workout and its sets together.
 
 ## Settings
 

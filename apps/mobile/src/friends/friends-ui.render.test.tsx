@@ -257,6 +257,8 @@ function initialServer() {
     invitePreviewStatus: 200,
     /** How far the server's clock runs ahead of the device's. */
     clockOffsetMs: 0,
+    /** Authors who aren't your friends. */
+    people: [] as PullResponse["people"],
     /** When set, accept responses wait for it, so a test can tap twice mid-request. */
     holdAccept: null as Promise<void> | null,
     /** The same for unfriend responses. */
@@ -315,7 +317,7 @@ function storeReaction(
     ownerId: USER_ID,
     setId: setId ?? old?.setId ?? null,
     updatedAt: new Date().toISOString(),
-    emoji: "👏",
+    emoji: op.fields.emoji ?? old?.emoji ?? "👏",
   });
 }
 
@@ -376,7 +378,7 @@ function installFakeServer() {
           routines: [],
           routineFolders: [],
           bodyWeights: [],
-          people: [],
+          people: server.people,
           deleted: [],
           cursor: String(++rev),
           hasMore: false,
@@ -471,8 +473,16 @@ function opacityAround(text: string): unknown {
 
 const reactionRow = (setId: Uuid) =>
   mockSqliteDb
-    ?.prepare("SELECT removed FROM reactions WHERE set_id = ? AND owner_id = ?")
-    .get(setId, USER_ID) as { removed: number } | undefined;
+    ?.prepare(
+      "SELECT emoji, removed FROM reactions WHERE set_id = ? AND owner_id = ?",
+    )
+    .get(setId, USER_ID) as { emoji: string; removed: number } | undefined;
+
+/** Opens the six emoji with the button called `chip` and taps one. */
+async function pickEmoji(chip: string, choice: string) {
+  await fireEvent.press(await screen.findByRole("button", { name: chip }));
+  await fireEvent.press(await screen.findByRole("button", { name: choice }));
+}
 
 describe("friends and live follow-along", () => {
   let consoleErrors: string[] = [];
@@ -596,35 +606,30 @@ describe("friends and live follow-along", () => {
       ).queryAllByRole("button"),
     ).toHaveLength(0);
 
-    // One tap reacts: written to SQLite, queued for push, shown at once.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Clap for Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    // React offers the six emoji. Picking one is written to SQLite, queued for push and shown at once.
+    const pr = "Jun's Incline Dumbbell Press 65 kg × 5 PR";
+    expect(screen.queryByRole("button", { name: /^React with / })).toBeNull();
+    await pickEmoji(`React to ${pr}`, "React with 🔥");
     expect(
       await screen.findByRole("button", {
-        name: "Take back your clap on Jun's Incline Dumbbell Press 65 kg × 5 PR",
+        name: `Change your reaction to ${pr}`,
       }),
     ).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy();
-    expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
+    expect(screen.getByText("🔥")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^React with / })).toBeNull();
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "🔥", removed: 0 });
     await waitFor(() => expect(net.pushedEntities).toContain("reaction"));
 
-    // A second tap takes it back.
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Take back your clap on Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    // Another emoji replaces it, and yours again takes it back.
+    await pickEmoji(`Change your reaction to ${pr}`, "React with 💪");
+    expect(await screen.findByText("💪")).toBeTruthy();
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "💪", removed: 0 });
+    await pickEmoji(`Change your reaction to ${pr}`, "Take back 💪");
     expect(
-      await screen.findByRole("button", {
-        name: "Clap for Jun's Incline Dumbbell Press 65 kg × 5 PR",
-      }),
+      await screen.findByRole("button", { name: `React to ${pr}` }),
     ).toBeTruthy();
-    expect(screen.queryByText("1")).toBeNull();
     // Once the push lands, the next pull leaves it out and the row goes too.
-    expect(reactionRow(JUN_PR_SET)).not.toEqual({ removed: 0 });
+    expect(reactionRow(JUN_PR_SET)?.removed).not.toBe(0);
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -1005,17 +1010,71 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("Push")).toBeTruthy();
     expect(screen.getByText("Zercher carry")).toBeTruthy();
     expect(screen.getByLabelText("New best")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Clap for Incline Dumbbell Press 65 kg × 5 PR",
-      }),
-    );
+    const pr = "Incline Dumbbell Press 65 kg × 5 PR";
+    await pickEmoji(`React to ${pr}`, "React with 👏");
     expect(
       await screen.findByRole("button", {
-        name: "Take back your clap on Incline Dumbbell Press 65 kg × 5 PR",
+        name: `Change your reaction to ${pr}`,
       }),
     ).toBeTruthy();
-    expect(reactionRow(JUN_PR_SET)).toEqual({ removed: 0 });
+    expect(reactionRow(JUN_PR_SET)).toEqual({ emoji: "👏", removed: 0 });
+    // Sets without a record or a reaction don't offer one.
+    expect(
+      screen.getAllByRole("button", { name: /reaction to|^React to / }),
+    ).toHaveLength(2);
+  });
+
+  it("reacts to a whole workout beside people who aren't your friends", async () => {
+    const jun = net.server.workouts[1];
+    const plainSet = jun?.entries[0]?.sets[0];
+    if (!jun || !plainSet) throw new Error("fixture");
+    const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
+    net.server.people = [{ userId: DEE, displayName: "Dee" }];
+    jun.reactions = [
+      { ownerId: MIRA, setId: null, emoji: "🔥" },
+      { ownerId: DEE, setId: null, emoji: "🔥" },
+      { ownerId: DEE, setId: plainSet.id, emoji: "🤯" },
+    ].map((r, i) => ({
+      id: `0193c8a1-0000-7000-8000-0000000000a${i}`,
+      updatedAt: ago(60 - i),
+      ...r,
+    }));
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+
+    const theirs = "Mira and Dee reacted 🔥";
+    expect(await screen.findByRole("button", { name: theirs })).toBeTruthy();
+    // Someone already reacted to this set, so it offers one without a record.
+    expect(
+      screen.getByRole("button", {
+        name: "React to Incline Dumbbell Press 60 kg × 8",
+      }),
+    ).toBeTruthy();
+
+    // Dee is a name in the list, with nothing to open.
+    await fireEvent.press(screen.getByRole("button", { name: theirs }));
+    expect(await screen.findByText("🔥 Mira, Dee")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dee" })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "React with 🔥" }),
+    );
+    const ours = "Mira, Dee and You reacted 🔥";
+    expect(await screen.findByRole("button", { name: ours })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "React to this workout" }),
+    ).toBeNull();
+    const saved = () =>
+      mockSqliteDb
+        ?.prepare(
+          "SELECT set_id, emoji, removed FROM reactions WHERE workout_id = ? AND owner_id = ?",
+        )
+        .get(JUN_WORKOUT, USER_ID);
+    expect(saved()).toEqual({ set_id: null, emoji: "🔥", removed: 0 });
+
+    await pickEmoji(ours, "Take back 🔥");
+    expect(
+      await screen.findByRole("button", { name: "React to this workout" }),
+    ).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("removes a friend after confirming", async () => {
@@ -1317,7 +1376,7 @@ describe("friends and live follow-along", () => {
       const liveSet = live?.entries[0]?.sets[1];
       if (!live || !liveSet) throw new Error("fixture");
       liveSet.prKinds = ["weight"];
-      // Your own PR, which Mira and Jun clapped for.
+      // Your own PR, which Mira and Jun reacted to.
       const mine = finished(USER_ID, "Upper", 2, [
         [exerciseId("Incline Dumbbell Press"), 50, 6],
       ]);
@@ -1340,23 +1399,20 @@ describe("friends and live follow-along", () => {
           name: "Mira is training now, Legs. Barbell Squat, 2 sets done",
         }),
       ).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", {
-          name: "Clap for Mira's Barbell Squat 80 kg × 5 PR",
-        }),
-      );
+      const pr = "Mira's Barbell Squat 80 kg × 5 PR";
+      await pickEmoji(`React to ${pr}`, "React with 🤯");
       expect(
         await screen.findByRole("button", {
-          name: "Take back your clap on Mira's Barbell Squat 80 kg × 5 PR",
+          name: `Change your reaction to ${pr}`,
         }),
       ).toBeTruthy();
-      expect(reactionRow(liveSet.id)).toEqual({ removed: 0 });
+      expect(reactionRow(liveSet.id)).toEqual({ emoji: "🤯", removed: 0 });
 
-      // Both claps on your set make one row.
-      expect(screen.getByText("Claps on your PRs")).toBeTruthy();
+      // Both reactions to your set make one row.
+      expect(screen.getByText("Reactions to your PRs")).toBeTruthy();
       expect(
         screen.getByLabelText(
-          "Jun and Mira clapped your Incline Dumbbell Press 50 kg × 6 Weight PR",
+          "Jun and Mira reacted to your Incline Dumbbell Press 50 kg × 6 Weight PR",
         ),
       ).toBeTruthy();
 
@@ -1369,7 +1425,7 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
     });
 
-    it("shows times on a clapped set and in a friend's best times", async () => {
+    it("shows times on a set someone reacted to and in a friend's best times", async () => {
       const plank = exerciseId("Plank");
       const hold = (workout: PullWorkout, durationS: number) => {
         const only = workout.entries[0]?.sets[0];
@@ -1395,7 +1451,7 @@ describe("friends and live follow-along", () => {
 
       await open("/friends");
       expect(
-        await screen.findByLabelText("Mira clapped your Plank 1:35"),
+        await screen.findByLabelText("Mira reacted to your Plank 1:35"),
       ).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: "Jun's profile" }),

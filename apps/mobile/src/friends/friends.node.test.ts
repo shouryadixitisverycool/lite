@@ -51,7 +51,7 @@ it("seeds a live friend, a friend with months of history and one with none, twic
   expect(profile?.stats.totalWorkouts).toBeGreaterThan(20);
   expect(profile?.nextCursor).not.toBeNull();
   expect(profile?.trainedDays.length).toBeGreaterThan(20);
-  // Friends clapped for your PRs.
+  // Friends reacted to your PRs.
   const reactions = await store.read((d) =>
     readIncomingReactions(d, { ownerId: ME }),
   );
