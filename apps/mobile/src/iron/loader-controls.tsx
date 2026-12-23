@@ -131,7 +131,8 @@ export function Controls({
   const drag = useRef({
     plate: null as ReturnType<typeof under>,
     stepped: 0,
-    /** The shelf's place and the finger's way when the drag began. */
+    /** The shelf, its place and the finger's way when the drag began. */
+    slider,
     from: 0,
     dx: 0,
     movedMs: 0,
@@ -174,6 +175,7 @@ export function Controls({
       drag.current = {
         plate: under(x0, y0),
         stepped: 0,
+        slider,
         from: slider.x,
         dx,
         movedMs: Date.now(),
@@ -194,6 +196,9 @@ export function Controls({
       if (rig.kind === "pick") {
         // The shelf goes where the finger goes, and the weight nearest the front is the one you have.
         d.movedMs = Date.now();
+        // A sync can put another weight on the shelf under the finger. The drag goes on from the one in front.
+        if (d.slider !== slider)
+          Object.assign(d, { slider, from: slider.x, dx });
         const x = d.from - (dx - d.dx) / SLOT;
         slider.drag(x, sizes.length);
         stage.wake();
@@ -223,7 +228,8 @@ export function Controls({
       const flicked = !cancelled && Date.now() - d.movedMs < RESTED_MS;
       const v = flicked ? (-vx * 1000) / SLOT : 0;
       const to = slider.glide(v, sizes.length);
-      go(sizes[to] ?? total);
+      // A shelf that changed since the finger last moved isn't where the finger left it.
+      if (slider.held) go(sizes[to] ?? total);
       settle(to, v);
     },
   });
