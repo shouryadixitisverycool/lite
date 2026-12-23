@@ -1,22 +1,29 @@
+import type { AcceptInviteResponse } from "@lite/core";
 import { useIsFocused, useRouter } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   Share,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
+import { Segmented } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
+import { PairStage } from "@/friends/pair-stage";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+
+type Friend = AcceptInviteResponse["friend"];
 
 type Created<T> =
   | { kind: "idle" }
@@ -26,7 +33,7 @@ type Created<T> =
 
 /**
  * The add-friend bottom sheet, opened from Friends and from home's first run:
- * invite a friend, accept an invite, or invite someone to the server. It slides
+ * invite a friend or someone new to the server, or accept an invite. It slides
  * up over the screen it was opened from, like Finish's sheet. Tapping outside,
  * Done or back closes it.
  */
@@ -36,6 +43,16 @@ export default function AddFriendSheet() {
   const insets = useSafeAreaInsets();
   // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
   const focused = useIsFocused();
+  const c = useColors();
+  const [who, setWho] = useState<"here" | "new">("here");
+  const [friend, setFriend] = useState<Friend | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  // It's said at the top, under the two of you.
+  const meet = (f: Friend) => {
+    setFriend(f);
+    Keyboard.dismiss();
+    scroll.current?.scrollTo({ y: 0 });
+  };
   const close = () => router.back();
   return (
     <Modal
@@ -60,12 +77,40 @@ export default function AddFriendSheet() {
             <Button label="Done" kind="plain" onPress={close} />
           </View>
           <ScrollView
+            ref={scroll}
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             keyboardShouldPersistTaps="handled"
           >
-            <FriendInviteCard />
-            <AcceptCard />
-            <ServerInviteCard />
+            <PairStage
+              them={friend?.userId ?? null}
+              met={friend !== null}
+              ground={c.surface}
+              height={190}
+            />
+            {friend && (
+              <Text style={styles.success} accessibilityRole="alert">
+                You and {friend.displayName} are now friends
+              </Text>
+            )}
+            <View style={styles.who}>
+              <Segmented
+                label="Who to invite"
+                value={who}
+                onChange={setWho}
+                options={[
+                  { value: "here", label: "Already on lite" },
+                  { value: "new", label: "New to lite" },
+                ]}
+              />
+            </View>
+            {/* Both stay, so switching keeps a link you already made. */}
+            <View style={who === "here" ? null : styles.gone}>
+              <FriendInviteCard />
+            </View>
+            <View style={who === "new" ? null : styles.gone}>
+              <ServerInviteCard />
+            </View>
+            <AcceptCard onAccepted={meet} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -163,7 +208,7 @@ function ServerInviteCard() {
     );
   };
   return (
-    <Section>
+    <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
         A sign-up code for {host}. Whoever creates an account with it becomes
@@ -210,30 +255,28 @@ function ServerInviteCard() {
   );
 }
 
-function AcceptCard() {
+function AcceptCard({ onAccepted }: { onAccepted: (friend: Friend) => void }) {
   const styles = useStyles();
   const app = useAppStore();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
-  const [result, setResult] = useState<
-    { ok: true; name: string } | { ok: false; message: string } | null
-  >(null);
+  const [error, setError] = useState<string | null>(null);
   const pasted = parseFriendInviteInput(input, app.session.serverUrl);
-  const inviter = useInviterName(pasted.ok ? pasted.token : null);
+  const inviter = useInviter(pasted.ok ? pasted.token : null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
-    if (!pasted.ok) return setResult({ ok: false, message: pasted.message });
+    if (!pasted.ok) return setError(pasted.message);
     sending.current = true;
     setBusy(true);
     void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
-      if (!r.ok) return setResult({ ok: false, message: r.message });
+      if (!r.ok) return setError(r.message);
       setInput("");
-      setResult({ ok: true, name: r.friend.displayName });
+      onAccepted(r.friend);
     });
   };
   return (
@@ -246,7 +289,7 @@ function AcceptCard() {
         value={input}
         onChangeText={(t) => {
           setInput(t);
-          if (result && !result.ok) setResult(null);
+          setError(null);
         }}
         accessibilityLabel="Invite link or code"
         autoCapitalize="none"
@@ -254,7 +297,9 @@ function AcceptCard() {
         returnKeyType="go"
         onSubmitEditing={accept}
       />
-      {inviter && <Text role="small">{inviter} wants to be friends</Text>}
+      {inviter && (
+        <Text role="small">{inviter.displayName} wants to be friends</Text>
+      )}
       <View style={styles.actions}>
         <Button
           label="Accept invite"
@@ -264,12 +309,7 @@ function AcceptCard() {
           onPress={accept}
         />
       </View>
-      {result?.ok === false && <ErrorText>{result.message}</ErrorText>}
-      {result?.ok === true && (
-        <Text style={styles.success} accessibilityRole="alert">
-          You and {result.name} are now friends
-        </Text>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
     </Section>
   );
 }
@@ -327,5 +367,14 @@ const useStyles = themedStyles((c) => ({
   },
   bigCode: { textAlign: "center", fontVariant: ["tabular-nums"] },
   error: { color: c.error, fontSize: 14 },
-  success: { color: c.text, fontSize: 15, fontWeight: "600" },
+  success: {
+    color: c.text,
+    fontSize: 15,
+    fontWeight: "600",
+    textAlign: "center",
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  who: { paddingHorizontal: 16, paddingTop: 12 },
+  gone: { display: "none" },
 }));

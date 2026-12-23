@@ -45,6 +45,8 @@ export interface Move {
   cycle?: boolean;
   /** Seconds for one rep. */
   seconds?: number;
+  /** Plays when someone takes it up, and they stay in the last pose. */
+  once?: boolean;
 }
 
 const HALF = Math.PI / 2;
@@ -840,7 +842,7 @@ export const MOVES = {
     tall: 2,
     seconds: 1.6,
   },
-  /** The slap itself. */
+  /** The high five itself, up to where the hands meet. */
   five: {
     at: (t) =>
       pose({
@@ -869,6 +871,7 @@ export const MOVES = {
     yaw: 0,
     tall: 2,
     seconds: 0.5,
+    once: true,
   },
 } satisfies Record<string, Move>;
 

@@ -65,6 +65,7 @@ import {
   whenLabel,
 } from "@/friends/logic";
 import { OnYourWorkouts } from "@/friends/on-your-workouts";
+import { PairStage } from "@/friends/pair-stage";
 import {
   countLabel,
   filterRankedEntries,
@@ -436,6 +437,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
   const styles = useStyles();
   return (
     <View style={styles.empty}>
+      <PairStage them={null} height={280} />
       <Text role="heading">No friends yet</Text>
       <Text role="small">
         Invite a friend to see when they train, follow their sets live and react

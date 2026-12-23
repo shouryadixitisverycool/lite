@@ -589,6 +589,7 @@ describe("friends and live follow-along", () => {
       errors = [...consoleErrors];
       unhandled = [...net.unhandled];
       jest.restoreAllMocks();
+      forgetGlFailure();
       net.restore();
       (AppState as { currentState: unknown }).currentState = appStateBefore;
       mockSqliteDb?.close();
@@ -1297,7 +1298,9 @@ describe("friends and live follow-along", () => {
       url: link,
     });
 
-    // Server sign-up code.
+    // Server sign-up code. Making one keeps the link.
+    await fireEvent.press(screen.getByRole("tab", { name: "New to lite" }));
+    expect(screen.queryByText(link)).toBeNull();
     await fireEvent.press(
       screen.getByRole("button", { name: "Create sign-up code" }),
     );
@@ -1306,6 +1309,8 @@ describe("friends and live follow-along", () => {
     expect(shareSpy).toHaveBeenLastCalledWith({
       message: expect.stringContaining("LIFT-2026"),
     });
+    await fireEvent.press(screen.getByRole("tab", { name: "Already on lite" }));
+    expect(screen.getByText(link)).toBeTruthy();
 
     // Accepting: garbage, then another server, then the real link.
     const input = screen.getByLabelText("Invite link or code");
@@ -1360,18 +1365,29 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
-    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    expect(router.getPathname()).toBe("/invite");
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+    // Said once: Friends doesn't repeat it.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Go to friends" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect((await screen.findAllByText("Sam")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("You and Sam are now friends")).toBeNull();
   });
 
-  it("names the new friend in the banner by their current display name", async () => {
-    await open(
+  it("goes to Friends without 3D, and names the new friend there by their current display name", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(async () => glFailed(new Error("no GL")));
+    const router = await open(
       `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
 
     const sam = net.server.owners.find((o) => o.userId === SAM);
@@ -1394,6 +1410,10 @@ describe("friends and live follow-along", () => {
     expect(screen.getByText("Accept friend invite?")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Accept invite" }),
+    );
+    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Go to friends" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(alertSpy).not.toHaveBeenCalled();
@@ -1462,8 +1482,10 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Go to friends" }),
+    );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
     // Home, then the one friends screen: the sheet and the invite are gone.
     // The stack sits inside expo-router's "__root" route.
     const stack = router.getRouterState()?.routes[0]?.state as
@@ -1874,6 +1896,59 @@ describe("friends and live follow-along", () => {
         expect(await screen.findByText("Zercher carry")).toBeTruthy();
         expect(screen.queryByText("Latest set")).toBeNull();
         expect(screen.queryByTestId("friend-panel")).toBeNull();
+      });
+
+      it("leaves an outline where a friend will stand, then you high five", async () => {
+        const setScene = jest.spyOn(people, "setScene");
+        const pair = () =>
+          setScene.mock.lastCall?.[0].figures.map((f) => [
+            f.person.id,
+            !!f.ghost,
+            f.move,
+          ]);
+        net.server.owners = net.server.owners.filter((o) => o.self);
+        await open("/friends");
+        expect(await screen.findByText("No friends yet")).toBeTruthy();
+        const outline = [
+          [USER_ID, false, "offer"],
+          [USER_ID, true, "offer"],
+        ];
+        await waitFor(() => expect(pair()).toEqual(outline));
+
+        await act(async () => appRouter.push("/add-friend"));
+        const input = await screen.findByLabelText("Invite link or code");
+        await waitFor(() => expect(pair()).toEqual(outline));
+        await fireEvent.changeText(input, `${SERVER_URL}/i/${INVITE_TOKEN}`);
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        await waitFor(() =>
+          expect(pair()).toEqual([
+            [USER_ID, false, "five"],
+            [SAM, false, "five"],
+          ]),
+        );
+      });
+
+      it("shows who sent an invite the way they'll look on Friends", async () => {
+        const setScene = jest.spyOn(people, "setScene");
+        const sam = () =>
+          setScene.mock.lastCall?.[0].figures.find((f) => f.id === SAM);
+        await open(
+          `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+        );
+        await waitFor(() => expect(sam()?.move).toBe("offer"));
+        const before = sam()?.person;
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Accept invite" }),
+        );
+        await waitFor(() => expect(sam()?.move).toBe("five"));
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Go to friends" }),
+        );
+        expect(await screen.findByTestId("friends-floor")).toBeTruthy();
+        await waitFor(() => expect(sam()?.move).not.toBe("five"));
+        await waitFor(() => expect(sam()?.person).toBe(before));
       });
 
       it("says what a friend trained lately on their page", async () => {
