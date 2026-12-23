@@ -2,15 +2,16 @@ import type { Weekday } from "@lite/core";
 import { View } from "react-native";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
-import { toggleWeekday, WEEKDAYS } from "./weekdays";
+import { WEEKDAYS } from "./weekdays";
 
 /** The days a routine is planned for: seven toggles in one row, none on by default. */
 export function WeekdayPicker({
   days,
-  onChange,
+  onToggle,
 }: {
   days: readonly Weekday[];
-  onChange: (days: Weekday[]) => void;
+  /** One day, so two quick taps can both count. */
+  onToggle: (day: Weekday) => void;
 }) {
   const styles = useStyles();
   return (
@@ -21,8 +22,8 @@ export function WeekdayPicker({
           <Pressable
             key={day}
             haptic="tick"
-            onPress={() => onChange(toggleWeekday(days, day))}
-            // 36 visible in a 48 touch area, like Chip. The gaps go to the day beside them.
+            onPress={() => onToggle(day)}
+            // 48 high to touch, like Chip. The width is what a seventh of the screen leaves.
             hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
             accessibilityRole="checkbox"
             accessibilityLabel={name}

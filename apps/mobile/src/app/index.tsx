@@ -12,7 +12,6 @@ export default function IndexScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const { workout, refresh } = useActiveWorkout();
-  const starting = useRef(false);
   const launched = useRef(false);
 
   // At launch, a workout still running opens straight away, as it did before you could leave it.
@@ -23,11 +22,8 @@ export default function IndexScreen() {
     if (workout && pathname === "/") router.push("/workout");
   }, [workout, router, pathname]);
 
-  const start = () => {
-    // A second tap before the re-read must not start a second write.
-    if (starting.current) return;
-    starting.current = true;
-    void writeLocal(app, (tx) =>
+  const start = () =>
+    writeLocal(app, (tx) =>
       app.actions.startWorkout(
         tx,
         app.ownerId,
@@ -37,11 +33,7 @@ export default function IndexScreen() {
     )
       .then(refresh)
       .then(() => router.push("/workout"))
-      .catch((e: unknown) => notify("Couldn't start workout", String(e)))
-      .finally(() => {
-        starting.current = false;
-      });
-  };
+      .catch((e: unknown) => notify("Couldn't start workout", String(e)));
 
   if (workout === undefined) return null;
   // While a workout runs, the in-progress bar takes Start's place.

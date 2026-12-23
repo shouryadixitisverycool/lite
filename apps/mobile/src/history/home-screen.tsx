@@ -6,7 +6,7 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { type Href, Stack, usePathname, useRouter } from "expo-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -20,6 +20,7 @@ import { Button } from "@/ui/button";
 import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
+import { useActiveWorkout } from "@/workout/active-workout";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
 import {
   compactVolume,
@@ -43,7 +44,11 @@ const ROUTINES_HREF = "/routines" as Href;
  * bottom. With no `onStart` a workout is running, so the planned routines go
  * too, and the in-progress bar under home replaces Start.
  */
-export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
+export function HomeScreen({
+  onStart,
+}: {
+  onStart: (() => Promise<void>) | undefined;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const router = useRouter();
@@ -72,7 +77,21 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
     [app.ownerId],
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load home");
-  const actions = useRoutineActions(refresh, { fromHome: true });
+  const { refresh: refreshWorkout } = useActiveWorkout();
+  const actions = useRoutineActions(refresh, async () => {
+    // Home's Start buttons are gone before the workout covers them.
+    await refreshWorkout();
+    router.push("/workout");
+  });
+  // One guard for every Start here: a second tap, on any of them, must not start or open another workout.
+  const starting = useRef(false);
+  const startOnce = (start: () => Promise<void>) => {
+    if (starting.current) return;
+    starting.current = true;
+    void start().finally(() => {
+      starting.current = false;
+    });
+  };
   // A plan follows the phone's own day, unlike the streak below.
   const today = useToday();
   // Server time, the same clock core used for the streak and trained days.
@@ -123,7 +142,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
                   label="Start"
                   accessibilityLabel={`Start ${r.name}`}
                   busy={actions.busy?.id === r.id}
-                  onPress={() => void actions.start(r)}
+                  onPress={() => startOnce(() => actions.start(r))}
                 />
               </View>
             ))}
@@ -247,7 +266,7 @@ export function HomeScreen({ onStart }: { onStart: (() => void) | undefined }) {
           <Button
             label="Start empty workout"
             kind="primary"
-            onPress={onStart}
+            onPress={() => startOnce(onStart)}
           />
         </View>
       ) : (

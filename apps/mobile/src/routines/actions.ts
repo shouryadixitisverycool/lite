@@ -97,11 +97,11 @@ export function useGuardedWrite() {
 /**
  * The routines list's writes: start a workout, duplicate, move, delete, and
  * the folder operations. Each calls `onChanged` to re-read when it lands. With
- * `fromHome`, a started workout opens on top of Home instead of replacing it.
+ * `openStarted`, a started workout opens that way instead of replacing the screen.
  */
 export function useRoutineActions(
   onChanged: () => unknown,
-  { fromHome = false }: { fromHome?: boolean } = {},
+  openStarted?: () => unknown,
 ) {
   const app = useAppStore();
   const router = useRouter();
@@ -151,7 +151,7 @@ export function useRoutineActions(
       if (r.ok) {
         Haptic.confirm();
         // From elsewhere the workout takes this screen's place, so back and the summary's Done go home (spec call 88).
-        if (fromHome) router.push("/workout");
+        if (openStarted) await openStarted();
         else router.replace("/workout");
         return;
       }
@@ -169,7 +169,7 @@ export function useRoutineActions(
       }
       failed("Couldn't start the workout", r.error);
     },
-    [app, router, fromHome, openWorkout, write, failed, mounted],
+    [app, router, openStarted, openWorkout, write, failed, mounted],
   );
 
   const duplicate = useCallback(

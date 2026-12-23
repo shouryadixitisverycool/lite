@@ -605,12 +605,19 @@ describe("routines, folders and the tab bar", () => {
     expect(button("Pull, Tuesday, 1 exercise · 1 set")).toBeTruthy();
     expect(button("Travel, Every day, today, 1 exercise · 1 set")).toBeTruthy();
     const hidden = { includeHiddenElements: true };
-    expect(screen.getByText("Thu", hidden)).toBeTruthy();
-    expect(screen.getByText("Every day", hidden)).toBeTruthy();
+    const color = (text: string) =>
+      StyleSheet.flatten(screen.getByText(text, hidden).props.style).color;
+    const plain = color("Thu");
+    // Pull's Tuesday is tomorrow, Push's Monday and Travel's every day are today.
+    expect(color("Tue")).toBe(plain);
+    expect(color("Mon")).not.toBe(plain);
+    expect(color("Every day")).toBe(color("Mon"));
 
     await act(() => jest.advanceTimersByTimeAsync(61_000));
     expect(button("Push, Monday, Thursday, 2 exercises · 5 sets")).toBeTruthy();
     expect(button("Pull, Tuesday, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(color("Mon")).toBe(plain);
+    expect(color("Tue")).not.toBe(plain);
 
     // Timers don't run in the background, so coming back on Thursday has to do it.
     jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
@@ -658,8 +665,12 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button(/^Push, /));
     await screen.findByLabelText("Routine name");
-    await fireEvent.press(day("Thursday"));
-    await fireEvent.press(day("Monday"));
+    // Both land before a re-render, and both count.
+    const [thursday, monday] = [day("Thursday"), day("Monday")];
+    await act(async () => {
+      for (const d of [thursday, monday])
+        (d.props.onClick as (e: unknown) => void)({ nativeEvent: {} });
+    });
     expect(on()).toEqual(["Monday", "Thursday"]);
     await settle();
     net.pushed.length = 0;
@@ -727,8 +738,14 @@ describe("routines, folders and the tab bar", () => {
     await act(() => jest.advanceTimersByTimeAsync(121_000));
     expect(screen.queryByRole("button", { name: "Start Push" })).toBeNull();
 
-    await doubleTap(button("Start Pull"));
+    // A slip onto the other Start before the first has saved does nothing.
+    const [pull, blank] = [button("Start Pull"), button("Start empty workout")];
+    await act(async () => {
+      for (const b of [pull, blank, pull])
+        (b.props.onClick as (e: unknown) => void)({ nativeEvent: {} });
+    });
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    await settle();
     expect(openWorkouts()).toMatchObject([{ title: "Pull", routine_id: PULL }]);
     expect(alertSpy).not.toHaveBeenCalled();
 

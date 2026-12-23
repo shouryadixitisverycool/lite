@@ -71,6 +71,7 @@ import {
 } from "@/routines/logic";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
 import { WeekdayPicker } from "@/routines/weekday-picker";
+import { toggleWeekday } from "@/routines/weekdays";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -582,7 +583,12 @@ export default function RoutineEditorScreen() {
           ))}
           <WeekdayPicker
             days={draft.weekdays}
-            onChange={(weekdays) => change((d) => ({ ...d, weekdays }))}
+            onToggle={(day) =>
+              change((d) => ({
+                ...d,
+                weekdays: toggleWeekday(d.weekdays, day),
+              }))
+            }
           />
           {note.shown && (
             <NotesField
