@@ -1215,6 +1215,43 @@ describe("active workout", () => {
     expect(await screen.findByLabelText("Weight")).toBeTruthy();
   });
 
+  it("shows the equipment of the open exercise once every set is done", async () => {
+    await open();
+    const set = jest.spyOn(stage, "set");
+    const drawn = () =>
+      new Set((set.mock.lastCall?.[0] ?? []).map(({ model }) => model.kind));
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Dumbbell Shoulder Press")}' WHERE id = '${ROW_ENTRY}'`,
+    );
+    db().exec(
+      `UPDATE sets SET weight_g = 20000, reps = 8 WHERE id = '${SET_ROW}'`,
+    );
+    db().exec(
+      `UPDATE sets SET completed_at = '${ago(1)}' WHERE id = '${SET_EMPTY}'`,
+    );
+    // You pick the bench and log it, so the deck moves on and you log the dumbbells last.
+    await press(/^Set 2, 90 × /);
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await screen.findByRole("button", { name: "Heavier" });
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText("Weight")).toBeNull());
+    await act(() => jest.advanceTimersByTimeAsync(1500));
+    // The list stays on the dumbbells, and so does the stage.
+    expect(
+      screen.getByRole("button", { name: "Dumbbell Shoulder Press" }),
+    ).toBeTruthy();
+    expect(drawn()).toContain("dumbbell");
+    // Another exercise you open brings its own.
+    await press(/^Barbell Bench Press.* sets logged$/);
+    await waitFor(() => expect(drawn()).toContain("bar"));
+    expect(drawn()).not.toContain("dumbbell");
+    set.mockRestore();
+  });
+
   it("leaves the equipment where it is when you pick reps", async () => {
     const set = jest.spyOn(stage, "set");
     const poses = () =>

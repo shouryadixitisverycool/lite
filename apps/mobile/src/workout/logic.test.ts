@@ -248,6 +248,19 @@ describe("deckTarget", () => {
     });
   });
 
+  it("stays on the exercise you logged last once every set is done", () => {
+    const at = (id: string, completedAt: string) => ({ id, completedAt });
+    const done = [
+      { id: "a", sets: [at("a1", "1"), at("a2", "4")] },
+      { id: "b", sets: [at("b1", "2"), at("b2", "3")] },
+    ];
+    expect(deckTarget(done, null, null)).toEqual({ entryId: "a", setId: null });
+    expect(deckTarget(done, { entryId: "b", setId: null }, null)).toEqual({
+      entryId: "b",
+      setId: null,
+    });
+  });
+
   it("opens a picked exercise with no sets", () => {
     expect(deckTarget(entries, { entryId: "c", setId: null }, "a2")).toEqual({
       entryId: "c",
