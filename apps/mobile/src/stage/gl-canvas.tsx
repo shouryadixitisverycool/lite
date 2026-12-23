@@ -1,7 +1,13 @@
+import { requireOptionalNativeModule } from "expo";
 import { type ExpoWebGLRenderingContext, GLView } from "expo-gl";
 import { useEffect, useRef } from "react";
 import { AppState, StyleSheet } from "react-native";
 import type { Director } from "./director";
+
+/** From our patch to expo-gl, for Android. */
+const whenDrawn = requireOptionalNativeModule<{
+  whenDrawnAsync?: (contextId: number) => Promise<number>;
+}>("ExpoGL")?.whenDrawnAsync;
 
 /** The GL surface on a phone. */
 export function GlCanvas({ director }: { director: Director }) {
@@ -28,7 +34,11 @@ export function GlCanvas({ director }: { director: Director }) {
         // Too late: this view is gone, and the next one may already be drawing.
         if (gone.current) return;
         detach.current?.();
-        detach.current = director.attach(gl);
+        const { contextId } = gl;
+        detach.current = director.attach(
+          gl,
+          whenDrawn && (() => whenDrawn(contextId)),
+        );
       }}
     />
   );

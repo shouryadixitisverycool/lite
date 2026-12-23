@@ -1,7 +1,7 @@
 // You, doing the exercise, with the muscles it works lit up. It takes the
 // place of the equipment.
 import { muscleLabel, type WeightUnit } from "@lite/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { View } from "react-native";
 import type { Rig } from "@/iron/load";
 import { people, type Scene } from "@/stage/engine";
@@ -16,9 +16,6 @@ import type { Lift } from "./lift-stage";
 
 /** How much of the width the names get. */
 const NAMES = 0.4;
-
-/** The 3D draws on its own thread. By now the weight you replaced is gone, so the names don't land on it. */
-const CLEARED_MS = 80;
 
 /** The scene for a StageBox. Null when the equipment is there instead. */
 export function useLiftScene({
@@ -119,11 +116,6 @@ export function FigureControls({
   locked: boolean;
 }) {
   const styles = useStyles();
-  const [cleared, setCleared] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setCleared(true), CLEARED_MS);
-    return () => clearTimeout(t);
-  }, []);
   const names = (muscles: readonly string[]) =>
     muscles.map(muscleLabel).join(", ");
   const primary = names(lift.primaryMuscles);
@@ -138,7 +130,7 @@ export function FigureControls({
   return (
     <>
       <View
-        style={[styles.names, !cleared && styles.unseen]}
+        style={styles.names}
         accessible={label !== ""}
         accessibilityLabel={label || undefined}
       >
@@ -169,7 +161,6 @@ const useStyles = themedStyles((c) => ({
     width: `${NAMES * 100 - 4}%`,
     gap: 4,
   },
-  unseen: { opacity: 0 },
   muted: { color: c.muted },
   body: {
     position: "absolute",

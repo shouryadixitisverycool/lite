@@ -18,6 +18,7 @@ import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
 import { people } from "@/stage/engine";
+import { me } from "@/stage/people";
 import { StageBox } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
@@ -25,7 +26,7 @@ import { FigureControls, useLiftScene } from "./lift-figure";
 import { RACK_MS, type StageView } from "./stage-view";
 
 /** After this long without a touch or another set, nobody minds a moment spent getting you ready. */
-const WARM_MS = 2500;
+const WARM_MS = 1000;
 /** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
 const TICKED_MS = 1000;
 
@@ -191,7 +192,7 @@ export function LiftStage({
     const warm = () => {
       const left = WARM_MS - view.quietMs();
       if (left > 0) t = setTimeout(warm, left);
-      else people.warm();
+      else people.warm(me());
     };
     t = setTimeout(warm, WARM_MS);
     return () => clearTimeout(t);
