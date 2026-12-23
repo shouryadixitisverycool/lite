@@ -2,7 +2,8 @@
 
 The body starts from two models in Blender Studio's Human Base Meshes bundle,
 "Body Male - Realistic" and "Body Female - Realistic" by Dan Ulrich. The scripts
-here blend them half and half, then add the muscles, clothes, shoes and hair.
+here fit both to one skeleton and one set of triangles, build a plain face, then
+add the muscles, clothes, shoes and hair. Both figures share one head.
 
 - File: https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip
 - SHA-256: `811f43accbb31a88266d932f8f5563b2d13586fca0ba2693aad1f5fe582b3515`

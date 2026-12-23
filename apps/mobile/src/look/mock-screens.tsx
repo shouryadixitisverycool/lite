@@ -273,7 +273,7 @@ function Home({ onMake }: { onMake: () => void }) {
             },
             {
               id: "me",
-              person: { ...who("me"), head: "bare" },
+              person: { ...who("me"), head: "bare", face: null },
               at: [0, 0.1],
               yaw: 0,
             },

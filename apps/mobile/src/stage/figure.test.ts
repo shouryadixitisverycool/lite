@@ -1,9 +1,10 @@
 import { MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { FACE, type Figure, HAIR_PARTS, VERTEX_COUNT } from "./figure-data";
+import { FACE, type Figure, VERTEX_COUNT } from "./figure-data";
 import { anchorsOf, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
+import { HAIR_PARTS } from "./hair-data";
 import { HEADS } from "./heads";
-import { MINI } from "./mini-paths";
+import { MINI, MINI_HAIR } from "./mini-paths";
 import { MOVES, type MoveName, moveFor } from "./moves";
 import { BONES, type Pose, solveRig } from "./skeleton";
 
@@ -153,7 +154,9 @@ describe("the body", () => {
     for (const side of [front, back]) {
       for (const d of [side.body, side.top, side.shorts, side.shoes])
         expect(d).toMatch(/^M.*Z$/);
-      for (const h of HEADS) expect(side.hair[h].join("")).toMatch(/^M.*Z$/);
+    }
+    for (const side of [MINI_HAIR.front, MINI_HAIR.back]) {
+      for (const h of HEADS) expect(side[h].join("")).toMatch(/^M.*Z$/);
     }
     const drawn = { ...front.muscles, ...back.muscles };
     expect(Object.keys(drawn).sort()).toEqual([...MUSCLES].sort());

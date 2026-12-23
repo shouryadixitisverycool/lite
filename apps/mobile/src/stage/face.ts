@@ -1,5 +1,5 @@
 // What a face is made of, and the numbers face-glsl.ts draws it from.
-import { FACE } from "./figure-data";
+import { FACE, type Figure } from "./figure-data";
 import { hex, type Rgb } from "./math";
 
 export type Four = readonly [number, number, number, number];
@@ -68,6 +68,51 @@ const across = Math.atan2(FACE.eye[0], FACE.eye[2] - 0.05) * 95;
 const up = (y: number) => (y - FACE.eye[1]) * 1000;
 /** Where the shader looks for how far the lids are shut. */
 export const BLINK = 19;
+const ALMOND: Eye = {
+  width: 14.5,
+  round: 1.2,
+  up: [-1.5, 8, 7.5, 1.5],
+  low: [-1.5, -6, -5.5, 1.5],
+  line: [0.6, 1.3, 2.6, 0.35],
+  iris: 5.8,
+};
+const SOFT: Mouth = {
+  width: 22,
+  line: [0, -0.4, -0.6, 2],
+  lips: [4, 6, 1.4, 0.55],
+};
+/** What each body wears until its owner chooses. */
+export function plainFace(figure: Figure, hair: string): FaceLook {
+  return packFace({
+    eye: ALMOND,
+    mouth: SOFT,
+    iris: "#4A3222",
+    hair,
+    ...(figure === "male"
+      ? {
+          brow: {
+            width: 16.5,
+            curve: [-1, 1.8, 2.6, -1.2],
+            thick: [2.5, 2.9, 1.1],
+          },
+          warp: [0.55, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
+        }
+      : {
+          brow: {
+            width: 15.5,
+            curve: [-1, 2.6, 3.8, -1.2],
+            thick: [1.5, 1.8, 0.6],
+          },
+          mouth: {
+            width: 20,
+            line: [0, -0.4, -0.6, 2],
+            lips: [4.6, 6.6, 1.5, 0.75],
+          },
+          warp: [-0.15, -0.15, 0.1, 0, -0.2, -0.15, -0.2, 0],
+        }),
+  });
+}
+
 export const NO_WARP = new Float32Array(8);
 
 export function packFace(f: Face): FaceLook {

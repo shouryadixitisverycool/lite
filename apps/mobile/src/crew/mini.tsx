@@ -3,7 +3,7 @@ import { MUSCLES } from "@lite/core";
 import { memo } from "react";
 import Svg, { G, Path } from "react-native-svg";
 import type { Figure as Build } from "@/stage/figure-data";
-import { MINI } from "@/stage/mini-paths";
+import { MINI, MINI_FACE, MINI_HAIR } from "@/stage/mini-paths";
 import { HEAT, HEAT_HIGH, type Person, zonesOf } from "@/stage/people";
 import { bestSide, type Heat } from "./heat";
 
@@ -49,13 +49,26 @@ type Zones = [skin: string, shorts: string, top: string, shoe: string];
 function Figure({ person, side }: { person: Person; side: "front" | "back" }) {
   const [skin, shorts, top, shoe] = zonesOf(person.body) as Zones;
   const m = MINI[person.figure][side];
-  const [hair, hat] = person.head === "bare" ? [] : m.hair[person.head];
+  const [hair, hat] =
+    person.head === "bare" ? [] : MINI_HAIR[side][person.head];
   return (
     <>
       <Path d={m.body} fill={skin} />
       <Path d={m.top} fill={top} />
       <Path d={m.shorts} fill={shorts} />
       <Path d={m.shoes} fill={shoe} />
+      {side === "front" && (
+        <>
+          <Path d={MINI_FACE.eyes} fill={person.hair} />
+          <Path
+            d={MINI_FACE.mouth}
+            stroke={person.hair}
+            strokeWidth={0.55}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      )}
       {hair && <Path d={hair} fill={person.hair} />}
       {hat && <Path d={hat} fill={person.hat} />}
     </>

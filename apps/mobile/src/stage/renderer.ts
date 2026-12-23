@@ -2,14 +2,9 @@
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
 import { type FaceLook, NO_WARP } from "./face";
 import { PAINT, WARP } from "./face-glsl";
-import {
-  FACE,
-  type Figure,
-  HAIR_INDICES,
-  HAIR_PARTS,
-  HAIR_VERTICES,
-} from "./figure-data";
+import { FACE, type Figure } from "./figure-data";
 import { bytes, figureMesh, STRIDE, unpack } from "./figure-mesh";
+import { HAIR_INDICES, HAIR_PARTS, HAIR_VERTICES } from "./hair-data";
 import { HEADS, type HeadShape } from "./heads";
 import { type Mat4, type Rgb, type Vec3, v3 } from "./math";
 import type { Person } from "./people";
@@ -676,12 +671,17 @@ export class Renderer {
 
   /** Hair and hat, where the head bone puts them. */
   drawHead(
-    p: Pick<Person, "head" | "hairRgb" | "hatRgb" | "face">,
+    p: Pick<Person, "head" | "hairRgb" | "hatRgb" | "face" | "zones">,
     head: Mat4,
     shadowAt: number | null,
   ) {
     const o = { shadowAt, warp: p.face?.warp };
-    this.drawShape(p.head, head, p.hairRgb, o);
+    // Skin shows through hair this short.
+    const thin = p.head === "buzz" ? 0.3 : 0;
+    const hair = p.hairRgb.map(
+      (c, i) => c + ((p.zones[i] as number) - c) * thin,
+    ) as unknown as Rgb;
+    this.drawShape(p.head, head, hair, o);
     this.drawShape(`${p.head} hat`, head, p.hatRgb, o);
     if (p.face?.glasses)
       this.drawShape(`glasses ${p.face.glasses}`, head, FRAME, o);

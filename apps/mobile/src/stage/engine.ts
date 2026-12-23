@@ -1009,7 +1009,7 @@ export class StageEngine {
           shadowAt,
         });
         r.drawHead(
-          { ...person, face: a.face ?? undefined },
+          { ...person, face: a.face },
           a.world[BONE.head] as Mat4,
           shadowAt,
         );

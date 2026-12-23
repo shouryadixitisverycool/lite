@@ -67,10 +67,16 @@ export const HAIRS: readonly (readonly [string, HeadShape | "bare", number])[] =
     ["Curls", "curls", 0],
     ["Bun", "bun", 0],
     ["Ponytail", "tail", 0],
-    ["Shaved", "bare", 0.55],
+    ["Buzz", "buzz", 0],
     ["Bald", "bare", 0],
     ["Cap", "cap", 0],
     ["Beanie", "beanie", 0],
+    ["Side part", "part", 0],
+    ["Bob", "bob", 0],
+    ["Afro", "afro", 0],
+    ["Braids", "braids", 0],
+    ["Long", "long", 0],
+    ["Headscarf", "scarf", 0],
   ];
 
 export const EYES: readonly (readonly [string, Eye])[] = [
@@ -176,12 +182,12 @@ export const BROWS: readonly (readonly [string, Brow])[] = [
 
 /** length, width, height, how far apart the nostrils sit */
 export const NOSES: readonly (readonly [string, Four])[] = [
-  ["Even", [0, 0, 0, 7.5]],
-  ["Small", [-0.8, -0.6, -0.6, 5.5]],
-  ["Wide", [0.1, 1, -0.1, 10.5]],
-  ["Long", [1, -0.25, 0.7, 6.5]],
-  ["Button", [-1, 0.35, 0.5, 7]],
-  ["Strong", [0.6, 0.6, 1, 9]],
+  ["Even", [0, 0, -0.35, 7.5]],
+  ["Small", [-0.8, -0.5, -1, 5.5]],
+  ["Wide", [0.1, 1.1, -0.45, 10.5]],
+  ["Long", [1, -0.1, 0.05, 6.5]],
+  ["Button", [-1, 0.5, -0.3, 7]],
+  ["Strong", [0.6, 0.75, 0.25, 9]],
 ];
 
 export const MOUTHS: readonly (readonly [string, Mouth])[] = [

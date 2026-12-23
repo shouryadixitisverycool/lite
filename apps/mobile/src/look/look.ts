@@ -74,10 +74,10 @@ export function decodeLook(code: string | null | undefined): Look | null {
   return out;
 }
 
-/** Where each body's head starts from. The body thread picks the final numbers. */
+/** Where each body's head starts from, the same as plainFace in stage/face.ts. */
 const BASE: Record<Figure, readonly number[]> = {
-  male: [0.25, 0.15, 0, 0, 0, 0.1, 0.1, 0],
-  female: [-0.4, -0.25, 0.15, 0, -0.3, -0.3, -0.15, -0.1],
+  male: [0.55, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
+  female: [-0.15, -0.15, 0.1, 0, -0.2, -0.15, -0.2, 0],
 };
 
 const at = <T>(list: readonly T[], i: number): T => (list[i] ?? list[0]) as T;
@@ -100,7 +100,7 @@ export function dress(base: Person, l: Look): Person {
     s[3],
     n[0],
     n[1] + step(l.noseBig) * 0.25,
-    n[2] + step(l.noseBig) * 0.25,
+    n[2] + step(l.noseBig) * 0.15,
     s[4],
   ];
   const mouth = at(MOUTHS, l.mouth)[1];
@@ -162,7 +162,7 @@ export const STARTERS: readonly Look[] = [
   {
     skin: 2,
     shape: 0,
-    hair: 0,
+    hair: 8,
     hairColor: 1,
     eyes: 0,
     eyeColor: 1,
@@ -222,7 +222,7 @@ export const STARTERS: readonly Look[] = [
   {
     skin: 3,
     shape: 2,
-    hair: 3,
+    hair: 9,
     hairColor: 0,
     eyes: 2,
     eyeColor: 0,
@@ -233,7 +233,7 @@ export const STARTERS: readonly Look[] = [
   {
     skin: 6,
     shape: 3,
-    hair: 1,
+    hair: 11,
     hairColor: 1,
     eyes: 3,
     eyeColor: 1,
