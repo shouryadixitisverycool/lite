@@ -9,14 +9,17 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PairStage } from "@/crew/pair-stage";
+import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
+import { Segmented } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type Created<T> =
   | { kind: "idle" }
@@ -36,6 +39,10 @@ export default function AddFriendSheet() {
   const insets = useSafeAreaInsets();
   // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
   const focused = useIsFocused();
+  const c = useColors();
+  const crew = useCrew();
+  const [who, setWho] = useState<"here" | "new">("here");
+  const [met, setMet] = useState<string | null>(null);
   const close = () => router.back();
   return (
     <Modal
@@ -63,9 +70,33 @@ export default function AddFriendSheet() {
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             keyboardShouldPersistTaps="handled"
           >
-            <FriendInviteCard />
-            <AcceptCard />
-            <ServerInviteCard />
+            <PairStage
+              crew={crew}
+              them={met === null ? null : crew.personOf(met)}
+              there={met !== null}
+              met={met !== null}
+              ground={c.surface}
+              height={190}
+            />
+            <View style={styles.who}>
+              <Segmented
+                label="Who to invite"
+                value={who}
+                onChange={setWho}
+                options={[
+                  { value: "here", label: "Already on lite" },
+                  { value: "new", label: "New to lite" },
+                ]}
+              />
+            </View>
+            {/* Both stay mounted, so switching keeps a link you already made. */}
+            <View style={who === "here" ? null : styles.gone}>
+              <FriendInviteCard />
+            </View>
+            <View style={who === "new" ? null : styles.gone}>
+              <ServerInviteCard />
+            </View>
+            <AcceptCard onMet={setMet} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -163,7 +194,7 @@ function ServerInviteCard() {
     );
   };
   return (
-    <Section>
+    <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
         A sign-up code for {host}. Whoever creates an account with it becomes
@@ -210,7 +241,7 @@ function ServerInviteCard() {
   );
 }
 
-function AcceptCard() {
+function AcceptCard({ onMet }: { onMet: (userId: string) => void }) {
   const styles = useStyles();
   const app = useAppStore();
   const [input, setInput] = useState("");
@@ -221,7 +252,7 @@ function AcceptCard() {
     { ok: true; name: string } | { ok: false; message: string } | null
   >(null);
   const pasted = parseFriendInviteInput(input, app.session.serverUrl);
-  const inviter = useInviterName(pasted.ok ? pasted.token : null);
+  const inviter = useInviter(pasted.ok ? pasted.token : null);
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
@@ -234,6 +265,7 @@ function AcceptCard() {
       if (!r.ok) return setResult({ ok: false, message: r.message });
       setInput("");
       setResult({ ok: true, name: r.friend.displayName });
+      onMet(r.friend.userId);
     });
   };
   return (
@@ -254,7 +286,9 @@ function AcceptCard() {
         returnKeyType="go"
         onSubmitEditing={accept}
       />
-      {inviter && <Text role="small">{inviter} wants to be friends</Text>}
+      {inviter && (
+        <Text role="small">{inviter.displayName} wants to be friends</Text>
+      )}
       <View style={styles.actions}>
         <Button
           label="Accept invite"
@@ -286,6 +320,8 @@ function ErrorText({ children }: { children: string }) {
 const useStyles = themedStyles((c) => ({
   root: { flex: 1, justifyContent: "flex-end" },
   grow: { flex: 1, minWidth: 0 },
+  who: { paddingHorizontal: 16 },
+  gone: { display: "none" },
   scrim: {
     position: "absolute",
     top: 0,

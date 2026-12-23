@@ -29,6 +29,9 @@ import {
   ScrollView,
   View,
 } from "react-native";
+import { FriendsStage } from "@/crew/friends-stage";
+import { PairStage } from "@/crew/pair-stage";
+import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
 import {
   beginFriendsRead,
@@ -202,6 +205,7 @@ export default function FriendsScreen() {
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const crew = useCrew();
   const unposted = useUnposted();
 
   const onRefresh = () => {
@@ -289,9 +293,15 @@ export default function FriendsScreen() {
         </View>
       )}
       {friends.length === 0 ? (
-        <EmptyState onAdd={() => router.push("/add-friend")} />
+        <EmptyState crew={crew} onAdd={() => router.push("/add-friend")} />
       ) : (
         <>
+          <FriendsStage
+            friends={friends}
+            crew={crew}
+            onWorkout={openWorkout}
+            onProfile={openProfile}
+          />
           <Segmented
             label="Friends view"
             value={tab}
@@ -419,10 +429,17 @@ function AddFriendButton() {
   );
 }
 
-function EmptyState({ onAdd }: { onAdd: () => void }) {
+function EmptyState({
+  crew,
+  onAdd,
+}: {
+  crew: ReturnType<typeof useCrew>;
+  onAdd: () => void;
+}) {
   const styles = useStyles();
   return (
     <View style={styles.empty}>
+      <PairStage crew={crew} them={null} there={false} height={280} />
       <Text role="heading">No friends yet</Text>
       <Text role="small">
         Invite a friend to see when they train, follow their sets live and react

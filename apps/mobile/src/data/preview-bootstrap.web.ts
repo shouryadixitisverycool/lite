@@ -46,13 +46,38 @@ const exerciseId = (name: string): Uuid => {
   return found.id;
 };
 
+/** `&lift=` starts the preview workout with another exercise, and `&friends=none` has no friends. */
+const previewParam = (name: string): string | null =>
+  typeof window === "undefined"
+    ? null
+    : new URLSearchParams(window.location.search).get(name);
+
+const LIFTS: Record<
+  string,
+  { name: string; weightG: number | null; reps: number | null; s?: number }
+> = {
+  bench: {
+    name: "Barbell Bench Press - Medium Grip",
+    weightG: 70_000,
+    reps: 8,
+  },
+  squat: { name: "Barbell Squat", weightG: 100_000, reps: 5 },
+  press: { name: "Dumbbell Shoulder Press", weightG: 22_000, reps: 10 },
+  curl: { name: "Dumbbell Bicep Curl", weightG: 14_000, reps: 12 },
+  swing: { name: "One-Arm Kettlebell Swings", weightG: 24_000, reps: 12 },
+  pulldown: { name: "Wide-Grip Lat Pulldown", weightG: 55_000, reps: 10 },
+  plank: { name: "Plank", weightG: null, reps: null, s: 60 },
+};
+
 async function seedPreviewActiveWorkout(
   tx: SyncStoreTx,
   ownerId: Uuid,
   nowMs: number,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
-  const bench = exerciseId("Barbell Bench Press - Medium Grip");
+  const lift = LIFTS[previewParam("lift") ?? "bench"] ?? LIFTS.bench;
+  if (!lift) return;
+  const bench = exerciseId(lift.name);
   const row = exerciseId("Bent Over Barbell Row");
 
   await tx.upsertWorkout({
@@ -89,11 +114,11 @@ async function seedPreviewActiveWorkout(
     entryId: PREVIEW_BENCH_ENTRY_ID,
     position: 0,
     type: "normal",
-    weightG: 70_000,
-    reps: 8,
-    durationS: null,
+    weightG: lift.weightG,
+    reps: lift.reps,
+    durationS: lift.s ?? null,
     distanceM: null,
-    rpe: 7,
+    rpe: lift.s ? null : 7,
     completedAt: ago(5),
     prKinds: [],
     syncError: false,

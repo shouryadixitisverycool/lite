@@ -2,6 +2,7 @@ import {
   type FriendProfile,
   type FriendWorkoutCursor,
   type FriendWorkoutSummary,
+  muscleLabel,
   readFriendProfile,
   readFriendWorkouts,
   resolveExerciseName,
@@ -11,6 +12,9 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, RefreshControl, ScrollView, View } from "react-native";
+import { BodyPanel } from "@/crew/body-panel";
+import { warmest } from "@/crew/heat";
+import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -19,7 +23,6 @@ import {
   useToggleReaction,
 } from "@/friends/actions";
 import {
-  Avatar,
   Button,
   Card,
   LiveDot,
@@ -102,6 +105,7 @@ export default function FriendProfileScreen() {
   });
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const crew = useCrew();
 
   const goToFriends = () => router.dismissTo("/friends");
   // Leave as soon as the server agrees. The sync that follows would turn this
@@ -215,6 +219,8 @@ export default function FriendProfileScreen() {
   const next = older ? older.next : data.nextCursor;
   const openWorkout = (id: string) =>
     router.push({ pathname: "/friend-workout/[id]", params: { id } });
+  const heat = crew.heatOf(userId);
+  const worked = warmest(heat, 3).map(muscleLabel).join(", ");
   const since = data.owner.friendsSince
     ? monthYear(data.owner.friendsSince)
     : "";
@@ -245,18 +251,26 @@ export default function FriendProfileScreen() {
           },
         ]}
       />
-      <View style={styles.hero}>
-        <Avatar name={name} size={56} />
-        <View style={styles.heroText}>
-          <Text role="title" numberOfLines={2}>
-            {name}
-          </Text>
-          <Text role="small">
-            {countLabel(data.stats.totalWorkouts, "workout")}
-            {since ? `, friends since ${since}` : ""}
-          </Text>
-        </View>
-      </View>
+      <BodyPanel
+        person={crew.personOf(userId)}
+        heat={heat}
+        label={worked ? `${name} trained ${worked} lately` : name}
+        style={styles.hero}
+      >
+        <Text role="title" numberOfLines={2}>
+          {name}
+        </Text>
+        <Text role="small">
+          {countLabel(data.stats.totalWorkouts, "workout")}
+          {since ? `, friends since ${since}` : ""}
+        </Text>
+        {worked !== "" && (
+          <View style={styles.worked}>
+            <Text role="small">Trained lately</Text>
+            <Text>{worked}</Text>
+          </View>
+        )}
+      </BodyPanel>
 
       <LiveCard
         profile={data}
@@ -699,8 +713,8 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  hero: { flexDirection: "row", alignItems: "center", gap: 16 },
-  heroText: { flex: 1, gap: 2 },
+  hero: { marginHorizontal: -16, marginTop: -16 },
+  worked: { marginTop: 8, gap: 2 },
   live: {
     paddingVertical: 12,
     gap: 8,

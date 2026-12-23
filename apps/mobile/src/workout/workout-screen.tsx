@@ -54,7 +54,6 @@ import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { NumberPad } from "@/ui/number-pad";
-import { NumberStepper } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
@@ -62,7 +61,6 @@ import { tabForPath } from "@/ui/tab-paths";
 import { fonts, Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
-import { Barbell } from "./barbell";
 import {
   ActionSheet,
   type Drafts,
@@ -74,6 +72,7 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
+import { LiftStage } from "./lift-stage";
 import {
   deckTarget,
   type Focus,
@@ -172,6 +171,9 @@ export function WorkoutScreen({
   const edits = workoutEdits(app);
   // The exercise or set the user picked. Null follows the current set.
   const [focus, setFocus] = useState<Focus>(null);
+  // The weight on the bar while its plates still move, before it's saved.
+  const [liveGrams, setLiveGrams] = useState<number | null>(null);
+  const [stageTry, setStageTry] = useState(0);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -829,6 +831,39 @@ export function WorkoutScreen({
           />
         )}
         {deckEntry && deckSet && !deckTimed && (
+          <LiftStage
+            setId={`${deckSet.id} ${stageTry}`}
+            exercise={exerciseOf(deckEntry.exerciseId)}
+            unit={app.weightUnit}
+            grams={
+              deckSet.weightG ??
+              hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)?.weightG ??
+              0
+            }
+            reps={
+              deckSet.reps ??
+              hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)?.reps ??
+              0
+            }
+            lastGrams={
+              hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)?.weightG ??
+              null
+            }
+            resting={rest !== null}
+            selfId={app.ownerId}
+            onLive={setLiveGrams}
+            onWeight={async (grams) => {
+              const saved = await write((tx) =>
+                app.actions.setWeight(tx, deckSet.id, grams),
+              );
+              setLiveGrams(null);
+              // Puts the saved plates back on the bar.
+              if (!saved) setStageTry((n) => n + 1);
+              return saved;
+            }}
+          />
+        )}
+        {deckEntry && deckSet && !deckTimed && (
           <Deck
             // By unit too, so a number typed in kg can't be saved as lb.
             key={`${deckSet.id} ${app.weightUnit}`}
@@ -837,7 +872,7 @@ export function WorkoutScreen({
             entry={deckEntry}
             set={deckSet}
             hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
-            equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
+            live={liveGrams}
             write={write}
             justTicked={deckSet.id === justTicked}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
@@ -1584,7 +1619,8 @@ function Deck(props: {
   entry: EntryView;
   set: SetRow;
   hint: WeightReps | null;
-  equipment: string | null;
+  /** The weight on the bar while plates still move. */
+  live: number | null;
   write: Write;
   justTicked: boolean;
   onToggle(): void;
@@ -1595,8 +1631,6 @@ function Deck(props: {
   const { app, set, hint, write } = props;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
-  // The stepper's weight while dragging, before it commits.
-  const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
   const reps = set.reps ?? hint?.reps ?? null;
   // The strip keeps its place while the reps are on it, so a tap never moves the numbers under a finger.
@@ -1604,11 +1638,7 @@ function Deck(props: {
   const strip = repWindow(stripAt, reps);
   const stripMiddle = strip[2] ?? stripAt;
   if (stripMiddle !== stripAt) setStripAt(stripMiddle);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
-  useEffect(() => setLive(null), [storedG]);
-  const weightG = live ?? storedG;
-  // Bumped to remount the stepper, which keeps a dragged weight of its own.
-  const [stepper, setStepper] = useState(0);
+  const weightG = props.live ?? storedG;
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
@@ -1618,15 +1648,11 @@ function Deck(props: {
       if (checkOff && f !== field) return cantSave();
       padHaptic();
       closePad();
-      setField(f);
-    } else if (f === field) {
-      Haptic.tap();
-      const start = f === "weight" ? shownWeight : reps;
-      setPad({ draft: start === null ? "" : String(start), fresh: true });
-    } else {
-      Haptic.tick();
-      setField(f);
-    }
+      if (f === field) return;
+    } else Haptic.tap();
+    setField(f);
+    const start = f === "weight" ? shownWeight : reps;
+    setPad({ draft: start === null ? "" : String(start), fresh: true });
   };
 
   const {
@@ -1653,14 +1679,8 @@ function Deck(props: {
     onPadOpen: props.onPadOpen,
   });
 
-  async function setWeight(grams: number) {
-    const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
-    if (!saved) {
-      setLive(null);
-      setStepper((n) => n + 1);
-    }
-    return saved;
-  }
+  const setWeight = (grams: number) =>
+    write((tx) => app.actions.setWeight(tx, set.id, grams));
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n));
 
@@ -1694,10 +1714,8 @@ function Deck(props: {
           onPress={() => press("weight")}
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
-          accessibilityHint={
-            field === "weight" ? "Opens the number pad" : "Edits the weight"
-          }
-          style={[styles.field, field === "weight" && styles.fieldOn]}
+          accessibilityHint="Opens the number pad"
+          style={[styles.field, pad && field === "weight" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1715,10 +1733,8 @@ function Deck(props: {
           onPress={() => press("reps")}
           accessibilityRole="button"
           accessibilityLabel={`${shown("reps", reps)} reps`}
-          accessibilityHint={
-            field === "reps" ? "Opens the number pad" : "Edits the reps"
-          }
-          style={[styles.field, field === "reps" && styles.fieldOn]}
+          accessibilityHint="Opens the number pad"
+          style={[styles.field, pad && field === "reps" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1737,9 +1753,6 @@ function Deck(props: {
           onToggle={props.onToggle}
         />
       </View>
-      {props.equipment === "barbell" && (
-        <Barbell weight={shownWeight ?? 0} unit={unit} />
-      )}
       {pad ? (
         <View style={styles.padWrap}>
           <NumberPad
@@ -1751,38 +1764,23 @@ function Deck(props: {
         </View>
       ) : (
         <View style={styles.editor}>
-          {field === "weight" ? (
-            <NumberStepper
-              key={stepper}
-              valueGrams={storedG ?? 0}
-              equipment={props.equipment}
-              unit={unit}
-              lastTimeGrams={hint?.weightG ?? null}
-              onChange={setLive}
-              onOpenPad={() => press("weight")}
-              onCommit={(g) => void setWeight(g)}
-            />
-          ) : (
-            <View style={styles.repStrip}>
-              {strip.map((n) => (
-                <Pressable
-                  key={n}
-                  style={[styles.rep, n === reps && styles.repOn]}
-                  haptic="tick"
-                  onPress={() => void setReps(n)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: n === reps }}
-                  accessibilityLabel={`${n} reps`}
-                >
-                  <Text
-                    style={[styles.repText, n === reps && styles.repTextOn]}
-                  >
-                    {n}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
+          <View style={styles.repStrip}>
+            {strip.map((n) => (
+              <Pressable
+                key={n}
+                style={[styles.rep, n === reps && styles.repOn]}
+                haptic="tick"
+                onPress={() => void setReps(n)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: n === reps }}
+                accessibilityLabel={`${n} reps`}
+              >
+                <Text style={[styles.repText, n === reps && styles.repTextOn]}>
+                  {n}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       )}
     </View>

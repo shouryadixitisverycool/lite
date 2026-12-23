@@ -1,9 +1,11 @@
 import {
   type FriendWorkoutDetail,
   type FriendWorkoutDetailEntry,
+  muscleLabel,
   type ReactionEmoji,
   readFriendWorkoutDetail,
   readWorkoutSocial,
+  resolveExercise,
   resolveExerciseName,
   type WeightUnit,
   type WorkoutSocialView,
@@ -15,7 +17,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -24,6 +26,10 @@ import {
   ScrollView,
   View,
 } from "react-native";
+import { BodyPanel } from "@/crew/body-panel";
+import { figureLoad } from "@/crew/figure-load";
+import { heatOf } from "@/crew/heat";
+import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
 import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
@@ -59,6 +65,7 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { moveFor } from "@/stage/moves";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -88,6 +95,7 @@ const setIds = (detail: FriendWorkoutDetail | null) =>
 export default function FriendWorkoutScreen() {
   const styles = useStyles();
   const c = useColors();
+  const crew = useCrew();
   const app = useAppStore();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -257,6 +265,12 @@ export default function FriendWorkoutScreen() {
           />
         }
       >
+        <FriendBody
+          detail={detail}
+          unit={app.weightUnit}
+          name={title}
+          crew={crew}
+        />
         <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
         <WorkoutReactions
           summary={summarize(null)}
@@ -345,6 +359,88 @@ export default function FriendWorkoutScreen() {
       </ScrollView>
       {social && <CommentBar social={social} onChanged={refresh} />}
     </KeyboardAvoidingView>
+  );
+}
+
+/** The friend, on the lift they last logged a set of, with everything this workout has hit. */
+function FriendBody({
+  detail,
+  unit,
+  name,
+  crew,
+}: {
+  detail: FriendWorkoutDetail;
+  unit: WeightUnit;
+  name: string;
+  crew: ReturnType<typeof useCrew>;
+}) {
+  const styles = useStyles();
+  const done = useMemo(
+    () =>
+      detail.entries.map((e) => ({
+        e,
+        info: resolveExercise(e.entry.exerciseId) ?? null,
+        sets: e.sets.filter((s) => s.set.completedAt !== null),
+      })),
+    [detail],
+  );
+  const heat = useMemo(
+    () =>
+      heatOf(
+        done.map((d) => ({
+          primary: d.info?.primaryMuscles ?? [],
+          secondary: d.info?.secondaryMuscles ?? [],
+          // Three sets read as worked, so a short workout isn't all grey.
+          sets: d.sets.length * 2.5,
+        })),
+      ),
+    [done],
+  );
+  const last = done
+    .flatMap((d) => d.sets.map((s) => ({ d, set: s.set })))
+    .sort((a, b) =>
+      (a.set.completedAt ?? "").localeCompare(b.set.completedAt ?? ""),
+    )
+    .at(-1);
+  const grams = last?.set.weightG ?? 0;
+  const equipment = last?.d.info?.equipment ?? null;
+  const load = useMemo(
+    () => figureLoad(grams, equipment, unit),
+    [grams, equipment, unit],
+  );
+  if (!last) return null;
+  const live = detail.isTrainingNow;
+  const exercise =
+    resolveExerciseName(last.d.e.entry.exerciseId) ??
+    last.d.e.customExerciseName ??
+    "Unknown exercise";
+  const value = setValueLabel(last.set, unit);
+  return (
+    <BodyPanel
+      person={crew.personOf(detail.owner.userId)}
+      heat={heat}
+      move={moveFor(last.d.info)}
+      training={live}
+      live={live}
+      load={load}
+      label={live ? `${name} is doing ${exercise}` : `What ${name} worked`}
+      style={styles.body}
+    >
+      {live ? (
+        <>
+          <Text role="small">Latest set</Text>
+          <Text role="heading">{exercise}</Text>
+          <Text>{value}</Text>
+        </>
+      ) : (
+        <>
+          <Text role="small">Worked</Text>
+          <Text role="heading">
+            {detail.primaryMuscles.slice(0, 4).map(muscleLabel).join(", ")}
+          </Text>
+        </>
+      )}
+    </BodyPanel>
   );
 }
 
@@ -525,6 +621,7 @@ function EntryCard({
 }
 
 const useStyles = themedStyles((c) => ({
+  body: { marginHorizontal: -16, marginTop: -16 },
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },

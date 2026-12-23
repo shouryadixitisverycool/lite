@@ -2,8 +2,10 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PairStage } from "@/crew/pair-stage";
+import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { parseInviteParams } from "@/friends/invite-link";
 import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
@@ -11,7 +13,7 @@ import { Text, themedStyles } from "@/ui/theme";
 /**
  * Opens from a friend invite link, `lite://invite?server=<origin>&token=<token>`.
  * Expo Router maps the `invite` host to this route because app.json sets
- * `"scheme": "lite"`. Accepting goes to the friends screen.
+ * `"scheme": "lite"`. Accepting shows the two of you meeting, then Friends.
  */
 export default function InviteScreen() {
   const styles = useStyles();
@@ -22,7 +24,12 @@ export default function InviteScreen() {
     () => parseInviteParams(params, app.session.serverUrl),
     [params, app.session.serverUrl],
   );
-  const inviter = useInviterName(parsed.ok ? parsed.token : null);
+  const inviter = useInviter(parsed.ok ? parsed.token : null);
+  const crew = useCrew();
+  const [met, setMet] = useState<{
+    userId: string;
+    displayName: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two taps in one frame both see busy false.
   const sending = useRef(false);
@@ -52,12 +59,11 @@ export default function InviteScreen() {
       if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);
-      router.dismissTo({
-        pathname: "/friends",
-        params: { added: r.friend.userId, addedName: r.friend.displayName },
-      });
+      setMet(r.friend);
     });
   };
+
+  const them = met ?? inviter;
 
   return (
     <View style={[styles.screen, { paddingBottom: 16 + insets.bottom }]}>
@@ -65,31 +71,51 @@ export default function InviteScreen() {
       {parsed.ok ? (
         <>
           <View style={styles.top}>
-            <Text role="title">
-              {inviter
-                ? `${inviter} wants to be friends`
-                : "Accept friend invite?"}
+            <PairStage
+              crew={crew}
+              them={them ? crew.personOf(them.userId) : null}
+              there={them !== null}
+              met={met !== null}
+              height={320}
+            />
+            <Text role="title" accessibilityLiveRegion="polite">
+              {met
+                ? `You and ${met.displayName} are now friends`
+                : inviter
+                  ? `${inviter.displayName} wants to be friends`
+                  : "Accept friend invite?"}
             </Text>
-            <Text role="small">{host}</Text>
+            {!met && <Text role="small">{host}</Text>}
             {error && (
               <Text style={styles.error} accessibilityRole="alert">
                 {error}
               </Text>
             )}
           </View>
-          <Button
-            label="Accept invite"
-            kind="primary"
-            busy={busy}
-            onPress={accept}
-          />
-          <Button
-            haptic="none"
-            label="Not now"
-            kind="plain"
-            disabled={busy}
-            onPress={toFriends}
-          />
+          {met ? (
+            <Button
+              haptic="none"
+              label="Go to friends"
+              kind="primary"
+              onPress={toFriends}
+            />
+          ) : (
+            <>
+              <Button
+                label="Accept invite"
+                kind="primary"
+                busy={busy}
+                onPress={accept}
+              />
+              <Button
+                haptic="none"
+                label="Not now"
+                kind="plain"
+                disabled={busy}
+                onPress={toFriends}
+              />
+            </>
+          )}
         </>
       ) : (
         <>
