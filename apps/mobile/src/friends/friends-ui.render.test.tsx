@@ -2082,5 +2082,105 @@ describe("friends and live follow-along", () => {
         releaseOlder();
       }
     });
+
+    it("opens your month from Home, steps back a month, and opens the year", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(
+        // Private ones count in your own recap.
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]], { private: true }),
+        finished(USER_ID, "Push", 5, [[bench, 50, 5]]),
+        finished(USER_ID, "Push", 40, [[bench, 40, 5]]),
+      );
+      const router = await open("/");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "June so far" }),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/recap"));
+      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
+      expect(screen.getByText("Compared with 1 to 15 May")).toBeTruthy();
+      expect(screen.getByLabelText("Trained on 2 days: 10, 12")).toBeTruthy();
+      expect(
+        screen.getByLabelText("Incline Dumbbell Press: 60 kg × 5"),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Previous month" }),
+      );
+      expect(await screen.findByLabelText("1 workout")).toBeTruthy();
+      expect(screen.getByText("Your first month")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Previous month" }),
+      ).toBeDisabled();
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: "2026 so far" }),
+      );
+      expect(await screen.findByLabelText("3 workouts")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "June, 2 days trained" }),
+      );
+      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
+    });
+
+    it("shows the group's month with names and leaves private workouts out, also your own", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      const long = "Maximiliana Featherstonehaugh";
+      net.server.owners = net.server.owners.map((o) =>
+        o.userId === MIRA ? { ...o, displayName: long } : o,
+      );
+      net.server.workouts.push(
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]]),
+        finished(USER_ID, "Secret", 4, [[bench, 200, 5]], { private: true }),
+        finished(MIRA, "Push", 3, [[bench, 30, 5]]),
+      );
+      await open("/recap?year=2026&month=6");
+      expect(await screen.findByLabelText("2 workouts")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "June, all of you" }),
+      );
+      // Mira's other workout is still running, so it isn't counted.
+      expect(
+        await screen.findByLabelText(
+          "3 workouts between the three of you, on 2 days",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("You: 1 workout")).toBeTruthy();
+      expect(screen.getByLabelText(`${long}: 1 workout`)).toBeTruthy();
+      // With the private one you would have 2,600 kg.
+      expect(
+        screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Days two or more trained: 1")).toBeTruthy();
+    });
+
+    it("asks for a friend when there's no group, and says when a month is empty", async () => {
+      net.server.owners = net.server.owners.filter((o) => o.self);
+      await open("/recap/group");
+      expect(await screen.findByText("Only you so far")).toBeTruthy();
+      await act(async () => appRouter.push("/recap"));
+      expect(await screen.findByText("No workouts in June yet")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "June, all of you" }),
+      ).toBeNull();
+    });
+
+    it("shows no recap until the first sync is done", async () => {
+      net.server.failPulls = true;
+      await open("/recap");
+      expect(
+        await screen.findByText("Your history is still syncing"),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Previous month" }),
+      ).toBeNull();
+      await act(async () => appRouter.push("/recap?year=2026"));
+      expect(screen.queryByText(/No workouts/)).toBeNull();
+      await act(async () => appRouter.push("/recap/group"));
+      expect(
+        await screen.findByText("This shows up once all of it is here."),
+      ).toBeTruthy();
+      expect(screen.queryByText("Only you so far")).toBeNull();
+    });
   });
 });

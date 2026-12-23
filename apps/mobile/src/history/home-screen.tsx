@@ -9,9 +9,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { StatRow } from "@/friends/components";
+import { LinkRow, StatRow } from "@/friends/components";
 import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import { countLabel, groupDigits } from "@/friends/stats";
+import { currentMonth, recapTitle } from "@/recap/logic";
 import { useRoutineActions } from "@/routines/actions";
 import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
@@ -100,6 +101,7 @@ export function HomeScreen({
   if (!data) return header;
   const { home } = data;
   const days = weekStrip(home.trainedDays, serverNow);
+  const month = currentMonth(serverNow);
   const trainedThisWeek = days.filter((d) => d.trained).length;
   // A workout finished with nothing logged says nothing here.
   const recent = home.recentWorkouts
@@ -194,6 +196,24 @@ export function HomeScreen({
           </View>
         </View>
 
+        {home.stats.totalWorkouts > 0 && (
+          <View style={styles.recap}>
+            <LinkRow
+              title={recapTitle(
+                { period: month, status: "partial" },
+                serverNow,
+              )}
+              accessibilityHint="Shows your month"
+              onPress={() =>
+                router.push({
+                  pathname: "/recap",
+                  params: { year: month.year, month: month.month },
+                })
+              }
+            />
+          </View>
+        )}
+
         <OnYourWorkouts
           activity={data.incoming}
           unit={app.weightUnit}
@@ -287,6 +307,7 @@ const useStyles = themedStyles((c) => ({
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
   stats: { marginTop: 14 },
   actionRow: { flexDirection: "row", gap: 8, marginTop: 6 },
+  recap: { marginTop: 14 },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
   // Lines the text button's label up with the gutter.

@@ -13,7 +13,7 @@ export const DAYS_LONG = [
   "Friday",
   "Saturday",
 ];
-const MONTHS_SHORT = [
+export const MONTHS_SHORT = [
   "Jan",
   "Feb",
   "Mar",
@@ -27,7 +27,7 @@ const MONTHS_SHORT = [
   "Nov",
   "Dec",
 ];
-const MONTHS_LONG = [
+export const MONTHS_LONG = [
   "January",
   "February",
   "March",
