@@ -55,6 +55,12 @@ const LIFTS: Record<string, [name: string, weightG: number, reps: number]> = {
   swing: ["One-Arm Kettlebell Swings", 24_000, 12],
   pulldown: ["Wide-Grip Lat Pulldown", 55_000, 10],
   dip: ["Dips - Chest Version", 15_000, 8],
+  pullup: ["Weighted Pull Ups", 10_000, 6],
+  pushup: ["Pushups", 5_000, 15],
+  hang: ["Hanging Leg Raise", 5_000, 12],
+  under: ["Inverted Row", 5_000, 10],
+  situp: ["3/4 Sit-Up", 5_000, 20],
+  lunge: ["Bodyweight Walking Lunge", 5_000, 12],
 };
 
 async function seedPreviewActiveWorkout(

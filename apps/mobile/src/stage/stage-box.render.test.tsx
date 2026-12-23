@@ -8,7 +8,9 @@ import {
 } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { View as mockView, Text } from "react-native";
+import { people, type Scene } from "./engine";
 import { forgetGlFailure, useGlWorks } from "./gl-support";
+import { castCrew } from "./people";
 import { StageBox } from "./stage-box";
 
 let mockFocused = true;
@@ -82,6 +84,35 @@ describe("StageBox", () => {
     // Using it would fail, and turn 3D off for the whole app.
     await act(async () => mockCreate?.({}));
     expect(screen.getByText("Weights")).toBeTruthy();
+  });
+
+  it("empties the floor when its person or its screen goes", async () => {
+    const person = castCrew("me", []).get("me");
+    if (!person) throw new Error("nobody");
+    const scene: Scene = {
+      figures: [{ id: "me", person, at: [0, 0], yaw: Math.PI }],
+      camera: { at: [0, 1, 0], height: 2 },
+      room: {
+        dark: false,
+        wall: "#FFFFFF",
+        floor: "#EEEEEE",
+        shadow: "#CCCCCC",
+        ink: "#111111",
+        hot: "#FF6A1A",
+        hotter: "#FFB060",
+      },
+    };
+    // Only someone who is there can have their back to you.
+    const there = () => people.sideOf("me") === "back";
+    await render(<StageBox nodes={NODES} scene={scene} />);
+    expect(there()).toBe(true);
+    await screen.rerender(<StageBox nodes={NODES} scene={null} />);
+    expect(there()).toBe(false);
+    await screen.rerender(<StageBox nodes={NODES} scene={scene} />);
+    expect(there()).toBe(true);
+    mockFocused = false;
+    await screen.rerender(<StageBox nodes={NODES} scene={scene} />);
+    expect(there()).toBe(false);
   });
 
   it("shows the flat controls when the GL view can't mount", async () => {

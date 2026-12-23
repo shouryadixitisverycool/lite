@@ -12,7 +12,8 @@
     "typecheck": "tsc -p . && tsc -p tsconfig.node-tests.json",
     "test": "vitest run",
     "test:render": "jest --runInBand",
-    "icons": "node scripts/render-icons.mjs"
+    "icons": "node scripts/render-icons.mjs",
+    "figure": "sh scripts/figure/build.sh"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

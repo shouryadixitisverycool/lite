@@ -8,10 +8,11 @@ import { useColorScheme } from "@/ui/color-scheme";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useColors } from "@/ui/theme";
 import { Director } from "./director";
+import { people, type Scene } from "./engine";
 import { GlCanvas } from "./gl-canvas";
 import { glFailed, useGlWorks } from "./gl-support";
 
-const director = new Director([iron], glFailed);
+const director = new Director([iron, people], glFailed);
 
 /** The box whose things are on stage. The next screen can take over before the last one lets go. */
 let owner: object | null = null;
@@ -33,6 +34,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 /** Where the 3D goes, with labels and controls as children on top of it. */
 export function StageBox({
   nodes,
+  scene = null,
   ground,
   style,
   testID,
@@ -40,6 +42,8 @@ export function StageBox({
 }: {
   /** The equipment, in this box's own pixels. Memoize it. */
   nodes: readonly NodeSpec[];
+  /** The people, drawn over the equipment. Memoize it. */
+  scene?: Scene | null;
   /** The colour behind it, the page's unless it sits on something else. */
   ground?: string;
   style?: StyleProp<ViewStyle>;
@@ -63,16 +67,19 @@ export function StageBox({
     const me = {};
     owner = me;
     iron.reset();
+    people.reset();
     enter.current = !entered.current;
     return () => {
       if (owner !== me) return;
       owner = null;
       iron.reset();
+      people.reset();
     };
   }, [focused]);
   useEffect(() => {
     if (!focused) return;
     iron.reduced = reduced;
+    people.calm = reduced;
     iron.theme(dark, color);
     director.background(color);
   }, [focused, reduced, dark, color]);
@@ -85,6 +92,11 @@ export function StageBox({
     entered.current = true;
     enter.current = true;
   }, [focused, nodes]);
+  useEffect(() => {
+    if (!focused) return;
+    if (scene) people.setScene(scene);
+    else people.reset();
+  }, [focused, scene]);
   return (
     <View
       testID={testID}

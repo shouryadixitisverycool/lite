@@ -1,4 +1,5 @@
-// The 3D area of the deck: the weight you load for the next set. It stays
+// The 3D area of the deck: the weight you load for the next set, or you doing
+// the exercise when it takes no equipment. It stays
 // mounted from set to set, so there's one GL view for the whole workout and the
 // bar isn't rebuilt between sets.
 import type { Uuid, WeightUnit } from "@lite/core";
@@ -14,14 +15,18 @@ import {
 import { useWindowDimensions, View } from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
+import type { NodeSpec } from "@/iron/stage";
 import { StageBox } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
+import { FigureControls, useLiftScene } from "./lift-figure";
 
 /** Long enough to see the bar land in the rack before the next equipment comes. */
 const RACK_MS = 1400;
 /** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
 const TICKED_MS = 1000;
+
+const NO_EQUIPMENT: readonly NodeSpec[] = [];
 
 /** One set, as the equipment shows it. */
 export interface Lift {
@@ -37,6 +42,8 @@ export interface Lift {
   lastGrams: number | null;
   /** Every weight this person has used for the exercise. */
   ownGrams: readonly number[];
+  primaryMuscles: readonly string[];
+  secondaryMuscles: readonly string[];
 }
 
 export interface StageHandle {
@@ -150,6 +157,14 @@ export function LiftStage({
     },
   });
 
+  const scene = useLiftScene({
+    lift: on,
+    on: bodyweight,
+    resting: idle || restingEntryId === on.entryId,
+    ground: c.surface,
+    width,
+  });
+
   const { flush } = loader;
   useImperativeHandle(ref, () => ({ save: flush }), [flush]);
   // Saved first, so a typed number comes after it.
@@ -170,16 +185,19 @@ export function LiftStage({
         padBusy ? onClosePad : parting ? () => setParting(null) : undefined
       }
     >
-      {!bodyweight && (
-        <StageBox
-          testID="lift-stage"
-          nodes={loader.nodes}
-          ground={c.surface}
-          style={{ height }}
-        >
-          {!parting && !padBusy && !idle && loader.controls}
-        </StageBox>
-      )}
+      <StageBox
+        testID="lift-stage"
+        nodes={bodyweight ? NO_EQUIPMENT : loader.nodes}
+        scene={scene}
+        ground={c.surface}
+        style={{ height }}
+      >
+        {bodyweight ? (
+          <FigureControls lift={on} origin={origin} />
+        ) : (
+          !parting && !padBusy && !idle && loader.controls
+        )}
+      </StageBox>
     </View>
   );
 }
