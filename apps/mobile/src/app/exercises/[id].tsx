@@ -185,7 +185,7 @@ export default function ExerciseDetailsScreen() {
             testID="exercise-figure"
             person={me()}
             figure={figure}
-            label="Turn around"
+            label="Turn your figure around"
             style={styles.figure}
           >
             <Muscles

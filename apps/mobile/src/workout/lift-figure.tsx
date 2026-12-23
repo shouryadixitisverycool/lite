@@ -154,7 +154,9 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      {!locked && <TurnArea id={ME} label="Turn around" style={styles.body} />}
+      {!locked && (
+        <TurnArea id={ME} label="Turn your figure around" style={styles.body} />
+      )}
     </>
   );
 }

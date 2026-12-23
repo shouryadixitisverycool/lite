@@ -616,10 +616,12 @@ function Worked({ muscles }: { muscles: readonly string[] }) {
       testID="worked-figure"
       person={me()}
       figure={figure}
-      label="Turn around"
+      label="Turn your figure around"
     >
       <Text role="small">Worked</Text>
-      <Text role="heading">{muscleTags(muscles, 6).join(", ")}</Text>
+      <Text role="heading" maxFontSizeMultiplier={1.4}>
+        {muscleTags(muscles, 6).join(", ")}
+      </Text>
     </PersonPanel>
   );
 }

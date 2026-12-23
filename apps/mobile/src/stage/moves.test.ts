@@ -10,26 +10,59 @@ import {
   toolFor,
 } from "./moves";
 
-it("shows how an exercise goes only when its name says", () => {
+describe("showing how an exercise goes", () => {
   const shown = (name: string) => {
     const e = LIBRARY_EXERCISES.find((x) => x.name === name);
     if (!e) throw new Error(name);
     return shownMoveFor(e, rigFor(e.equipment, "kg", e.kind));
   };
-  expect(shown("Barbell Squat")).toBe("squat");
-  expect(shown("Pullups")).toBe("pullup");
-  // In a workout these get the closest move for their muscle.
-  expect(shown("Atlas Stones")).toBeNull();
-  expect(shown("90/90 Hamstring")).toBeNull();
-  // Every known move is the one the workout shows too.
-  for (const e of LIBRARY_EXERCISES) {
-    const rig = rigFor(e.equipment, "kg", e.kind);
-    const move = shownMoveFor(e, rig);
-    if (move)
-      expect(move, e.name).toBe(
-        rig.kind === "body" ? ownMoveFor(e) : moveFor(e),
-      );
-  }
+
+  it.each([
+    ["Barbell Squat", "squat"],
+    ["Pullups", "pullup"],
+    ["Clean Deadlift", "deadlift"],
+    ["Snatch Pull", "deadlift"],
+    ["Side Lateral Raise", "raise"],
+    ["Hill Sprints", "run"],
+    ["Russian Twist", "twist"],
+    // In a workout these get a move from their muscle, and here from their name.
+    ["Standing Dumbbell Press", "press"],
+    ["Incline Dumbbell Press", "bench"],
+    ["Rack Pulls", "deadlift"],
+  ] as const)("shows %s as %s", (name, move) => {
+    expect(shown(name)).toBe(move);
+  });
+
+  it.each([
+    // The name doesn't say.
+    "Atlas Stones",
+    "90/90 Hamstring",
+    // The name fits a move that looks nothing like it.
+    "Swimming, Freestyle",
+    "Rowing, Stationary",
+    "Bicycling",
+    "Star Jump",
+    "Front Leg Raises",
+    "Rear Leg Raises",
+    "Side Leg Raises",
+    "Hanging Bar Good Morning",
+    "Clean and Jerk",
+    "Snatch Balance",
+    "Standing Cable Chest Press",
+    "Cable Crossover",
+    "Gorilla Chin/Crunch",
+    "Side Bridge",
+    "Monster Walk",
+    "Reverse Lunge with Torso Rotation",
+    "Leg Press",
+    "Shoulder Raise",
+    "Handstand Push-Ups",
+    "Cable Wrist Curl",
+    "Ab Roller",
+    "Seated Cable Rows",
+  ])("only stands for %s", (name) => {
+    expect(shown(name)).toBeNull();
+  });
 });
 
 describe("exercise names", () => {

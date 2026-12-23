@@ -1072,12 +1072,62 @@ export function ownMoveFor(exercise: Named): MoveName {
   );
 }
 
+/** Names that say enough to show, but not enough to pick a move over their muscle in a workout. */
+const SHOWN_RULES: [RegExp, string, MoveName][] = [
+  [/(standing|seated|kettlebell|see-?saw).* press/, "shoulders", "press"],
+  [/(incline|decline).* press/, "chest", "bench"],
+  [/rack pull/, "lower_back", "deadlift"],
+];
+/** These moves cover many exercises that look different. Only these look like them. */
+const LIKE: Partial<Record<MoveName, RegExp>> = {
+  raise:
+    /^(?!.*(lying|rear|incline|bent over)).*(lateral raise|side laterals?$)/,
+  run: /\brunning|runner|shuttle runs|jogging|\bsprints\b|cone sprint|fast skipping|butt kick/,
+  twist: /(russian|plate) twist/,
+};
+/** The names say these moves, but you'd be in another position or move something else. */
+const UNLIKE: Partial<Record<MoveName, RegExp>> = {
+  airsquat: /kneeling/,
+  bench: /standing/,
+  calf: /seated|press|donkey|reverse/,
+  carry: /monster|overhead/,
+  crunch:
+    /^(front|rear|side) |gorilla|roller|rollout|cable|rope|machine|suspended/,
+  curl: /wrist|finger|lying|prone|high cable|overhead/,
+  deadlift: /^(?!.*(deadlift|pull)).*(clean|snatch)/,
+  dip: /bench/,
+  extension:
+    /lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm/,
+  fly: /crossover|butterfly|bodyweight|pullover/,
+  hang: /good morning|parallel bars/,
+  hinge: /seated|reverse/,
+  legcurl: /ham raise|standing|seated/,
+  legext: /leg press/,
+  lunge: /turkish/,
+  plank: /climber|crawl/,
+  pulldown: /straight-arm/,
+  pullup: /rope climb|london/,
+  pushdown: /kickback/,
+  pushup: /handstand|burpee|side plank/,
+  row: /seated|lying|kneeling|incline|leverage|renegade/,
+  squat: /turkish|kneeling|lying/,
+  swing: /sledgehammer/,
+  thrust: /side bridge|kickback|hip raise/,
+};
+
 /**
- * The move for showing how an exercise goes. Null when its name doesn't say, as
- * a guess from the muscle would show something else than its instructions.
+ * The move for showing how an exercise goes, next to its instructions. Null
+ * when its name doesn't say, or when the closest move is too far from it.
  */
-export const shownMoveFor = (exercise: Named, rig: Rig): MoveName | null =>
-  rig.kind === "body" ? ownByName(exercise) : byName(exercise);
+export function shownMoveFor(exercise: Named, rig: Rig): MoveName | null {
+  const name = exercise.name.toLowerCase();
+  const main = exercise.primaryMuscles[0];
+  const move =
+    (rig.kind === "body" ? ownByName(exercise) : byName(exercise)) ??
+    SHOWN_RULES.find(([rule, m]) => m === main && rule.test(name))?.[2];
+  if (!move || UNLIKE[move]?.test(name)) return null;
+  return (LIKE[move]?.test(name) ?? true) ? move : null;
+}
 
 /** Whether someone is down on the floor or a bench, so wide and not tall. */
 export const isLow = (move: MoveName) => (moveOf(move).tall ?? 2) < 1.4;

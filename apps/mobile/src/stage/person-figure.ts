@@ -38,7 +38,7 @@ export const standing = (heat: Heat): PersonFigure => ({
   setId: null,
 });
 
-/** Doing a set of an exercise, or standing with its muscles when nobody knows how it goes. */
+/** Doing a set, with the closest move for its muscle when the name doesn't say. A stretch only stands. */
 export function doingSet(
   exercise: Exercise,
   set: { id: string; weightG: number | null },
