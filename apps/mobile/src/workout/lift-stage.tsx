@@ -248,11 +248,7 @@ export function LiftStage({
         style={{ height }}
       >
         {figure ? (
-          <FigureControls
-            lift={on}
-            locked={padBusy || parting !== null}
-            origin={origin}
-          />
+          <FigureControls lift={on} locked={padBusy || parting !== null} />
         ) : (
           !parting && !padBusy && !idle && loader.controls
         )}
