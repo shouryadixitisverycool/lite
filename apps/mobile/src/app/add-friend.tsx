@@ -297,6 +297,7 @@ function AcceptCard({
     if (!pasted.ok) return setError(pasted.message);
     sending.current = true;
     setBusy(true);
+    setError(null);
     void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
