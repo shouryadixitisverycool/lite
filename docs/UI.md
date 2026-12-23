@@ -74,8 +74,13 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
-- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. While you rest it stands still, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
-- `ownMoveFor` in `src/stage/moves.ts` picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
+- For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):
+  - You take the weight's place while you rest. The weight comes back when the rest is over.
+  - "Muscles", above the check, shows you at any other time, and then says "Weight". What you pick holds until a rest starts or ends, or you open another exercise.
+  - Your tap switches at once. A switch the app makes waits until the bar is in its rack and nobody has touched the weight for 4 seconds. It never happens under a finger or with the pad open.
+  - There is no switch for an exercise without main muscles, for your own weight, or once every set is done.
+- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. While you rest it stands still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
+- `moveFor` in `src/stage/moves.ts`, or `ownMoveFor` for your own weight, picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.

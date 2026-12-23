@@ -98,6 +98,30 @@ describe("the people on stage", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it("draws reps 60 times a second, also on a faster screen", () => {
+    const drawn = (hz: number) => {
+      const stage = new StageEngine();
+      stage.setScene(scene({ move: "pullup", motion: "reps" }));
+      // Past the first moments, when it moves into place.
+      for (let i = 0; i < hz * 3; i++) frame(stage, 1000 / hz);
+      let n = 0;
+      for (let i = 0; i < hz * 2; i++) if (frame(stage, 1000 / hz).draw) n++;
+      return n / 2;
+    };
+    expect(drawn(60)).toBeCloseTo(60, -1);
+    expect(drawn(120)).toBeCloseTo(60, -1);
+  });
+
+  it("gets ready for the first person ahead of time, once", () => {
+    const stage = new StageEngine();
+    stage.warm();
+    expect(Renderer).not.toHaveBeenCalled();
+    stage.attach({} as WebGL2RenderingContext);
+    stage.warm();
+    stage.warm();
+    expect(Renderer).toHaveBeenCalledTimes(1);
+  });
+
   it("stops doing reps when nobody has touched it for a while", () => {
     const stage = new StageEngine();
     stage.setScene(scene({ move: "pullup", motion: "reps" }));

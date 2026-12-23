@@ -1,7 +1,7 @@
 // The 3D area of the deck: the weight you load for the next set, or you doing
-// the exercise when it takes no equipment. It stays mounted from set to set, so
-// there's one GL view for the whole workout and the bar isn't rebuilt between
-// sets.
+// the exercise. You come while you rest, when you ask, or when it takes no
+// equipment. It stays mounted from set to set, so there's one GL view for the
+// whole workout and the bar isn't rebuilt between sets.
 import type { Uuid, WeightUnit } from "@lite/core";
 import {
   type ComponentRef,
@@ -16,13 +16,15 @@ import { useWindowDimensions, View } from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
+import { people } from "@/stage/engine";
 import { StageBox } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
 import { FigureControls, useLiftScene } from "./lift-figure";
+import { RACK_MS, type StageView } from "./stage-view";
 
-/** Long enough to see the bar land in the rack before the next equipment comes. */
-const RACK_MS = 1400;
+/** After this long without a change of set, nobody minds a moment spent getting you ready. */
+const WARM_MS = 2500;
 /** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
 const TICKED_MS = 1000;
 
@@ -55,6 +57,7 @@ export function LiftStage({
   ref,
   lift,
   unit,
+  view,
   restingEntryId,
   isDone,
   idle,
@@ -67,6 +70,7 @@ export function LiftStage({
   ref: Ref<StageHandle>;
   lift: Lift;
   unit: WeightUnit;
+  view: StageView;
   /** The exercise whose set started the running rest. */
   restingEntryId: Uuid | null;
   isDone: (setId: Uuid) => boolean;
@@ -133,7 +137,11 @@ export function LiftStage({
   const [tries, setTries] = useState(0);
   const on = parting ?? lift;
   // Your own weight has nothing to load. Added weight is typed on the number.
-  const bodyweight = rigFor(on.equipment, unit, on.kind).kind === "body";
+  const rig = useMemo(
+    () => rigFor(on.equipment, unit, on.kind),
+    [on.equipment, unit, on.kind],
+  );
+  const figure = rig.kind === "body" || (view.figure && !parting);
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
@@ -149,7 +157,10 @@ export function LiftStage({
         usesRack(on.name, on.equipment)),
     box: useMemo(() => ({ width, height }), [width, height]),
     origin,
-    onLive: (grams) => onLive(on.setId, grams),
+    onLive: (grams) => {
+      if (grams !== null) view.moved();
+      onLive(on.setId, grams);
+    },
     onWeight: async (grams) => {
       const saved = await onWeight(on.setId, grams);
       if (!saved) setTries((n) => n + 1);
@@ -159,11 +170,22 @@ export function LiftStage({
 
   const scene = useLiftScene({
     lift: on,
-    on: bodyweight,
+    on: figure,
+    rig,
+    unit,
+    grams: loader.grams,
+    plates: loader.plates,
     resting: idle || restingEntryId === on.entryId,
     ground: c.surface,
     width,
   });
+
+  // The first rest would start with a hitch otherwise.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
+  useEffect(() => {
+    const t = setTimeout(() => people.warm(), WARM_MS);
+    return () => clearTimeout(t);
+  }, [lift.setId]);
 
   const { flush } = loader;
   useImperativeHandle(ref, () => ({ save: flush }), [flush]);
@@ -181,18 +203,22 @@ export function LiftStage({
       onLayout={({ nativeEvent: { layout } }) =>
         layout.width > 0 && setWidth(layout.width)
       }
-      onTouchStart={
-        padBusy ? onClosePad : parting ? () => setParting(null) : undefined
-      }
+      onTouchStart={() => {
+        view.touch(true);
+        if (padBusy) onClosePad();
+        else if (parting) setParting(null);
+      }}
+      onTouchEnd={() => view.touch(false)}
+      onTouchCancel={() => view.touch(false)}
     >
       <StageBox
         testID="lift-stage"
-        nodes={bodyweight ? NO_EQUIPMENT : loader.nodes}
+        nodes={figure ? NO_EQUIPMENT : loader.nodes}
         scene={scene}
         ground={c.surface}
         style={{ height }}
       >
-        {bodyweight ? (
+        {figure ? (
           <FigureControls
             lift={on}
             locked={padBusy || parting !== null}

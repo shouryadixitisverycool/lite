@@ -1,7 +1,7 @@
 import { LIBRARY_EXERCISES, MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { rigFor } from "../iron/load";
-import { moveFor, moveOf, ownMoveFor, swapTool } from "./moves";
+import { moveFor, moveOf, ownMoveFor, swapTool, toolFor } from "./moves";
 
 describe("exercise names", () => {
   it.each([
@@ -61,6 +61,23 @@ describe("exercise names", () => {
       });
     expect(kick("glutes")).toBe("thrust");
     expect(kick("triceps")).toBe("pushdown");
+  });
+});
+
+describe("what the hands hold", () => {
+  it.each([
+    ["Barbell Bench Press - Medium Grip", "benchBar"],
+    ["Dumbbell Bench Press", "benchDumbbells"],
+    ["EZ-Bar Curl", "bar"],
+    ["Dumbbell Shoulder Press", "dumbbells"],
+    ["Double Kettlebell Push Press", "kettlebells"],
+    ["One-Arm Kettlebell Swings", "kettlebell"],
+    ["Wide-Grip Lat Pulldown", "pulley"],
+  ])("is right for %s", (name, prop) => {
+    const e = LIBRARY_EXERCISES.find((x) => x.name === name);
+    if (!e) throw new Error(`no ${name}`);
+    const tool = toolFor(rigFor(e.equipment, "kg", e.kind));
+    expect(swapTool(moveOf(moveFor(e)).prop, tool)).toBe(prop);
   });
 });
 

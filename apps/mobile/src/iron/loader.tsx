@@ -296,6 +296,9 @@ export function useLoader(p: LoaderProps) {
 
   return {
     nodes,
+    /** What's on the equipment now, one end of a bar inside out. */
+    plates: loaded.load.plates,
+    grams,
     /** Saves what's on the bar now, and returns that save. Call it before anything that reads the set. */
     flush,
     controls: (

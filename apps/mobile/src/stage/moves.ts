@@ -1,6 +1,7 @@
 // How a body moves for each kind of lift. A move is a pose for every point of
 // a rep: t = 0 is where the rep starts, t = 1 is the far end of it.
 import type { ExerciseItem } from "@lite/core";
+import type { Rig } from "../iron/load";
 import { ANKLE, type Pose, pose } from "./body";
 import {
   euler,
@@ -15,6 +16,7 @@ import {
 export type Prop =
   | "bar"
   | "dumbbells"
+  | "kettlebells"
   | "bench"
   | "benchBar"
   | "benchDumbbells"
@@ -1050,13 +1052,13 @@ export function ownMoveFor(
 /** Whether someone is down on the floor or a bench, so wide and not tall. */
 export const isLow = (move: MoveName) => (moveOf(move).tall ?? 2) < 1.4;
 
-export type Tool = "bar" | "dumbbells" | "none";
+export type Tool = "bar" | "dumbbells" | "kettlebells" | "none";
 
-/** A press or a curl looks the same with a bar or with dumbbells, so the exercise's equipment decides. */
-export function toolFor(equipment: string | null): Tool | undefined {
-  if (equipment === "barbell" || equipment === "ez_bar") return "bar";
-  if (equipment === "dumbbell") return "dumbbells";
-  if (equipment === "kettlebell") return undefined;
+/** A press or a curl looks the same with a bar, dumbbells or kettlebells, so the exercise's equipment decides. */
+export function toolFor(rig: Rig): Tool {
+  if (rig.kind === "bar") return "bar";
+  if (rig.kind === "pick" && rig.shape === "dumbbell") return "dumbbells";
+  if (rig.kind === "pick" && rig.shape === "kettlebell") return "kettlebells";
   return "none";
 }
 
@@ -1065,5 +1067,6 @@ export function swapTool(prop: Prop, tool: Tool | undefined): Prop {
   if (!tool || !(bench || prop === "bar" || prop === "dumbbells")) return prop;
   if (tool === "none") return bench ? "bench" : null;
   if (tool === "bar") return bench ? "benchBar" : "bar";
-  return bench ? "benchDumbbells" : "dumbbells";
+  if (bench) return "benchDumbbells";
+  return tool;
 }

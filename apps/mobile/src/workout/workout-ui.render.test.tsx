@@ -1313,6 +1313,108 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 15_000 });
   });
 
+  const inView = () =>
+    screen.queryByLabelText(/^Works /) ? "you" : "the weight";
+  const later = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  it("shows you while you rest, and the weight again when the rest is over", async () => {
+    await open();
+    expect(inView()).toBe("the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    // The bar is seen in its rack first.
+    expect(inView()).toBe("the weight");
+    await later(2000);
+    expect(inView()).toBe("you");
+    expect(
+      screen.getByRole("button", { name: "Show the weight" }),
+    ).toBeTruthy();
+    await press("Skip rest");
+    await later(1000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("brings the weight back by itself when the time is up", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    await later(125_000);
+    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(inView()).toBe("the weight");
+  });
+
+  it("never takes the weight away while you load it", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    const area = screen.getByTestId("lift-stage");
+    await fireEvent(area, "touchStart");
+    await later(20_000);
+    expect(inView()).toBe("the weight");
+    await fireEvent(area, "touchEnd", { nativeEvent: { touches: [] } });
+    await later(3000);
+    // Another plate starts the wait again, with a tap or without one.
+    await step("increment");
+    await later(3000);
+    expect(inView()).toBe("the weight");
+    await later(2500);
+    expect(inView()).toBe("you");
+  });
+
+  it("switches at once when you ask, and keeps to it until the rest changes", async () => {
+    await open();
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
+    // Nothing to load by accident.
+    expect(screen.queryByLabelText("Weight")).toBeNull();
+    await later(30_000);
+    expect(inView()).toBe("you");
+    await press("Show the weight");
+    expect(inView()).toBe("the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    // You want to load the next set during the rest.
+    await press("Show the weight");
+    await later(30_000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("goes back to the weight for another exercise", async () => {
+    await open();
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
+    await press(
+      /^Bent Over Barbell Row.* sets? logged$|^Bent Over Barbell Row/,
+    );
+    await screen.findByRole("button", { name: "Weight – kg" });
+    expect(inView()).toBe("the weight");
+    expect(
+      screen.getByRole("button", { name: "Show the muscles" }),
+    ).toBeTruthy();
+  });
+
+  it("has nothing to switch while the pad is open, or for a lift with your own weight", async () => {
+    await open();
+    await press("Weight 90 kg");
+    expect(
+      screen.queryByRole("button", { name: "Show the muscles" }),
+    ).toBeNull();
+    await press("Done");
+    expect(
+      screen.getByRole("button", { name: "Show the muscles" }),
+    ).toBeTruthy();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    await press("5 reps");
+    await screen.findByRole("button", { name: "Turn around" });
+    expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
+  });
+
   it("gets you going again for another set of the same exercise, but not for a write", async () => {
     await open();
     db().exec(

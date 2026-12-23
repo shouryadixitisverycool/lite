@@ -46,7 +46,7 @@ const exerciseId = (name: string): Uuid => {
   return found.id;
 };
 
-/** `&lift=ez` starts the preview workout with another exercise, to look at its equipment. */
+/** `&lift=ez` starts the preview workout with another exercise, to look at its equipment. `&lift=Barbell+Deadlift:180` does it by name and kg. */
 const LIFTS: Record<string, [name: string, weightG: number, reps: number]> = {
   bench: ["Barbell Bench Press - Medium Grip", 70_000, 8],
   squat: ["Barbell Squat", 100_000, 5],
@@ -74,8 +74,13 @@ async function seedPreviewActiveWorkout(
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
   const lift = new URLSearchParams(window.location.search).get("lift") ?? "";
+  const [named = "", kg] = lift.split(":");
   const [name, weightG, reps] =
-    (Object.hasOwn(LIFTS, lift) ? LIFTS[lift] : LIFTS.bench) ?? [];
+    (Object.hasOwn(LIFTS, lift) && LIFTS[lift]) ||
+    (LIBRARY_EXERCISES.some((e) => e.name === named)
+      ? [named, Number(kg) * 1000, 8]
+      : LIFTS.bench) ||
+    [];
   if (!name || !weightG || !reps) return;
   const bench = exerciseId(name);
   const row = exerciseId("Bent Over Barbell Row");

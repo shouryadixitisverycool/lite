@@ -248,7 +248,7 @@ function program(gl: GL, vs: string, fs: string): WebGLProgram {
 /** 0 a real body, 1 its hatched outline, 2 only its depth. */
 export type GhostPass = 0 | 1 | 2;
 export type ShapeName =
-  "disc" | "cylinder" | "box" | HeadShape | `${HeadShape} hat`;
+  "disc" | "cylinder" | "box" | "ball" | HeadShape | `${HeadShape} hat`;
 
 interface Shape {
   vao: WebGLVertexArrayObject;
@@ -381,6 +381,14 @@ function boxSoup(): Soup {
   );
 }
 
+/** Radius 1, around the origin. */
+const ballSoup = (): Soup =>
+  sphereish((u, v) => {
+    const a = u * Math.PI * 2;
+    const b = v * Math.PI;
+    return [Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)];
+  });
+
 export interface FrameLook {
   vp: Mat4;
   eye: Vec3;
@@ -463,6 +471,7 @@ export class Renderer {
       ["disc", discSoup()],
       ["cylinder", cylinderSoup()],
       ["box", boxSoup()],
+      ["ball", ballSoup()],
     ];
     for (const [name, soup] of soups)
       this.shapes.set(name, {

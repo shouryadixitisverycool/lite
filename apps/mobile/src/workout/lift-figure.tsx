@@ -1,12 +1,14 @@
 // You, doing the exercise, with the muscles it works lit up. It takes the
-// place of the equipment for lifts with your own weight.
-import { muscleLabel } from "@lite/core";
+// place of the equipment.
+import { muscleLabel, type WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
+import type { Rig } from "@/iron/load";
+import { kettleColor, plateSpec } from "@/iron/plates";
 import { usePan } from "@/iron/use-pan";
-import { people, type Scene } from "@/stage/engine";
+import { type FigureLoad, people, type Scene } from "@/stage/engine";
 import { bestSide, heatForExercise, yawFor } from "@/stage/heat";
-import { isLow, moveOf, ownMoveFor } from "@/stage/moves";
+import { isLow, moveFor, moveOf, ownMoveFor, toolFor } from "@/stage/moves";
 import { castCrew } from "@/stage/people";
 import { useRoom } from "@/stage/use-room";
 import { Pressable } from "@/ui/pressable";
@@ -18,21 +20,35 @@ const TURN = 0.0125;
 /** How much of the width the names get. */
 const NAMES = 0.4;
 
+/** The biggest plate's radius, in metres. */
+const PLATE = 0.225;
+/** This heavy, a dumbbell or kettlebell is as big as it's drawn. */
+const BIG_G = 40_000;
+
 const ME = "me";
 
 /** Everything about how you look comes from here. Nobody can choose yet, so it's what the first person gets. */
 const me = () => castCrew(ME, []).get(ME);
 
-/** The scene for a StageBox. Null when the lift isn't shown by a person. */
+/** The scene for a StageBox. Null when the equipment is there instead. */
 export function useLiftScene({
   lift,
   on,
+  rig,
+  unit,
+  grams,
+  plates,
   resting,
   ground,
   width,
 }: {
   lift: Lift;
   on: boolean;
+  rig: Rig;
+  unit: WeightUnit;
+  grams: number;
+  /** One end of the bar, inside out. */
+  plates: readonly number[];
   resting: boolean;
   ground: string;
   width: number;
@@ -40,7 +56,20 @@ export function useLiftScene({
   const room = useRoom(ground);
   const { exerciseId, setId, name, kind, primaryMuscles, secondaryMuscles } =
     lift;
-  const move = ownMoveFor({ name, primaryMuscles, kind: kind ?? "" });
+  const exercise = { name, primaryMuscles, kind: kind ?? "" };
+  const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
+  const load = useMemo(
+    (): FigureLoad => ({
+      plates: plates.map((v) => {
+        const { r, t, color } = plateSpec(v, unit);
+        return { r: r * PLATE, t: t * 0.16, color };
+      }),
+      ez: rig.kind === "bar" && rig.ez === true,
+      heavy: Math.min(1, grams / BIG_G),
+      color: kettleColor(grams / 1000),
+    }),
+    [plates, unit, rig, grams],
+  );
   // The lists are new after every read of the workout, but say the same.
   const muscles = JSON.stringify([primaryMuscles, secondaryMuscles]);
   const heat = useMemo(() => {
@@ -78,19 +107,19 @@ export function useLiftScene({
           // Nothing to repeat when nobody knows how the exercise goes.
           motion: resting || move === "idle" ? "still" : "reps",
           heat,
-          // Your own weight, so there's nothing in your hands.
-          tool: "none",
+          tool: toolFor(rig),
+          load,
         },
       ],
       camera: {
         at: [0, tall / 2, 0],
         height: tall + 0.12,
-        width: low ? 2 : 1.3,
+        width: low ? 2 : rig.kind === "bar" ? 1.8 : 1.3,
       },
       inset: { top: 6, bottom: 12, left: width * NAMES, right: 8 },
       floor: { radius: low ? 0.95 : 0.6 },
     };
-  }, [on, resting, move, heat, room, width]);
+  }, [on, resting, move, heat, room, width, rig, load]);
 }
 
 /** The words beside the figure, and a finger's hold on it. */

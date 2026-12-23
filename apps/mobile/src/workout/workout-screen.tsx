@@ -50,6 +50,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
+import { rigFor, usesRack } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
@@ -98,6 +99,7 @@ import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
+import { type StageView, useStageView } from "./stage-view";
 import {
   digitsLabel,
   digitsToSeconds,
@@ -596,6 +598,22 @@ export function WorkoutScreen({
         }
       : null;
 
+  const restingEntryId =
+    view.entries.find((e) => e.sets.some((s) => s.id === restSetId))?.id ??
+    null;
+  // With no muscles to show, and for your own weight, there is only one thing to see.
+  const swaps =
+    lift !== null &&
+    lift.primaryMuscles.length > 0 &&
+    rigFor(lift.equipment, app.weightUnit, lift.kind).kind !== "body";
+  const stageView = useStageView({
+    entryId: lift?.entryId ?? null,
+    restSetId: swaps && restingEntryId === lift.entryId ? restSetId : null,
+    endsAt: rest?.endsAt ?? null,
+    racks: lift !== null && usesRack(lift.name, lift.equipment),
+    busy: padPhase !== "closed",
+  });
+
   const deleteSet = (set: SetRow) => {
     const go = () => {
       setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
@@ -905,10 +923,8 @@ export function WorkoutScreen({
             lift={lift}
             idle={!deckSet}
             unit={app.weightUnit}
-            restingEntryId={
-              view.entries.find((e) => e.sets.some((s) => s.id === restSetId))
-                ?.id ?? null
-            }
+            view={stageView}
+            restingEntryId={restingEntryId}
             isDone={(id) =>
               view.entries.some((e) =>
                 e.sets.some((s) => s.id === id && s.completedAt !== null),
@@ -937,6 +953,7 @@ export function WorkoutScreen({
             set={deckSet}
             hint={deckHint}
             in3D={in3D}
+            view={in3D && swaps ? stageView : null}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
@@ -1707,6 +1724,8 @@ function Deck(props: {
   set: SetRow;
   hint: WeightReps | null;
   in3D: boolean;
+  /** Set when the 3D area has both a weight and you to show. */
+  view: StageView | null;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
@@ -1818,7 +1837,25 @@ function Deck(props: {
 
   return (
     <View>
-      <SetMarks entry={props.entry} setId={set.id} />
+      <View style={props.view && styles.marksBesideSwap}>
+        <SetMarks entry={props.entry} setId={set.id} />
+      </View>
+      {props.view && !pad && (
+        <Pressable
+          haptic="tick"
+          onPress={props.view.swap}
+          hitSlop={{ top: 10, bottom: 6, left: 12, right: 16 }}
+          accessibilityRole="button"
+          accessibilityLabel={
+            props.view.figure ? "Show the weight" : "Show the muscles"
+          }
+          style={styles.swap}
+        >
+          <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
+            {props.view.figure ? "Weight" : "Muscles"}
+          </Text>
+        </Pressable>
+      )}
       <View style={styles.readout}>
         <Pressable
           feedback="dim"
@@ -2238,6 +2275,20 @@ const useStyles = themedStyles((c, dark) => ({
     paddingHorizontal: 16,
     paddingTop: 14,
   },
+  marksBesideSwap: { paddingRight: 104 },
+  swap: {
+    position: "absolute",
+    top: 0,
+    right: 16,
+    // Over the numbers, whose row starts beside it.
+    zIndex: 1,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    justifyContent: "center",
+    backgroundColor: c.secondary,
+  },
+  swapText: { fontSize: 14, fontWeight: "600" },
   mark: { width: 20, height: 6, borderRadius: 3, backgroundColor: c.line },
   markDone: { backgroundColor: c.accent },
   markHere: { backgroundColor: c.primary },
