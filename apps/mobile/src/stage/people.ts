@@ -1,12 +1,10 @@
-// Who a person is on the stage: a colour and what is on their head. Both come from the order
-// people joined, so nobody has to choose one and nothing new is stored. The
-// body itself is the same for everyone.
+// Who a person is on the stage: a colour, one of two bodies and what is on
+// their head. The body and the head can be chosen. What nobody chose comes from
+// the order people joined.
 import { useColorScheme } from "@/ui/color-scheme";
+import type { Figure } from "./figure-data";
+import { HEADS, type HeadShape } from "./heads";
 import { hex, mix, type Rgb } from "./math";
-
-/** Hair and hats. They say who is who at a glance, and nothing about the person. */
-export const HEADS = ["crop", "bun", "cap", "curls", "tail", "beanie"] as const;
-export type HeadShape = (typeof HEADS)[number];
 
 interface Coat {
   /** The body's own colour. Cool or neutral, so the heat of real work always stands out. */
@@ -48,16 +46,22 @@ export interface Room {
   heatInk: string;
 }
 
-export interface Person {
+/** What a person can choose. */
+export interface Look {
+  figure: Figure;
+  head: HeadShape;
+}
+
+export interface Person extends Look {
   id: string;
   body: string;
   rgb: Rgb;
   /** Skin, shorts, top, shoes and soles, three numbers each, for the shader. */
   zones: Float32Array;
-  /** Hair or hat. */
   hair: string;
   hairRgb: Rgb;
-  head: HeadShape;
+  hat: string;
+  hatRgb: Rgb;
   light: Room;
   dark: Room;
 }
@@ -107,9 +111,10 @@ export const zonesOf = (body: string): string[] => [
   "#FFFFFF",
 ];
 
-function person(id: string, slot: number): Person {
+function person(id: string, slot: number, look: Partial<Look>): Person {
   const coat = COATS[slot % COATS.length] as Coat;
   const hair = mix(coat.body, "#0A0E14", 0.62);
+  const hat = mix(coat.body, "#0A0E14", 0.36);
   return {
     id,
     body: coat.body,
@@ -117,7 +122,10 @@ function person(id: string, slot: number): Person {
     zones: Float32Array.from(zonesOf(coat.body).flatMap(hex)),
     hair,
     hairRgb: hex(hair),
-    head: HEADS[slot % HEADS.length] as HeadShape,
+    hat,
+    hatRgb: hex(hat),
+    figure: look.figure ?? (slot % 2 ? "female" : "male"),
+    head: look.head ?? (HEADS[slot % HEADS.length] as HeadShape),
     light: room(coat.body, false),
     dark: room(coat.body, true),
   };
@@ -131,11 +139,13 @@ const cache = new Map<string, Person>();
 export function castCrew(
   selfId: string,
   friendIds: readonly string[],
+  looks?: ReadonlyMap<string, Partial<Look>>,
 ): Map<string, Person> {
   const out = new Map<string, Person>();
   const add = (id: string, slot: number) => {
-    const key = `${slot}:${id}`;
-    const p = cache.get(key) ?? person(id, slot);
+    const look = looks?.get(id) ?? {};
+    const key = `${slot}:${look.figure}:${look.head}:${id}`;
+    const p = cache.get(key) ?? person(id, slot, look);
     cache.set(key, p);
     out.set(id, p);
   };

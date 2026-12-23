@@ -1,30 +1,33 @@
 import { MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { HAIR_PARTS, VERTEX_COUNT } from "./figure-data";
-import { ANCHORS, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
+import { FACE, type Figure, HAIR_PARTS, VERTEX_COUNT } from "./figure-data";
+import { anchorsOf, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
+import { HEADS } from "./heads";
 import { MINI } from "./mini-paths";
 import { MOVES, type MoveName, moveFor } from "./moves";
 import { BONES, type Pose, solveRig } from "./skeleton";
 
-const { vertices, indices, shadow } = figureMesh();
-const view = new DataView(vertices.buffer);
+const FIGURES: Figure[] = ["male", "female"];
+const { vertices, indices, shadow } = figureMesh("male");
 const count = vertices.length / STRIDE;
 const byte = (i: number, k: number) => vertices[i * STRIDE + k] as number;
-const place = (i: number) =>
-  [0, 2, 4].map((k) => view.getInt16(i * STRIDE + k, true) / 16000) as [
+const place = (i: number, figure: Figure = "male") => {
+  const view = new DataView(figureMesh(figure).vertices.buffer);
+  return [0, 2, 4].map((k) => view.getInt16(i * STRIDE + k, true) / 16000) as [
     number,
     number,
     number,
   ];
+};
 const names = Object.keys(MOVES) as MoveName[];
 const TIMES = [0, 0.2, 0.4, 0.6, 0.8, 1];
 
 /** Every vertex where the pose puts it, as x, y, z. */
-function posed(pose: Pose): Float32Array {
-  const { skin } = solveRig(pose);
+function posed(pose: Pose, figure: Figure): Float32Array {
+  const { skin } = solveRig(pose, figure);
   const out = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = place(i);
+    const [x, y, z] = place(i, figure);
     for (let k = 0; k < 4; k++) {
       const w = byte(i, 14 + k) / 255;
       if (w === 0) continue;
@@ -39,9 +42,13 @@ function posed(pose: Pose): Float32Array {
   return out;
 }
 
-/** Whether a point is inside the body: a line straight up from it leaves an odd number of times. */
+/**
+ * Whether a point is inside the body: lines straight up and straight down both
+ * leave an odd number of times. Cloth has open edges, so one line can miss.
+ */
 function inside(at: Float32Array, x: number, y: number, z: number): boolean {
   let above = 0;
+  let below = 0;
   const v = (n: number) => at[n] as number;
   for (let t = 0; t < indices.length; t += 3) {
     const [a, b, c] = [0, 1, 2].map((k) => (indices[t + k] as number) * 3) as [
@@ -57,8 +64,9 @@ function inside(at: Float32Array, x: number, y: number, z: number): boolean {
     const height =
       (v(c + 1) * ab + v(a + 1) * bc + v(b + 1) * ca) / (ab + bc + ca);
     if (height > y) above++;
+    else below++;
   }
-  return above % 2 === 1;
+  return above % 2 === 1 && below % 2 === 1;
 }
 
 describe("the body", () => {
@@ -80,17 +88,18 @@ describe("the body", () => {
     MUSCLES.forEach((_, m) => {
       expect(seen).toContain(m);
       expect(seen).toContain(m + RIGHT);
-      expect(ANCHORS.some((a) => a[0] === m)).toBe(true);
+      for (const f of FIGURES)
+        expect(anchorsOf(f).some((a) => a[0] === m)).toBe(true);
     });
   });
 
-  it("never opens down the middle", () => {
+  it.each(FIGURES)("never opens down the middle: %s", (figure) => {
     const middle: number[] = [];
     for (let i = 0; i < VERTEX_COUNT; i++)
-      if (place(i)[0] === 0) middle.push(i);
+      if (place(i, figure)[0] === 0) middle.push(i);
     expect(middle.length).toBeGreaterThan(50);
     for (const name of names) {
-      const at = posed(MOVES[name].at(1));
+      const at = posed(MOVES[name].at(1), figure);
       for (const i of middle)
         for (let k = 0; k < 3; k++)
           expect(at[i * 3 + k]).toBeCloseTo(
@@ -107,15 +116,46 @@ describe("the body", () => {
     expect(shadow.reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(count);
   });
 
-  it("has hair and a flat drawing for every head", () => {
-    const heads = Object.keys(HAIR_PARTS) as (keyof typeof MINI.front.hair)[];
-    expect(heads).toHaveLength(6);
-    for (const side of [MINI.front, MINI.back]) {
+  it("shares everything but its shape between the two bodies", () => {
+    const other = figureMesh("female");
+    expect(other.indices).toBe(indices);
+    expect(other.vertices).toHaveLength(vertices.length);
+    let moved = 0;
+    for (let i = 0; i < count; i++) {
+      for (let k = 10; k < 22; k++)
+        expect(other.vertices[i * STRIDE + k]).toBe(byte(i, k));
+      const [a, b] = [place(i), place(i, "female")];
+      const far = Math.hypot(...a.map((v, k) => v - (b[k] as number)));
+      if (far > 0.005) moved++;
+      expect(far).toBeLessThan(0.09);
+      // One head, so hair and faces fit both.
+      if (a[1] > 1.58) expect(far).toBe(0);
+    }
+    expect(moved).toBeGreaterThan(count / 4);
+  });
+
+  it("says where the parts of the face are", () => {
+    const front = Array.from({ length: VERTEX_COUNT }, (_, i) => place(i));
+    for (const p of Object.values(FACE)) {
+      const near = front.map((q) =>
+        Math.hypot(...q.map((v, k) => v - (p[k] as number))),
+      );
+      expect(Math.min(...near)).toBeLessThan(0.008);
+    }
+    expect(FACE.noseTip[2]).toBeGreaterThan(FACE.mouth[2]);
+    expect(FACE.eye[1]).toBeGreaterThan(FACE.noseTip[1]);
+    expect(FACE.mouth[1]).toBeGreaterThan(FACE.chin[1]);
+  });
+
+  it.each(FIGURES)("has hair and a flat drawing for every head: %s", (f) => {
+    expect(Object.keys(HAIR_PARTS).sort()).toEqual([...HEADS].sort());
+    const { front, back } = MINI[f];
+    for (const side of [front, back]) {
       for (const d of [side.body, side.top, side.shorts, side.shoes])
         expect(d).toMatch(/^M.*Z$/);
-      for (const h of heads) expect(side.hair[h]).toMatch(/^M.*Z$/);
+      for (const h of HEADS) expect(side.hair[h].join("")).toMatch(/^M.*Z$/);
     }
-    const drawn = { ...MINI.front.muscles, ...MINI.back.muscles };
+    const drawn = { ...front.muscles, ...back.muscles };
     expect(Object.keys(drawn).sort()).toEqual([...MUSCLES].sort());
   });
 });
@@ -163,13 +203,14 @@ describe("exercise names", () => {
   });
 });
 
-describe.each(names)("%s", (name) => {
+const cases = names.flatMap((n) => FIGURES.map((f) => [n, f] as const));
+describe.each(cases)("%s, %s", (name, figure) => {
   const move = MOVES[name];
   it("keeps the bar and the bench out of the body", () => {
     const { prop } = move;
     for (const t of TIMES) {
       const p = move.at(t);
-      const at = posed(p);
+      const at = posed(p, figure);
       if (prop === "bar" || prop === "benchBar" || prop === "seatBar") {
         const [y, z] = [(p.hly + p.hry) / 2, (p.hlz + p.hrz) / 2];
         for (const x of [0.013, 0.05, 0.083, 0.12, 0.155])
@@ -195,7 +236,7 @@ describe.each(names)("%s", (name) => {
   it("keeps its hands where they hold", () => {
     for (const t of TIMES) {
       const p = move.at(t);
-      const { handL, handR } = solveRig(p);
+      const { handL, handR } = solveRig(p, figure);
       for (const [hand, want] of [
         [handL, [p.hlx, p.hly, p.hlz]],
         [handR, [p.hrx, p.hry, p.hrz]],
@@ -209,7 +250,7 @@ describe.each(names)("%s", (name) => {
 
   it("stays above the floor", () => {
     for (const t of TIMES) {
-      const at = posed(move.at(t));
+      const at = posed(move.at(t), figure);
       let low = 9;
       for (let i = 1; i < at.length; i += 3)
         low = Math.min(low, at[i] as number);

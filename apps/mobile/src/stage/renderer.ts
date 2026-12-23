@@ -1,9 +1,15 @@
 // Draws bodies, their shadows, the floor and a few plain shapes with one small
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
-import { HAIR_INDICES, HAIR_PARTS, HAIR_VERTICES } from "./figure-data";
-import { bytes, figureMesh, STRIDE } from "./figure-mesh";
+import {
+  type Figure,
+  HAIR_INDICES,
+  HAIR_PARTS,
+  HAIR_VERTICES,
+} from "./figure-data";
+import { bytes, figureMesh, STRIDE, unpack } from "./figure-mesh";
+import { HEADS, type HeadShape } from "./heads";
 import type { Mat4, Rgb, Vec3 } from "./math";
-import { HEADS, type HeadShape } from "./people";
+import type { Person } from "./people";
 import { BONES } from "./skeleton";
 
 type GL = WebGL2RenderingContext;
@@ -208,10 +214,13 @@ function program(gl: GL, vs: string, fs: string): WebGLProgram {
 
 /** 0 a real body, 1 its hatched outline, 2 only its depth. */
 export type GhostPass = 0 | 1 | 2;
-export type ShapeName = "disc" | "cylinder" | "box" | HeadShape;
+export type ShapeName =
+  "disc" | "cylinder" | "box" | HeadShape | `${HeadShape} hat`;
 
 interface Shape {
   vao: WebGLVertexArrayObject;
+  /** Bytes before the first index. */
+  from: number;
   count: number;
 }
 
@@ -259,32 +268,24 @@ const spow = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
 
 let hair: { at: Int16Array; index: Uint16Array } | null = null;
 
-/** Hair or a hat, already in its place on the modelled head. */
+/** Hair and a hat, already in their place on the modelled head. */
 function hairSoup(name: HeadShape): Soup {
   hair ??= {
     at: new Int16Array(bytes(HAIR_VERTICES).buffer),
     index: new Uint16Array(bytes(HAIR_INDICES).buffer),
   };
-  const [first, count, from, indices] = HAIR_PARTS[name] as readonly [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const [first, count, from, indices, hat] = HAIR_PARTS[name];
   const { at, index } = hair;
   const data: number[] = [];
   for (let i = first; i < first + count; i++) {
     const v = (k: number) => at[i * 5 + k] as number;
-    const x = v(3) / 32767;
-    const y = v(4) / 32767;
-    const z = 1 - Math.abs(x) - Math.abs(y);
-    const fold = Math.max(-z, 0);
-    const n = [x - Math.sign(x) * fold, y - Math.sign(y) * fold, z] as Vec3;
-    const l = Math.hypot(...n);
     data.push(v(0) / 16000, v(1) / 16000, v(2) / 16000);
-    data.push(n[0] / l, n[1] / l, n[2] / l);
+    data.push(...unpack(v(3), v(4)));
   }
-  return { data, index: Array.from(index.subarray(from, from + indices)) };
+  return {
+    data,
+    index: Array.from(index.subarray(from, from + indices + hat)),
+  };
 }
 
 function discSoup(): Soup {
@@ -364,7 +365,7 @@ export class Renderer {
   private readonly shape: WebGLProgram;
   private readonly fu: Record<string, WebGLUniformLocation | null> = {};
   private readonly su: Record<string, WebGLUniformLocation | null> = {};
-  private readonly body: WebGLVertexArrayObject;
+  private readonly bodies: Record<Figure, WebGLVertexArrayObject>;
   private readonly bodyCount: number;
   private readonly shadowCount: number;
   private readonly shapes = new Map<ShapeName, Shape>();
@@ -408,31 +409,34 @@ export class Renderer {
     ])
       this.su[n] = gl.getUniformLocation(this.shape, n);
 
-    const mesh = figureMesh();
-    this.bodyCount = mesh.indices.length;
-    this.shadowCount = mesh.shadow.length;
-    // The shadow's triangles follow the body's in one buffer.
+    const { indices, shadow } = figureMesh("male");
+    this.bodyCount = indices.length;
+    this.shadowCount = shadow.length;
+    // The shadow's triangles follow the body's in one buffer, for both bodies.
     const both = new Uint16Array(this.bodyCount + this.shadowCount);
-    both.set(mesh.indices);
-    both.set(mesh.shadow, this.bodyCount);
-    this.body = this.vao(mesh.vertices, both, () => {
-      const at = (
-        loc: number,
-        size: number,
-        type: number,
-        offset: number,
-        unit = false,
-      ) => {
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, size, type, unit, STRIDE, offset);
-      };
-      at(0, 3, gl.SHORT, 0);
-      at(1, 2, gl.SHORT, 6, true);
-      at(2, 4, gl.UNSIGNED_BYTE, 10);
-      at(3, 4, gl.UNSIGNED_BYTE, 14, true);
-      at(4, 2, gl.UNSIGNED_BYTE, 18);
-      at(5, 3, gl.UNSIGNED_BYTE, 20, true);
-    });
+    both.set(indices);
+    both.set(shadow, this.bodyCount);
+    const index = this.indexBuffer(both);
+    const at = (
+      loc: number,
+      size: number,
+      type: number,
+      offset: number,
+      unit = false,
+    ) => {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, type, unit, STRIDE, offset);
+    };
+    const body = (figure: Figure) =>
+      this.vao(figureMesh(figure).vertices, index, () => {
+        at(0, 3, gl.SHORT, 0);
+        at(1, 2, gl.SHORT, 6, true);
+        at(2, 4, gl.UNSIGNED_BYTE, 10);
+        at(3, 4, gl.UNSIGNED_BYTE, 14, true);
+        at(4, 2, gl.UNSIGNED_BYTE, 18);
+        at(5, 3, gl.UNSIGNED_BYTE, 20, true);
+      });
+    this.bodies = { male: body("male"), female: body("female") };
     const soups: [ShapeName, Soup][] = [
       ["disc", discSoup()],
       ["cylinder", cylinderSoup()],
@@ -442,7 +446,7 @@ export class Renderer {
     for (const [name, soup] of soups) {
       const vao = this.vao(
         new Float32Array(soup.data),
-        new Uint16Array(soup.index),
+        this.indexBuffer(new Uint16Array(soup.index)),
         () => {
           gl.enableVertexAttribArray(0);
           gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
@@ -450,7 +454,17 @@ export class Renderer {
           gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
         },
       );
-      this.shapes.set(name, { vao, count: soup.index.length });
+      this.shapes.set(name, { vao, from: 0, count: soup.index.length });
+      const parts = HAIR_PARTS[name as HeadShape];
+      if (!parts) continue;
+      // Hair and hat are one mesh in two colours.
+      const [, , , count, hat] = parts;
+      this.shapes.set(name, { vao, from: 0, count });
+      this.shapes.set(`${name as HeadShape} hat`, {
+        vao,
+        from: count * 2,
+        count: hat,
+      });
     }
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -458,9 +472,18 @@ export class Renderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
   }
 
+  private indexBuffer(index: Uint16Array) {
+    const { gl } = this;
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+    return buffer;
+  }
+
   private vao(
     data: Uint8Array | Float32Array,
-    index: Uint16Array,
+    index: WebGLBuffer | null,
     layout: () => void,
   ) {
     const { gl } = this;
@@ -469,8 +492,7 @@ export class Renderer {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
     layout();
     gl.bindVertexArray(null);
     return vao;
@@ -517,7 +539,18 @@ export class Renderer {
     gl.depthFunc(gl.LESS);
   }
 
+  /** Hair and hat, where the head bone puts them. */
+  drawHead(
+    p: Pick<Person, "head" | "hairRgb" | "hatRgb">,
+    head: Mat4,
+    shadowAt: number | null,
+  ) {
+    this.drawShape(p.head, head, p.hairRgb, { shadowAt });
+    this.drawShape(`${p.head} hat`, head, p.hatRgb, { shadowAt });
+  }
+
   drawBody(o: {
+    figure: Figure;
     /** Three rows per bone. */
     bones: Float32Array;
     /** Heat left and right, pump left and right, for each muscle. */
@@ -545,7 +578,7 @@ export class Renderer {
       o.shadowAt === null ? 0 : 1,
     );
     if (o.shadowAt !== null) gl.disable(gl.CULL_FACE);
-    gl.bindVertexArray(this.body);
+    gl.bindVertexArray(this.bodies[o.figure]);
     if (o.shadowAt === null)
       gl.drawElements(gl.TRIANGLES, this.bodyCount, gl.UNSIGNED_SHORT, 0);
     else
@@ -570,7 +603,7 @@ export class Renderer {
   ) {
     const { gl, su } = this;
     const shape = this.shapes.get(name);
-    if (!shape) return;
+    if (!shape?.count) return;
     this.bind(this.shape);
     const shadowAt = o.shadowAt ?? null;
     gl.uniformMatrix4fv(su.uModel as WebGLUniformLocation, false, model);
@@ -596,7 +629,7 @@ export class Renderer {
       gl.disable(gl.CULL_FACE);
     } else if (shadowAt !== null) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(shape.vao);
-    gl.drawElements(gl.TRIANGLES, shape.count, gl.UNSIGNED_SHORT, 0);
+    gl.drawElements(gl.TRIANGLES, shape.count, gl.UNSIGNED_SHORT, shape.from);
     if (flat) {
       gl.disable(gl.BLEND);
       gl.depthMask(true);

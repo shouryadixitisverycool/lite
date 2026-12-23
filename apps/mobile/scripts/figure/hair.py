@@ -175,4 +175,4 @@ def grow(skin):
     out["cap"] = join(cap, visor(skull))
     fold = lambda e, p, d: 0.008 + 0.008 * (1 - smoothstep(0.03, 0.036, e)) + 0.018 * smoothstep(1.74, 1.8, p[2])
     out["beanie"] = skull.dome(BEANIE, rolled(fold), [-0.003, 0.0, 0.004, 0.012, 0.028, 0.032, 0.037, 0.044])
-    return {k: out[k] for k in STYLES}
+    return {k: (*out[k], len(out[k][2]) if k in ("cap", "beanie") else 0) for k in STYLES}

@@ -28,23 +28,10 @@ const [W, H] = [48 * R, 100 * R];
 /** Units per metre. */
 const SCALE = 54;
 
-const { vertices, indices } = figureMesh();
-const view = new DataView(vertices.buffer);
-const { skin } = solveRig(
-  pose({ hand: [0.285, 0.84, 0.05], foot: [0.14, 0.09, 0] }),
-);
 const move = (m, w, p, out) => {
   for (let r = 0; r < 3; r++)
     out[r] += w * (m[r] * p[0] + m[r + 4] * p[1] + m[r + 8] * p[2] + m[r + 12]);
 };
-const body = [];
-for (let o = 0; o < vertices.length; o += STRIDE) {
-  const p = [0, 2, 4].map((k) => view.getInt16(o + k, true) / 16000);
-  const at = [0, 0, 0];
-  for (let k = 0; k < 4; k++)
-    move(skin[vertices[o + 10 + k]], vertices[o + 14 + k] / 255, p, at);
-  body.push(at);
-}
 const hairAt = new Int16Array(bytes(HAIR_VERTICES).buffer);
 const hairIndex = new Uint16Array(bytes(HAIR_INDICES).buffer);
 
@@ -198,76 +185,100 @@ function pathOf(mask, { soft = 1, tolerance = 0.12, least = 0.8 } = {}) {
   return d;
 }
 
-const sides = {};
-for (const [side, turn] of [
-  ["front", 1],
-  ["back", -1],
-]) {
-  const blank = () => ({
-    z: new Float32Array(W * H).fill(-9),
-    id: new Int16Array(W * H).fill(-1),
-  });
-  const seen = blank();
-  // Zone and muscle in one number.
-  fill(
-    seen,
-    body,
-    indices,
-    (i) => vertices[i * STRIDE + 19] * 32 + (vertices[i * STRIDE + 18] & 31),
-    turn,
+/** One body from both sides. */
+function draw(figure) {
+  const { vertices, indices } = figureMesh(figure);
+  const view = new DataView(vertices.buffer);
+  const { skin } = solveRig(
+    pose({ hand: [0.285, 0.84, 0.05], foot: [0.14, 0.09, 0] }),
+    figure,
   );
-  const where = (test) => Uint8Array.from(seen.id, (id) => (test(id) ? 1 : 0));
-  const zone = (test) => pathOf(where((id) => id >= 0 && test(id >> 5)));
-  const muscles = {};
-  for (let m = 0; m < NONE; m++) {
-    const d = pathOf(
-      where((id) => id >= 0 && (id & 31) === m),
-      { soft: 2, least: 1.6 },
+  const body = [];
+  for (let o = 0; o < vertices.length; o += STRIDE) {
+    const p = [0, 2, 4].map((k) => view.getInt16(o + k, true) / 16000);
+    const at = [0, 0, 0];
+    for (let k = 0; k < 4; k++)
+      move(skin[vertices[o + 10 + k]], vertices[o + 14 + k] / 255, p, at);
+    body.push(at);
+  }
+  const sides = {};
+  for (const [side, turn] of [
+    ["front", 1],
+    ["back", -1],
+  ]) {
+    const blank = () => ({
+      z: new Float32Array(W * H).fill(-9),
+      id: new Int16Array(W * H).fill(-1),
+    });
+    const seen = blank();
+    // Zone and muscle in one number.
+    fill(
+      seen,
+      body,
+      indices,
+      (i) => vertices[i * STRIDE + 19] * 32 + (vertices[i * STRIDE + 18] & 31),
+      turn,
     );
-    if (d) muscles[MUSCLES[m]] = d;
-  }
-  const hair = {};
-  for (const [name, [first, count, from, n]] of Object.entries(HAIR_PARTS)) {
-    const points = [];
-    for (let i = first; i < first + count; i++) {
-      const at = [0, 0, 0];
-      const p = [0, 1, 2].map((k) => hairAt[i * 5 + k] / 16000);
-      move(skin[BONE.head], 1, p, at);
-      points.push(at);
+    const where = (test) =>
+      Uint8Array.from(seen.id, (id) => (test(id) ? 1 : 0));
+    const zone = (test) => pathOf(where((id) => id >= 0 && test(id >> 5)));
+    const muscles = {};
+    for (let m = 0; m < NONE; m++) {
+      const d = pathOf(
+        where((id) => id >= 0 && (id & 31) === m),
+        { soft: 2, least: 1.6 },
+      );
+      if (d) muscles[MUSCLES[m]] = d;
     }
-    const both = { z: seen.z.slice(), id: new Int16Array(W * H).fill(-1) };
-    fill(both, points, hairIndex.subarray(from, from + n), () => 1, turn);
-    hair[name] = pathOf(Uint8Array.from(both.id, (id) => (id === 1 ? 1 : 0)));
+    const hair = {};
+    for (const [name, [first, count, from, n, hat]] of Object.entries(
+      HAIR_PARTS,
+    )) {
+      const points = [];
+      for (let i = first; i < first + count; i++) {
+        const at = [0, 0, 0];
+        const p = [0, 1, 2].map((k) => hairAt[i * 5 + k] / 16000);
+        move(skin[BONE.head], 1, p, at);
+        points.push(at);
+      }
+      const both = { z: seen.z.slice(), id: new Int16Array(W * H).fill(-1) };
+      fill(both, points, hairIndex.subarray(from, from + n), () => 0, turn);
+      const rest = hairIndex.subarray(from + n, from + n + hat);
+      fill(both, points, rest, () => 1, turn);
+      hair[name] = [0, 1].map((k) =>
+        both.id.includes(k)
+          ? pathOf(Uint8Array.from(both.id, (id) => (id === k ? 1 : 0)))
+          : "",
+      );
+    }
+    sides[side] = {
+      body: zone(() => true),
+      top: zone((z) => z === TOP),
+      shorts: zone((z) => z === SHORTS),
+      shoes: zone((z) => z >= SHOE),
+      hair,
+      muscles,
+    };
   }
-  sides[side] = {
-    body: zone(() => true),
-    top: zone((z) => z === TOP),
-    shorts: zone((z) => z === SHORTS),
-    shoes: zone((z) => z >= SHOE),
-    hair,
-    muscles,
-  };
+  return sides;
 }
+const figures = { male: draw("male"), female: draw("female") };
 
 const text = `// Generated by scripts/figure/mini.mjs. Do not edit by hand.
 // The figure from the front and the back as SVG paths in a 40 x 100 box.
-import type { HeadShape } from "./people";
+import type { Figure } from "./figure-data";
+import type { HeadShape } from "./heads";
 
 interface Side {
   body: string;
   top: string;
   shorts: string;
   shoes: string;
-  hair: Record<HeadShape, string>;
+  /** Hair, then hat. */
+  hair: Record<HeadShape, readonly [string, string]>;
   muscles: Record<string, string>;
 }
-export const MINI: Record<"front" | "back", Side> = ${JSON.stringify(sides, null, 2)};
+export const MINI: Record<Figure, Record<"front" | "back", Side>> = ${JSON.stringify(figures, null, 2)};
 `;
 writeFileSync(new URL("mini-paths.ts", stage), text);
-console.log(
-  "mini-paths.ts",
-  text.length,
-  Object.keys(sides.front.muscles).join(),
-  "|",
-  Object.keys(sides.back.muscles).join(),
-);
+console.log("mini-paths.ts", text.length);

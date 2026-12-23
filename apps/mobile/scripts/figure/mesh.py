@@ -60,15 +60,19 @@ class Skin:
                 self.w[v.index, g.group] = g.weight
         self.bvh = BVHTree.FromPolygons(self.co.tolist(), self.tri.tolist())
 
-    def at(self, points):
-        """Nearest skin: position, normal, weights."""
+    def find(self, points):
+        """Nearest skin: position, and the three corners around it with their shares."""
         hit = [self.bvh.find_nearest(p) for p in points.tolist()]
         pos = np.array([h[0][:] for h in hit])
         t = self.tri[[h[2] for h in hit]]
         a, b, c = (self.co[t[:, i]] for i in range(3))
         area = lambda x, y: np.linalg.norm(np.cross(x, y), axis=1)
         k = np.stack([area(b - pos, c - pos), area(a - pos, c - pos), area(a - pos, b - pos)], 1)
-        k /= k.sum(1, keepdims=True)
+        return pos, t, k / k.sum(1, keepdims=True)
+
+    def at(self, points):
+        """Nearest skin: position, normal, weights."""
+        pos, t, k = self.find(points)
         no = (self.no[t] * k[..., None]).sum(1)
         w = (self.w[t] * k[..., None]).sum(1)
         return pos, no / np.linalg.norm(no, axis=1, keepdims=True), w / w.sum(1, keepdims=True)
@@ -445,6 +449,35 @@ def free_flank(body):
     return w / w.sum(1, keepdims=True)
 
 
+def dress(body, figure, skin, P, N, zone, faces):
+    """Moves the finished mesh, cloth and all, from the halfway body onto one of the figures."""
+    own = body["figures"][figure]
+    ob = make_object(own["co"], body["faces"])
+    ob.modifiers.new("s", "SUBSURF").levels = 1
+    to, facing, _ = baked(ob)
+    pos, t, k = skin.find(P)
+    mix = lambda a: (a[t] * k[..., None]).sum(1)
+    way = mix(to) - mix(skin.co)
+    turn = mix(facing) - mix(skin.no)
+    # A shoe is stiffer than the foot in it.
+    shoe_ = np.where(zone >= SHOE)[0]
+    foot = np.where((skin.co[:, 2] < 0.16) & (skin.co[:, 0] > 0))[0]
+    for v in shoe_:
+        near = np.exp(-((np.linalg.norm(skin.co[foot] - P[v], axis=1) / 0.03) ** 2)) + 1e-12
+        way[v] = ((to[foot] - skin.co[foot]) * near[:, None]).sum(0) / near.sum()
+        way[v, 2] *= smoothstep(0.08, 0.16, P[v, 2])
+    turn[shoe_] = 0
+    middle = P[:, 0] == 0
+    co, no = P + way, N + turn
+    co[middle, 0] = no[middle, 0] = 0
+    no /= np.linalg.norm(no, axis=1, keepdims=True)
+    shade = ambient(co, no, faces, co, no)
+    # The pit of a hanging arm is dark, but the arm won't always hang.
+    pit = np.linalg.norm(co - (np.array(own["joints"]["shoulder"]) + [-0.01, 0, -0.1]), axis=1)
+    shade = np.maximum(shade, 0.72 * (1 - smoothstep(0.1, 0.2, pit)))
+    return {"co": co, "no": no, "shade": shade, "joints": own["joints"]}
+
+
 def build(body):
     names, j = body["names"], body["joints"]
     skin = Skin(body)
@@ -598,10 +631,19 @@ def build(body):
         z, a = np.concatenate([z, np.full(k, SHOE)]), np.concatenate([a, np.full(k, -1)])
         peak, edge = np.concatenate([peak, np.zeros(k)]), np.concatenate([edge, np.zeros(k)])
     faces = np.array(faces)
-    shade = ambient(P, N, faces, P, N)
-    # The pit of a hanging arm is dark, but the arm won't always hang.
-    pit = np.linalg.norm(P - (np.array(j["shoulder"]) + [-0.01, 0, -0.1]), axis=1)
-    shade = np.maximum(shade, 0.72 * (1 - smoothstep(0.1, 0.2, pit)))
+    figures = {f: dress(body, f, skin, P, N, z, faces) for f in body["figures"]}
     muscle = np.array([MUSCLES.index(AREAS[i][0]) if i >= 0 else NONE for i in a])
     print("HALF", len(P), "vertices", len(faces), "triangles")
-    return {"co": P, "no": N, "w": WT, "tri": faces, "zone": z, "area": a, "muscle": muscle, "peak": peak, "edge": edge, "shade": shade, "names": names, "joints": j}
+    return {"co": P, "no": N, "w": WT, "tri": faces, "zone": z, "area": a, "muscle": muscle, "peak": peak, "edge": edge, "names": names, "joints": j, "figures": figures}
+
+
+def face_marks(skin):
+    """Where the eyes, nose, mouth, chin, ears and crown are, on the skin."""
+    ahead = lambda x, z: np.array(skin.bvh.ray_cast((x, -0.5, z), (0, 1, 0))[0][:])
+    line = np.array([ahead(0.0, z) for z in np.arange(1.56, 1.7, 0.001)])
+    nose = line[np.argmin(np.where((line[:, 2] > 1.625) & (line[:, 2] < 1.67), line[:, 1], 1))]
+    jaw = line[line[:, 2] < 1.605]
+    chin = jaw[np.argmin(jaw[:, 1] + 0.8 * jaw[:, 2])]
+    head = skin.co[skin.co[:, 2] > 1.62]
+    return {"eye": ahead(0.032, 1.682), "noseTip": nose, "mouth": ahead(0.0, 1.609), "chin": chin,
+            "ear": head[np.argmax(head[:, 0])], "crown": skin.co[np.argmax(skin.co[:, 2])] * [0, 1, 1]}
