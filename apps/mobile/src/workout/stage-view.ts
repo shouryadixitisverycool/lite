@@ -43,11 +43,12 @@ function useBefore(endsAt: number | null): boolean {
 
 /** With a screen reader on, controls that go away by themselves take the focus with them. */
 function useScreenReader(): boolean {
-  const [on, setOn] = useState(false);
+  // A browser can't tell, and react-native-web always says yes. A phone counts
+  // as yes until it answers.
+  const [on, setOn] = useState(Platform.OS !== "web");
   useEffect(() => {
-    // A browser can't tell, and react-native-web always says yes.
     if (Platform.OS === "web") return;
-    AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => {});
+    AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => setOn(false));
     const sub = AccessibilityInfo.addEventListener(
       "screenReaderChanged",
       setOn,
