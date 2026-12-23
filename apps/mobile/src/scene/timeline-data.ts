@@ -98,7 +98,8 @@ const NO_CUSTOM: readonly StoredCustomExercise[] = [];
 
 /**
  * One owner's whole training as towers, oldest first. SQLite adds up the sets,
- * so years of history come back as a few rows per workout.
+ * so years of history come back as a few rows per workout. A workout still
+ * going is there from its first minute, with what isn't logged yet hollow.
  */
 export async function readTowers(
   db: SqlDatabase,
@@ -112,21 +113,25 @@ export async function readTowers(
     startedMs: number;
     startedAt: string;
     finishedAt: string | null;
-    exerciseId: Uuid;
+    exerciseId: Uuid | null;
     sets: number;
+    open: number;
     prs: number;
     volumeG: number;
   }>(
     `SELECT w.id, w.title, w.started_at_ms AS startedMs, w.started_at AS startedAt,
        w.finished_at AS finishedAt, e.exercise_id AS exerciseId,
-       COUNT(s.id) AS sets,
-       SUM(CASE WHEN s.pr_kinds_json IS NOT NULL AND s.pr_kinds_json NOT IN ('[]', '') THEN 1 ELSE 0 END) AS prs,
-       SUM(CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END) AS volumeG
+       COUNT(s.completed_at) AS sets,
+       COUNT(s.id) - COUNT(s.completed_at) AS open,
+       SUM(CASE WHEN s.completed_at IS NOT NULL AND s.pr_kinds_json IS NOT NULL AND s.pr_kinds_json NOT IN ('[]', '') THEN 1 ELSE 0 END) AS prs,
+       SUM(CASE WHEN s.completed_at IS NOT NULL AND s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END) AS volumeG
      FROM workouts w
-     JOIN exercise_entries e ON e.workout_id = w.id
-     JOIN sets s ON s.entry_id = e.id AND s.completed_at IS NOT NULL
+     LEFT JOIN exercise_entries e ON e.workout_id = w.id
+     LEFT JOIN sets s ON s.entry_id = e.id
+       AND (s.completed_at IS NOT NULL OR w.finished_at IS NULL)
      WHERE w.owner_id = ? AND w.started_at_ms IS NOT NULL AND w.started_at_ms >= ?
      GROUP BY w.id, e.id
+     HAVING COUNT(s.id) > 0 OR w.finished_at IS NULL
      ORDER BY w.started_at_ms, w.id, e.position, e.id`,
     [ownerId, sinceMs],
   );
@@ -168,10 +173,12 @@ export async function readTowers(
     t.sets += r.sets;
     t.prs += r.prs;
     t.volumeG += r.volumeG;
+    if (r.exerciseId === null) continue;
     t.segments.push({
       group: groupOf(r.exerciseId, custom),
       sets: r.sets,
       prs: r.prs,
+      ...(r.open > 0 ? { open: r.open } : {}),
     });
   }
   return towers;

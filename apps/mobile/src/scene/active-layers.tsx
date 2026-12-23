@@ -354,24 +354,26 @@ export function ActiveLayers({
                 onRetry={() => void lift.refresh()}
               />
             )}
-            <Lift
-              data={lift.data}
-              group={current.entry.group}
-              front={current.entry.sets.map((s) => ({
-                weightG: s.plan.weightG,
-                reps: s.plan.reps,
-                done: s.done,
-              }))}
-              unit={app.weightUnit}
-              nowMs={lift.nowMs}
-              width={width}
-              height={liftH}
-              range={range}
-              onRange={setRange}
-              onOpenSession={(id) =>
-                router.push({ pathname: "/history/[id]", params: { id } })
-              }
-            />
+            {(lift.data || !lift.failure) && (
+              <Lift
+                data={lift.data}
+                group={current.entry.group}
+                front={current.entry.sets.map((s) => ({
+                  weightG: s.plan.weightG,
+                  reps: s.plan.reps,
+                  done: s.done,
+                }))}
+                unit={app.weightUnit}
+                nowMs={lift.nowMs}
+                width={width}
+                height={liftH}
+                range={range}
+                onRange={setRange}
+                onOpenSession={(id) =>
+                  router.push({ pathname: "/history/[id]", params: { id } })
+                }
+              />
+            )}
           </View>
         </Animated.View>
       )}
@@ -400,6 +402,7 @@ export function ActiveLayers({
                 Haptic.lift();
                 setSheet({ kind: "set" });
               }}
+              here={zone === LEVEL.set}
             />
             <View
               style={[styles.head, { top: insetTop + 8 }]}

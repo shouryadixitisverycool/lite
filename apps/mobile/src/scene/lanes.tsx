@@ -22,7 +22,7 @@ import { growFrom } from "@/space/origin";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import type { SpaceData } from "./space-data";
-import { laneGap, lanePlace } from "./view-model";
+import { laneClimb, laneGap, lanePlace } from "./view-model";
 
 /** A friend's newest record: live first, then their last workout. */
 function topRecord(f: SpaceData["friends"][number]["overview"]) {
@@ -43,6 +43,8 @@ export function Lanes({
   friends,
   data,
   tilt,
+  climb,
+  onClimb,
   up,
   floorY,
   top,
@@ -53,6 +55,10 @@ export function Lanes({
   friends: SpaceData["friends"];
   data: SpaceData;
   tilt: SharedValue<number>;
+  /** How far up past the front lanes you've gone. */
+  climb: SharedValue<number>;
+  /** Goes one screen further up, or back down from the end. */
+  onClimb: () => void;
   up: boolean;
   floorY: number;
   top: number;
@@ -73,6 +79,12 @@ export function Lanes({
   const handle = useAnimatedStyle(() => ({
     transform: [{ translateY: tilt.value * 26 }],
   }));
+  const climbed = useAnimatedStyle(() => ({
+    transform: [{ translateY: climb.value }],
+  }));
+  const count = friends.length + 1;
+  const gap = laneGap(count, floorY, top);
+  const beyond = Math.ceil(laneClimb(count, floorY, top) / gap);
   return (
     <>
       <Animated.View style={[styles.handle, { top: top - 58 }, handle]}>
@@ -139,27 +151,43 @@ export function Lanes({
             <Glyph name="plus" size={22} color={c.muted} />
           </Pressable>
         )}
-        {friends.map((f, i) => (
-          <Row
-            key={f.overview.owner.userId}
-            friend={f}
-            data={data}
-            y={
-              lanePlace(i + 1, friends.length + 1, 1, floorY, top).y -
-              laneGap(friends.length + 1, floorY, top)
-            }
-            nowMs={nowMs}
-            refresh={refresh}
-          />
-        ))}
+        {beyond > 0 && (
+          <Pressable
+            onPress={onClimb}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={`${countLabel(beyond, "more friend")}`}
+            style={[styles.more, { top: top - 32 }]}
+          >
+            <Glyph name="toss" size={20} />
+            <Text style={styles.count}>{beyond}</Text>
+          </Pressable>
+        )}
         <View
-          style={[
-            styles.row,
-            { top: floorY - laneGap(friends.length + 1, floorY, top) + 3 },
-          ]}
-          pointerEvents="none"
+          style={[styles.window, { top, height: floorY - top }]}
+          pointerEvents="box-none"
         >
-          <Text style={styles.name}>You</Text>
+          <Animated.View
+            style={[styles.fill, climbed]}
+            pointerEvents="box-none"
+          >
+            {friends.map((f, i) => (
+              <Row
+                key={f.overview.owner.userId}
+                friend={f}
+                data={data}
+                y={floorY - top - gap * (i + 2)}
+                nowMs={nowMs}
+                refresh={refresh}
+              />
+            ))}
+            <View
+              style={[styles.row, { top: floorY - top - gap + 3 }]}
+              pointerEvents="none"
+            >
+              <Text style={styles.name}>You</Text>
+            </View>
+          </Animated.View>
         </View>
       </Animated.View>
     </>
@@ -293,6 +321,17 @@ function Row({
 
 const useStyles = themedStyles((c) => ({
   fill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  // Lanes past either end stop at the title and the dates.
+  window: { position: "absolute", left: 0, right: 0, overflow: "hidden" },
+  more: {
+    position: "absolute",
+    left: 16,
+    height: 28,
+    minWidth: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
   handle: { position: "absolute", right: 16 },
   handleRow: {
     flexDirection: "row",

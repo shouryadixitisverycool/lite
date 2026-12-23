@@ -144,21 +144,26 @@ export default function ExerciseDetailsScreen() {
       {lift.failure && (
         <Unread failure={lift.failure} onRetry={() => void lift.refresh()} />
       )}
-      <View style={styles.bleed}>
-        <Lift
-          data={lift.data}
-          group={muscleGroup(exercise.primaryMuscles)}
-          unit={app.weightUnit}
-          nowMs={lift.nowMs}
-          width={width}
-          height={420}
-          range={range}
-          onRange={setRange}
-          onOpenSession={(workout) =>
-            router.push({ pathname: "/history/[id]", params: { id: workout } })
-          }
-        />
-      </View>
+      {(lift.data || !lift.failure) && (
+        <View style={styles.bleed}>
+          <Lift
+            data={lift.data}
+            group={muscleGroup(exercise.primaryMuscles)}
+            unit={app.weightUnit}
+            nowMs={lift.nowMs}
+            width={width}
+            height={420}
+            range={range}
+            onRange={setRange}
+            onOpenSession={(workout) =>
+              router.push({
+                pathname: "/history/[id]",
+                params: { id: workout },
+              })
+            }
+          />
+        </View>
+      )}
       <View style={styles.muscles}>
         {exercise.primaryMuscles.map((m) => (
           <Muscle key={m} muscle={m} main />

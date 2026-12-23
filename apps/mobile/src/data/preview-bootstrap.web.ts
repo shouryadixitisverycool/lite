@@ -10,7 +10,11 @@ import { seedFakeFriends } from "@/friends/dev-seed";
 import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
 import type { PreviewBootstrap } from "./preview-bootstrap";
-import { seedPreviewRoutines, seedPreviewYears } from "./preview-seed.web";
+import {
+  seedPreviewCrowd,
+  seedPreviewRoutines,
+  seedPreviewYears,
+} from "./preview-seed.web";
 
 const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
 const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
@@ -245,6 +249,8 @@ export async function bootstrapWebPreview(
     // `&empty=1` is a new account with friends, `&empty=all` one without.
     const empty = params.get("empty");
     if (empty !== "all") await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    // `&friends=8` adds that many more, to look at lanes that don't all fit.
+    await seedPreviewCrowd(tx, nowMs, Number(params.get("friends") ?? 0) || 0);
     if (!empty) {
       await seedPreviewYears(
         tx,

@@ -3,6 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { cycleChangedRows } from "@/sync/sync-loop";
 import { Alert } from "@/ui/alert";
 
 /** Why nothing has been read yet. */
@@ -27,13 +28,18 @@ export interface FocusedRead<T> {
 /**
  * Reads local rows while the screen is focused: on focus, after every sync
  * cycle (so a friend's pulled sets or an unfriend show), and every `clockMs`
- * while the app is active, if given. When the first read fails, `failure` says
+ * while the app is active, if given. `rowsOnly` skips the cycles that only
+ * push, one per logged set. When the first read fails, `failure` says
  * why so the page can offer another try; later failures alert once.
  * Re-runs whenever `read` changes, so keep it in a `useCallback`.
  */
 export function useFocusedRead<T>(
   read: (db: SqlDatabase, nowMs: number) => Promise<T>,
-  { errorTitle, clockMs }: { errorTitle: string; clockMs?: number },
+  {
+    errorTitle,
+    clockMs,
+    rowsOnly = false,
+  }: { errorTitle: string; clockMs?: number; rowsOnly?: boolean },
 ): FocusedRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
@@ -93,14 +99,15 @@ export function useFocusedRead<T>(
         s === "active" ? start() : stop(),
       );
       const unsubscribe = app.sync.engine.subscribe((e) => {
-        if (e.type === "cycle_succeeded") void refresh();
+        if (rowsOnly ? cycleChangedRows(e) : e.type === "cycle_succeeded")
+          void refresh();
       });
       return () => {
         stop();
         sub.remove();
         unsubscribe();
       };
-    }, [app, refresh, clockMs]),
+    }, [app, refresh, clockMs, rowsOnly]),
   );
 
   const refreshRef = useRef(refresh);

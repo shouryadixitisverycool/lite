@@ -12,6 +12,7 @@ import {
   anchorX,
   dayX,
   LEVEL,
+  laneClimb,
   lanePlace,
   lowerBound,
   nearestStop,
@@ -67,6 +68,18 @@ describe("camera", () => {
     const ys = [0, 1, 2, 3, 4].map((i) => lanePlace(i, 5, 1, 600, 150).y);
     expect(ys).toEqual([...ys].sort((a, b) => b - a));
     expect(Math.min(...ys)).toBeGreaterThan(150);
+  });
+  it("climbs to the lanes that don't fit, and nowhere when they all do", () => {
+    expect(laneClimb(4, 600, 150)).toBe(0);
+    const reach = laneClimb(12, 600, 150);
+    expect(lanePlace(11, 12, 1, 600, 150, 0).y).toBeLessThan(150);
+    const last = lanePlace(11, 12, 1, 600, 150, reach).y;
+    expect(last).toBeGreaterThan(150);
+    expect(last).toBeLessThanOrEqual(600);
+    // A flat timeline doesn't move, however far up you were.
+    expect(lanePlace(3, 12, 0, 600, 150, reach).y).toBe(
+      lanePlace(3, 12, 0, 600, 150, 0).y,
+    );
   });
   it("finds the tower under a finger", () => {
     const t = [1.4, 3.5].map((day) => ({ day }) as never);

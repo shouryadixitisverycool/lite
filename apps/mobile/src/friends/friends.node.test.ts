@@ -8,6 +8,7 @@ import {
 import { expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { readTowers } from "../scene/timeline-data";
 import { seedFakeFriends } from "./dev-seed";
 
 const ME = "0193c8a1-0000-7000-8000-000000000001";
@@ -81,4 +82,72 @@ it("keeps friends that a pull already brought", async () => {
     "Noa",
     "Ria",
   ]);
+});
+
+it("stands a workout on the timeline before its first set is logged", async () => {
+  const db = expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:")));
+  const store = await SqliteSyncStore.open(db);
+  const ria = "0193c8a1-0000-7000-8000-000000000002";
+  const startedAt = "2026-06-15T12:00:00.000Z";
+  const row = { ownerId: ria, syncError: false };
+  const workout = {
+    ...row,
+    updatedAt: startedAt,
+    title: "Push",
+    notes: null,
+    startedAt,
+    finishedAt: null,
+    routineId: null,
+    source: "app" as const,
+  };
+  const at = (n: number) => `0193c8a1-0000-7000-8000-0000000001${n}0`;
+  const read = () => store.read((d) => readTowers(d, ria, new Map()));
+  await store.transaction((tx) => tx.upsertWorkout({ ...workout, id: at(1) }));
+  expect(await read()).toMatchObject([
+    { id: at(1), live: true, sets: 0, segments: [] },
+  ]);
+
+  await store.transaction(async (tx) => {
+    await tx.upsertEntry({
+      ...row,
+      id: at(2),
+      workoutId: at(1),
+      exerciseId: "fd716110-6a09-5a37-9f80-4fe1cfcb8e15",
+      position: 0,
+      supersetGroup: null,
+      restSeconds: null,
+      notes: null,
+    });
+    for (const [position, completedAt] of [startedAt, null].entries())
+      await tx.upsertSet({
+        ...row,
+        id: at(3 + position),
+        workoutId: at(1),
+        entryId: at(2),
+        position,
+        type: "normal",
+        weightG: 60_000,
+        reps: 5,
+        durationS: null,
+        distanceM: null,
+        rpe: null,
+        completedAt,
+        prKinds: [],
+      });
+  });
+  expect(await read()).toMatchObject([
+    { sets: 1, volumeG: 300_000, segments: [{ sets: 1, open: 1 }] },
+  ]);
+
+  // Once it's finished, a set nobody did doesn't count.
+  await store.transaction((tx) =>
+    tx.upsertWorkout({
+      ...workout,
+      id: at(1),
+      finishedAt: "2026-06-15T13:00:00.000Z",
+    }),
+  );
+  const [done] = await read();
+  expect(done).toMatchObject({ live: false, sets: 1 });
+  expect(done?.segments[0]?.open).toBeUndefined();
 });

@@ -1,5 +1,6 @@
 import {
   Canvas,
+  ClipOp,
   createPicture,
   Picture,
   type SkCanvas,
@@ -17,6 +18,7 @@ import {
   anchorX,
   dayX,
   type Lane,
+  laneClimb,
   lanePlace,
   lowerBound,
   pixelsPerDay,
@@ -74,6 +76,7 @@ export const Timeline = memo(function Timeline({
   cam,
   level,
   tilt,
+  climb,
   width,
   height,
   floorY,
@@ -92,6 +95,8 @@ export const Timeline = memo(function Timeline({
   cam: SharedValue<number>;
   level: SharedValue<number>;
   tilt: SharedValue<number>;
+  /** How far up past the front lanes you've gone. */
+  climb: SharedValue<number>;
   width: number;
   height: number;
   floorY: number;
@@ -120,6 +125,7 @@ export const Timeline = memo(function Timeline({
     const L = level.value;
     const at = cam.value;
     const u = tilt.value;
+    const up = climb.value;
     const ppd = pixelsPerDay(L, width);
     const slab = slabHeight(L, near);
     const eyeX = width / 2;
@@ -153,7 +159,7 @@ export const Timeline = memo(function Timeline({
       }
 
       // Today: the tile the next workout will stand on.
-      {
+      if (up < 1) {
         const w = Math.max(3, ppd * 0.72);
         const x = ax + (home - at) * ppd;
         const b = Skia.PathBuilder.Make();
@@ -167,8 +173,19 @@ export const Timeline = memo(function Timeline({
 
       // Days fuse into weeks on the way out.
       const fuse = Math.min(1, Math.max(0, (L - 3.3) / 0.35));
+      // More lanes than fit: the ones off either end mustn't cover the title
+      // or the dates.
+      const cut = u > 0.02 && laneClimb(lanes.length, floorY, top) > 0;
+      if (cut) {
+        canvas.save();
+        canvas.clipRect(
+          Skia.XYWHRect(0, top * u, width, floorY + 1 - top * u),
+          ClipOp.Intersect,
+          false,
+        );
+      }
       for (let i = lanes.length - 1; i >= 0; i--) {
-        const p = lanePlace(i, lanes.length, u, floorY, top);
+        const p = lanePlace(i, lanes.length, u, floorY, top, up);
         // From far out the lanes behind would slide off their dates. Raising
         // them lines the days up, so that's where they show.
         const behind = i === 0 ? 1 : 1 - fuse * (1 - u);
@@ -198,6 +215,7 @@ export const Timeline = memo(function Timeline({
             slab: weekSlab,
           });
       }
+      if (cut) canvas.restore();
 
       // Plans: hollow, because nobody has lifted them yet.
       const planned = 1 - Math.min(1, far * 3);

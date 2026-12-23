@@ -61,6 +61,7 @@ import {
   WEIGHT_PX,
 } from "./block-size";
 import { drawBox, makeBrushes, quad, stroke } from "./draw";
+import { usePinch } from "./pinch";
 import { SKYLINE_HEIGHT } from "./skyline";
 
 /** How high a block hangs for a long rest. */
@@ -88,6 +89,7 @@ export const Stage = memo(function Stage({
   top,
   bestG,
   onMore,
+  here,
 }: {
   session: Session;
   set: LiveSet;
@@ -101,6 +103,8 @@ export const Stage = memo(function Stage({
   /** The heaviest this lift has ever been. The ceiling. */
   bestG: number | null;
   onMore: () => void;
+  /** False once you've zoomed away from the set. */
+  here: boolean;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -206,6 +210,15 @@ export const Stage = memo(function Stage({
     [session, set, saved.grams, saved.reps],
   );
 
+  // Zooming away with the pad open keeps what you typed.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(() => {
+    if (here || pad === null) return;
+    commit(draftRef.current);
+    setPad(null);
+  }, [here, pad, commit]);
+
   // The key stays put while the sets change under it, so the second half of a
   // double tap would land on the next set.
   const tossed = useRef(Number.NEGATIVE_INFINITY);
@@ -282,17 +295,29 @@ export const Stage = memo(function Stage({
     [],
   );
 
+  const { pinch, pinching } = usePinch();
   const axis = useSharedValue<"x" | "y" | "none">("none");
-  const block = useMemo(
-    () =>
+  // Two fingers on two parts of the screen are a pinch, whatever each one is
+  // on. A drag that turns into one lets go of the block.
+  const spoiled = useSharedValue(false);
+  const blocks = useMemo(() => {
+    const drag = () =>
       Gesture.Pan()
         .maxPointers(1)
         .minDistance(8)
+        .simultaneousWithExternalGesture(pinch)
         .onStart(() => {
           axis.value = "none";
+          spoiled.value = false;
           runOnJS(jsBegin)();
         })
         .onUpdate((e) => {
+          if (spoiled.value) return;
+          if (pinching.value) {
+            spoiled.value = true;
+            runOnJS(jsRelease)("none");
+            return;
+          }
           if (axis.value === "none") {
             if (Math.hypot(e.translationX, e.translationY) < 12) return;
             axis.value =
@@ -305,10 +330,11 @@ export const Stage = memo(function Stage({
         })
         // A second finger or the system took over: leave the numbers alone.
         .onEnd((_, kept) => {
-          runOnJS(jsRelease)(kept ? axis.value : "none");
-        }),
-    [axis, jsBegin, jsPull, jsRelease],
-  );
+          runOnJS(jsRelease)(kept && !spoiled.value ? axis.value : "none");
+        });
+    // One each for the air around the block and the numbers on it.
+    return { air: drag(), face: drag() };
+  }, [axis, spoiled, pinch, pinching, jsBegin, jsPull, jsRelease]);
 
   // ---- The throw: push the key up and the block comes with it. ----
   const tossJs = useRef(toss);
@@ -327,20 +353,26 @@ export const Stage = memo(function Stage({
       Gesture.Pan()
         .maxPointers(1)
         .activeOffsetY([-8, 8])
+        .simultaneousWithExternalGesture(pinch)
+        .onStart(() => {
+          spoiled.value = false;
+        })
         .onUpdate((e) => {
-          if (isDone) back.value = Math.max(0, e.translationY);
+          if (pinching.value) spoiled.value = true;
+          if (spoiled.value) push.value = back.value = 0;
+          else if (isDone) back.value = Math.max(0, e.translationY);
           else push.value = Math.max(0, -e.translationY);
         })
         .onEnd((e, done) => {
           // Taken over by the system or a second finger, it isn't a throw.
-          if (!done) return;
+          if (!done || spoiled.value) return;
           if (isDone ? e.translationY > UNDO_PX : isThrow(e)) runOnJS(jsToss)();
         })
         .onFinalize(() => {
           push.value = withSpring(0, SPRING);
           back.value = withSpring(0, SPRING);
         }),
-    [isDone, push, back, jsToss],
+    [isDone, push, back, jsToss, pinch, pinching, spoiled],
   );
   const shoveStyle = useAnimatedStyle(() => ({
     transform: [
@@ -405,22 +437,23 @@ export const Stage = memo(function Stage({
   const onGapBegin = useCallback(() => gapJs.current.gapBegin(), []);
   const onGapPull = useCallback((d: number) => gapJs.current.gapPull(d), []);
   const onGapEnd = useCallback(() => gapJs.current.gapEnd(), []);
-  const gap = useMemo(
-    () =>
+  const gaps = useMemo(() => {
+    const drag = () =>
       Gesture.Pan()
         .maxPointers(1)
         .minDistance(8)
+        .simultaneousWithExternalGesture(pinch)
         .onStart(() => {
           runOnJS(onGapBegin)();
         })
         .onUpdate((e) => {
-          runOnJS(onGapPull)(e.translationY);
+          if (!pinching.value) runOnJS(onGapPull)(e.translationY);
         })
         .onFinalize(() => {
           runOnJS(onGapEnd)();
-        }),
-    [onGapBegin, onGapPull, onGapEnd],
-  );
+        });
+    return { air: drag(), clock: drag() };
+  }, [pinch, pinching, onGapBegin, onGapPull, onGapEnd]);
 
   // ---- Drawing ----
   const brushes = useMemo(() => {
@@ -634,7 +667,7 @@ export const Stage = memo(function Stage({
         <Picture picture={picture} />
       </Canvas>
 
-      <GestureDetector gesture={block}>
+      <GestureDetector gesture={blocks.air}>
         <View
           style={{
             position: "absolute",
@@ -648,7 +681,7 @@ export const Stage = memo(function Stage({
       </GestureDetector>
 
       <Animated.View style={[styles.face, face]} pointerEvents="box-none">
-        <GestureDetector gesture={block}>
+        <GestureDetector gesture={blocks.face}>
           <View style={styles.numbers} collapsable={false}>
             <Pressable
               onPress={() => setPad("weight")}
@@ -743,7 +776,7 @@ export const Stage = memo(function Stage({
       )}
 
       {pad === null ? (
-        <GestureDetector gesture={gap}>
+        <GestureDetector gesture={gaps.air}>
           <Animated.View
             style={[
               {
@@ -761,7 +794,7 @@ export const Stage = memo(function Stage({
 
       {pad === null ? (
         <View style={styles.dock} pointerEvents="box-none">
-          <GestureDetector gesture={gap}>
+          <GestureDetector gesture={gaps.clock}>
             <View style={styles.rest} collapsable={false}>
               <Pressable
                 onPress={() => {

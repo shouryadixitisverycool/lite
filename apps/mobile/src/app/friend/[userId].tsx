@@ -93,7 +93,7 @@ export default function FriendProfileScreen() {
   const today = Math.floor(localDay(nowMs || Date.now())) + 0.5;
   const cam = useSharedValue(today - 15);
   const level = useSharedValue(3.72);
-  const tilt = useSharedValue(0);
+  const flat = useSharedValue(0);
   const done = useMemo(
     () => (data?.towers ?? []).filter((t) => !t.live),
     [data],
@@ -217,7 +217,8 @@ export default function FriendProfileScreen() {
           home={today}
           cam={cam}
           level={level}
-          tilt={tilt}
+          tilt={flat}
+          climb={flat}
           width={width}
           height={250}
           floorY={186}

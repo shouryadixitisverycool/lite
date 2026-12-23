@@ -38,6 +38,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useActive } from "@/workout/session";
 import { ActiveLayers } from "./active-layers";
 import { Lanes } from "./lanes";
+import { PinchContext } from "./pinch";
 import { PlanCards } from "./plan-cards";
 import { readSpace, type SpaceData } from "./space-data";
 import { STAGE_DOCK } from "./stage";
@@ -53,6 +54,8 @@ import {
 import {
   anchorX,
   LEVEL,
+  laneClimb,
+  laneGap,
   lanePlace,
   nearestStop,
   pixelsPerDay,
@@ -63,6 +66,8 @@ import {
 
 /** Live friends' clocks count minutes. */
 const CLOCK_MS = 30_000;
+/** How far you pull to bring the lanes all the way up. */
+const RISE = 300;
 
 /** Places a link can open the space at. */
 export type Place = "week" | "year" | "plans" | "us" | "set";
@@ -101,7 +106,11 @@ export function SpaceScreen() {
     failure,
     nowMs,
     refresh,
-  } = useFocusedRead(read, { errorTitle: "Couldn't load your training" });
+  } = useFocusedRead(read, {
+    errorTitle: "Couldn't load your training",
+    // Logging a set only pushes. The live tower has it already.
+    rowsOnly: true,
+  });
   const landed = got?.landed;
   useEffect(() => landed?.(), [landed]);
   const data = got?.data;
@@ -118,6 +127,13 @@ export function SpaceScreen() {
   const level = useSharedValue<number>(training ? LEVEL.set : LEVEL.week);
   const cam = useSharedValue(today);
   const tilt = useSharedValue(0);
+  // Up past the front lanes, when there are more people than fit.
+  const climb = useSharedValue(0);
+  // The stop the zoom is on its way to, so a second Back counts from there.
+  const aim = useRef<number>(training ? LEVEL.set : LEVEL.week);
+  const setAim = useCallback((l: number) => {
+    aim.current = l;
+  }, []);
   const sceneH = height - insets.bottom - LENS_HEIGHT - 20;
   const floorY = sceneH - STAGE_DOCK - 54;
   const top = insets.top + 150;
@@ -160,29 +176,34 @@ export function SpaceScreen() {
   // right edge. Lowering returns to where you were, unless you moved since.
   const kept = useSharedValue<number | null>(null);
   const raise = useCallback(
-    (on: boolean, from = level.value) => {
+    // `here` is for callers that moved the camera in the same breath: on the
+    // phone those writes land later than this reads.
+    (on: boolean, from = level.value, here?: number) => {
       "worklet";
       const go = (to: number) =>
         still ? withTiming(to, { duration: 0 }) : withSpring(to, SPRING);
       tilt.value = go(on ? 1 : 0);
-      if (on && kept.value === null) {
-        kept.value = cam.value;
+      if (!on) climb.value = go(0);
+      if (on && (here !== undefined || kept.value === null)) {
+        const at = here ?? cam.value;
+        kept.value = at;
         // Out at a year today is there already.
         const back =
           Math.max(0, width * 0.8 - anchorX(from, width)) /
           pixelsPerDay(from, width);
-        cam.value = go(Math.min(cam.value, today - back));
+        cam.value = go(Math.min(at, today - back));
       } else if (!on && kept.value !== null) {
         cam.value = go(kept.value);
         kept.value = null;
       }
     },
-    [still, tilt, kept, cam, level, width, today],
+    [still, tilt, climb, kept, cam, level, width, today],
   );
   const goTo = useCallback(
     (l: number) => {
       // Up close there's only you, so nothing may stay raised behind it.
       if (l < LEVEL.week && tilt.value > 0) raise(false);
+      aim.current = l;
       move(level, l);
     },
     [move, level, tilt, raise],
@@ -191,15 +212,27 @@ export function SpaceScreen() {
   // ---- What's in the space ----
   const hidden = useHiddenFriends();
   const past = data?.mine ?? NO_TOWERS;
-  const mine = useMemo(() => {
-    if (!session) return past;
-    const { view, entries, volumeG } = session;
-    const read = past.find((t) => t.id === view.id);
-    return [
-      ...past.filter((t) => t !== read),
-      liveTower(view, entries, volumeG, read?.claps ?? 0),
-    ].sort((a, b) => a.startedMs - b.startedMs);
-  }, [past, session]);
+  const asRead = past.find((t) => t.id === openId);
+  const live = session
+    ? liveTower(
+        session.view,
+        session.entries,
+        session.volumeG,
+        asRead?.claps ?? 0,
+      )
+    : null;
+  // Most of what happens in a set leaves its tower as it was.
+  const liveKey = JSON.stringify(live);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `live` is new every render, its contents aren't
+  const mine = useMemo(
+    () =>
+      live
+        ? [...past.filter((t) => t.id !== live.id), live].sort(
+            (a, b) => a.startedMs - b.startedMs,
+          )
+        : past,
+    [past, liveKey],
+  );
   // Where "today" is: on the open workout, else on today's last one, else on
   // the empty tile where the next one will stand.
   const home = useMemo(
@@ -224,6 +257,11 @@ export function SpaceScreen() {
     [mine],
   );
   const plans = data?.plans.plans ?? NO_PLANS;
+  const reach = laneClimb(lanes.length, floorY, top);
+  const gap = laneGap(lanes.length, floorY, top);
+  useEffect(() => {
+    if (climb.value > reach) climb.value = reach;
+  }, [climb, reach]);
   // Slabs as thick as they can be with the tallest tower still under the title.
   const slab = useMemo(() => {
     const most = Math.max(
@@ -279,16 +317,34 @@ export function SpaceScreen() {
     else move(cam, to);
   }, [stopList, focusDay, home, data, move, cam, tilt, kept, onFocus]);
 
+  // The open workout grows out of the middle of the screen, so its tower has
+  // to be there.
+  const dive = useCallback(
+    (l: number) => {
+      move(cam, home);
+      goTo(l);
+    },
+    [move, cam, home, goTo],
+  );
+
   // ---- Arriving ----
+  // A new friend's name stays up until you lower the lanes.
+  const [greeting, setGreeting] = useState(added);
+  const wasUp = useRef(false);
+  useEffect(() => {
+    if (wasUp.current && !up) setGreeting(undefined);
+    wasUp.current = up;
+  }, [up]);
   const place = `${at ?? ""}:${n ?? ""}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a link moves the camera once
   useEffect(() => {
     if (!at) return;
-    if (at === "set") return training ? goTo(LEVEL.set) : undefined;
+    setGreeting(added);
+    if (at === "set") return training ? dive(LEVEL.set) : undefined;
     goTo(at === "year" ? LEVEL.year : LEVEL.week);
     kept.value = null;
     cam.value = home;
-    if (at === "us") return raise(true, LEVEL.week);
+    if (at === "us") return raise(true, LEVEL.week, home);
     move(tilt, 0);
     if (at !== "plans") return;
     onFocus(planDay(today, 0), true);
@@ -308,13 +364,13 @@ export function SpaceScreen() {
     hadSets.current = hasSets;
     if (before === workoutId) {
       // The first exercise went into an empty workout: on to its first set.
-      if (first && workoutId !== null) move(level, LEVEL.set);
+      if (first && workoutId !== null) goTo(LEVEL.set);
       return;
     }
     if (workoutId === null) {
       // Nothing open at launch: stay where the link pointed.
       if (before === undefined) return;
-      move(level, LEVEL.week);
+      goTo(LEVEL.week);
       move(cam, home);
       return;
     }
@@ -322,9 +378,13 @@ export function SpaceScreen() {
     if (before === undefined && at && at !== "set") return;
     // Already open at launch: just be there. Opened now: dive in.
     const to = hasSets ? LEVEL.set : LEVEL.session;
-    if (before === undefined) level.value = to;
-    else move(level, to);
+    if (before === undefined) {
+      aim.current = to;
+      level.value = to;
+      cam.value = home;
+    } else dive(to);
     tilt.value = 0;
+    climb.value = 0;
     kept.value = null;
   }, [
     active.session,
@@ -333,9 +393,12 @@ export function SpaceScreen() {
     level,
     cam,
     tilt,
+    climb,
     kept,
     home,
     move,
+    goTo,
+    dive,
     at,
   ]);
 
@@ -352,17 +415,25 @@ export function SpaceScreen() {
         raise(false);
         return true;
       }
-      const l = Math.round(level.value);
+      // Between two stops, the next one out. Nearly at a year is a year.
+      const l = Math.floor(aim.current + 0.25);
       if (l >= LEVEL.year) return false;
       goTo(l + 1);
       return true;
-    }, [tilt, level, raise, goTo]),
+    }, [tilt, raise, goTo]),
   );
 
   // ---- Opening a workout from its tower ----
   const towerRect = useCallback(
     (t: Tower, lane: number) => {
-      const p = lanePlace(lane, lanes.length, tilt.value, floorY, top);
+      const p = lanePlace(
+        lane,
+        lanes.length,
+        tilt.value,
+        floorY,
+        top,
+        climb.value,
+      );
       const depth = p.scale + (1 - p.scale) * tilt.value;
       const ppd = pixelsPerDay(level.value, width);
       const w = Math.max(6, ppd * 0.66 * p.wide);
@@ -377,24 +448,53 @@ export function SpaceScreen() {
         h: Math.max(12, h),
       };
     },
-    [lanes.length, tilt, floorY, top, level, width, cam, slab],
+    [lanes.length, tilt, climb, floorY, top, level, width, cam, slab],
   );
   const openMine = useCallback(
     (t: Tower) => {
-      if (t.live) return goTo(LEVEL.set);
+      if (t.live) return dive(LEVEL.set);
       Haptic.zoomIn();
       setOrigin(towerRect(t, 0));
       router.push({ pathname: "/history/[id]", params: { id: t.id } });
     },
-    [goTo, router, towerRect],
+    [dive, router, towerRect],
   );
+  // Close to a week, going in means going into whatever the camera is on: a
+  // past workout, a plan, or the one that's open.
+  const door = !focus?.live;
+  const enter = useCallback(() => {
+    goTo(LEVEL.week);
+    if (focus) return openMine(focus);
+    const i = plans.findIndex((_, i) => planDay(today, i) === focusDay);
+    const plan = plans[i];
+    if (!plan) return;
+    Haptic.zoomIn();
+    const h = plan.sets * slab;
+    setOrigin({ x: width / 2 - 38, y: floorY - h, w: 76, h });
+    router.push({ pathname: "/routines/edit", params: { id: plan.id } });
+  }, [
+    goTo,
+    focus,
+    openMine,
+    plans,
+    today,
+    focusDay,
+    slab,
+    width,
+    floorY,
+    router,
+  ]);
   const go = useCallback(
     (l: number) => {
-      if (training || l >= LEVEL.week) return goTo(l);
-      goTo(LEVEL.week);
-      if (focus) openMine(focus);
+      if (l >= LEVEL.week) return goTo(l);
+      if (!training) return enter();
+      // From further out, Session is the workout you're looking at. The set
+      // and the lift are only ever the open one's.
+      if (zone < LEVEL.week) return goTo(l);
+      if (l === LEVEL.session && focus && !focus.live) return enter();
+      dive(l);
     },
-    [training, goTo, focus, openMine],
+    [training, goTo, enter, zone, focus, dive],
   );
 
   const tapAt = useCallback(
@@ -404,10 +504,17 @@ export function SpaceScreen() {
       let lane = 0;
       if (tilt.value > 0.5)
         for (let i = 0; i < lanes.length; i++) {
-          const p = lanePlace(i, lanes.length, 1, floorY, top);
+          const p = lanePlace(i, lanes.length, 1, floorY, top, climb.value);
           if (y <= p.y + 14) lane = i;
         }
-      const p = lanePlace(lane, lanes.length, tilt.value, floorY, top);
+      const p = lanePlace(
+        lane,
+        lanes.length,
+        tilt.value,
+        floorY,
+        top,
+        climb.value,
+      );
       const depth = p.scale + (1 - p.scale) * tilt.value;
       const day = cam.value + (x - anchorX(level.value, width)) / (ppd * depth);
       const list = lanes[lane] ?? NO_TOWERS;
@@ -433,6 +540,7 @@ export function SpaceScreen() {
       level,
       width,
       tilt,
+      climb,
       floorY,
       top,
       cam,
@@ -452,6 +560,11 @@ export function SpaceScreen() {
   const people = friends.length > 0;
   const timelineOn = zone >= LEVEL.week;
   const farOut = zone >= LEVEL.year;
+  // In a browser the finger that ends a drag also clicks.
+  const dragged = useRef(false);
+  const onDrag = useCallback(() => {
+    dragged.current = true;
+  }, []);
   const pan = useMemo(
     () =>
       Gesture.Pan()
@@ -460,6 +573,7 @@ export function SpaceScreen() {
         .enabled(timelineOn)
         .onStart(() => {
           axis.value = "";
+          runOnJS(onDrag)();
         })
         .onUpdate((e) => {
           if (axis.value === "") {
@@ -467,7 +581,8 @@ export function SpaceScreen() {
             if (Math.hypot(e.translationX, e.translationY) < 3) return;
             axis.value =
               Math.abs(e.translationX) >= Math.abs(e.translationY) ? "x" : "y";
-            from.value = axis.value === "x" ? cam.value : tilt.value;
+            from.value =
+              axis.value === "x" ? cam.value : tilt.value * RISE + climb.value;
           }
           if (axis.value === "x") {
             const d =
@@ -478,11 +593,21 @@ export function SpaceScreen() {
                 : d > lastStop
                   ? lastStop + (d - lastStop) * 0.3
                   : d;
-          } else
+          } else {
+            // One long pull: the lanes come up, then you climb past them.
+            const v = from.value + e.translationY;
             tilt.value = Math.min(
-              1.08,
-              Math.max(-0.05, from.value + e.translationY / 300),
+              reach > 0 ? 1 : 1.08,
+              Math.max(-0.05, v / RISE),
             );
+            const over = Math.max(0, v - RISE);
+            climb.value =
+              reach === 0
+                ? 0
+                : over > reach
+                  ? reach + (over - reach) * 0.3
+                  : over;
+          }
         })
         .onEnd((e) => {
           if (axis.value === "x") {
@@ -502,6 +627,15 @@ export function SpaceScreen() {
               velocity: v,
             });
           } else if (axis.value === "y") {
+            if (climb.value > 0) {
+              const to =
+                Math.round((climb.value + e.velocityY * 0.2) / gap) * gap;
+              climb.value = withSpring(
+                Math.min(reach, Math.max(0, to)),
+                SPRING,
+              );
+              return;
+            }
             raise(tilt.value + e.velocityY / 1400 > 0.5);
           }
         }),
@@ -519,6 +653,10 @@ export function SpaceScreen() {
       raise,
       kept,
       today,
+      climb,
+      reach,
+      gap,
+      onDrag,
     ],
   );
   // The timeline is a drawing, so a screen reader walks it from the title.
@@ -533,48 +671,56 @@ export function SpaceScreen() {
     if (to !== undefined) move(cam, to);
   };
   const min = training ? LEVEL.set : focus ? LEVEL.session : LEVEL.week;
-  const goRef = useRef(go);
-  goRef.current = go;
-  const settle = useCallback((l: number) => goRef.current(l), []);
+  const js = useRef({ go, enter });
+  js.current = { go, enter };
+  const settle = useCallback((l: number) => js.current.go(l), []);
+  const goIn = useCallback(() => js.current.enter(), []);
+  const wanted = useSharedValue(0);
+  const pinching = useSharedValue(false);
   const pinch = useMemo(
     () =>
       Gesture.Pinch()
         .onStart(() => {
+          pinching.value = true;
           from.value = level.value;
+          runOnJS(onDrag)();
         })
         .onUpdate((e) => {
           const l = from.value - Math.log2(Math.max(0.05, e.scale)) * 1.15;
-          const lo = training ? 0 : 2.6;
+          wanted.value = l;
+          // Only the open workout has something nearer than a week. Anything
+          // else opens when you let go.
+          const lo = from.value > 2.5 && door ? 2.75 : 0;
           level.value =
-            l < lo ? lo - (lo - l) * 0.2 : l > 4.6 ? 4.6 + (l - 4.6) * 0.2 : l;
+            l < lo
+              ? lo - (lo - l) * (lo > 0 ? 0.1 : 0.2)
+              : l > 4.6
+                ? 4.6 + (l - 4.6) * 0.2
+                : l;
         })
         .onEnd((e) => {
-          const l = level.value - e.velocity * 0.12;
+          const l = wanted.value - e.velocity * 0.12;
+          if (from.value > 2.5 && door && l < 2.6) {
+            // All the way in from a year stops at the week first.
+            if (from.value < 3.4) runOnJS(goIn)();
+            else runOnJS(settle)(LEVEL.week);
+            return;
+          }
           // Between a week and a year every scale is useful, so it stays put.
           if (l > 3.2 && l < 4.6) {
             level.value = withSpring(l, SPRING);
+            runOnJS(setAim)(l);
             return;
           }
-          runOnJS(settle)(
-            Math.min(4.6, Math.max(training ? 0 : 2, Math.round(l))),
-          );
+          runOnJS(settle)(Math.min(4.6, Math.max(0, Math.round(l))));
+        })
+        .onFinalize(() => {
+          pinching.value = false;
         }),
-    [from, level, settle, training],
+    [from, level, settle, goIn, door, wanted, pinching, setAim, onDrag],
   );
-  const tap = useMemo(
-    () =>
-      Gesture.Tap()
-        .enabled(timelineOn)
-        .maxDuration(260)
-        .onEnd((e) => {
-          runOnJS(tapAt)(e.x, e.y);
-        }),
-    [timelineOn, tapAt],
-  );
-  const hands = useMemo(
-    () => Gesture.Simultaneous(pinch, Gesture.Exclusive(pan, tap)),
-    [pinch, pan, tap],
-  );
+  const hands = useMemo(() => Gesture.Simultaneous(pinch, pan), [pinch, pan]);
+  const space = useMemo(() => ({ pinch, pinching }), [pinch, pinching]);
 
   // ---- The seam between the open workout and its tower ----
   const seam = useSharedValue<Joint>({
@@ -621,10 +767,27 @@ export function SpaceScreen() {
             cam={cam}
             level={level}
             tilt={tilt}
+            climb={climb}
             width={width}
             height={height}
             floorY={floorY}
             top={top}
+          />
+          {/* Over the drawing, under everything you can press. A tap gesture
+              around it all would take those presses away on Android. */}
+          <Pressable
+            style={styles.fill}
+            onPressIn={() => {
+              dragged.current = false;
+            }}
+            onPress={(e) => {
+              if (!dragged.current)
+                tapAt(e.nativeEvent.pageX, e.nativeEvent.pageY);
+            }}
+            accessible={false}
+            focusable={false}
+            aria-hidden
+            importantForAccessibility="no"
           />
           <PlanCards
             plans={data.plans}
@@ -649,13 +812,24 @@ export function SpaceScreen() {
             top={insets.top}
             onOpen={(t) => (farOut ? goTo(LEVEL.week) : openMine(t))}
             onStep={step}
-            added={added}
+            added={greeting}
             people={people}
           />
           <Lanes
             friends={friends}
             data={data}
             tilt={tilt}
+            climb={climb}
+            onClimb={() => {
+              Haptic.zoomOut();
+              const page = Math.floor((floorY - top) / gap) * gap;
+              move(
+                climb,
+                climb.value > reach - 1
+                  ? 0
+                  : Math.min(reach, climb.value + page),
+              );
+            }}
             up={up}
             floorY={floorY}
             top={top}
@@ -672,7 +846,7 @@ export function SpaceScreen() {
             up={up}
             canStart={active.session === null}
             onStart={() => void active.start()}
-            onReturn={() => goTo(LEVEL.set)}
+            onReturn={() => dive(LEVEL.set)}
             onToday={
               Math.abs(focusDay - home) > 0.01
                 ? () => {
@@ -686,19 +860,21 @@ export function SpaceScreen() {
         </Animated.View>
 
         {session && (
-          <ActiveLayers
-            session={session}
-            rest={active.rest}
-            setRest={active.setRest}
-            level={level}
-            zone={zone}
-            seam={seam}
-            width={width}
-            height={height}
-            sceneH={sceneH}
-            insetTop={insets.top}
-            goTo={goTo}
-          />
+          <PinchContext.Provider value={space}>
+            <ActiveLayers
+              session={session}
+              rest={active.rest}
+              setRest={active.setRest}
+              level={level}
+              zone={zone}
+              seam={seam}
+              width={width}
+              height={height}
+              sceneH={sceneH}
+              insetTop={insets.top}
+              goTo={goTo}
+            />
+          </PinchContext.Provider>
         )}
 
         <View style={[styles.lens, { bottom: insets.bottom + 10 }]}>

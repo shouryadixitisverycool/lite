@@ -45,16 +45,64 @@ const SPLIT: { title: string; lifts: [string, number, number, number][] }[] = [
   },
 ];
 
-/** Three or four sessions a week, going back from 60 days ago, getting stronger with the odd gap. */
+const CROWD = [
+  "Ari",
+  "Bo",
+  "Cleo",
+  "Dov",
+  "Esme",
+  "Finn",
+  "Gia",
+  "Hugo",
+  "Ines",
+];
+
+/** More friends than fit on the screen. The first has just opened a workout and logged nothing. */
+export async function seedPreviewCrowd(
+  tx: SyncStoreTx,
+  nowMs: number,
+  count: number,
+): Promise<void> {
+  const people = CROWD.slice(0, count).map((displayName, i) => ({
+    userId: id("0d", i + 1),
+    self: false,
+    displayName,
+    friendsSince: new Date(nowMs - (30 + i) * DAY).toISOString(),
+  }));
+  const { owners } = await tx.getMetadata();
+  await tx.setMetadata({ owners: [...owners, ...people] });
+  for (const [i, { userId }] of people.entries())
+    await seedPreviewYears(tx, userId, nowMs, 0.3, {
+      from: 1 + (i % 4),
+      first: (i + 1) * 100_000,
+    });
+  const starter = people[0];
+  if (!starter) return;
+  const startedAt = new Date(nowMs - 4 * 60_000).toISOString();
+  await tx.upsertWorkout({
+    id: id("0d", 100),
+    ownerId: starter.userId,
+    updatedAt: startedAt,
+    title: "Push",
+    notes: null,
+    startedAt,
+    finishedAt: null,
+    routineId: null,
+    source: "app",
+    syncError: false,
+  });
+}
+
+/** Three or four sessions a week, going back from `from` days ago, getting stronger with the odd gap. */
 export async function seedPreviewYears(
   tx: SyncStoreTx,
   ownerId: Uuid,
   nowMs: number,
   years: number,
+  { from = 60, first = 0 }: { from?: number; first?: number } = {},
 ): Promise<void> {
-  const from = 60;
   const to = Math.round(years * 365);
-  let n = 0;
+  let n = first;
   let k = 0;
   for (let back = from; back < to; ) {
     const day = SPLIT[k % SPLIT.length];

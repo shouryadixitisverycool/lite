@@ -34,6 +34,7 @@ import {
 import { shortDateLabel, signed } from "@/history/logic";
 import { Key } from "@/space/key";
 import { BLOCK_INK, GROUPS, type MuscleGroup } from "@/space/muscles";
+import { Unread } from "@/space/page";
 import { SPRING, useStill } from "@/space/reduce-motion";
 import type { BlockSet } from "@/space/set-block";
 import { Haptic } from "@/ui/haptic";
@@ -191,9 +192,12 @@ export const Lift = memo(function Lift({
       y: floorY - tall * 1.15,
       k: 0.09,
     };
+    // The floor runs back to where the last row stands.
+    const back =
+      Math.max(0, floorY - eye.y) * (1 - 1 / (1 + (rows.length - 1) * 0.24));
     return createPicture((canvas) => {
       canvas.drawRect(
-        Skia.XYWHRect(0, floorY - 60 * facing - 14, width, height),
+        Skia.XYWHRect(0, floorY - back * facing - 14, width, height),
         brushes.floor,
       );
       const h = brushes.hues[hue];
@@ -283,6 +287,7 @@ export const Lift = memo(function Lift({
   const drag = useMemo(
     () =>
       Gesture.Pan()
+        .maxPointers(1)
         .activeOffsetX([-10, 10])
         .failOffsetY([-14, 14])
         .onStart((e) => {
@@ -317,7 +322,12 @@ export const Lift = memo(function Lift({
   );
   const gesture = useMemo(() => Gesture.Race(drag, tap), [drag, tap]);
 
-  if (!data) return <View style={{ width, height }} />;
+  if (!data)
+    return (
+      <View style={{ width, height, justifyContent: "center" }}>
+        <Unread failure={null} onRetry={() => {}} />
+      </View>
+    );
   const { summary } = data.progress;
   const change = rangeChange(series.map((s) => s.value));
   const empty = summary.totalSessions === 0 && !front?.length;

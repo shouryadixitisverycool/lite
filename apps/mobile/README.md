@@ -71,6 +71,7 @@ On web, the app always runs on an in-memory `sql.js` SQLite database (data reset
   - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
   - `http://localhost:8081/settings/import-hevy?preview=1` (Hevy import)
   - `&years=3` seeds that many years of your own workouts, up to 10. The default is 1.
+  - `&friends=8` adds that many more friends, up to 9, so their lanes don't all fit on the screen.
   - `&empty=1` is a new account with friends. `&empty=all` is a new account without any.
 - **Whole session:** start with `EXPO_PUBLIC_WEB_PREVIEW=1 pnpm --filter @lite/mobile web`.
 

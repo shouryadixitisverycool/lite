@@ -54,16 +54,27 @@ export interface Lane {
 /** Room at the top of a raised lane for whose it is. */
 export const LANE_HEAD = 36;
 
+/** A raised lane never gets thinner than this. More people than fit means climbing. */
+const LANE_MIN = 100;
+
 /** Height of one raised lane, name and all, with `count` sharing the screen. */
 export function laneGap(count: number, floorY: number, top: number): number {
   "worklet";
-  return Math.min(140, (floorY - top) / Math.max(1, count));
+  const share = (floorY - top) / Math.max(1, count);
+  return Math.min(140, Math.max(LANE_MIN, share));
+}
+
+/** How far you can climb past the lanes in front to reach the last one. */
+export function laneClimb(count: number, floorY: number, top: number): number {
+  "worklet";
+  return Math.max(0, laneGap(count, floorY, top) * count - (floorY - top));
 }
 
 /**
  * Lane `i` of `count`, 0 being yours. Flat (`tilt` 0) the friends' lanes stand
  * behind yours and recede to the horizon. Tilted up, the camera rises over
- * them and every lane gets its own ground, days lined up.
+ * them and every lane gets its own ground, days lined up. `climb` is how far
+ * up past the front ones it has gone.
  */
 export function lanePlace(
   i: number,
@@ -71,13 +82,14 @@ export function lanePlace(
   tilt: number,
   floorY: number,
   top: number,
+  climb = 0,
 ): Lane {
   "worklet";
   const back = 1 / (1 + 0.42 * i);
   const horizon = floorY - 190;
   const flatY = horizon + (floorY - horizon) * back;
   const gap = laneGap(count, floorY, top);
-  const upY = floorY - gap * i;
+  const upY = floorY - gap * i + climb;
   // The tallest tower stays under its own lane's name.
   const upScale = Math.max(0.05, (gap - LANE_HEAD) / (floorY - top - 40));
   const flatScale = i === 0 ? 1 : back * 0.8;

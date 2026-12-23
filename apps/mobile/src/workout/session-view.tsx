@@ -200,7 +200,7 @@ function Row({
   const ceiling = ceilingFor(...entry.sets.map((s) => s.plan.weightG));
 
   // Hold the name to pick the exercise up, then carry it past its neighbours.
-  const js = useRef({ lift() {}, carry(_d: number) {}, drop() {} });
+  const js = useRef({ lift() {}, carry(_d: number) {}, drop(_ok: boolean) {} });
   js.current = {
     lift() {
       base.current = 0;
@@ -215,14 +215,14 @@ function Row({
       base.current += by * heightRef.current;
       session.move(entry.id, by);
     },
-    drop() {
+    drop(ok) {
+      if (ok) Haptic.land();
       setLifted(false);
-      Haptic.land();
     },
   };
   const lift = useCallback(() => js.current.lift(), []);
   const carry = useCallback((d: number) => js.current.carry(d), []);
-  const drop = useCallback(() => js.current.drop(), []);
+  const drop = useCallback((ok: boolean) => js.current.drop(ok), []);
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -235,10 +235,12 @@ function Row({
           offset.value = Math.max(-40, Math.min(40, e.translationY * 0.3));
           runOnJS(carry)(e.translationY);
         })
+        // Also when something takes the finger away: the row is where you
+        // carried it to, so it has to stop looking picked up.
         .onFinalize((_e, ok) => {
           held.value = withSpring(0, SPRING);
           offset.value = withSpring(0, SPRING);
-          if (ok) runOnJS(drop)();
+          runOnJS(drop)(ok);
         }),
     [held, offset, lift, carry, drop],
   );
