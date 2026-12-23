@@ -33,6 +33,21 @@ describe("showing how an exercise goes", () => {
     expect(shown(name)).toBe(move);
   });
 
+  it("goes by the names of your own exercises too", () => {
+    const own = (
+      name: string,
+      kind: "distanceDuration" | "duration",
+      muscle: string,
+    ) =>
+      shownMoveFor(
+        { name, kind, primaryMuscles: [muscle] },
+        rigFor("bodyweight", "kg", kind),
+      );
+    expect(own("Morning run", "distanceDuration", "quadriceps")).toBe("run");
+    expect(own("Side Plank", "duration", "abdominals")).toBeNull();
+    expect(own("L-Sit", "duration", "abdominals")).toBeNull();
+  });
+
   it.each([
     // The name doesn't say.
     "Atlas Stones",
@@ -60,6 +75,19 @@ describe("showing how an exercise goes", () => {
     "Cable Wrist Curl",
     "Ab Roller",
     "Seated Cable Rows",
+    "Elevated Cable Rows",
+    "Low Pulley Row To Neck",
+    "Cable Chest Press",
+    "Leverage Chest Press",
+    "Machine Bench Press",
+    "Reverse Crunch",
+    "Dip Machine",
+    "Ball Leg Curl",
+    "Scapular Pull-Up",
+    "Glute Kickback",
+    "Cable Russian Twists",
+    "Overhead Squat",
+    "Hyperextensions (Back Extensions)",
   ])("only stands for %s", (name) => {
     expect(shown(name)).toBeNull();
   });

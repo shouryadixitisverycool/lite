@@ -1080,39 +1080,43 @@ const SHOWN_RULES: [RegExp, string, MoveName][] = [
 ];
 /** These moves cover many exercises that look different. Only these look like them. */
 const LIKE: Partial<Record<MoveName, RegExp>> = {
+  plank: /^(?!.*side).*plank/,
   raise:
     /^(?!.*(lying|rear|incline|bent over)).*(lateral raise|side laterals?$)/,
-  run: /\brunning|runner|shuttle runs|jogging|\bsprints\b|cone sprint|fast skipping|butt kick/,
-  twist: /(russian|plate) twist/,
+  run: /\brunning|runner|shuttle runs|jogging|\bsprints\b|cone sprint|fast skipping|butt kick|\b(run|jog|sprint)$/,
+  twist: /^(?!.*cable).*(russian|plate) twist/,
 };
 /** The names say these moves, but you'd be in another position or move something else. */
 const UNLIKE: Partial<Record<MoveName, RegExp>> = {
+  airhinge: /hyperextension/,
   airsquat: /kneeling/,
-  bench: /standing/,
+  bench: /standing|cable|leverage|^machine/,
   calf: /seated|press|donkey|reverse/,
-  carry: /monster|overhead/,
+  carry: /monster|overhead|middle back|yoke/,
   crunch:
-    /^(front|rear|side) |gorilla|roller|rollout|cable|rope|machine|suspended/,
+    /^(front|rear|side) |gorilla|roller|rollout|cable|rope|machine|suspended|leg raise|reverse crunch|hip raise/,
   curl: /wrist|finger|lying|prone|high cable|overhead/,
   deadlift: /^(?!.*(deadlift|pull)).*(clean|snatch)/,
-  dip: /bench/,
+  dip: /bench|machine/,
   extension:
-    /lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm/,
+    /lying|incline|decline|bent-over|skull|kneeling|low cable|machine|pronated|supinated|cable one arm|halo/,
   fly: /crossover|butterfly|bodyweight|pullover/,
   hang: /good morning|parallel bars/,
-  hinge: /seated|reverse/,
-  legcurl: /ham raise|standing|seated/,
+  hinge: /seated|hyperextension/,
+  kickback: /glute kickback/,
+  legcurl: /ham raise|standing|seated|ball/,
   legext: /leg press/,
-  lunge: /turkish/,
-  plank: /climber|crawl/,
+  lunge: /turkish|side split/,
+  press: /jerk/,
   pulldown: /straight-arm/,
-  pullup: /rope climb|london/,
-  pushdown: /kickback/,
+  pullup: /rope climb|london|scapular/,
+  pushdown: /kickback|incline/,
   pushup: /handstand|burpee|side plank/,
-  row: /seated|lying|kneeling|incline|leverage|renegade/,
-  squat: /turkish|kneeling|lying/,
+  row: /seated|lying|kneeling|incline|leverage|renegade|elevated|low pulley|rear-delt|sled/,
+  run: /prowler|bench/,
+  squat: /turkish|kneeling|lying|overhead|jefferson|jerk|sissy|thruster/,
   swing: /sledgehammer/,
-  thrust: /side bridge|kickback|hip raise/,
+  thrust: /side bridge|kickback|hip raise|slide/,
 };
 
 /**
