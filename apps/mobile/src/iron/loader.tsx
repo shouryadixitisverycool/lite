@@ -333,7 +333,10 @@ function place(
   const size = ez
     ? Math.min(box.gear * 0.175, room * 0.4)
     : racked
-      ? Math.min(box.gear * 0.18, room * 0.33)
+      ? Math.min(
+          box.gear * (box.gear === box.width ? 0.138 : 0.18),
+          room * 0.33,
+        )
       : Math.min(box.gear * 0.38, room * 0.44, 170);
   const cy = rig.kind === "pick" ? room * 0.66 : room * (racked ? 0.6 : 0.5);
   let x = 0.012;
