@@ -127,7 +127,8 @@ jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(async () => {}),
 }));
 
-const NOW = Date.parse("2026-06-15T12:00:00.000Z");
+// Monday noon in the local time zone, wherever the tests run.
+const NOW = new Date(2026, 5, 15, 12).getTime();
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
 const SERVER_URL = "https://lite.example.test";
 const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";

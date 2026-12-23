@@ -179,7 +179,7 @@ describe("drafts", () => {
       {
         name: "Legs",
         folderId: null,
-        weekdays: [],
+        weekdays: [1, 4],
         notes: null,
         exercises: [
           {
@@ -208,6 +208,7 @@ describe("drafts", () => {
       },
       "lb",
     );
+    expect(d.weekdays).toEqual([1, 4]);
     expect(d.exercises[0]?.sets.map((s) => [s.type, s.weight, s.reps])).toEqual(
       [
         ["warmup", "225", "5"],
