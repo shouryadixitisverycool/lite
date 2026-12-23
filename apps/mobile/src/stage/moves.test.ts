@@ -27,6 +27,10 @@ describe("showing how an exercise goes", () => {
     ["Russian Twist", "twist"],
     // In a workout these get a move from their muscle, and here from their name.
     ["Standing Dumbbell Press", "press"],
+    ["Standing Military Press", "press"],
+    ["Cable Shoulder Press", "press"],
+    ["Dumbbell Bicep Curl", "curl"],
+    ["Smith Machine Bench Press", "bench"],
     ["Incline Dumbbell Press", "bench"],
     ["Rack Pulls", "deadlift"],
   ] as const)("shows %s as %s", (name, move) => {
@@ -45,12 +49,26 @@ describe("showing how an exercise goes", () => {
       );
     expect(own("Morning run", "distanceDuration", "quadriceps")).toBe("run");
     expect(own("Hill sprint", "distanceDuration", "quadriceps")).toBe("run");
-    for (const name of ["Bike Sprint", "Rowing sprint", "Swim sprint"])
+    for (const name of [
+      "Bike Sprint",
+      "Rowing sprint",
+      "Swim sprint",
+      "Elliptical sprint",
+      "Stair sprint",
+    ])
       expect(own(name, "distanceDuration", "quadriceps")).toBeNull();
     expect(own("Plank", "duration", "abdominals")).toBe("plank");
     for (const name of ["Side Plank", "Reverse Plank", "Copenhagen Plank"])
       expect(own(name, "duration", "abdominals")).toBeNull();
     expect(own("L-Sit", "duration", "abdominals")).toBeNull();
+    const machine = (name: string, muscle: string) =>
+      shownMoveFor(
+        { name, kind: "weightReps", primaryMuscles: [muscle] },
+        rigFor("machine", "kg", "weightReps"),
+      );
+    expect(machine("Shoulder Press (Machine)", "shoulders")).toBeNull();
+    expect(machine("Chest Press (Machine)", "chest")).toBeNull();
+    expect(machine("Bench Press (Smith Machine)", "chest")).toBe("bench");
   });
 
   it.each([
@@ -93,6 +111,18 @@ describe("showing how an exercise goes", () => {
     "Hack Squat",
     "Seated Dumbbell Press",
     "Leverage Shoulder Press",
+    "Dumbbell Shoulder Press",
+    "Barbell Shoulder Press",
+    "Arnold Dumbbell Press",
+    "Smith Machine Overhead Shoulder Press",
+    "Seated Dumbbell Curl",
+    "Incline Dumbbell Curl",
+    "Preacher Curl",
+    "Concentration Curls",
+    "Machine Bicep Curl",
+    "Seated Triceps Press",
+    "Seated Side Lateral Raise",
+    "Side Hop-Sprint",
     "Sled Overhead Triceps Extension",
     "Glute Kickback",
     "Cable Russian Twists",
