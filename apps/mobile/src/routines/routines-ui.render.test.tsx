@@ -19,6 +19,7 @@ import {
   type PushResponse,
   type RoutineExerciseTemplate,
   type Uuid,
+  type Weekday,
 } from "@lite/core";
 import { router as expoRouter } from "expo-router";
 import {
@@ -126,7 +127,8 @@ jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(async () => {}),
 }));
 
-const NOW = Date.parse("2026-06-15T12:00:00.000Z");
+// Monday noon in the local time zone, wherever the tests run.
+const NOW = new Date(2026, 5, 15, 12).getTime();
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
 const SERVER_URL = "https://lite.example.test";
 const USER_ID: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -581,6 +583,179 @@ describe("routines, folders and the tab bar", () => {
       .mockImplementation(() => {});
     await fireEvent.press(tab("Settings"));
     expect(replace).toHaveBeenCalledWith("/settings");
+  });
+
+  it("shows each routine's days, with today's marked, and moves on at midnight and on return", async () => {
+    const rows = seededRows();
+    const days: Record<Uuid, Weekday[]> = {
+      [PUSH]: [1, 4],
+      [PULL]: [2],
+      [TRAVEL]: [1, 2, 3, 4, 5, 6, 7],
+    };
+    Object.assign(net.state, {
+      ...rows,
+      routines: rows.routines.map((r) => ({ ...r, weekdays: days[r.id] })),
+    });
+    // A minute before Monday ends.
+    const late = new Date(NOW).setHours(23, 59, 0, 0);
+    jest.useFakeTimers({ now: late });
+    await renderRouter("./src/app", { initialUrl: "/routines" });
+    expect(
+      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+    ).toBeTruthy();
+    expect(button("Pull, Tuesday, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Travel, Every day, today, 1 exercise · 1 set")).toBeTruthy();
+    const hidden = { includeHiddenElements: true };
+    const color = (text: string) =>
+      StyleSheet.flatten(screen.getByText(text, hidden).props.style).color;
+    const plain = color("Thu");
+    // Pull's Tuesday is tomorrow, Push's Monday and Travel's every day are today.
+    expect(color("Tue")).toBe(plain);
+    expect(color("Mon")).not.toBe(plain);
+    expect(color("Every day")).toBe(color("Mon"));
+
+    await act(() => jest.advanceTimersByTimeAsync(61_000));
+    expect(button("Push, Monday, Thursday, 2 exercises · 5 sets")).toBeTruthy();
+    expect(button("Pull, Tuesday, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(color("Mon")).toBe(plain);
+    expect(color("Tue")).not.toBe(plain);
+
+    // Timers don't run in the background, so coming back on Thursday has to do it.
+    jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
+    await act(async () => {
+      for (const listener of [...appStateListeners]) listener("active");
+    });
+    expect(
+      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+    ).toBeTruthy();
+  });
+
+  it("plans days in the editor, and sends them on their own", async () => {
+    const router = await openRoutines();
+    const tick = jest.spyOn(Haptic, "tick");
+    const day = (name: string) => screen.getByRole("checkbox", { name });
+    const on = () =>
+      screen
+        .getAllByRole("checkbox")
+        .filter((d) => d.props.accessibilityState?.checked)
+        .map((d) => d.props.accessibilityLabel);
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .map((d) => d.props.accessibilityLabel as string),
+    ).toEqual([
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+    ]);
+    expect(on()).toEqual([]);
+
+    // On and off again is no change, so leaving asks nothing.
+    await fireEvent.press(day("Friday"));
+    await fireEvent.press(day("Friday"));
+    expect(tick).toHaveBeenCalledTimes(2);
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    // Both land before a re-render, and both count.
+    const [thursday, monday] = [day("Thursday"), day("Monday")];
+    await act(async () => {
+      for (const d of [thursday, monday])
+        (d.props.onClick as (e: unknown) => void)({ nativeEvent: {} });
+    });
+    expect(on()).toEqual(["Monday", "Thursday"]);
+    await settle();
+    net.pushed.length = 0;
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(
+      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+    ).toBeTruthy();
+    await settle();
+    expect(net.pushed).toMatchObject([
+      { entity: "routine", id: PUSH, fields: { weekdays: [1, 4] } },
+    ]);
+
+    // A copy keeps them.
+    await fireEvent.press(button("More for Push"));
+    await fireEvent.press(await findButton("Duplicate"));
+    expect(
+      await screen.findAllByRole("button", {
+        name: /^Push.*, Monday, Thursday, today, /,
+      }),
+    ).toHaveLength(2);
+
+    // Clearing them all makes it unscheduled again.
+    await fireEvent.press(
+      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+    );
+    await screen.findByLabelText("Routine name");
+    expect(on()).toEqual(["Monday", "Thursday"]);
+    await fireEvent.press(day("Monday"));
+    await fireEvent.press(day("Thursday"));
+    await fireEvent.press(button("Save"));
+    expect(await findButton("Push, 2 exercises · 5 sets")).toBeTruthy();
+  });
+
+  it("creates a routine with its days", async () => {
+    const router = await openRoutines({ seeded: false });
+    await fireEvent.press(button("New routine"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Routine name"),
+      "Legs",
+    );
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Sunday" }));
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(await findButton("Legs, Sunday, 0 exercises · 0 sets")).toBeTruthy();
+  });
+
+  it("starts today's routine from Home, and hides it while a workout runs", async () => {
+    const rows = seededRows();
+    Object.assign(net.state, {
+      ...rows,
+      routines: rows.routines.map((r) => ({
+        ...r,
+        weekdays: r.id === PUSH ? [1] : r.id === PULL ? [2] : [],
+      })),
+    });
+    const late = new Date(NOW).setHours(23, 58, 0, 0);
+    jest.useFakeTimers({ now: late });
+    const router = await renderRouter("./src/app", { initialUrl: "/" });
+    expect(await findButton("Start Push")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start Travel" })).toBeNull();
+
+    // Tuesday's takes over at midnight.
+    await act(() => jest.advanceTimersByTimeAsync(121_000));
+    expect(screen.queryByRole("button", { name: "Start Push" })).toBeNull();
+
+    // A slip onto the other Start before the first has saved does nothing.
+    const [pull, blank] = [button("Start Pull"), button("Start empty workout")];
+    await act(async () => {
+      for (const b of [pull, blank, pull])
+        (b.props.onClick as (e: unknown) => void)({ nativeEvent: {} });
+    });
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    await settle();
+    expect(openWorkouts()).toMatchObject([{ title: "Pull", routine_id: PULL }]);
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    // The workout opened on top of Home.
+    await act(() => expoRouter.back());
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(expoRouter.canGoBack()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
   });
 
   it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {

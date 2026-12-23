@@ -30,6 +30,7 @@ import {
   useRoutineDrag,
 } from "@/routines/drag-list";
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
+import { useToday } from "@/routines/use-today";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Pressable } from "@/ui/pressable";
@@ -57,6 +58,7 @@ export default function RoutinesScreen() {
   const router = useRouter();
   const { data, error, refresh } = useRoutineList();
   const catalog = useExerciseCatalog();
+  const today = useToday();
   const actions = useRoutineActions(refresh);
   const drag = useRoutineDrag(data, actions.move);
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
@@ -149,6 +151,7 @@ export default function RoutinesScreen() {
     >
       <RoutineCard
         routine={r}
+        today={today}
         preview={exercisePreview(r.exerciseIds, nameOf)}
         starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
         startDisabled={actions.busy !== null}

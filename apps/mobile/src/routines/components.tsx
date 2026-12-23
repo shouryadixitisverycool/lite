@@ -2,6 +2,7 @@ import {
   MAX_TITLE_LENGTH,
   type RoutineFolderView,
   type RoutineSummary,
+  type Weekday,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import {
@@ -20,6 +21,7 @@ import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notePreview, plural, routineCounts } from "./logic";
+import { spokenWeekdays, WEEKDAYS } from "./weekdays";
 
 /**
  * One routine in the list. The body opens the editor, Start starts a workout
@@ -27,6 +29,7 @@ import { notePreview, plural, routineCounts } from "./logic";
  */
 export function RoutineCard({
   routine,
+  today,
   preview,
   starting,
   startDisabled = false,
@@ -35,6 +38,7 @@ export function RoutineCard({
   onMore,
 }: {
   routine: RoutineSummary;
+  today: Weekday;
   /** The exercise names line, like "Bench Press, Squat +2 more". */
   preview: string;
   starting: boolean;
@@ -46,12 +50,20 @@ export function RoutineCard({
 }) {
   const styles = useStyles();
   const note = notePreview(routine.notes);
+  const label = [
+    routine.name,
+    spokenWeekdays(routine.weekdays, today),
+    routineCounts(routine),
+    routine.syncError ? "not synced" : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
   return (
     <View style={styles.card}>
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${routine.name}, ${routineCounts(routine)}${routine.syncError ? ", not synced" : ""}`}
+        accessibilityLabel={label}
         accessibilityHint="Edits the routine"
         style={styles.cardBody}
       >
@@ -73,7 +85,10 @@ export function RoutineCard({
         )}
       </Pressable>
       <View style={styles.cardFoot}>
-        <Text style={styles.counts}>{routineCounts(routine)}</Text>
+        <View style={styles.footText}>
+          <Days days={routine.weekdays} today={today} />
+          <Text style={styles.counts}>{routineCounts(routine)}</Text>
+        </View>
         <View style={styles.cardActions}>
           <IconButton
             icon="more_horiz"
@@ -91,6 +106,36 @@ export function RoutineCard({
           />
         </View>
       </View>
+    </View>
+  );
+}
+
+/** "Mon Thu", with today's filled in. The card's label says them, so screen readers skip these. */
+function Days({ days, today }: { days: readonly Weekday[]; today: Weekday }) {
+  const styles = useStyles();
+  if (days.length === 0) return null;
+  const chips =
+    days.length === 7
+      ? [{ day: today, short: "Every day" }]
+      : WEEKDAYS.filter((d) => days.includes(d.day));
+  return (
+    <View
+      style={styles.days}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      {chips.map(({ day, short }) => (
+        <View
+          key={day}
+          // So a day that becomes today keeps its radius on Android (see AppTabBar).
+          collapsable={false}
+          style={[styles.dayBox, day === today && styles.today]}
+        >
+          <Text style={[styles.dayText, day === today && styles.todayText]}>
+            {short}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -482,8 +527,14 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 4,
     gap: 8,
   },
+  footText: { flex: 1, gap: 4 },
+  // Pulled left by a day's padding, so its text lines up with the counts.
+  days: { flexDirection: "row", flexWrap: "wrap", marginLeft: -5 },
+  dayBox: { paddingHorizontal: 5, borderRadius: 4 },
+  today: { backgroundColor: c.primary },
+  dayText: { fontSize: 13, fontWeight: "600", color: c.muted },
+  todayText: { color: c.onPrimary },
   counts: {
-    flexShrink: 1,
     fontSize: 13,
     fontWeight: "600",
     color: c.muted,
