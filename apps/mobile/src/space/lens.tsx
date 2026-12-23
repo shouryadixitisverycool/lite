@@ -9,7 +9,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import Svg, { Rect } from "react-native-svg";
-import { LEVEL_NAMES } from "@/scene/view-model";
+import { LEVEL_NAMES, throughDoor, zoomFloor } from "@/scene/view-model";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -55,23 +55,31 @@ export const LENS_HEIGHT = 60;
 export function Lens({
   level,
   min,
+  door,
   go,
+  enter,
   width,
 }: {
   level: SharedValue<number>;
   /** The closest stop there is something at. */
   min: number;
+  /** Whether the camera is on something that opens as a page of its own. */
+  door: boolean;
   /** Settles on a stop, from wherever the level is now. */
   go: (level: number) => void;
+  /** Opens what the camera is on. */
+  enter: () => void;
   width: number;
 }) {
   const styles = useStyles();
   const c = useColors();
   const stop = width / STOPS.length;
   const from = useSharedValue(0);
-  const goRef = useRef(go);
-  goRef.current = go;
-  const settle = useCallback((l: number) => goRef.current(l), []);
+  const wanted = useSharedValue(0);
+  const js = useRef({ go, enter });
+  js.current = { go, enter };
+  const settle = useCallback((l: number) => js.current.go(l), []);
+  const goIn = useCallback(() => js.current.enter(), []);
   const [current, setCurrent] = useState(() => Math.round(level.value));
   const notch = useCallback((now: number, out: boolean) => {
     setCurrent(now);
@@ -96,15 +104,28 @@ export function Lens({
         })
         .onUpdate((e) => {
           const l = from.value + e.translationX / stop;
+          wanted.value = l;
+          const lo = Math.max(min, zoomFloor(from.value, door));
           // Soft walls at both ends.
           level.value =
-            l < min ? min - (min - l) * 0.2 : l > 4 ? 4 + (l - 4) * 0.3 : l;
+            l < lo ? lo - (lo - l) * 0.1 : l > 4 ? 4 + (l - 4) * 0.3 : l;
         })
         .onEnd((e) => {
-          const l = level.value + (e.velocityX / stop) * 0.12;
-          runOnJS(settle)(Math.min(4, Math.max(min, Math.round(l))));
+          const l = wanted.value + (e.velocityX / stop) * 0.12;
+          if (min < 3 && throughDoor(l, from.value, door) === "in")
+            runOnJS(goIn)();
+          else
+            runOnJS(settle)(
+              Math.min(
+                4,
+                Math.max(
+                  throughDoor(l, from.value, door) ? 3 : min,
+                  Math.round(l),
+                ),
+              ),
+            );
         }),
-    [from, level, min, settle, stop],
+    [from, level, min, door, settle, goIn, wanted, stop],
   );
 
   const thumb = useAnimatedStyle(() => ({

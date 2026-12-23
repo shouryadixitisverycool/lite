@@ -33,6 +33,7 @@ import { Haptic } from "@/ui/haptic";
 import { useColors } from "@/ui/theme";
 import { Glyph } from "./glyph";
 import { type Rect, takeOrigin } from "./origin";
+import { PinchContext } from "./pinch";
 import { SPRING, useStill } from "./reduce-motion";
 
 /**
@@ -200,18 +201,26 @@ function Layer({
     [close, goBack, isPinned, key, progress],
   );
 
+  const pinching = useSharedValue(false);
   const pinch = useMemo(
     () =>
       Gesture.Pinch()
         .enabled(!root && top)
+        .onStart(() => {
+          pinching.value = true;
+        })
         .onUpdate((e) => {
           progress.value = Math.min(1, Math.max(0.05, 1 - (1 - e.scale) * 1.5));
         })
         .onEnd((e) => {
           scheduleOnRN(finish, progress.value < KEEP || e.velocity < -1.2);
+        })
+        .onFinalize(() => {
+          pinching.value = false;
         }),
-    [root, top, finish, progress],
+    [root, top, finish, progress, pinching],
   );
+  const hands = useMemo(() => ({ pinch, pinching }), [pinch, pinching]);
 
   const layer = useAnimatedStyle(() => {
     const p = progress.value;
@@ -263,7 +272,7 @@ function Layer({
         aria-hidden={!top}
       >
         <ZoomContext value={controls}>
-          {children}
+          <PinchContext value={hands}>{children}</PinchContext>
           {!root && <Shrink finish={finish} progress={progress} />}
         </ZoomContext>
       </Animated.View>

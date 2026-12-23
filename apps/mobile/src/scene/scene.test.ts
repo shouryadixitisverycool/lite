@@ -10,14 +10,18 @@ import {
 } from "./timeline-data";
 import {
   anchorX,
+  climbStop,
   dayX,
   LEVEL,
+  laneAt,
   laneClimb,
   lanePlace,
   lowerBound,
   nearestStop,
   pixelsPerDay,
+  throughDoor,
   towerAt,
+  zoomFloor,
 } from "./view-model";
 
 describe("isThrow", () => {
@@ -80,6 +84,31 @@ describe("camera", () => {
     expect(lanePlace(3, 12, 0, 600, 150, reach).y).toBe(
       lanePlace(3, 12, 0, 600, 150, 0).y,
     );
+  });
+  it("settles a climb on a lane, or right at the last one", () => {
+    expect(climbStop(120, 750, 100)).toBe(100);
+    expect(climbStop(-30, 750, 100)).toBe(0);
+    expect(climbStop(735, 750, 100)).toBe(750);
+    expect(climbStop(900, 750, 100)).toBe(750);
+  });
+  it("only touches lanes that are on screen", () => {
+    const reach = laneClimb(12, 600, 150);
+    expect(laneAt(590, 12, 600, 150, 0)).toBe(0);
+    expect(laneAt(590, 12, 600, 150, 200)).toBe(2);
+    expect(laneAt(640, 12, 600, 150, 200)).toBe(-1);
+    expect(laneAt(120, 12, 600, 150, 0)).toBe(-1);
+    expect(laneAt(160, 12, 600, 150, reach)).toBe(11);
+    // Everyone fits: the dates under the front lane are still yours.
+    expect(laneAt(640, 3, 600, 150, 0)).toBe(0);
+  });
+  it("stops at the door of what isn't open, and goes in on letting go", () => {
+    expect(zoomFloor(3, true)).toBeGreaterThan(2.5);
+    expect(zoomFloor(3, false)).toBe(0);
+    expect(zoomFloor(1, true)).toBe(0);
+    expect(throughDoor(2, 3, true)).toBe("in");
+    expect(throughDoor(2, 4, true)).toBe("week");
+    expect(throughDoor(2.9, 3, true)).toBeNull();
+    expect(throughDoor(2, 3, false)).toBeNull();
   });
   it("finds the tower under a finger", () => {
     const t = [1.4, 3.5].map((day) => ({ day }) as never);

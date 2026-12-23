@@ -1,10 +1,12 @@
 import { resolveExerciseName } from "@lite/core";
 import { useRouter } from "expo-router";
 import type { ComponentRef } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
+  runOnJS,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
 } from "react-native-reanimated";
 import { useAppStore } from "@/data/app-store";
@@ -84,7 +86,17 @@ export function Lanes({
   }));
   const count = friends.length + 1;
   const gap = laneGap(count, floorY, top);
-  const beyond = Math.ceil(laneClimb(count, floorY, top) / gap);
+  const reach = laneClimb(count, floorY, top);
+  // Who's still further up, from where you've climbed to.
+  const all = Math.ceil(reach / gap);
+  const [beyond, setBeyond] = useState(all);
+  useAnimatedReaction(
+    () => Math.max(0, Math.ceil((reach - climb.value) / gap - 0.05)),
+    (now, before) => {
+      if (now !== before) runOnJS(setBeyond)(now);
+    },
+    [reach, gap],
+  );
   return (
     <>
       <Animated.View style={[styles.handle, { top: top - 58 }, handle]}>
@@ -151,16 +163,20 @@ export function Lanes({
             <Glyph name="plus" size={22} color={c.muted} />
           </Pressable>
         )}
-        {beyond > 0 && (
+        {reach > 0 && (
           <Pressable
             onPress={onClimb}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel={`${countLabel(beyond, "more friend")}`}
+            accessibilityLabel={
+              beyond > 0
+                ? countLabel(beyond, "more friend")
+                : "Back down to your lane"
+            }
             style={[styles.more, { top: top - 32 }]}
           >
-            <Glyph name="toss" size={20} />
-            <Text style={styles.count}>{beyond}</Text>
+            <Glyph name={beyond > 0 ? "toss" : "drop"} size={20} />
+            {beyond > 0 && <Text style={styles.count}>{beyond}</Text>}
           </Pressable>
         )}
         <View

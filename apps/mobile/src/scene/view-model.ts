@@ -15,6 +15,32 @@ export const LEVEL_NAMES = ["Set", "Lift", "Session", "Week", "Year"] as const;
 
 export const WEEK_PPD = 56;
 
+/** Where a finger zooming in on something that isn't open stops. It opens when you let go. */
+const SILL = 2.75;
+
+/**
+ * The closest a finger that started zooming at `from` can bring you. `door`
+ * means the camera is on something that opens as a page of its own.
+ */
+export function zoomFloor(from: number, door: boolean): number {
+  "worklet";
+  return from > 2.5 && door ? SILL : 0;
+}
+
+/**
+ * What letting go at `l` means there: "in" opens what the camera is on, "week"
+ * stops on the way because you came from years out, null is no door at all.
+ */
+export function throughDoor(
+  l: number,
+  from: number,
+  door: boolean,
+): "in" | "week" | null {
+  "worklet";
+  if (zoomFloor(from, door) === 0 || l >= 2.6) return null;
+  return from < 3.4 ? "in" : "week";
+}
+
 /** Pixels a day takes at `level`. Week and year are exact; past a year it keeps going. */
 export function pixelsPerDay(level: number, width: number): number {
   "worklet";
@@ -68,6 +94,33 @@ export function laneGap(count: number, floorY: number, top: number): number {
 export function laneClimb(count: number, floorY: number, top: number): number {
   "worklet";
   return Math.max(0, laneGap(count, floorY, top) * count - (floorY - top));
+}
+
+/** Where a climb let go at `at` settles: on a lane, or all the way at the last one. */
+export function climbStop(at: number, reach: number, gap: number): number {
+  "worklet";
+  const lane = Math.round(at / gap) * gap;
+  if (at >= reach || Math.abs(reach - at) < Math.abs(lane - at)) return reach;
+  return Math.min(reach, Math.max(0, lane));
+}
+
+/**
+ * The raised lane whose ground is under `y`, or -1. Climbing leaves lanes off
+ * both ends, and those can't be touched.
+ */
+export function laneAt(
+  y: number,
+  count: number,
+  floorY: number,
+  top: number,
+  climb: number,
+): number {
+  if (laneClimb(count, floorY, top) > 0 && (y < top || y > floorY + 14))
+    return -1;
+  let lane = 0;
+  for (let i = 0; i < count; i++)
+    if (y <= lanePlace(i, count, 1, floorY, top, climb).y + 14) lane = i;
+  return lane;
 }
 
 /**

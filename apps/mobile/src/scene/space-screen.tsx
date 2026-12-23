@@ -31,14 +31,15 @@ import { LENS_HEIGHT, Lens } from "@/space/lens";
 import { type Joint, useNest } from "@/space/nest";
 import { growFrom, setOrigin } from "@/space/origin";
 import { Page, Unread } from "@/space/page";
+import { PinchContext } from "@/space/pinch";
 import { SPRING, useStill } from "@/space/reduce-motion";
 import { useBack } from "@/space/use-back";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { type RestTimer, useRestClock } from "@/workout/rest";
 import { useActive } from "@/workout/session";
 import { ActiveLayers } from "./active-layers";
 import { Lanes } from "./lanes";
-import { PinchContext } from "./pinch";
 import { PlanCards } from "./plan-cards";
 import { readSpace, type SpaceData } from "./space-data";
 import { STAGE_DOCK } from "./stage";
@@ -53,7 +54,9 @@ import {
 } from "./timeline-data";
 import {
   anchorX,
+  climbStop,
   LEVEL,
+  laneAt,
   laneClimb,
   laneGap,
   lanePlace,
@@ -61,7 +64,9 @@ import {
   pixelsPerDay,
   planDay,
   slabHeight,
+  throughDoor,
   towerAt,
+  zoomFloor,
 } from "./view-model";
 
 /** Live friends' clocks count minutes. */
@@ -192,17 +197,18 @@ export function SpaceScreen() {
           Math.max(0, width * 0.8 - anchorX(from, width)) /
           pixelsPerDay(from, width);
         cam.value = go(Math.min(at, today - back));
-      } else if (!on && kept.value !== null) {
-        cam.value = go(kept.value);
+      } else if (!on) {
+        const back = here ?? kept.value;
+        if (back !== null) cam.value = go(back);
         kept.value = null;
       }
     },
     [still, tilt, climb, kept, cam, level, width, today],
   );
   const goTo = useCallback(
-    (l: number) => {
+    (l: number, here?: number) => {
       // Up close there's only you, so nothing may stay raised behind it.
-      if (l < LEVEL.week && tilt.value > 0) raise(false);
+      if (l < LEVEL.week && tilt.value > 0) raise(false, undefined, here);
       aim.current = l;
       move(level, l);
     },
@@ -211,9 +217,9 @@ export function SpaceScreen() {
 
   // ---- What's in the space ----
   const hidden = useHiddenFriends();
-  const past = data?.mine ?? NO_TOWERS;
-  const asRead = past.find((t) => t.id === openId);
-  const live = session
+  const all = data?.mine ?? NO_TOWERS;
+  const asRead = all.find((t) => t.id === openId);
+  const built = session
     ? liveTower(
         session.view,
         session.entries,
@@ -222,26 +228,30 @@ export function SpaceScreen() {
       )
     : null;
   // Most of what happens in a set leaves its tower as it was.
-  const liveKey = JSON.stringify(live);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `live` is new every render, its contents aren't
+  const liveKey = JSON.stringify(built);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `built` is new every render, its contents aren't
+  const live = useMemo(() => built, [liveKey]);
+  const liveId = live?.id;
+  const liveDay = live?.day;
+  // The two are kept apart, so a logged set doesn't touch years of history.
+  const past = useMemo(
+    () => (liveId ? all.filter((t) => t.id !== liveId) : all),
+    [all, liveId],
+  );
   const mine = useMemo(
     () =>
-      live
-        ? [...past.filter((t) => t.id !== live.id), live].sort(
-            (a, b) => a.startedMs - b.startedMs,
-          )
-        : past,
-    [past, liveKey],
+      live ? [...past, live].sort((a, b) => a.startedMs - b.startedMs) : past,
+    [past, live],
   );
   // Where "today" is: on the open workout, else on today's last one, else on
   // the empty tile where the next one will stand.
   const home = useMemo(
     () =>
-      (
-        mine.findLast((t) => t.live) ??
-        mine.findLast((t) => Math.floor(t.day) === Math.floor(today))
-      )?.day ?? today,
-    [mine, today],
+      liveDay ??
+      past.findLast((t) => t.live || Math.floor(t.day) === Math.floor(today))
+        ?.day ??
+      today,
+    [past, liveDay, today],
   );
   const friends = useMemo(
     () =>
@@ -252,9 +262,13 @@ export function SpaceScreen() {
     () => [mine, ...friends.map((f) => f.towers)],
     [mine, friends],
   );
+  const ground = useMemo(
+    () => [past, ...friends.map((f) => f.towers)],
+    [past, friends],
+  );
   const runs = useMemo(
-    () => weekRuns(mine.filter((t) => !t.live).map((t) => t.day)),
-    [mine],
+    () => weekRuns(past.filter((t) => !t.live).map((t) => t.day)),
+    [past],
   );
   const plans = data?.plans.plans ?? NO_PLANS;
   const reach = laneClimb(lanes.length, floorY, top);
@@ -274,11 +288,11 @@ export function SpaceScreen() {
   // Everywhere the camera comes to rest.
   const stops = useMemo(
     () => [
-      ...new Set([...mine.map((t) => t.day), home]),
+      ...new Set([...past.map((t) => t.day), home]),
       ...plans.map((_, i) => planDay(today, i)),
       planDay(today, plans.length),
     ],
-    [mine, plans, today, home],
+    [past, plans, today, home],
   );
   const stopList = useMemo(() => [...stops].sort((a, b) => a - b), [stops]);
 
@@ -322,7 +336,7 @@ export function SpaceScreen() {
   const dive = useCallback(
     (l: number) => {
       move(cam, home);
-      goTo(l);
+      goTo(l, home);
     },
     [move, cam, home, goTo],
   );
@@ -462,12 +476,11 @@ export function SpaceScreen() {
   // Close to a week, going in means going into whatever the camera is on: a
   // past workout, a plan, or the one that's open.
   const door = !focus?.live;
+  const plan = plans.find((_, i) => planDay(today, i) === focusDay);
   const enter = useCallback(() => {
     goTo(LEVEL.week);
     if (focus) return openMine(focus);
-    const i = plans.findIndex((_, i) => planDay(today, i) === focusDay);
-    const plan = plans[i];
-    if (!plan) return;
+    if (!plan) return training ? dive(LEVEL.session) : undefined;
     Haptic.zoomIn();
     const h = plan.sets * slab;
     setOrigin({ x: width / 2 - 38, y: floorY - h, w: 76, h });
@@ -476,9 +489,9 @@ export function SpaceScreen() {
     goTo,
     focus,
     openMine,
-    plans,
-    today,
-    focusDay,
+    plan,
+    training,
+    dive,
     slab,
     width,
     floorY,
@@ -488,25 +501,23 @@ export function SpaceScreen() {
     (l: number) => {
       if (l >= LEVEL.week) return goTo(l);
       if (!training) return enter();
-      // From further out, Session is the workout you're looking at. The set
-      // and the lift are only ever the open one's.
+      // From further out, Session is what you're looking at. The set and the
+      // lift are only ever the open one's.
       if (zone < LEVEL.week) return goTo(l);
-      if (l === LEVEL.session && focus && !focus.live) return enter();
+      if (l === LEVEL.session && door) return enter();
       dive(l);
     },
-    [training, goTo, enter, zone, focus, dive],
+    [training, goTo, enter, zone, door, dive],
   );
 
   const tapAt = useCallback(
     (x: number, y: number) => {
       const ppd = pixelsPerDay(level.value, width);
-      // Which lane's ground is under the finger, front lanes first.
-      let lane = 0;
-      if (tilt.value > 0.5)
-        for (let i = 0; i < lanes.length; i++) {
-          const p = lanePlace(i, lanes.length, 1, floorY, top, climb.value);
-          if (y <= p.y + 14) lane = i;
-        }
+      const lane =
+        tilt.value > 0.5
+          ? laneAt(y, lanes.length, floorY, top, climb.value)
+          : 0;
+      if (lane < 0) return;
       const p = lanePlace(
         lane,
         lanes.length,
@@ -628,10 +639,8 @@ export function SpaceScreen() {
             });
           } else if (axis.value === "y") {
             if (climb.value > 0) {
-              const to =
-                Math.round((climb.value + e.velocityY * 0.2) / gap) * gap;
               climb.value = withSpring(
-                Math.min(reach, Math.max(0, to)),
+                climbStop(climb.value + e.velocityY * 0.2, reach, gap),
                 SPRING,
               );
               return;
@@ -670,7 +679,7 @@ export function SpaceScreen() {
     const to = stopList[i + by];
     if (to !== undefined) move(cam, to);
   };
-  const min = training ? LEVEL.set : focus ? LEVEL.session : LEVEL.week;
+  const min = training ? LEVEL.set : focus || plan ? LEVEL.session : LEVEL.week;
   const js = useRef({ go, enter });
   js.current = { go, enter };
   const settle = useCallback((l: number) => js.current.go(l), []);
@@ -690,7 +699,7 @@ export function SpaceScreen() {
           wanted.value = l;
           // Only the open workout has something nearer than a week. Anything
           // else opens when you let go.
-          const lo = from.value > 2.5 && door ? 2.75 : 0;
+          const lo = zoomFloor(from.value, door);
           level.value =
             l < lo
               ? lo - (lo - l) * (lo > 0 ? 0.1 : 0.2)
@@ -700,12 +709,9 @@ export function SpaceScreen() {
         })
         .onEnd((e) => {
           const l = wanted.value - e.velocity * 0.12;
-          if (from.value > 2.5 && door && l < 2.6) {
-            // All the way in from a year stops at the week first.
-            if (from.value < 3.4) runOnJS(goIn)();
-            else runOnJS(settle)(LEVEL.week);
-            return;
-          }
+          const way = throughDoor(l, from.value, door);
+          if (way === "in") return runOnJS(goIn)();
+          if (way === "week") return runOnJS(settle)(LEVEL.week);
           // Between a week and a year every scale is useful, so it stays put.
           if (l > 3.2 && l < 4.6) {
             level.value = withSpring(l, SPRING);
@@ -758,7 +764,8 @@ export function SpaceScreen() {
           pointerEvents={timelineOn ? "box-none" : "none"}
         >
           <Timeline
-            lanes={lanes}
+            lanes={ground}
+            live={live}
             plans={plans}
             runs={runs}
             slab={slab}
@@ -843,6 +850,7 @@ export function SpaceScreen() {
           <Dock
             bottom={height - sceneH}
             training={training}
+            rest={active.rest}
             up={up}
             canStart={active.session === null}
             onStart={() => void active.start()}
@@ -878,7 +886,14 @@ export function SpaceScreen() {
         )}
 
         <View style={[styles.lens, { bottom: insets.bottom + 10 }]}>
-          <Lens level={level} min={min} go={go} width={width - 32} />
+          <Lens
+            level={level}
+            min={min}
+            door={door}
+            go={go}
+            enter={enter}
+            width={width - 32}
+          />
         </View>
         <View
           pointerEvents="none"
@@ -1067,6 +1082,7 @@ export function GrowKey(
 function Dock({
   bottom,
   training,
+  rest,
   up,
   canStart,
   onStart,
@@ -1075,6 +1091,7 @@ function Dock({
 }: {
   bottom: number;
   training: boolean;
+  rest: RestTimer | null;
   up: boolean;
   canStart: boolean;
   onStart: () => void;
@@ -1106,26 +1123,35 @@ function Dock({
         />
         {trouble && <View style={[styles.dot, { backgroundColor: trouble }]} />}
       </View>
-      {up ? (
+      {up && !training ? (
         <View />
-      ) : onToday ? (
-        <Key
-          label="Today"
-          onPress={onToday}
-          size={64}
-          style={{ width: 128 }}
-          a11y="Back to today"
-        />
       ) : (
-        <Key
-          glyph={training ? "play" : "plus"}
-          tone="ink"
-          size={72}
-          disabled={!training && !canStart}
-          onPress={training ? onReturn : onStart}
-          style={{ width: 128 }}
-          a11y={training ? "Back to your set" : "Start an empty workout"}
-        />
+        <View style={styles.middle}>
+          {onToday && !up && (
+            <Key
+              label="Today"
+              onPress={onToday}
+              size={training ? 56 : 64}
+              style={training ? undefined : { width: 128 }}
+              a11y="Back to today"
+            />
+          )}
+          {training ? (
+            <Return rest={rest} small={onToday !== null} onPress={onReturn} />
+          ) : (
+            !onToday && (
+              <Key
+                glyph="plus"
+                tone="ink"
+                size={72}
+                disabled={!canStart}
+                onPress={onStart}
+                style={{ width: 128 }}
+                a11y="Start an empty workout"
+              />
+            )
+          )}
+        </View>
       )}
       <GrowKey
         glyph="search"
@@ -1133,6 +1159,36 @@ function Dock({
         onPress={() => router.push("/exercises")}
       />
     </View>
+  );
+}
+
+/** One move back into your set from anywhere out here, with the rest still counting on it. */
+function Return({
+  rest,
+  small,
+  onPress,
+}: {
+  rest: RestTimer | null;
+  small: boolean;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const clock = useRestClock(rest);
+  return (
+    <Key
+      glyph="play"
+      tone="ink"
+      size={small ? 56 : 72}
+      onPress={onPress}
+      style={{ width: small ? 112 : 128 }}
+      a11y={`Back to your set${clock ? `, rest ${clock.label}` : ""}`}
+    >
+      {clock && (
+        <Text style={styles.clock} maxFontSizeMultiplier={1}>
+          {clock.label}
+        </Text>
+      )}
+    </Key>
   );
 }
 
@@ -1181,6 +1237,13 @@ const useStyles = themedStyles((c) => ({
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
+  },
+  middle: { flexDirection: "row", alignItems: "flex-end", gap: 10 },
+  clock: {
+    fontSize: 24,
+    fontWeight: "800",
+    color: c.onPrimary,
+    fontVariant: ["tabular-nums"],
   },
   dot: {
     position: "absolute",

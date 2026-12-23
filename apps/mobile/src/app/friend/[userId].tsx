@@ -210,6 +210,7 @@ export default function FriendProfileScreen() {
       >
         <Timeline
           lanes={lanes}
+          live={null}
           plans={NO_PLANS}
           runs={runs}
           slab={slab}

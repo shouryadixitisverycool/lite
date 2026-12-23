@@ -35,6 +35,7 @@ import { shortDateLabel, signed } from "@/history/logic";
 import { Key } from "@/space/key";
 import { BLOCK_INK, GROUPS, type MuscleGroup } from "@/space/muscles";
 import { Unread } from "@/space/page";
+import { usePinch } from "@/space/pinch";
 import { SPRING, useStill } from "@/space/reduce-motion";
 import type { BlockSet } from "@/space/set-block";
 import { Haptic } from "@/ui/haptic";
@@ -284,9 +285,11 @@ export const Lift = memo(function Lift({
   );
   const from = useSharedValue(0);
   const flat = series.length > 0;
+  const { pinch, pinching } = usePinch();
   const drag = useMemo(
     () =>
       Gesture.Pan()
+        .simultaneousWithExternalGesture(pinch)
         .maxPointers(1)
         .activeOffsetX([-10, 10])
         .failOffsetY([-14, 14])
@@ -295,6 +298,7 @@ export const Lift = memo(function Lift({
           if (turn.value > 0.95) runOnJS(scrub)(e.x);
         })
         .onUpdate((e) => {
+          if (pinching.value) return;
           if (from.value > 0.95) runOnJS(scrub)(e.x);
           else if (flat)
             turn.value = Math.min(
@@ -305,13 +309,13 @@ export const Lift = memo(function Lift({
               ),
             );
         })
-        .onEnd((e) => {
+        .onEnd((e, ok) => {
           if (from.value > 0.95 || !flat) return;
-          runOnJS(settle)(
-            turn.value > 0.4 || Math.abs(e.velocityX) > 700 ? 1 : 0,
-          );
+          // A second finger made it a pinch, so it never was a turn.
+          const turned = turn.value > 0.4 || Math.abs(e.velocityX) > 700;
+          runOnJS(settle)(ok && !pinching.value && turned ? 1 : 0);
         }),
-    [flat, from, scrub, settle, turn, width],
+    [flat, from, scrub, settle, turn, width, pinch, pinching],
   );
   const tap = useMemo(
     () =>

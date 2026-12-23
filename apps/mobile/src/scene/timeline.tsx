@@ -11,9 +11,16 @@ import {
 } from "@shopify/react-native-skia";
 import { memo, useMemo } from "react";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
+import { GROUPS } from "@/space/muscles";
 import { useColors } from "@/ui/theme";
 import { type Brushes, HAZE, makeBrushes, quad } from "./draw";
-import { type Pile, type Plan, type Tower, toWeeks } from "./timeline-data";
+import {
+  mondayOf,
+  type Pile,
+  type Plan,
+  type Tower,
+  toWeeks,
+} from "./timeline-data";
 import {
   anchorX,
   dayX,
@@ -29,6 +36,7 @@ import {
 const FONT = require("@expo-google-fonts/barlow-condensed/600SemiBold/BarlowCondensed_600SemiBold.ttf");
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const DAYS = "SMTWTFS";
+const OTHER = GROUPS.indexOf("other");
 const DAY_MS = 86_400_000;
 
 /** One row of days on the ground: a letter a day up close, a month name far out. */
@@ -68,6 +76,7 @@ export function makeTicks(from: number, to: number): Tick[] {
  */
 export const Timeline = memo(function Timeline({
   lanes,
+  live,
   plans,
   runs,
   slab: near,
@@ -82,8 +91,10 @@ export const Timeline = memo(function Timeline({
   floorY,
   top,
 }: {
-  /** Yours first. Each sorted by day. */
+  /** Yours first, without the open workout. Each sorted by day. */
   lanes: readonly (readonly Tower[])[];
+  /** Your open workout. */
+  live: Tower | null;
   plans: readonly Plan[];
   /** Unbroken stretches of trained weeks, in days. */
   runs: readonly [number, number][];
@@ -106,8 +117,25 @@ export const Timeline = memo(function Timeline({
   const brushes = useMemo(() => makeBrushes(c), [c]);
   const small = useFont(FONT, 15);
   const big = useFont(FONT, 19);
+  // The open workout changes with every set, and years of finished ones don't.
+  // Kept apart, a set costs one tower and one week.
   const days = useMemo(() => lanes.map(asRow), [lanes]);
-  const weeks = useMemo(() => lanes.map((l) => asRow(toWeeks(l))), [lanes]);
+  const past = useMemo(() => lanes.map((l) => asRow(toWeeks(l))), [lanes]);
+  const now = useMemo(() => (live ? asRow([live]) : null), [live]);
+  const weeks = useMemo(() => {
+    const mine = lanes[0];
+    if (!live || !mine) return past;
+    const monday = mondayOf(live.day);
+    const week = toWeeks([
+      ...mine.filter((t) => mondayOf(t.day) === monday),
+      live,
+    ]);
+    const rest = past[0]?.piles.filter((w) => mondayOf(w.day) !== monday);
+    return [
+      asRow([...(rest ?? []), ...week].sort((a, b) => a.day - b.day)),
+      ...past.slice(1),
+    ];
+  }, [lanes, past, live]);
   // The fullest week of anyone's just clears the title.
   const weekSlab = useMemo(
     () =>
@@ -115,10 +143,11 @@ export const Timeline = memo(function Timeline({
       Math.max(24, ...weeks.flatMap((w) => w.piles.map((p) => p.sets))),
     [weeks, floorY, top],
   );
-  const ticks = useMemo(() => {
-    const first = Math.min(today - 40, ...days.map((d) => d.days[0] ?? today));
-    return makeTicks(first - 40, today + 10);
-  }, [days, today]);
+  const first = Math.min(today - 40, ...days.map((d) => d.days[0] ?? today));
+  const ticks = useMemo(
+    () => makeTicks(first - 40, today + 10),
+    [first, today],
+  );
   const tickDays = useMemo(() => ticks.map((t) => t.day), [ticks]);
 
   const picture = useDerivedValue(() => {
@@ -135,6 +164,8 @@ export const Timeline = memo(function Timeline({
     const far = Math.min(1, Math.max(0, L - 3));
 
     return createPicture((canvas) => {
+      // Inside the workout nobody sees this, so a set logged there draws nothing.
+      if (L <= 2) return;
       // The ground, running back to the horizon.
       const horizon = floorY - 200 - (floorY - top - 200) * u;
       const ground = Skia.PathBuilder.Make();
@@ -200,13 +231,16 @@ export const Timeline = memo(function Timeline({
         const place = { at, ppd, width, ax, eyeX, eyeY, k, u };
         const laneDays = days[i];
         const laneWeeks = weeks[i];
-        if (fuse < 1 && laneDays)
-          drawPiles(canvas, laneDays, p, place, {
+        if (fuse < 1 && laneDays) {
+          const look = {
             brushes,
             alpha: (1 - fuse) * behind,
             w: Math.max(1.6, Math.min(46, ppd * 0.66)),
             slab,
-          });
+          };
+          drawPiles(canvas, laneDays, p, place, look);
+          if (i === 0 && now) drawPiles(canvas, now, p, place, look);
+        }
         if (fuse > 0 && laneWeeks)
           drawPiles(canvas, laneWeeks, p, place, {
             brushes,
@@ -396,6 +430,13 @@ function drawPiles(
           );
         }
       }
+    }
+    // Started, and nothing in it yet.
+    if (t.live && t.segments.length === 0) {
+      hollows[OTHER] ??= Skia.PathBuilder.Make();
+      hollows[OTHER]?.addRect(
+        Skia.XYWHRect(l + 1, y - h * 2 + 1, w - 2, Math.max(1, h * 2 - 2)),
+      );
     }
     if (deep && y > eyeY && last >= 0) {
       const by = y + (eyeY - y) * k;

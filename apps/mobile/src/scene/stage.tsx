@@ -29,6 +29,7 @@ import { prBannerTitle } from "@/history/logic";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { BLOCK_INK, GROUPS } from "@/space/muscles";
+import { usePinch } from "@/space/pinch";
 import { LAND, SPRING, useStill } from "@/space/reduce-motion";
 import { useBack } from "@/space/use-back";
 import { Haptic } from "@/ui/haptic";
@@ -61,7 +62,6 @@ import {
   WEIGHT_PX,
 } from "./block-size";
 import { drawBox, makeBrushes, quad, stroke } from "./draw";
-import { usePinch } from "./pinch";
 import { SKYLINE_HEIGHT } from "./skyline";
 
 /** How high a block hangs for a long rest. */

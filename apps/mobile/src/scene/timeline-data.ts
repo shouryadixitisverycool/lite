@@ -276,7 +276,10 @@ export function mondayOf(day: number): number {
 }
 
 /** A week, or a day, as something the timeline can stand on the ground. */
-export type Pile = Pick<Tower, "day" | "segments" | "sets">;
+export type Pile = Pick<Tower, "day" | "segments" | "sets"> & {
+  /** Still being lifted, so it may have nothing in it yet. */
+  live?: boolean;
+};
 
 /**
  * Towers fused into weeks for the far zooms, with the same muscle always at

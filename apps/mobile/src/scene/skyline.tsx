@@ -4,6 +4,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS } from "react-native-reanimated";
 import Svg, { Rect } from "react-native-svg";
 import { HUES } from "@/space/muscles";
+import { usePinch } from "@/space/pinch";
 import { Haptic } from "@/ui/haptic";
 import { useColors } from "@/ui/theme";
 import type { Session } from "@/workout/session";
@@ -59,19 +60,22 @@ export function Skyline({
     session.focus(f.set.id);
   };
   const to = useCallback((px: number) => js.current.to(px), []);
+  const { pinch, pinching } = usePinch();
   const slide = useMemo(
     () =>
       Gesture.Race(
         Gesture.Pan()
+          .simultaneousWithExternalGesture(pinch)
+          .maxPointers(1)
           .minDistance(3)
           .onUpdate((e) => {
-            runOnJS(to)(e.x);
+            if (!pinching.value) runOnJS(to)(e.x);
           }),
         Gesture.Tap().onEnd((e) => {
           runOnJS(to)(e.x);
         }),
       ),
-    [to],
+    [to, pinch, pinching],
   );
   const step = (by: 1 | -1) => {
     const f = flat[(current?.index ?? 0) + by];
