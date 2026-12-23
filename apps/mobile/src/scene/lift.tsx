@@ -1,4 +1,9 @@
-import type { ExerciseProgressRange, Uuid, WeightUnit } from "@lite/core";
+import {
+  type ExerciseProgressRange,
+  gramsToUnit,
+  type Uuid,
+  type WeightUnit,
+} from "@lite/core";
 import {
   Canvas,
   createPicture,
@@ -8,9 +13,10 @@ import {
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import {
+import Animated, {
   runOnJS,
   type SharedValue,
+  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withSpring,
@@ -27,13 +33,13 @@ import {
 } from "@/history/chart";
 import { shortDateLabel, signed } from "@/history/logic";
 import { Key } from "@/space/key";
-import { GROUPS, type MuscleGroup } from "@/space/muscles";
+import { BLOCK_INK, GROUPS, type MuscleGroup } from "@/space/muscles";
 import { SPRING, useStill } from "@/space/reduce-motion";
 import type { BlockSet } from "@/space/set-block";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { blockHeight, blockWidth, ceilingFor } from "./block-size";
-import { drawBox, makeBrushes } from "./draw";
+import { blockHeight, blockWidth, ceilingFor, fitType } from "./block-size";
+import { drawBox, HAZE, makeBrushes } from "./draw";
 import type { LiftData } from "./lift-data";
 
 const RANGES: { value: ExerciseProgressRange; label: string; a11y: string }[] =
@@ -169,6 +175,8 @@ export const Lift = memo(function Lift({
       boxes: r.sets.map((s, i) => ({
         ...frontBlock(r.sets, i, ceiling, width, floorY, tall * 0.8),
         done: s.done,
+        weightG: s.weightG,
+        reps: s.reps,
       })),
     }));
   }, [data?.sessions, front, width, floorY, tall]);
@@ -190,15 +198,17 @@ export const Lift = memo(function Lift({
       );
       const h = brushes.hues[hue];
       if (!h) return;
+      // Older rows are paler, not see-through: stacked glass hides everything.
       if (facing > 0)
         for (let r = rows.length - 1; r >= 0; r--) {
           const row = rows[r];
-          if (!row) continue;
-          const s = 1 / (1 + r * 0.16);
-          const solid = (r === 0 ? 1 : 0.78 / (1 + r * 0.3)) * facing;
-          h.front.setAlphaf(solid);
-          h.side.setAlphaf(solid);
-          h.top.setAlphaf(solid);
+          const haze = r === 0 ? 0 : Math.min(0.86, 0.42 + r * 0.13);
+          const h = brushes.hazy[Math.round(haze * HAZE)]?.[hue];
+          if (!row || !h) continue;
+          const s = 1 / (1 + r * 0.24);
+          h.front.setAlphaf(facing);
+          h.side.setAlphaf(facing);
+          h.top.setAlphaf(facing);
           for (const b of row.boxes) {
             // Walking round it: rows swing out toward the left as they turn.
             const swing = t * width * (0.25 + r * 0.16);
@@ -239,6 +249,9 @@ export const Lift = memo(function Lift({
     });
   });
 
+  const facingStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - turn.value * 5),
+  }));
   const at = finger === null ? series.at(-1) : series[finger];
   const seriesRef = useRef(series);
   seriesRef.current = series;
@@ -316,6 +329,47 @@ export const Lift = memo(function Lift({
       >
         <Picture picture={picture} />
       </Canvas>
+      <Animated.View
+        style={[{ position: "absolute", width, height }, facingStyle]}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {rows[0]?.boxes.map((b, i) => {
+          if (b.weightG === null) return null;
+          const text = String(gramsToUnit(b.weightG, unit));
+          const color = b.done ? BLOCK_INK : c.text;
+          return (
+            <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: sets have no other name here
+              key={i}
+              style={[
+                styles.face,
+                { left: b.x, top: b.y, width: b.w, height: b.h },
+              ]}
+            >
+              <Text
+                style={{
+                  color,
+                  fontWeight: "800",
+                  fontSize: fitType(text, b.w - 10, 28),
+                }}
+                maxFontSizeMultiplier={1}
+              >
+                {text}
+              </Text>
+              {b.h > 56 && b.reps !== null ? (
+                <Text
+                  style={{ color, fontWeight: "600", fontSize: 18 }}
+                  maxFontSizeMultiplier={1}
+                >
+                  ×{b.reps}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })}
+      </Animated.View>
       <GestureDetector gesture={gesture}>
         <View
           collapsable={false}
@@ -473,6 +527,12 @@ const useStyles = themedStyles((c) => ({
     fontVariant: ["tabular-nums"],
   },
   sub: { fontSize: 17, color: c.muted, fontWeight: "600" },
+  face: {
+    position: "absolute",
+    alignItems: "center",
+    paddingTop: 6,
+    overflow: "hidden",
+  },
   pin: { position: "absolute", width: 30, height: 40, alignItems: "center" },
   pinBox: { width: 16, height: 16, backgroundColor: c.text },
   pinTip: { width: 3, height: 20, backgroundColor: c.text },

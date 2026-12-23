@@ -10,12 +10,13 @@ import {
 } from "@/settings/account-sections";
 import { useMounted, useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
+import { Masses } from "@/settings/masses";
 import { seedSettingsPreview } from "@/settings/preview";
 import { saveProfile } from "@/settings/profile";
 import { SyncSection } from "@/settings/sync-section";
 import { Field } from "@/space/field";
 import { Key } from "@/space/key";
-import { Blank, Fault, Line, Page, Unread } from "@/space/page";
+import { Fault, Line, Page, Unread } from "@/space/page";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -36,11 +37,7 @@ export default function SettingsScreen() {
   if (!diag)
     return (
       <Page>
-        {failure ? (
-          <Unread failure={failure} onRetry={() => void refresh()} />
-        ) : (
-          <Blank busy />
-        )}
+        <Unread failure={failure} onRetry={() => void refresh()} />
       </Page>
     );
   return (
@@ -157,18 +154,7 @@ function Profile({
         )}
       </View>
       {error ? <Fault text={error} /> : null}
-      <View style={styles.row} accessibilityLabel="Weight unit">
-        {(["kg", "lb"] as const).map((u) => (
-          <Key
-            key={u}
-            wide
-            label={u}
-            a11y={u === "kg" ? "Kilograms" : "Pounds"}
-            selected={unit === u}
-            onPress={() => void pickUnit(u)}
-          />
-        ))}
-      </View>
+      <Masses unit={unit} onPick={(u) => void pickUnit(u)} />
     </>
   );
 }

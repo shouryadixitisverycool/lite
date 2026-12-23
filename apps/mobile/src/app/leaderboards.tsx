@@ -177,7 +177,7 @@ function ActivityBoard({
         onChange={setDays}
         options={ACTIVITY_WINDOWS}
       />
-      <Unread failure={failure} onRetry={() => void refresh()} />
+      {!entries && <Unread failure={failure} onRetry={() => void refresh()} />}
       {entries?.length === 0 && <Blank glyph="rank" text="Nobody yet" />}
       {entries && entries.length > 0 && (
         <Podium
@@ -343,7 +343,7 @@ function ExerciseBoard({
           }))}
         />
       )}
-      {!searching && (
+      {!searching && !(matching && entries) && (
         <Unread failure={failure} onRetry={() => void refresh()} />
       )}
       {!searching && matching && entries && entries.length === 0 && (

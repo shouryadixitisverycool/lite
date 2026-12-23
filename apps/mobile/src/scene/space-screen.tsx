@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { AppState, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -42,7 +42,14 @@ import { PlanCards } from "./plan-cards";
 import { readSpace, type SpaceData } from "./space-data";
 import { STAGE_DOCK } from "./stage";
 import { Timeline } from "./timeline";
-import { dayToMs, localDay, type Tower, weekRuns } from "./timeline-data";
+import {
+  dayToMs,
+  liveTower,
+  localDay,
+  type Tower,
+  tallness,
+  weekRuns,
+} from "./timeline-data";
 import {
   anchorX,
   LEVEL,
@@ -94,19 +101,17 @@ export function SpaceScreen() {
     failure,
     nowMs,
     refresh,
-  } = useFocusedRead(read, {
-    errorTitle: "Couldn't load your training",
-    clockMs: CLOCK_MS,
-  });
+  } = useFocusedRead(read, { errorTitle: "Couldn't load your training" });
   const landed = got?.landed;
   useEffect(() => landed?.(), [landed]);
   const data = got?.data;
-  // Finishing, discarding or logging changes the towers.
-  const pulse = `${session?.view.id ?? ""}:${session?.done ?? 0}`;
+  const openId = session?.view.id;
+  // Starting, finishing and discarding change the towers. Logging a set only
+  // changes the live one, which comes from the session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the open workout changes
   useEffect(() => {
     void refresh();
-  }, [pulse, refresh]);
+  }, [openId, refresh]);
 
   // ---- Camera ----
   const today = Math.floor(localDay(nowMs || Date.now())) + 0.5;
@@ -132,6 +137,17 @@ export function SpaceScreen() {
     },
   );
 
+  // Friends' minutes only show from the week out, so a set never pays for them.
+  useFocusEffect(
+    useCallback(() => {
+      const t = setInterval(() => {
+        if (level.value > 2.5 && AppState.currentState === "active")
+          void refresh();
+      }, CLOCK_MS);
+      return () => clearInterval(t);
+    }, [refresh, level]),
+  );
+
   const move = useCallback(
     (v: { value: number }, to: number, velocity = 0) => {
       v.value = still
@@ -140,7 +156,6 @@ export function SpaceScreen() {
     },
     [still],
   );
-  const goTo = useCallback((l: number) => move(level, l), [move, level]);
   // Raising everyone looks back over the days they trained, with today near the
   // right edge. Lowering returns to where you were, unless you moved since.
   const kept = useSharedValue<number | null>(null);
@@ -164,10 +179,37 @@ export function SpaceScreen() {
     },
     [still, tilt, kept, cam, level, width, today],
   );
+  const goTo = useCallback(
+    (l: number) => {
+      // Up close there's only you, so nothing may stay raised behind it.
+      if (l < LEVEL.week && tilt.value > 0) raise(false);
+      move(level, l);
+    },
+    [move, level, tilt, raise],
+  );
 
   // ---- What's in the space ----
   const hidden = useHiddenFriends();
-  const mine = data?.mine ?? NO_TOWERS;
+  const past = data?.mine ?? NO_TOWERS;
+  const mine = useMemo(() => {
+    if (!session) return past;
+    const { view, entries, volumeG } = session;
+    const read = past.find((t) => t.id === view.id);
+    return [
+      ...past.filter((t) => t !== read),
+      liveTower(view, entries, volumeG, read?.claps ?? 0),
+    ].sort((a, b) => a.startedMs - b.startedMs);
+  }, [past, session]);
+  // Where "today" is: on the open workout, else on today's last one, else on
+  // the empty tile where the next one will stand.
+  const home = useMemo(
+    () =>
+      (
+        mine.findLast((t) => t.live) ??
+        mine.findLast((t) => Math.floor(t.day) === Math.floor(today))
+      )?.day ?? today,
+    [mine, today],
+  );
   const friends = useMemo(
     () =>
       (data?.friends ?? []).filter((f) => !hidden.has(f.overview.owner.userId)),
@@ -186,7 +228,7 @@ export function SpaceScreen() {
   const slab = useMemo(() => {
     const most = Math.max(
       1,
-      ...lanes.map((l) => Math.max(0, ...l.slice(-60).map((t) => t.sets))),
+      ...lanes.map((l) => Math.max(0, ...l.slice(-60).map(tallness))),
       ...plans.map((p) => p.sets),
     );
     return Math.min(28, Math.max(7, (floorY - top - 70) / most));
@@ -194,19 +236,22 @@ export function SpaceScreen() {
   // Everywhere the camera comes to rest.
   const stops = useMemo(
     () => [
-      ...new Set([...mine.map((t) => t.day), today]),
+      ...new Set([...mine.map((t) => t.day), home]),
       ...plans.map((_, i) => planDay(today, i)),
       planDay(today, plans.length),
     ],
-    [mine, plans, today],
+    [mine, plans, today, home],
   );
   const stopList = useMemo(() => [...stops].sort((a, b) => a - b), [stops]);
 
   // The thing the camera is on, one tick each time it changes.
   const [focusDay, setFocusDay] = useState(today);
-  const onFocus = useCallback((d: number) => {
+  const focused = useRef(today);
+  const onFocus = useCallback((d: number, quiet = false) => {
+    if (d === focused.current) return;
+    focused.current = d;
     setFocusDay(d);
-    Haptic.tick();
+    if (!quiet) Haptic.tick();
   }, []);
   useAnimatedReaction(
     () => nearestStop(stopList, cam.value),
@@ -216,11 +261,23 @@ export function SpaceScreen() {
     [stopList],
   );
   const focus = mine[towerAt(mine, focusDay, 0.01)] ?? null;
-  // The workout you were on can be deleted: rest on what's next to the gap.
+  // What the camera rested on can go. Today moves onto a workout that starts,
+  // and a deleted one leaves a gap: rest on what's next to it.
+  const homeWas = useRef(home);
+  const drawn = useRef(false);
   useEffect(() => {
+    const was = homeWas.current;
+    const first = !drawn.current;
+    homeWas.current = home;
+    drawn.current = data !== undefined;
+    if (kept.value === was) kept.value = home;
     if (tilt.value > 0.5 || stopList.includes(focusDay)) return;
-    move(cam, nearestStop(stopList, focusDay));
-  }, [stopList, focusDay, move, cam, tilt]);
+    const to = focusDay === was ? home : nearestStop(stopList, focusDay);
+    onFocus(to, true);
+    // Nothing has been on screen yet, so there's nothing to move from.
+    if (first) cam.value = to;
+    else move(cam, to);
+  }, [stopList, focusDay, home, data, move, cam, tilt, kept, onFocus]);
 
   // ---- Arriving ----
   const place = `${at ?? ""}:${n ?? ""}`;
@@ -230,10 +287,12 @@ export function SpaceScreen() {
     if (at === "set") return training ? goTo(LEVEL.set) : undefined;
     goTo(at === "year" ? LEVEL.year : LEVEL.week);
     kept.value = null;
-    cam.value = today;
+    cam.value = home;
     if (at === "us") return raise(true, LEVEL.week);
     move(tilt, 0);
-    move(cam, at === "plans" ? planDay(today, 0) : today);
+    if (at !== "plans") return;
+    onFocus(planDay(today, 0), true);
+    move(cam, planDay(today, 0));
   }, [place]);
 
   // A workout that just opened takes you to it. One that ended lets you out.
@@ -256,16 +315,29 @@ export function SpaceScreen() {
       // Nothing open at launch: stay where the link pointed.
       if (before === undefined) return;
       move(level, LEVEL.week);
-      move(cam, today);
+      move(cam, home);
       return;
     }
+    // Launched by a link to somewhere else: the link wins.
+    if (before === undefined && at && at !== "set") return;
     // Already open at launch: just be there. Opened now: dive in.
     const to = hasSets ? LEVEL.set : LEVEL.session;
     if (before === undefined) level.value = to;
     else move(level, to);
     tilt.value = 0;
     kept.value = null;
-  }, [active.session, workoutId, hasSets, level, cam, tilt, kept, today, move]);
+  }, [
+    active.session,
+    workoutId,
+    hasSets,
+    level,
+    cam,
+    tilt,
+    kept,
+    home,
+    move,
+    at,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -509,7 +581,7 @@ export function SpaceScreen() {
     near: { x: 0, y: 0, w: width, h: height },
     far: { x: width / 2 - 20, y: floorY - 120, w: 40, h: 120 },
   });
-  const liveSets = session?.done ?? 0;
+  const liveSets = session?.total ?? 0;
   useEffect(() => {
     const h = Math.max(40, liveSets * slab);
     seam.value = {
@@ -520,12 +592,16 @@ export function SpaceScreen() {
   const timelineStyle = useNest(level, LEVEL.week, width, height, null, seam);
 
   if (!data || active.session === undefined)
-    return failure ? (
+    return (
       <Page>
-        <Unread failure={failure} onRetry={() => void refresh()} />
+        <Unread
+          failure={failure ?? active.failure}
+          onRetry={() => {
+            void refresh();
+            void active.refresh();
+          }}
+        />
       </Page>
-    ) : (
-      <View style={styles.root} accessibilityLabel="Loading" />
     );
 
   return (
@@ -541,6 +617,7 @@ export function SpaceScreen() {
             runs={runs}
             slab={slab}
             today={today}
+            home={home}
             cam={cam}
             level={level}
             tilt={tilt}
@@ -597,10 +674,10 @@ export function SpaceScreen() {
             onStart={() => void active.start()}
             onReturn={() => goTo(LEVEL.set)}
             onToday={
-              Math.abs(focusDay - today) > 0.01
+              Math.abs(focusDay - home) > 0.01
                 ? () => {
                     Haptic.click();
-                    move(cam, today);
+                    move(cam, home);
                     if (level.value > 3.2) goTo(LEVEL.week);
                   }
                 : null
@@ -688,7 +765,9 @@ function Header({
     const inMonth = mine.filter((t) => {
       const m = new Date(t.startedMs);
       return (
-        m.getFullYear() === d.getFullYear() && m.getMonth() === d.getMonth()
+        !t.live &&
+        m.getFullYear() === d.getFullYear() &&
+        m.getMonth() === d.getMonth()
       );
     });
     return {

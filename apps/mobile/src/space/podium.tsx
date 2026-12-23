@@ -1,15 +1,8 @@
-import { useEffect } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withSpring,
-} from "react-native-reanimated";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { Box, type Faces } from "./box";
 import { BLOCK_INK, HUES, type MuscleGroup } from "./muscles";
-import { useStill } from "./reduce-motion";
+import { Rise } from "./rise";
 
 const TALL = 330;
 const DEEP = 14;
@@ -88,19 +81,6 @@ function Tower({
   order: number;
 }) {
   const styles = useStyles();
-  const still = useStill();
-  const sunk = useSharedValue(still ? TALL - h : TALL);
-  useEffect(() => {
-    sunk.value = still
-      ? TALL - h
-      : withDelay(
-          order * 45,
-          withSpring(TALL - h, { stiffness: 170, damping: 20 }),
-        );
-  }, [h, still, order, sunk]);
-  const rise = useAnimatedStyle(() => ({
-    transform: [{ translateY: sunk.value }],
-  }));
   return (
     <View
       style={{ width: w + DEEP }}
@@ -108,7 +88,7 @@ function Tower({
       accessibilityLabel={`Rank ${row.rank}, ${row.name}, ${row.spoken}`}
     >
       <View style={styles.well}>
-        <Animated.View style={rise}>
+        <Rise h={h} tall={TALL} order={order}>
           <View style={styles.labels}>
             <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
               {row.value}
@@ -118,7 +98,7 @@ function Tower({
             </Text>
           </View>
           <Box w={w} h={TALL + ROOT} deep={DEEP} faces={faces} />
-        </Animated.View>
+        </Rise>
         <Text style={[styles.rank, { color: ink }]}>{row.rank}</Text>
       </View>
       <Text style={styles.name} numberOfLines={1}>

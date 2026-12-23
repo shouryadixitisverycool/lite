@@ -30,6 +30,7 @@ import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
 import { BLOCK_INK, GROUPS } from "@/space/muscles";
 import { LAND, SPRING, useStill } from "@/space/reduce-motion";
+import { useBack } from "@/space/use-back";
 import { Haptic } from "@/ui/haptic";
 import {
   MAX_GRAMS,
@@ -51,10 +52,12 @@ import {
   blockHeight,
   blockWidth,
   ceilingFor,
+  DOUBLE_TAP_MS,
   fitType,
   isThrow,
   REPS_PX,
   THROW,
+  UNDO_PX,
   WEIGHT_PX,
 } from "./block-size";
 import { drawBox, makeBrushes, quad, stroke } from "./draw";
@@ -70,9 +73,9 @@ export const STAGE_DOCK = 118;
 
 /**
  * The set in your hands. Its block fills the screen: pull it taller for
- * weight, wider for reps, push the key up to throw it and log it. While you rest the next one
- * hangs above the ground and comes down as the time runs out; grab the gap to
- * change how long.
+ * weight, wider for reps, push the key up to throw it and log it, pull it down
+ * to bring a logged one back. While you rest the next one hangs above the
+ * ground and comes down as the time runs out; grab the gap to change how long.
  */
 export const Stage = memo(function Stage({
   session,
@@ -142,8 +145,9 @@ export const Stage = memo(function Stage({
   const h = useSharedValue(blockHeight(grams, ceiling, minH, maxH));
   const hang = useSharedValue(hangFor(restLeft(rest, Date.now())));
   const swell = useSharedValue(1);
-  // How far the log key has been pushed up.
+  // How far the log key has been pushed up, or pulled down to undo.
   const push = useSharedValue(0);
+  const back = useSharedValue(0);
   // The one that just left your hands.
   const gone = useSharedValue(1);
   const ghost = useSharedValue({ w: 0, h: 0, hue: 0, hang: 0 });
@@ -202,7 +206,13 @@ export const Stage = memo(function Stage({
     [session, set, saved.grams, saved.reps],
   );
 
+  // The key stays put while the sets change under it, so the second half of a
+  // double tap would land on the next set.
+  const tossed = useRef(Number.NEGATIVE_INFINITY);
   const toss = useCallback(() => {
+    const now = performance.now();
+    if (now - tossed.current < DOUBLE_TAP_MS) return;
+    tossed.current = now;
     if (set.done) return session.uncomplete(set.id);
     ghost.value = {
       w: w.value,
@@ -257,6 +267,7 @@ export const Stage = memo(function Stage({
   const release = (axis: "x" | "y" | "none") => {
     if (axis === "y") commit({ grams: at.current.grams });
     if (axis === "x") commit({ reps: at.current.reps });
+    if (axis === "none") setDraft({});
   };
   // Gesture callbacks run on the UI thread and call back into this render's handlers.
   const js = useRef({ begin, pull, release });
@@ -292,8 +303,9 @@ export const Stage = memo(function Stage({
             axis.value === "x" ? e.translationX : e.translationY,
           );
         })
-        .onEnd(() => {
-          runOnJS(jsRelease)(axis.value);
+        // A second finger or the system took over: leave the numbers alone.
+        .onEnd((_, kept) => {
+          runOnJS(jsRelease)(kept ? axis.value : "none");
         }),
     [axis, jsBegin, jsPull, jsRelease],
   );
@@ -304,7 +316,7 @@ export const Stage = memo(function Stage({
   const jsToss = useCallback(() => tossJs.current(), []);
   const armed = useCallback(() => Haptic.charge(1), []);
   useAnimatedReaction(
-    () => push.value > THROW.distance,
+    () => push.value > THROW.distance || back.value > UNDO_PX,
     (now, before) => {
       if (now && before === false) runOnJS(armed)();
     },
@@ -313,22 +325,30 @@ export const Stage = memo(function Stage({
   const shove = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(!isDone)
         .maxPointers(1)
         .activeOffsetY([-8, 8])
         .onUpdate((e) => {
-          push.value = Math.max(0, -e.translationY);
+          if (isDone) back.value = Math.max(0, e.translationY);
+          else push.value = Math.max(0, -e.translationY);
         })
-        .onEnd((e) => {
-          if (isThrow(e)) runOnJS(jsToss)();
+        .onEnd((e, done) => {
+          // Taken over by the system or a second finger, it isn't a throw.
+          if (!done) return;
+          if (isDone ? e.translationY > UNDO_PX : isThrow(e)) runOnJS(jsToss)();
         })
         .onFinalize(() => {
           push.value = withSpring(0, SPRING);
+          back.value = withSpring(0, SPRING);
         }),
-    [isDone, push, jsToss],
+    [isDone, push, back, jsToss],
   );
   const shoveStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -Math.min(40, push.value * 0.45) }],
+    transform: [
+      {
+        translateY:
+          Math.min(26, back.value * 0.4) - Math.min(40, push.value * 0.45),
+      },
+    ],
   }));
 
   // ---- The gap: rest, by hand. ----
@@ -373,6 +393,12 @@ export const Stage = memo(function Stage({
   const gapEnd = () => {
     dragging.current = false;
     restFrom.current = null;
+  };
+  // One notch without the drag.
+  const notch = (by: 1 | -1) => {
+    gapBegin();
+    gapPull(-20 * by);
+    gapEnd();
   };
   const gapJs = useRef({ gapBegin, gapPull, gapEnd });
   gapJs.current = { gapBegin, gapPull, gapEnd };
@@ -736,50 +762,72 @@ export const Stage = memo(function Stage({
       {pad === null ? (
         <View style={styles.dock} pointerEvents="box-none">
           <GestureDetector gesture={gap}>
-            <Pressable
-              onPress={() => {
-                if (clock) {
-                  Haptic.land();
-                  setRest(null);
-                } else {
-                  Haptic.lift();
-                  setRest(startRest(Date.now(), entry.restSeconds || 90));
+            <View style={styles.rest} collapsable={false}>
+              <Pressable
+                onPress={() => {
+                  if (clock) {
+                    Haptic.land();
+                    setRest(null);
+                  } else {
+                    Haptic.lift();
+                    setRest(startRest(Date.now(), entry.restSeconds || 90));
+                  }
+                }}
+                accessibilityRole="adjustable"
+                accessibilityLabel={
+                  clock
+                    ? `Rest, ${clock.phase === "over" ? "over by" : ""} ${clock.label}. Tap to skip`
+                    : "Start a rest"
                 }
-              }}
-              accessibilityRole="adjustable"
-              accessibilityLabel={
-                clock
-                  ? `Rest, ${clock.phase === "over" ? "over by" : ""} ${clock.label}. Tap to skip`
-                  : "Start a rest"
-              }
-              accessibilityActions={[
-                { name: "increment", label: "15 seconds more" },
-                { name: "decrement", label: "15 seconds less" },
-              ]}
-              onAccessibilityAction={(e) => {
-                gapBegin();
-                gapPull(e.nativeEvent.actionName === "increment" ? -20 : 20);
-                gapEnd();
-              }}
-              style={styles.rest}
-            >
-              {clock ? (
-                <>
+                accessibilityActions={[
+                  { name: "increment", label: "15 seconds more" },
+                  { name: "decrement", label: "15 seconds less" },
+                ]}
+                onAccessibilityAction={(e) => {
+                  notch(e.nativeEvent.actionName === "increment" ? 1 : -1);
+                }}
+                style={styles.clockKey}
+              >
+                {clock ? (
                   <Text
                     style={[styles.clock, over && { color: c.error }]}
                     maxFontSizeMultiplier={1.1}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
                   >
                     {clock.label}
                   </Text>
-                  <Grabber />
-                </>
-              ) : (
-                <>
-                  <Glyph name="clock" size={26} color={c.muted} />
-                  <Grabber />
-                </>
+                ) : (
+                  <>
+                    <Glyph name="clock" size={26} color={c.muted} />
+                    <Grabber />
+                  </>
+                )}
+              </Pressable>
+              {clock && (
+                <View>
+                  {([1, -1] as const).map((by) => (
+                    <Pressable
+                      key={by}
+                      onPress={() => notch(by)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        by === 1 ? "15 seconds more" : "15 seconds less"
+                      }
+                      hitSlop={{ left: 4, right: 10 }}
+                      style={styles.nudge}
+                    >
+                      <Glyph
+                        name={by === 1 ? "up" : "down"}
+                        size={24}
+                        color={c.muted}
+                        weight={3}
+                      />
+                    </Pressable>
+                  ))}
+                </View>
               )}
-            </Pressable>
+            </View>
           </GestureDetector>
           <GestureDetector gesture={shove}>
             <Animated.View
@@ -790,7 +838,7 @@ export const Stage = memo(function Stage({
                 <Glyph name="toss" size={24} color={c.text} weight={3} />
               )}
               <Key
-                glyph={done ? "close" : "check"}
+                glyph={done ? "drop" : "check"}
                 tone={done ? "plain" : "ink"}
                 size={72}
                 onPress={toss}
@@ -896,6 +944,16 @@ function Pad({
     show({ draft: String(Math.round(v * 100) / 100), fresh: true });
   };
   const value = parse(state.draft);
+  const done = () => onDone(state.fresh && value === initial ? null : value);
+  // Back closes the pad and keeps the number, as it does with a keyboard.
+  const doneRef = useRef(done);
+  doneRef.current = done;
+  useBack(
+    useCallback(() => {
+      doneRef.current();
+      return true;
+    }, []),
+  );
   return (
     <View style={styles.pad}>
       <View style={styles.keys}>
@@ -936,9 +994,7 @@ function Pad({
           tone="ink"
           size={104}
           disabled={value === null}
-          onPress={() =>
-            onDone(state.fresh && value === initial ? null : value)
-          }
+          onPress={done}
           a11y="Done"
         />
       </View>
@@ -1004,7 +1060,20 @@ const useStyles = themedStyles((c) => ({
     height: 72,
     flexDirection: "row",
     alignItems: "center",
+    gap: 6,
+  },
+  clockKey: {
+    height: 72,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
+  },
+  nudge: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
   clock: {
     fontSize: 40,

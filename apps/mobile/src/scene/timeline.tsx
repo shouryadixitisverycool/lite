@@ -70,6 +70,7 @@ export const Timeline = memo(function Timeline({
   runs,
   slab: near,
   today,
+  home,
   cam,
   level,
   tilt,
@@ -86,6 +87,8 @@ export const Timeline = memo(function Timeline({
   /** Height of one set up close. */
   slab: number;
   today: number;
+  /** Where today's workout stands, or will. */
+  home: number;
   cam: SharedValue<number>;
   level: SharedValue<number>;
   tilt: SharedValue<number>;
@@ -152,7 +155,7 @@ export const Timeline = memo(function Timeline({
       // Today: the tile the next workout will stand on.
       {
         const w = Math.max(3, ppd * 0.72);
-        const x = ax + (today - at) * ppd;
+        const x = ax + (home - at) * ppd;
         const b = Skia.PathBuilder.Make();
         const by = floorY + (eyeY - floorY) * k * 1.4;
         const bx = (v: number) => v + (eyeX - v) * k * 1.4;
@@ -315,6 +318,7 @@ function drawPiles(
   const lids: (SkPathBuilder | undefined)[] = [];
   const caps = Skia.PathBuilder.Make();
   const joints = Skia.PathBuilder.Make();
+  const hollows: (SkPathBuilder | undefined)[] = [];
   for (let n = from; n < to; n++) {
     const t = piles[n];
     if (!t) continue;
@@ -322,14 +326,16 @@ function drawPiles(
     const l = x - w / 2;
     const r = x + w / 2;
     let y = lane.y;
-    let last = 0;
+    let last = -1;
     for (const s of t.segments) {
       const sh = s.sets * h;
       const y0 = y - sh;
-      last = s.group;
-      fronts[s.group] ??= Skia.PathBuilder.Make();
-      fronts[s.group]?.addRect(Skia.XYWHRect(l, y0, w, sh));
-      if (deep && (r < eyeX || l > eyeX)) {
+      if (s.sets > 0) {
+        last = s.group;
+        fronts[s.group] ??= Skia.PathBuilder.Make();
+        fronts[s.group]?.addRect(Skia.XYWHRect(l, y0, w, sh));
+      }
+      if (s.sets > 0 && deep && (r < eyeX || l > eyeX)) {
         const e = r < eyeX ? r : l;
         const ex = e + (eyeX - e) * k;
         sides[s.group] ??= Skia.PathBuilder.Make();
@@ -354,8 +360,26 @@ function drawPiles(
           Skia.XYWHRect(l, y0, w, Math.max(3, Math.min(h, 5) * s.prs)),
         );
       y = y0;
+      // Sets still to do, one hollow slab each, like a plan.
+      const open = s.open ?? 0;
+      if (open > 0) {
+        last = -1;
+        hollows[s.group] ??= Skia.PathBuilder.Make();
+        const gap = joined ? 1.5 : 0.5;
+        for (let j = 0; j < open; j++) {
+          y -= h;
+          hollows[s.group]?.addRect(
+            Skia.XYWHRect(
+              l + gap,
+              y + gap,
+              w - gap * 2,
+              Math.max(1, h - gap * 2),
+            ),
+          );
+        }
+      }
     }
-    if (deep && y > eyeY && t.segments.length > 0) {
+    if (deep && y > eyeY && last >= 0) {
       const by = y + (eyeY - y) * k;
       lids[last] ??= Skia.PathBuilder.Make();
       quad(
@@ -392,6 +416,18 @@ function drawPiles(
       hue.front.setAlphaf(alpha);
       canvas.drawPath(front.build(), hue.front);
       hue.front.setAlphaf(1);
+    }
+    const hollow = hollows[g];
+    const line = brushes.hues[g]?.line;
+    if (hollow && line) {
+      const slabs = hollow.build();
+      // Empty, but still in front of whoever stands behind.
+      brushes.floor.setAlphaf(alpha);
+      canvas.drawPath(slabs, brushes.floor);
+      brushes.floor.setAlphaf(1);
+      line.setAlphaf(alpha * lane.solid);
+      canvas.drawPath(slabs, line);
+      line.setAlphaf(1);
     }
   }
   if (joined) {

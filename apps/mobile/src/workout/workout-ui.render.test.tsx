@@ -28,7 +28,7 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AccessibilityInfo, AppState, DeviceEventEmitter } from "react-native";
 import { alertStore } from "@/ui/alert";
 
 const mockSecureStore = new Map<string, string>();
@@ -442,6 +442,11 @@ describe("active workout", () => {
       }),
     );
 
+    // The second half of a double tap doesn't log the next set.
+    await fireEvent.press(screen.getByRole("button", { name: "Log set 3" }));
+    await act(() => jest.advanceTimersByTimeAsync(400));
+    expect(savedSet(SET_EMPTY)).toMatchObject({ done: 0 });
+
     // The empty third set takes over what you just did, and saves it.
     await fireEvent.press(screen.getByRole("button", { name: "Log set 3" }));
     await waitFor(() =>
@@ -452,8 +457,53 @@ describe("active workout", () => {
       }),
     );
 
+    const left = () =>
+      Number(
+        /(\d+):(\d+)/
+          .exec(
+            screen.getByLabelText(/^Rest, .*Tap to skip$/).props
+              .accessibilityLabel,
+          )
+          ?.slice(1)
+          .reduce((sum, n) => sum * 60 + Number(n), 0),
+      );
+    const before = left();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "15 seconds more" }),
+    );
+    expect(left()).toBe(before + 15);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "15 seconds less" }),
+    );
+    expect(left()).toBe(before);
+
     await fireEvent.press(screen.getByLabelText(/^Rest, .*Tap to skip$/));
     expect(await screen.findByLabelText("Start a rest")).toBeTruthy();
+  });
+
+  it("closes the number pad with Back and keeps what was typed", async () => {
+    await open();
+    await fireEvent.press(screen.getByLabelText("Weight"));
+    for (const k of ["8", "5"])
+      await fireEvent.press(screen.getByRole("button", { name: k }));
+    await act(async () => {
+      DeviceEventEmitter.emit("hardwareBackPress");
+    });
+    await waitFor(() =>
+      expect(savedSet(SET_HEAVY)).toMatchObject({ weight_g: 85_000 }),
+    );
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Log set 2" })).toBeTruthy();
+  });
+
+  it("opens a link over the workout in progress", async () => {
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/friends" });
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    expect(screen.queryByRole("button", { name: "Log set 2" })).toBeNull();
+    expect(
+      screen.getByRole("tab", { name: "Week view", selected: true }),
+    ).toBeTruthy();
   });
 
   it("steps weight and reps without a gesture, types exact numbers, and undoes a set", async () => {

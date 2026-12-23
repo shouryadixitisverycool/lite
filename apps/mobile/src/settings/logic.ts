@@ -55,7 +55,7 @@ export function syncSummary(
   if (diag.pendingOutboxCount > 0)
     return {
       title: `${plural(diag.pendingOutboxCount, "pending change")}`,
-      detail: detail ?? "They upload on the next sync.",
+      detail,
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };

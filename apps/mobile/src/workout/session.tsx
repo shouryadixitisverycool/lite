@@ -23,6 +23,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { readExerciseCatalog } from "@/exercises/data";
 import { countLabel } from "@/friends/stats";
+import type { ReadFailure } from "@/friends/use-focused-read";
 import { moveEntry } from "@/history/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type MuscleGroup, muscleGroup } from "@/space/muscles";
@@ -108,6 +109,8 @@ export interface Session {
 interface Active {
   /** Undefined until the first read. Null when you're not training. */
   session: Session | null | undefined;
+  /** Set while the first read keeps failing. */
+  failure: ReadFailure | null;
   refresh: () => Promise<void>;
   start: () => Promise<void>;
   rest: RestTimer | null;
@@ -127,6 +130,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     Awaited<ReturnType<typeof readExerciseCatalog>>["custom"]
   >([]);
   const [rest, setRest] = useState<RestTimer | null>(null);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
+  const landed = useRef(false);
   const starting = useRef(false);
   const live = useRef(true);
   useEffect(() => {
@@ -148,10 +153,18 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         .then(
           (r) => {
             if (!live.current) return;
+            landed.current = true;
+            setFailure(null);
             setCustomRows(r.custom);
             setView(r.view);
           },
-          (e: unknown) => notify("Couldn't load your workout", String(e)),
+          (e: unknown) => {
+            if (!live.current) return;
+            const title = "Couldn't load your workout";
+            // With nothing on screen yet, the page itself says so and offers another try.
+            if (landed.current) notify(title, String(e));
+            else setFailure({ title, detail: String(e) });
+          },
         ),
     [app],
   );
@@ -191,12 +204,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       session: view === undefined ? undefined : session,
+      failure,
       refresh,
       start,
       rest,
       setRest,
     }),
-    [view, session, refresh, start, rest],
+    [view, session, failure, refresh, start, rest],
   );
   return <ActiveContext value={value}>{children}</ActiveContext>;
 }
@@ -328,6 +342,26 @@ function useSession(
   const openId = view?.id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workout changes
   useEffect(() => drafts.keep(), [openId, drafts]);
+
+  // A rest belongs to its workout, also when another device ends that workout.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workout changes
+  useEffect(() => setRest(null), [openId, setRest]);
+
+  // An exercise added after the last set: on to it, off the finished one.
+  const seen = useRef<{ id: Uuid; entries: Set<Uuid> } | null>(null);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = view && {
+      id: view.id,
+      entries: new Set(view.entries.map((e) => e.id)),
+    };
+    if (!view || before?.id !== view.id) return;
+    if (view.entries.every((e) => before.entries.has(e.id))) return;
+    setFocused((f) => {
+      const row = view.entries.flatMap((e) => e.sets).find((s) => s.id === f);
+      return row?.completedAt ? null : f;
+    });
+  }, [view]);
 
   // Then it gets out of the way of the next set.
   useEffect(() => {

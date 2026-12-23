@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -72,7 +72,9 @@ export function Lens({
   const goRef = useRef(go);
   goRef.current = go;
   const settle = useCallback((l: number) => goRef.current(l), []);
-  const notch = useCallback((out: boolean) => {
+  const [current, setCurrent] = useState(() => Math.round(level.value));
+  const notch = useCallback((now: number, out: boolean) => {
+    setCurrent(now);
     if (out) Haptic.zoomOut();
     else Haptic.zoomIn();
   }, []);
@@ -81,7 +83,7 @@ export function Lens({
   useAnimatedReaction(
     () => Math.round(level.value),
     (now, before) => {
-      if (before !== null && now !== before) runOnJS(notch)(now > before);
+      if (before !== null && now !== before) runOnJS(notch)(now, now > before);
     },
   );
 
@@ -127,6 +129,7 @@ export function Lens({
             level={level}
             width={stop}
             off={i < min}
+            selected={i === current}
             onPress={() => go(i)}
           >
             {rects.map(([x, y, w, h]) => (
@@ -151,6 +154,7 @@ function Stop({
   level,
   width,
   off,
+  selected,
   onPress,
   children,
 }: {
@@ -158,6 +162,7 @@ function Stop({
   level: SharedValue<number>;
   width: number;
   off: boolean;
+  selected: boolean;
   onPress: () => void;
   children: React.ReactNode;
 }) {
@@ -172,7 +177,7 @@ function Stop({
       disabled={off}
       accessibilityRole="tab"
       accessibilityLabel={`${name} view`}
-      accessibilityState={{ disabled: off }}
+      accessibilityState={{ disabled: off, selected }}
       style={[styles.stop, { width }, off && styles.off]}
     >
       <Svg width={28} height={26} viewBox="0 0 28 26">

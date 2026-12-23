@@ -214,6 +214,7 @@ export default function FriendProfileScreen() {
           runs={runs}
           slab={slab}
           today={today}
+          home={today}
           cam={cam}
           level={level}
           tilt={tilt}

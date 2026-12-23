@@ -348,10 +348,12 @@ export function ActiveLayers({
             </Text>
           </Pressable>
           <View style={{ position: "absolute", top: liftTop }}>
-            <Unread
-              failure={lift.failure}
-              onRetry={() => void lift.refresh()}
-            />
+            {lift.failure && (
+              <Unread
+                failure={lift.failure}
+                onRetry={() => void lift.refresh()}
+              />
+            )}
             <Lift
               data={lift.data}
               group={current.entry.group}

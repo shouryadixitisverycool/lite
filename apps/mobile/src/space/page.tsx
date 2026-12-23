@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -138,7 +138,10 @@ export function Blank({
   );
 }
 
-/** What a page shows before its first read lands: nothing yet, or a way to try again. */
+/** A read this quick needs no spinner, and one would only flicker. */
+const PATIENCE_MS = 250;
+
+/** What a page shows before its first read lands: a hollow block if it's slow, or a way to try again. */
 export function Unread({
   failure,
   onRetry,
@@ -146,7 +149,12 @@ export function Unread({
   failure: ReadFailure | null;
   onRetry: () => void;
 }) {
-  if (!failure) return null;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), PATIENCE_MS);
+    return () => clearTimeout(t);
+  }, []);
+  if (!failure) return slow ? <Blank busy /> : null;
   return (
     <Blank glyph="sync" alert text={failure.title}>
       <Fault text={failure.detail} />

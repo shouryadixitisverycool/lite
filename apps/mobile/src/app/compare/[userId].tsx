@@ -1,7 +1,11 @@
 import {
   type CompareRange,
+  type ExerciseBestSet,
   readFriendCompare,
+  resolveExercise,
   type SqlDatabase,
+  type StoredCustomExercise,
+  type WeightUnit,
 } from "@lite/core";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
@@ -22,10 +26,21 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
+import { fitType } from "@/scene/block-size";
+import { Box } from "@/space/box";
 import { Key } from "@/space/key";
-import { HUES, muscleGroup } from "@/space/muscles";
+import { HUES, type MuscleGroup, muscleGroup } from "@/space/muscles";
 import { Blank, Heading, Page, Unread } from "@/space/page";
+import { Rise } from "@/space/rise";
+import { blockText, SetBlock } from "@/space/set-block";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+
+const TALL = 112;
+const WIDE = 62;
+const DEEP = 12;
+/** How far a tower goes on below the ground, so a bouncing one never lifts off it. */
+const ROOT = 30;
+const NO_CUSTOM: readonly StoredCustomExercise[] = [];
 
 // Shared exercises past this many sit behind "Show all".
 const SHARED_SHOWN = 6;
@@ -119,34 +134,40 @@ export default function CompareScreen() {
         <Blank glyph="versus" text="Nothing yet" />
       ) : (
         <>
-          <Duel
-            label="Workouts"
-            friendName={friendName}
-            self={current.self.workoutCount}
-            friend={current.friend.workoutCount}
-            format={groupDigits}
-          />
-          <Duel
-            label="Time"
-            friendName={friendName}
-            self={current.self.durationMs}
-            friend={current.friend.durationMs}
-            format={totalTimeLabel}
-          />
-          <Duel
-            label="Volume"
-            friendName={friendName}
-            self={current.self.totalVolumeG}
-            friend={current.friend.totalVolumeG}
-            format={(g) => compactVolume(g, unit)}
-          />
-          <Duel
-            label="Sets"
-            friendName={friendName}
-            self={current.self.totalCompletedSets}
-            friend={current.friend.totalCompletedSets}
-            format={groupDigits}
-          />
+          <View style={styles.pairs}>
+            <Pair
+              label="Workouts"
+              friendName={friendName}
+              self={current.self.workoutCount}
+              friend={current.friend.workoutCount}
+              format={groupDigits}
+              order={0}
+            />
+            <Pair
+              label="Sets"
+              friendName={friendName}
+              self={current.self.totalCompletedSets}
+              friend={current.friend.totalCompletedSets}
+              format={groupDigits}
+              order={1}
+            />
+            <Pair
+              label="Time"
+              friendName={friendName}
+              self={current.self.durationMs}
+              friend={current.friend.durationMs}
+              format={totalTimeLabel}
+              order={2}
+            />
+            <Pair
+              label="Volume"
+              friendName={friendName}
+              self={current.self.totalVolumeG}
+              friend={current.friend.totalVolumeG}
+              format={(g) => compactVolume(g, unit)}
+              order={3}
+            />
+          </View>
 
           {muscles.length > 0 && <Heading text="Share of sets" />}
           {muscles.map((m) => (
@@ -161,7 +182,6 @@ export default function CompareScreen() {
               scale={Math.max(
                 ...muscles.map((x) => Math.max(x.self, x.friend)),
               )}
-              thin
             />
           ))}
 
@@ -170,6 +190,14 @@ export default function CompareScreen() {
             const lead = sharedExerciseLeader(ex.self, ex.friend);
             const best = (s: typeof ex.self) =>
               s.bestSet ? setValueLabel(s.bestSet, unit) : "–";
+            const group = muscleGroup(
+              resolveExercise(ex.exerciseId, NO_CUSTOM)?.primaryMuscles,
+            );
+            const ceiling = Math.max(
+              ex.self.bestSet?.weightG ?? 0,
+              ex.friend.bestSet?.weightG ?? 0,
+              1,
+            );
             return (
               <View
                 key={ex.exerciseId}
@@ -180,17 +208,19 @@ export default function CompareScreen() {
                 <Text style={styles.lift} numberOfLines={1}>
                   {ex.exerciseName ?? "Unknown exercise"}
                 </Text>
-                <View style={styles.names}>
-                  <Side
-                    value={best(ex.self)}
+                <View style={styles.faceOff}>
+                  <Best
+                    set={ex.self.bestSet}
                     sub={oneRmLabel(ex.self.bestOneRmG, unit)}
                     lead={lead === -1}
+                    {...{ group, ceiling, unit }}
                   />
-                  <Side
-                    value={best(ex.friend)}
+                  <Best
+                    set={ex.friend.bestSet}
                     sub={oneRmLabel(ex.friend.bestOneRmG, unit)}
                     lead={lead === 1}
                     right
+                    {...{ group, ceiling, unit }}
                   />
                 </View>
               </View>
@@ -217,7 +247,67 @@ const SHORT: Partial<Record<CompareRange, string>> = {
   all: "All",
 };
 
-/** Two blocks pushing against the same middle. The longer one is winning. */
+/** Yours and theirs on the same ground. The one ahead is solid. */
+function Pair({
+  label,
+  friendName,
+  self,
+  friend,
+  format,
+  order,
+}: {
+  label: string;
+  friendName: string;
+  self: number;
+  friend: number;
+  format: (n: number) => string;
+  order: number;
+}) {
+  const styles = useStyles();
+  const c = useColors();
+  const top = Math.max(self, friend, 1e-9);
+  const lead = leader(self, friend);
+  const faces = { front: c.primary, top: c.muted, side: c.muted };
+  const side = (v: number, ahead: boolean, n: number) => {
+    // "8 h 16 min" is too long to stand on a tower. "8 h 16" still reads as time.
+    const text = format(v).replace(/(\d h \d+) min$/, "$1");
+    return (
+      <Rise h={v > 0 ? Math.max(8, (v / top) * TALL) : 0} tall={TALL} order={n}>
+        <Text
+          style={[
+            styles.pairValue,
+            { fontSize: fitType(text, WIDE + DEEP + 6, 25) },
+            !ahead && styles.behind,
+          ]}
+          numberOfLines={1}
+        >
+          {text}
+        </Text>
+        <Box
+          w={WIDE}
+          h={TALL + ROOT}
+          deep={DEEP}
+          {...(ahead ? { faces } : { hollow: c.muted })}
+        />
+      </Rise>
+    );
+  };
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label}: you ${format(self)}, ${friendName} ${format(friend)}`}
+      style={styles.pair}
+    >
+      <View style={styles.well}>
+        {side(self, lead <= 0, order * 2)}
+        {side(friend, lead >= 0, order * 2 + 1)}
+      </View>
+      <Text style={styles.pairLabel}>{label}</Text>
+    </View>
+  );
+}
+
+/** Two bars pushing against the same middle. The longer one is ahead. */
 function Duel({
   label,
   friendName,
@@ -226,30 +316,26 @@ function Duel({
   format,
   hue,
   scale,
-  thin = false,
 }: {
   label: string;
   friendName: string;
   self: number;
   friend: number;
   format: (n: number) => string;
-  hue?: string;
-  /** What fills a side. The bigger of the two when left out. */
-  scale?: number;
-  thin?: boolean;
+  hue: string;
+  /** What fills a side. */
+  scale: number;
 }) {
   const styles = useStyles();
-  const c = useColors();
-  const top = Math.max(scale ?? Math.max(self, friend), 1e-9);
+  const top = Math.max(scale, 1e-9);
   const lead = leader(self, friend);
-  const color = hue ?? c.text;
   const bar = (v: number, wins: boolean) => ({
     width: `${Math.max(v > 0 ? 3 : 0, (v / top) * 100)}%` as const,
-    height: thin ? 16 : 34,
-    borderColor: color,
+    height: 16,
+    borderColor: hue,
     borderWidth: 3,
     // The one ahead is solid, the other only an outline.
-    backgroundColor: wins ? color : "transparent",
+    backgroundColor: wins ? hue : "transparent",
   });
   return (
     <View
@@ -258,11 +344,9 @@ function Duel({
       style={styles.duel}
     >
       <View style={styles.names}>
-        <Text style={[styles.value, thin && styles.small]}>{format(self)}</Text>
+        <Text style={styles.value}>{format(self)}</Text>
         <Text style={styles.label}>{label}</Text>
-        <Text style={[styles.value, styles.right, thin && styles.small]}>
-          {format(friend)}
-        </Text>
+        <Text style={[styles.value, styles.right]}>{format(friend)}</Text>
       </View>
       <View style={styles.bars}>
         <View style={[styles.half, { alignItems: "flex-end" }]}>
@@ -277,22 +361,40 @@ function Duel({
   );
 }
 
-function Side({
-  value,
+/** One side's best set of a lift, as the block it was. */
+function Best({
+  set,
   sub,
   lead,
+  group,
+  ceiling,
+  unit,
   right = false,
 }: {
-  value: string;
+  set: ExerciseBestSet | null;
   sub: string;
   lead: boolean;
+  group: MuscleGroup;
+  /** The heavier of the two, so they compare. */
+  ceiling: number;
+  unit: WeightUnit;
   right?: boolean;
 }) {
   const styles = useStyles();
   return (
-    <View style={[styles.side, right && { alignItems: "flex-end" }]}>
-      <Text style={[styles.best, !lead && styles.behind]}>{value}</Text>
-      <Text style={styles.label}>{sub}</Text>
+    <View style={[styles.side, right && styles.mirrored]}>
+      {set ? (
+        <SetBlock
+          set={set}
+          text={blockText(set, unit)}
+          group={group}
+          ceiling={ceiling}
+          tall={78}
+          done
+          label={setValueLabel(set, unit)}
+        />
+      ) : null}
+      <Text style={[styles.label, lead && styles.ahead]}>{sub}</Text>
     </View>
   );
 }
@@ -303,21 +405,46 @@ const useStyles = themedStyles((c) => ({
   right: { textAlign: "right" },
   keys: { flexDirection: "row", gap: 6 },
   duel: { gap: 4 },
-  value: {
-    flex: 1,
-    fontSize: 28,
-    lineHeight: 31,
+  pairs: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
+  pair: { flexGrow: 1, flexBasis: "44%" },
+  well: {
+    height: TALL + DEEP + 32,
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
+    overflow: "hidden",
+    borderBottomWidth: 4,
+    borderBottomColor: c.text,
+  },
+  pairValue: {
+    height: 32,
+    flexShrink: 0,
+    lineHeight: 32,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-  small: { fontSize: 19, lineHeight: 22 },
+  pairLabel: {
+    fontSize: 19,
+    lineHeight: 26,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  value: {
+    flex: 1,
+    fontSize: 19,
+    lineHeight: 22,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
   label: { fontSize: 17, lineHeight: 20, color: c.muted, fontWeight: "600" },
   bars: { flexDirection: "row", alignItems: "center", marginHorizontal: -20 },
   half: { flex: 1 },
   middle: { width: 4, alignSelf: "stretch", backgroundColor: c.text },
   shared: { gap: 2, paddingBottom: 8 },
   lift: { fontSize: 21, lineHeight: 24, fontWeight: "600" },
-  side: { flex: 1 },
-  best: { fontSize: 25, lineHeight: 28, fontWeight: "800" },
+  faceOff: { flexDirection: "row", justifyContent: "space-between" },
+  side: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  mirrored: { flexDirection: "row-reverse" },
+  ahead: { color: c.text, fontWeight: "800" },
   behind: { color: c.muted },
 }));

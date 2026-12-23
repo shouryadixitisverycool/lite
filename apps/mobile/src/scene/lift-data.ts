@@ -11,7 +11,7 @@ import { useSelfRead } from "@/history/use-self-read";
 import type { BlockSet } from "@/space/set-block";
 
 /** How many past sessions stand behind the front one. Farther ones are lost in the air anyway. */
-export const DEPTH_SESSIONS = 12;
+export const DEPTH_SESSIONS = 5;
 
 export interface LiftData {
   range: ExerciseProgressRange;

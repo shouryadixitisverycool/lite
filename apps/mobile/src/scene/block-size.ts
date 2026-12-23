@@ -41,6 +41,12 @@ export const REPS_PX = 26;
 /** Push the log key this far, or let go this fast, and the set is thrown. */
 export const THROW = { distance: 70, speed: 650 };
 
+/** Pull the key of a logged set down this far and it comes back. */
+export const UNDO_PX = 56;
+
+/** A second press on the log key this soon after the first is the same press. */
+export const DOUBLE_TAP_MS = 350;
+
 /**
  * Whether letting go of the log key throws the set. The throw starts on the
  * key and never on the block, where the same movement means a heavier weight.

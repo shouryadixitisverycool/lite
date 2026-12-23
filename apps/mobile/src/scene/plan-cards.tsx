@@ -401,8 +401,8 @@ function Card({
           x.value = e.translationX;
           y.value = e.translationY;
         })
-        .onEnd((e) => {
-          runOnJS(drop)(e.translationX, e.translationY);
+        .onEnd((e, done) => {
+          if (done) runOnJS(drop)(e.translationX, e.translationY);
         })
         .onFinalize(() => {
           held.value = withSpring(0, SPRING);

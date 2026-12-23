@@ -135,7 +135,7 @@ export function Library({
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior="padding">
-      {catalog.failure && (
+      {!catalog.ready && (
         <View style={[styles.unread, { paddingTop: top }]}>
           <Unread
             failure={catalog.failure}

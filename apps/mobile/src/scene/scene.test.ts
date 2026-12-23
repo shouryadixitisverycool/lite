@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { blockHeight, blockWidth, fitType, isThrow } from "./block-size";
-import { mondayOf, type Tower, toWeeks, weekRuns } from "./timeline-data";
+import {
+  liveTower,
+  mondayOf,
+  type Tower,
+  tallness,
+  toWeeks,
+  weekRuns,
+} from "./timeline-data";
 import {
   anchorX,
   dayX,
@@ -116,5 +123,30 @@ describe("toWeeks", () => {
     expect(anchorX(3, 400)).toBe(200);
     expect(anchorX(4, 400)).toBe(360);
     expect(anchorX(4.6, 400)).toBe(360);
+  });
+});
+
+describe("liveTower", () => {
+  it("counts logged sets as solid and the rest as still to do", () => {
+    const set = (done: boolean, prKinds: string[] = []) => ({ done, prKinds });
+    const tower = liveTower(
+      {
+        id: "00000000-0000-7000-8000-000000000001" as Tower["id"],
+        title: " Push ",
+        startedAt: "2026-05-04T10:00:00.000Z",
+      },
+      [
+        { group: "chest", sets: [set(true, ["weight"]), set(false)] },
+        { group: "back", sets: [set(false)] },
+      ],
+      500_000,
+      0,
+    );
+    expect(tower).toMatchObject({ title: "Push", sets: 1, prs: 1, live: true });
+    expect(tower.segments.map((s) => [s.sets, s.open])).toEqual([
+      [1, 1],
+      [0, 1],
+    ]);
+    expect(tallness(tower)).toBe(3);
   });
 });

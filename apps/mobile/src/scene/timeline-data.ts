@@ -7,7 +7,7 @@ import {
   type StoredCustomExercise,
   type Uuid,
 } from "@lite/core";
-import { GROUPS, muscleGroup } from "../space/muscles";
+import { GROUPS, type MuscleGroup, muscleGroup } from "../space/muscles";
 
 /** A run of slabs in a tower: one exercise's done sets. */
 export interface Segment {
@@ -17,6 +17,8 @@ export interface Segment {
   sets: number;
   /** How many of them hold a record. They get a white cap. */
   prs: number;
+  /** Sets still to do, on the open workout. Drawn hollow. */
+  open?: number;
 }
 
 /** One workout, stacked: a slab for every set. */
@@ -174,6 +176,48 @@ export async function readTowers(
   }
   return towers;
 }
+
+/**
+ * The open workout as a tower: solid for what's logged, hollow for what isn't
+ * yet. Built from what's on screen, so a logged set lands without a read.
+ */
+export function liveTower(
+  view: { id: Uuid; title: string; startedAt: string },
+  entries: readonly {
+    group: MuscleGroup;
+    sets: readonly { done: boolean; prKinds: readonly unknown[] }[];
+  }[],
+  volumeG: number,
+  claps: number,
+): Tower {
+  const startedMs = Date.parse(view.startedAt);
+  const segments = entries.map((e) => {
+    const done = e.sets.filter((s) => s.done);
+    return {
+      group: GROUPS.indexOf(e.group),
+      sets: done.length,
+      prs: done.filter((s) => s.prKinds.length > 0).length,
+      open: e.sets.length - done.length,
+    };
+  });
+  return {
+    id: view.id,
+    title: view.title.trim(),
+    startedMs,
+    durationMs: null,
+    day: localDay(startedMs),
+    sets: segments.reduce((n, s) => n + s.sets, 0),
+    prs: segments.reduce((n, s) => n + s.prs, 0),
+    volumeG,
+    claps,
+    live: true,
+    segments,
+  };
+}
+
+/** Every slab of a tower, hollow ones too. */
+export const tallness = (t: Pile): number =>
+  t.segments.reduce((n, s) => n + s.sets + (s.open ?? 0), 0);
 
 /** Routines in folder order, each as a hollow tower. */
 export async function readPlans(

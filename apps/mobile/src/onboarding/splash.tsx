@@ -54,8 +54,8 @@ export function Splash({ onGetStarted }: { onGetStarted: () => void }) {
         .onUpdate((e) => {
           push.value = Math.max(0, -e.translationY);
         })
-        .onEnd((e) => {
-          if (isThrow(e)) runOnJS(go)();
+        .onEnd((e, done) => {
+          if (done && isThrow(e)) runOnJS(go)();
         })
         .onFinalize(() => {
           push.value = withSpring(0, SPRING);

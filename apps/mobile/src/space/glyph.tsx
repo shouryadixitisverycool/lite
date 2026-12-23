@@ -11,6 +11,7 @@ const PATHS: Record<string, { s?: string; f?: string }> = {
   shrink: { s: "M10 3v7H3M14 21v-7h7M10 10L3 3M14 14l7 7" },
   check: { s: "M4 12.5l5.5 5.5L20 6.5" },
   toss: { s: "M5 13l7-7 7 7M5 20l7-7 7 7" },
+  drop: { s: "M5 4l7 7 7-7M5 11l7 7 7-7" },
   down: { s: "M5 9l7 7 7-7" },
   up: { s: "M5 15l7-7 7 7" },
   left: { s: "M15 5l-7 7 7 7" },

@@ -141,7 +141,9 @@ export default function ExerciseDetailsScreen() {
         ) : null
       }
     >
-      <Unread failure={lift.failure} onRetry={() => void lift.refresh()} />
+      {lift.failure && (
+        <Unread failure={lift.failure} onRetry={() => void lift.refresh()} />
+      )}
       <View style={styles.bleed}>
         <Lift
           data={lift.data}

@@ -4,7 +4,7 @@ import {
   type SyncDiagnostics,
   type SyncErrorItem,
 } from "@lite/core";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Glyph } from "@/space/glyph";
@@ -13,6 +13,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 import { confirmAction, notify } from "./confirm";
 import { useEngineState, useMounted } from "./hooks";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
+import { Landing } from "./masses";
 
 /** Where sync is, a "Sync now" button, and the changes the server refused. */
 export function SyncSection({
@@ -23,7 +24,6 @@ export function SyncSection({
   refresh: () => Promise<void>;
 }) {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
@@ -44,18 +44,16 @@ export function SyncSection({
   };
 
   const tone = syncing ? "busy" : summary.tone;
+  const now = (
+    <Key glyph="sync" busy={syncing} onPress={syncNow} a11y="Sync now" />
+  );
+  // "Synced" next to a change the server refused would be two answers.
+  if (summary.tone === "ok" && diag.totalErrorCount > 0)
+    return <SyncErrors diag={diag} refresh={refresh} action={now} />;
   return (
     <View style={styles.block}>
       <View style={styles.row}>
-        <View
-          style={[
-            styles.light,
-            {
-              backgroundColor:
-                tone === "ok" ? c.success : tone === "error" ? c.error : c.warn,
-            },
-          ]}
-        />
+        <Landing waiting={diag.pendingOutboxCount} tone={tone} />
         <View style={styles.grow} accessibilityLiveRegion="polite">
           <Text style={styles.title}>{summary.title}</Text>
           {/* A healthy sync has nothing to add. */}
@@ -63,7 +61,7 @@ export function SyncSection({
             <Text style={styles.muted}>{summary.detail}</Text>
           ) : null}
         </View>
-        <Key glyph="sync" busy={syncing} onPress={syncNow} a11y="Sync now" />
+        {now}
       </View>
       {diag.totalErrorCount > 0 && <SyncErrors diag={diag} refresh={refresh} />}
     </View>
@@ -73,9 +71,11 @@ export function SyncSection({
 function SyncErrors({
   diag,
   refresh,
+  action,
 }: {
   diag: SyncDiagnostics;
   refresh: () => Promise<void>;
+  action?: ReactNode;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -118,19 +118,22 @@ function SyncErrors({
 
   return (
     <View style={styles.block}>
-      <Pressable
-        onPress={() => setOpen((o) => !o)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={title}
-        style={styles.row}
-      >
-        <View style={[styles.light, { backgroundColor: c.error }]} />
-        <Text style={[styles.title, styles.grow, { color: c.error }]}>
-          {title}
-        </Text>
-        <Glyph name={open ? "up" : "down"} size={22} />
-      </Pressable>
+      <View style={styles.row}>
+        <Pressable
+          onPress={() => setOpen((o) => !o)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={title}
+          style={[styles.row, styles.grow]}
+        >
+          <Landing waiting={diag.totalErrorCount} tone="error" />
+          <Text style={[styles.title, styles.grow, { color: c.error }]}>
+            {title}
+          </Text>
+          <Glyph name={open ? "up" : "down"} size={22} />
+        </Pressable>
+        {action}
+      </View>
       {open && (
         <>
           {diag.errors.map((e) => (
@@ -177,7 +180,6 @@ const useStyles = themedStyles((c) => ({
   block: { gap: 10 },
   grow: { flex: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56 },
-  light: { width: 18, height: 34 },
   title: { fontSize: 22, lineHeight: 25, fontWeight: "600" },
   muted: { fontSize: 17, lineHeight: 21, color: c.muted },
 }));
