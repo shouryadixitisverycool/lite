@@ -11,8 +11,15 @@ import { Director } from "./director";
 import { people, type Scene } from "./engine";
 import { GlCanvas } from "./gl-canvas";
 import { glFailed, useGlWorks } from "./gl-support";
+import type { Person } from "./people";
 
 const director = new Director([iron, people], glFailed);
+
+/** Gets the 3D ready for its first person, so they show at once when they come. */
+export function warmUp(person: Person): (() => void) | undefined {
+  if (!people.warm(person)) return;
+  return director.whenShown(() => people.rehearse(person));
+}
 
 /** The box whose things are on stage. The next screen can take over before the last one lets go. */
 let owner: object | null = null;
