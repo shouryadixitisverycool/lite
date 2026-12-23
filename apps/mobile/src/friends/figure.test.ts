@@ -5,6 +5,7 @@ import {
   MUSCLES,
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
+import type { MoveName, Tool } from "../stage/moves";
 import {
   friendAtRest,
   friendLifting,
@@ -103,10 +104,54 @@ describe("who stands where", () => {
     expect(more).toBe(1);
   });
 
-  it.each([1, 2, 3, 4])("keeps %i people inside the width", (n) => {
-    const { spots } = floorOf(Array(n).fill("squat"), 324, 226);
-    const total = spots.reduce((a, s) => a + s.width, 0);
-    expect(total).toBeLessThanOrEqual(324.001);
-    expect((spots[0]?.x ?? 0) + (spots.at(-1)?.x ?? 0)).toBeCloseTo(0);
+  const HIGH = 226;
+  const doing = (move: MoveName, tool: Tool = "none") => ({ move, tool });
+  /** Pixels from the left and top edge of a point in the plan's own scene. */
+  const at = (
+    plan: ReturnType<typeof floorOf>,
+    wide: number,
+    x: number,
+    y: number,
+  ) => {
+    const { camera, inset } = plan;
+    const scale = (HIGH - inset.top - inset.bottom) / camera.height;
+    return {
+      x: (wide - inset.right) / 2 + x * scale,
+      y: (inset.top + HIGH - inset.bottom) / 2 - (y - camera.at[1]) * scale,
+    };
+  };
+
+  it.each([1, 2, 3, 4])(
+    "keeps %i people over their names, clear of the +1",
+    (n) => {
+      const right = 36;
+      const plan = floorOf(
+        Array(n).fill(doing("squat")),
+        360 - right,
+        HIGH,
+        right,
+      );
+      const total = plan.spots.reduce((a, s) => a + s.width, 0);
+      expect(total).toBeLessThanOrEqual(324.001);
+      // The row under the 3D is centred too, with the +1 at its end.
+      let left = (360 - total - right) / 2;
+      for (const spot of plan.spots) {
+        expect(at(plan, 360, spot.x, 0).x).toBeCloseTo(left + spot.width / 2);
+        left += spot.width;
+      }
+    },
+  );
+
+  it("fits a pull-up and plates overhead", () => {
+    for (const move of ["pullup", "press"] as const) {
+      const top = move === "press" ? 2.33 : 2.42;
+      const plan = floorOf([doing(move, "bar")], 360, HIGH);
+      expect(at(plan, 360, 0, top).y).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("keeps feet by the names when people lie down", () => {
+    const plan = floorOf(Array(4).fill(doing("bench", "bar")), 320, HIGH);
+    expect(HIGH - at(plan, 320, 0, 0).y).toBeLessThan(25);
   });
 });

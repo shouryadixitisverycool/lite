@@ -61,6 +61,8 @@ export interface FriendFigure {
   heat: Heat;
   tool: Tool;
   load: FigureLoad | undefined;
+  /** The set they last did. Null when it's about recent work. */
+  setId: string | null;
 }
 
 /** Standing, with what they worked lately. */
@@ -70,6 +72,7 @@ export const friendAtRest = (body: FriendBody | undefined): FriendFigure => ({
   heat: heatOfWork(body?.work ?? []),
   tool: "none",
   load: undefined,
+  setId: null,
 });
 
 /** The lift they're on. They stand once it's been a while, or when nobody knows how it goes. */
@@ -98,6 +101,7 @@ export function friendLifting(
       ez: rig.kind === "bar" && rig.ez === true,
       grams,
     }),
+    setId: set.id,
   };
 }
 

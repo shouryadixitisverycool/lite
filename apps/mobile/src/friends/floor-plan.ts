@@ -1,14 +1,19 @@
 // Who stands on the friends screen, and where. Pure, so vitest runs it in Node.
 import type { FriendOverview } from "@lite/core";
 import type { CameraSpec } from "../stage/engine";
-import { isLow, type MoveName } from "../stage/moves";
+import { isLow, moveOf } from "../stage/moves";
+import type { FriendFigure } from "./figure";
 
 /** More people than this and nobody can be told apart on a phone. */
 const MOST = 4;
 /** Room for "+1" at the end, in pixels. */
 export const MORE_WIDTH = 36;
-/** Metres from below the feet to above a pair of raised dumbbells. */
-const TALL = 2.3;
+/** Metres in view below the feet, for the ring, and above the highest move. */
+const BELOW = 0.19;
+const ABOVE = 0.09;
+const STANDING = 1.95;
+/** Metres from end to end of the bar in someone's hands, and a little air. */
+const BAR = 1.75;
 /** How far a few people may spread out, or two would stand in opposite corners. */
 const LOOSE = 1.25;
 const TOP = 4;
@@ -29,9 +34,15 @@ export function inOrder(friends: readonly FriendOverview[]): {
   return { shown: all.slice(0, MOST), more: Math.max(0, all.length - MOST) };
 }
 
-/** Metres of floor. Lying down takes more than standing. */
-const roomFor = (move: MoveName) =>
-  isLow(move) ? 1.7 : move === "idle" ? 0.8 : 1.15;
+type Doing = Pick<FriendFigure, "move" | "tool">;
+
+/** Metres of floor. Lying down takes more than standing, and so does a bar seen from the front. */
+function roomFor({ move, tool }: Doing): number {
+  if (isLow(move)) return 1.7;
+  if (move === "idle") return 0.8;
+  const across = tool === "bar" ? Math.abs(Math.cos(moveOf(move).yaw)) : 0;
+  return Math.max(1.15, BAR * across);
+}
 
 /**
  * A column for each person, as wide in pixels as the figure in it, so names and
@@ -39,18 +50,24 @@ const roomFor = (move: MoveName) =>
  * from the left edge.
  */
 export function floorOf(
-  moves: readonly MoveName[],
+  people: readonly Doing[],
   free: number,
   height: number,
+  /** Kept clear on the right. */
+  right = 0,
 ) {
-  const metres = moves.map(roomFor);
+  const metres = people.map(roomFor);
   const wide = Math.max(
     0.1,
     metres.reduce((a, b) => a + b, 0),
   );
   const tall = height - TOP - BOTTOM;
+  const highest = Math.max(
+    STANDING,
+    ...people.map((p) => moveOf(p.move).tall ?? STANDING),
+  );
   /** Pixels a metre. */
-  const scale = Math.min(free / wide, tall / TALL);
+  const scale = Math.min(free / wide, tall / (highest + BELOW + ABOVE));
   const group = Math.min(free, wide * scale * LOOSE);
   let left = -group / 2;
   const spots = metres.map((m) => {
@@ -59,9 +76,10 @@ export function floorOf(
     return { width, x: (left - width / 2) / scale };
   });
   const camera: CameraSpec = {
-    at: [0, TALL / 2 - 0.12, 0],
+    // Feet stay just above the names, however far away everyone is.
+    at: [0, tall / scale / 2 - BELOW, 0],
     height: tall / scale,
     width: free / scale,
   };
-  return { spots, camera, inset: { top: TOP, bottom: BOTTOM } };
+  return { spots, camera, inset: { top: TOP, bottom: BOTTOM, right } };
 }

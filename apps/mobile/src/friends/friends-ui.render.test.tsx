@@ -41,6 +41,7 @@ import {
   Share,
   StyleSheet,
 } from "react-native";
+import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { whenLabel } from "./logic";
 
@@ -1850,6 +1851,22 @@ describe("friends and live follow-along", () => {
             name: /^Turn Mira around\. Lit up: .*Quadriceps/,
           }),
         ).toBeTruthy();
+      });
+
+      it("gets a friend going again with a set at the same weight", async () => {
+        const wake = jest.spyOn(people, "wake");
+        await open(`/friend-workout/${MIRA_WORKOUT}`);
+        expect(await screen.findByText("Latest set")).toBeTruthy();
+        const live = net.server.workouts[0];
+        if (!live) throw new Error("fixture");
+        live.updatedAt = ago(0);
+        await net.changed(MIRA);
+        wake.mockClear();
+        live.entries[0]?.sets.push(set(nextUuid(), 2, 80, 5, 0));
+        live.updatedAt = ago(-1);
+        await net.changed(MIRA);
+        expect(await screen.findByText("3 sets")).toBeTruthy();
+        expect(wake).toHaveBeenCalled();
       });
 
       it("has no figure on a finished workout", async () => {

@@ -7,9 +7,9 @@ import {
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
-import type { Scene } from "@/stage/engine";
+import { people, type Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
 import { castCrew } from "@/stage/people";
 import { StageBox } from "@/stage/stage-box";
@@ -48,10 +48,12 @@ export function FriendsFloor({
       const body = bodies.bodies[id];
       return { f, id, body, figure: friendLifting(body, unit) };
     });
+    const right = more > 0 ? MORE_WIDTH : 0;
     const plan = floorOf(
-      here.map((h) => h.figure.move),
-      width - (more > 0 ? MORE_WIDTH : 0),
+      here.map((h) => h.figure),
+      width - right,
       HEIGHT,
+      right,
     );
     const scene: Scene = {
       room,
@@ -75,6 +77,10 @@ export function FriendsFloor({
       scene,
     };
   }, [friends, bodies, selfId, unit, width, room]);
+  // They stop after a while. Anyone's next set gets them going again.
+  const sets = shown.map((s) => s.figure.setId).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as a set changes
+  useEffect(() => people.wake(), [sets]);
   // The rows below say all of this, so there's nothing to put in its place.
   if (!works) return null;
   return (
@@ -137,7 +143,11 @@ export function FriendsFloor({
             accessible
             accessibilityLabel={`${more} more below`}
           >
-            <Text style={styles.name} maxFontSizeMultiplier={1.4}>
+            <Text
+              style={styles.name}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
               +{more}
             </Text>
           </View>

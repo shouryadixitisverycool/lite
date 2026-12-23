@@ -17,8 +17,8 @@ import { themedStyles } from "@/ui/theme";
 import { type FriendFigure, friendSpec, mostWorked } from "./figure";
 
 const HEIGHT = 232;
-/** How much of the width the words get. */
-const WORDS = 0.46;
+/** How much of the width the words get. Large type needs more for a word like "Hamstrings". */
+const wordsPart = (fontScale: number) => (fontScale > 1.5 ? 0.56 : 0.46);
 
 /** Only for a phone that draws 3D (`useGlWorks`). */
 export function FriendPanel({
@@ -40,7 +40,8 @@ export function FriendPanel({
 }) {
   const styles = useStyles();
   const room = useRoom();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const part = wordsPart(fontScale);
   const id = owner.userId;
   const { friendIds } = bodies;
   const scene = useMemo((): Scene | null => {
@@ -56,13 +57,16 @@ export function FriendPanel({
         height: tall + 0.28,
         width: low ? 2 : figure.tool === "bar" ? 1.8 : 1.3,
       },
-      inset: { top: 4, bottom: 8, left: width * WORDS, right: 4 },
+      inset: { top: 4, bottom: 8, left: width * part, right: 4 },
       floor: { radius: training ? 0 : 0.6 },
     };
-  }, [selfId, friendIds, id, figure, training, room, width]);
+  }, [selfId, friendIds, id, figure, training, room, width, part]);
   // A turn by hand is for the move you turned.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the move changes
   useEffect(() => people.straighten(), [id, figure.move]);
+  // They stop after a while. Their next set gets them going again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
+  useEffect(() => people.wake(), [figure.setId]);
   const worked = mostWorked(figure.heat).map(muscleLabel).join(", ");
   return (
     <StageBox
@@ -71,11 +75,13 @@ export function FriendPanel({
       scene={scene}
       style={styles.panel}
     >
-      <View style={styles.words}>{children}</View>
+      <View style={[styles.words, { width: `${part * 100}%` }]}>
+        {children}
+      </View>
       <TurnArea
         id={id}
         label={`Turn ${owner.displayName} around${worked ? `. Lit up: ${worked}` : ""}`}
-        style={styles.body}
+        style={[styles.body, { left: `${part * 100}%` }]}
       />
     </StageBox>
   );
@@ -89,14 +95,12 @@ const useStyles = themedStyles(() => ({
   words: {
     paddingLeft: 16,
     paddingVertical: 16,
-    width: `${WORDS * 100}%`,
     gap: 4,
   },
   body: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    left: `${WORDS * 100}%`,
     right: 0,
   },
 }));
