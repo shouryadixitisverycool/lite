@@ -1,6 +1,6 @@
 // Building a face: a big head you can turn, a row of parts, and pictures to tap.
-import { type ReactNode, useMemo, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ScrollView, type ScrollViewInstance, View } from "react-native";
 import {
   GestureDetector,
   type PanGestureActiveEvent,
@@ -269,6 +269,11 @@ export function Tray({
     picker.set(next);
   };
   const spec = TABS[tab];
+  // Nine tabs don't fit, so the open one and its neighbours scroll into view.
+  const strip = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    strip.current?.scrollTo({ x: Math.max(0, ORDER.indexOf(tab) - 4) * 50 });
+  }, [tab]);
   const iris = EYE_COLORS[look.eyeColor]?.[1] ?? "#000";
   // Dark hair on a dark tile would vanish, so tiles have one middle grey in both modes.
   const ink = "#1B1614";
@@ -355,6 +360,7 @@ export function Tray({
   return (
     <View style={styles.tray}>
       <ScrollView
+        ref={strip}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tabs}
