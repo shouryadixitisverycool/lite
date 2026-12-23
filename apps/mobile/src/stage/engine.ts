@@ -21,6 +21,7 @@ import {
   type Mat4,
   multiply,
   type Rgb,
+  transform,
   type Vec3,
   v3,
 } from "./math";
@@ -37,6 +38,18 @@ import { Renderer } from "./renderer";
 
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
+
+/** What the equipment in someone's hands weighs, as far as you can see it. */
+export interface FigureLoad {
+  /** One end of the bar, inside out, in metres. */
+  plates: readonly { r: number; t: number; color: string }[];
+  /** A bar with bends in it. */
+  ez?: boolean;
+  /** 0 to 1, how big a dumbbell or kettlebell is. */
+  heavy: number;
+  /** A kettlebell's. */
+  color: string;
+}
 
 export interface FigureSpec {
   id: string;
@@ -61,6 +74,8 @@ export interface FigureSpec {
   ring?: { progress: number; tone: "heat" | "ink"; pulse?: boolean } | null;
   /** What is in the hands, when a move is drawn with something else by default. */
   tool?: Tool | undefined;
+  /** Left out, it's a light one of its kind. */
+  load?: FigureLoad | undefined;
 }
 
 export interface CameraSpec {
@@ -180,9 +195,30 @@ const QUIET_MS = 10_000;
 /** Someone training keeps going longer than that, as long as a phone is likely to be looked at. */
 const TRAINING_QUIET_MS = 120_000;
 
+/** Between two frames of a rep: every one at 60 a second, half of them at 120. */
+const REP_MS = 14;
+
 /** Slot 0..17 is the left side, 18..35 the right, which follows the left unless it has its own. */
 const heatAt = (heat: Heat | undefined, slot: number): number =>
   heat?.[slot] ?? heat?.[slot % HEAT_SLOTS] ?? 0;
+
+const LIGHT: FigureLoad = { plates: [], heavy: 0.3, color: "#6B3FA0" };
+
+/** Where the plates start on a bar, from its middle. */
+const COLLAR = 0.6;
+/** The bends of a curl bar, one half: how far out, and how high. */
+const EZ: readonly (readonly [number, number])[] = [
+  [0, -0.015],
+  [0.17, 0.04],
+  [0.3, -0.035],
+  [0.4, 0],
+];
+
+/** The way the arms point, which is where a swung weight pulls. */
+function armsPoint(rig: Rig, hand: Vec3): Vec3 {
+  const top = transform(rig.skin[BONE.chest] as Mat4, [0, 1.41, 0]);
+  return v3.norm([0, hand[1] - top[1], hand[2] - top[2]]);
+}
 
 /** Places a cylinder that starts at `o` and runs along `y`. */
 function axesAlong(y: Vec3) {
@@ -197,6 +233,12 @@ export class StageEngine implements Layer {
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
+  /** Asks for a frame with nobody there, to take work to the GPU's thread. */
+  private warming = false;
+  /** Someone has been drawn with this renderer. */
+  private drawn = false;
+  /** Who to draw once out of sight. */
+  private rehearsal: Person | null = null;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -235,6 +277,7 @@ export class StageEngine implements Layer {
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.renderer = null;
+    this.drawn = false;
     this.wake();
   }
   detach() {
@@ -247,6 +290,31 @@ export class StageEngine implements Layer {
     if (this.scene) this.aim(this.scene, true);
     this.wake();
   }
+  /**
+   * Gets ready for the first person ahead of time, for a moment when nothing
+   * moves. The next frame takes the slow part to the GPU's thread. Once that's
+   * done, `rehearse`. Broken 3D shows when someone is really drawn.
+   * False when there's nothing left to do.
+   */
+  warm({ figure }: Person): boolean {
+    if (!this.gl || this.drawn) return false;
+    try {
+      this.renderer ??= new Renderer(this.gl);
+      this.renderer.prepare(figure);
+    } catch {}
+    this.warming = true;
+    this.request();
+    return true;
+  }
+
+  /** The first time something is drawn is slow too, so this does that out of sight. */
+  rehearse(person: Person) {
+    if (!this.renderer || this.actors.size > 0) return;
+    this.rehearsal = person;
+    this.warming = true;
+    this.request();
+  }
+
   /** Empties the floor, for the next screen. */
   reset() {
     this.scene = null;
@@ -421,7 +489,9 @@ export class StageEngine implements Layer {
   }
 
   step(now: number): { draw: boolean; again: boolean } {
-    if (!this.awake || !this.scene) return { draw: false, again: false };
+    const { warming } = this;
+    this.warming = false;
+    if (!this.awake || !this.scene) return { draw: warming, again: false };
     const dt =
       this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.25);
     this.last = now;
@@ -439,11 +509,12 @@ export class StageEngine implements Layer {
       !this.calm &&
       Date.now() - this.lively < (live ? TRAINING_QUIET_MS : QUIET_MS) &&
       all.some((a) => !a.spec.ghost);
-    // Breathing doesn't need every frame. Without motion there is only this one.
-    const draw = busy || live || this.calm || now - this.lastDraw >= 30;
+    // Breathing doesn't need every frame, and reps don't need a fast screen's. Without motion there is only this one.
+    const draw =
+      busy || this.calm || now - this.lastDraw >= (live ? REP_MS : 30);
     if (draw) this.lastDraw = now;
     this.awake = busy || ambient;
-    return { draw, again: this.awake };
+    return { draw: draw || warming, again: this.awake };
   }
 
   /** The pose a figure should be in right now. */
@@ -650,13 +721,31 @@ export class StageEngine implements Layer {
   }
 
   paint() {
-    if (!this.gl || this.actors.size === 0) return;
+    const { gl, rehearsal } = this;
+    this.rehearsal = null;
+    if (!gl) return;
+    if (this.actors.size > 0) return this.draw(gl, [...this.actors.values()]);
+    if (!rehearsal || !this.renderer) return;
+    // One pixel in a corner, gone with the next frame.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    try {
+      const spec = { id: "", person: rehearsal, at: [0, 0] } as const;
+      this.draw(gl, [this.enter(spec, 0, true)]);
+    } catch {}
+    gl.disable(gl.SCISSOR_TEST);
+    this.warming = true;
+    this.request();
+  }
+
+  private draw(gl: WebGL2RenderingContext, actors: readonly Actor[]) {
+    this.drawn = true;
     this.camera();
-    const placed = [...this.actors.values()].map((a) => ({
+    const placed = actors.map((a) => ({
       a,
       w: this.solve(a),
     }));
-    this.renderer ??= new Renderer(this.gl);
+    this.renderer ??= new Renderer(gl);
     const r = this.renderer;
     const { colors } = this;
     r.begin({
@@ -743,7 +832,7 @@ export class StageEngine implements Layer {
         const move = moveOf(a.spec.move ?? "idle");
         const busyWithBar = a.settle > 0.35 || a.spec.motion === "reps";
         if (move.prop && busyWithBar && !a.leaving)
-          this.props(r, move.prop, w, a.rig as Rig, shadowAt, a.spec.tool);
+          this.props(r, move.prop, w, a.rig as Rig, shadowAt, a.spec);
       }
     // Last, so everyone else shows through the gaps.
     for (const { a } of placed) {
@@ -772,7 +861,7 @@ export class StageEngine implements Layer {
     w: Mat4,
     rig: Rig,
     shadowAt: number | null,
-    tool: Tool | undefined,
+    { tool, load = LIGHT }: FigureSpec,
   ) {
     const ink = this.colors.ink;
     const wall = this.colors.wall;
@@ -790,7 +879,7 @@ export class StageEngine implements Layer {
             lerp(ink[1], wall[1], 0.12),
             lerp(ink[2], wall[2], 0.12),
           ];
-    const put = (name: "cylinder" | "box", local: Mat4, color: Rgb) =>
+    const put = (name: "cylinder" | "box" | "ball", local: Mat4, color: Rgb) =>
       r.drawShape(name, multiply(new Float32Array(16), w, local), color, {
         shadowAt,
       });
@@ -839,6 +928,27 @@ export class StageEngine implements Layer {
         ]),
         color,
       );
+    /** A cylinder between two points. */
+    const slant = (a: Vec3, b: Vec3, radius: number, color: Rgb) => {
+      const way = v3.sub(b, a);
+      const length = Math.hypot(...way);
+      put("cylinder", axesAlong(v3.norm(way))(a, radius, length), color);
+    };
+    /** Hangs from a hand: `along` is how its handle lies, `down` where it pulls. */
+    const kettlebell = (hand: Vec3, along: Vec3, down: Vec3) => {
+      const size = 0.07 + 0.045 * load.heavy;
+      const wide = 0.055 + 0.02 * load.heavy;
+      const top = (s: number) => v3.add(hand, v3.scale(along, s * wide));
+      const c = v3.add(hand, v3.scale(down, size + 0.055));
+      slant(top(-1), top(1), 0.015, steel);
+      for (const s of [-1, 1])
+        slant(top(s), v3.add(c, v3.scale(along, s * wide)), 0.013, steel);
+      put(
+        "ball",
+        basis([size, 0, 0], [0, size, 0], [0, 0, size], c),
+        hex(load.color),
+      );
+    };
     const { handL, handR, gripL, gripR } = rig;
     const mid: Vec3 = [
       (handL[0] + handR[0]) / 2,
@@ -859,7 +969,25 @@ export class StageEngine implements Layer {
       rod(mid, 0.014, prop === "handle" ? 0.52 : 1.05, steel);
     if (prop === "pulley")
       box([mid[0], mid[1] + 0.6, mid[2]], [0.014, 1.2, 0.014], steel);
-    if (prop === "bar" || prop === "benchBar") rod(mid, 0.013, 1.5, steel);
+    if (prop === "bar" || prop === "benchBar") {
+      const out = (x: number, y = 0): Vec3 => [mid[0] + x, mid[1] + y, mid[2]];
+      let end = COLLAR;
+      for (const p of load.plates) {
+        for (const s of [-1, 1])
+          rod(out(s * (end + p.t / 2)), p.r, p.t, hex(p.color));
+        end += p.t + 0.003;
+      }
+      const reach = Math.max(0.78, end + 0.06);
+      if (load.ez)
+        for (const s of [-1, 1]) {
+          EZ.slice(1).forEach(([x, y], i) => {
+            const [x0, y0] = EZ[i] as readonly [number, number];
+            slant(out(s * x0, y0), out(s * x, y), 0.015, steel);
+          });
+          slant(out(s * 0.4), out(s * reach), 0.015, steel);
+        }
+      else rod(mid, 0.014, reach * 2, steel);
+    }
     if (prop === "low") rod(mid, 0.016, 1.3, steel);
     if (prop === "parallel")
       for (const h of [handL, handR]) {
@@ -899,11 +1027,16 @@ export class StageEngine implements Layer {
         const turn = axesAlong(along);
         const piece = (from: number, length: number, r: number, c: Rgb) =>
           put("cylinder", turn(v3.add(h, v3.scale(along, from)), r, length), c);
-        const size = 0.06;
+        const size = 0.045 + 0.05 * load.heavy;
         piece(-0.09, 0.18, 0.014, steel);
         piece(-0.06 - size * 1.4, size * 1.4, size, pad);
         piece(0.06, size * 1.4, size, pad);
       }
+    if (prop === "kettlebells") {
+      kettlebell(handL, gripL, [0, -1, 0]);
+      kettlebell(handR, gripR, [0, -1, 0]);
+    }
+    if (prop === "kettlebell") kettlebell(handL, gripL, armsPoint(rig, handL));
   }
 }
 

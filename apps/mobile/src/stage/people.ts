@@ -114,3 +114,8 @@ export function castCrew(
     });
   return out;
 }
+
+/** You on your own. */
+export const ME = "me";
+/** Everything about how you look comes from here. Nobody can choose yet, so it's what the first person gets. */
+export const me = (): Person => castCrew(ME, []).get(ME) as Person;

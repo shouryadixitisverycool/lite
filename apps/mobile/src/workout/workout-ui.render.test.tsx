@@ -43,8 +43,10 @@ import {
 } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
+import { Director } from "@/stage/director";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import * as stageBox from "@/stage/stage-box";
 import { Haptic } from "@/ui/haptic";
 import * as readWorkout from "@/workout/read-workout";
 
@@ -1093,7 +1095,9 @@ describe("active workout", () => {
     await waitFor(() => expect(heavy()).toEqual({ weight_g: 92_500 }));
     expect(screen.queryByLabelText("Weight")).toBeNull();
     for (const key of ["1", "0", "0"]) await press(key);
-    await fireEvent(screen.getByTestId("lift-stage"), "touchStart");
+    await fireEvent(screen.getByTestId("lift-stage"), "touchStart", {
+      nativeEvent: { changedTouches: [], touches: [] },
+    });
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     await waitFor(() => expect(heavy()).toEqual({ weight_g: 100_000 }));
     expect(screen.getByLabelText("Weight").props.accessibilityValue).toEqual({
@@ -1121,6 +1125,33 @@ describe("active workout", () => {
       expect(screen.queryByTestId("lift-stage")).toBeTruthy();
     } finally {
       insets.mockReturnValue(none);
+      await act(() => Dimensions.set({ window: before }));
+    }
+  });
+
+  it("gets the figure ready again after the pad hid the weight, and not while it's hidden", async () => {
+    const before = Dimensions.get("window");
+    const warmUp = jest.spyOn(stageBox, "warmUp");
+    const wait = () =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+    Dimensions.set({
+      window: { width: 412, height: 700, scale: 2, fontScale: 1 },
+    });
+    try {
+      await open();
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(1);
+      await press("Weight 90 kg");
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(1);
+      await press("Done");
+      await wait();
+      expect(warmUp).toHaveBeenCalledTimes(2);
+    } finally {
+      warmUp.mockRestore();
       await act(() => Dimensions.set({ window: before }));
     }
   });
@@ -1339,6 +1370,238 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: "Weight 15 kg" }),
     ).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 15_000 });
+  });
+
+  const inView = () =>
+    screen.queryByLabelText(/^Works /) ? "you" : "the weight";
+  const later = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  it("shows you while you rest, and the weight again when the rest is over", async () => {
+    await open();
+    expect(inView()).toBe("the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    // The bar is seen in its rack first.
+    expect(inView()).toBe("the weight");
+    await later(2000);
+    expect(inView()).toBe("you");
+    expect(
+      screen.getByRole("button", { name: "Show the weight" }),
+    ).toBeTruthy();
+    await press("Skip rest");
+    await later(1000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("shows the bar in its rack before you take its place", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(false);
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(1000);
+    expect(inView()).toBe("the weight");
+    await later(1000);
+    expect(inView()).toBe("you");
+  });
+
+  it("waits with taking the weight's place until the pad closes", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await press(/^Weight \d/);
+    await later(10_000);
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+    expect(inView()).toBe("the weight");
+    await press("Done");
+    await later(6000);
+    expect(inView()).toBe("you");
+  });
+
+  it("brings the weight back by itself when the time is up", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    await later(125_000);
+    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(inView()).toBe("the weight");
+  });
+
+  it("never takes the weight away while you load it", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    const area = screen.getByTestId("lift-stage");
+    const finger = (identifier: string) => ({ identifier });
+    const touch = (type: string, changed: string, all: string[]) =>
+      fireEvent(area, type, {
+        nativeEvent: {
+          changedTouches: [finger(changed)],
+          touches: all.map(finger),
+        },
+      });
+    await touch("touchStart", "1", ["1"]);
+    await touch("touchStart", "2", ["1", "2"]);
+    // The second finger goes, the first one stays.
+    await touch("touchEnd", "2", ["1"]);
+    await later(20_000);
+    expect(inView()).toBe("the weight");
+    // The finger still down is on the list under it.
+    await touch("touchEnd", "1", ["3"]);
+    await later(3000);
+    // Another plate starts the wait again, with a tap or without one.
+    await step("increment");
+    await later(3000);
+    expect(inView()).toBe("the weight");
+    await later(2500);
+    expect(inView()).toBe("you");
+  });
+
+  it("switches at once when you ask, and keeps to it until the rest changes", async () => {
+    await open();
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
+    // Nothing to load by accident.
+    expect(screen.queryByLabelText("Weight")).toBeNull();
+    await later(30_000);
+    expect(inView()).toBe("you");
+    await press("Show the weight");
+    expect(inView()).toBe("the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    // You want to load the next set during the rest.
+    await press("Show the weight");
+    await later(30_000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("forgets what you asked for once the rest has started", async () => {
+    await open();
+    await press("Show the muscles");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(inView()).toBe("you");
+    await press("Skip rest");
+    await later(1500);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("shows you again when you untick a set and rest from it once more", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    await press("Show the weight");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 2 of 3");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(6000);
+    expect(inView()).toBe("you");
+  });
+
+  it("stands still while you rest, and does the lift again once the time is up", async () => {
+    const scenes = jest.spyOn(people, "setScene");
+    const motion = () => scenes.mock.lastCall?.[0]?.figures[0]?.motion;
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    expect(motion()).toBe("still");
+    await later(125_000);
+    await press("Show the muscles");
+    expect(motion()).toBe("reps");
+    scenes.mockRestore();
+  });
+
+  it("keeps the weight in view after the workout's last set, also when you were looking at the muscles", async () => {
+    await open();
+    db().exec(
+      `UPDATE sets SET completed_at = '${ago(1)}' WHERE id IN ('${SET_EMPTY}', '${SET_ROW}')`,
+    );
+    await press("Show the muscles");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull(),
+    );
+    await later(10_000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("leaves the weight for a screen reader, which would lose its place", async () => {
+    // Already a mock in tests. Restoring it would leave it with no answer.
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValueOnce(true);
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(10_000);
+    expect(inView()).toBe("the weight");
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
+    await later(125_000);
+    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(inView()).toBe("you");
+  });
+
+  it("gets you ready ahead of time, but not under a finger", async () => {
+    const warm = jest.spyOn(Director.prototype, "whenShown");
+    await open();
+    const area = screen.getByTestId("lift-stage");
+    const finger = { identifier: "1" };
+    await fireEvent(area, "touchStart", {
+      nativeEvent: { changedTouches: [finger], touches: [finger] },
+    });
+    warm.mockClear();
+    await later(20_000);
+    expect(warm).not.toHaveBeenCalled();
+    await fireEvent(area, "touchEnd", {
+      nativeEvent: { changedTouches: [finger], touches: [] },
+    });
+    await later(800);
+    expect(warm).not.toHaveBeenCalled();
+    await later(1000);
+    expect(warm).toHaveBeenCalled();
+    warm.mockRestore();
+  });
+
+  it("goes back to the weight for another exercise", async () => {
+    await open();
+    await press("Show the muscles");
+    expect(inView()).toBe("you");
+    await press(
+      /^Bent Over Barbell Row.* sets? logged$|^Bent Over Barbell Row/,
+    );
+    await screen.findByRole("button", { name: "Weight – kg" });
+    expect(inView()).toBe("the weight");
+    expect(
+      screen.getByRole("button", { name: "Show the muscles" }),
+    ).toBeTruthy();
+  });
+
+  it("has nothing to switch while the pad is open, or for a lift with your own weight", async () => {
+    await open();
+    await press("Weight 90 kg");
+    expect(
+      screen.queryByRole("button", { name: "Show the muscles" }),
+    ).toBeNull();
+    await press("Done");
+    expect(
+      screen.getByRole("button", { name: "Show the muscles" }),
+    ).toBeTruthy();
+    db().exec(
+      `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
+    );
+    await press("5 reps");
+    await screen.findByRole("button", { name: "Turn around" });
+    expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
   });
 
   it("gets you going again for another set of the same exercise, but not for a write", async () => {

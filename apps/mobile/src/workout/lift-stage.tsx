@@ -1,8 +1,9 @@
 // The 3D area of the deck: the weight you load for the next set, or you doing
-// the exercise when it takes no equipment. It stays mounted from set to set, so
-// there's one GL view for the whole workout and the bar isn't rebuilt between
-// sets.
+// the exercise. You come while you rest, when you ask, or when it takes no
+// equipment. It stays mounted from set to set, so there's one GL view for the
+// whole workout and the bar isn't rebuilt between sets.
 import type { Uuid, WeightUnit } from "@lite/core";
+import { useIsFocused } from "expo-router";
 import {
   type ComponentRef,
   type Ref,
@@ -12,17 +13,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type NativeTouchEvent, useWindowDimensions, View } from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
-import { StageBox } from "@/stage/stage-box";
+import { me } from "@/stage/people";
+import { StageBox, warmUp } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
 import { FigureControls, useLiftScene } from "./lift-figure";
+import { RACK_MS, type StageView } from "./stage-view";
 
-/** Long enough to see the bar land in the rack before the next equipment comes. */
-const RACK_MS = 1400;
+/** After this long without a touch or another set, nobody minds a moment spent getting you ready. */
+const WARM_MS = 1000;
 /** How soon after its tick the deck moves on by itself. Later, it's you picking another exercise. */
 const TICKED_MS = 1000;
 
@@ -55,6 +58,7 @@ export function LiftStage({
   ref,
   lift,
   unit,
+  view,
   restingEntryId,
   isDone,
   idle,
@@ -67,6 +71,7 @@ export function LiftStage({
   ref: Ref<StageHandle>;
   lift: Lift;
   unit: WeightUnit;
+  view: StageView;
   /** The exercise whose set started the running rest. */
   restingEntryId: Uuid | null;
   isDone: (setId: Uuid) => boolean;
@@ -133,7 +138,11 @@ export function LiftStage({
   const [tries, setTries] = useState(0);
   const on = parting ?? lift;
   // Your own weight has nothing to load. Added weight is typed on the number.
-  const bodyweight = rigFor(on.equipment, unit, on.kind).kind === "body";
+  const rig = useMemo(
+    () => rigFor(on.equipment, unit, on.kind),
+    [on.equipment, unit, on.kind],
+  );
+  const figure = rig.kind === "body" || (view.figure && !parting);
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
@@ -149,7 +158,10 @@ export function LiftStage({
         usesRack(on.name, on.equipment)),
     box: useMemo(() => ({ width, height }), [width, height]),
     origin,
-    onLive: (grams) => onLive(on.setId, grams),
+    onLive: (grams) => {
+      if (grams !== null) view.moved();
+      onLive(on.setId, grams);
+    },
     onWeight: async (grams) => {
       const saved = await onWeight(on.setId, grams);
       if (!saved) setTries((n) => n + 1);
@@ -159,11 +171,46 @@ export function LiftStage({
 
   const scene = useLiftScene({
     lift: on,
-    on: bodyweight,
-    resting: idle || restingEntryId === on.entryId,
+    on: figure,
+    rig,
+    unit,
+    grams: loader.grams,
+    plates: loader.plates,
+    resting: idle || view.resting,
     ground: c.surface,
     width,
   });
+
+  // The first rest would start with a hitch otherwise. Back from another
+  // screen, or from the number pad on a short one, there's a new GL view.
+  const focused = useIsFocused();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
+  useEffect(() => {
+    if (!focused || hidden) return;
+    let stop = () => {};
+    const t = setTimeout(() => {
+      stop = warmUp(me(), () => WARM_MS - view.quietMs());
+    }, WARM_MS);
+    return () => {
+      clearTimeout(t);
+      stop();
+    };
+  }, [lift.setId, focused, hidden]);
+
+  // The fingers that came down here. iOS also lists those on the rest of the screen.
+  const fingers = useRef<readonly NativeTouchEvent["identifier"][]>([]);
+  const touched = (
+    { touches, changedTouches }: NativeTouchEvent,
+    down: boolean,
+  ) => {
+    const ours = down
+      ? [...fingers.current, ...changedTouches.map((t) => t.identifier)]
+      : fingers.current;
+    fingers.current = ours.filter((id) =>
+      touches.some((t) => t.identifier === id),
+    );
+    view.touch(fingers.current.length > 0);
+  };
 
   const { flush } = loader;
   useImperativeHandle(ref, () => ({ save: flush }), [flush]);
@@ -181,18 +228,26 @@ export function LiftStage({
       onLayout={({ nativeEvent: { layout } }) =>
         layout.width > 0 && setWidth(layout.width)
       }
-      onTouchStart={
-        padBusy ? onClosePad : parting ? () => setParting(null) : undefined
-      }
+      onTouchStart={(e) => {
+        touched(e.nativeEvent, true);
+        if (padBusy) onClosePad();
+        else if (parting) setParting(null);
+      }}
+      // One of two fingers can stay.
+      onTouchEnd={(e) => touched(e.nativeEvent, false)}
+      onTouchCancel={() => {
+        fingers.current = [];
+        view.touch(false);
+      }}
     >
       <StageBox
         testID="lift-stage"
-        nodes={bodyweight ? NO_EQUIPMENT : loader.nodes}
+        nodes={figure ? NO_EQUIPMENT : loader.nodes}
         scene={scene}
         ground={c.surface}
         style={{ height }}
       >
-        {bodyweight ? (
+        {figure ? (
           <FigureControls
             lift={on}
             locked={padBusy || parting !== null}

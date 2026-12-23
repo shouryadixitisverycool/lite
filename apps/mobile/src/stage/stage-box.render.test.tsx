@@ -12,7 +12,7 @@ import { stage as iron, type NodeSpec } from "@/iron/stage";
 import { people, type Scene } from "./engine";
 import { forgetGlFailure, useGlWorks } from "./gl-support";
 import { castCrew } from "./people";
-import { StageBox } from "./stage-box";
+import { StageBox, warmUp } from "./stage-box";
 
 let mockFocused = true;
 jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
@@ -189,6 +189,61 @@ describe("StageBox", () => {
     expect(cover()).not.toBeNull();
     await land();
     expect(cover()).toBeNull();
+  });
+
+  it("gets someone ready after the weight is on the screen, however late the GL view comes", async () => {
+    const warm = jest.spyOn(people, "warm");
+    const rehearse = jest.spyOn(people, "rehearse");
+    const frame = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    const me = someone().figures[0]?.person;
+    if (!me) throw new Error("nobody");
+    await render(<StageBox nodes={NODES} testID="box" />);
+    await show();
+    const stop = warmUp(me);
+    await frame();
+    expect(warm).not.toHaveBeenCalled();
+    await act(async () => mockCreate?.(anyGl()));
+    await frame();
+    expect(warm).not.toHaveBeenCalled();
+    await act(async () => mockLand?.(5));
+    expect(warm).toHaveBeenCalledTimes(1);
+    expect(rehearse).not.toHaveBeenCalled();
+    await frame();
+    await act(async () => mockLand?.(5));
+    expect(rehearse).toHaveBeenCalledTimes(1);
+    // Nothing to stop any more.
+    stop();
+    warm.mockRestore();
+    rehearse.mockRestore();
+  });
+
+  it("doesn't get anyone ready while a finger is down", async () => {
+    const warm = jest.spyOn(people, "warm");
+    const pause = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    const me = someone().figures[0]?.person;
+    if (!me) throw new Error("nobody");
+    let wait = 0;
+    await render(<StageBox nodes={NODES} testID="box" />);
+    await show();
+    const stop = warmUp(me, () => wait);
+    await act(async () => mockCreate?.(anyGl()));
+    await pause(50);
+    // It came down while the picture was on its way.
+    wait = 20;
+    await act(async () => mockLand?.(5));
+    expect(warm).not.toHaveBeenCalled();
+    wait = 0;
+    await pause(80);
+    await act(async () => mockLand?.(5));
+    expect(warm).toHaveBeenCalledTimes(1);
+    stop();
+    warm.mockRestore();
   });
 
   it("shows the flat controls when the GL view can't mount", async () => {

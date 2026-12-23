@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Scene, StageEngine } from "./engine";
 import { castCrew, type Room } from "./people";
+import { Renderer } from "./renderer";
 
 vi.mock("./renderer", () => ({
   Renderer: vi.fn(
     class {
+      prepare() {}
       begin() {}
       drawShape() {}
       drawBody() {}
@@ -98,6 +100,52 @@ describe("the people on stage", () => {
     expect(frame(stage)).toEqual({ draw: true, again: false });
     stage.calm = false;
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws reps 60 times a second, also on a faster screen", () => {
+    const drawn = (hz: number) => {
+      const stage = new StageEngine();
+      stage.setScene(scene({ move: "pullup", motion: "reps" }));
+      // Past the first moments, when it moves into place.
+      for (let i = 0; i < hz * 3; i++) frame(stage, 1000 / hz);
+      let n = 0;
+      for (let i = 0; i < hz * 2; i++) if (frame(stage, 1000 / hz).draw) n++;
+      return n / 2;
+    };
+    expect(drawn(60)).toBeCloseTo(60, -1);
+    expect(drawn(120)).toBeCloseTo(60, -1);
+  });
+
+  it("gets ready for the first person ahead of time, once", () => {
+    const stage = new StageEngine();
+    const calls: string[] = [];
+    const gl = {
+      enable: () => calls.push("one pixel"),
+      scissor: () => {},
+      disable: () => calls.push("everything"),
+    } as unknown as WebGL2RenderingContext;
+    expect(stage.warm(person)).toBe(false);
+    expect(Renderer).not.toHaveBeenCalled();
+    stage.attach(gl);
+    expect(frame(stage).draw).toBe(false);
+    expect(stage.warm(person)).toBe(true);
+    expect(Renderer).toHaveBeenCalledTimes(1);
+    // A frame takes the work to the GPU's thread, also with nobody there.
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(frame(stage).draw).toBe(false);
+    expect(calls).toEqual([]);
+    // The first drawing is out of sight, and the next frame wipes it.
+    stage.rehearse(person);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(calls).toEqual(["one pixel", "everything"]);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(frame(stage).draw).toBe(false);
+    expect(stage.warm(person)).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(Renderer).toHaveBeenCalledTimes(1);
   });
 
   it("stops doing reps when nobody has touched it for a while", () => {
