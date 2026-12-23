@@ -60,8 +60,8 @@ jobs:
             short_sha="${GITHUB_SHA:0:7}"
             {
               echo "version=sha-${short_sha}"
-              echo "apk_filename=lite-${short_sha}-arm64.apk"
-              echo "artifact_name=lite-android-apk"
+              echo "apk_filename=lite-b-tryout-${short_sha}-arm64.apk"
+              echo "artifact_name=lite-b-tryout-apk"
               echo "prerelease=false"
               echo "previous="
             } >> "$GITHUB_OUTPUT"
@@ -299,8 +299,21 @@ jobs:
           abi_line=$(grep -m1 '^native-code:' <<<"$badging")
           echo "$pkg_line"
           echo "$abi_line"
+          grep '^application-label:' <<<"$badging"
+          manifest=$("$bt_dir/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+          echo "Schemes, authorities, permissions and shared ids:"
+          grep -E 'android:(scheme|authorities|sharedUserId|taskAffinity|process)|uses-permission|permission' <<<"$manifest" || true
+          grep -A1 -E 'E: (uses-)?permission' <<<"$manifest" | grep 'android:name' || true
+          if ! grep -qxF "application-label:'lite B'" <<<"$badging"; then
+            echo "::error::Unexpected app label"
+            exit 1
+          fi
+          if grep -qF 'android.permission.INTERNET' <<<"$manifest"; then
+            echo "::error::The try-out must not be able to go online"
+            exit 1
+          fi
 
-          if ! grep -qF "name='app.lite'" <<<"$pkg_line"; then
+          if ! grep -qF "name='app.lite.redesignb'" <<<"$pkg_line"; then
             echo "::error::Unexpected package line: $pkg_line"
             exit 1
           fi
@@ -334,7 +347,7 @@ jobs:
             echo "### Android APK"
             echo ""
             echo "- File: \`$APK_FILENAME\` ($apk_size)"
-            echo "- Package: \`app.lite\`"
+            echo "- Package: \`app.lite.redesignb\`"
             echo "- ABI: \`arm64-v8a\`"
             echo "- Signing: \`$SIGNING_MODE\`"
             echo "- SHA-256: \`$apk_sha256\`"
