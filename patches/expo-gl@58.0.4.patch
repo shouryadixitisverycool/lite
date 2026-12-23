@@ -75,30 +75,51 @@ index 082c40f7ecb32c186a76935c9b58384903f79db3..9c1640319aaac611eda93eb413901114
        checkEGLError();
        mEGL.eglDestroyContext(mEGLDisplay, mEGLContext);
 diff --git a/android/src/main/java/expo/modules/gl/GLModule.kt b/android/src/main/java/expo/modules/gl/GLModule.kt
-index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..6befbabb80a73e1d40009d1ced60350bcaf7529a 100644
+index 8752ff67e45f72145c46595f8c0cb5ea23f5fb48..88faab555a94cb46c4d23dc93c34ba69b21f9a54 100644
 --- a/android/src/main/java/expo/modules/gl/GLModule.kt
 +++ b/android/src/main/java/expo/modules/gl/GLModule.kt
-@@ -89,6 +89,19 @@ class GLModule : Module() {
+@@ -2,6 +2,8 @@
+ package expo.modules.gl
+ 
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.util.SparseArray
+ import android.view.View
+ import expo.modules.interfaces.camera.CameraViewInterface
+@@ -23,6 +25,7 @@ private class InvalidGLContextException :
+ class GLModule : Module() {
+   private val mGLObjects = SparseArray<GLObject>()
+   private val mGLContextMap = SparseArray<GLContext>()
++  private val mainHandler = Handler(Looper.getMainLooper())
+   override fun definition() = ModuleDefinition {
+     Name("ExpoGL")
+ 
+@@ -89,6 +92,23 @@ class GLModule : Module() {
        true
      }
  
-+    // Resolves when everything asked of the context so far is drawn and on its way to the
-+    // screen, with the milliseconds the GL thread spent on the last frame. Unlike `flushEXP`
-+    // it doesn't block the JS thread. It never resolves for a context that is destroyed in
-+    // the meantime.
++    // Resolves when everything asked of the context so far is drawn and in its view, with the
++    // milliseconds the GL thread spent on the last frame. Unlike `flushEXP` it doesn't block
++    // the JS thread. It never resolves for a context that is destroyed in the meantime.
 +    AsyncFunction("whenDrawnAsync") { exglCtxId: Int, promise: Promise ->
 +      val glContext = getContextWithId(exglCtxId)
 +      if (glContext == null) {
 +        promise.resolve(0.0)
 +      } else {
-+        glContext.runAsync { promise.resolve(glContext.frameMs) }
++        glContext.runAsync {
++          val ms = glContext.frameMs
++          // The view hears about the frame in a message to the main thread. This one comes
++          // after it, so what JS changes next can't be on the screen before the frame is.
++          mainHandler.post { promise.resolve(ms) }
++        }
 +      }
 +    }
 +
      View(GLView::class) {
        Events("onSurfaceCreate")
        Prop("enableExperimentalWorkletSupport") { view: GLView, enableExperimentalWorkletSupport: Boolean? ->
-@@ -97,14 +110,18 @@ class GLModule : Module() {
+@@ -97,14 +117,18 @@ class GLModule : Module() {
      }
    }
  
