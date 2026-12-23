@@ -188,10 +188,23 @@ describe("exercise names", () => {
     ["Lying Close-Grip Barbell Triceps Press To Chin", "extension"],
     ["Hamstring Stretch", "idle"],
     ["Child's Pose", "idle"],
+    ["Reverse Machine Flyes", "raise"],
+    ["Jerk Dip Squat", "squat"],
   ] as const)("%s", (name, move) => {
     expect(moveFor({ name, primaryMuscles: [], kind: "weightReps" })).toBe(
       move,
     );
+  });
+
+  it.each([
+    ["Lying Crossover", "abductors", "lunge"],
+    ["Cable Crossover", "chest", "fly"],
+    ["Heavy Bag Thrust", "chest", "bench"],
+    ["Lower Back Curl", "abdominals", "crunch"],
+  ] as const)("%s, by its muscle", (name, muscle, move) => {
+    expect(
+      moveFor({ name, primaryMuscles: [muscle], kind: "weightReps" }),
+    ).toBe(move);
   });
 
   it("tells a leg kickback from an arm kickback", () => {

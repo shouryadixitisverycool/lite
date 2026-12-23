@@ -95,7 +95,7 @@ export function plainFace(figure: Figure, hair: string): FaceLook {
             curve: [-1, 1.8, 2.6, -1.2],
             thick: [2.5, 2.9, 1.1],
           },
-          warp: [0.55, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
+          warp: [0.3, 0.35, 0, 0, 0.1, 0.35, 0.1, 0],
         }
       : {
           brow: {

@@ -359,7 +359,9 @@ def cloth_fields(co, w, names, chart):
     arm = w[:, [names.index(n) for n in names if n in ARM]].sum(1)
     x, y, z = co.T
     leg = -chart["leg"].flat(co)[:, 1]
-    waist = HEM + 0.01 * np.cos(np.arctan2(x, -y))
+    # Higher at the back, above what a deep squat stretches.
+    back = 0.5 - 0.5 * np.cos(np.arctan2(x, -y))
+    waist = HEM + 0.015 + 0.06 * (1 - (1 - back) ** 2)
     # The thigh leans, so a hem square to it would slope. This one is level when standing.
     hem = 0.266 - 0.22 * y + 0.16 * (x - 0.12)
     shorts = np.minimum(waist - z, hem - leg)
@@ -529,6 +531,9 @@ def dress(body, figure, skin, P, N, zone, faces):
     # The pit of a hanging arm is dark, but the arm won't always hang.
     pit = np.linalg.norm(co - (np.array(own["joints"]["shoulder"]) + [-0.01, 0, -0.1]), axis=1)
     shade = np.maximum(shade, 0.72 * (1 - smoothstep(0.1, 0.2, pit)))
+    # The head keeps the light off the throat, which is what draws the line of the jaw.
+    throat = np.exp(-(((co[:, 2] - 1.54) / 0.022) ** 2)) * smoothstep(0.02, -0.03, co[:, 1]) * (zone == SKIN)
+    shade *= 1 - 0.4 * throat
     return {"co": co, "no": no, "shade": shade, "joints": own["joints"]}
 
 

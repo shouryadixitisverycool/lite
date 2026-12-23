@@ -40,6 +40,7 @@ export interface FigureSpec {
   person: Person;
   /** Metres on the floor: x to the right, z toward the viewer. */
   at: readonly [number, number];
+  /** Left out, one figure alone turns the way that suits its move, and more of them face front. */
   yaw?: number | undefined;
   scale?: number | undefined;
   move?: MoveName | undefined;
@@ -88,6 +89,11 @@ export interface Scene {
   trails?: readonly (readonly [string, string])[] | undefined;
 }
 
+/** Which way a figure looks, from its own choice or its move's best side. */
+const facing = (spec: FigureSpec, scene: Scene): number =>
+  spec.yaw ??
+  (scene.figures.length === 1 ? moveOf(spec.move ?? "idle").yaw : 0);
+
 /** What a scene looks like, so one that only got re-read doesn't wake the stage. */
 const lookOf = (s: Scene): string =>
   JSON.stringify([
@@ -97,11 +103,13 @@ const lookOf = (s: Scene): string =>
       person.figure,
       person.head,
       person.hair,
+      person.hatRgb,
       person.face && [
         Array.from(person.face.paint),
         Array.from(person.face.warp),
         person.face.iris,
         person.face.glasses,
+        person.face.hair,
       ],
       Array.from(person.zones),
       Array.from(heat ?? [], (h) => Math.round(h * 50)),
@@ -263,7 +271,7 @@ export class StageEngine {
       seen.add(spec.id);
       let a = this.actors.get(spec.id);
       if (!a) {
-        a = this.enter(spec, first);
+        a = this.enter(spec, facing(spec, scene), first);
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
@@ -280,7 +288,7 @@ export class StageEngine {
         a.z.to = spec.at[1];
       }
       // The short way round.
-      const yaw = spec.yaw ?? 0;
+      const yaw = facing(spec, scene);
       a.yaw.to =
         yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
       a.scale.to = spec.scale ?? 1;
@@ -304,7 +312,7 @@ export class StageEngine {
     return this.scene?.room ?? null;
   }
 
-  private enter(spec: FigureSpec, instantly: boolean): Actor {
+  private enter(spec: FigureSpec, yaw: number, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
     this.target(spec, 0, null, false, pose);
     const a: Actor = {
@@ -314,7 +322,7 @@ export class StageEngine {
       met: false,
       x: spring(spec.at[0]),
       z: spring(spec.at[1]),
-      yaw: spring((spec.yaw ?? 0) + (instantly ? 0 : -1.4)),
+      yaw: spring(yaw + (instantly ? 0 : -1.4)),
       scale: spring(instantly ? (spec.scale ?? 1) : 0.02),
       lift: spring(instantly ? (spec.lift ?? 0) : 0),
       spin: spring(0),
