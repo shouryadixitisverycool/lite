@@ -19,6 +19,9 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Moment, ReachedPlates } from "@/achievements/components";
+import { useReachedBefore } from "@/achievements/use-achievements";
+import { useMoment } from "@/achievements/use-moment";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
@@ -80,7 +83,8 @@ const noMenu = () => null;
  * with its records and who reacted. Title and notes edit in place. The menu
  * hides it from friends, saves it as a routine or deletes it. `done=1` is the
  * screen right after Finish, which ends with Done instead of a back arrow and
- * has the menu beside the title.
+ * has the menu beside the title. If the workout reached an achievement, the
+ * orange moment comes first, once.
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
@@ -125,6 +129,9 @@ export default function SelfWorkoutScreen() {
     [app.ownerId, id],
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const moment = useMoment(id, !!data);
+  const before = useReachedBefore(id, moment.fresh ? null : data);
+  const reached = moment.fresh ? moment.reached : before;
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,7 +158,8 @@ export default function SelfWorkoutScreen() {
 
   // The summary can sit on any screen the workout was opened from, and ends at home all the same.
   const goHome = () => router.dismissTo("/");
-  useAndroidBack(afterFinish ? goHome : null);
+  const inMoment = moment.phase === "moment";
+  useAndroidBack(inMoment ? moment.close : afterFinish ? goHome : null);
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
   // Stable, so the header isn't reset on every render.
@@ -176,6 +184,14 @@ export default function SelfWorkoutScreen() {
     />
   );
   if (data === undefined || left.current || training) return header;
+  if (data && moment.phase === "waiting") return header;
+  if (data && inMoment)
+    return (
+      <>
+        {header}
+        <Moment reached={reached} onClose={moment.close} />
+      </>
+    );
 
   if (awaiting)
     return (
@@ -372,6 +388,19 @@ export default function SelfWorkoutScreen() {
                 onPress={() => setPrivate(false)}
               />
             </View>
+          )}
+
+          {reached.length > 0 && (
+            <ReachedPlates
+              title={moment.fresh ? "Reached today" : "Reached here"}
+              reached={reached}
+              onOpen={(achievementId) =>
+                router.push({
+                  pathname: "/achievements/[id]",
+                  params: { id: achievementId },
+                })
+              }
+            />
           )}
 
           {records.length > 0 && (

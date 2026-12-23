@@ -2315,6 +2315,167 @@ describe("friends and live follow-along", () => {
         ).toBeTruthy();
         expect(screen.queryByText("One more workout makes 10")).toBeNull();
       });
+
+      it("opens the achievement it's about", async () => {
+        nine();
+        const router = await open("/");
+        await wait();
+        await fireEvent.press(
+          await screen.findByRole("button", {
+            name: "One more workout makes 10",
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe("/achievements/workouts"),
+        );
+        expect(
+          await screen.findByLabelText("1 workout to go. 9 of 10"),
+        ).toBeTruthy();
+      });
+    });
+
+    describe("achievements", () => {
+      const bench = exerciseId("Barbell Bench Press - Medium Grip");
+
+      it("opens from Home, and each plate says its name and progress", async () => {
+        const mine = finished(USER_ID, "Push", 3, [[bench, 80, 5]]);
+        net.server.workouts.push(mine);
+        const router = await open("/");
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Achievements" }),
+        );
+        await waitFor(() => expect(router.getPathname()).toBe("/achievements"));
+        expect(await screen.findByText("Next up")).toBeTruthy();
+        expect(screen.getByText("Not yet")).toBeTruthy();
+        expect(
+          screen.getByRole("button", { name: "Squat. 0 of 60 kg" }),
+        ).toBeTruthy();
+        // Your own list has the social ones, and nobody aims for a month off.
+        expect(
+          screen.getByRole("button", { name: "Cheers given. 0 of 1" }),
+        ).toBeTruthy();
+        expect(screen.queryByText("Welcome back")).toBeNull();
+
+        await fireEvent.press(
+          screen.getByRole("button", {
+            name: "Bench press. Reached 80 kg bench press. 80 of 100 kg",
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe("/achievements/bench_press"),
+        );
+        expect(
+          await screen.findByLabelText("20 kg to go. 80 of 100 kg"),
+        ).toBeTruthy();
+        expect(
+          screen.getByLabelText("100 kg bench press. Not yet"),
+        ).toBeTruthy();
+        await fireEvent.press(
+          screen.getByRole("button", {
+            name: /^80 kg bench press\. Reached /,
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/history/${mine.id}`),
+        );
+      });
+
+      it("shows a friend's from their page, without the social ones", async () => {
+        const theirs = finished(JUN, "Push", 3, [[bench, 80, 5]]);
+        net.server.workouts.push(theirs);
+        const router = await open(`/friend/${JUN}`);
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Achievements" }),
+        );
+        expect(await screen.findByText("Reached")).toBeTruthy();
+        expect(router.getPathname()).toBe("/achievements");
+        for (const name of [/^Cheers/, /^Trained with/])
+          expect(screen.queryByRole("button", { name })).toBeNull();
+        await fireEvent.press(
+          screen.getByRole("button", { name: /^Bench press\. Reached/ }),
+        );
+        await fireEvent.press(
+          await screen.findByRole("button", {
+            name: /^80 kg bench press\. Reached /,
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/friend-workout/${theirs.id}`),
+        );
+      });
+
+      /** Hears about a change on another phone, as the live socket tells it. */
+      const syncNow = async () => {
+        const socket = sockets.filter((s) => !s.closed).at(-1);
+        if (!socket) throw new Error("no open live socket");
+        await act(async () => {
+          socket.onmessage?.({
+            data: JSON.stringify({ t: "changed", owner: USER_ID }),
+          });
+        });
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+      };
+
+      it("goes away when the friend removes you while it's open", async () => {
+        net.server.workouts.push(finished(JUN, "Push", 3, [[bench, 80, 5]]));
+        await open(`/achievements?userId=${JUN}`);
+        expect(await screen.findByText("Reached")).toBeTruthy();
+        net.server.owners = net.server.owners.filter((o) => o.userId !== JUN);
+        // Only the list of friends changed, so this pull has no rows.
+        net.server.workouts = [];
+        net.server.customExercises = [];
+        await syncNow();
+        expect(
+          await screen.findByText("You're no longer friends."),
+        ).toBeTruthy();
+        expect(screen.queryByText("Reached")).toBeNull();
+      });
+
+      it("updates a workout's plates when a sync changes your history", async () => {
+        const mine = finished(USER_ID, "Push", 3, [[bench, 80, 5]]);
+        net.server.workouts.push(mine);
+        await open(`/history/${mine.id}`);
+        expect(
+          await screen.findByRole("button", { name: /^80 kg bench press/ }),
+        ).toBeTruthy();
+        // An older workout from another phone got there first.
+        net.server.workouts.push(
+          finished(USER_ID, "Push", 5, [[bench, 80, 5]]),
+        );
+        await syncNow();
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("button", { name: /^80 kg bench press/ }),
+          ).toBeNull(),
+        );
+      });
+
+      it("shows nothing for someone who isn't a friend", async () => {
+        await open("/achievements?userId=0193c8a1-0000-7000-8000-0000000000ff");
+        expect(
+          await screen.findByText("You're no longer friends."),
+        ).toBeTruthy();
+      });
+
+      it("shows nothing as final before the first sync is done", async () => {
+        await open("/");
+        expect(
+          await screen.findByRole("button", { name: "Start empty workout" }),
+        ).toBeTruthy();
+        mockSqliteDb?.exec("UPDATE sync_meta SET first_sync_done = 0");
+        net.server.failPulls = true;
+        await act(async () => appRouter.push("/achievements"));
+        expect(
+          await screen.findByText("Your history is still syncing"),
+        ).toBeTruthy();
+        expect(screen.queryByText("Not yet")).toBeNull();
+        await act(async () => appRouter.push("/achievements/workouts"));
+        await waitFor(() =>
+          expect(
+            screen.getAllByText("Your history is still syncing").length,
+          ).toBeGreaterThan(0),
+        );
+      });
     });
   });
 });

@@ -214,6 +214,12 @@ export function HomeScreen({
                 })
               }
             />
+            <View style={styles.joined}>
+              <LinkRow
+                title="Achievements"
+                onPress={() => router.push("/achievements")}
+              />
+            </View>
           </View>
         )}
 
@@ -311,6 +317,8 @@ const useStyles = themedStyles((c) => ({
   stats: { marginTop: 14 },
   actionRow: { flexDirection: "row", gap: 8, marginTop: 6 },
   recap: { marginTop: 14 },
+  // Two link rows share the line between them.
+  joined: { marginTop: -1 },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
   // Lines the text button's label up with the gutter.
