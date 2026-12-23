@@ -320,6 +320,9 @@ export class Stage implements Layer {
     return best;
   }
 
+  /** The last frame ran out of time for some of its models. */
+  private late = false;
+
   private build(model: Model): GpuMesh | null {
     const mesh = this.renderer?.upload(buildModel(model)) ?? null;
     if (mesh) this.meshes.set(modelKey(model), mesh);
@@ -365,12 +368,17 @@ export class Stage implements Layer {
     return moving ? "moving" : "still";
   }
 
+  whole(): boolean {
+    return !this.late;
+  }
+
   private worldOf({ pos, rot, size }: Pose): M4 {
     return compose(pos, rot, Math.max(0.0001, size));
   }
 
   paint(): void {
     const { renderer } = this;
+    this.late = false;
     if (!renderer) return;
     const items: DrawItem[] = [];
     const shadows: ShadowItem[] = [];
@@ -379,7 +387,10 @@ export class Stage implements Layer {
     let next = this.unbuilt(true);
     while (next) {
       next = this.build(next) && this.unbuilt(true);
-      if (performance.now() - start > BUILD_MS) break;
+      if (performance.now() - start > BUILD_MS) {
+        this.late = next !== null;
+        break;
+      }
     }
     for (const n of this.nodes.values()) {
       const pose = this.poseOf(n);
