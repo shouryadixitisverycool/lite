@@ -122,6 +122,7 @@ const TABS: Record<Tab, TabSpec> = {
   },
   extras: { label: "Glasses and marks", view: [0.37, 1.685, 0.3] },
 };
+const SUNGLASSES = GLASSES.length - 1;
 const ORDER = Object.keys(TABS) as Tab[];
 
 export function usePicker(first: Look) {
@@ -154,8 +155,12 @@ export function useFaceScene(
   const { top, bottom } = inset;
   return useMemo(() => {
     const [height, y, yaw] = TABS[tab].view;
+    // Dark lenses come off while you pick what is behind them.
+    const hides =
+      look.glasses === SUNGLASSES && (tab === "eyes" || tab === "brows");
+    const person = dress(base, hides ? { ...look, glasses: 0 } : look);
     return {
-      figures: [{ id: "me", person: dress(base, look), at: [0, 0], yaw }],
+      figures: [{ id: "me", person, at: [0, 0], yaw }],
       camera: { at: [0.06 * Math.sin(yaw), y, 0], height, pitch: 0.02 },
       room,
       inset: { top, bottom },
