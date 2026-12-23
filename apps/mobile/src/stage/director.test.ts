@@ -232,13 +232,31 @@ describe("Director", () => {
     });
   });
 
-  it("counts a frame as shown at once where drawing has no thread of its own", () => {
+  it("counts a frame as shown two frames later where the phone can't tell", () => {
     const d = new Director([layer("iron", () => false)], fail);
     const then = vi.fn();
     d.whenShown(then);
     d.attach(gl());
+    tick();
+    tick();
     expect(then).not.toHaveBeenCalled();
     tick();
+    expect(then).toHaveBeenCalledTimes(1);
+    // Nobody waits any more, so nothing keeps drawing.
+    expect(frames).toHaveLength(0);
+  });
+
+  it("waits for the frame that has everything in it", () => {
+    let whole = false;
+    const iron = { ...layer("iron", () => false), whole: () => whole };
+    const d = new Director([iron], fail);
+    const then = vi.fn();
+    d.whenShown(then);
+    d.attach(gl());
+    for (let i = 0; i < 5; i++) tick();
+    expect(then).not.toHaveBeenCalled();
+    whole = true;
+    for (let i = 0; i < 3; i++) tick();
     expect(then).toHaveBeenCalledTimes(1);
   });
 });
