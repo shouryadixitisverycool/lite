@@ -119,4 +119,90 @@ describe("Director", () => {
     expect(errors).toHaveLength(2);
     expect(frames).toHaveLength(0);
   });
+
+  describe("on a phone that says when it has drawn", () => {
+    /** Answers for the frames sent, the oldest first. */
+    let sent: ((ms: number) => void)[] = [];
+    const drawn = () => new Promise<number>((r) => sent.push(r));
+    const land = async (ms: number) => {
+      sent.shift()?.(ms);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const moving = () => new Director([layer("iron", () => true)], fail);
+    const painted = () => calls.filter((c) => c === "end").length;
+    beforeEach(() => {
+      sent = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("never has more than two frames on the way", async () => {
+      moving().attach(gl(), drawn);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(2);
+      await land(4);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(3);
+    });
+
+    it("waits for a slow frame, and leaves the GPU alone for a while after it", async () => {
+      moving().attach(gl(), drawn);
+      tick();
+      await land(90);
+      tick();
+      expect(painted()).toBe(1);
+      vi.advanceTimersByTime(89);
+      tick();
+      expect(painted()).toBe(1);
+      vi.advanceTimersByTime(1);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(2);
+      // A very slow one, like the first, doesn't stop things for as long again.
+      await land(4000);
+      vi.advanceTimersByTime(150);
+      tick();
+      expect(painted()).toBe(3);
+      // Quick again.
+      await land(5);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(5);
+    });
+
+    it("asks for nothing while nothing changes", async () => {
+      const d = new Director([layer("iron", () => false)], fail);
+      d.attach(gl(), drawn);
+      tick();
+      await land(90);
+      vi.advanceTimersByTime(1000);
+      expect(frames).toHaveLength(0);
+    });
+
+    it("starts over with a new view, whatever the old one still owes", async () => {
+      const d = moving();
+      const first = d.attach(gl(), drawn);
+      tick();
+      tick();
+      tick();
+      expect(painted()).toBe(2);
+      first();
+      d.attach(gl(), drawn);
+      await land(4000);
+      await land(4000);
+      for (let i = 0; i < 5; i++) tick();
+      expect(painted()).toBe(4);
+    });
+
+    it("keeps drawing when the phone can't answer", async () => {
+      moving().attach(gl(), () => Promise.reject(new Error("gone")));
+      for (let i = 0; i < 4; i++) {
+        tick();
+        await land(0);
+        await Promise.resolve();
+      }
+      expect(painted()).toBe(4);
+    });
+  });
 });
