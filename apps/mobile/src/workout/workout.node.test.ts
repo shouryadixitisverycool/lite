@@ -105,6 +105,26 @@ describe("completeSet", () => {
     });
   });
 
+  it("repeats the set before when there was no such set last time", async () => {
+    const t = await setup();
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [70_000, 6, true],
+          [null, null, false],
+        ],
+      ],
+    ]);
+    const second = today.setIds[0]?.[1] as Uuid;
+    await t.run((tx) => t.actions.completeSet(tx, second, NOW));
+    expect(await t.getSet(second)).toMatchObject({
+      weightG: 70_000,
+      reps: 6,
+      completedAt: NOW,
+    });
+  });
+
   it("writes detected prKinds when completing a set that beats prior history", async () => {
     const t = await setup();
     await t.workout("2026-12-10T09:00:00.000Z", [[BENCH, [[60_000, 8, true]]]]);

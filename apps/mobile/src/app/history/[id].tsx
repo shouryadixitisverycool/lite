@@ -54,9 +54,9 @@ const HIGH: CameraSpec = {
   pitch: 0,
 };
 const LOW: CameraSpec = {
-  at: [0, 0.62, 0],
-  height: 1.36,
-  width: 1.1,
+  at: [0, 0.52, 0],
+  height: 1.2,
+  width: 0.96,
   pitch: 0.06,
 };
 const LEGS: ReadonlySet<string> = new Set([

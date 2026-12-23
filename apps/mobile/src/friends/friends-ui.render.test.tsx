@@ -3,6 +3,7 @@ import type { PullWorkout } from "@lite/core";
 import { router as expoRouter } from "expo-router";
 import { act, fireEvent, screen, waitFor } from "expo-router/testing-library";
 import { Share } from "react-native";
+import { State } from "react-native-gesture-handler";
 import {
   fireGestureHandler,
   getByGestureTestId,
@@ -133,6 +134,38 @@ describe("the crew", () => {
     expect(router.getPathname()).toBe("/");
     await touch(JUN);
     await waitFor(() => expect(router.getPathname()).toBe(`/friend/${JUN}`));
+  });
+
+  it("gives nothing when the system takes a drag away beside a friend", async () => {
+    await open();
+    await screen.findByRole("button", { name: /^Jun, new record/ });
+    const drag = (end: number) =>
+      act(async () => {
+        const spies = [
+          jest
+            .spyOn(stage, "pick")
+            .mockReturnValue({ id: ME, muscle: null, distance: 0 }),
+          jest.spyOn(stage, "lift").mockReturnValue(true),
+          jest.spyOn(stage, "carry").mockReturnValue(JUN),
+        ];
+        fireGestureHandler(getByGestureTestId("body-lift"), [
+          { state: State.BEGAN },
+          { state: State.ACTIVE },
+          { state: State.ACTIVE, translationX: 60 },
+          { state: end, translationX: 60 },
+        ]);
+        for (const s of spies) s.mockRestore();
+      });
+    await drag(State.CANCELLED);
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(removed()).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Jun's page" })).toBeNull();
+    // Let go there, and it counts.
+    await drag(State.END);
+    await waitFor(() => expect(removed()).toEqual({ removed: 0 }));
+    expect(
+      await screen.findByRole("button", { name: "Jun's page" }),
+    ).toBeTruthy();
   });
 
   it("shows an empty spot for a link it doesn't know", async () => {

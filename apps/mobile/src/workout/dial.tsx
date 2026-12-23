@@ -14,8 +14,10 @@ export interface DialProps {
   /** What it is, for screen readers: "Weight in kg". */
   name: string;
   value: number;
-  /** True when the number is last time's, waiting for you to accept it. */
+  /** True when the number is only suggested, waiting for you to accept it. */
   suggested: boolean;
+  /** Where a suggested number comes from. */
+  from?: "last time" | "your last set" | undefined;
   unit: string;
   /** A second line under the unit, like plates per side. */
   aside?: string | null | undefined;
@@ -57,9 +59,11 @@ export function Dial(props: DialProps) {
     now.current = next;
     setDraft(next);
   };
-  const commit = () => {
+  /** `typed` saves the number even when it's the one suggested, like a 0 for no weight. */
+  const commit = (typed = false) => {
     const value = now.current;
-    if (value === live.current.value && !saving.current) return setDraft(null);
+    const same = value === live.current.value && !saving.current;
+    if (same && !(typed && live.current.suggested)) return setDraft(null);
     const mine = ++saves.current;
     saving.current = true;
     // Only the last save ends the draft, so quick taps never fall back to an older number.
@@ -155,7 +159,11 @@ export function Dial(props: DialProps) {
           accessibilityLabel={props.name}
           accessibilityHint="Double tap to type"
           accessibilityValue={{
-            text: empty ? "Not set" : soft ? `${text}, from last time` : text,
+            text: empty
+              ? "Not set"
+              : soft
+                ? `${text}, from ${props.from ?? "last time"}`
+                : text,
           }}
           accessibilityActions={[
             { name: "increment" },
@@ -189,7 +197,11 @@ export function Dial(props: DialProps) {
           </T>
           <View style={styles.unit}>
             {soft && !empty && (
-              <Icon name="clock" size={14} color={room.soft} />
+              <Icon
+                name={props.from === "your last set" ? "same" : "clock"}
+                size={14}
+                color={room.soft}
+              />
             )}
             <T as="small" tone="soft">
               {[props.unit, props.aside].filter(Boolean).join("  ")}
@@ -210,7 +222,7 @@ export function Dial(props: DialProps) {
           const v = props.parse(t);
           if (v === null) return;
           set(v);
-          commit();
+          commit(true);
         }}
       />
     </View>

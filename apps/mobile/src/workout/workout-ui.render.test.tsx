@@ -152,20 +152,51 @@ describe("active workout", () => {
     );
   });
 
-  it("asks for reps instead of logging a set with nothing in it", async () => {
+  it("repeats your last set in one press when last time had no such set", async () => {
     await start();
     await press("Normal 3");
+    expect(
+      (await screen.findByLabelText("Reps")).props.accessibilityValue.text,
+    ).toBe("5, from your last set");
     await press("Log set 3");
+    expect(
+      await screen.findByRole("button", { name: /^Normal 3, done, 80 × 5/ }),
+    ).toBeTruthy();
+  });
+
+  it("asks for the weight and the reps instead of logging a set without them, and takes 0", async () => {
+    await start();
+    await press(new RegExp(`^${ROW}`));
+    const logged = () =>
+      row(
+        "SELECT weight_g, reps, completed_at IS NOT NULL AS done FROM sets WHERE id=?",
+        id("f4"),
+      );
+    await press("Log set 1");
+    await press("0");
+    await press("Set");
+    await waitFor(() =>
+      expect(logged()).toEqual({ weight_g: 0, reps: null, done: 0 }),
+    );
+    await press("Log set 1");
     await press("6");
     await press("Set");
     await waitFor(() =>
-      expect(
-        row("SELECT reps, completed_at FROM sets WHERE id=?", id("f3")),
-      ).toEqual({ reps: 6, completed_at: null }),
+      expect(logged()).toEqual({ weight_g: 0, reps: 6, done: 0 }),
     );
-    await press("Log set 3");
+    await press("Log set 1");
+    await waitFor(() =>
+      expect(logged()).toEqual({ weight_g: 0, reps: 6, done: 1 }),
+    );
+  });
+
+  it("keeps the options within reach while you rest", async () => {
+    await start();
+    await press("Log set 2");
+    await screen.findByLabelText(/^Resting, /);
+    await press("Lift and workout options");
     expect(
-      await screen.findByRole("button", { name: /^Normal 3, done/ }),
+      await screen.findByRole("button", { name: `Remove ${BENCH}` }),
     ).toBeTruthy();
   });
 

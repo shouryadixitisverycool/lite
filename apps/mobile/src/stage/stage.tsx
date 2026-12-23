@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import {
   GestureDetector,
+  type PanGestureActiveEvent,
   usePanGesture,
   useSimultaneousGestures,
   useTapGesture,
@@ -226,11 +227,8 @@ export function BodyTouch({
   const lastX = useRef(0);
   const held = useRef(false);
   const beside = useRef<string | null>(null);
-  const pan = usePanGesture({
-    runOnJS: true,
-    activeOffsetX: [-10, 10],
-    failOffsetY: [-22, 22],
-    onActivate: (e) => {
+  const drag = {
+    onActivate: (e: PanGestureActiveEvent) => {
       lastX.current = 0;
       beside.current = null;
       if (id) side.current = stage.sideOf(id);
@@ -243,7 +241,7 @@ export function BodyTouch({
       if (held.current) Haptic.touch();
       stage.wake();
     },
-    onUpdate: (e) => {
+    onUpdate: (e: PanGestureActiveEvent) => {
       if (held.current) {
         const near = stage.carry(e.absoluteX, e.absoluteY);
         if (near && near !== beside.current) Haptic.arrive();
@@ -254,22 +252,47 @@ export function BodyTouch({
       stage.spinBy(id, (e.translationX - lastX.current) * 0.0125);
       lastX.current = e.translationX;
     },
-    onDeactivate: (e) => {
+    // Canceled is the system taking the finger away, like Android's back from the
+    // edge. Nobody let go, so nothing is given and nobody is walked to.
+    onDeactivate: (e: PanGestureActiveEvent & { canceled: boolean }) => {
       if (held.current) {
         held.current = false;
         stage.drop();
+        if (e.canceled) return;
         if (beside.current) return onCarry?.(beside.current);
       }
       if (id) {
-        const now = stage.release(id, e.velocityX * 0.0125);
+        const now = stage.release(id, e.canceled ? 0 : e.velocityX * 0.0125);
         if (now !== side.current) {
           side.current = now;
           Haptic.turn();
           onSide?.(now);
         }
-      } else if (Math.abs(e.translationX) > 36 || Math.abs(e.velocityX) > 400)
+      } else if (
+        !e.canceled &&
+        (Math.abs(e.translationX) > 36 || Math.abs(e.velocityX) > 400)
+      )
         onSwipe?.(e.translationX < 0 ? -1 : 1);
     },
+  };
+  const pan = usePanGesture({
+    runOnJS: true,
+    onActivate: drag.onActivate,
+    onUpdate: drag.onUpdate,
+    onDeactivate: drag.onDeactivate,
+    testID: "body-drag",
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-22, 22],
+  });
+  // Friends stand behind you too, so from your own body any direction picks you up.
+  const lift = usePanGesture({
+    runOnJS: true,
+    onActivate: drag.onActivate,
+    onUpdate: drag.onUpdate,
+    onDeactivate: drag.onDeactivate,
+    testID: "body-lift",
+    minDistance: 8,
+    enabled: !!carry,
   });
   const tap = useTapGesture({
     testID: "body-tap",
@@ -315,11 +338,44 @@ export function BodyTouch({
         })}
       >
         {children}
+        {carry && (
+          <GestureDetector gesture={lift} touchAction="none">
+            <Over id={carry} />
+          </GestureDetector>
+        )}
       </View>
     </GestureDetector>
   );
 }
 
+/** An empty view that covers a standing figure, for a gesture to start on. */
+function Over({ id }: { id: string }) {
+  const [box, setBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
+  useEffect(() => {
+    const look = () => {
+      const head = stage.where(id, "head");
+      const feet = stage.where(id, "feet");
+      if (!head || !feet || stage.walking(id)) return;
+      const height = Math.round(feet.y - head.y) + 24;
+      const width = Math.round(Math.max(64, height * 0.42));
+      const left = Math.round(head.x - width / 2);
+      const top = Math.round(head.y) - 12;
+      setBox((b) =>
+        Math.abs(b.left - left) +
+          Math.abs(b.top - top) +
+          Math.abs(b.height - height) <
+        8
+          ? b
+          : { left, top, width, height },
+      );
+    };
+    look();
+    return stage.onFrame(look);
+  }, [id]);
+  return <View collapsable={false} style={[styles.over, box]} />;
+}
+
 const styles = StyleSheet.create({
+  over: { position: "absolute" },
   follow: { position: "absolute", left: 0, top: 0, alignItems: "center" },
 });

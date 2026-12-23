@@ -505,6 +505,7 @@ export default function CrewScreen() {
             friend={nearFriend}
             crew={crew}
             nameOf={nameOf}
+            react={react}
             onOpen={() => open(nearFriend.owner.userId)}
             onFive={() => {
               setMeet(nearFriend.owner.userId);
@@ -701,18 +702,20 @@ function Near({
   friend,
   crew,
   nameOf,
+  react,
   onOpen,
   onFive,
 }: {
   friend: FriendOverview;
   crew: Crew;
   nameOf: (id: Uuid) => string | undefined;
+  /** The screen's own, so a high five given by walking over can't be taken back by a quick tap here. */
+  react: ReturnType<typeof useToggleReaction>;
   onOpen: () => void;
   onFive: () => void;
 }) {
   const app = useAppStore();
   const router = useRouter();
-  const react = useToggleReaction(crew.refresh);
   const live = friend.activity.kind === "training_now" ? friend.activity : null;
   const last = friend.lastWorkout;
   const record = openRecord(friend, app.ownerId);

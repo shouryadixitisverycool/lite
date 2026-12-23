@@ -602,11 +602,16 @@ export function Sheet({
       return;
     }
     if (stage.calm) return setMounted(false);
+    // Opened again before it finished closing: that ending no longer counts.
+    let closing = true;
     Animated.timing(y, {
       toValue: height,
       duration: 180,
       useNativeDriver: true,
-    }).start(() => setMounted(false));
+    }).start(() => closing && setMounted(false));
+    return () => {
+      closing = false;
+    };
   }, [visible, height, y]);
   const close = useRef(onClose);
   close.current = onClose;

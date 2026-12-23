@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fillFromHint, hintFor, progress, setLabels } from "./logic";
+import {
+  fillFromHint,
+  hintFor,
+  progress,
+  setLabels,
+  suggestionFor,
+} from "./logic";
 
 const done = (weightG: number | null, reps: number | null) => ({
   weightG,
@@ -17,6 +23,46 @@ describe("hintFor", () => {
   it("gives no hint past last time's set count, or with no last time", () => {
     expect(hintFor(3, lastTime)).toBeNull();
     expect(hintFor(0, [])).toBeNull();
+  });
+});
+
+describe("suggestionFor", () => {
+  const set = (weightG: number | null, type = "normal", done = true) => ({
+    weightG,
+    reps: weightG === null ? null : 5,
+    type,
+    completedAt: done ? "2026-12-16T10:00:00.000Z" : null,
+  });
+
+  it("goes by last time first", () => {
+    const lastTime = [{ weightG: 60_000, reps: 8 }];
+    expect(suggestionFor(0, [set(null, "normal", false)], lastTime)).toEqual({
+      weightG: 60_000,
+      reps: 8,
+      from: "last time",
+    });
+  });
+
+  it("repeats the nearest set of the same type you did, past last time's count", () => {
+    const sets = [
+      set(40_000, "warmup"),
+      set(80_000),
+      set(82_500),
+      set(90_000, "normal", false),
+      set(60_000, "drop"),
+      set(null, "normal", false),
+    ];
+    expect(suggestionFor(5, sets, [])).toEqual({
+      weightG: 82_500,
+      reps: 5,
+      from: "your last set",
+    });
+  });
+
+  it("has nothing to go by on a first set, or after only warm-ups", () => {
+    const sets = [set(40_000, "warmup"), set(null, "normal", false)];
+    expect(suggestionFor(1, sets, [])).toBeNull();
+    expect(suggestionFor(0, [set(null, "normal", false)], [])).toBeNull();
   });
 });
 

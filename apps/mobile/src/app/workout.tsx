@@ -68,7 +68,7 @@ import {
 } from "@/workout/components";
 import { Dial } from "@/workout/dial";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
-import { hintFor, progress, setLabels } from "@/workout/logic";
+import { progress, setLabels, suggestionFor } from "@/workout/logic";
 import type { EntryView, SetRow, WorkoutView } from "@/workout/read-workout";
 import { WorkoutFinishedError } from "@/workout/set-actions";
 
@@ -131,8 +131,10 @@ function Training({
   const [setId, setSetId] = useState<Uuid | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [logging, setLogging] = useState<Uuid | null>(null);
-  /** Goes up each time the reps dial should ask for a number. */
-  const [ask, setAsk] = useState(0);
+  /** Goes up each time a dial should ask for its number. */
+  const [ask, setAsk] = useState({ weight: 0, reps: 0 });
+  /** Numbers on their way to the phone's storage, which the screen hasn't read back yet. */
+  const saving = useRef(new Set<string>());
   /** The lift whose last rep is still moving. The view stays on it till then. */
   const [rep, setRep] = useState<ReturnType<typeof moveFor> | null>(null);
   const [record, setRecord] = useState<{
@@ -272,15 +274,22 @@ function Training({
   const log = () => {
     if (!entry || !current || busy.current) return;
     const set = current;
-    // Nothing to log yet: ask for the reps instead of saving an empty set.
-    if (
-      fields.reps &&
-      set.completedAt === null &&
-      set.reps === null &&
-      hint?.reps == null
-    ) {
+    // Nothing to log yet: ask for the number instead of saving a set without it.
+    const missing =
+      set.completedAt !== null
+        ? undefined
+        : fields.weight &&
+            (set.weightG ?? hint?.weightG) == null &&
+            !saving.current.has(`weight ${set.id}`)
+          ? "weight"
+          : fields.reps &&
+              (set.reps ?? hint?.reps) == null &&
+              !saving.current.has(`reps ${set.id}`)
+            ? "reps"
+            : undefined;
+    if (missing) {
       Haptic.refuse();
-      return setAsk((n) => n + 1);
+      return setAsk((a) => ({ ...a, [missing]: a[missing] + 1 }));
     }
     if (set.completedAt !== null) {
       busy.current = true;
@@ -443,7 +452,20 @@ function Training({
     router.push({ pathname: "/exercises", params: { workoutId: view.id } });
 
   const index = entry && current ? entry.sets.indexOf(current) : -1;
-  const hint = entry && index >= 0 ? hintFor(index, entry.lastTime) : null;
+  const hint =
+    entry && index >= 0
+      ? suggestionFor(index, entry.sets, entry.lastTime)
+      : null;
+  /** Saves a dial's number, and remembers it's on its way until the screen has it. */
+  const commit = (
+    field: "weight" | "reps",
+    id: Uuid,
+    save: (tx: SyncStoreTx) => Promise<unknown>,
+  ) => {
+    const key = `${field} ${id}`;
+    saving.current.add(key);
+    return write(save).finally(() => saving.current.delete(key));
+  };
   const fields = setFields(exercise?.kind ?? "weightReps");
   /** The set before this one, where a dial with no number starts. */
   const before = index > 0 ? entry?.sets[index - 1] : undefined;
@@ -558,15 +580,15 @@ function Training({
                   {`${p.done}/${p.total}`}
                   {volume > 0 ? `   ${volumeLabel(volume, unit)}` : ""}
                 </T>
-                <Key
-                  icon="more"
-                  label="Lift and workout options"
-                  size={44}
-                  tone="bare"
-                  onPress={() => setMenu({ kind: "lift" })}
-                />
               </>
             )}
+            <Key
+              icon="more"
+              label="Lift and workout options"
+              size={44}
+              tone="bare"
+              onPress={() => setMenu({ kind: "lift" })}
+            />
           </View>
 
           {!entry ? (
@@ -627,12 +649,14 @@ function Training({
                         weightG:
                           s.weightG ??
                           (s.id === logging
-                            ? (hintFor(i, entry.lastTime)?.weightG ?? null)
+                            ? (suggestionFor(i, entry.sets, entry.lastTime)
+                                ?.weightG ?? null)
                             : null),
                         reps:
                           s.reps ??
                           (s.id === logging
-                            ? (hintFor(i, entry.lastTime)?.reps ?? null)
+                            ? (suggestionFor(i, entry.sets, entry.lastTime)
+                                ?.reps ?? null)
                             : null),
                         durationS: null,
                         distanceM: null,
@@ -663,6 +687,8 @@ function Training({
                   <Dial
                     key={`w${current.id}`}
                     name={`Weight in ${unit}`}
+                    ask={ask.weight}
+                    from={hint?.from}
                     start={before?.weightG ?? undefined}
                     value={grams}
                     suggested={current.weightG === null}
@@ -717,7 +743,9 @@ function Training({
                     }}
                     decimal
                     onCommit={(g) =>
-                      write((tx) => app.actions.setWeight(tx, current.id, g))
+                      commit("weight", current.id, (tx) =>
+                        app.actions.setWeight(tx, current.id, g),
+                      )
                     }
                   />
                 )}
@@ -725,7 +753,8 @@ function Training({
                   <Dial
                     key={`r${current.id}`}
                     name="Reps"
-                    ask={ask}
+                    ask={ask.reps}
+                    from={hint?.from}
                     start={before?.reps ?? 8}
                     value={reps}
                     suggested={current.reps === null}
@@ -742,7 +771,9 @@ function Training({
                     }
                     decimal={false}
                     onCommit={(r) =>
-                      write((tx) => app.actions.setReps(tx, current.id, r))
+                      commit("reps", current.id, (tx) =>
+                        app.actions.setReps(tx, current.id, r),
+                      )
                     }
                   />
                 )}

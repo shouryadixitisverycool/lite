@@ -57,12 +57,20 @@ describe("onboarding", () => {
     if (add) await fireEvent.press(add);
     await type("Search", "barbell squat");
     await press(/^Barbell Squat, Quadriceps/);
-    // Nothing to go on yet, so the first press asks how many reps.
+    // Nothing to go on yet, so it asks for the weight, then the reps.
+    await press(/^Log set 1/);
+    await press("6");
+    await press("0");
+    await press("Set");
     await press(/^Log set 1/);
     await press("5");
     await press("Set");
     await waitFor(() =>
-      expect(row("SELECT reps FROM sets")).toMatchObject({ reps: 5 }),
+      expect(row("SELECT weight_g, reps FROM sets")).toMatchObject({
+        // The test phone is set to pounds.
+        weight_g: 27_216,
+        reps: 5,
+      }),
     );
     await press(/^Log set 1/);
     await screen.findByRole("button", { name: /^Skip rest/ });
