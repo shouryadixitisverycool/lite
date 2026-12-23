@@ -139,11 +139,16 @@ export default function SelfWorkoutScreen() {
     return () => clearTimeout(t);
   }, [arrived]);
   const worked = useMemo(() => {
-    const warm = MUSCLES.filter((_, i) => (heat[i] ?? 0) > 0.05);
-    if (!arrived || warm.length === 0) return CAMERA;
-    if (warm.every((m) => LEGS.has(m))) return LOW;
-    return warm.some((m) => LEGS.has(m)) ? CAMERA : HIGH;
-  }, [arrived, heat]);
+    // What the lifts are for, not everything they touch: a squat warms the back
+    // too, and a deadlift is filed under it, but both are leg days.
+    const main = (detail?.entries ?? [])
+      .filter((e) => e.sets.some((s) => s.completedAt !== null))
+      .flatMap((e) => data?.muscles.get(e.exerciseId)?.primary ?? [])
+      .filter((m) => m !== "lower_back");
+    if (!arrived || main.length === 0) return CAMERA;
+    if (main.every((m) => LEGS.has(m))) return LOW;
+    return main.some((m) => LEGS.has(m)) ? CAMERA : HIGH;
+  }, [arrived, data?.muscles, detail]);
   const camera = useCloseUp(me.id, muscle, worked);
   const cheered = useRef(false);
   const records = detail?.prCount ?? 0;

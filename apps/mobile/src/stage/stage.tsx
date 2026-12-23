@@ -272,6 +272,7 @@ export function BodyTouch({
     },
   });
   const tap = useTapGesture({
+    testID: "body-tap",
     runOnJS: true,
     maxDuration: 400,
     // A quick flick is a turn or a swipe, never a tap on whatever it started on.

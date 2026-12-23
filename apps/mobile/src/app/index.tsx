@@ -474,13 +474,7 @@ export default function CrewScreen() {
         <BodyTouch
           id={null}
           style={styles.fill}
-          onPerson={(id) =>
-            id === at || at === null
-              ? hands.has(id) && at === null
-                ? visit(id)
-                : open(id)
-              : visit(id)
-          }
+          onPerson={(id) => (id === at || id === EMPTY ? open(id) : visit(id))}
           onSwipe={(d) => step(d === -1 ? 1 : -1)}
           {...(at === null && { carry: me.id, onCarry: bring })}
           onStep={step}

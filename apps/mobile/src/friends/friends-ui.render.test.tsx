@@ -4,6 +4,11 @@ import { router as expoRouter } from "expo-router";
 import { act, fireEvent, screen, waitFor } from "expo-router/testing-library";
 import { Share } from "react-native";
 import {
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
+import { stage } from "@/stage/stage";
+import {
   ago,
   BENCH,
   button,
@@ -108,6 +113,33 @@ describe("the crew", () => {
     expect(
       await screen.findByRole("button", { name: /^Jun, Push, .*, 1 record$/ }),
     ).toBeTruthy();
+  });
+
+  it("walks up to the body you touch, and opens its page on the second touch", async () => {
+    const router = await open();
+    await screen.findByRole("button", { name: /^Mira, training now/ });
+    const touch = (id: string) =>
+      act(async () => {
+        const pick = jest
+          .spyOn(stage, "pick")
+          .mockReturnValue({ id, muscle: null, distance: 0 });
+        fireGestureHandler(getByGestureTestId("body-tap"));
+        pick.mockRestore();
+      });
+    await touch(JUN);
+    expect(
+      await screen.findByRole("button", { name: "Jun's page" }),
+    ).toBeTruthy();
+    expect(router.getPathname()).toBe("/");
+    await touch(JUN);
+    await waitFor(() => expect(router.getPathname()).toBe(`/friend/${JUN}`));
+  });
+
+  it("shows an empty spot for a link it doesn't know", async () => {
+    const router = await open("/nothing/here");
+    expect(await screen.findByText("Nobody here")).toBeTruthy();
+    await press("Back to your crew");
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
 
   it("watches a live friend: sets appear as they sync, then the workout finishes", async () => {
