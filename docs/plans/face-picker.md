@@ -140,12 +140,12 @@ Measured on the web preview on a machine with no GPU, so the times only compare 
 
 | | Cost |
 |---|---|
-| Pictures for the picker, 56 PNGs | 252 KB |
+| Pictures for the picker, 56 PNGs | 253 KB |
 | Picker and face code, minified | 32 KB, 12.5 KB gzipped |
 | Extra triangles for a face | None. The shader paints it on the head. |
 | Extra triangles for glasses | About 800 a pair, drawn twice when there is a shadow |
-| Four friends, one with glasses | 160,700 triangles and 28 draw calls. 159,116 and 26 without faces. |
-| Time to draw the four | 113 to 114 ms with faces, 113 ms without |
+| Four friends, one with glasses | 161,904 triangles and 28 draw calls. 160,320 and 26 without faces. |
+| Time to draw the four | 117 ms with faces, 115 ms without |
 | Time to draw one big face | 70 ms with or without the face |
 
 The hair meshes belong to the figure branch and aren't counted here.
