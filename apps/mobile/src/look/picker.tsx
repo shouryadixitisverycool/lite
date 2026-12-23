@@ -82,7 +82,7 @@ const TABS: Record<Tab, TabSpec> = {
   },
   eyes: {
     label: "Eyes",
-    view: [0.32, 1.67, 0],
+    view: [0.37, 1.685, 0],
     colors: ["eyeColor", EYE_COLORS],
     up: "eyesUp",
     rails: [
@@ -93,7 +93,7 @@ const TABS: Record<Tab, TabSpec> = {
   },
   brows: {
     label: "Eyebrows",
-    view: [0.32, 1.67, 0],
+    view: [0.37, 1.685, 0],
     up: "browsUp",
     rails: [
       ["browsUp", "height", "Eyebrow height"],
@@ -102,13 +102,13 @@ const TABS: Record<Tab, TabSpec> = {
   },
   nose: {
     label: "Nose",
-    view: [0.32, 1.66, 0.6],
+    view: [0.37, 1.685, 0.6],
     up: "noseBig",
     rails: [["noseBig", "size", "Nose size"]],
   },
   mouth: {
     label: "Mouth",
-    view: [0.32, 1.65, 0],
+    view: [0.37, 1.68, 0],
     up: "mouthUp",
     rails: [
       ["mouthUp", "height", "Mouth height"],
@@ -117,10 +117,10 @@ const TABS: Record<Tab, TabSpec> = {
   },
   beard: {
     label: "Beard",
-    view: [0.33, 1.65, 0.4],
+    view: [0.37, 1.68, 0.4],
     colors: ["hairColor", HAIR_COLORS],
   },
-  extras: { label: "Glasses and marks", view: [0.33, 1.67, 0.3] },
+  extras: { label: "Glasses and marks", view: [0.37, 1.685, 0.3] },
 };
 const ORDER = Object.keys(TABS) as Tab[];
 
@@ -197,7 +197,10 @@ export function FaceTouch({ picker, tab }: { picker: Picker; tab: Tab }) {
       picker.set({ [up]: next });
     },
     onDeactivate: () => {
-      if (!from.current.up) stage.release("me", 0);
+      if (from.current.up) return;
+      // Only hair has something to see at the back.
+      if (tab === "hair") stage.release("me", 0);
+      else stage.unspin("me");
     },
   });
   return (
@@ -235,7 +238,7 @@ export function Dice({ picker }: { picker: Picker }) {
         onPress={() => {
           Haptic.click();
           stage.spinBy("me", -0.55);
-          stage.release("me", 0);
+          stage.unspin("me");
           picker.set(surprise(picker.look));
         }}
         accessibilityRole="button"
@@ -260,7 +263,11 @@ export function Tray({
 }) {
   const styles = useStyles();
   const c = useColors();
-  const { look, set } = picker;
+  const { look } = picker;
+  const set = (next: Partial<Look>) => {
+    if (tab !== "hair") stage.unspin("me");
+    picker.set(next);
+  };
   const spec = TABS[tab];
   const iris = EYE_COLORS[look.eyeColor]?.[1] ?? "#000";
   // Dark hair on a dark tile would vanish, so tiles have one middle grey in both modes.
@@ -357,7 +364,10 @@ export function Tray({
           <Pressable
             key={t}
             haptic="tick"
-            onPress={() => onTab(t)}
+            onPress={() => {
+              stage.unspin("me");
+              onTab(t);
+            }}
             accessibilityRole="tab"
             accessibilityLabel={TABS[t].label}
             accessibilityState={{ selected: t === tab }}

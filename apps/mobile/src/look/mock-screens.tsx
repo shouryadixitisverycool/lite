@@ -1,4 +1,5 @@
 // Mock only, for the design review: every screen the picker touches, with made-up people.
+import { useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import type { FigureSpec, Scene } from "@/stage/engine";
@@ -308,9 +309,11 @@ function Home({ onMake }: { onMake: () => void }) {
               onPress={() => setOpen(false)}
             />
           </View>
-          <View style={styles.cardText}>
-            <Text style={[styles.name, { flex: 1 }]}>Make this one you</Text>
-            <Button label="Start" haptic="none" onPress={onMake} />
+          <View style={styles.under}>
+            <View style={styles.cardText}>
+              <Text style={[styles.name, { flex: 1 }]}>Make this one you</Text>
+              <Button label="Start" haptic="none" onPress={onMake} />
+            </View>
           </View>
         </View>
       )}
@@ -339,12 +342,31 @@ const PEOPLE = [
 function Friends({ you }: { you: Look | null }) {
   const styles = useStyles();
   const room = usePageRoom();
+  // ?same=1 gives everyone one skin and one haircut, to see what the face alone does.
+  const { same } = useLocalSearchParams<{ same?: string }>();
   const people = useMemo(
     () => [
-      ...PEOPLE.slice(0, you ? 3 : 4),
-      ...(you ? [{ id: "me", name: "You", what: "", look: you }] : []),
+      ...PEOPLE.slice(0, you ? 3 : 4).map((p) =>
+        same
+          ? {
+              ...p,
+              look: {
+                ...p.look,
+                skin: 3,
+                hair: 0,
+                hairColor: 0,
+                beard: 0,
+                glasses: 0,
+                marks: 0,
+              },
+            }
+          : p,
+      ),
+      ...(you
+        ? [{ id: "me", name: "You", what: "Trained chest today", look: you }]
+        : []),
     ],
-    [you],
+    [you, same],
   );
   const scene = useMemo<Scene>(
     () => ({
@@ -429,8 +451,11 @@ const useStyles = themedStyles((c) => ({
   name: { fontSize: 16, fontWeight: "600" },
   small: { fontSize: 13, color: c.muted },
   card: {},
+  // Covers the stage, so shoulders don't show beside the card.
+  under: { backgroundColor: c.background, paddingHorizontal: 16 },
   cardText: {
     backgroundColor: c.surface,
+    borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     padding: 16,
