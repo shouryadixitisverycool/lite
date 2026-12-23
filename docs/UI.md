@@ -102,6 +102,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
+| An achievement's plate lands, right after Finish | One firm buzz, the same as a rest phase |
 | Routine card picked up | Firmer click |
 | Dragged card enters another folder | Tick |
 | Dragged card dropped and saved | Confirm |
@@ -175,7 +176,20 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
 - No muscle model.
-- Achievements. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+
+## Achievements
+
+`core` has the rules ([achievements.md](achievements.md)). An achievement is a weight plate with its number on it. Orange plates are reached, and a grey one fills up around the rim.
+
+- Finishing a workout that reaches something shows an orange screen first. The plate drops in and lands with one buzz, anything else it reached sits below, and "See the workout" or Back goes on to the summary. With several, the big plate is the one furthest up its own steps.
+- That screen shows once. Opening the workout again, an import, a sync or the app being killed never brings it back. The plates stay on the workout, under "Reached today" right after Finish and "Reached here" later.
+- Finishing never depends on it. The workout is saved first, and the summary waits at most 0.6 seconds for the answer. If the read is slower, the summary shows and the plates join it when they arrive. If it fails, the summary is as it was.
+- With "Remove animations" on, the plate is in place from the start, still with the buzz.
+- "Achievements" on Home opens the collection: the closest one, the ones you reached, then the rest. "Welcome back" is only there once you have it, because nobody should aim for a month off.
+- One achievement's page lists its steps with the day you reached each. A reached step opens its workout.
+- A friend's page opens theirs, without the three social ones.
+- A lift's goal is in the unit of your plates and a total's goal is in tonnes, whatever the app is set to. In lb, a total's page adds the pounds.
+- Until the first sync is done there are no plates, only a line that says your history is still syncing.
 
 ## Recaps
 
@@ -201,7 +215,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
 - The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
-- One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words.
+- One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words. One about an achievement has a small arrow and opens it.
 - That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
 
 ## A routine's days

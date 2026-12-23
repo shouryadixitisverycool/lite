@@ -25,6 +25,7 @@ import {
 import {
   Button,
   Card,
+  LinkRow,
   LiveDot,
   ReactionChip,
   ReactionPicker,
@@ -347,6 +348,15 @@ export default function FriendProfileScreen() {
         onPress={() =>
           router.push({
             pathname: "/compare/[userId]",
+            params: { userId: data.owner.userId },
+          })
+        }
+      />
+      <LinkRow
+        title="Achievements"
+        onPress={() =>
+          router.push({
+            pathname: "/achievements",
             params: { userId: data.owner.userId },
           })
         }
