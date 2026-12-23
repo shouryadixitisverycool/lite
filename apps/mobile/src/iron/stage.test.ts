@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { MeshData } from "./geometry";
 import { toScreen } from "./math";
+import { buildModel } from "./models";
 import type { Renderer } from "./renderer";
 import { Slider } from "./slider";
 import { EYE, KEPT, type NodeSpec, Stage } from "./stage";
@@ -257,6 +259,44 @@ describe("stage", () => {
     s.step(32);
     expect(s.step(48)).toEqual({ draw: false, again: false });
     expect(built).toBe(4);
+  });
+
+  it("builds the weight in front before the rest of the shelf", () => {
+    const sizes: number[] = [];
+    const s = new Stage();
+    s.use({
+      upload: (mesh: MeshData) => {
+        sizes.push(mesh.vertices.length);
+        return {} as never;
+      },
+      draw: () => {},
+    } as unknown as Renderer);
+    const slider = new Slider(2);
+    const at = () => ({
+      pos: [0, 0, 0] as [number, number, number],
+      rot: [0, 0, 0] as [number, number, number],
+      size: 1,
+      fade: 1,
+      shadow: 0,
+    });
+    const models: NodeSpec["model"][] = [
+      { kind: "clip" },
+      { kind: "clip" },
+      { kind: "dumbbell", weight: 20, heavy: 0 },
+    ];
+    s.set(
+      models.map((model, index) =>
+        plate({ id: `w${index}`, model, track: { slider, index, at } }),
+      ),
+      false,
+    );
+    s.paint();
+    s.paint();
+    expect(sizes).toEqual(
+      [models[2], models[0]].map(
+        (m) => buildModel(m as NodeSpec["model"]).vertices.length,
+      ),
+    );
   });
 
   it("lands what rides on a slider at once with motion off, or without a GL view", () => {

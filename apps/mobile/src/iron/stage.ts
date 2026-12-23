@@ -303,14 +303,16 @@ export class Stage implements Layer {
     return { draw: true, again: this.awake || this.unbuilt() !== null };
   }
 
-  /** What still needs a model, the nearest to being seen first. */
-  private unbuilt(): Model | null {
+  /** What still needs a model, the nearest to the front first. */
+  private unbuilt(inView = false): Model | null {
     let best: Model | null = null;
     let nearest = Number.POSITIVE_INFINITY;
-    for (const { spec } of this.nodes.values()) {
+    for (const n of this.nodes.values()) {
+      const { spec } = n;
       const { track } = spec;
       const d = track ? Math.abs(track.index - track.slider.x) : 0;
       if (d >= nearest || this.meshes.has(modelKey(spec.model))) continue;
+      if (inView && !this.poseOf(n)) continue;
       best = spec.model;
       nearest = d;
     }
@@ -372,23 +374,18 @@ export class Stage implements Layer {
     const items: DrawItem[] = [];
     const shadows: ShadowItem[] = [];
     const start = performance.now();
-    let built = 0;
-    let missing = false;
+    // At least one a frame, so everything gets there.
+    let next = this.unbuilt(true);
+    while (next) {
+      next = this.build(next) && this.unbuilt(true);
+      if (performance.now() - start > BUILD_MS) break;
+    }
     for (const n of this.nodes.values()) {
       const pose = this.poseOf(n);
       if (!pose) continue;
       const key = modelKey(n.spec.model);
-      let mesh = this.meshes.get(key) ?? null;
-      if (!mesh) {
-        // At least one a frame, so everything gets there.
-        if (built > 0 && performance.now() - start > BUILD_MS) {
-          missing = true;
-          continue;
-        }
-        mesh = this.build(n.spec.model);
-        built++;
-        if (!mesh) continue;
-      }
+      const mesh = this.meshes.get(key);
+      if (!mesh) continue;
       // Moved to the end, so the ones used longest ago come first.
       this.meshes.delete(key);
       this.meshes.set(key, mesh);
@@ -420,7 +417,7 @@ export class Stage implements Layer {
       }
     }
     // The next frame draws the ones that had to wait.
-    if (missing) this.wake();
+    if (next) this.wake();
     for (const [key, mesh] of this.meshes) {
       if (this.meshes.size <= Math.max(KEPT, this.nodes.size)) break;
       mesh.free();
