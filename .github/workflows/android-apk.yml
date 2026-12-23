@@ -60,8 +60,8 @@ jobs:
             short_sha="${GITHUB_SHA:0:7}"
             {
               echo "version=sha-${short_sha}"
-              echo "apk_filename=lite-${short_sha}-arm64.apk"
-              echo "artifact_name=lite-android-apk"
+              echo "apk_filename=lite-c-tryout-${short_sha}-arm64.apk"
+              echo "artifact_name=lite-c-tryout-apk"
               echo "prerelease=false"
               echo "previous="
             } >> "$GITHUB_OUTPUT"
@@ -300,7 +300,7 @@ jobs:
           echo "$pkg_line"
           echo "$abi_line"
 
-          if ! grep -qF "name='app.lite'" <<<"$pkg_line"; then
+          if ! grep -qF "name='app.lite.redesignc'" <<<"$pkg_line"; then
             echo "::error::Unexpected package line: $pkg_line"
             exit 1
           fi
@@ -334,7 +334,7 @@ jobs:
             echo "### Android APK"
             echo ""
             echo "- File: \`$APK_FILENAME\` ($apk_size)"
-            echo "- Package: \`app.lite\`"
+            echo "- Package: \`app.lite.redesignc\`"
             echo "- ABI: \`arm64-v8a\`"
             echo "- Signing: \`$SIGNING_MODE\`"
             echo "- SHA-256: \`$apk_sha256\`"

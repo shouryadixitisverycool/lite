@@ -42,11 +42,18 @@ interface SeedWorkout {
 
 const DAY_MIN = 24 * 60;
 
-/** Dev only. Writes the rows a pull would bring, without outbox ops. */
+/** Mira's workout that's still going. It is always the first one written. */
+export const LIVE_WORKOUT_ID = id(0x10);
+
+/**
+ * Writes the rows a pull would bring, without outbox ops. With `liveOnly` it
+ * writes just the workout Mira is in, so it can start again later.
+ */
 export async function seedFakeFriends(
   tx: SyncStoreTx,
   selfId: Uuid,
   nowMs: number,
+  liveOnly = false,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
   const squat = exercise("Barbell Squat");
@@ -270,7 +277,7 @@ export async function seedFakeFriends(
 
   let n = 0x10;
   const selfPrSets: { workoutId: Uuid; setId: Uuid }[] = [];
-  for (const w of workouts) {
+  for (const w of liveOnly ? workouts.slice(0, 1) : workouts) {
     const workoutId = id(n++);
     const finished = w.minutes === null ? null : w.started - w.minutes;
     await tx.upsertWorkout({
@@ -323,6 +330,8 @@ export async function seedFakeFriends(
       }
     }
   }
+
+  if (liveOnly) return;
 
   // Friends clapping for your PRs, so the reactions card has something to show.
   const clappers: [Uuid, number][] = [

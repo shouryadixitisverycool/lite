@@ -14,7 +14,7 @@ import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
 import type { PreviewBootstrap } from "./preview-bootstrap";
 
-const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
+export const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
 const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
 const PREVIEW_WORKOUT_ID: Uuid = "00000000-0000-7000-8000-00000000e001";
 const PREVIEW_BENCH_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e002";
@@ -23,9 +23,9 @@ const previewSetId = (n: number): Uuid =>
   `00000000-0000-7000-8000-00000000e1${n.toString(16).padStart(2, "0")}`;
 
 /** "alone" is a new account: no friends, workouts or routines. */
-type PreviewMode = "active" | "idle" | "alone" | null;
+type PreviewMode = "active" | "idle" | "alone";
 
-function readPreviewMode(): PreviewMode {
+function readPreviewMode(): PreviewMode | null {
   if (!__DEV__) return null;
   if (typeof window !== "undefined") {
     const param = new URLSearchParams(window.location.search)
@@ -338,18 +338,16 @@ export async function bootstrapWebPreview(
   const mode = readPreviewMode();
   if (!mode) return null;
 
-  const nowMs = Date.now();
-  const session: Session = {
-    serverUrl: "https://preview.local",
-    user: {
-      id: PREVIEW_USER_ID,
-      username: "you",
-      createdAt: new Date(nowMs - 90 * 24 * 60 * 60_000).toISOString(),
-    },
-    deviceId: PREVIEW_DEVICE_ID,
-    token: "web-preview-token",
-  };
+  await seedPreview(local, mode);
+  return previewSession(local);
+}
 
+/** Fills the database for `mode`, all of it or nothing. */
+export async function seedPreview(
+  local: LocalDb,
+  mode: PreviewMode,
+): Promise<void> {
+  const nowMs = Date.now();
   await local.store.transaction(async (tx) => {
     await tx.upsertProfile({
       id: PREVIEW_USER_ID,
@@ -365,7 +363,20 @@ export async function bootstrapWebPreview(
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
     }
   });
+}
 
+/** The made-up account, with a sync loop that never touches the network. */
+export function previewSession(local: LocalDb): PreviewBootstrap {
+  const session: Session = {
+    serverUrl: "https://preview.local",
+    user: {
+      id: PREVIEW_USER_ID,
+      username: "you",
+      createdAt: new Date(Date.now() - 90 * 24 * 60 * 60_000).toISOString(),
+    },
+    deviceId: PREVIEW_DEVICE_ID,
+    token: "web-preview-token",
+  };
   return {
     session,
     createSyncLoop: () => createOfflineSyncLoop(local, PREVIEW_USER_ID),

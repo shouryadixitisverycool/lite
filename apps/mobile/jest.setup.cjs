@@ -96,3 +96,14 @@ jest.mock("expo-file-system", () => ({
     }
   },
 }));
+
+// The try-out app always starts on its sample account. The other tests sign in
+// to a made-up server instead, like the normal app. src/data/try-out.render.test.tsx
+// puts the real ones back.
+jest.mock("@/data/preview-bootstrap", () => ({
+  bootstrapWebPreview: async () => null,
+}));
+jest.mock("@/settings/preview", () => ({
+  previewAccountApi: () => null,
+  seedSettingsPreview: async () => false,
+}));
