@@ -267,7 +267,7 @@ class Barber:
 
     def afro(self):
         """One big round shape with a soft, bumpy surface."""
-        n = 170
+        n = 95
         tops = way(np.pi * (1 + 5**0.5) * (np.arange(n) + 0.5), np.arccos(1 - 2 * (np.arange(n) + 0.5) / n))
         middle = np.array([0, -0.004, 1.716])
 
@@ -277,7 +277,7 @@ class Barber:
             b = m @ d
             out = -b + np.sqrt(max(0, b * b - m @ m + 0.13**2))
             near = np.arccos(np.clip(tops @ d, -1, 1)).min()
-            return out + 0.011 * np.sqrt(max(0, 1 - (near / 0.17) ** 2))
+            return out + 0.017 * np.sqrt(max(0, 1 - (near / 0.23) ** 2))
 
         ball = rolled(lift, 0.055)
         return self.skull.dome(HAIRLINE, lambda e, p, d: max(ball(e, p, d), min(0.005, e * 3)), [-0.004, 0.0, 0.0015, 0.006, 0.014], 18)
@@ -339,7 +339,7 @@ class Barber:
 
     def braids(self):
         """Rows from the forehead to the nape."""
-        parts = [self.layer(0.0035, 0.002)]
+        parts = [self.layer(0.0045, 0.002, rows=10)]
         for side in (0, 17, 34, 51):
             first = 57 - side * 0.2
             line = [(lane(side * (1 - 0.35 * smoothstep(-40, -110, f)), f), 0.0065) for f in np.linspace(first, -108, 7)]
