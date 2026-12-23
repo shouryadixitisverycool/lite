@@ -123,7 +123,7 @@ export function FriendsFloor({
                 <Text
                   style={styles.lift}
                   numberOfLines={2}
-                  maxFontSizeMultiplier={1.4}
+                  maxFontSizeMultiplier={1.2}
                 >
                   {lift}
                 </Text>
