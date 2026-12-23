@@ -48,14 +48,14 @@ export function FriendPanel({
     const person = castCrew(selfId, friendIds).get(id);
     if (!person) return null;
     const low = isLow(figure.move);
-    const tall = moveOf(figure.move).tall ?? 1.95;
+    const { tall = 1.95, wide = 1.3 } = moveOf(figure.move);
     return {
       room,
       figures: [{ id, person, at: [0, 0], ...friendSpec(figure, training) }],
       camera: {
         at: [0, tall / 2 - 0.05, 0],
         height: tall + 0.28,
-        width: low ? 2 : figure.tool === "bar" ? 1.8 : 1.3,
+        width: low ? 2 : Math.max(wide, figure.tool === "bar" ? 1.8 : 0),
       },
       inset: { top: 4, bottom: 8, left: width * part, right: 4 },
       floor: { radius: training ? 0 : 0.6 },

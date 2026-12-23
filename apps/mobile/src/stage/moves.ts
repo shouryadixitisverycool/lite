@@ -39,6 +39,8 @@ export interface Move {
   pitch?: number;
   /** How far up the figure reaches, so the camera can frame it. */
   tall?: number;
+  /** Metres from side to side with the body in the middle, for moves that reach out further than most. */
+  wide?: number;
   /** Runs around instead of back and forth. */
   cycle?: boolean;
   /** Seconds for one rep. */
@@ -202,6 +204,7 @@ export const MOVES = {
       }),
     prop: null,
     yaw: -0.75,
+    wide: 1.3,
   },
   hinge: {
     at: (t) => {
@@ -459,6 +462,7 @@ export const MOVES = {
     prop: "high",
     yaw: -0.9,
     tall: 2.42,
+    wide: 1.4,
   },
   /** Straight arms on two bars, down until the elbows are square, and up. */
   dip: {
@@ -566,6 +570,7 @@ export const MOVES = {
     },
     prop: "dumbbells",
     yaw: 0,
+    wide: 1.85,
   },
   lunge: {
     at: (t) =>
@@ -597,6 +602,7 @@ export const MOVES = {
     prop: "seat",
     yaw: -0.95,
     tall: 1.5,
+    wide: 1.85,
   },
   legcurl: {
     at: (t) => {

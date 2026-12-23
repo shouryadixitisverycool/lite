@@ -5,7 +5,8 @@ import {
   MUSCLES,
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import type { MoveName, Tool } from "../stage/moves";
+import { solveRig } from "../stage/body";
+import { MOVES, type MoveName, type Tool } from "../stage/moves";
 import {
   friendAtRest,
   friendLifting,
@@ -14,7 +15,7 @@ import {
   LIFTING_MS,
   mostWorked,
 } from "./figure";
-import { floorOf, inOrder } from "./floor-plan";
+import { floorOf, inOrder, roomFor } from "./floor-plan";
 
 const DAY = 86_400_000;
 const work = (primary: string[], sets: number, days = 0) =>
@@ -148,6 +149,32 @@ describe("who stands where", () => {
       const plan = floorOf([doing(move, "bar")], 360, HIGH);
       expect(at(plan, 360, 0, top).y).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it("gives every move room for hands and feet", () => {
+    const tight: string[] = [];
+    for (const move of Object.keys(MOVES) as MoveName[]) {
+      const { at: poseAt, yaw } = MOVES[move];
+      let reach = 0;
+      for (let t = 0; t <= 1; t += 0.1) {
+        const p = poseAt(t);
+        const { handL, handR } = solveRig(p, "male");
+        for (const [x, z] of [
+          [handL[0], handL[2]],
+          [handR[0], handR[2]],
+          [p.flx, p.flz],
+          [p.frx, p.frz],
+        ] as const)
+          reach = Math.max(
+            reach,
+            Math.abs(x * Math.cos(yaw) + z * Math.sin(yaw)),
+          );
+      }
+      // The rest of a hand or a shoe.
+      const over = reach + 0.08 - roomFor(doing(move)) / 2;
+      if (over > 0) tight.push(`${move} ${over.toFixed(2)}`);
+    }
+    expect(tight).toEqual([]);
   });
 
   it("keeps feet by the names when people lie down", () => {
