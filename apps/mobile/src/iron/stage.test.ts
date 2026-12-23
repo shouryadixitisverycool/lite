@@ -298,7 +298,10 @@ describe("stage", () => {
     );
     s.paint();
     expect(sizes).toHaveLength(1);
+    expect(s.whole()).toBe(false);
     s.paint();
+    s.paint();
+    expect(s.whole()).toBe(true);
     expect(sizes).toEqual(
       [models[2], models[0]].map(
         (m) => buildModel(m as NodeSpec["model"]).vertices.length,
