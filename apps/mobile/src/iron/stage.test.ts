@@ -1,0 +1,135 @@
+import { describe, expect, it, vi } from "vitest";
+import { toScreen } from "./math";
+import type { Renderer } from "./renderer";
+import { EYE, type NodeSpec, Stage } from "./stage";
+
+const fakeRenderer = () =>
+  ({ upload: () => ({}), draw: () => {} }) as unknown as Renderer;
+
+/** A stage with a renderer whose clock only the test moves. */
+function live() {
+  const s = new Stage();
+  s.use(fakeRenderer());
+  return s;
+}
+const plate = (over: Partial<NodeSpec> = {}): NodeSpec => ({
+  id: "p",
+  model: { kind: "clip" },
+  pos: [100, 200, 0],
+  ...over,
+});
+const run = (s: Stage, seconds: number) => {
+  let state = "moving";
+  for (let t = 0; t < seconds; t += 1 / 60) state = s.advance(1 / 60);
+  return state;
+};
+
+describe("stage", () => {
+  it("moves an object that keeps its id instead of replacing it", () => {
+    const s = live();
+    s.set([plate()]);
+    s.set([plate({ pos: [300, 200, 0] })]);
+    expect(s.pose("p")?.pos[0]).toBe(100);
+    run(s, 0.1);
+    const mid = s.pose("p")?.pos[0] ?? 0;
+    expect(mid).toBeGreaterThan(100);
+    expect(run(s, 4)).toBe("still");
+    expect(s.pose("p")?.pos).toEqual([300, 200, 0]);
+  });
+
+  it("lands once, and again when a carried plate gets its seat", () => {
+    const s = live();
+    const seat = vi.fn();
+    s.set([plate({ from: { pos: [100, 700, 0] } })]);
+    s.hold("p", { pos: [200, 300, 0] });
+    run(s, 1);
+    s.set([plate({ onSeat: seat, from: { pos: [0, 0, 0] } })]);
+    expect(seat).not.toHaveBeenCalled();
+    s.release("p");
+    run(s, 3);
+    expect(seat).toHaveBeenCalledTimes(1);
+    s.set([plate({ onSeat: seat, pos: [150, 200, 0] })]);
+    run(s, 3);
+    expect(seat).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a finger and springs back from where it was let go", () => {
+    const s = live();
+    s.set([plate()]);
+    s.hold("p", { pos: [180, 260, 0] });
+    run(s, 1);
+    expect(s.pose("p")?.pos[0]).toBeCloseTo(180, 0);
+    s.release("p");
+    s.advance(1 / 60);
+    expect(s.pose("p")?.pos[0]).toBeGreaterThan(150);
+    run(s, 4);
+    expect(s.pose("p")?.pos).toEqual([100, 200, 0]);
+  });
+
+  it("drops what a screen stops asking for", () => {
+    const s = live();
+    s.set([plate()]);
+    s.set([]);
+    expect(s.has("p")).toBe(false);
+    run(s, 3);
+    expect(s.pose("p")).toBeNull();
+  });
+
+  it("takes an object back that was already leaving", () => {
+    const s = live();
+    s.set([plate()]);
+    s.set([]);
+    run(s, 0.05);
+    s.set([plate()]);
+    run(s, 4);
+    expect(s.pose("p")?.fade).toBe(1);
+  });
+
+  it("puts everything in place at once with reduced motion", () => {
+    const s = live();
+    s.reduced = true;
+    const seat = vi.fn();
+    s.set([plate({ from: { pos: [0, 0, 0] }, onSeat: seat })]);
+    expect(s.pose("p")?.pos).toEqual([100, 200, 0]);
+    expect(seat).toHaveBeenCalledTimes(1);
+    s.set([]);
+    expect(s.pose("p")).toBeNull();
+  });
+
+  it("asks for frames only while something moves", () => {
+    const s = live();
+    s.set([plate()]);
+    s.set([plate({ pos: [120, 200, 0] })]);
+    let ms = 1000;
+    const drain = () => {
+      let n = 0;
+      for (; n < 1000; n++) {
+        ms += 16;
+        if (!s.step(ms).draw) break;
+      }
+      return n;
+    };
+    expect(drain()).toBeLessThan(200);
+    s.set([plate({ pos: [120, 200, 0] })]);
+    expect(drain()).toBeLessThanOrEqual(2);
+  });
+
+  it("lands heavier things with less bounce", () => {
+    const over = (heft: number) => {
+      const s = live();
+      s.set([plate({ heft })]);
+      s.set([plate({ heft, pos: [300, 200, 0] })]);
+      let max = 0;
+      for (let i = 0; i < 240; i++) {
+        s.advance(1 / 60);
+        max = Math.max(max, s.pose("p")?.pos[0] ?? 0);
+      }
+      return max;
+    };
+    expect(over(1)).toBeLessThan(over(0));
+  });
+
+  it("puts a point at z = 0 where the layout says", () => {
+    expect(toScreen([40, 90, 0], 390, 844, EYE)).toEqual({ x: 40, y: 90 });
+  });
+});

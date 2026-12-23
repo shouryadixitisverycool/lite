@@ -29,7 +29,8 @@ Every app in the research shows the same row: last time's values greyed out, and
 Orange (`accent` in `theme.tsx`) means training: work you did, how far along you are, and the button that moves you on. `ink`, black in light mode and white in dark, means a choice or a control.
 
 - Orange: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the selected tab.
-- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, and the plates on the bar.
+- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, and the plates on the flat bar.
+- 3D equipment and people have their real colours: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. Buttons and text on top of it are still ink and orange.
 - Never make text or a thin icon orange. On the light background its contrast is about 2.6 to 1. Text and icons on orange use `onAccent`.
 - Errors stay red.
 - Two orange buttons never sit side by side. On Routines the cards' Start buttons are orange, so New routine is a secondary button.
@@ -121,6 +122,16 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - The check pops when you tick a set. A set another device logged fills in without it.
 - With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
 
+## 3D
+
+- Anything 3D goes in a `StageBox` (`src/stage/stage-box.tsx`). It draws with `expo-gl`, and only the screen in front has a GL view, so there is never more than one.
+- Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
+- When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
+- With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
+- It draws only while something moves. A still screen costs nothing.
+- The box keeps one size. Android doesn't resize the drawing with the view.
+- `/dev/stage` shows all the equipment, to check it on a phone.
+
 ## Rest timer
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
@@ -175,7 +186,6 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
-- No muscle model.
 
 ## Achievements
 
