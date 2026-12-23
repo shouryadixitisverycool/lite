@@ -1,0 +1,325 @@
+import { describe, expect, it } from "vitest";
+import { STRIDE } from "./geometry";
+import {
+  barTotal,
+  loadBar,
+  type PickShape,
+  type Rig,
+  rackSizes,
+  rigFor,
+  STACK,
+} from "./load";
+import { compose, toScreen, type V3 } from "./math";
+import { buildModel, type Model, modelKey } from "./models";
+import { plateSpec } from "./plates";
+import {
+  along,
+  barNameSpan,
+  buildNodes,
+  carriedAt,
+  farId,
+  type Loaded,
+  type LoaderBox,
+  place,
+  plateUnder,
+  shelfNodes,
+  TRAY,
+} from "./scene";
+import { Slider } from "./slider";
+import { EYE, type NodeSpec, type Pose, Stage } from "./stage";
+
+/** A small phone's box and a tall one's. */
+const BOXES: LoaderBox[] = [
+  { width: 320, height: 184 },
+  { width: 360, height: 210 },
+  { width: 412, height: 236 },
+];
+const box = { width: 360, height: 236 };
+
+const barLoad = (rig: Rig, total: number): Loaded => {
+  const load =
+    rig.kind === "bar"
+      ? loadBar(total, rig.bars, "kg")
+      : { bar: total, plates: [], odd: 0 };
+  return { load, keys: load.plates.map((_, i) => `p${i}`) };
+};
+
+const loadedNodes = (
+  rig: Rig,
+  total: number,
+  { racked = false, at = box }: { racked?: boolean; at?: LoaderBox } = {},
+) => {
+  const loaded = barLoad(rig, total);
+  const layout = place(rig, at, loaded, "kg", racked);
+  const nodes = buildNodes({
+    rig,
+    box: at,
+    loaded,
+    unit: "kg",
+    total: barTotal(loaded.load, rig.kind === "bar" ? 2 : 1),
+    flying: null,
+    layout,
+    racked,
+    dark: false,
+    onSeat: () => {},
+  });
+  return { nodes, loaded, layout };
+};
+
+const shelf = (shape: PickShape, slider: Slider, at: LoaderBox = box) => {
+  const rig: Rig = { kind: "pick", shape };
+  const sizes = rackSizes(shape, "kg");
+  const layout = place(rig, at, barLoad(rig, 0), "kg", false);
+  return {
+    sizes,
+    nodes: shelfNodes({
+      shape,
+      box: at,
+      unit: "kg",
+      layout,
+      sizes,
+      slider,
+      dark: false,
+    }),
+  };
+};
+
+const built = new Map<string, Float32Array>();
+/** A model's points, built once. */
+const pointsOf = (m: Model) => {
+  const key = modelKey(m);
+  const v = built.get(key) ?? buildModel(m).vertices;
+  built.set(key, v);
+  return v;
+};
+
+type Area = { x0: number; x1: number; y0: number; y1: number };
+
+/** Where a model's points land on screen. */
+function area(node: NodeSpec, pose: Pose, at: LoaderBox): Area {
+  const m = compose(pose.pos, pose.rot, pose.size);
+  const vertices = pointsOf(node.model);
+  const out = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 };
+  for (let v = 0; v < vertices.length; v += STRIDE) {
+    const world = [0, 1, 2].map((r) =>
+      [0, 1, 2].reduce(
+        (sum, c) =>
+          sum + (m[c * 4 + r] as number) * (vertices[v + c] as number),
+        m[12 + r] as number,
+      ),
+    ) as unknown as V3;
+    const { x, y } = toScreen(world, at.width, at.height, EYE);
+    out.x0 = Math.min(out.x0, x);
+    out.x1 = Math.max(out.x1, x);
+    out.y0 = Math.min(out.y0, y);
+    out.y1 = Math.max(out.y1, y);
+  }
+  return out;
+}
+
+/** Every object at rest, with its place on screen. */
+function areas(nodes: readonly NodeSpec[], at: LoaderBox) {
+  const stage = new Stage();
+  stage.set(nodes, false);
+  return nodes.flatMap((n) => {
+    const pose = stage.pose(n.id);
+    return pose ? [{ id: n.id, ...area(n, pose, at) }] : [];
+  });
+}
+
+describe("what fits in the box", () => {
+  const bar = rigFor("barbell", "kg");
+  const ez = rigFor("ez_bar", "kg");
+  for (const at of BOXES)
+    describe(`${at.width} by ${at.height}`, () => {
+      it.each([
+        ["a barbell", bar, false],
+        ["a barbell in its rack", bar, true],
+        ["a curl bar", ez, false],
+      ] as const)("shows all of %s, light and heavy", (_, rig, racked) => {
+        for (const total of [0, 20, 60, 142.5, 220, 320]) {
+          const { nodes } = loadedNodes(rig, total, { racked, at });
+          for (const a of areas(nodes, at)) {
+            const tell = `${a.id} at ${total}`;
+            expect(a.y0, tell).toBeGreaterThanOrEqual(2);
+            expect(a.x0, tell).toBeGreaterThanOrEqual(0);
+            expect(a.x1, tell).toBeLessThanOrEqual(at.width);
+            if (!a.id.startsWith("tray"))
+              expect(a.y1, tell).toBeLessThanOrEqual(at.height - TRAY);
+          }
+        }
+      });
+
+      it("keeps the shelf and the stack below the top", () => {
+        for (const shape of [
+          "dumbbell",
+          "kettlebell",
+          "ball",
+          "band",
+        ] as const) {
+          const count = rackSizes(shape, "kg").length;
+          for (let i = 0; i < count; i++) {
+            // Between two weights as well, where they swap.
+            for (const x of [i, Math.min(count - 1, i + 0.5)]) {
+              const { nodes } = shelf(shape, new Slider(x), at);
+              for (const a of areas(nodes, at))
+                expect(a.y0, `${a.id} at ${x}`).toBeGreaterThanOrEqual(2);
+            }
+          }
+        }
+        for (const total of [0, 5, 57.5, STACK.kg.max]) {
+          const { nodes } = loadedNodes({ kind: "stack" }, total, { at });
+          for (const a of areas(nodes, at))
+            if (!a.id.startsWith("rod"))
+              expect(a.y0, `${a.id} at ${total}`).toBeGreaterThanOrEqual(2);
+        }
+      });
+
+      it("has room for the bar's name between the plates", () => {
+        for (const rig of [bar, ez])
+          for (const total of [60, 142.5, 320]) {
+            // Only the straight bar goes in a rack.
+            const racked = rig === bar && total === 142.5;
+            const { nodes, layout } = loadedNodes(rig, total, { at, racked });
+            const { left, width } = barNameSpan(rig, layout, at);
+            // Its button, which may not cover a plate, and "20 kg bar" in it.
+            expect(width).toBeGreaterThan(64);
+            for (const a of areas(nodes, at)) {
+              if (!/^p\d/.test(a.id)) continue;
+              const far = a.id.endsWith("-far");
+              if (far) expect(a.x1, a.id).toBeLessThan(left + 1);
+              else expect(a.x0, a.id).toBeGreaterThan(left + width - 1);
+            }
+          }
+        // A rack stands above it.
+        const { nodes } = loadedNodes(bar, 60, { at, racked: true });
+        for (const a of areas(nodes, at))
+          if (a.id.startsWith("hook"))
+            expect(a.y1).toBeLessThan(at.height - TRAY - 18);
+      });
+    });
+});
+
+describe("a loaded bar", () => {
+  const rig = rigFor("barbell", "kg");
+
+  it("gives a finger the plate it touches, on either end", () => {
+    // 25 and 10 on each side.
+    const { layout, loaded } = loadedNodes(rig, 90);
+    const at = (x: number, y: number) =>
+      plateUnder(rig, layout, loaded, "kg", box, x, y);
+    const face = (i: number) => {
+      const { r, t } = plateSpec(loaded.load.plates[i] ?? 0, "kg");
+      const p = along(layout, (layout.seats[i] ?? 0) + t);
+      const c = toScreen(p, box.width, box.height, EYE);
+      return { ...c, r: (r * layout.size * EYE) / (EYE - p[2]) };
+    };
+    const [big, small] = [face(0), face(1)];
+    expect(at(small.x, small.y)).toMatchObject({ index: 1, far: false });
+    expect(at(big.x, big.y + big.r * 0.96)).toMatchObject({ index: 0 });
+    // A little beside it still counts.
+    expect(at(big.x, big.y - big.r - 8)).toMatchObject({ index: 0 });
+    const far = along(layout, -5.8);
+    const p = toScreen(far, box.width, box.height, EYE);
+    expect(at(p.x, p.y + 20)).toMatchObject({ index: 0, far: true });
+    // The middle of the bar isn't a plate.
+    const { left, width } = barNameSpan(rig, layout, box);
+    expect(at(left + width / 2, box.height - TRAY - 20)).toBeNull();
+  });
+
+  it("keeps a plate in your hand in view", () => {
+    for (const value of [25, 1.25]) {
+      const { layout } = loadedNodes(rig, 60);
+      const pos = carriedAt(value, "kg", layout, 180, 10, box);
+      const node: NodeSpec = {
+        id: "hand",
+        model: { kind: "plate", spec: plateSpec(value, "kg") },
+        pos,
+        rot: layout.rot,
+        size: layout.size * 0.8,
+      };
+      expect(areas([node], box)[0]?.y0).toBeGreaterThan(0);
+    }
+  });
+
+  it("has every plate on both ends", () => {
+    const { nodes, loaded } = loadedNodes(rig, 142.5);
+    const ids = nodes.map((n) => n.id);
+    for (const key of loaded.keys) {
+      expect(ids).toContain(key);
+      expect(ids).toContain(farId(key));
+    }
+  });
+});
+
+describe("the shelf", () => {
+  const run = (stage: Stage, seconds: number, each = () => {}) => {
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      stage.advance(1 / 60);
+      each();
+    }
+  };
+  const live = () => {
+    const stage = new Stage();
+    stage.use({
+      upload: () => ({ vao: {}, count: 0, free: () => {} }) as never,
+      draw: () => {},
+    });
+    return stage;
+  };
+
+  it("follows the finger between two weights, then settles on one", () => {
+    const slider = new Slider(10);
+    const { nodes, sizes } = shelf("dumbbell", slider);
+    const stage = live();
+    stage.set(nodes, false);
+    const x = () => stage.pose("pick-dumbbell-20")?.pos[0] ?? 0;
+    const start = x();
+    slider.drag(10.1, sizes.length);
+    const a = x();
+    slider.drag(10.2, sizes.length);
+    expect(a).toBeLessThan(start);
+    expect(x()).toBeLessThan(a);
+    slider.settle(slider.glide(0, sizes.length));
+    run(stage, 1.5);
+    expect(slider.x).toBe(10);
+    expect(x()).toBe(start);
+  });
+
+  it("never passes one weight through another", () => {
+    for (const shape of ["dumbbell", "kettlebell", "ball"] as const) {
+      const slider = new Slider(0);
+      const { nodes, sizes } = shelf(shape, slider);
+      const stage = live();
+      stage.set(nodes, false);
+      // Half of each, at the size they're drawn, along the shelf.
+      const half = (n: NodeSpec, p: Pose) => {
+        const vertices = pointsOf(n.model);
+        const m = compose([0, 0, 0], p.rot, p.size);
+        let most = 0;
+        for (let v = 0; v < vertices.length; v += STRIDE)
+          most = Math.max(
+            most,
+            (m[0] as number) * (vertices[v] as number) +
+              (m[4] as number) * (vertices[v + 1] as number) +
+              (m[8] as number) * (vertices[v + 2] as number),
+          );
+        return most;
+      };
+      const weights = nodes.filter((n) => n.track);
+      for (const i of [3, Math.floor(sizes.length / 2), sizes.length - 2])
+        for (let x = i; x < i + 1; x += 0.1) {
+          slider.drag(x, sizes.length);
+          const [a, b] = [weights[i], weights[i + 1]] as [NodeSpec, NodeSpec];
+          const [p, q] = [stage.pose(a.id), stage.pose(b.id)] as [Pose, Pose];
+          const apart = Math.abs(p.pos[0] - q.pos[0]);
+          // Clear along the shelf, or one is well in front of or below the other.
+          const clear =
+            apart > (half(a, p) + half(b, q)) * 0.85 ||
+            Math.hypot(p.pos[1] - q.pos[1], p.pos[2] - q.pos[2]) >
+              (p.size + q.size) * 0.63;
+          expect(clear, `${a.id} and ${b.id} at ${x.toFixed(1)}`).toBe(true);
+        }
+    }
+  });
+});

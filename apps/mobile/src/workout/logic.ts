@@ -167,11 +167,27 @@ export function lastTimeLabel(thenMs: number, nowMs: number): string {
 /** What the workout screen has open: the user's pick, else the exercise holding the current set. */
 export type Focus = { entryId: string; setId: string | null } | null;
 
+/** The set you ticked last, and its exercise. */
+export function lastLogged<
+  S extends { completedAt: string | null },
+  E extends { sets: readonly S[] },
+>(
+  entries: readonly (E & { sets: readonly S[] })[],
+): { entry: E; set: S } | null {
+  let last: { entry: E; set: S } | null = null;
+  for (const entry of entries)
+    for (const set of entry.sets)
+      if ((set.completedAt ?? "") > (last?.set.completedAt ?? ""))
+        last = { entry, set };
+  return last;
+}
+
 /**
  * The open exercise and the set in the deck. A picked set wins. A picked
  * exercise shows its first unlogged set, and once it has none the screen
  * moves on to the current set, so logging the last set of an exercise
- * carries the deck to the next one.
+ * carries the deck to the next one. With every set logged, it's the
+ * exercise you logged last.
  */
 export function deckTarget(
   entries: readonly {
@@ -192,5 +208,6 @@ export function deckTarget(
     e.sets.some((s) => s.id === currentSetId),
   );
   if (current) return { entryId: current.id, setId: currentSetId };
-  return { entryId: picked?.id ?? entries.at(-1)?.id ?? null, setId: null };
+  const last = lastLogged(entries)?.entry ?? entries.at(-1);
+  return { entryId: picked?.id ?? last?.id ?? null, setId: null };
 }

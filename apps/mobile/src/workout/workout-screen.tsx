@@ -29,6 +29,7 @@ import {
   Modal,
   Pressable as NativePressable,
   ScrollView,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,6 +52,7 @@ import {
 } from "@/history/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
+import { useGlWorks } from "@/stage/gl-support";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -75,10 +77,13 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
+import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
+import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
   deckTarget,
   type Focus,
   hintFor,
+  lastLogged,
   lastTimeLabel,
   MAX_REPS,
   progress,
@@ -117,11 +122,21 @@ const PR_BANNER_MS = 6000;
 const isTimed = (exercise: ExerciseItem | null) =>
   exercise?.kind === "duration";
 
+/** With less height than this between the system bars, the open number pad takes the 3D weight's place. */
+const ROOM_FOR_BOTH = 800;
+/** How much of that is text, which grows with the phone's text size. */
+const TEXT_ROOM = 150;
+
+/** "saving" is after it closes, until its number is stored. */
+type PadPhase = "closed" | "open" | "saving";
+
 /** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
   setId: Uuid;
   /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
   save(): Promise<boolean>;
+  /** Saves a valid number, drops any other, and closes the pad. */
+  close(): void;
 }
 
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
@@ -173,8 +188,16 @@ export function WorkoutScreen({
   const edits = workoutEdits(app);
   // The exercise or set the user picked. Null follows the current set.
   const [focus, setFocus] = useState<Focus>(null);
+  // Without working 3D, the deck has its flat stepper and bar.
+  const in3D = useGlWorks();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
+  const roomForBoth =
+    windowHeight - insets.top - insets.bottom >=
+    ROOM_FOR_BOTH + TEXT_ROOM * Math.max(0, fontScale - 1);
+  const stage = useRef<StageHandle>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
-  const [padOpen, setPadOpen] = useState(false);
+  const [padPhase, setPadPhase] = useState<PadPhase>("closed");
+  const padOpen = padPhase === "open";
   const [confirming, setConfirming] = useState(false);
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
@@ -194,6 +217,7 @@ export function WorkoutScreen({
   const pad = useRef<PadHandle>(null);
   const {
     rest,
+    restSetId,
     setRest,
     endRestOf,
     restDirection,
@@ -328,8 +352,10 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
-  // A number still on the pad, saved before the deck moves on. False if it can't be.
-  const savePad = async () => !pad.current || pad.current.save();
+  // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
+  const savePad = async () =>
+    (!stage.current || (await stage.current.save())) &&
+    (!pad.current || pad.current.save());
 
   // Sets timed since the screen opened. A time from a routine or typed in wasn't, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlySet<Uuid>>(new Set());
@@ -458,7 +484,8 @@ export function WorkoutScreen({
     if (toggling.current.has(set.id)) return;
     toggling.current.add(set.id);
     try {
-      // The number on the pad is what the user sees, so it's what gets logged.
+      // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
+      if (stage.current && !(await stage.current.save())) return;
       if (pad.current?.setId === set.id && !(await pad.current.save())) return;
       const wasTiming = timing?.setId === set.id;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
@@ -513,7 +540,15 @@ export function WorkoutScreen({
         seq: prSeq.current,
       });
     }
-    if (fromDeck) setFocus((f) => f && { entryId: f.entryId, setId: null });
+    // Once the deck has moved on, it doesn't go back to what you picked before.
+    // What you picked while this saved stays.
+    setFocus((f) =>
+      f &&
+      (f === focus || f.setId === set.id) &&
+      (fromDeck || f.entryId !== entry.id)
+        ? { entryId: entry.id, setId: null }
+        : f,
+    );
   }
 
   const sheetEntry =
@@ -526,8 +561,39 @@ export function WorkoutScreen({
   const deckIndex =
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
+  const deckHint =
+    (deckEntry && hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)) ??
+    null;
   const deckTimed =
     deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
+
+  // With every set done, the weight you used last on the open exercise stays in view.
+  const liftEntry = deckEntry;
+  const liftSet = deckSet ?? (deckEntry && lastLogged([deckEntry])?.set);
+  const liftExercise = liftEntry ? exerciseOf(liftEntry.exerciseId) : null;
+  const liftHint =
+    liftEntry && liftSet
+      ? hintFor(
+          liftEntry.sets.indexOf(liftSet),
+          liftEntry.lastTime,
+          liftEntry.sets,
+        )
+      : null;
+  const lift: Lift | null =
+    liftEntry && liftSet && !isTimed(liftExercise)
+      ? {
+          entryId: liftEntry.id,
+          setId: liftSet.id,
+          done: liftSet.completedAt !== null,
+          exerciseId: liftEntry.exerciseId,
+          name: nameOf(liftEntry.exerciseId),
+          equipment: liftExercise?.equipment ?? null,
+          kind: liftExercise?.kind ?? null,
+          grams: liftSet.weightG ?? liftHint?.weightG ?? 0,
+          lastGrams: liftHint?.weightG ?? null,
+          ownGrams: liftEntry.ownWeightsG,
+        }
+      : null;
 
   const deleteSet = (set: SetRow) => {
     const go = () => {
@@ -728,6 +794,8 @@ export function WorkoutScreen({
                 app={app}
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
+                onRowLayout={added.onRowLayout}
+                showSet={added.showSet}
                 exercise={exercise}
                 rest={restOf(entry)}
                 deckSetId={target.setId}
@@ -827,7 +895,35 @@ export function WorkoutScreen({
             onStart={() => startTiming(deckSet.id)}
             onStop={() => void stopTiming()}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
-            onPadOpen={setPadOpen}
+            onPadPhase={setPadPhase}
+          />
+        )}
+        {in3D && lift && (
+          <LiftStage
+            ref={stage}
+            lift={lift}
+            idle={!deckSet}
+            unit={app.weightUnit}
+            restingEntryId={
+              view.entries.find((e) => e.sets.some((s) => s.id === restSetId))
+                ?.id ?? null
+            }
+            isDone={(id) =>
+              view.entries.some((e) =>
+                e.sets.some((s) => s.id === id && s.completedAt !== null),
+              )
+            }
+            hidden={padOpen && !roomForBoth}
+            padBusy={padPhase !== "closed"}
+            onClosePad={() => pad.current?.close()}
+            onLive={showLiveWeight}
+            onWeight={async (setId, grams) => {
+              const saved = await write((tx) =>
+                app.actions.setWeight(tx, setId, grams),
+              );
+              endLiveWeight(setId, grams, saved);
+              return saved;
+            }}
           />
         )}
         {deckEntry && deckSet && !deckTimed && (
@@ -838,12 +934,13 @@ export function WorkoutScreen({
             app={app}
             entry={deckEntry}
             set={deckSet}
-            hint={hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)}
+            hint={deckHint}
+            in3D={in3D}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
             onToggle={() => void toggle(deckEntry, deckSet, true)}
-            onPadOpen={setPadOpen}
+            onPadPhase={setPadPhase}
           />
         )}
         {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
@@ -1218,6 +1315,8 @@ function OpenEntry(props: {
   /** Its own rest, or null for the default. */
   rest: number | null;
   onLayout(e: LayoutChangeEvent): void;
+  onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
+  showSet: (id: Uuid) => () => void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1237,7 +1336,12 @@ function OpenEntry(props: {
   onAddSet(): void;
 }) {
   const styles = useStyles();
-  const { entry } = props;
+  const { entry, deckSetId, showSet } = props;
+  // As the deck moves on, its set comes into view above it.
+  useEffect(
+    () => (deckSetId ? showSet(deckSetId) : undefined),
+    [deckSetId, showSet],
+  );
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -1309,6 +1413,7 @@ function OpenEntry(props: {
           when={when}
           inDeck={set.id === props.deckSetId}
           justTicked={set.id === props.justTicked}
+          onLayout={(e) => props.onRowLayout(set.id, e)}
           onMenu={() => props.onSetMenu(set.id)}
           onCycleType={() => props.onCycleType(set)}
           onPick={() => props.onPick(set.id)}
@@ -1340,6 +1445,7 @@ function SetRowView(props: {
   when: string | null;
   inDeck: boolean;
   justTicked: boolean;
+  onLayout(e: LayoutChangeEvent): void;
   onMenu(): void;
   onCycleType(): void;
   onPick(): void;
@@ -1348,15 +1454,16 @@ function SetRowView(props: {
   const styles = useStyles();
   const { app, set, hint, last, timed } = props;
   const running = useStopwatchState(timed?.stopwatch ?? null);
+  const weightG = useLiveWeight(set.id) ?? set.weightG;
   const done = set.completedAt !== null;
   const own = timed
     ? running !== null || !!set.durationS
-    : set.weightG !== null || set.reps !== null;
+    : weightG !== null || set.reps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
   const value = timed
     ? timeLabel(seconds)
     : valueText(
-        set.weightG ?? hint?.weightG ?? null,
+        weightG ?? hint?.weightG ?? null,
         set.reps ?? hint?.reps ?? null,
         app,
       );
@@ -1375,7 +1482,10 @@ function SetRowView(props: {
   const pr = done && set.prKinds.length > 0;
   const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
+    <View
+      style={[styles.setRow, props.inDeck && styles.inDeck]}
+      onLayout={props.onLayout}
+    >
       <Pressable
         haptic="tap"
         onPress={props.onMenu}
@@ -1445,15 +1555,16 @@ function useDeckPad(o: {
   /** The draft puts the weight on last time's. */
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
-  const { onPadOpen } = o;
+  const { onPadPhase } = o;
   const [pad, setPad] = useState<PadState | null>(null);
-  const padShown = pad !== null;
+  const [isSaving, setIsSaving] = useState(false);
+  const phase = pad ? "open" : isSaving ? "saving" : "closed";
   useEffect(() => {
-    onPadOpen(padShown);
-    return () => onPadOpen(false);
-  }, [padShown, onPadOpen]);
+    onPadPhase(phase);
+    return () => onPadPhase("closed");
+  }, [phase, onPadPhase]);
 
   const typed = pad !== null && !pad.fresh;
   const draftValid = pad !== null && pad.draft !== "" && o.valid(pad.draft);
@@ -1467,8 +1578,11 @@ function useDeckPad(o: {
     setPad(null);
     const save = o.save(pad.draft);
     saving.current = save;
+    setIsSaving(true);
     void save.then(() => {
-      if (saving.current === save) saving.current = null;
+      if (saving.current !== save) return;
+      saving.current = null;
+      setIsSaving(false);
     });
     return save;
   };
@@ -1502,7 +1616,11 @@ function useDeckPad(o: {
     cantSave();
     return false;
   }
-  useImperativeHandle(o.ref, () => ({ setId: o.setId, save: savePad }));
+  useImperativeHandle(o.ref, () => ({
+    setId: o.setId,
+    save: savePad,
+    close: closePad,
+  }));
 
   return {
     pad,
@@ -1576,9 +1694,10 @@ function BigCheck(props: {
 type Field = "weight" | "reps";
 
 /**
- * The pinned deck: the set being done, big, with the bar, the editor for the
- * selected field and the rest strip. The first tap on a number selects it, the
- * second opens the number pad in place of the editor and rest strip.
+ * The pinned deck: the set being done, big. With the 3D weight above it, a tap
+ * on a number opens the number pad in place of the reps and the rest strip.
+ * Without 3D it also has the flat bar and an editor for the selected number: the
+ * first tap on a number selects it, the second opens the pad.
  */
 function Deck(props: {
   ref: Ref<PadHandle>;
@@ -1586,15 +1705,16 @@ function Deck(props: {
   entry: EntryView;
   set: SetRow;
   hint: WeightReps | null;
+  in3D: boolean;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
   onToggle(): void;
   /** Tells the screen to hide the rest strip while the pad is open. */
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, write } = props;
+  const { app, set, hint, write, in3D } = props;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
   // The stepper's weight while dragging, before it commits.
@@ -1608,23 +1728,28 @@ function Deck(props: {
   if (stripMiddle !== stripAt) setStripAt(stripMiddle);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const weightG = live ?? storedG;
+  const stageG = useLiveWeight(set.id);
+  const weightG = stageG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;
   const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
 
   const press = (f: Field) => {
+    const start = f === "weight" ? shownWeight : reps;
+    const open = { draft: start === null ? "" : String(start), fresh: true };
     if (pad) {
       // Tapping the number itself is the way out of one that can't be saved.
       if (checkOff && f !== field) return cantSave();
       padHaptic();
       closePad();
       setField(f);
-    } else if (f === field) {
+      // In 3D the pad moves on to the other number.
+      if (in3D && f !== field) setPad(open);
+    } else if (in3D || f === field) {
       Haptic.tap();
-      const start = f === "weight" ? shownWeight : reps;
-      setPad({ draft: start === null ? "" : String(start), fresh: true });
+      setField(f);
+      setPad(open);
     } else {
       Haptic.tick();
       setField(f);
@@ -1652,7 +1777,7 @@ function Deck(props: {
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
-    onPadOpen: props.onPadOpen,
+    onPadPhase: props.onPadPhase,
   });
 
   async function setWeight(grams: number) {
@@ -1687,6 +1812,9 @@ function Deck(props: {
         ? "–"
         : String(value);
 
+  // In 3D both are always editable, so a number stands out only while you type it.
+  const selected = in3D && !pad ? null : field;
+
   return (
     <View>
       <SetMarks entry={props.entry} setId={set.id} />
@@ -1697,9 +1825,11 @@ function Deck(props: {
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
-            field === "weight" ? "Opens the number pad" : "Edits the weight"
+            in3D || field === "weight"
+              ? "Opens the number pad"
+              : "Edits the weight"
           }
-          style={[styles.field, field === "weight" && styles.fieldOn]}
+          style={[styles.field, selected === "weight" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1716,11 +1846,14 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("reps")}
           accessibilityRole="button"
-          accessibilityLabel={`${shown("reps", reps)} reps`}
-          accessibilityHint={
-            field === "reps" ? "Opens the number pad" : "Edits the reps"
+          // "5 reps" is one of the choices below it.
+          accessibilityLabel={
+            in3D ? `Reps ${shown("reps", reps)}` : `${shown("reps", reps)} reps`
           }
-          style={[styles.field, field === "reps" && styles.fieldOn]}
+          accessibilityHint={
+            in3D || field === "reps" ? "Opens the number pad" : "Edits the reps"
+          }
+          style={[styles.field, selected === "reps" && styles.fieldOn]}
         >
           <Text
             role="readout"
@@ -1739,7 +1872,7 @@ function Deck(props: {
           onToggle={props.onToggle}
         />
       </View>
-      {props.equipment === "barbell" && (
+      {!in3D && props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
       )}
       {pad ? (
@@ -1753,7 +1886,7 @@ function Deck(props: {
         </View>
       ) : (
         <View style={styles.editor}>
-          {field === "weight" ? (
+          {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
               valueGrams={storedG ?? 0}
@@ -1814,7 +1947,7 @@ function TimedDeck(props: {
   /** Keeps the time, or cancels the countdown. */
   onStop(): void;
   onToggle(): void;
-  onPadOpen(open: boolean): void;
+  onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
   const { app, set, hintS, lastS, write } = props;
@@ -1834,7 +1967,7 @@ function TimedDeck(props: {
       },
       save: (digits) =>
         write((tx) => app.actions.setTime(tx, set.id, digitsToSeconds(digits))),
-      onPadOpen: props.onPadOpen,
+      onPadPhase: props.onPadPhase,
     });
 
   const pressTime = () => {

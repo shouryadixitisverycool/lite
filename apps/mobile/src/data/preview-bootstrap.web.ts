@@ -46,13 +46,28 @@ const exerciseId = (name: string): Uuid => {
   return found.id;
 };
 
+/** `&lift=ez` starts the preview workout with another exercise, to look at its equipment. */
+const LIFTS: Record<string, [name: string, weightG: number, reps: number]> = {
+  bench: ["Barbell Bench Press - Medium Grip", 70_000, 8],
+  squat: ["Barbell Squat", 100_000, 5],
+  press: ["Dumbbell Shoulder Press", 22_000, 10],
+  ez: ["EZ-Bar Curl", 30_000, 10],
+  swing: ["One-Arm Kettlebell Swings", 24_000, 12],
+  pulldown: ["Wide-Grip Lat Pulldown", 55_000, 10],
+  dip: ["Dips - Chest Version", 15_000, 8],
+};
+
 async function seedPreviewActiveWorkout(
   tx: SyncStoreTx,
   ownerId: Uuid,
   nowMs: number,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
-  const bench = exerciseId("Barbell Bench Press - Medium Grip");
+  const lift = new URLSearchParams(window.location.search).get("lift") ?? "";
+  const [name, weightG, reps] =
+    (Object.hasOwn(LIFTS, lift) ? LIFTS[lift] : LIFTS.bench) ?? [];
+  if (!name || !weightG || !reps) return;
+  const bench = exerciseId(name);
   const row = exerciseId("Bent Over Barbell Row");
 
   await tx.upsertWorkout({
@@ -89,8 +104,8 @@ async function seedPreviewActiveWorkout(
     entryId: PREVIEW_BENCH_ENTRY_ID,
     position: 0,
     type: "normal",
-    weightG: 70_000,
-    reps: 8,
+    weightG,
+    reps,
     durationS: null,
     distanceM: null,
     rpe: 7,

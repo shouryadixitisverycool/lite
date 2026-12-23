@@ -71,6 +71,8 @@ interface ActiveWorkoutState {
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
   rest: RestTimer | null;
+  /** The set that started `rest`. Null without a rest, or when a preset started it. */
+  restSetId: Uuid | null;
   /** Starts, moves or ends (null) the rest of `workoutId`. Starts none while rests are off. `set` is the set that starts it. Without one, the rest keeps its set. */
   setRest(
     workoutId: Uuid,
@@ -328,6 +330,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   // even when the same sync brought the next one.
   const rest =
     savedRest && savedRest.workoutId === workout?.id ? savedRest.timer : null;
+  const restSetId = rest ? (savedRest?.setId ?? null) : null;
   const stopwatch =
     savedStopwatch && savedStopwatch.workoutId === workout?.id
       ? savedStopwatch
@@ -343,6 +346,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workout,
       refresh,
       rest,
+      restSetId,
       setRest,
       endRestOf,
       stopwatch,
@@ -357,6 +361,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workout,
       refresh,
       rest,
+      restSetId,
       setRest,
       endRestOf,
       stopwatch,

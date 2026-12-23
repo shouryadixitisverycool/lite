@@ -7,7 +7,6 @@ import type { V3 } from "./math";
 import {
   compose,
   type M4,
-  rollX,
   type Spring,
   screenProjection,
   stepSpring,
@@ -19,6 +18,7 @@ import {
   Renderer,
   type ShadowItem,
 } from "./renderer";
+import type { Slider } from "./slider";
 
 /** The eye sits this many layout pixels in front of the screen. */
 export const EYE = 1150;
@@ -29,8 +29,14 @@ export interface Pose {
   /** Layout pixels per model unit. A 20 kg plate at 80 is 160 px across. */
   size: number;
   fade: number;
-  /** Around the model's own X axis, for bars and dumbbells. */
-  roll: number;
+}
+
+/** A place on something that slides, like a weight on the shelf. */
+export interface Track {
+  slider: Slider;
+  index: number;
+  /** Where it is, `d` places from the front. Null when that's out of view. `shadow` is how much of its shadow shows. */
+  at: (d: number) => (Pose & { shadow: number }) | null;
 }
 
 export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
@@ -38,6 +44,8 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   model: Model;
   /** In layout pixels. */
   pos: V3;
+  /** It rides on this. Its own pose is then added to the one from here. */
+  track?: Track | undefined;
   /** Where it comes from when it's new. Missing fields match the target. */
   from?: Partial<Pose> | undefined;
   /** Where it goes when a screen stops asking for it. */
@@ -54,6 +62,8 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
 
 /** Models kept on the GPU. More than fits on a stage, so walking the shelf back and forth builds nothing twice. */
 export const KEPT = 64;
+/** Building a model takes a phone several milliseconds, so past this many a frame leaves the rest to the next. */
+const BUILD_MS = 6;
 
 interface Node {
   spec: NodeSpec;
@@ -68,16 +78,9 @@ const full = (s: NodeSpec): Pose => ({
   rot: s.rot ?? [0, 0, 0],
   size: s.size ?? 1,
   fade: s.fade ?? 1,
-  roll: s.roll ?? 0,
 });
 
-const channels = (p: Pose): number[] => [
-  ...p.pos,
-  ...p.rot,
-  p.size,
-  p.fade,
-  p.roll,
-];
+const channels = (p: Pose): number[] => [...p.pos, ...p.rot, p.size, p.fade];
 
 export class Stage implements Layer {
   private nodes = new Map<string, Node>();
@@ -99,6 +102,7 @@ export class Stage implements Layer {
     for (const [id, node] of this.nodes) {
       if (node.leaving) this.nodes.delete(id);
       else this.land(node);
+      node.spec.track?.slider.land();
     }
     this.wake();
   }
@@ -177,6 +181,14 @@ export class Stage implements Layer {
     this.wake();
   }
 
+  /** Every slider that something on stage rides on. */
+  private sliders(): Set<Slider> {
+    const all = new Set<Slider>();
+    for (const { spec } of this.nodes.values())
+      if (spec.track) all.add(spec.track.slider);
+    return all;
+  }
+
   /** Empties the floor, for the next screen. */
   reset(): void {
     this.nodes.clear();
@@ -236,22 +248,40 @@ export class Stage implements Layer {
     return n !== undefined && !n.leaving;
   }
 
-  /** Where an object is right now, for tests and for picking. */
+  /** Where an object is right now, for tests and for picking. Null when it isn't there or its track has it out of view. */
   pose(id: string): Pose | null {
     const n = this.nodes.get(id);
-    if (!n) return null;
+    return n ? this.poseOf(n) : null;
+  }
+
+  private poseOf(n: Node): (Pose & { shadow: number }) | null {
     const x = (i: number) => (n.springs[i] as Spring).x;
-    return {
+    const own: Pose = {
       pos: [x(0), x(1), x(2)],
       rot: [x(3), x(4), x(5)],
       size: x(6),
       fade: x(7),
-      roll: x(8),
+    };
+    const { track } = n.spec;
+    if (!track) return { ...own, shadow: 1 };
+    const on = track.at(track.index - track.slider.x);
+    if (!on) return null;
+    const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    return {
+      pos: add(on.pos, own.pos),
+      rot: add(on.rot, own.rot),
+      size: on.size * own.size,
+      fade: on.fade * own.fade,
+      shadow: on.shadow,
     };
   }
 
   wake(): void {
-    if (!this.renderer) return;
+    if (!this.renderer) {
+      // Nothing draws, so nothing would ever move them.
+      for (const s of this.sliders()) s.land();
+      return;
+    }
     if (!this.awake) {
       this.awake = true;
       this.last = 0;
@@ -260,13 +290,40 @@ export class Stage implements Layer {
   }
 
   step(now: number): { draw: boolean; again: boolean } {
-    if (!this.awake) return { draw: false, again: false };
+    if (!this.awake) {
+      // Nothing moves, so there's time to build what comes into view next.
+      const next = this.unbuilt();
+      if (next) this.build(next);
+      return { draw: false, again: next !== null };
+    }
     const gap = this.last === 0 ? 16 : now - this.last;
     this.last = now;
     // On a slow phone things take bigger steps, and still get there in time.
     const state = this.advance(Math.min(0.25, Math.max(0.001, gap / 1000)));
     this.awake = state !== "still";
-    return { draw: true, again: this.awake };
+    return { draw: true, again: this.awake || this.unbuilt() !== null };
+  }
+
+  /** What still needs a model, the nearest to the front first. */
+  private unbuilt(inView = false): Model | null {
+    let best: Model | null = null;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const n of this.nodes.values()) {
+      const { spec } = n;
+      const { track } = spec;
+      const d = track ? Math.abs(track.index - track.slider.x) : 0;
+      if (d >= nearest || this.meshes.has(modelKey(spec.model))) continue;
+      if (inView && !this.poseOf(n)) continue;
+      best = spec.model;
+      nearest = d;
+    }
+    return best;
+  }
+
+  private build(model: Model): GpuMesh | null {
+    const mesh = this.renderer?.upload(buildModel(model)) ?? null;
+    if (mesh) this.meshes.set(modelKey(model), mesh);
+    return mesh;
   }
 
   /** Steps every spring. Public so tests can drive time. */
@@ -274,6 +331,10 @@ export class Stage implements Layer {
     let moving = false;
     const steps = Math.max(1, Math.ceil(dt * 120));
     const h = dt / steps;
+    for (const s of this.sliders()) {
+      if (this.still) s.land();
+      else if (s.step(dt)) moving = true;
+    }
     for (const [id, node] of this.nodes) {
       const heft = node.spec.heft ?? 0.3;
       // What's leaving goes quickly, so it isn't in the way of the next screen.
@@ -281,6 +342,7 @@ export class Stage implements Layer {
       const d = node.held ? 60 : 2 * Math.sqrt(k) * (0.62 + 0.16 * heft);
       let busy = false;
       node.springs.forEach((s, i) => {
+        if (s.x === s.to && s.v === 0) return;
         for (let j = 0; j < steps; j++) stepSpring(s, k, d, h);
         const scale = i < 3 ? 0.15 : 0.0015;
         if (Math.abs(s.to - s.x) < scale && Math.abs(s.v) < scale * 12) {
@@ -303,16 +365,8 @@ export class Stage implements Layer {
     return moving ? "moving" : "still";
   }
 
-  private worldOf(node: Node): M4 {
-    const x = (i: number) => (node.springs[i] as Spring).x;
-    return rollX(
-      compose([x(0), x(1), x(2)], [x(3), x(4), x(5)], Math.max(0.0001, x(6))),
-      x(8),
-    );
-  }
-
-  private fadeOf(node: Node): number {
-    return Math.min(1, Math.max(0, (node.springs[7] as Spring).x));
+  private worldOf({ pos, rot, size }: Pose): M4 {
+    return compose(pos, rot, Math.max(0.0001, size));
   }
 
   paint(): void {
@@ -320,40 +374,51 @@ export class Stage implements Layer {
     if (!renderer) return;
     const items: DrawItem[] = [];
     const shadows: ShadowItem[] = [];
+    const start = performance.now();
+    // At least one a frame, so everything gets there.
+    let next = this.unbuilt(true);
+    while (next) {
+      next = this.build(next) && this.unbuilt(true);
+      if (performance.now() - start > BUILD_MS) break;
+    }
     for (const n of this.nodes.values()) {
+      const pose = this.poseOf(n);
+      if (!pose) continue;
       const key = modelKey(n.spec.model);
-      let mesh = this.meshes.get(key);
-      mesh ??= renderer.upload(buildModel(n.spec.model));
+      const mesh = this.meshes.get(key);
+      if (!mesh) continue;
       // Moved to the end, so the ones used longest ago come first.
       this.meshes.delete(key);
       this.meshes.set(key, mesh);
-      const fade = this.fadeOf(n);
+      const fade = Math.min(1, Math.max(0, pose.fade));
       items.push({
         mesh,
-        model: this.worldOf(n),
+        model: this.worldOf(pose),
         tint: n.spec.tint ?? null,
         tintAmount: n.spec.tint ? (n.spec.tintAmount ?? 1) : 0,
         fade,
       });
       const s = n.spec.shadow;
-      if (s) {
-        const px = (n.springs[0] as Spring).x;
-        const py = (n.springs[1] as Spring).x;
-        const floor = s.y;
-        const pz = (n.springs[2] as Spring).x;
+      if (s && pose.shadow > 0) {
+        const [px, py, pz] = pose.pos;
         // Higher off the floor means wider and fainter.
         const lift = Math.min(1, Math.max(0, (s.y - py) / 500));
         const w = s.w * (0.5 + lift * 0.25);
-        const m = compose([px, floor, pz], [0, 0, 0], 1);
+        const m = compose([px, s.y, pz], [0, 0, 0], 1);
         m[0] = w;
         m[10] = w * 0.42;
         shadows.push({
           model: m,
           strength:
-            (s.strength ?? (this.dark ? 0.75 : 0.42)) * fade * (1 - lift * 0.5),
+            (s.strength ?? (this.dark ? 0.75 : 0.42)) *
+            fade *
+            pose.shadow *
+            (1 - lift * 0.5),
         });
       }
     }
+    // The next frame draws the ones that had to wait.
+    if (next) this.wake();
     for (const [key, mesh] of this.meshes) {
       if (this.meshes.size <= Math.max(KEPT, this.nodes.size)) break;
       mesh.free();

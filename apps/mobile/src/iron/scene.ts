@@ -1,0 +1,627 @@
+// Where the equipment goes in its box, for each way of taking weight. Pure, so
+// vitest runs it in Node. The controls ask the same functions where things are.
+import type { WeightUnit } from "@lite/core";
+import {
+  type BarLoad,
+  heft,
+  type PickShape,
+  type Rig,
+  STACK,
+  toGrams,
+} from "./load";
+import { compose, toScreen, type V3 } from "./math";
+import { EZ_SHAFT, HOOK, type Model, SHAFT, SLEEVE } from "./models";
+import { PLATES, plateSpec } from "./plates";
+import type { Slider } from "./slider";
+import { EYE, type NodeSpec, type Track } from "./stage";
+
+/** The right end comes at you, so every plate shows its face or its rim. */
+export const BAR_ROT: V3 = [0.06, -0.95, 0.05];
+/** A curl bar lies flatter across the view, so its bends show. */
+const EZ_ROT: V3 = [0.06, -0.75, 0.04];
+/** Mixed into dark things on a dark screen. */
+const PALE: V3 = [0.75, 0.78, 0.82];
+/** The width of a place on the shelf, in layout pixels. */
+export const SLOT = 44;
+/** How far down the shelf is, and how far back. */
+export const SHELF_Y = 60;
+const SHELF_Z = -130;
+/** Halfway between two weights both are off the shelf, and this much farther apart than there, so they swap without touching. */
+const SWING = 40;
+/** Where a rack's hooks hold the bar, in from its sleeves. */
+const HOOK_AT = 1.25;
+/** Room around a bar, so nothing touches the edges. */
+const MARGIN = 8;
+/** How much of a machine's stack shows at once. */
+const ROWS = 6;
+/** The plates to pick from, or the step buttons, along the bottom. */
+export const TRAY = 68;
+
+export interface LoaderBox {
+  width: number;
+  height: number;
+}
+
+export interface Loaded {
+  load: BarLoad;
+  /** One per plate, so each keeps its identity while others come and go. */
+  keys: string[];
+}
+
+export interface Layout {
+  cx: number;
+  cy: number;
+  size: number;
+  /** Where each plate seats along the bar, in model units. */
+  seats: number[];
+  end: number;
+  rot: V3;
+  axis: V3;
+}
+
+const isEz = (rig: Rig) => rig.kind === "bar" && rig.ez === true;
+const shaftOf = (rig: Rig) => (isEz(rig) ? EZ_SHAFT : SHAFT);
+
+/** Which way a model's X axis points once turned by `rot`. Plates sit along it. */
+const axisOf = (rot: V3): V3 => {
+  const m = compose([0, 0, 0], rot, 1);
+  return [m[0], m[1], m[2]] as unknown as V3;
+};
+
+/**
+ * The biggest a whole bar can be in the box, both loaded ends in view. It
+ * leaves room for the biggest plate, so putting one on moves nothing. Only a
+ * load that reaches the end of the sleeve makes it smaller.
+ */
+function fitBar(
+  rot: V3,
+  shaft: number,
+  end: number,
+  racked: boolean,
+  box: LoaderBox,
+) {
+  // A rack's feet reach across the middle, so they stay above the bar's name.
+  const room = box.height - TRAY - (racked ? 10 : 0);
+  const turn = compose([0, 0, 0], rot, 1);
+  const points: V3[] = [];
+  const add = (x: number, y: number, z: number) =>
+    points.push(
+      [0, 1, 2].map(
+        (i) =>
+          (turn[i] as number) * x +
+          (turn[4 + i] as number) * y +
+          (turn[8 + i] as number) * z,
+      ) as unknown as V3,
+    );
+  const disc = (x: number, r: number) => {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      add(x, Math.cos(a) * r, Math.sin(a) * r);
+    }
+  };
+  const loadedTo = Math.max(0.6, end);
+  const tip = Math.max(SLEEVE, end) + 0.05;
+  for (const x of [0, loadedTo, -shaft, -shaft - loadedTo]) disc(x, 1);
+  for (const x of [tip, -shaft - tip]) disc(x, 0.2);
+  if (racked)
+    for (const at of [-HOOK_AT, HOOK_AT - shaft])
+      for (const x of [-HOOK.x, HOOK.x])
+        for (const y of [HOOK.top, HOOK.bottom])
+          for (const z of [HOOK.back, HOOK.front]) add(at + x, y, z);
+  let [cx, cy, size] = [box.width / 2, room / 2, 50];
+  // Perspective makes the near end bigger, so this closes in on the answer.
+  for (let i = 0; i < 12; i++) {
+    let [x0, x1, y0, y1] = [1e9, -1e9, 1e9, -1e9];
+    for (const p of points) {
+      const at = toScreen(
+        [cx + p[0] * size, cy + p[1] * size, p[2] * size],
+        box.width,
+        box.height,
+        EYE,
+      );
+      x0 = Math.min(x0, at.x);
+      x1 = Math.max(x1, at.x);
+      y0 = Math.min(y0, at.y);
+      y1 = Math.max(y1, at.y);
+    }
+    cx += box.width / 2 - (x0 + x1) / 2;
+    cy += room / 2 - (y0 + y1) / 2;
+    size *= Math.min(
+      (box.width - 2 * MARGIN) / (x1 - x0),
+      (room - 2 * MARGIN) / (y1 - y0),
+    );
+  }
+  return { cx, cy, size };
+}
+
+export function place(
+  rig: Rig,
+  box: LoaderBox,
+  loaded: Loaded,
+  unit: WeightUnit,
+  racked: boolean,
+): Layout {
+  const room = box.height - TRAY;
+  const rot = isEz(rig) ? EZ_ROT : BAR_ROT;
+  const axis = axisOf(rot);
+  const flat = { seats: [], end: 0, rot, axis, cx: box.width / 2 };
+  if (rig.kind === "stack")
+    return {
+      ...flat,
+      cy: room / 2 + 2,
+      size: Math.min(
+        (room - 16) / (ROWS + 0.4) / 0.31,
+        (box.width - 24) / 2.62,
+      ),
+    };
+  if (rig.kind === "pick") {
+    // What's left under the shelf.
+    const size = Math.min(box.width * 0.38, (room - 40) * 0.58);
+    return { ...flat, cy: room - size * 0.77, size };
+  }
+  if (rig.kind === "body") return { ...flat, cy: room / 2, size: 1 };
+  let x = 0.012;
+  const seats = loaded.load.plates.map((v) => {
+    const at = x;
+    x += plateSpec(v, unit).t + 0.012;
+    return at;
+  });
+  return {
+    ...fitBar(rot, shaftOf(rig), x, racked, box),
+    seats,
+    end: x,
+    rot,
+    axis,
+  };
+}
+
+export const along = (l: Layout, at: number, lift = 0): V3 => [
+  l.cx + l.axis[0] * at * l.size,
+  l.cy + l.axis[1] * at * l.size + lift,
+  l.axis[2] * at * l.size,
+];
+
+export function buildNodes({
+  rig,
+  box,
+  loaded,
+  unit,
+  total,
+  flying,
+  layout: l,
+  racked,
+  dark,
+  onSeat,
+}: {
+  rig: Rig;
+  box: LoaderBox;
+  loaded: Loaded;
+  unit: WeightUnit;
+  total: number;
+  racked: boolean;
+  dark: boolean;
+  flying: { key: string; value: number } | null;
+  layout: Layout;
+  /** A plate landed. */
+  onSeat: () => void;
+}): NodeSpec[] {
+  const ez = isEz(rig);
+  const mass = heft(toGrams(total, unit));
+  const floor = l.cy + l.size * 1.08;
+  const nodes: NodeSpec[] = [];
+  const away: V3 = [l.cx - 60, l.cy - 700, 0];
+
+  if (rig.kind === "bar") {
+    nodes.push({
+      id: "bar",
+      model: {
+        kind: "bar",
+        ez,
+        label: String(loaded.load.bar),
+      },
+      pos: [l.cx, l.cy, 0],
+      rot: l.rot,
+      size: l.size,
+      heft: mass,
+      from: { pos: away },
+      exit: { pos: away, fade: 1 },
+    });
+    // One shadow under each loaded end.
+    const shadow = racked ? undefined : { y: floor, w: l.size * 1.5 };
+    loaded.load.plates.forEach((v, i) => {
+      nodes.push({
+        id: loaded.keys[i] as string,
+        model: { kind: "plate", spec: plateSpec(v, unit) },
+        pos: along(l, l.seats[i] as number),
+        rot: l.rot,
+        size: l.size,
+        heft: mass,
+        ...plateTravel(v, unit, box, along(l, 2.6)),
+        shadow: i === 0 ? shadow : undefined,
+        onSeat,
+      });
+    });
+    if (loaded.load.plates.length > 0)
+      nodes.push({
+        id: "clip",
+        model: { kind: "clip" },
+        pos: along(l, l.end),
+        rot: l.rot,
+        size: l.size,
+        heft: mass,
+        from: { pos: along(l, 3) },
+        exit: { pos: along(l, 3), fade: 0 },
+      });
+    // The other end is loaded the same.
+    loaded.load.plates.forEach((v, i) => {
+      const spec = plateSpec(v, unit);
+      const pos = along(l, farSeat(rig, l, i, spec.t));
+      const out: V3 = [pos[0] - 160, pos[1], pos[2]];
+      nodes.push({
+        id: farId(loaded.keys[i] as string),
+        model: { kind: "plate", spec },
+        pos,
+        rot: l.rot,
+        size: l.size,
+        heft: mass,
+        from: { pos: out, fade: 0 },
+        exit: { pos: out, fade: 0 },
+        shadow: i === 0 ? shadow : undefined,
+      });
+    });
+    if (racked)
+      for (const at of [-HOOK_AT, HOOK_AT - shaftOf(rig)]) {
+        const pos = along(l, at);
+        nodes.push({
+          id: `hook${at}`,
+          model: { kind: "hook" },
+          tint: dark ? PALE : null,
+          tintAmount: 0.05,
+          pos,
+          rot: l.rot,
+          size: l.size,
+          heft: 0.5,
+          from: { pos: [pos[0], pos[1] - 50, pos[2]], fade: 0 },
+          exit: { pos: [pos[0], pos[1] - 50, pos[2]], fade: 0 },
+        });
+      }
+  } else if (rig.kind === "stack")
+    nodes.push(...stackNodes(l, unit, total, away, dark, onSeat));
+
+  if (rig.kind === "bar") {
+    const list = PLATES[unit];
+    const step = (box.width - 32) / list.length;
+    list.forEach((spec, i) => {
+      nodes.push({
+        id: `tray-${spec.value}`,
+        model: { kind: "plate", spec },
+        pos: [16 + step * (i + 0.42), trayAt(box), 0],
+        rot: [0, -0.72, 0],
+        size: traySize(spec.r, step),
+        from: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0] },
+        exit: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0], fade: 1 },
+        heft: 0.2,
+      });
+    });
+  }
+  if (flying) {
+    const { x } = traySpot(flying.value, unit, box);
+    nodes.push({
+      id: flying.key,
+      model: { kind: "plate", spec: plateSpec(flying.value, unit) },
+      pos: [x, trayAt(box) - 60, 160],
+      rot: BAR_ROT,
+      size: l.size * CARRIED,
+      from: { pos: [x, trayAt(box), 0], size: 40, rot: [0, -0.72, 0] },
+      exit: { pos: [x, trayAt(box), 0], size: 40, fade: 0 },
+    });
+  }
+  return nodes;
+}
+
+/** The id of a plate's twin on the other end. */
+export const farId = (key: string) => `${key}-far`;
+
+/** Where the twin of plate `i` seats along the bar. */
+const farSeat = (rig: Rig, l: Layout, i: number, t: number) =>
+  -shaftOf(rig) - (l.seats[i] as number) - t;
+
+/** How far from a plate a finger still gets it. */
+const NEAR_PX = 14;
+
+/** Which plate is under a finger, on either end: the one you see there, or else the nearest. */
+export function plateUnder(
+  rig: Rig,
+  l: Layout,
+  loaded: Loaded,
+  unit: WeightUnit,
+  box: LoaderBox,
+  x: number,
+  y: number,
+): { index: number; far: boolean; seat: V3 } | null {
+  if (rig.kind !== "bar") return null;
+  const all = loaded.load.plates.flatMap((v, index) => {
+    const { r, t } = plateSpec(v, unit);
+    const near = l.seats[index] as number;
+    const other = farSeat(rig, l, index, t);
+    // The face you see is the one toward the right end.
+    return [
+      { index, far: false, r, seat: near, face: near + t },
+      { index, far: true, r, seat: other, face: other + t },
+    ];
+  });
+  // What's nearer to you covers the rest.
+  all.sort((a, b) => b.face - a.face);
+  let best: (typeof all)[number] | null = null;
+  let gap = NEAR_PX;
+  for (const p of all) {
+    const at = along(l, p.face);
+    const c = toScreen(at, box.width, box.height, EYE);
+    const r = (p.r * l.size * EYE) / (EYE - at[2]);
+    const [dx, dy] = [x - c.x, y - c.y];
+    const e = Math.hypot(dx / (r * Math.abs(Math.sin(l.rot[1]))), dy / r);
+    const off = e <= 1 ? 0 : (1 - 1 / e) * Math.hypot(dx, dy);
+    if (off < gap) {
+      gap = off;
+      best = p;
+    }
+  }
+  return (
+    best && { index: best.index, far: best.far, seat: along(l, best.seat) }
+  );
+}
+
+/** Where the bar's name goes: the gap between the biggest plates, so its button never covers one. */
+export function barNameSpan(
+  rig: Rig,
+  l: Layout,
+  box: LoaderBox,
+): { left: number; width: number } {
+  const edge = (at: number, side: 1 | -1) => {
+    const p = along(l, at);
+    const r = (l.size * EYE) / (EYE - p[2]);
+    const { x } = toScreen(p, box.width, box.height, EYE);
+    return x + side * r * Math.abs(Math.sin(l.rot[1]));
+  };
+  const left = edge(-shaftOf(rig), 1);
+  return { left, width: edge(0, -1) - left };
+}
+
+const mix = (a: number, b: number, f: number) => a + (b - a) * f;
+const mix3 = (a: V3, b: V3, f: number): V3 => [
+  mix(a[0], b[0], f),
+  mix(a[1], b[1], f),
+  mix(a[2], b[2], f),
+];
+
+/**
+ * The shelf, light to heavy, with one weight in front. Each weight rides on
+ * `slider`, so moving along builds no new nodes.
+ */
+export function shelfNodes({
+  shape,
+  box,
+  unit,
+  layout: l,
+  sizes,
+  slider,
+  dark,
+}: {
+  shape: PickShape;
+  box: LoaderBox;
+  unit: WeightUnit;
+  layout: Layout;
+  sizes: readonly number[];
+  slider: Slider;
+  dark: boolean;
+}): NodeSpec[] {
+  const reach = Math.ceil(box.width / 2 / SLOT) + 0.5;
+  // Farther back is also nearer the middle of the view, so this undoes that.
+  const k = (EYE - SHELF_Z) / EYE;
+  const back = (x: number, y: number): V3 => [
+    box.width / 2 + (x - box.width / 2) * k,
+    box.height / 2 + (y - box.height / 2) * k,
+    SHELF_Z,
+  ];
+  const lying = shape === "dumbbell";
+  const shelfRot: V3 = lying ? [0, -1.4, 0] : [-0.1, 0, 0];
+  const frontRot: V3 = lying ? [-0.24, -0.72, 0.04] : [-0.1, -0.25, 0];
+  const rail: NodeSpec = {
+    id: "shelf",
+    tint: dark ? PALE : null,
+    tintAmount: 0.05,
+    model: {
+      kind: "shelf",
+      length: (box.width + 60) / 60,
+      // The ends stand clear of the weight in front.
+      ends: [-2.55, 2.55],
+    },
+    pos: back(box.width / 2, SHELF_Y),
+    size: 60 * k,
+    from: { fade: 0 },
+    exit: { fade: 0 },
+  };
+  const weights = sizes.map((w, index): NodeSpec => {
+    const model = pickModel(shape, w, unit);
+    const { r, foot } = reachOf(model);
+    // Every size fits its slot, and heavier still looks bigger.
+    const fit = Math.sqrt(0.63 / r);
+    const small = (shape === "band" ? 26 : 29) * fit;
+    const big = l.size * Math.min(1, fit) * 0.9;
+    const at: Track["at"] = (d) => {
+      if (Math.abs(d) > reach) return null;
+      const near = Math.max(0, 1 - Math.abs(d));
+      // How far it has come off the shelf.
+      const f = near * near * (3 - 2 * near);
+      const swing = near > 0 ? Math.sin(Math.PI * d) ** 2 * SWING : 0;
+      const x = l.cx + d * SLOT + Math.sign(d) * swing;
+      return {
+        pos: mix3(back(x, SHELF_Y - foot * small), [x, l.cy, 0], f),
+        rot: mix3(shelfRot, frontRot, f),
+        size: mix(small * k, big, f),
+        fade: 1,
+        shadow: f,
+      };
+    };
+    return {
+      id: `pick-${shape}-${w}`,
+      model,
+      track: { slider, index, at },
+      pos: [0, 0, 0],
+      // Black rubber on a black screen needs some light.
+      tint: dark && lying ? PALE : null,
+      tintAmount: 0.05,
+      from: { fade: 0 },
+      exit: { fade: 0 },
+      shadow: { y: box.height - TRAY - 6, w: l.size * 1.15 },
+    };
+  });
+  return [rail, ...weights];
+}
+
+/** How big a plate in your hand is against one on the bar. */
+const CARRIED = 0.8;
+
+/** Where a plate in your hand is: above the finger, so you see it, but never past the top. */
+export function carriedAt(
+  value: number,
+  unit: WeightUnit,
+  l: Layout,
+  x: number,
+  y: number,
+  box: LoaderBox,
+): V3 {
+  const z = 160;
+  const k = EYE / (EYE - z);
+  const r = plateSpec(value, unit).r * l.size * CARRIED;
+  const top = box.height / 2 + (4 - box.height / 2) / k + r;
+  return [x, Math.max(top, y - 46), z];
+}
+// Big plates stay clear of each other, and small ones are drawn a bit large so you can grab them.
+const traySize = (r: number, step: number) => (step * 0.56) / r ** 0.35;
+
+export const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
+
+function traySpot(value: number, unit: WeightUnit, box: LoaderBox) {
+  const list = PLATES[unit];
+  const step = (box.width - 32) / list.length;
+  const i = list.findIndex((p) => p.value === value);
+  return { x: 16 + step * (i + 0.42), size: traySize(list[i]?.r ?? 1, step) };
+}
+
+/** A plate comes from its place in the tray and goes back to it. */
+function plateTravel(
+  value: number,
+  unit: WeightUnit,
+  box: LoaderBox,
+  tip: V3,
+): Pick<NodeSpec, "from" | "exit"> {
+  const { x, size } = traySpot(value, unit, box);
+  return {
+    from: { pos: tip, size: size * 1.6 },
+    exit: { pos: [x, trayAt(box), 0], size, rot: [0, -0.72, 0], fade: 0 },
+  };
+}
+
+/** Half a weight's width, and how far its middle is above the shelf, in model units. */
+function reachOf(m: Model): { r: number; foot: number } {
+  if (m.kind === "dumbbell") {
+    const r = 0.4 + m.heavy * 0.62;
+    return { r, foot: r };
+  }
+  if (m.kind === "kettlebell") {
+    const r = 0.5 + Math.min(1, Math.sqrt(m.kg / 48)) * 0.36;
+    return { r, foot: r * 0.9 };
+  }
+  if (m.kind === "ball") {
+    const r = 0.62 + m.heavy * 0.42;
+    return { r, foot: r };
+  }
+  return { r: 0.8, foot: 1.05 };
+}
+
+function pickModel(shape: PickShape, w: number, unit: WeightUnit): Model {
+  const kg = unit === "kg" ? w : w * 0.4536;
+  const heavy = Math.min(1, Math.round((kg / 60) * 40) / 40);
+  if (shape === "dumbbell") return { kind: "dumbbell", weight: w, heavy };
+  if (shape === "kettlebell")
+    return { kind: "kettlebell", kg: Math.round(kg), label: String(w) };
+  if (shape === "band") return { kind: "band", heavy };
+  return { kind: "ball", weight: w, heavy };
+}
+
+export function stackView(l: Layout, unit: WeightUnit, total: number) {
+  const { slab } = STACK[unit];
+  const count = Math.floor(total / slab + 1e-6);
+  const extra = Math.round((total - count * slab) * 1000) / 1000;
+  // The add-on lies on top, so it takes the first slab's room.
+  const rows = extra > 0 ? ROWS - 1 : ROWS;
+  const first = Math.max(1, count - rows + 2);
+  const s = l.size;
+  const gap = s * 0.31;
+  const top = l.cy - ((ROWS - 1.7) / 2 - (ROWS - rows)) * gap;
+  const lift = -gap * 0.7;
+  const y = (n: number) => top + (n - first) * gap + (n <= count ? lift : 0);
+  return { slab, count, extra, rows, first, s, gap, top, y };
+}
+
+function stackNodes(
+  l: Layout,
+  unit: WeightUnit,
+  total: number,
+  away: V3,
+  dark: boolean,
+  onSeat: () => void,
+): NodeSpec[] {
+  const v = stackView(l, unit, total);
+  const rot: V3 = [-0.16, -0.42, 0];
+  const nodes: NodeSpec[] = [-0.62, 0.62].map((dx, i) => ({
+    id: `rod-${i}`,
+    model: { kind: "rod" as const, length: ROWS * 0.17 },
+    pos: [l.cx + dx * v.s * 0.9, l.cy, -30],
+    size: v.s,
+    from: { pos: away },
+    exit: { pos: away, fade: 0 },
+  }));
+  for (let n = v.first; n < v.first + v.rows; n++) {
+    nodes.push({
+      id: `slab-${n}`,
+      model: {
+        kind: "slab",
+        label: String(n * v.slab),
+        on: n <= v.count,
+        dark,
+      },
+      pos: [l.cx, v.y(n), 0],
+      rot,
+      size: v.s,
+      heft: 0.35,
+      from: { pos: [l.cx, v.y(n) + (n > v.count ? 400 : -400), 0], fade: 0 },
+      exit: { fade: 0 },
+    });
+  }
+  if (v.extra > 0)
+    nodes.push({
+      id: "add-on",
+      model: { kind: "slab", label: String(v.extra), on: true, dark },
+      pos: [l.cx, v.y(v.first) - v.gap * 0.8, 0],
+      rot,
+      size: v.s * 0.72,
+      from: { pos: [l.cx + 260, v.y(v.first) - 60, 0] },
+      exit: { pos: [l.cx + 260, v.y(v.first) - 60, 0], fade: 0 },
+      onSeat,
+    });
+  if (v.count > 0)
+    nodes.push({
+      id: "pin",
+      model: { kind: "pin" },
+      // The hole is at the slab's front face, off to the right by the turn.
+      pos: [l.cx - v.s * 0.17, v.y(v.count) + 2, v.s * 0.42],
+      rot,
+      size: v.s * 0.62,
+      heft: 0.1,
+      from: { pos: [l.cx, l.cy, 500], fade: 0 },
+      exit: { pos: [l.cx, l.cy, 500], fade: 0 },
+    });
+  return nodes;
+}

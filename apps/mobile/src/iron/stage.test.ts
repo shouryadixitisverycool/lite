@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MeshData } from "./geometry";
 import { toScreen } from "./math";
+import { buildModel } from "./models";
 import type { Renderer } from "./renderer";
+import { Slider } from "./slider";
 import { EYE, KEPT, type NodeSpec, Stage } from "./stage";
 
 const fakeRenderer = () =>
@@ -25,6 +28,13 @@ const run = (s: Stage, seconds: number) => {
   for (let t = 0; t < seconds; t += 1 / 60) state = s.advance(1 / 60);
   return state;
 };
+
+// How many models fit in a frame goes by the clock, so a busy machine would change the result.
+let clockMs = 0;
+beforeEach(() => {
+  clockMs = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clockMs);
+});
 
 describe("stage", () => {
   it("moves an object that keeps its id instead of replacing it", () => {
@@ -208,5 +218,103 @@ describe("stage", () => {
     }
     // The clip was made first and is still in use. The rods after it go.
     expect(freed).toEqual([1, 2, 3]);
+  });
+
+  it("builds what's out of view while nothing moves, nearest first", () => {
+    let built = 0;
+    const s = new Stage();
+    s.use({
+      upload: () => {
+        built++;
+        return {} as never;
+      },
+      draw: () => {},
+    });
+    const slider = new Slider(0);
+    s.set(
+      [0, 1, 2, 3].map((index) =>
+        plate({
+          id: `w${index}`,
+          model: { kind: "dumbbell", weight: index + 1, heavy: 0 },
+          track: {
+            slider,
+            index,
+            at: (d) =>
+              Math.abs(d) > 1
+                ? null
+                : {
+                    pos: [d, 0, 0],
+                    rot: [0, 0, 0],
+                    size: 1,
+                    fade: 1,
+                    shadow: 0,
+                  },
+          },
+        }),
+      ),
+      false,
+    );
+    s.step(0);
+    s.paint();
+    expect(built).toBe(2);
+    // Each idle step builds one and draws nothing.
+    expect(s.step(16)).toEqual({ draw: false, again: true });
+    expect(built).toBe(3);
+    s.step(32);
+    expect(s.step(48)).toEqual({ draw: false, again: false });
+    expect(built).toBe(4);
+  });
+
+  it("builds the weight in front before the rest of the shelf", () => {
+    const sizes: number[] = [];
+    const s = new Stage();
+    s.use({
+      upload: (mesh: MeshData) => {
+        sizes.push(mesh.vertices.length);
+        // A slow phone: one model takes the whole frame.
+        clockMs += 10;
+        return {} as never;
+      },
+      draw: () => {},
+    } as unknown as Renderer);
+    const slider = new Slider(2);
+    const at = () => ({
+      pos: [0, 0, 0] as [number, number, number],
+      rot: [0, 0, 0] as [number, number, number],
+      size: 1,
+      fade: 1,
+      shadow: 0,
+    });
+    const models: NodeSpec["model"][] = [
+      { kind: "clip" },
+      { kind: "clip" },
+      { kind: "dumbbell", weight: 20, heavy: 0 },
+    ];
+    s.set(
+      models.map((model, index) =>
+        plate({ id: `w${index}`, model, track: { slider, index, at } }),
+      ),
+      false,
+    );
+    s.paint();
+    expect(sizes).toHaveLength(1);
+    s.paint();
+    expect(sizes).toEqual(
+      [models[2], models[0]].map(
+        (m) => buildModel(m as NodeSpec["model"]).vertices.length,
+      ),
+    );
+  });
+
+  it("lands what rides on a slider at once with motion off, or without a GL view", () => {
+    for (const s of [live(), new Stage()]) {
+      const slider = new Slider(0);
+      s.reduced = true;
+      s.set([plate({ track: { slider, index: 0, at: () => null } })]);
+      slider.settle(3);
+      s.wake();
+      s.advance(1 / 60);
+      expect(slider.x).toBe(3);
+    }
   });
 });

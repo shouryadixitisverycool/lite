@@ -28,8 +28,7 @@ export type Model =
   | { kind: "rod"; length: number }
   | { kind: "pin" }
   | { kind: "hook" }
-  | { kind: "shelf"; length: number; ends: readonly number[] }
-  | { kind: "belt" };
+  | { kind: "shelf"; length: number; ends: readonly number[] };
 
 const STEEL: Surface = { color: hex("#C4C8CC"), metal: 1, rough: 0.22 };
 const WORN: Surface = { color: hex("#9DA2A7"), metal: 1, rough: 0.42 };
@@ -72,6 +71,14 @@ const EZ_BENDS: readonly V3[] = rounded(
 );
 export const SLEEVE = 1.95;
 export const SLEEVE_R = 0.115;
+/** How far a rack upright reaches from the bar it holds. */
+export const HOOK = {
+  x: 0.25,
+  top: -1.1,
+  bottom: 0.93,
+  back: -0.95,
+  front: 0.35,
+};
 
 const BUILD: {
   [K in Model["kind"]]: (m: Extract<Model, { kind: K }>) => MeshBuilder;
@@ -212,7 +219,9 @@ const BUILD: {
         44,
       );
     head();
-    b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, PAINTED);
+    // No weight picked yet, so no number.
+    if (weight > 0)
+      b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, PAINTED);
     b.within(mirrorX, head);
     b.lathe(
       [
@@ -258,9 +267,10 @@ const BUILD: {
       14,
     );
     const mark: Surface = { color: hex("#F1EFEA"), metal: 0, rough: 0.6 };
-    b.within(faceViewer, () =>
-      b.text(label, [0.02, 0], r * 0.62, r * 0.9, 0.09, mark),
-    );
+    if (kg > 0)
+      b.within(faceViewer, () =>
+        b.text(label, [0.02, 0], r * 0.62, r * 0.9, 0.09, mark),
+      );
     return b;
   },
 
@@ -392,11 +402,11 @@ const BUILD: {
   /** A rack upright with a J hook. The bar rests at the origin. */
   hook: () => {
     const b = new MeshBuilder();
-    b.box([0, -0.08, -0.34], [0.34, 2.4, 0.34], IRON, 0.03);
-    // Its foot, so it stands on the floor above the plates.
-    b.box([0, 1.12, -0.3], [0.5, 0.1, 1.3], IRON, 0.03);
+    b.box([0, -0.1, -0.34], [0.34, 2, 0.34], IRON, 0.03);
+    // Its foot. Lower, it would stand on the bar's name.
+    b.box([0, 0.88, -0.3], [0.5, 0.1, 1.3], IRON, 0.03);
     for (let i = -2; i <= 2; i++)
-      b.within(moveBy([0, i * 0.46 - 0.05, -0.17]), () =>
+      b.within(moveBy([0, i * 0.38 - 0.08, -0.17]), () =>
         b.within(faceViewer, () =>
           b.lathe(
             [
@@ -419,37 +429,8 @@ const BUILD: {
     b.box([0, -0.05, 0.16], [length, 0.1, 0.08], IRON, 0.02);
     b.box([0, 0.02, -0.16], [length, 0.1, 0.08], IRON, 0.02);
     for (const x of ends) {
-      b.box([x, -0.32, -0.02], [0.1, 1.5, 0.12], IRON, 0.02);
-      b.box([x, -1.05, 0.04], [0.12, 0.08, 0.6], IRON, 0.02);
-    }
-    return b;
-  },
-
-  belt: () => {
-    const b = new MeshBuilder();
-    const loop: V3[] = [];
-    for (let i = 0; i <= 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      loop.push([
-        Math.cos(a) * 1.15,
-        Math.sin(a) * 0.3 - 1.7,
-        Math.sin(a) * 0.55,
-      ]);
-    }
-    b.tube(loop, 0.1, RUBBER, 10);
-    for (let i = 0; i < 9; i++) {
-      const y = -1.36 + i * 0.17;
-      const ring: V3[] = [];
-      for (let j = 0; j <= 12; j++) {
-        const a = (j / 12) * Math.PI * 2;
-        const u = Math.cos(a) * 0.06;
-        ring.push([
-          i % 2 ? u : 0,
-          y + Math.sin(a) * 0.11,
-          (i % 2 ? 0 : u) + 0.4 * (1 - i / 9),
-        ]);
-      }
-      b.tube(ring, 0.022, STEEL, 6);
+      b.box([x, -0.08, -0.02], [0.1, 1.02, 0.12], IRON, 0.02);
+      b.box([x, -0.6, 0.04], [0.12, 0.08, 0.6], IRON, 0.02);
     }
     return b;
   },

@@ -18,6 +18,8 @@ export interface EntryView {
   notes: string | null;
   sets: SetRow[];
   lastTime: (WeightReps & SetTime)[];
+  /** Every weight used for this exercise, in grams, so each has a place on the 3D shelf. */
+  ownWeightsG: number[];
   /** When last time's workout started, or null with no last time. */
   lastTimeAtMs: number | null;
 }
@@ -92,6 +94,12 @@ export async function readActiveWorkout(
   const views: EntryView[] = [];
   for (const e of entries) {
     const lastTime = await readLastTime(db, ownerId, e.exerciseId, workout.id);
+    const own = await db.all<{ weightG: number }>(
+      `SELECT DISTINCT weight_g AS weightG FROM sets
+       WHERE weight_g > 0 AND entry_id IN (
+         SELECT id FROM exercise_entries WHERE owner_id = ? AND exercise_id = ?)`,
+      [ownerId, e.exerciseId],
+    );
     views.push({
       ...e,
       sets: sets
@@ -101,6 +109,7 @@ export async function readActiveWorkout(
           prKinds: parsePrKinds(prKinds),
         })),
       lastTime,
+      ownWeightsG: own.map((w) => w.weightG),
       lastTimeAtMs: lastTime[0]?.startedAtMs ?? null,
     });
   }

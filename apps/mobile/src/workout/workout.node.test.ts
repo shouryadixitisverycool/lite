@@ -864,6 +864,11 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
     expect(view?.entries[1]?.lastTimeAtMs).toBeNull();
+    // For the 3D shelf: each weight once, today's too.
+    expect(view?.entries[0]?.ownWeightsG.toSorted((a, b) => a - b)).toEqual([
+      60_000, 62_500, 70_000,
+    ]);
+    expect(view?.entries[1]?.ownWeightsG).toEqual([]);
     // The logged bench set is a local write still waiting in the outbox.
     expect(view?.unsynced).toBe(1);
   });

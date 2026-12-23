@@ -56,15 +56,41 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 
-## Entering weight and reps: `NumberStepper`
+## Entering weight and reps
 
-Hevy uses the system keyboard here, and it's the weakest part of Hevy. Kenko is the strongest, and `NumberStepper` copies it.
+Hevy uses the system keyboard here, and it's the weakest part of Hevy. In lite you load the weight by hand, in 3D, across the full width above the numbers.
+
+### Loading the weight: `LiftStage`
+
+What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts`):
+
+| Equipment | What you see | By hand | With a tap |
+|---|---|---|---|
+| Barbell, EZ bar, unknown | The whole bar with both loaded ends, and a tray of plates under it | Drag a plate on, or pull one off either end | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
+| Bodyweight, dips, pull-ups | No equipment | Nothing | Added weight is typed: tap the number |
+| Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Slide the shelf | Minus and plus, or one on the shelf |
+| Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
+
+- A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
+- The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
+- Nothing on the stage moves when you pick reps.
+- The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
+- Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
+- A dumbbell or kettlebell has no number until it has a weight.
+- Tapping either number opens lite's own number pad, never the system keyboard. The five rep counts are always there. While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
+- The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
+- Opening a set never changes its weight. What no plate covers is kept until you change the load.
+
+### Without 3D: `NumberStepper`
+
+When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The workout deck shows weight and reps big. The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
+- The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
-- For a barbell, draw the bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar. No plate calculator screen and no "per side" caption.
+- For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
@@ -96,7 +122,11 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
 | Pull to refresh, when it triggers | Tick |
 | Switch | Toggle on or toggle off, a tick before Android 14 |
-| Crossing a plate pair (barbell) | Firmer click |
+| Crossing a plate pair (flat barbell) | Firmer click |
+| Picking up or taking off a plate | Tap |
+| A plate you put on lands, one slab on the weight stack | Firmer click |
+| The next dumbbell on the shelf, another bar | Tick |
+| Minus or plus with nothing lighter or heavier left | Reject |
 | Reaching last time's weight | Confirm |
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
@@ -287,7 +317,7 @@ The Hevy import is its own screen: pick the CSV, check the counts (with a switch
 
 - A feed, comment threads, public profiles, share graphics, "suggested athletes" (Hevy).
 - Video, units on every number, long onboarding (JEFIT has 20 onboarding screens).
-- Plate and warm-up calculator screens. Plates show inline under the weight.
+- Plate and warm-up calculator screens. You see the plates while you load them.
 - RPE input for now. It can come back later, asked during rest when your hands are free (Ischys).
 
 ## Code we can reuse
