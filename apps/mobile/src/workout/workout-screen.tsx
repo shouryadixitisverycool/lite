@@ -71,7 +71,7 @@ interface PrMoment {
 
 type SheetState =
   | { kind: "overview" }
-  | { kind: "entry" }
+  | { kind: "entry"; entryId: Uuid }
   | { kind: "set"; setId: Uuid }
   | null;
 
@@ -511,6 +511,11 @@ export function WorkoutScreen({
 
   const labels = entry ? setLabels(entry.sets.map((s) => s.type)) : [];
   const allDone = p.total > 0 && p.toDrop === 0;
+  // By id: the workout can move on under an open drawer.
+  const sheetEntry =
+    sheet?.kind === "entry"
+      ? view.entries.find((e) => e.id === sheet.entryId)
+      : undefined;
   const sheetSet =
     sheet?.kind === "set"
       ? entry?.sets.find((s) => s.id === sheet.setId)
@@ -627,7 +632,7 @@ export function WorkoutScreen({
           <IconButton
             glyph="more"
             label={`${nameOf(entry)} options`}
-            onPress={() => setSheet({ kind: "entry" })}
+            onPress={() => setSheet({ kind: "entry", entryId: entry.id })}
           />
         </View>
       )}
@@ -756,7 +761,12 @@ export function WorkoutScreen({
             label="Add set"
             onPress={() => {
               Haptic.plateOn(0.2);
-              void write((tx) => app.actions.addSet(tx, entry.id, app.newId()));
+              const id = app.newId();
+              void write(
+                (tx) => app.actions.addSet(tx, entry.id, id),
+                // One more after a done set: that's the one you want next.
+                () => done && setAt({ entryId: entry.id, setId: id }),
+              );
             }}
           />
         </ScrollView>
@@ -847,30 +857,30 @@ export function WorkoutScreen({
       />
 
       <Sheet
-        visible={sheet?.kind === "entry" && entry !== undefined}
+        visible={sheetEntry !== undefined}
         onClose={() => setSheet(null)}
-        title={nameOf(entry)}
+        title={nameOf(sheetEntry)}
       >
-        {entry && (
+        {sheetEntry && (
           <>
             <RestPicker
-              value={entry.restSeconds}
+              value={sheetEntry.restSeconds}
               onChange={(restSeconds) =>
                 void write((tx) =>
-                  edits.entryMeta(tx, entry.id, { restSeconds }),
+                  edits.entryMeta(tx, sheetEntry.id, { restSeconds }),
                 )
               }
             />
             <NotesInput
-              value={entry.notes ?? ""}
+              value={sheetEntry.notes ?? ""}
               placeholder="Note"
-              label={`${nameOf(entry)} note`}
+              label={`${nameOf(sheetEntry)} note`}
               drafts={drafts}
               onCommit={(text) =>
                 write(async (tx) => {
                   // Removed while its note was still being typed: nothing to save.
-                  if (!(await tx.getEntry(entry.id))) return;
-                  await edits.entryMeta(tx, entry.id, {
+                  if (!(await tx.getEntry(sheetEntry.id))) return;
+                  await edits.entryMeta(tx, sheetEntry.id, {
                     notes: cleanNotes(text),
                   });
                 })
@@ -880,10 +890,10 @@ export function WorkoutScreen({
               glyph="trash"
               label="Remove"
               danger
-              accessibilityLabel={`Remove ${nameOf(entry)}`}
+              accessibilityLabel={`Remove ${nameOf(sheetEntry)}`}
               onPress={() => {
                 setSheet(null);
-                void removeEntry(entry);
+                void removeEntry(sheetEntry);
               }}
             />
           </>

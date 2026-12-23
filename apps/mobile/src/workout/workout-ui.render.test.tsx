@@ -717,6 +717,23 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("tab", { name: BENCH_NAME }));
     expect(screen.getByRole("tab", { name: BENCH_NAME })).toBeSelected();
     expect(button("Set 2 not done")).toBeTruthy();
+
+    // One more there is the one in front, not Undo.
+    await fireEvent.press(button("Add set"));
+    expect(
+      await screen.findByRole("button", { name: "Set 3 done" }),
+    ).toBeTruthy();
+  });
+
+  it("keeps an exercise's options open when the workout moves on under them", async () => {
+    await open();
+    await fireEvent.press(button("Set 2 done"));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    await fireEvent.press(button("Set 3 done"));
+    await screen.findByRole("button", { name: "Set 3 not done" });
+    await fireEvent.press(button(`${BENCH_NAME} options`));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(button(`Remove ${BENCH_NAME}`)).toBeTruthy();
   });
 
   it("asks before removing an exercise with logged sets", async () => {
