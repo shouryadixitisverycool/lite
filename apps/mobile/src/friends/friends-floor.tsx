@@ -12,11 +12,12 @@ import { useWindowDimensions, View } from "react-native";
 import { people, type Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
 import { castCrew } from "@/stage/people";
+import { figureSpec } from "@/stage/person-figure";
 import { StageBox } from "@/stage/stage-box";
 import { useRoom } from "@/stage/use-room";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
-import { friendLifting, friendSpec, mostWorked } from "./figure";
+import { friendLifting, mostWorked } from "./figure";
 import { floorOf, inOrder, MORE_WIDTH } from "./floor-plan";
 
 const HEIGHT = 226;
@@ -64,7 +65,7 @@ export function FriendsFloor({
           id,
           person,
           at: [plan.spots[i]?.x ?? 0, 0] as const,
-          ...friendSpec(figure, f.activity.kind === "training_now"),
+          ...figureSpec(figure, f.activity.kind === "training_now"),
         };
       }),
       camera: { ...plan.camera, pitch: 0.16 },

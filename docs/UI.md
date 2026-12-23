@@ -219,10 +219,12 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## A finished workout
 
+- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
 
 ## Progress
 
+- An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, you stand (`shownMoveFor` in `src/stage/moves.ts`), so you never show something else than the instructions. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
 

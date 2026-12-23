@@ -1,7 +1,36 @@
 import { LIBRARY_EXERCISES, MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { rigFor } from "../iron/load";
-import { moveFor, moveOf, ownMoveFor, swapTool, toolFor } from "./moves";
+import {
+  moveFor,
+  moveOf,
+  ownMoveFor,
+  shownMoveFor,
+  swapTool,
+  toolFor,
+} from "./moves";
+
+it("shows how an exercise goes only when its name says", () => {
+  const shown = (name: string) => {
+    const e = LIBRARY_EXERCISES.find((x) => x.name === name);
+    if (!e) throw new Error(name);
+    return shownMoveFor(e, rigFor(e.equipment, "kg", e.kind));
+  };
+  expect(shown("Barbell Squat")).toBe("squat");
+  expect(shown("Pullups")).toBe("pullup");
+  // In a workout these get the closest move for their muscle.
+  expect(shown("Atlas Stones")).toBeNull();
+  expect(shown("90/90 Hamstring")).toBeNull();
+  // Every known move is the one the workout shows too.
+  for (const e of LIBRARY_EXERCISES) {
+    const rig = rigFor(e.equipment, "kg", e.kind);
+    const move = shownMoveFor(e, rig);
+    if (move)
+      expect(move, e.name).toBe(
+        rig.kind === "body" ? ownMoveFor(e) : moveFor(e),
+      );
+  }
+});
 
 describe("exercise names", () => {
   it.each([

@@ -8,7 +8,7 @@ import { people, type Scene } from "@/stage/engine";
 import { figureLoad } from "@/stage/figure-load";
 import { bestSide, heatForExercise, yawFor } from "@/stage/heat";
 import { isLow, moveFor, moveOf, ownMoveFor, toolFor } from "@/stage/moves";
-import { castCrew } from "@/stage/people";
+import { ME, me } from "@/stage/people";
 import { TurnArea } from "@/stage/turn-area";
 import { useRoom } from "@/stage/use-room";
 import { Text, themedStyles } from "@/ui/theme";
@@ -19,11 +19,6 @@ const NAMES = 0.4;
 
 /** The 3D draws on its own thread. By now the weight you replaced is gone, so the names don't land on it. */
 const CLEARED_MS = 80;
-
-const ME = "me";
-
-/** Everything about how you look comes from here. Nobody can choose yet, so it's what the first person gets. */
-const me = () => castCrew(ME, []).get(ME);
 
 /** The scene for a StageBox. Null when the equipment is there instead. */
 export function useLiftScene({
@@ -79,8 +74,7 @@ export function useLiftScene({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => people.wake(), [setId]);
   return useMemo(() => {
-    const person = me();
-    if (!on || !person) return null;
+    if (!on) return null;
     const low = !resting && isLow(move);
     const tall = resting ? 1.95 : (moveOf(move).tall ?? 1.95);
     return {
@@ -88,7 +82,7 @@ export function useLiftScene({
       figures: [
         {
           id: ME,
-          person,
+          person: me(),
           at: [0, 0],
           // At rest you face whichever way shows the muscles just worked.
           yaw: resting

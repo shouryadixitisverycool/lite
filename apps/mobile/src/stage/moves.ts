@@ -1031,32 +1031,53 @@ function named(
   return exercise.name.toLowerCase() + part;
 }
 
-/** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
-export function moveFor(
-  exercise:
-    | Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">
-    | null
-    | undefined,
-): MoveName {
-  if (!exercise) return "idle";
+type Named = Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">;
+
+function byName(exercise: Named): MoveName | null {
   if (exercise.kind === "distanceDuration") return "run";
   const name = named(exercise);
-  for (const [rule, move] of RULES) if (rule.test(name)) return move;
-  return BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+  return RULES.find(([rule]) => rule.test(name))?.[1] ?? null;
 }
 
-/** The same for a lift with your own weight, so without a bar, a bench press or a machine. */
-export function ownMoveFor(
-  exercise: Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">,
-): MoveName {
-  const name = named(exercise);
-  for (const [rule, move] of OWN_RULES) if (rule.test(name)) return move;
-  const move = moveFor(exercise);
+/** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
+export function moveFor(exercise: Named | null | undefined): MoveName {
+  if (!exercise) return "idle";
+  return (
+    byName(exercise) ?? BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle"
+  );
+}
+
+/** `move` without a bar, a bench press or a machine, if it has a form like that. */
+function withoutWeight(move: MoveName): MoveName | null {
   if (move === "squat") return "airsquat";
   if (move === "hinge") return "airhinge";
-  if (OWN_MOVES.has(move)) return move;
-  return OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+  return OWN_MOVES.has(move) ? move : null;
 }
+
+function ownByName(exercise: Named): MoveName | null {
+  const name = named(exercise);
+  const own = OWN_RULES.find(([rule]) => rule.test(name))?.[1];
+  if (own) return own;
+  const move = byName(exercise);
+  return move && withoutWeight(move);
+}
+
+/** The same for a lift with your own weight. */
+export function ownMoveFor(exercise: Named): MoveName {
+  return (
+    ownByName(exercise) ??
+    withoutWeight(moveFor(exercise)) ??
+    OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ??
+    "idle"
+  );
+}
+
+/**
+ * The move for showing how an exercise goes. Null when its name doesn't say, as
+ * a guess from the muscle would show something else than its instructions.
+ */
+export const shownMoveFor = (exercise: Named, rig: Rig): MoveName | null =>
+  rig.kind === "body" ? ownByName(exercise) : byName(exercise);
 
 /** Whether someone is down on the floor or a bench, so wide and not tall. */
 export const isLow = (move: MoveName) => (moveOf(move).tall ?? 2) < 1.4;

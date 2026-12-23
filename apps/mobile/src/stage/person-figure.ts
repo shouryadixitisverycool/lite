@@ -1,0 +1,108 @@
+// Someone doing a lift, or standing with the muscles they worked lit up.
+import { type ExerciseItem, gramsToUnit, type WeightUnit } from "@lite/core";
+import { loadBar, rigFor } from "../iron/load";
+import type { FigureLoad, FigureSpec, Heat } from "./engine";
+import { figureLoad } from "./figure-load";
+import { bestSide, heatForExercise, yawFor } from "./heat";
+import {
+  type MoveName,
+  moveFor,
+  ownMoveFor,
+  shownMoveFor,
+  type Tool,
+  toolFor,
+} from "./moves";
+
+type Exercise = Pick<
+  ExerciseItem,
+  "name" | "kind" | "equipment" | "primaryMuscles" | "secondaryMuscles"
+>;
+
+export interface PersonFigure {
+  move: MoveName;
+  /** Repeats the move. If not, they stand. */
+  lifting: boolean;
+  heat: Heat;
+  tool: Tool;
+  load: FigureLoad | undefined;
+  /** The set they last did. Null when it isn't about one. */
+  setId: string | null;
+}
+
+export const standing = (heat: Heat): PersonFigure => ({
+  move: "idle",
+  lifting: false,
+  heat,
+  tool: "none",
+  load: undefined,
+  setId: null,
+});
+
+/** Doing a set of an exercise, or standing with its muscles when nobody knows how it goes. */
+export function doingSet(
+  exercise: Exercise,
+  set: { id: string; weightG: number | null },
+  unit: WeightUnit,
+): PersonFigure {
+  const rig = rigFor(exercise.equipment, unit, exercise.kind);
+  const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
+  const grams = Math.max(0, set.weightG ?? 0);
+  const still = { ...standing(heatForExercise(exercise)), setId: set.id };
+  if (move === "idle") return still;
+  return {
+    ...still,
+    move,
+    lifting: true,
+    tool: toolFor(rig),
+    load: figureLoad({
+      plates:
+        rig.kind === "bar"
+          ? loadBar(gramsToUnit(grams, unit), rig.bars, unit).plates
+          : [],
+      unit,
+      ez: rig.kind === "bar" && rig.ez === true,
+      grams,
+    }),
+  };
+}
+
+/** Showing how an exercise goes, with a light weight. */
+export function showing(exercise: Exercise, unit: WeightUnit): PersonFigure {
+  const rig = rigFor(exercise.equipment, unit, exercise.kind);
+  const move = shownMoveFor(exercise, rig);
+  const still = standing(heatForExercise(exercise));
+  if (!move || move === "idle") return still;
+  return {
+    ...still,
+    move,
+    lifting: true,
+    tool: toolFor(rig),
+    load: figureLoad({
+      plates: rig.kind === "bar" ? [unit === "kg" ? 10 : 25] : [],
+      unit,
+      ez: rig.kind === "bar" && rig.ez === true,
+      grams: 10_000,
+    }),
+  };
+}
+
+/** How they stand in a scene, with the muscles that worked towards you. */
+export const figureSpec = (
+  f: PersonFigure,
+  training: boolean,
+): Pick<
+  FigureSpec,
+  "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
+> => ({
+  move: f.move,
+  motion: f.lifting ? "reps" : "still",
+  yaw: f.lifting
+    ? yawFor(f.move, f.heat)
+    : bestSide(f.heat) === "back"
+      ? Math.PI - 0.3
+      : -0.2,
+  heat: f.heat,
+  tool: f.tool,
+  load: f.load,
+  ring: training ? { progress: 1, tone: "heat", pulse: true } : null,
+});

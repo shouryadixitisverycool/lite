@@ -16,7 +16,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Moment, ReachedPlates } from "@/achievements/components";
@@ -49,6 +49,11 @@ import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction, notify } from "@/settings/confirm";
+import { useGlWorks } from "@/stage/gl-support";
+import { heatForExercise } from "@/stage/heat";
+import { me } from "@/stage/people";
+import { standing } from "@/stage/person-figure";
+import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -153,6 +158,7 @@ export default function SelfWorkoutScreen() {
     };
   }, []);
   const drafts = useDrafts();
+  const works = useGlWorks();
   // The title as typed, so "Save as routine" names the routine what the field shows.
   const titleDraft = useRef<string | null>(null);
 
@@ -352,11 +358,14 @@ export default function SelfWorkoutScreen() {
               />
             </View>
           </View>
-          {muscles.length > 0 && (
-            <Text role="small" style={styles.pad}>
-              {muscles}
-            </Text>
-          )}
+          {muscles.length > 0 &&
+            (works ? (
+              <Worked muscles={data.primaryMuscles} />
+            ) : (
+              <Text role="small" style={styles.pad}>
+                {muscles}
+              </Text>
+            ))}
           {data.reactions.length > 0 && (
             <View style={[styles.pad, styles.reactions]}>
               {groupByEmoji(data.reactions).map((g) => (
@@ -585,6 +594,33 @@ function Dial(props: { startMinute: number; minutes: number }) {
       </Text>
       <Text role="minimum">{centre.unit}</Text>
     </View>
+  );
+}
+
+/** You, with the muscles you trained lit up and their names beside you. */
+function Worked({ muscles }: { muscles: readonly string[] }) {
+  // The list is new after every read of the workout, but says the same.
+  const key = muscles.join();
+  const figure = useMemo(
+    () =>
+      standing(
+        heatForExercise({
+          primaryMuscles: key.split(","),
+          secondaryMuscles: [],
+        }),
+      ),
+    [key],
+  );
+  return (
+    <PersonPanel
+      testID="worked-figure"
+      person={me()}
+      figure={figure}
+      label="Turn around"
+    >
+      <Text role="small">Worked</Text>
+      <Text role="heading">{muscleTags(muscles, 6).join(", ")}</Text>
+    </PersonPanel>
   );
 }
 
