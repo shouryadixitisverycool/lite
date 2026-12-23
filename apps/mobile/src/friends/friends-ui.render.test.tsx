@@ -2010,6 +2010,40 @@ describe("friends and live follow-along", () => {
         expect(dismiss).not.toHaveBeenCalled();
       });
 
+      it("keeps what you typed next, and what you typed before another invite covered it", async () => {
+        const field = () => screen.findByLabelText("Invite link or code");
+        await open("/friends");
+        await act(async () => appRouter.push("/add-friend"));
+        let release = () => {};
+        net.server.holdAccept = new Promise((r) => {
+          release = r;
+        });
+        await fireEvent.changeText(
+          await field(),
+          `${SERVER_URL}/i/${INVITE_TOKEN}`,
+        );
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Accept invite" }),
+        );
+        await fireEvent.changeText(await field(), "another");
+        await act(async () => release());
+        expect(
+          await screen.findByText("You and Sam are now friends"),
+        ).toBeTruthy();
+        expect((await field()).props.value).toBe("another");
+
+        await act(async () =>
+          appRouter.push(
+            `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+          ),
+        );
+        await waitFor(() =>
+          expect(screen.queryByLabelText("Invite link or code")).toBeNull(),
+        );
+        await act(async () => appRouter.back());
+        expect((await field()).props.value).toBe("another");
+      });
+
       it("lets them stand there a moment, then buzzes when your hands meet", async () => {
         jest
           .spyOn(AccessibilityInfo, "isReduceMotionEnabled")

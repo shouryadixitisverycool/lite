@@ -61,6 +61,7 @@ export default function AddFriendSheet() {
     scroll.current.scrollTo({ y: 0 });
     AccessibilityInfo.announceForAccessibility(nowFriends(f));
   };
+  const form = useAccept(meet);
   const close = () => router.back();
   return (
     <Modal
@@ -120,7 +121,7 @@ export default function AddFriendSheet() {
             <View style={who === "new" ? null : styles.gone}>
               <ServerInviteCard />
             </View>
-            <AcceptCard onAccepted={meet} onGrow={toEnd} />
+            <AcceptCard form={form} onGrow={toEnd} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -274,23 +275,22 @@ function ServerInviteCard() {
   );
 }
 
-function AcceptCard({
-  onAccepted,
-  onGrow,
-}: {
-  onAccepted: (friend: Friend) => void;
-  /** Who it's from, or what went wrong, just took up more room. */
-  onGrow: () => void;
-}) {
-  const styles = useStyles();
+/** The invite you paste. It lives in the sheet, because Android drops what's in a covered one. */
+function useAccept(onAccepted: (friend: Friend) => void) {
   const app = useAppStore();
   const [input, setInput] = useState("");
+  const latest = useRef("");
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const pasted = parseFriendInviteInput(input, app.session.serverUrl);
   const inviter = useInviter(pasted.ok ? pasted.token : null);
+  const change = (text: string) => {
+    latest.current = text;
+    setInput(text);
+    setError(null);
+  };
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
@@ -301,11 +301,26 @@ function AcceptCard({
     void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
-      if (!r.ok) return setError(r.message);
-      setInput("");
-      onAccepted(r.friend);
+      // The answer is about this one, not what you've typed since.
+      const same = latest.current === input;
+      if (r.ok) {
+        if (same) change("");
+        onAccepted(r.friend);
+      } else if (same) setError(r.message);
     });
   };
+  return { input, change, busy, error, inviter, accept };
+}
+
+function AcceptCard({
+  form: { input, change, busy, error, inviter, accept },
+  onGrow,
+}: {
+  form: ReturnType<typeof useAccept>;
+  /** Who it's from, or what went wrong, just took up more room. */
+  onGrow: () => void;
+}) {
+  const styles = useStyles();
   const height = useRef(0);
   return (
     <Section
@@ -321,10 +336,7 @@ function AcceptCard({
       </Text>
       <TextField
         value={input}
-        onChangeText={(t) => {
-          setInput(t);
-          setError(null);
-        }}
+        onChangeText={change}
         accessibilityLabel="Invite link or code"
         autoCapitalize="none"
         autoCorrect={false}
