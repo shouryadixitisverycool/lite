@@ -15,10 +15,16 @@ import type { Person } from "./people";
 
 const director = new Director([iron, people], glFailed);
 
-/** Gets the 3D ready for its first person, so they show at once when they come. */
-export function warmUp(person: Person): (() => void) | undefined {
-  if (!people.warm(person)) return;
-  return director.whenShown(() => people.rehearse(person));
+/**
+ * Gets the 3D ready for its first person, so they show at once when they come.
+ * What's on stage now goes first, also when the GL view isn't there yet.
+ */
+export function warmUp(person: Person): () => void {
+  let stop = director.whenShown(() => {
+    if (people.warm(person))
+      stop = director.whenShown(() => people.rehearse(person));
+  });
+  return () => stop();
 }
 
 /** The box whose things are on stage. The next screen can take over before the last one lets go. */

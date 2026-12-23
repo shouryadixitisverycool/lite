@@ -13,7 +13,9 @@ const BELOW = 0.19;
 const ABOVE = 0.09;
 const STANDING = 1.95;
 /** Metres from end to end of the bar in someone's hands, and a little air. */
-const BAR = 2;
+const BAR = 1.9;
+/** The same from the side: big plates, and the bar held out in front. */
+const PLATES = 0.76;
 /** How far a few people may spread out, or two would stand in opposite corners. */
 const LOOSE = 1.25;
 const TOP = 4;
@@ -36,12 +38,13 @@ export function inOrder(friends: readonly FriendOverview[]): {
 
 type Doing = Pick<PersonFigure, "move" | "tool">;
 
-/** Metres of floor. Lying down or reaching out takes more than standing, and so does a bar seen from the front. */
+/** Metres of floor. Lying down or reaching out takes more than standing, and so does a bar. */
 export function roomFor({ move, tool }: Doing): number {
   if (isLow(move)) return 1.9;
   if (move === "idle") return 0.8;
   const { wide = 1.2, yaw } = moveOf(move);
-  return Math.max(wide, tool === "bar" ? BAR * Math.abs(Math.cos(yaw)) : 0);
+  const bar = BAR * Math.abs(Math.cos(yaw)) + PLATES * Math.abs(Math.sin(yaw));
+  return Math.max(wide, tool === "bar" ? bar : 0);
 }
 
 /**
