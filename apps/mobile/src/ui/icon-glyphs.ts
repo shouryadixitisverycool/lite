@@ -14,6 +14,7 @@ export const glyphs = {
   arrow_upward: 0xe5d8,
   backspace: 0xe14a,
   check: 0xe668,
+  chevron_left: 0xe5cb,
   chevron_right: 0xe5cc,
   close: 0xe5cd,
   fitness_center: 0xeb43,
