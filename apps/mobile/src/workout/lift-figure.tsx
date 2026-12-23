@@ -1,29 +1,21 @@
 // You, doing the exercise, with the muscles it works lit up. It takes the
 // place of the equipment.
 import { muscleLabel, type WeightUnit } from "@lite/core";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Rig } from "@/iron/load";
-import { kettleColor, plateSpec } from "@/iron/plates";
-import { usePan } from "@/iron/use-pan";
-import { type FigureLoad, people, type Scene } from "@/stage/engine";
+import { people, type Scene } from "@/stage/engine";
+import { figureLoad } from "@/stage/figure-load";
 import { bestSide, heatForExercise, yawFor } from "@/stage/heat";
 import { isLow, moveFor, moveOf, ownMoveFor, toolFor } from "@/stage/moves";
 import { castCrew } from "@/stage/people";
+import { TurnArea } from "@/stage/turn-area";
 import { useRoom } from "@/stage/use-room";
-import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import type { Lift } from "./lift-stage";
 
-/** Radians a point of drag turns you. */
-const TURN = 0.0125;
 /** How much of the width the names get. */
 const NAMES = 0.4;
-
-/** The biggest plate's radius, in metres. */
-const PLATE = 0.225;
-/** This heavy, a dumbbell or kettlebell is as big as it's drawn. */
-const BIG_G = 40_000;
 
 /** The 3D draws on its own thread. By now the weight you replaced is gone, so the names don't land on it. */
 const CLEARED_MS = 80;
@@ -62,15 +54,13 @@ export function useLiftScene({
   const exercise = { name, primaryMuscles, kind: kind ?? "" };
   const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
   const load = useMemo(
-    (): FigureLoad => ({
-      plates: plates.map((v) => {
-        const { r, t, color } = plateSpec(v, unit);
-        return { r: r * PLATE, t: t * 0.16, color };
+    () =>
+      figureLoad({
+        plates,
+        unit,
+        ez: rig.kind === "bar" && rig.ez === true,
+        grams,
       }),
-      ez: rig.kind === "bar" && rig.ez === true,
-      heavy: Math.min(1, grams / BIG_G),
-      color: kettleColor(grams / 1000),
-    }),
     [plates, unit, rig, grams],
   );
   // The lists are new after every read of the workout, but say the same.
@@ -129,12 +119,10 @@ export function useLiftScene({
 export function FigureControls({
   lift,
   locked,
-  origin,
 }: {
   lift: Lift;
   /** A touch does something else now, so it can't turn you too. */
   locked: boolean;
-  origin: RefObject<{ x: number; y: number }>;
 }) {
   const styles = useStyles();
   const [cleared, setCleared] = useState(false);
@@ -142,21 +130,6 @@ export function FigureControls({
     const t = setTimeout(() => setCleared(true), CLEARED_MS);
     return () => clearTimeout(t);
   }, []);
-  const last = useRef(0);
-  const drag = usePan({
-    origin,
-    axis: "x",
-    onStart: ({ dx }) => {
-      last.current = dx;
-    },
-    onMove: ({ dx }) => {
-      people.spinBy(ME, (dx - last.current) * TURN);
-      last.current = dx;
-    },
-    onEnd: ({ vx }, cancelled) => {
-      people.release(ME, cancelled ? 0 : vx * 1000 * TURN);
-    },
-  });
   const names = (muscles: readonly string[]) =>
     muscles.map(muscleLabel).join(", ");
   const primary = names(lift.primaryMuscles);
@@ -187,16 +160,7 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      {!locked && (
-        <View {...drag} style={styles.body}>
-          <Pressable
-            style={styles.fill}
-            onPress={() => people.flip(ME)}
-            accessibilityRole="button"
-            accessibilityLabel="Turn around"
-          />
-        </View>
-      )}
+      {!locked && <TurnArea id={ME} label="Turn around" style={styles.body} />}
     </>
   );
 }
@@ -218,5 +182,4 @@ const useStyles = themedStyles((c) => ({
     left: `${NAMES * 100}%`,
     right: 0,
   },
-  fill: { flex: 1 },
 }));

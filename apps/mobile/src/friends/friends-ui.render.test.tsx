@@ -41,6 +41,7 @@ import {
   Share,
   StyleSheet,
 } from "react-native";
+import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -506,9 +507,9 @@ function installFakeServer() {
   };
 }
 
-/** The opacity of the closest ancestor of `text` that sets one. */
+/** The opacity of the closest ancestor of the last `text` that sets one. */
 function opacityAround(text: string): unknown {
-  let node = screen.getByText(text).parent;
+  let node = screen.getAllByText(text).at(-1)?.parent ?? null;
   while (node) {
     const style = StyleSheet.flatten(node.props.style) as
       | { opacity?: unknown }
@@ -702,8 +703,9 @@ describe("friends and live follow-along", () => {
       screen.getByText("20 min").props.accessibilityLiveRegion,
     ).toBeUndefined();
     expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
-    expect(screen.getByText("Barbell Squat")).toBeTruthy();
-    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
+    // Once beside Mira's figure and once in the list, where both sets are.
+    expect(screen.getAllByText("Barbell Squat")).toHaveLength(2);
+    expect(screen.getAllByText("80 kg × 5")).toHaveLength(3);
 
     // Mira logs a set. The server nudges over /v1/live and the app pulls.
     const live = net.server.workouts[0];
@@ -713,7 +715,7 @@ describe("friends and live follow-along", () => {
     );
     live.updatedAt = ago(0);
     await net.changed(MIRA);
-    expect(await screen.findByText("85 kg × 3")).toBeTruthy();
+    expect(await screen.findAllByText("85 kg × 3")).toHaveLength(2);
     expect(screen.getByLabelText("New best")).toBeTruthy();
     expect(screen.getByText("3 sets")).toBeTruthy();
 
@@ -749,7 +751,7 @@ describe("friends and live follow-along", () => {
       live.updatedAt = ago(0);
       const timing = jest.spyOn(Animated, "timing");
       await net.changed(MIRA);
-      expect(await screen.findByText("85 kg × 3")).toBeTruthy();
+      expect(await screen.findAllByText("85 kg × 3")).toHaveLength(2);
       expect(opacityAround("85 kg × 3")).toBe(start);
       // The preset mocks the native driver, so the value never moves in
       // tests. Check that the fade started instead.
@@ -1797,6 +1799,97 @@ describe("friends and live follow-along", () => {
         .all(USER_ID) as { name: string }[];
       expect(routines.map((r) => r.name)).toEqual(["Push"]);
       await waitFor(() => expect(net.pushedEntities).toContain("routine"));
+    });
+
+    describe("in 3D", () => {
+      const floor = (name: string | RegExp) =>
+        screen.findByRole("button", { name });
+
+      it("stands whoever is training first, then whoever trained last, and counts the rest", async () => {
+        const squat = exerciseId("Barbell Squat");
+        ["Ana", "Ben", "Cleo"].forEach((displayName, i) => {
+          const userId = nextUuid();
+          net.server.owners.push({
+            userId,
+            self: false,
+            displayName,
+            friendsSince: null,
+          });
+          net.server.workouts.push(
+            finished(
+              userId,
+              "Legs",
+              2 + i,
+              Array.from({ length: 6 }, () => [squat, 80, 5]),
+            ),
+          );
+        });
+        const router = await open("/friends");
+        await floor("Mira, training now, Barbell Squat");
+        expect(
+          screen
+            .getAllByRole("button", { name: /, training now,| lately$/ })
+            .map((b) => String(b.props.accessibilityLabel).split(",")[0]),
+        ).toEqual(["Mira", "Jun", "Ana", "Ben"]);
+        expect(screen.getByLabelText("1 more below")).toBeTruthy();
+        await fireEvent.press(await floor(/^Jun, trained .* lately$/));
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/friend/${JUN}`),
+        );
+      });
+
+      it("opens the workout of someone training, with their latest set", async () => {
+        const router = await open("/friends");
+        await fireEvent.press(await floor("Mira, training now, Barbell Squat"));
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/friend-workout/${MIRA_WORKOUT}`),
+        );
+        expect(await screen.findByText("Latest set")).toBeTruthy();
+        expect(
+          screen.getByRole("button", {
+            name: /^Turn Mira around\. Lit up: .*Quadriceps/,
+          }),
+        ).toBeTruthy();
+      });
+
+      it("has no figure on a finished workout", async () => {
+        await open(`/friend-workout/${JUN_WORKOUT}`);
+        expect(await screen.findByText("Zercher carry")).toBeTruthy();
+        expect(screen.queryByText("Latest set")).toBeNull();
+        expect(screen.queryByTestId("friend-panel")).toBeNull();
+      });
+
+      it("says what a friend trained lately on their page", async () => {
+        await open(`/friend/${JUN}`);
+        expect(await screen.findByText("Trained lately")).toBeTruthy();
+        expect(
+          screen.getByRole("button", {
+            name: /^Turn Jun around\. Lit up: .*Chest/,
+          }),
+        ).toBeTruthy();
+      });
+
+      it("leaves the figures out when 3D doesn't work", async () => {
+        jest.spyOn(console, "warn").mockImplementation(() => {});
+        await act(async () => glFailed(new Error("no GL")));
+        try {
+          await open("/friends");
+          expect(await screen.findByText("Training now")).toBeTruthy();
+          expect(screen.queryByTestId("friends-floor")).toBeNull();
+          await act(async () => appRouter.push(`/friend/${JUN}`));
+          expect(await screen.findByText("Best lifts")).toBeTruthy();
+          expect(screen.queryByTestId("friend-panel")).toBeNull();
+          await act(async () =>
+            appRouter.push(`/friend-workout/${MIRA_WORKOUT}`),
+          );
+          expect(
+            await screen.findByLabelText("Legs, training now"),
+          ).toBeTruthy();
+          expect(screen.queryByTestId("friend-panel")).toBeNull();
+        } finally {
+          await act(async () => forgetGlFailure());
+        }
+      });
     });
 
     it("opens a friend's profile with streak, calendar, best lifts and paged history", async () => {

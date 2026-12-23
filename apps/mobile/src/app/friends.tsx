@@ -1,4 +1,5 @@
 import {
+  type FriendBodies,
   type FriendOverview,
   type FriendPrSet,
   type FriendsOverview,
@@ -6,6 +7,7 @@ import {
   type GroupActivityLeaderboard,
   type IncomingActivity,
   type RecentFriendActivity,
+  readFriendBodies,
   readFriendsOverview,
   readGroupActivityLeaderboard,
   readIncomingActivity,
@@ -51,6 +53,7 @@ import {
   TagRow,
 } from "@/friends/components";
 import { seedFakeFriends } from "@/friends/dev-seed";
+import { FriendsFloor } from "@/friends/friends-floor";
 import {
   dayLetters,
   durationLabel,
@@ -93,6 +96,7 @@ type Tab = "overview" | "activity";
 
 interface Loaded {
   overview: FriendsOverview;
+  bodies: FriendBodies;
   incoming: IncomingActivity;
   activity: RecentFriendActivity;
   board: GroupActivityLeaderboard;
@@ -140,6 +144,7 @@ export default function FriendsScreen() {
     return app.store
       .read(async (db) => ({
         overview: await readFriendsOverview(db, { nowMs }),
+        bodies: await readFriendBodies(db, { nowMs }),
         incoming: await readAllNew(db, app.ownerId),
         activity: await readRecentFriendActivity(db, {
           nowMs,
@@ -292,6 +297,14 @@ export default function FriendsScreen() {
         <EmptyState onAdd={() => router.push("/add-friend")} />
       ) : (
         <>
+          <FriendsFloor
+            friends={friends}
+            bodies={view.bodies}
+            selfId={app.ownerId}
+            unit={app.weightUnit}
+            onWorkout={openWorkout}
+            onProfile={openProfile}
+          />
           <Segmented
             label="Friends view"
             value={tab}

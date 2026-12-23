@@ -1,7 +1,9 @@
 import {
+  type FriendBodies,
   type FriendWorkoutDetail,
   type FriendWorkoutDetailEntry,
   type ReactionEmoji,
+  readFriendBodies,
   readFriendWorkoutDetail,
   readWorkoutSocial,
   resolveExerciseName,
@@ -41,6 +43,8 @@ import {
   WorkoutReactions,
 } from "@/friends/components";
 import { useCopyFriendWorkout } from "@/friends/copy";
+import { friendLifting } from "@/friends/figure";
+import { FriendPanel } from "@/friends/friend-panel";
 import {
   durationLabel,
   elapsedLabel,
@@ -59,6 +63,7 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -70,6 +75,8 @@ const LIVE_CLOCK_MS = 30_000;
 
 interface Loaded {
   detail: FriendWorkoutDetail | null;
+  /** Only while they're training. */
+  bodies: FriendBodies | null;
   /** Reactions and comments, with everyone's name. */
   social: WorkoutSocialView | null;
   nowMs: number;
@@ -109,15 +116,27 @@ export default function FriendWorkoutScreen() {
     const nowMs = Date.now();
     const ticket = ++latest.current;
     return app.store
-      .read(async (db) => ({
-        detail: await readFriendWorkoutDetail(db, { workoutId: id, nowMs }),
-        social: await readWorkoutSocial(db, {
+      .read(async (db) => {
+        const detail = await readFriendWorkoutDetail(db, {
           workoutId: id,
-          viewerId: app.ownerId,
-        }),
-      }))
+          nowMs,
+        });
+        return {
+          detail,
+          bodies: detail?.isTrainingNow
+            ? await readFriendBodies(db, {
+                nowMs,
+                friendId: detail.owner.userId,
+              })
+            : null,
+          social: await readWorkoutSocial(db, {
+            workoutId: id,
+            viewerId: app.ownerId,
+          }),
+        };
+      })
       .then(
-        ({ detail, social }) => {
+        ({ detail, bodies, social }) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
           setView((prev) => {
@@ -125,7 +144,7 @@ export default function FriendWorkoutScreen() {
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            return { detail, social, nowMs, fresh };
+            return { detail, bodies, social, nowMs, fresh };
           });
         },
         (e: unknown) => {
@@ -171,6 +190,7 @@ export default function FriendWorkoutScreen() {
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const works = useGlWorks();
   const unposted = useUnposted().filter((c) => c.workoutId === id);
 
   const onRefresh = () => {
@@ -194,7 +214,7 @@ export default function FriendWorkoutScreen() {
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
   if (view === undefined) return header;
-  const { detail, social, nowMs, fresh } = view;
+  const { detail, bodies, social, nowMs, fresh } = view;
   const reactions = social?.reactions ?? [];
   if (awaiting)
     return (
@@ -257,6 +277,14 @@ export default function FriendWorkoutScreen() {
           />
         }
       >
+        {works && bodies && (
+          <LatestSet
+            detail={detail}
+            bodies={bodies}
+            selfId={app.ownerId}
+            unit={app.weightUnit}
+          />
+        )}
         <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
         <WorkoutReactions
           summary={summarize(null)}
@@ -345,6 +373,38 @@ export default function FriendWorkoutScreen() {
       </ScrollView>
       {social && <CommentBar social={social} onChanged={refresh} />}
     </KeyboardAvoidingView>
+  );
+}
+
+/** The friend, doing the lift of their latest set. Nothing until they log one. */
+function LatestSet({
+  detail,
+  bodies,
+  selfId,
+  unit,
+}: {
+  detail: FriendWorkoutDetail;
+  bodies: FriendBodies;
+  selfId: string;
+  unit: WeightUnit;
+}) {
+  const body = bodies.bodies[detail.owner.userId];
+  const lift = body?.lift;
+  // Two phones can each have a workout open. The figure is in the newest.
+  if (!lift || lift.workoutId !== detail.workout.id) return null;
+  const value = setValueLabel(lift.set, unit);
+  return (
+    <FriendPanel
+      owner={detail.owner}
+      bodies={bodies}
+      selfId={selfId}
+      figure={friendLifting(body, unit)}
+      training
+    >
+      <Text role="small">Latest set</Text>
+      <Text role="heading">{lift.exercise.name}</Text>
+      {value ? <Text>{value}</Text> : null}
+    </FriendPanel>
   );
 }
 

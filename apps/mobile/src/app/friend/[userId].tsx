@@ -2,6 +2,8 @@ import {
   type FriendProfile,
   type FriendWorkoutCursor,
   type FriendWorkoutSummary,
+  muscleLabel,
+  readFriendBodies,
   readFriendProfile,
   readFriendWorkouts,
   resolveExerciseName,
@@ -30,6 +32,8 @@ import {
   StatRow,
   TagRow,
 } from "@/friends/components";
+import { friendAtRest, mostWorked } from "@/friends/figure";
+import { FriendPanel } from "@/friends/friend-panel";
 import {
   clockLabel,
   durationLabel,
@@ -51,6 +55,7 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
+import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -88,13 +93,20 @@ export default function FriendProfileScreen() {
   const [menu, setMenu] = useState(false);
 
   const read = useCallback(
-    (db: SqlDatabase, nowMs: number) =>
-      readFriendProfile(db, {
+    async (db: SqlDatabase, nowMs: number) => {
+      const profile = await readFriendProfile(db, {
         friendId: userId,
         nowMs,
         limit: PAGE,
         calendarDays: CALENDAR_DAYS,
-      }),
+      });
+      return (
+        profile && {
+          ...profile,
+          bodies: await readFriendBodies(db, { nowMs, friendId: userId }),
+        }
+      );
+    },
     [userId],
   );
   const { data, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
@@ -103,6 +115,7 @@ export default function FriendProfileScreen() {
   });
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
+  const works = useGlWorks();
 
   const goToFriends = () => router.dismissTo("/friends");
   // Leave as soon as the server agrees. The sync that follows would turn this
@@ -219,6 +232,19 @@ export default function FriendProfileScreen() {
   const since = data.owner.friendsSince
     ? monthYear(data.owner.friendsSince)
     : "";
+  const figure = friendAtRest(data.bodies.bodies[userId]);
+  const worked = mostWorked(figure.heat).map(muscleLabel).join(", ");
+  const about = (
+    <>
+      <Text role="title" numberOfLines={2}>
+        {name}
+      </Text>
+      <Text role="small">
+        {countLabel(data.stats.totalWorkouts, "workout")}
+        {since ? `, friends since ${since}` : ""}
+      </Text>
+    </>
+  );
 
   return (
     <ScrollView
@@ -246,18 +272,28 @@ export default function FriendProfileScreen() {
           },
         ]}
       />
-      <View style={styles.hero}>
-        <Avatar name={name} size={56} />
-        <View style={styles.heroText}>
-          <Text role="title" numberOfLines={2}>
-            {name}
-          </Text>
-          <Text role="small">
-            {countLabel(data.stats.totalWorkouts, "workout")}
-            {since ? `, friends since ${since}` : ""}
-          </Text>
+      {works ? (
+        <FriendPanel
+          owner={data.owner}
+          bodies={data.bodies}
+          selfId={app.ownerId}
+          figure={figure}
+          training={data.activity.kind === "training_now"}
+        >
+          {about}
+          {worked !== "" && (
+            <View style={styles.worked}>
+              <Text role="small">Trained lately</Text>
+              <Text>{worked}</Text>
+            </View>
+          )}
+        </FriendPanel>
+      ) : (
+        <View style={styles.hero}>
+          <Avatar name={name} size={56} />
+          <View style={styles.heroText}>{about}</View>
         </View>
-      </View>
+      )}
 
       <LiveCard
         profile={data}
@@ -711,6 +747,7 @@ const useStyles = themedStyles((c) => ({
   },
   hero: { flexDirection: "row", alignItems: "center", gap: 16 },
   heroText: { flex: 1, gap: 2 },
+  worked: { marginTop: 8, gap: 2 },
   live: {
     paddingVertical: 12,
     gap: 8,

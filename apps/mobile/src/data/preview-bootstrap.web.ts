@@ -337,7 +337,7 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
     // Nothing will sync, so what's seeded is the whole history. Recaps wait for this.
     await tx.setMetadata({ firstSyncDone: true });
     await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);

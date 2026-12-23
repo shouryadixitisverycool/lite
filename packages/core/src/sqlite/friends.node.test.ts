@@ -6,6 +6,7 @@ import {
   localDayBoundaries,
   type PullOwner,
   reactionId,
+  readFriendBodies,
   readFriendsOverview,
   readFriendWorkoutDetail,
   type SqlDatabase,
@@ -1330,5 +1331,164 @@ describe("EXPLAIN QUERY PLAN", () => {
         }
       }
     }
+  });
+});
+
+describe("readFriendBodies", () => {
+  const minAgo = (m: number) => hoursAgo(m / 60);
+  const log = async (
+    store: SqliteSyncStore,
+    base: number,
+    workout: Partial<StoredWorkout> & Pick<StoredWorkout, "ownerId">,
+    exercises: [Uuid, ...Partial<StoredWorkoutSet>[]][],
+  ) => {
+    const { ownerId } = workout;
+    const workoutId = u(base);
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ serverClockOffsetMs: 0, owners: OWNERS });
+      await tx.upsertWorkout(makeWorkout({ id: workoutId, ...workout }));
+      let n = base;
+      for (const [position, [exerciseId, ...sets]] of exercises.entries()) {
+        const entryId = u(++n);
+        await tx.upsertEntry(
+          makeEntry({ id: entryId, ownerId, workoutId, exerciseId, position }),
+        );
+        for (const [i, set] of sets.entries())
+          await tx.upsertSet(
+            makeSet({
+              id: u(++n),
+              ownerId,
+              workoutId,
+              entryId,
+              position: i,
+              ...set,
+            }),
+          );
+      }
+    });
+    return workoutId;
+  };
+  const custom = (store: SqliteSyncStore) =>
+    store.transaction((tx) =>
+      tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_ZERCHER,
+          ownerId: RIA,
+          name: "Zercher Squat",
+          primaryMuscles: ["quadriceps"],
+          secondaryMuscles: ["glutes"],
+        }),
+      ),
+    );
+
+  it("gives the lift of a friend who is training, and their recent work", async () => {
+    const { driver, store } = await openMemory();
+    await custom(store);
+    const live = await log(
+      store,
+      0x700,
+      { ownerId: RIA, finishedAt: null, updatedAt: minAgo(1) },
+      [
+        [
+          CUSTOM_ZERCHER,
+          { type: "warmup", weightG: 20_000, completedAt: minAgo(20) },
+          { weightG: 60_000, completedAt: minAgo(10) },
+          { weightG: 70_000, completedAt: minAgo(3) },
+          { weightG: 80_000, completedAt: null },
+        ],
+      ],
+    );
+    await log(
+      store,
+      0x720,
+      { ownerId: RIA, startedAt: hoursAgo(49), finishedAt: hoursAgo(48) },
+      [[CUSTOM_ZERCHER, { completedAt: hoursAgo(48) }]],
+    );
+    const { friendIds, bodies } = await readFriendBodies(driver, {
+      nowMs: NOW_MS,
+    });
+    expect(friendIds).toEqual([RIA, KAI, ZED]);
+    expect(bodies[RIA]?.lift).toMatchObject({
+      workoutId: live,
+      exercise: { name: "Zercher Squat", equipment: "barbell" },
+      set: { weightG: 70_000 },
+      ageMs: 3 * 60_000,
+    });
+    expect(bodies[RIA]?.work).toEqual(
+      expect.arrayContaining([
+        {
+          primaryMuscles: ["quadriceps"],
+          secondaryMuscles: ["glutes"],
+          sets: 2,
+          ageMs: 3 * 60_000,
+        },
+        expect.objectContaining({ sets: 1, ageMs: 48 * 3_600_000 }),
+      ]),
+    );
+    expect(bodies[KAI]).toEqual({ work: [], lift: null });
+    const one = await readFriendBodies(driver, {
+      nowMs: NOW_MS,
+      friendId: KAI,
+    });
+    expect(Object.keys(one.bodies)).toEqual([KAI]);
+    expect(one.friendIds).toEqual([RIA, KAI, ZED]);
+  });
+
+  it("leaves out private, abandoned and old workouts, and your own", async () => {
+    const { driver, store } = await openMemory();
+    await custom(store);
+    const sets: [Uuid, ...Partial<StoredWorkoutSet>[]][] = [
+      [CUSTOM_ZERCHER, { completedAt: minAgo(3) }],
+    ];
+    await log(
+      store,
+      0x700,
+      { ownerId: RIA, finishedAt: null, updatedAt: minAgo(1), private: true },
+      sets,
+    );
+    await log(store, 0x710, { ownerId: RIA, private: true }, sets);
+    await log(
+      store,
+      0x720,
+      { ownerId: KAI, finishedAt: null, updatedAt: hoursAgo(5) },
+      sets,
+    );
+    await log(
+      store,
+      0x730,
+      {
+        ownerId: ZED,
+        startedAt: hoursAgo(24 * 10),
+        finishedAt: hoursAgo(24 * 10 - 1),
+      },
+      sets,
+    );
+    await log(store, 0x740, { ownerId: SAM }, sets);
+    const { bodies } = await readFriendBodies(driver, { nowMs: NOW_MS });
+    const none = { work: [], lift: null };
+    expect(bodies).toEqual({ [RIA]: none, [KAI]: none, [ZED]: none });
+  });
+
+  it("goes by the server's clock, and says nothing before the first set", async () => {
+    const { driver, store } = await openMemory();
+    await custom(store);
+    await log(
+      store,
+      0x700,
+      { ownerId: RIA, finishedAt: null, updatedAt: minAgo(1) },
+      [[CUSTOM_ZERCHER, { completedAt: minAgo(10) }]],
+    );
+    await log(
+      store,
+      0x710,
+      { ownerId: KAI, finishedAt: null, updatedAt: minAgo(1) },
+      [[CUSTOM_ZERCHER, { completedAt: null }]],
+    );
+    await store.transaction((tx) =>
+      tx.setMetadata({ serverClockOffsetMs: 5 * 60_000 }),
+    );
+    const { bodies } = await readFriendBodies(driver, { nowMs: NOW_MS });
+    expect(bodies[RIA]?.lift?.ageMs).toBe(15 * 60_000);
+    expect(bodies[KAI]).toEqual({ work: [], lift: null });
   });
 });
