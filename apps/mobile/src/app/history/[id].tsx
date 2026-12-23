@@ -665,7 +665,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    // Every set on a finished workout is logged, so every cell is the done colour.
+    // Every set on a finished workout is logged, so every cell is orange.
     backgroundColor: c.accent,
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },

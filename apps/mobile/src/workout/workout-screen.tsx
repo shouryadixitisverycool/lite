@@ -1977,7 +1977,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // The done colour marks logged sets and nothing else (docs/UI.md).
+  // A logged set is orange, like all training (docs/UI.md, "Orange and ink").
   cellDone: { backgroundColor: c.accent },
   cellTodo: dark
     ? { backgroundColor: c.secondary }
