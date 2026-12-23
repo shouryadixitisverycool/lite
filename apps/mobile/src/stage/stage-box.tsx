@@ -17,12 +17,23 @@ const director = new Director([iron, people], glFailed);
 
 /**
  * Gets the 3D ready for its first person, so they show at once when they come.
- * What's on stage now goes first, also when the GL view isn't there yet.
+ * What's on stage now goes first, also when the GL view isn't there yet, and
+ * so do fingers: `wait` says how many ms to hold off.
  */
-export function warmUp(person: Person): () => void {
-  let stop = director.whenShown(() => {
-    if (people.warm(person))
-      stop = director.whenShown(() => people.rehearse(person));
+export function warmUp(person: Person, wait = () => 0): () => void {
+  let stop = () => {};
+  const next = (work: () => void) => {
+    const left = wait();
+    if (left > 0) {
+      const t = setTimeout(() => next(work), left);
+      stop = () => clearTimeout(t);
+    } else {
+      // The picture can take a while, and a finger can come down meanwhile.
+      stop = director.whenShown(() => (wait() > 0 ? next(work) : work()));
+    }
+  };
+  next(() => {
+    if (people.warm(person)) next(() => people.rehearse(person));
   });
   return () => stop();
 }

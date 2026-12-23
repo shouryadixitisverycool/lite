@@ -220,6 +220,32 @@ describe("StageBox", () => {
     rehearse.mockRestore();
   });
 
+  it("doesn't get anyone ready while a finger is down", async () => {
+    const warm = jest.spyOn(people, "warm");
+    const pause = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    const me = someone().figures[0]?.person;
+    if (!me) throw new Error("nobody");
+    let wait = 0;
+    await render(<StageBox nodes={NODES} testID="box" />);
+    await show();
+    const stop = warmUp(me, () => wait);
+    await act(async () => mockCreate?.(anyGl()));
+    await pause(50);
+    // It came down while the picture was on its way.
+    wait = 20;
+    await act(async () => mockLand?.(5));
+    expect(warm).not.toHaveBeenCalled();
+    wait = 0;
+    await pause(80);
+    await act(async () => mockLand?.(5));
+    expect(warm).toHaveBeenCalledTimes(1);
+    stop();
+    warm.mockRestore();
+  });
+
   it("shows the flat controls when the GL view can't mount", async () => {
     mockBroken = true;
     await render(<Screen />);
