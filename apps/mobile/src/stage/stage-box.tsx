@@ -62,6 +62,14 @@ export function StageBox({
   const entered = useRef(false);
   const enter = useRef(true);
   const person = !!scene;
+  // The 3D gets to the screen later than the labels do. When you and the weight
+  // take each other's place, a cover hides the old one until the new one is there.
+  const [last, setLast] = useState(person);
+  const [covered, setCovered] = useState(false);
+  if (last !== person) {
+    setLast(person);
+    setCovered(true);
+  }
   // Every screen starts with an empty floor.
   useEffect(() => {
     if (!focused) return;
@@ -100,6 +108,11 @@ export function StageBox({
     if (scene) people.setScene(scene);
     else people.reset();
   }, [focused, scene]);
+  // After the ones above, so the frame it waits for has the new things in it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a second swap waits for its own frame
+  useEffect(() => {
+    if (focused && covered) return director.whenShown(() => setCovered(false));
+  }, [focused, covered, person]);
   return (
     <View
       testID={testID}
@@ -118,6 +131,12 @@ export function StageBox({
             importantForAccessibility="no-hide-descendants"
           >
             <GlCanvas director={director} />
+            {covered && (
+              <View
+                testID="stage-cover"
+                style={[StyleSheet.absoluteFill, { backgroundColor: color }]}
+              />
+            )}
           </View>
         </Guard>
       )}

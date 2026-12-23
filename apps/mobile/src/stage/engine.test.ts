@@ -6,6 +6,7 @@ import { Renderer } from "./renderer";
 vi.mock("./renderer", () => ({
   Renderer: vi.fn(
     class {
+      prepare() {}
       begin() {}
       drawShape() {}
       drawBody() {}
@@ -32,7 +33,10 @@ const scene = (more: object): Scene => ({
 });
 
 type Inside = {
-  actors: Map<string, { spin: { to: number }; pose: Float32Array }>;
+  actors: Map<
+    string,
+    { spin: { to: number }; yaw: { v: number }; pose: Float32Array }
+  >;
 };
 const inside = (stage: StageEngine) =>
   (stage as unknown as Inside).actors.get("a");
@@ -114,12 +118,16 @@ describe("the people on stage", () => {
 
   it("gets ready for the first person ahead of time, once", () => {
     const stage = new StageEngine();
-    stage.warm();
+    stage.warm(person);
     expect(Renderer).not.toHaveBeenCalled();
     stage.attach({} as WebGL2RenderingContext);
-    stage.warm();
-    stage.warm();
+    expect(frame(stage).draw).toBe(false);
+    stage.warm(person);
+    stage.warm(person);
     expect(Renderer).toHaveBeenCalledTimes(1);
+    // A frame takes the work to the GPU's thread, also with nobody there.
+    expect(frame(stage).draw).toBe(true);
+    expect(frame(stage).draw).toBe(false);
   });
 
   it("stops doing reps when nobody has touched it for a while", () => {
@@ -136,18 +144,17 @@ describe("the people on stage", () => {
     expect(frame(stage).again).toBe(true);
   });
 
-  it("sends out an empty frame before the slow start of the first person", () => {
-    const stage = new StageEngine();
-    stage.attach({} as WebGL2RenderingContext);
-    stage.calm = true;
-    stage.setScene(scene({}));
-    expect(frame(stage).draw).toBe(true);
-    stage.paint();
-    expect(Renderer).not.toHaveBeenCalled();
-    // It asks for the next frame itself, also when nothing moves.
-    expect(frame(stage).draw).toBe(true);
-    stage.paint();
-    expect(Renderer).toHaveBeenCalledTimes(1);
+  it("gets where it's going in the same time on a slow phone", () => {
+    const turned = (ms: number) => {
+      const stage = new StageEngine();
+      stage.setScene(scene({ yaw: 0 }));
+      frame(stage, ms);
+      stage.setScene(scene({ yaw: 1 }));
+      for (let i = 0; i < 400 / ms; i++) frame(stage, ms);
+      return inside(stage)?.yaw.v ?? 0;
+    };
+    expect(turned(200)).toBeCloseTo(turned(16), 0);
+    expect(turned(200)).toBeGreaterThan(0.6);
   });
 
   it("asks for nothing with nobody there", () => {

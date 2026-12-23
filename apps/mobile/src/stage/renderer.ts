@@ -224,9 +224,8 @@ void main() {
   color = vec4(light(uColor, n, v, 1.0, uWall), 1.0);
 }`;
 
+/** Asks for a program without waiting for it. On a phone it's made on another thread. */
 function program(gl: GL, vs: string, fs: string): WebGLProgram {
-  // No answer at all means the context is gone. A new one is on its way, so
-  // only a real "no" is an error.
   const p = gl.createProgram() as WebGLProgram;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vs],
@@ -235,14 +234,21 @@ function program(gl: GL, vs: string, fs: string): WebGLProgram {
     const s = gl.createShader(type) as WebGLShader;
     gl.shaderSource(s, source);
     gl.compileShader(s);
-    if (gl.getShaderParameter(s, gl.COMPILE_STATUS) === false)
-      throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     gl.attachShader(p, s);
   }
   gl.linkProgram(p);
-  if (gl.getProgramParameter(p, gl.LINK_STATUS) === false)
-    throw new Error(gl.getProgramInfoLog(p) ?? "link");
   return p;
+}
+
+/** Waits for a program, and throws if this GPU can't make it. */
+function check(gl: GL, p: WebGLProgram): void {
+  // No answer at all means the context is gone. A new one is on its way, so
+  // only a real "no" is an error.
+  if (gl.getProgramParameter(p, gl.LINK_STATUS) !== false) return;
+  const why = (gl.getAttachedShaders(p) ?? [])
+    .map((s) => gl.getShaderInfoLog(s))
+    .filter(Boolean);
+  throw new Error(why.join("\n") || gl.getProgramInfoLog(p) || "shader");
 }
 
 /** 0 a real body, 1 its hatched outline, 2 only its depth. */
@@ -413,6 +419,7 @@ export class Renderer {
   private readonly shapes = new Map<ShapeName, Shape>();
   private look: FrameLook | null = null;
   private current: WebGLProgram | null = null;
+  private finished = false;
 
   private readonly gl: GL;
 
@@ -420,45 +427,6 @@ export class Renderer {
     this.gl = gl;
     this.figure = program(gl, FIGURE_VS, FIGURE_FS);
     this.shape = program(gl, SHAPE_VS, SHAPE_FS);
-    for (const n of [
-      "uVP",
-      "uBones",
-      "uHeat",
-      "uSelect",
-      "uShadow",
-      "uZones",
-      "uWall",
-      "uHot",
-      "uHotter",
-      "uInk",
-      "uEye",
-      "uShadowColor",
-      "uGhost",
-      "uMap",
-      "uFaced",
-      "uWarp",
-      "uFace",
-      "uIris",
-      "uThroat",
-      "uHairInk",
-    ])
-      this.fu[n] = gl.getUniformLocation(this.figure, n);
-    for (const n of [
-      "uVP",
-      "uModel",
-      "uShadow",
-      "uColor",
-      "uWall",
-      "uEye",
-      "uShadowColor",
-      "uFlat",
-      "uFaced",
-      "uWarp",
-      "uGhost",
-      "uInk",
-    ])
-      this.su[n] = gl.getUniformLocation(this.shape, n);
-
     const { indices, shadow } = figureMesh("male");
     this.bodyCount = indices.length;
     this.shadowCount = shadow.length;
@@ -486,6 +454,11 @@ export class Renderer {
   }
 
   /** Unpacks a body the first time somebody has it. */
+  /** Loads a body before it's needed. */
+  prepare(figure: Figure) {
+    this.bodyArray(figure);
+  }
+
   private bodyArray(figure: Figure): WebGLVertexArrayObject {
     const done = this.bodies.get(figure);
     if (done) return done;
@@ -563,8 +536,55 @@ export class Renderer {
     return vao;
   }
 
+  /** The first frame needs the programs, so here it waits for them. */
+  private finish() {
+    const { gl } = this;
+    this.finished = true;
+    check(gl, this.figure);
+    check(gl, this.shape);
+    for (const n of [
+      "uVP",
+      "uBones",
+      "uHeat",
+      "uSelect",
+      "uShadow",
+      "uZones",
+      "uWall",
+      "uHot",
+      "uHotter",
+      "uInk",
+      "uEye",
+      "uShadowColor",
+      "uGhost",
+      "uMap",
+      "uFaced",
+      "uWarp",
+      "uFace",
+      "uIris",
+      "uThroat",
+      "uHairInk",
+    ])
+      this.fu[n] = gl.getUniformLocation(this.figure, n);
+    for (const n of [
+      "uVP",
+      "uModel",
+      "uShadow",
+      "uColor",
+      "uWall",
+      "uEye",
+      "uShadowColor",
+      "uFlat",
+      "uFaced",
+      "uWarp",
+      "uGhost",
+      "uInk",
+    ])
+      this.su[n] = gl.getUniformLocation(this.shape, n);
+  }
+
   begin(look: FrameLook) {
     const { gl } = this;
+    if (!this.finished) this.finish();
     this.look = look;
     this.current = null;
     // The equipment draws in the same context, so nothing it set can be relied on.
