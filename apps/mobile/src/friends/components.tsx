@@ -476,6 +476,7 @@ export function Segmented<T extends string>({
             <Text
               style={[styles.segmentText, on && styles.segmentOnText]}
               numberOfLines={1}
+              adjustsFontSizeToFit
             >
               {o.label}
             </Text>

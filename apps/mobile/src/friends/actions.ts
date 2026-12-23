@@ -242,16 +242,21 @@ export async function acceptInvite(app: AppStore, token: string) {
 /** Every friend invite token is 32 random bytes in base64url (docs/sync/push-pull.md). */
 const INVITE_TOKEN_LENGTH = 43;
 
+interface Inviter {
+  userId: Uuid;
+  displayName: string;
+}
+
 /**
- * The display name of whoever made the invite, or null while loading or if
- * the lookup fails. Accepting never waits on it. A token of the wrong length
- * is never looked up, so typing a code by hand makes one request, not one per key.
+ * Whoever made the invite, or null while loading or if the lookup fails.
+ * Accepting never waits on it. A token of the wrong length is never looked up,
+ * so typing a code by hand makes one request, not one per key.
  */
-export function useInviterName(token: string | null): string | null {
+export function useInviter(token: string | null): Inviter | null {
   const app = useAppStore();
-  const [name, setName] = useState<string | null>(null);
+  const [inviter, setInviter] = useState<Inviter | null>(null);
   useEffect(() => {
-    setName(null);
+    setInviter(null);
     if (token?.length !== INVITE_TOKEN_LENGTH) return;
     let live = true;
     void getFriendInvite({ session: app.session, token }).then((r) => {
@@ -262,13 +267,13 @@ export function useInviterName(token: string | null): string | null {
         r.inviter.displayName &&
         r.inviter.userId !== app.session.user.id
       )
-        setName(r.inviter.displayName);
+        setInviter(r.inviter);
     });
     return () => {
       live = false;
     };
   }, [app.session, token]);
-  return name;
+  return inviter;
 }
 
 /** "lite.example.com" from "https://lite.example.com". */

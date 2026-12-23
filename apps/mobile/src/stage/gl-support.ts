@@ -19,12 +19,15 @@ export function forgetGlFailure(): void {
   for (const l of listeners) l();
 }
 
+/** For right now, when an answer comes in. To draw, use the hook. */
+export const glWorks = (): boolean => works;
+
 export const useGlWorks = (): boolean =>
   useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => works,
-    () => works,
+    glWorks,
+    glWorks,
   );

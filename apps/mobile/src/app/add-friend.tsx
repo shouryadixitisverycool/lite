@@ -1,22 +1,31 @@
-import { useIsFocused, useRouter } from "expo-router";
+import type { AcceptInviteResponse } from "@lite/core";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   Share,
   View,
+  type ViewProps,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
-import { acceptInvite, serverHost, useInviterName } from "@/friends/actions";
+import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
+import { Segmented } from "@/friends/components";
 import { parseFriendInviteInput } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
+import { PairStage } from "@/friends/pair-stage";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
+
+type Friend = AcceptInviteResponse["friend"];
 
 type Created<T> =
   | { kind: "idle" }
@@ -26,16 +35,35 @@ type Created<T> =
 
 /**
  * The add-friend bottom sheet, opened from Friends and from home's first run:
- * invite a friend, accept an invite, or invite someone to the server. It slides
+ * invite a friend or someone new to the server, or accept an invite. It slides
  * up over the screen it was opened from, like Finish's sheet. Tapping outside,
  * Done or back closes it.
  */
 export default function AddFriendSheet() {
   const styles = useStyles();
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
   const focused = useIsFocused();
+  const c = useColors();
+  const [who, setWho] = useState<"here" | "new">("here");
+  const [friend, setFriend] = useState<Friend | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const shown = useRef(0);
+  const toEnd = () => scroll.current?.scrollToEnd();
+  // It's said at the top, under the two of you.
+  const meet = (f: Friend) => {
+    setFriend(f);
+    // The answer can come after you've left, when the keyboard is another screen's.
+    if (!scroll.current || !navigation.isFocused()) return;
+    Keyboard.dismiss();
+    scroll.current.scrollTo({ y: 0 });
+    AccessibilityInfo.announceForAccessibility(nowFriends(f));
+  };
+  const form = useAccept(meet);
+  const link = useFriendInvite();
+  const code = useServerInvite();
   const close = () => router.back();
   return (
     <Modal
@@ -60,12 +88,42 @@ export default function AddFriendSheet() {
             <Button label="Done" kind="plain" onPress={close} />
           </View>
           <ScrollView
+            ref={scroll}
+            onLayout={(e) => {
+              const { height } = e.nativeEvent.layout;
+              // The keyboard came up. Its field is at the end, and it would cover the button.
+              if (height < shown.current) toEnd();
+              shown.current = height;
+            }}
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             keyboardShouldPersistTaps="handled"
           >
-            <FriendInviteCard />
-            <AcceptCard />
-            <ServerInviteCard />
+            <PairStage
+              them={friend?.userId ?? null}
+              met={friend !== null}
+              ground={c.surface}
+              height={190}
+            />
+            {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
+            <View style={styles.who}>
+              <Segmented
+                label="Who to invite"
+                value={who}
+                onChange={setWho}
+                options={[
+                  { value: "here", label: "Already on lite" },
+                  { value: "new", label: "New to lite" },
+                ]}
+              />
+            </View>
+            {/* Both stay, so switching keeps a link you already made. */}
+            <View style={who === "here" ? null : styles.gone}>
+              <FriendInviteCard invite={link} />
+            </View>
+            <View style={who === "new" ? null : styles.gone}>
+              <ServerInviteCard invite={code} />
+            </View>
+            <AcceptCard form={form} onGrow={toEnd} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -73,36 +131,65 @@ export default function AddFriendSheet() {
   );
 }
 
+const nowFriends = (f: Friend) => `You and ${f.displayName} are now friends`;
+
 /** One part of the sheet. Parts are split by a divider, with no cards. */
 function Section({
   first,
+  onLayout,
   children,
 }: {
   first?: boolean;
+  onLayout?: ViewProps["onLayout"];
   children: ReactNode;
 }) {
   const styles = useStyles();
   return (
-    <View style={[styles.section, !first && styles.divider]}>{children}</View>
+    <View
+      style={[styles.section, !first && styles.divider]}
+      {...(onLayout && { onLayout })}
+    >
+      {children}
+    </View>
   );
 }
 
-function FriendInviteCard() {
-  const styles = useStyles();
-  const app = useAppStore();
-  const [state, setState] = useState<
-    Created<{ url: string; expiresAt: string }>
-  >({ kind: "idle" });
+/**
+ * Something the server makes for you. The sheet holds it like the invite you
+ * paste, because Android drops what's in a covered one.
+ */
+function useCreated<T>(
+  make: () => Promise<({ ok: true } & T) | { ok: false; message: string }>,
+) {
+  const [state, setState] = useState<Created<T>>({ kind: "idle" });
   const create = () => {
     setState({ kind: "busy" });
-    void createFriendInvite({ session: app.session }).then((r) =>
+    void make().then((r) =>
       setState(
-        r.ok
-          ? { kind: "ready", url: r.invite.url, expiresAt: r.invite.expiresAt }
-          : { kind: "error", message: r.message },
+        r.ok ? { ...r, kind: "ready" } : { kind: "error", message: r.message },
       ),
     );
   };
+  return { state, create };
+}
+
+function useFriendInvite() {
+  const app = useAppStore();
+  return useCreated(() => createFriendInvite({ session: app.session }));
+}
+
+function useServerInvite() {
+  const app = useAppStore();
+  return useCreated(() => createServerInvite({ session: app.session }));
+}
+
+function FriendInviteCard({
+  invite: { state, create },
+}: {
+  invite: ReturnType<typeof useFriendInvite>;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
   return (
     <Section first>
       <Text role="heading">Invite a friend</Text>
@@ -113,17 +200,19 @@ function FriendInviteCard() {
       {state.kind === "ready" ? (
         <>
           <Text style={styles.code} selectable accessibilityLabel="Invite link">
-            {state.url}
+            {state.invite.url}
           </Text>
-          <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
+          <Text role="small">
+            {expiresLabel(state.invite.expiresAt, Date.now())}
+          </Text>
           <View style={styles.actions}>
             <Button
               label="Share link"
               kind="primary"
               onPress={() =>
                 void Share.share({
-                  message: `Add me as a friend on lite: ${state.url}`,
-                  url: state.url,
+                  message: `Add me as a friend on lite: ${state.invite.url}`,
+                  url: state.invite.url,
                 }).catch(() => {})
               }
             />
@@ -145,25 +234,16 @@ function FriendInviteCard() {
   );
 }
 
-function ServerInviteCard() {
+function ServerInviteCard({
+  invite: { state, create },
+}: {
+  invite: ReturnType<typeof useServerInvite>;
+}) {
   const styles = useStyles();
   const app = useAppStore();
   const host = serverHost(app.session.serverUrl);
-  const [state, setState] = useState<
-    Created<{ code: string; expiresAt: string }>
-  >({ kind: "idle" });
-  const create = () => {
-    setState({ kind: "busy" });
-    void createServerInvite({ session: app.session }).then((r) =>
-      setState(
-        r.ok
-          ? { kind: "ready", code: r.code, expiresAt: r.expiresAt }
-          : { kind: "error", message: r.message },
-      ),
-    );
-  };
   return (
-    <Section>
+    <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
         A sign-up code for {host}. Whoever creates an account with it becomes
@@ -210,51 +290,77 @@ function ServerInviteCard() {
   );
 }
 
-function AcceptCard() {
-  const styles = useStyles();
+/** The invite you paste. It lives in the sheet, because Android drops what's in a covered one. */
+function useAccept(onAccepted: (friend: Friend) => void) {
   const app = useAppStore();
   const [input, setInput] = useState("");
+  const latest = useRef("");
   const [busy, setBusy] = useState(false);
   // A ref, not the busy state: two submits in one frame both see busy false.
   const sending = useRef(false);
-  const [result, setResult] = useState<
-    { ok: true; name: string } | { ok: false; message: string } | null
-  >(null);
+  const [error, setError] = useState<string | null>(null);
   const pasted = parseFriendInviteInput(input, app.session.serverUrl);
-  const inviter = useInviterName(pasted.ok ? pasted.token : null);
+  const inviter = useInviter(pasted.ok ? pasted.token : null);
+  const change = (text: string) => {
+    latest.current = text;
+    setInput(text);
+    setError(null);
+  };
   const accept = () => {
     // The keyboard's Go key calls this too, and it ignores the button's busy state.
     if (sending.current) return;
-    if (!pasted.ok) return setResult({ ok: false, message: pasted.message });
+    if (!pasted.ok) return setError(pasted.message);
     sending.current = true;
     setBusy(true);
+    setError(null);
     void acceptInvite(app, pasted.token).then((r) => {
       sending.current = false;
       setBusy(false);
-      if (!r.ok) return setResult({ ok: false, message: r.message });
-      setInput("");
-      setResult({ ok: true, name: r.friend.displayName });
+      // The answer is about this one, not what you've typed since.
+      const same = latest.current === input;
+      if (r.ok) {
+        if (same) change("");
+        onAccepted(r.friend);
+      } else if (same) setError(r.message);
     });
   };
+  return { input, change, busy, error, inviter, accept };
+}
+
+function AcceptCard({
+  form: { input, change, busy, error, inviter, accept },
+  onGrow,
+}: {
+  form: ReturnType<typeof useAccept>;
+  /** Who it's from, or what went wrong, just took up more room. */
+  onGrow: () => void;
+}) {
+  const styles = useStyles();
+  const height = useRef(0);
   return (
-    <Section>
+    <Section
+      onLayout={(e) => {
+        const now = e.nativeEvent.layout.height;
+        if (height.current > 0 && now > height.current) onGrow();
+        height.current = now;
+      }}
+    >
       <Text role="heading">Have an invite?</Text>
       <Text role="small" style={styles.label}>
         Invite link or code
       </Text>
       <TextField
         value={input}
-        onChangeText={(t) => {
-          setInput(t);
-          if (result && !result.ok) setResult(null);
-        }}
+        onChangeText={change}
         accessibilityLabel="Invite link or code"
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="go"
         onSubmitEditing={accept}
       />
-      {inviter && <Text role="small">{inviter} wants to be friends</Text>}
+      {inviter && (
+        <Text role="small">{inviter.displayName} wants to be friends</Text>
+      )}
       <View style={styles.actions}>
         <Button
           label="Accept invite"
@@ -264,12 +370,7 @@ function AcceptCard() {
           onPress={accept}
         />
       </View>
-      {result?.ok === false && <ErrorText>{result.message}</ErrorText>}
-      {result?.ok === true && (
-        <Text style={styles.success} accessibilityRole="alert">
-          You and {result.name} are now friends
-        </Text>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
     </Section>
   );
 }
@@ -327,5 +428,14 @@ const useStyles = themedStyles((c) => ({
   },
   bigCode: { textAlign: "center", fontVariant: ["tabular-nums"] },
   error: { color: c.error, fontSize: 14 },
-  success: { color: c.text, fontSize: 15, fontWeight: "600" },
+  success: {
+    color: c.text,
+    fontSize: 15,
+    fontWeight: "600",
+    textAlign: "center",
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  who: { paddingHorizontal: 16, paddingTop: 12 },
+  gone: { display: "none" },
 }));

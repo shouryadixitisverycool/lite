@@ -310,6 +310,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
 /**
  * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
+ * `&friends=none` leaves the friends out.
  */
 export async function bootstrapWebPreview(
   local: LocalDb,
@@ -337,7 +338,8 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
+    if (new URLSearchParams(window.location.search).get("friends") !== "none")
+      await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
     // Nothing will sync, so what's seeded is the whole history. Recaps wait for this.
     await tx.setMetadata({ firstSyncDone: true });
     await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);

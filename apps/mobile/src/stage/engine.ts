@@ -161,6 +161,8 @@ interface Actor {
   pump: Float32Array;
   pumpV: Float32Array;
   clock: number;
+  /** The clock when it took up its move. */
+  since: number;
   leaving: boolean;
   bones: Float32Array;
   /** Heat and pump of both sides, packed for the shader. */
@@ -335,6 +337,7 @@ export class StageEngine implements Layer {
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
+      if (a.spec.move !== spec.move) a.since = a.clock;
       if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
         a.settle = 0;
       a.spec = spec;
@@ -362,7 +365,8 @@ export class StageEngine implements Layer {
 
   private enter(spec: FigureSpec, yaw: number, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
-    this.target(spec, 0, pose);
+    const clock = Math.random() * 3;
+    this.target(spec, 0, 0, pose);
     const a: Actor = {
       spec,
       pose,
@@ -378,7 +382,8 @@ export class StageEngine implements Layer {
       ),
       pump: new Float32Array(HEAT_SLOTS * 2),
       pumpV: new Float32Array(HEAT_SLOTS * 2),
-      clock: Math.random() * 3,
+      clock,
+      since: clock,
       leaving: false,
       bones: new Float32Array(BONES * 12),
       glow: new Float32Array(HEAT_SLOTS * 4),
@@ -518,11 +523,18 @@ export class StageEngine implements Layer {
   }
 
   /** The pose a figure should be in right now. */
-  private target(spec: FigureSpec, clock: number, out: Float32Array) {
+  private target(
+    spec: FigureSpec,
+    clock: number,
+    /** Seconds into its move. */
+    into: number,
+    out: Float32Array,
+  ) {
     const move = moveOf(spec.move ?? "idle");
     let t: number;
     const seconds = move.seconds ?? 2.8;
-    if (this.calm) t = spec.hold ?? (spec.motion === "reps" ? 0.5 : 0);
+    if (move.once) t = this.calm ? 1 : Math.min(1, into / seconds) ** 2;
+    else if (this.calm) t = spec.hold ?? (spec.motion === "reps" ? 0.5 : 0);
     else if (move.cycle)
       t = spec.motion === "reps" ? (clock / seconds) % 1 : 0.12;
     else if (spec.motion === "reps") t = repCurve(clock / seconds);
@@ -580,7 +592,7 @@ export class StageEngine implements Layer {
         continue;
       }
       a.settle = Math.min(1, a.settle + dt * 1.7);
-      this.target(a.spec, a.clock, this.want);
+      this.target(a.spec, a.clock, a.clock - a.since, this.want);
       const k = jump ? 1 : 1 - Math.exp(-dt * lerp(5, 26, a.settle * a.settle));
       for (let i = 0; i < POSE_SIZE; i++)
         a.pose[i] =

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POSE_KEYS } from "./body";
 import { type Scene, StageEngine } from "./engine";
+import { moveOf } from "./moves";
 import { castCrew, type Room } from "./people";
 import { Renderer } from "./renderer";
 
@@ -209,5 +211,31 @@ describe("the people on stage", () => {
     stage.spinBy("a", -0.5);
     expect(stage.release("a", 0)).toBe("front");
     expect(stage.sideOf("a")).toBe("front");
+  });
+
+  it("plays a high five once and keeps the hands together", () => {
+    const stage = new StageEngine();
+    const reach = () => inside(stage)?.pose[POSE_KEYS.indexOf("hrz")] ?? 0;
+    const { hrz } = moveOf("five").at(1);
+    stage.setScene(scene({ move: "offer" }));
+    settle(stage);
+    stage.setScene(scene({ move: "five" }));
+    frame(stage);
+    expect(reach()).toBeLessThan(hrz - 0.1);
+    for (let ms = 0; ms < 900; ms += 16) frame(stage);
+    expect(reach()).toBeCloseTo(hrz, 2);
+    for (let ms = 0; ms < 700; ms += 16) frame(stage);
+    expect(reach()).toBeCloseTo(hrz, 2);
+  });
+
+  it("has the hands together right away without motion", () => {
+    const stage = new StageEngine();
+    stage.calm = true;
+    stage.setScene(scene({ move: "offer" }));
+    frame(stage);
+    stage.setScene(scene({ move: "five" }));
+    frame(stage);
+    const { hrz } = moveOf("five").at(1);
+    expect(inside(stage)?.pose[POSE_KEYS.indexOf("hrz")]).toBeCloseTo(hrz);
   });
 });
