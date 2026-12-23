@@ -204,5 +204,41 @@ describe("Director", () => {
       }
       expect(painted()).toBe(4);
     });
+
+    it("says when what's on stage now is on the screen", async () => {
+      const d = moving();
+      const seen: string[] = [];
+      const first = d.attach(gl(), drawn);
+      tick();
+      d.whenShown(() => seen.push("a"));
+      const stop = d.whenShown(() => seen.push("b"));
+      stop();
+      // The frame that was already on its way doesn't have it yet.
+      await land(4);
+      expect(seen).toEqual([]);
+      tick();
+      expect(seen).toEqual([]);
+      // The view goes away before it's drawn. The next one shows it.
+      first();
+      d.attach(gl(), drawn);
+      await land(4);
+      expect(seen).toEqual([]);
+      tick();
+      await land(4);
+      expect(seen).toEqual(["a"]);
+      tick();
+      await land(4);
+      expect(seen).toEqual(["a"]);
+    });
+  });
+
+  it("counts a frame as shown at once where drawing has no thread of its own", () => {
+    const d = new Director([layer("iron", () => false)], fail);
+    const then = vi.fn();
+    d.whenShown(then);
+    d.attach(gl());
+    expect(then).not.toHaveBeenCalled();
+    tick();
+    expect(then).toHaveBeenCalledTimes(1);
   });
 });

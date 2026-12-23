@@ -197,8 +197,6 @@ export class StageEngine implements Layer {
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
-  /** The frame before that has been drawn, without anyone in it. */
-  private cleared = false;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -237,7 +235,6 @@ export class StageEngine implements Layer {
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.renderer = null;
-    this.cleared = false;
     this.wake();
   }
   detach() {
@@ -426,11 +423,12 @@ export class StageEngine implements Layer {
   step(now: number): { draw: boolean; again: boolean } {
     if (!this.awake || !this.scene) return { draw: false, again: false };
     const dt =
-      this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.05);
+      this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.25);
     this.last = now;
-    // Two half steps keep quick springs steady on a slow frame.
-    let busy = this.advance(dt / 2);
-    busy = this.advance(dt / 2) || busy;
+    // Small steps keep quick springs steady on a slow frame.
+    const steps = Math.max(2, Math.ceil(dt / 0.025));
+    let busy = false;
+    for (let i = 0; i < steps; i++) busy = this.advance(dt / steps) || busy;
     // Without motion everything is already where it's going.
     if (this.calm) busy = false;
     const all = [...this.actors.values()];
@@ -653,13 +651,6 @@ export class StageEngine implements Layer {
 
   paint() {
     if (!this.gl || this.actors.size === 0) return;
-    // Making the renderer takes a while, and what was here before would stay in
-    // view until it's done. So this frame goes out without anyone in it.
-    if (!this.renderer && !this.cleared) {
-      this.cleared = true;
-      this.wake();
-      return;
-    }
     this.camera();
     const placed = [...this.actors.values()].map((a) => ({
       a,
