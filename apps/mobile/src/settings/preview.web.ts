@@ -9,11 +9,10 @@ import type { AccountApi } from "./account-api";
 
 const PREVIEW_TOKEN = "web-preview-token";
 
-const isPreview = (session: Session) =>
-  __DEV__ && session.token === PREVIEW_TOKEN;
+const isPreview = (session: Session) => session.token === PREVIEW_TOKEN;
 
 const settingsMode = () =>
-  typeof window === "undefined"
+  typeof window === "undefined" || !window.location
     ? null
     : new URLSearchParams(window.location.search).get("settings");
 

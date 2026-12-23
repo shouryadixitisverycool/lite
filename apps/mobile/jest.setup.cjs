@@ -98,3 +98,14 @@ jest.mock("@shopify/react-native-skia", () => {
     BlurStyle: { Normal: 0 },
   };
 });
+
+// This build fills itself with made-up data and signs in. The tests bring their
+// own data and server, so they start as the real app does. The try-out's own
+// test turns this off.
+jest.mock("@/data/preview-bootstrap", () => ({
+  bootstrapWebPreview: async () => null,
+}));
+jest.mock("@/settings/preview", () => ({
+  previewAccountApi: () => null,
+  seedSettingsPreview: async () => false,
+}));

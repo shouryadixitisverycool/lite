@@ -1,18 +1,19 @@
 {
   "expo": {
-    "name": "Lite",
+    "name": "lite B",
     "slug": "lite",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "lite",
+    "scheme": "liteb",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "app.lite",
+      "bundleIdentifier": "app.lite.redesignb",
       "icon": "./assets/expo.icon"
     },
     "android": {
-      "package": "app.lite",
+      "package": "app.lite.redesignb",
+      "blockedPermissions": ["android.permission.INTERNET"],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

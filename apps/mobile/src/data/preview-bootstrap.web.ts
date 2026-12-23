@@ -16,7 +16,7 @@ import {
   seedPreviewYears,
 } from "./preview-seed.web";
 
-const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
+export const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
 const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
 const PREVIEW_WORKOUT_ID: Uuid = "00000000-0000-7000-8000-00000000e001";
 const PREVIEW_BENCH_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e002";
@@ -191,7 +191,7 @@ const offlineTransport: SyncTransport = {
   },
 };
 
-function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
+export function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
   const engine = new SyncEngine({
     store: local.store,
     transport: offlineTransport,
@@ -212,6 +212,17 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
   };
 }
 
+export const previewSession = (nowMs: number): Session => ({
+  serverUrl: "https://preview.local",
+  user: {
+    id: PREVIEW_USER_ID,
+    username: "you",
+    createdAt: new Date(nowMs - 90 * 24 * 60 * 60_000).toISOString(),
+  },
+  deviceId: PREVIEW_DEVICE_ID,
+  token: "web-preview-token",
+});
+
 /**
  * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
@@ -223,16 +234,7 @@ export async function bootstrapWebPreview(
   if (!mode) return null;
 
   const nowMs = Date.now();
-  const session: Session = {
-    serverUrl: "https://preview.local",
-    user: {
-      id: PREVIEW_USER_ID,
-      username: "you",
-      createdAt: new Date(nowMs - 90 * 24 * 60 * 60_000).toISOString(),
-    },
-    deviceId: PREVIEW_DEVICE_ID,
-    token: "web-preview-token",
-  };
+  const session = previewSession(nowMs);
 
   await local.store.transaction(async (tx) => {
     await tx.upsertProfile({
