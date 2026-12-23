@@ -68,7 +68,8 @@ describe("the people on stage", () => {
     stage.setScene(scene({ move: "pushup", motion: "reps" }));
     expect(frame(stage)).toEqual({ draw: true, again: false });
     const held = [...(inside(stage)?.pose ?? [])];
-    frame(stage, 900);
+    stage.wake();
+    expect(frame(stage, 900).draw).toBe(true);
     expect([...(inside(stage)?.pose ?? [])]).toEqual(held);
   });
 
@@ -88,8 +89,14 @@ describe("the people on stage", () => {
   it("stops doing reps when nobody has touched it for a while", () => {
     const stage = new StageEngine();
     stage.setScene(scene({ move: "pullup", motion: "reps" }));
-    expect(settle(stage)).toBeLessThan(3 * 60_000);
+    const took = settle(stage);
+    expect(took).toBeGreaterThan(110_000);
+    expect(took).toBeLessThan(130_000);
     stage.spinBy("a", 0.1);
+    expect(frame(stage).again).toBe(true);
+    settle(stage);
+    // Back from a locked phone.
+    stage.resume();
     expect(frame(stage).again).toBe(true);
   });
 

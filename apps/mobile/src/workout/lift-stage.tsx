@@ -1,7 +1,7 @@
 // The 3D area of the deck: the weight you load for the next set, or you doing
-// the exercise when it takes no equipment. It stays
-// mounted from set to set, so there's one GL view for the whole workout and the
-// bar isn't rebuilt between sets.
+// the exercise when it takes no equipment. It stays mounted from set to set, so
+// there's one GL view for the whole workout and the bar isn't rebuilt between
+// sets.
 import type { Uuid, WeightUnit } from "@lite/core";
 import {
   type ComponentRef,
@@ -193,7 +193,11 @@ export function LiftStage({
         style={{ height }}
       >
         {bodyweight ? (
-          <FigureControls lift={on} origin={origin} />
+          <FigureControls
+            lift={on}
+            locked={padBusy || parting !== null}
+            origin={origin}
+          />
         ) : (
           !parting && !padBusy && !idle && loader.controls
         )}

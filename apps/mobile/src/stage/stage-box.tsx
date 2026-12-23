@@ -88,7 +88,9 @@ export function StageBox({
   }, [focused, size]);
   useEffect(() => {
     if (!focused) return;
-    iron.set(nodes, enter.current);
+    // Nothing flies off behind a person who takes its place.
+    if (nodes.length === 0) iron.reset();
+    else iron.set(nodes, enter.current);
     entered.current = true;
     enter.current = true;
   }, [focused, nodes]);

@@ -173,6 +173,30 @@ export const MOVES = {
     prop: "bar",
     yaw: -0.75,
   },
+  /** A squat with nothing on your back: the arms come up in front for balance. */
+  airsquat: {
+    at: (t) =>
+      pose({
+        py: lerp(0.94, 0.5, t),
+        pz: lerp(0, -0.17, t),
+        pitch: lerp(0.02, 0.6, t),
+        bend: lerp(0, -0.1, t),
+        nod: lerp(0, -0.35, t),
+        foot: stance,
+        knee: [0.55, 0, 1],
+        hand: [
+          lerp(0.27, 0.17, t),
+          lerp(0.86, 1.03, t),
+          lerp(0.1, 0.62, smooth(t)),
+        ],
+        thumb: [-0.1, lerp(0.2, 1, t), lerp(1, 0.2, t)],
+        fingers: [0, lerp(-1, 0, t), lerp(0.1, 1, t)],
+        curl: 0.15,
+        elbow: [0.6, -0.5, -0.8],
+      }),
+    prop: null,
+    yaw: -0.75,
+  },
   hinge: {
     at: (t) => {
       const p = pose({
@@ -808,7 +832,7 @@ const RULES: [RegExp, MoveName][] = [
     "hinge",
   ],
   [/deadlift|clean|snatch/, "deadlift"],
-  [/pull[- ]?ups?\b|(?<!to )\bchins?\b|muscle up/, "pullup"],
+  [/pull[- ]?ups?\b|(?<!to )\bchins?\b|muscle[- ]?up/, "pullup"],
   [/pulldown|pull-down/, "pulldown"],
   [/pushdown|push-down|kickback/, "pushdown"],
   [
@@ -855,6 +879,56 @@ const BY_MUSCLE: Record<string, MoveName> = {
   triceps: "pushdown",
 };
 
+/** Your own weight, by names that mean something else with equipment. */
+const OWN_RULES: [RegExp, MoveName][] = [
+  [/mountain climber/, "plank"],
+  [/burpee|side plank/, "pushup"],
+  [/bent-knee hip raise/, "crunch"],
+  [/climb|london bridge/, "pullup"],
+  [
+    /\bhops?\b|bound\b|leap|quick|shuffle|butt kick|cone|sprint|stride|start technique|wall drill|arm drill/,
+    "run",
+  ],
+];
+/** Without equipment, a lift is one of these. The rest need something to push or pull. */
+const OWN_MOVES = new Set<MoveName>([
+  "airsquat",
+  "calf",
+  "crunch",
+  "dip",
+  "hang",
+  "hinge",
+  "idle",
+  "legcurl",
+  "lunge",
+  "plank",
+  "pullup",
+  "pushup",
+  "raise",
+  "run",
+  "thrust",
+  "twist",
+  "under",
+]);
+const OWN_BY_MUSCLE: Record<string, MoveName> = {
+  abdominals: "crunch",
+  abductors: "lunge",
+  adductors: "lunge",
+  biceps: "pullup",
+  calves: "calf",
+  chest: "pushup",
+  forearms: "pullup",
+  glutes: "thrust",
+  hamstrings: "hinge",
+  lats: "pullup",
+  lower_back: "hinge",
+  middle_back: "under",
+  quadriceps: "airsquat",
+  shoulders: "pushup",
+  traps: "pullup",
+  triceps: "pushup",
+};
+
 const LEGS = new Set(["quadriceps", "abductors", "adductors"]);
 
 /** The move that looks like an exercise: by its name, then its main muscle, then its kind. */
@@ -874,6 +948,21 @@ export function moveFor(
   for (const [rule, move] of RULES) if (rule.test(name)) return move;
   return BY_MUSCLE[main] ?? "idle";
 }
+
+/** The same for a lift with your own weight, so without a bar, a bench press or a machine. */
+export function ownMoveFor(
+  exercise: Pick<ExerciseItem, "name" | "primaryMuscles" | "kind">,
+): MoveName {
+  const name = exercise.name.toLowerCase();
+  for (const [rule, move] of OWN_RULES) if (rule.test(name)) return move;
+  const move = moveFor(exercise);
+  if (move === "squat") return "airsquat";
+  if (OWN_MOVES.has(move)) return move;
+  return OWN_BY_MUSCLE[exercise.primaryMuscles[0] ?? ""] ?? "idle";
+}
+
+/** Whether someone is down on the floor or a bench, so wide and not tall. */
+export const isLow = (move: MoveName) => (moveOf(move).tall ?? 2) < 1.4;
 
 export type Tool = "bar" | "dumbbells" | "none";
 

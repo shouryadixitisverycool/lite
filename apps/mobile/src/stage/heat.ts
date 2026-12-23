@@ -1,7 +1,7 @@
 // Which muscles light up on a figure, one number from 0 to 1 for each in MUSCLES order.
 import { MUSCLES } from "@lite/core";
 import type { Heat } from "./engine";
-import { type MoveName, moveOf } from "./moves";
+import { isLow, type MoveName, moveOf } from "./moves";
 
 /** Full for the muscles a lift is for, a small dot for the ones that help. */
 export function heatForExercise(e: {
@@ -51,7 +51,7 @@ export function bestSide(heat: Heat): "front" | "back" {
 
 /** How far to turn someone doing a lift, so the muscles it's for face you. Lying down, there's only one good angle. */
 export function yawFor(move: MoveName, heat: Heat): number {
-  const { yaw, tall = 2 } = moveOf(move);
+  const { yaw } = moveOf(move);
   const side = Math.cos(yaw) < 0 ? "back" : "front";
-  return tall < 1.3 || side === bestSide(heat) ? yaw : yaw + Math.PI;
+  return isLow(move) || side === bestSide(heat) ? yaw : yaw + Math.PI;
 }

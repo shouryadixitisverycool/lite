@@ -225,22 +225,22 @@ void main() {
 }`;
 
 function program(gl: GL, vs: string, fs: string): WebGLProgram {
-  const p = gl.createProgram();
-  if (!p) throw new Error("no program");
+  // No answer at all means the context is gone. A new one is on its way, so
+  // only a real "no" is an error.
+  const p = gl.createProgram() as WebGLProgram;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vs],
     [gl.FRAGMENT_SHADER, fs],
   ] as const) {
-    const s = gl.createShader(type);
-    if (!s) throw new Error("no shader");
+    const s = gl.createShader(type) as WebGLShader;
     gl.shaderSource(s, source);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    if (gl.getShaderParameter(s, gl.COMPILE_STATUS) === false)
       throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     gl.attachShader(p, s);
   }
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+  if (gl.getProgramParameter(p, gl.LINK_STATUS) === false)
     throw new Error(gl.getProgramInfoLog(p) ?? "link");
   return p;
 }
@@ -398,7 +398,8 @@ export class Renderer {
   private readonly shape: WebGLProgram;
   private readonly fu: Record<string, WebGLUniformLocation | null> = {};
   private readonly su: Record<string, WebGLUniformLocation | null> = {};
-  private readonly bodies: Record<Figure, WebGLVertexArrayObject>;
+  private readonly bodies = new Map<Figure, WebGLVertexArrayObject>();
+  private readonly bodyIndex: WebGLBuffer | null;
   private readonly bodyCount: number;
   private readonly shadowCount: number;
   private readonly shapes = new Map<ShapeName, Shape>();
@@ -457,27 +458,7 @@ export class Renderer {
     const both = new Uint16Array(this.bodyCount + this.shadowCount);
     both.set(indices);
     both.set(shadow, this.bodyCount);
-    const index = this.indexBuffer(both);
-    const at = (
-      loc: number,
-      size: number,
-      type: number,
-      offset: number,
-      unit = false,
-    ) => {
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, type, unit, STRIDE, offset);
-    };
-    const body = (figure: Figure) =>
-      this.vao(figureMesh(figure).vertices, index, () => {
-        at(0, 3, gl.SHORT, 0);
-        at(1, 2, gl.SHORT, 6, true);
-        at(2, 4, gl.UNSIGNED_BYTE, 10);
-        at(3, 4, gl.UNSIGNED_BYTE, 14, true);
-        at(4, 2, gl.UNSIGNED_BYTE, 18);
-        at(5, 3, gl.UNSIGNED_BYTE, 20, true);
-      });
-    this.bodies = { male: body("male"), female: body("female") };
+    this.bodyIndex = this.indexBuffer(both);
     const soups: [ShapeName, Soup][] = [
       ["disc", discSoup()],
       ["cylinder", cylinderSoup()],
@@ -493,6 +474,33 @@ export class Renderer {
     gl.enable(gl.CULL_FACE);
     // Alpha stays 1, or a browser would let the page show through soft edges.
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+  }
+
+  /** Unpacks a body the first time somebody has it. */
+  private bodyArray(figure: Figure): WebGLVertexArrayObject {
+    const done = this.bodies.get(figure);
+    if (done) return done;
+    const { gl } = this;
+    const at = (
+      loc: number,
+      size: number,
+      type: number,
+      offset: number,
+      unit = false,
+    ) => {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, type, unit, STRIDE, offset);
+    };
+    const vao = this.vao(figureMesh(figure).vertices, this.bodyIndex, () => {
+      at(0, 3, gl.SHORT, 0);
+      at(1, 2, gl.SHORT, 6, true);
+      at(2, 4, gl.UNSIGNED_BYTE, 10);
+      at(3, 4, gl.UNSIGNED_BYTE, 14, true);
+      at(4, 2, gl.UNSIGNED_BYTE, 18);
+      at(5, 3, gl.UNSIGNED_BYTE, 20, true);
+    });
+    this.bodies.set(figure, vao);
+    return vao;
   }
 
   private soupArray(soup: Soup) {
@@ -536,8 +544,7 @@ export class Renderer {
     layout: () => void,
   ) {
     const { gl } = this;
-    const vao = gl.createVertexArray();
-    if (!vao) throw new Error("no vertex array");
+    const vao = gl.createVertexArray() as WebGLVertexArrayObject;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -648,7 +655,7 @@ export class Renderer {
       o.shadowAt === null ? 0 : 1,
     );
     if (o.shadowAt !== null) gl.disable(gl.CULL_FACE);
-    gl.bindVertexArray(this.bodies[o.figure]);
+    gl.bindVertexArray(this.bodyArray(o.figure));
     if (o.shadowAt === null)
       gl.drawElements(gl.TRIANGLES, this.bodyCount, gl.UNSIGNED_SHORT, 0);
     else

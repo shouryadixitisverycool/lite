@@ -1241,6 +1241,8 @@ describe("active workout", () => {
     expect(screen.queryByRole("button", { name: /plate/ })).toBeNull();
     // The weight it was logged with stays.
     await press("Weight 90 kg");
+    // A touch on the figure closes the pad, so it can't turn it too.
+    expect(screen.queryByRole("button", { name: "Turn around" })).toBeNull();
     for (const key of ["1", "5", "Done"]) await press(key);
     expect(
       await screen.findByRole("button", { name: "Weight 15 kg" }),

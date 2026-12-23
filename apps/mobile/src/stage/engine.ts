@@ -415,6 +415,11 @@ export class StageEngine implements Layer {
     this.request();
   }
 
+  /** Whoever stopped moving while you were away carries on. */
+  resume() {
+    this.wake();
+  }
+
   step(now: number): { draw: boolean; again: boolean } {
     if (!this.awake || !this.scene) return { draw: false, again: false };
     const dt =

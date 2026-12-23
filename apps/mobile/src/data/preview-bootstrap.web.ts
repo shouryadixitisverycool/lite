@@ -59,6 +59,7 @@ const LIFTS: Record<string, [name: string, weightG: number, reps: number]> = {
   pushup: ["Pushups", 5_000, 15],
   hang: ["Hanging Leg Raise", 5_000, 12],
   under: ["Inverted Row", 5_000, 10],
+  air: ["Bodyweight Squat", 5_000, 15],
   situp: ["3/4 Sit-Up", 5_000, 20],
   lunge: ["Bodyweight Walking Lunge", 5_000, 12],
 };

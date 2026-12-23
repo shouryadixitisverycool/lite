@@ -8,6 +8,7 @@ import {
 } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { View as mockView, Text } from "react-native";
+import { stage as iron, type NodeSpec } from "@/iron/stage";
 import { people, type Scene } from "./engine";
 import { forgetGlFailure, useGlWorks } from "./gl-support";
 import { castCrew } from "./people";
@@ -113,6 +114,27 @@ describe("StageBox", () => {
     mockFocused = false;
     await screen.rerender(<StageBox nodes={NODES} scene={scene} />);
     expect(there()).toBe(false);
+  });
+
+  it("clears the equipment at once when a person takes its place", async () => {
+    const hook: NodeSpec = {
+      id: "hook",
+      model: { kind: "hook" },
+      pos: [100, 100, 0],
+      size: 80,
+    };
+    const inside = iron as unknown as {
+      renderer: object | null;
+      nodes: Map<string, unknown>;
+    };
+    const equipment = [hook];
+    await render(<StageBox nodes={equipment} />);
+    // Things only fly off while there's something to draw them with.
+    inside.renderer = {};
+    expect(inside.nodes.size).toBe(1);
+    await screen.rerender(<StageBox nodes={NODES} />);
+    inside.renderer = null;
+    expect(inside.nodes.size).toBe(0);
   });
 
   it("shows the flat controls when the GL view can't mount", async () => {

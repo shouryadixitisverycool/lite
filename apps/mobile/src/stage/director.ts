@@ -12,6 +12,8 @@ export interface Layer {
   resize(width: number, height: number): void;
   /** Moves its own time on. `draw` asks for a frame, `again` for another step. */
   step(now: number): { draw: boolean; again: boolean };
+  /** The app is back in front. */
+  resume?(): void;
   /** Draws over what is there. The depth buffer is empty when it's called. */
   paint(): void;
 }
@@ -70,7 +72,9 @@ export class Director {
   /** Draws nothing while the app is in the background. */
   pause(paused: boolean) {
     this.paused = paused;
-    if (!paused) this.redraw();
+    if (paused) return;
+    for (const l of this.layers) l.resume?.();
+    this.redraw();
   }
 
   private fail(error: unknown) {

@@ -1,5 +1,7 @@
+import { LIBRARY_EXERCISES, MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { moveFor } from "./moves";
+import { rigFor } from "../iron/load";
+import { moveFor, moveOf, ownMoveFor, swapTool } from "./moves";
 
 describe("exercise names", () => {
   it.each([
@@ -59,5 +61,51 @@ describe("exercise names", () => {
       });
     expect(kick("glutes")).toBe("thrust");
     expect(kick("triceps")).toBe("pushdown");
+  });
+});
+
+describe("lifts with your own weight", () => {
+  const ownMove = (name: string, muscle: string) =>
+    ownMoveFor({ name, primaryMuscles: [muscle], kind: "weightReps" });
+  /** What is there besides the person. Bars you hang from or push up on, and a bench to lie on. */
+  const allowed = [null, "high", "low", "parallel", "bench"];
+  const propOf = (name: string, muscle: string) =>
+    swapTool(moveOf(ownMove(name, muscle)).prop, "none");
+
+  it("never show a weight or a machine", () => {
+    const own = LIBRARY_EXERCISES.filter(
+      (e) => rigFor(e.equipment, "kg", e.kind).kind === "body",
+    );
+    expect(own.length).toBeGreaterThan(100);
+    for (const e of own)
+      expect([e.name, allowed]).toEqual([
+        e.name,
+        expect.arrayContaining([propOf(e.name, e.primaryMuscles[0] ?? "")]),
+      ]);
+  });
+
+  it("never do for an exercise you made up either", () => {
+    for (const muscle of [...MUSCLES, ""])
+      for (const name of ["My thing", "Cable press", "Kettlebell swing"])
+        expect(allowed).toContain(propOf(name, muscle));
+  });
+
+  it.each([
+    ["Rope Climb", "lats", "pullup"],
+    ["London Bridges", "lats", "pullup"],
+    ["Muscle-up", "lats", "pullup"],
+    ["Mountain Climbers", "quadriceps", "plank"],
+    ["Lateral Cone Hops", "adductors", "run"],
+    ["Hurdle Hops", "hamstrings", "run"],
+    ["Single Leg Butt Kick", "quadriceps", "run"],
+    ["Isometric Wipers", "chest", "pushup"],
+    ["Body-Up", "triceps", "pushup"],
+    ["Push Up to Side Plank", "chest", "pushup"],
+    ["Bent-Knee Hip Raise", "abdominals", "crunch"],
+    ["Bodyweight Squat", "quadriceps", "airsquat"],
+    ["Pushups", "chest", "pushup"],
+    ["My thing", "", "idle"],
+  ] as const)("%s", (name, muscle, move) => {
+    expect(ownMove(name, muscle)).toBe(move);
   });
 });

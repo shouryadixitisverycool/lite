@@ -6,7 +6,7 @@ import { View } from "react-native";
 import { usePan } from "@/iron/use-pan";
 import { people, type Scene } from "@/stage/engine";
 import { bestSide, heatForExercise, yawFor } from "@/stage/heat";
-import { moveFor, moveOf } from "@/stage/moves";
+import { isLow, moveOf, ownMoveFor } from "@/stage/moves";
 import { castCrew } from "@/stage/people";
 import { useRoom } from "@/stage/use-room";
 import { Pressable } from "@/ui/pressable";
@@ -38,8 +38,8 @@ export function useLiftScene({
   width: number;
 }): Scene | null {
   const room = useRoom(ground);
-  const { name, kind, primaryMuscles, secondaryMuscles } = lift;
-  const move = moveFor({ name, primaryMuscles, kind: kind ?? "" });
+  const { exerciseId, name, kind, primaryMuscles, secondaryMuscles } = lift;
+  const move = ownMoveFor({ name, primaryMuscles, kind: kind ?? "" });
   // The lists are new after every read of the workout, but say the same.
   const muscles = JSON.stringify([primaryMuscles, secondaryMuscles]);
   const heat = useMemo(() => {
@@ -51,10 +51,11 @@ export function useLiftScene({
   }, [muscles]);
   // A turn by hand is for the lift you turned.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the lift or its rest changes
-  useEffect(() => people.straighten(), [move, resting]);
+  useEffect(() => people.straighten(), [exerciseId, resting]);
   return useMemo(() => {
     const person = me();
     if (!on || !person) return null;
+    const low = !resting && isLow(move);
     const tall = resting ? 1.95 : (moveOf(move).tall ?? 1.95);
     return {
       room,
@@ -70,7 +71,8 @@ export function useLiftScene({
               : 0
             : yawFor(move, heat),
           move: resting ? "idle" : move,
-          motion: resting ? "still" : "reps",
+          // Nothing to repeat when nobody knows how the exercise goes.
+          motion: resting || move === "idle" ? "still" : "reps",
           heat,
           // Your own weight, so there's nothing in your hands.
           tool: "none",
@@ -79,10 +81,10 @@ export function useLiftScene({
       camera: {
         at: [0, tall / 2, 0],
         height: tall + 0.12,
-        width: tall < 1.3 ? 2 : 1.3,
+        width: low ? 2 : 1.3,
       },
       inset: { top: 6, bottom: 12, left: width * NAMES, right: 8 },
-      floor: { radius: tall < 1.3 ? 0.95 : 0.6 },
+      floor: { radius: low ? 0.95 : 0.6 },
     };
   }, [on, resting, move, heat, room, width]);
 }
@@ -90,9 +92,12 @@ export function useLiftScene({
 /** The words beside the figure, and a finger's hold on it. */
 export function FigureControls({
   lift,
+  locked,
   origin,
 }: {
   lift: Lift;
+  /** A touch does something else now, so it can't turn you too. */
+  locked: boolean;
   origin: RefObject<{ x: number; y: number }>;
 }) {
   const styles = useStyles();
@@ -115,15 +120,19 @@ export function FigureControls({
     muscles.map(muscleLabel).join(", ");
   const primary = names(lift.primaryMuscles);
   const secondary = names(lift.secondaryMuscles);
+  const label = [
+    primary && `Works ${primary}`,
+    secondary &&
+      `${secondary} ${lift.secondaryMuscles.length > 1 ? "help" : "helps"}`,
+  ]
+    .filter(Boolean)
+    .join(". ");
   return (
     <>
       <View
         style={styles.names}
-        accessible
-        accessibilityLabel={
-          primary &&
-          `Works ${primary}${secondary && `. ${secondary} ${lift.secondaryMuscles.length > 1 ? "help" : "helps"}`}`
-        }
+        accessible={label !== ""}
+        accessibilityLabel={label || undefined}
       >
         <Text role="heading" maxFontSizeMultiplier={1.4}>
           {primary}
@@ -137,14 +146,16 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      <View {...drag} style={styles.body}>
-        <Pressable
-          style={styles.fill}
-          onPress={() => people.flip(ME)}
-          accessibilityRole="button"
-          accessibilityLabel="Turn around"
-        />
-      </View>
+      {!locked && (
+        <View {...drag} style={styles.body}>
+          <Pressable
+            style={styles.fill}
+            onPress={() => people.flip(ME)}
+            accessibilityRole="button"
+            accessibilityLabel="Turn around"
+          />
+        </View>
+      )}
     </>
   );
 }

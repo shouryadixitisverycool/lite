@@ -29,8 +29,9 @@ describe("the muscles of a lift", () => {
   });
 
   it("don't turn someone who lies down", () => {
-    expect(yawFor("pushup", heat(["triceps"]))).toBe(
-      yawFor("pushup", heat(["chest"])),
-    );
+    for (const move of ["pushup", "crunch", "bench", "fly"] as const)
+      expect(yawFor(move, heat(["triceps"]))).toBe(
+        yawFor(move, heat(["chest"])),
+      );
   });
 });
