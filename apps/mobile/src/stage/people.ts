@@ -2,6 +2,7 @@
 // people joined, so nobody has to choose one and nothing new is stored. The
 // body itself is the same for everyone.
 import { useColorScheme } from "@/ui/color-scheme";
+import type { FaceLook } from "./face";
 import { hex, mix, type Rgb } from "./math";
 
 /** Hair and hats. They say who is who at a glance, and nothing about the person. */
@@ -58,6 +59,8 @@ export interface Person {
   hair: string;
   hairRgb: Rgb;
   head: HeadShape;
+  /** None yet leaves the head plain. */
+  face?: FaceLook | undefined;
   light: Room;
   dark: Room;
 }

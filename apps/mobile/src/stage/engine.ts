@@ -92,6 +92,13 @@ const lookOf = (s: Scene): string =>
       f,
       person.body,
       person.head,
+      person.hair,
+      person.face && [
+        Array.from(person.face.paint),
+        Array.from(person.face.warp),
+        person.face.iris,
+      ],
+      Array.from(person.zones),
       Array.from(heat ?? [], (h) => Math.round(h * 50)),
     ]),
     s.camera,
@@ -998,10 +1005,12 @@ export class StageEngine {
           select: a.spec.select ?? -1,
           ghost: 0,
           map: a.spec.map === true,
+          face: person.face ?? null,
           shadowAt,
         });
         r.drawShape(person.head, a.world[BONE.head] as Mat4, person.hairRgb, {
           shadowAt,
+          warp: person.face?.warp,
         });
         const move = moveOf(a.once?.move ?? a.spec.move ?? "idle");
         const busyWithBar = a.settle > 0.35 || a.spec.motion === "reps";
@@ -1019,6 +1028,7 @@ export class StageEngine {
           select: -1,
           ghost,
           map: false,
+          face: null,
           shadowAt: null,
         });
       });

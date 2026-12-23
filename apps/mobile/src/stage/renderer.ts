@@ -1,5 +1,7 @@
 // Draws bodies, their shadows, the floor and a few plain shapes with one small
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
+import { type FaceLook, NO_WARP } from "./face";
+import { PAINT, WARP } from "./face-glsl";
 import { HAIR_INDICES, HAIR_PARTS, HAIR_VERTICES } from "./figure-data";
 import { bytes, figureMesh, STRIDE } from "./figure-mesh";
 import type { Mat4, Rgb, Vec3 } from "./math";
@@ -23,11 +25,15 @@ uniform vec4 uHeat[18]; // heat left, right, pump left, right
 uniform float uSelect;
 uniform vec3 uZones[5];
 uniform vec4 uShadow; // light xz slope, floor height, on
+uniform float uFaced;
+out vec3 vRest;
+flat out float vFace; // on skin of a head that has a face
 out vec3 vNor;
 out vec3 vPos;
 out vec3 vArea;
 flat out vec3 vColor;
 flat out vec3 vMuscle; // heat, picked, is a muscle
+${WARP}
 void main() {
   int part = int(aPart.x + 0.5);
   int m = part & 31;
@@ -40,7 +46,15 @@ void main() {
   q = normalize(q);
   // A worked muscle fills out from its middle. Nothing ever shrinks below rest.
   float pump = right ? heat.w : heat.z;
-  vec4 p = vec4(aPos / 16000.0 + q * (pump * sqrt(aArea.x) * 0.022), 1.0);
+  vec3 rest = aPos / 16000.0;
+  vRest = rest;
+  vFace = uFaced * step(1.5, rest.y) * (1.0 - step(0.5, aPart.y));
+  if (vFace > 0.5) {
+    vec3 moved = warp(rest);
+    q = warpNormal(rest, moved, q);
+    rest = moved;
+  }
+  vec4 p = vec4(rest + q * (pump * sqrt(aArea.x) * 0.022), 1.0);
   ivec4 b = ivec4(aBones + 0.5) * 3;
   vec4 r0 = uBones[b.x] * aWeights.x + uBones[b.y] * aWeights.y + uBones[b.z] * aWeights.z + uBones[b.w] * aWeights.w;
   vec4 r1 = uBones[b.x + 1] * aWeights.x + uBones[b.y + 1] * aWeights.y + uBones[b.z + 1] * aWeights.z + uBones[b.w + 1] * aWeights.w;
@@ -85,6 +99,8 @@ in vec3 vPos;
 in vec3 vArea;
 flat in vec3 vColor;
 flat in vec3 vMuscle;
+in vec3 vRest;
+flat in float vFace;
 uniform vec3 uWall;
 uniform vec3 uHot;
 uniform vec3 uHotter;
@@ -96,7 +112,11 @@ uniform float uGhost;
 uniform float uMap;
 out vec4 color;
 ${LIGHT}
+${PAINT}
 void main() {
+  // Taken here, since a derivative inside a branch is undefined.
+  vec2 dx = dFdx(vRest.xy);
+  vec2 dy = dFdy(vRest.xy);
   if (uShadow.w > 0.5) { color = vec4(uShadowColor, 1.0); return; }
   vec3 n = normalize(vNor);
   vec3 v = normalize(uEye - vPos);
@@ -116,6 +136,7 @@ void main() {
   vec3 c = mix(vColor, uHot, in_);
   float core = (h - 0.3) * 0.8;
   c = mix(c, uHotter, in_ * (1.0 - smoothstep(core - 0.3, core + 0.25, out_)) * step(0.05, core));
+  if (vFace > 0.5 && vRest.y > 1.54 && vRest.z > 0.03) c = paint(c, vRest, dx, dy);
   vec3 lit = light(c, n, v, vArea.z, uWall);
   // Where you can touch, drawn faintly round every muscle.
   float line = (1.0 - smoothstep(gap, gap + mx, mm)) * vMuscle.z;
@@ -135,14 +156,17 @@ uniform vec4 uShadow;
 out vec3 vNor;
 out vec3 vPos;
 out vec2 vLocal;
+uniform float uFaced;
+${WARP}
 void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
+  vec3 at = uFaced > 0.5 ? warp(aPos) : aPos;
+  vec4 w = uModel * vec4(at, 1.0);
   vec3 world = w.xyz;
   if (uShadow.w > 0.5) {
     float h = max(0.0, world.y - uShadow.z);
     world = vec3(world.x + uShadow.x * h, uShadow.z + 0.002, world.z + uShadow.y * h);
   }
-  vNor = mat3(uModel) * aNor;
+  vNor = mat3(uModel) * (uFaced > 0.5 ? warpNormal(aPos, at, aNor) : aNor);
   vPos = world;
   vLocal = aPos.xz;
   gl_Position = uVP * vec4(world, 1.0);
@@ -392,6 +416,11 @@ export class Renderer {
       "uShadowColor",
       "uGhost",
       "uMap",
+      "uFaced",
+      "uWarp",
+      "uFace",
+      "uIris",
+      "uHairInk",
     ])
       this.fu[n] = gl.getUniformLocation(this.figure, n);
     for (const n of [
@@ -403,6 +432,8 @@ export class Renderer {
       "uEye",
       "uShadowColor",
       "uFlat",
+      "uFaced",
+      "uWarp",
       "uGhost",
       "uInk",
     ])
@@ -527,6 +558,8 @@ export class Renderer {
     select: number;
     ghost: GhostPass;
     map: boolean;
+    /** Null leaves the head plain. */
+    face: FaceLook | null;
     /** Floor height to cast onto, or null to draw the body itself. */
     shadowAt: number | null;
   }) {
@@ -538,6 +571,13 @@ export class Renderer {
     gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost);
     gl.uniform1f(fu.uMap as WebGLUniformLocation, o.map ? 1 : 0);
     gl.uniform3fv(fu.uZones as WebGLUniformLocation, o.zones);
+    gl.uniform1f(fu.uFaced as WebGLUniformLocation, o.face ? 1 : 0);
+    if (o.face) {
+      gl.uniform4fv(fu.uWarp as WebGLUniformLocation, o.face.warp);
+      gl.uniform4fv(fu.uFace as WebGLUniformLocation, o.face.paint);
+      gl.uniform3fv(fu.uIris as WebGLUniformLocation, o.face.iris);
+      gl.uniform3fv(fu.uHairInk as WebGLUniformLocation, o.face.hair);
+    }
     gl.uniform4f(
       fu.uShadow as WebGLUniformLocation,
       ...SHADOW_SLOPE,
@@ -565,6 +605,8 @@ export class Renderer {
     o: {
       shadowAt?: number | null;
       ghost?: GhostPass;
+      /** Hair follows the shape of the head under it. */
+      warp?: Float32Array | undefined;
       flat?: { ring?: { inner: number; progress: number }; alpha?: number };
     } = {},
   ) {
@@ -581,6 +623,8 @@ export class Renderer {
       shadowAt ?? 0,
       shadowAt === null ? 0 : 1,
     );
+    gl.uniform1f(su.uFaced as WebGLUniformLocation, o.warp ? 1 : 0);
+    gl.uniform4fv(su.uWarp as WebGLUniformLocation, o.warp ?? NO_WARP);
     gl.uniform1f(su.uGhost as WebGLUniformLocation, o.ghost ?? 0);
     const { flat } = o;
     gl.uniform4f(
