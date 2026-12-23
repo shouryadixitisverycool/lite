@@ -85,7 +85,7 @@ def left_half(body, skin):
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < 0.072 and v.co.x > 0.05], context="VERTS")
     bm.to_mesh(ob.data)
     where = {"head": lambda p: p.x > 0.0015 and p.z > 1.55, "hand": lambda p: p.x > 0.38 and p.z < 0.9}
-    share = {"head": 0.36, "hand": 0.62}
+    share = {"head": 0.5, "hand": 0.62}
     total = sum(len(f.vertices) - 2 for f in ob.data.polygons)
     for name, inside in where.items():
         g = ob.vertex_groups.new(name=name)
@@ -234,6 +234,9 @@ def muscle_fields(co, no, w, names, j):
             flat = c.flat(co)
         f = charts.inside(flat, charts.spline(pts))
         f = np.minimum(f, allowed(where, w, names, co) * 0.08)
+        if key == "front":
+            # The two sides of the stomach meet in a line.
+            f = np.minimum(f, co[:, 0])
         if not wrap:
             f = np.minimum(f, (no @ c.toward + 0.25) * 0.08)
         out.append(f)
@@ -244,17 +247,18 @@ def muscle_fields(co, no, w, names, j):
 
 
 def biggest(tri, on):
-    """Only the largest connected patch of the chosen triangles."""
+    """Only the largest patch of the chosen triangles that hangs together by its edges."""
     left = set(np.where(on)[0].tolist())
+    sides = lambda t: [tuple(sorted((tri[t][k], tri[t][(k + 1) % 3]))) for k in range(3)]
     by = {}
     for t in left:
-        for v in tri[t].tolist():
+        for v in sides(t):
             by.setdefault(v, []).append(t)
     best = []
     while left:
         part = [left.pop()]
         for t in part:
-            for v in tri[t].tolist():
+            for v in sides(t):
                 for o in by[v]:
                     if o in left:
                         left.remove(o)
@@ -264,7 +268,10 @@ def biggest(tri, on):
 
 
 def dome(tri, co, inner):
-    """A smooth hill over an area, 0 at its border and 1 at the top, that work can fill from."""
+    """A smooth hill over an area, 0 at its border and 1 at the top, that work can fill from.
+
+    The shader takes its square root, which is round on top but too steep at the border to blend between corners.
+    """
     ids = np.unique(tri)
     at = {v: i for i, v in enumerate(ids)}
     n = len(ids)
@@ -285,7 +292,7 @@ def dome(tri, co, inner):
     out = np.zeros(n)
     if len(free):
         out[free] = np.linalg.solve(lap[np.ix_(free, free)], mass[free])
-    out = np.sqrt(np.maximum(out, 0) / max(out.max(), 1e-12))
+    out = np.maximum(out, 0) / max(out.max(), 1e-12)
     return ids, out
 
 
@@ -294,9 +301,11 @@ def cloth_fields(co, w, names, chart):
     x, y, z = co.T
     leg = -chart["leg"].flat(co)[:, 1]
     waist = HEM + 0.01 * np.cos(np.arctan2(x, -y))
-    shorts = np.minimum(waist - z, 0.262 + 0.012 * np.cos(np.arctan2(x - 0.12, y)) - leg)
+    # The thigh leans, so a hem square to it would slope. This one is level when standing.
+    hem = 0.266 - 0.22 * y + 0.16 * (x - 0.12)
+    shorts = np.minimum(waist - z, hem - leg)
     shorts = np.minimum(shorts, (0.75 - arm) * 0.08)
-    armhole = np.linalg.norm((co - [0.222, 0.006, 1.405]) * [1, 0.75, 0.82], axis=1) - 0.088
+    armhole = np.linalg.norm((co - [0.222, 0.006, 1.405]) * np.stack([x * 0 + 1, x * 0 + 0.75, np.where(z < 1.405, 0.64, 0.82)], 1), axis=1) - 0.088
     neckline = np.linalg.norm((co - [0, -0.01, 1.53]) * [1.0, 0.85, 1], axis=1) - 0.112
     top = np.minimum(np.minimum(z - waist, armhole), neckline)
     top = np.minimum(np.minimum(top, 1.525 - z), (0.75 - arm) * 0.08)
@@ -398,12 +407,12 @@ def free_flank(body):
         x, z = p[:, 0], p[:, 2]
         # Which side of the crease between arm and trunk. Under the pit they are two separate surfaces.
         past = x - pit[0] + np.maximum(0, z - pit[2]) * 0.2
-        want = smoothstep(-0.045, 0.035, past)
+        want = smoothstep(-0.025, 0.035, past)
         want = np.where(past < 0, want * smoothstep(1.2, 1.32, z), np.maximum(want, smoothstep(1.3, 1.22, z)))
         near = 1 - smoothstep(0.09, 0.16, np.abs(z - 1.29))
         want = np.where(arm > 1e-6, arm + (want - arm) * near, 0)
         want = np.where((past < 0) & (z < 1.2), 0, want)
-        for _ in range(8):
+        for _ in range(24):
             total, n = np.zeros(len(co)), np.zeros(len(co))
             np.add.at(total, pairs[:, 0], want[pairs[:, 1]])
             np.add.at(n, pairs[:, 0], 1)

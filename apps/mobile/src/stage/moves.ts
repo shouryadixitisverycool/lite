@@ -92,7 +92,7 @@ const stance: Vec3 = [0.17, ANKLE, 0.02];
 
 const lying = (t: Partial<Parameters<typeof pose>[0]>): Pose =>
   pose({
-    py: 0.52,
+    py: 0.55,
     pz: 0.22,
     pitch: -HALF,
     nod: 0.1,
@@ -163,7 +163,7 @@ export const MOVES = {
         knee: [0.55, 0, 1],
         elbow: [0.35, -1, -0.45],
       });
-      return hold(p, [0.33, 1.43, -0.075]);
+      return hold(p, [0.33, 1.462, -0.118]);
     },
     prop: "bar",
     yaw: -0.75,
@@ -183,13 +183,41 @@ export const MOVES = {
       });
       const y = lerp(0.83, 0.38, t) + Math.sin(t * Math.PI) * 0.04;
       // The bar slides down the thighs and shins, never through them.
-      const z = lerp(0.155, 0.19, t);
+      const z = lerp(0.155, 0.19, t) + Math.sin(t * Math.PI) * 0.035;
       return {
         ...p,
         hlx: 0.24,
         hly: y,
         hlz: z,
         hrx: -0.24,
+        hry: y,
+        hrz: z,
+      };
+    },
+    prop: "bar",
+    yaw: -0.95,
+  },
+  /** From the floor: the plates touch down at the far end. */
+  deadlift: {
+    at: (t) => {
+      const p = pose({
+        py: lerp(0.94, 0.56, t),
+        pz: lerp(0, -0.24, t),
+        pitch: lerp(0, 1.1, smooth(t * 0.8) / smooth(0.8)),
+        nod: lerp(0, -0.45, t),
+        ...OVER,
+        foot: [0.13, ANKLE, 0],
+        knee: [0.3, 0, 1],
+        elbow: [0.4, 0, -1],
+      });
+      const y = lerp(0.83, 0.175, t) + Math.sin(t * Math.PI) * 0.06;
+      const z = lerp(0.155, 0.16, t) + Math.sin(t * Math.PI) * 0.06;
+      return {
+        ...p,
+        hlx: 0.25,
+        hly: y,
+        hlz: z,
+        hrx: -0.25,
         hry: y,
         hrz: z,
       };
@@ -226,7 +254,13 @@ export const MOVES = {
         ...OVER,
         foot: stance,
         bend: lerp(-0.06, 0, t),
-        hand: [lerp(0.29, 0.27, t), lerp(1.45, 2.11, t), lerp(0.15, -0.01, t)],
+        nod: -0.18 * Math.sin(t * Math.PI),
+        // Up past the face first, then back over the head.
+        hand: [
+          lerp(0.29, 0.27, t),
+          lerp(1.45, 2.11, t),
+          lerp(0.17, -0.01, smooth((t - 0.45) / 0.55)),
+        ],
         elbow: [0.75, -1, 0.25],
       }),
     prop: "bar",
@@ -246,7 +280,7 @@ export const MOVES = {
         elbow: [0.45, 1, -0.7],
       });
       const y = lerp(0.52, 0.86, t);
-      const z = lerp(0.24, 0.1, t);
+      const z = lerp(0.252, 0.13, t);
       return { ...p, hlx: 0.27, hly: y, hlz: z, hrx: -0.27, hry: y, hrz: z };
     },
     prop: "bar",
@@ -255,11 +289,13 @@ export const MOVES = {
   pullup: {
     at: (t) =>
       pose({
-        py: lerp(0.98, 1.34, t),
-        pz: lerp(0, -0.05, t),
-        bend: lerp(0, -0.16, t),
-        nod: lerp(0, -0.25, t),
-        foot: [0.09, lerp(0.19, 0.58, t), lerp(-0.14, -0.26, t)],
+        // Hangs behind the bar, and ends with the chin over it.
+        py: lerp(0.98, 1.49, t),
+        pz: lerp(-0.06, -0.14, smooth(t * 1.6)),
+        pitch: lerp(0, -0.12, t),
+        bend: lerp(0, -0.1, t),
+        nod: lerp(0, -0.1, t),
+        foot: [0.09, lerp(0.19, 0.72, t), lerp(-0.18, -0.34, t)],
         toe: 0.7,
         ...OVER,
         hand: [0.36, 2.09, 0.03],
@@ -267,7 +303,7 @@ export const MOVES = {
       }),
     prop: "high",
     yaw: Math.PI - 0.5,
-    tall: 2.2,
+    tall: 2.42,
   },
   pulldown: {
     at: (t) =>
@@ -302,7 +338,7 @@ export const MOVES = {
         pitch: 0.12,
         ...OVER,
         foot: stance,
-        hand: [0.17, 1.14 - Math.cos(a) * 0.31, 0.1 + Math.sin(a) * 0.31],
+        hand: [0.17, 1.14 - Math.cos(a) * 0.31, 0.15 + Math.sin(a) * 0.29],
         elbow: [0.2, -0.3, -1],
       });
     },
@@ -369,20 +405,24 @@ export const MOVES = {
     tall: 1.5,
   },
   legcurl: {
-    at: (t) =>
-      pose({
-        py: 0.56,
+    at: (t) => {
+      // The knee stays on the pad and the shin swings around it.
+      const a = lerp(0.12, 1.95, t);
+      return pose({
+        py: 0.58,
         pz: 0,
         pitch: HALF,
         nod: -0.35,
-        foot: [0.12, lerp(0.55, 0.92, t), lerp(-0.84, -0.42, t)],
+        foot: [0.12, 0.54 + Math.sin(a) * 0.42, -0.43 - Math.cos(a) * 0.42],
         knee: [0.05, -1, 0],
         toe: 1.6,
         ...NEUTRAL,
-        thumb: [0, 1, 0],
-        hand: [0.24, 0.36, 0.62],
-        elbow: [1, -0.4, 0],
-      }),
+        thumb: [0, 0, 1],
+        // Holding the sides of the pad.
+        hand: [0.185, 0.385, 0.3],
+        elbow: [1, 0.3, -0.5],
+      });
+    },
     prop: "bench",
     yaw: -1.2,
     tall: 1.2,
@@ -646,6 +686,7 @@ export function repCurve(u: number): number {
 
 const RULES: [RegExp, MoveName][] = [
   [/plank|hold|l-sit|hollow/, "plank"],
+  [/(internal|external) rotation|rear delt|(reverse|back) fly/, "raise"],
   [/russian twist|twist|woodchop|pallof|rotation/, "twist"],
   [
     /crunch|sit-?up|leg raise|knee raise|ab roller|rollout|v-up|jackknife|air bike/,
@@ -654,27 +695,34 @@ const RULES: [RegExp, MoveName][] = [
   [/push-?up/, "pushup"],
   [/calf|calves/, "calf"],
   [/lunge|split squat|step-?up|pistol/, "lunge"],
-  [/leg extension|leg press|hack/, "legext"],
+  [/leg extension|leg press/, "legext"],
   [/leg curl|hamstring curl|nordic|ham raise/, "legcurl"],
+  [/squat|thruster|wall sit/, "squat"],
   [/thrust|bridge|kickback.*glute|glute kick/, "thrust"],
   [
-    /deadlift|good morning|swing|hyperextension|back extension|pull through|clean|snatch/,
+    /romanian|stiff|straight-leg|good morning|swing|hyperextension|back extension|pull through/,
     "hinge",
   ],
-  [/squat|thruster|wall sit/, "squat"],
+  [/deadlift|clean|snatch/, "deadlift"],
   [/pull-?up|chin-?up|muscle up/, "pullup"],
   [/pulldown|pull-down/, "pulldown"],
   [/pushdown|push-down|kickback/, "pushdown"],
-  [/skull|triceps? ext|french press|overhead ext|triceps press/, "extension"],
+  [
+    /skull|triceps? ext|french press|overhead (ext|tricep)|triceps press/,
+    "extension",
+  ],
   [/fly|flye|pec deck|crossover|butterfly|pullover/, "fly"],
   [/bench press|chest press|floor press|dip/, "bench"],
   [/military|shoulder press|overhead press|arnold|push press|jerk/, "press"],
-  [/lateral|side raise|front raise|rear delt|face pull|upright/, "raise"],
+  [
+    /lateral(?! box| hop| bound)|(side|front|shoulder).*raise|face pull|upright/,
+    "raise",
+  ],
   [/curl/, "curl"],
-  [/row/, "row"],
+  [/\brow/, "row"],
   [/shrug|carry|walk|farmer/, "carry"],
   [
-    /run|jog|sprint|bike|cycling|elliptical|treadmill|skip|jump|stair|cardio/,
+    /\brun|jog|sprint|bike|cycling|elliptical|treadmill|skip|jump|stair|cardio/,
     "run",
   ],
 ];

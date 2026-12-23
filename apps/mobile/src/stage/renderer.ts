@@ -40,7 +40,7 @@ void main() {
   q = normalize(q);
   // A worked muscle fills out from its middle. Nothing ever shrinks below rest.
   float pump = right ? heat.w : heat.z;
-  vec4 p = vec4(aPos / 16000.0 + q * (pump * aArea.x * 0.022), 1.0);
+  vec4 p = vec4(aPos / 16000.0 + q * (pump * sqrt(aArea.x) * 0.022), 1.0);
   ivec4 b = ivec4(aBones + 0.5) * 3;
   vec4 r0 = uBones[b.x] * aWeights.x + uBones[b.y] * aWeights.y + uBones[b.z] * aWeights.z + uBones[b.w] * aWeights.w;
   vec4 r1 = uBones[b.x + 1] * aWeights.x + uBones[b.y + 1] * aWeights.y + uBones[b.z + 1] * aWeights.z + uBones[b.w + 1] * aWeights.w;
@@ -105,7 +105,7 @@ void main() {
   float h = clamp(vMuscle.x, 0.0, 1.0);
   // Work fills a muscle from its middle outward until all of it glows. How much
   // is a size, so it reads without colour.
-  float out_ = 1.0 - vArea.x;
+  float out_ = 1.0 - sqrt(max(vArea.x, 0.0));
   float px = fwidth(out_) + 0.001;
   float fill = mix(0.5, 1.02, h);
   // Millimetres to the edge of the muscle. Neighbours keep a thin gap.
@@ -361,6 +361,7 @@ export class Renderer {
   private readonly su: Record<string, WebGLUniformLocation | null> = {};
   private readonly body: WebGLVertexArrayObject;
   private readonly bodyCount: number;
+  private readonly shadowCount: number;
   private readonly shapes = new Map<ShapeName, Shape>();
   private look: FrameLook | null = null;
   private current: WebGLProgram | null = null;
@@ -404,7 +405,12 @@ export class Renderer {
 
     const mesh = figureMesh();
     this.bodyCount = mesh.indices.length;
-    this.body = this.vao(mesh.vertices, mesh.indices, () => {
+    this.shadowCount = mesh.shadow.length;
+    // The shadow's triangles follow the body's in one buffer.
+    const both = new Uint16Array(this.bodyCount + this.shadowCount);
+    both.set(mesh.indices);
+    both.set(mesh.shadow, this.bodyCount);
+    this.body = this.vao(mesh.vertices, both, () => {
       const at = (
         loc: number,
         size: number,
@@ -535,7 +541,15 @@ export class Renderer {
     );
     if (o.shadowAt !== null) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(this.body);
-    gl.drawElements(gl.TRIANGLES, this.bodyCount, gl.UNSIGNED_SHORT, 0);
+    if (o.shadowAt === null)
+      gl.drawElements(gl.TRIANGLES, this.bodyCount, gl.UNSIGNED_SHORT, 0);
+    else
+      gl.drawElements(
+        gl.TRIANGLES,
+        this.shadowCount,
+        gl.UNSIGNED_SHORT,
+        this.bodyCount * 2,
+      );
     if (o.shadowAt !== null) gl.enable(gl.CULL_FACE);
   }
 

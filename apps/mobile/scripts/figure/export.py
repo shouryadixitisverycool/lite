@@ -136,7 +136,7 @@ def anchors(mesh, bone_w):
         # A few points spread over it, the peak first.
         picks = [own[np.argmax(mesh["peak"][own])]]
         while len(picks) < 4:
-            d = np.min([np.linalg.norm(p[own] - p[q], axis=1) for q in picks], 0) * (mesh["peak"][own] > 0.55)
+            d = np.min([np.linalg.norm(p[own] - p[q], axis=1) for q in picks], 0) * (mesh["peak"][own] > 0.3)
             if d.max() < 0.045:
                 break
             picks.append(own[np.argmax(d)])

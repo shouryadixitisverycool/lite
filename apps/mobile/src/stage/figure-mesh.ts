@@ -47,6 +47,46 @@ export const ANCHORS: readonly (readonly number[])[] = LEFT_ANCHORS.flatMap(
 export interface FigureMesh {
   vertices: Uint8Array;
   indices: Uint16Array;
+  /** Far fewer triangles over the same vertices, for the flat shadow. */
+  shadow: Uint16Array;
+}
+
+/** Corners that share a small cube and a bone become one. Triangles that lose their area go. */
+function coarse(vertices: Uint8Array, indices: Uint16Array): Uint16Array {
+  const view = new DataView(vertices.buffer);
+  const first = new Map<string, number>();
+  const to = new Uint16Array(vertices.length / STRIDE);
+  for (let i = 0; i < to.length; i++) {
+    const o = i * STRIDE;
+    const cell = [0, 2, 4].map((k) =>
+      Math.round(view.getInt16(o + k, true) / 400),
+    );
+    const key = `${cell.join()},${vertices[o + 10]}`;
+    const at = first.get(key) ?? i;
+    first.set(key, at);
+    to[i] = at;
+  }
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => to[indices[i + k] as number]) as [
+      number,
+      number,
+      number,
+    ];
+    if (a === b || b === c || a === c) continue;
+    // A shadow is one flat colour, so a triangle that is there twice adds nothing.
+    const [x, y, z] = [a, b, c].sort((p, q) => p - q) as [
+      number,
+      number,
+      number,
+    ];
+    const id = (x * 65536 + y) * 65536 + z;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(a, b, c);
+  }
+  return new Uint16Array(out);
 }
 
 let cache: FigureMesh | null = null;
@@ -76,6 +116,6 @@ export function figureMesh(): FigureMesh {
     for (const [k, from] of [0, 2, 1].entries())
       indices[INDEX_COUNT + i + k] =
         (leftIndex[i + from] as number) + VERTEX_COUNT;
-  cache = { vertices, indices };
+  cache = { vertices, indices, shadow: coarse(vertices, indices) };
   return cache;
 }

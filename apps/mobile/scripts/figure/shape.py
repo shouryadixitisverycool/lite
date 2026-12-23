@@ -8,6 +8,7 @@ import heapq
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector, kdtree
+from mathutils.bvhtree import BVHTree
 
 SOURCES = ("GEO-body_male_realistic", "GEO-body_female_realistic")
 
@@ -137,10 +138,15 @@ def neutral(male, female, faces):
     # Where the two differ most, lean to the plainer of the two.
     x, y, z = half.T
     chest = smoothstep(1.02, 1.16, z) * (1 - smoothstep(1.34, 1.44, z)) * (1 - smoothstep(0.17, 0.2, np.abs(x)))
-    mix = 0.58 + 0.27 * chest
+    mix = 0.5 + 0.3 * chest - 0.2 * smoothstep(1.42, 1.52, z)
     co = (male * mix[:, None] + female * (1 - mix[:, None])) * scale
     co[:, 2] -= co[:, 2].min()
     co *= 1.8 / co[:, 2].max()
+
+    # Narrower ribs, so raised arms don't show a wedge.
+    ax, z = np.abs(co[:, 0]), co[:, 2]
+    ribs = smoothstep(1.1, 1.22, z) * (1 - smoothstep(1.3, 1.42, z)) * smoothstep(0.06, 0.14, ax) * (1 - smoothstep(0.165, 0.195, ax))
+    co[:, 0] -= np.sign(co[:, 0]) * 0.011 * ribs
 
     tree = kdtree.KDTree(len(co))
     for i, p in enumerate(co):
@@ -299,7 +305,59 @@ def without(co, faces, w, gone):
     # Soft sockets instead of creases.
     brow = np.linalg.norm((co - [0, -0.09, 1.683]) * [0.75, 0.5, 1.6], axis=1)
     brow = (1 - smoothstep(0.028, 0.048, brow)) * (np.abs(co[:, 0]) > 0.012)
-    return net.relax(co, 10, brow * 0.6), left, w
+    co = net.relax(co, 10, brow * 0.6)
+    return plain_face(co, left, net), left, w
+
+
+def plain_face(co, faces, net):
+    """A face like a good shop dummy's: a brow, a nose and a chin, no lips or lids."""
+    ax, y, z = np.abs(co[:, 0]), co[:, 1], co[:, 2]
+    face = smoothstep(-0.02, -0.05, y) * smoothstep(1.566, 1.584, z) * (1 - smoothstep(1.715, 1.75, z)) * (1 - smoothstep(0.044, 0.062, ax))
+    co = net.relax(co, 24, face * 0.6)
+    # What is left of lips and lids lies in folds. Spread it out like a stretched net.
+    knots = (ax < 0.04) & (np.abs(z - 1.612) < 0.034) | (np.abs(z - 1.682) < 0.022) & (ax < 0.058)
+    co = net.relax(co, 250, (knots & (y < -0.05)) * 0.9)
+    # How far forward the face is on a grid, without its features, then blurred.
+    tree = BVHTree.FromPolygons(co.tolist(), faces)
+    gx, gz = np.arange(-0.08, 0.0801, 0.0025), np.arange(1.54, 1.78, 0.0025)
+    deep = np.full((len(gx), len(gz)), np.nan)
+    for i, u in enumerate(gx):
+        for k, v in enumerate(gz):
+            hit = tree.ray_cast((u, -0.5, v), (0, 1, 0))[0]
+            if hit and hit.y < 0:
+                deep[i, k] = hit.y
+    U, V = np.meshgrid(gx, gz, indexing="ij")
+    A = np.abs(U)
+    skip = (A < 0.024) & (V > 1.615) & (V < 1.7) | (A < 0.038) & (np.abs(V - 1.609) < 0.025) | (np.abs(A - 0.033) < 0.02) & (np.abs(V - 1.682) < 0.013)
+    # Across the gaps, the smoothest sheet that meets what is around them.
+    skip &= ~np.isnan(deep)
+    ids = np.full(deep.shape, -1)
+    ids[skip] = np.arange(skip.sum())
+    stencil = [(0, 0, 20), (1, 0, -8), (-1, 0, -8), (0, 1, -8), (0, -1, -8), (1, 1, 2), (1, -1, 2), (-1, 1, 2), (-1, -1, 2), (2, 0, 1), (-2, 0, 1), (0, 2, 1), (0, -2, 1)]
+    lhs, rhs = np.zeros((skip.sum(), skip.sum())), np.zeros(skip.sum())
+    for n, (i, k) in enumerate(zip(*np.where(skip))):
+        for a, b, c in stencil:
+            if ids[i + a, k + b] >= 0:
+                lhs[n, ids[i + a, k + b]] += c
+            else:
+                rhs[n] -= c * deep[i + a, k + b]
+    deep[skip] = np.linalg.solve(lhs, rhs)
+    keep = ~np.isnan(deep)
+    ix, iz = np.where(keep)
+    out = co.copy()
+    for v in np.where(face > 0)[0]:
+        p = co[v]
+        # A plane fitted to what is near, so slopes stay slopes.
+        d2 = (gx[ix] - p[0]) ** 2 + (gz[iz] - p[2]) ** 2
+        k = np.sqrt(np.exp(-d2 / (2 * 0.008**2)))
+        m = np.stack([np.ones(len(ix)), gx[ix] - p[0], gz[iz] - p[2]], 1)
+        depth = np.linalg.lstsq(m * k[:, None], deep[ix, iz] * k, rcond=None)[0][0]
+        down = np.clip((1.694 - p[2]) / 0.05, 0, 1)
+        wide = 0.0095 + 0.0055 * down
+        nose = 0.0155 * down**1.1 * smoothstep(1.62, 1.648, p[2]) * np.exp(-((p[0] / wide) ** 2) / 1.6)
+        eye = 0.0045 * np.exp(-(((abs(p[0]) - 0.031) / 0.014) ** 2) - ((p[2] - 1.68) / 0.011) ** 2)
+        out[v, 1] += (depth - nose + eye - p[1]) * face[v]
+    return out
 
 
 def build(blend):

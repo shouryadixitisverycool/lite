@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { HAIR_PARTS, VERTEX_COUNT } from "./figure-data";
 import { ANCHORS, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
 import { MINI } from "./mini-paths";
-import { MOVES, type MoveName } from "./moves";
+import { MOVES, type MoveName, moveFor } from "./moves";
 import { BONES, type Pose, solveRig } from "./skeleton";
 
-const { vertices, indices } = figureMesh();
+const { vertices, indices, shadow } = figureMesh();
 const view = new DataView(vertices.buffer);
 const count = vertices.length / STRIDE;
 const byte = (i: number, k: number) => vertices[i * STRIDE + k] as number;
@@ -37,6 +37,28 @@ function posed(pose: Pose): Float32Array {
     }
   }
   return out;
+}
+
+/** Whether a point is inside the body: a line straight up from it leaves an odd number of times. */
+function inside(at: Float32Array, x: number, y: number, z: number): boolean {
+  let above = 0;
+  const v = (n: number) => at[n] as number;
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => (indices[t + k] as number) * 3) as [
+      number,
+      number,
+      number,
+    ];
+    const side = (p: number, q: number) =>
+      (v(q) - v(p)) * (z - v(p + 2)) - (v(q + 2) - v(p + 2)) * (x - v(p));
+    const [ab, bc, ca] = [side(a, b), side(b, c), side(c, a)];
+    if (!((ab > 0 && bc > 0 && ca > 0) || (ab < 0 && bc < 0 && ca < 0)))
+      continue;
+    const height =
+      (v(c + 1) * ab + v(a + 1) * bc + v(b + 1) * ca) / (ab + bc + ca);
+    if (height > y) above++;
+  }
+  return above % 2 === 1;
 }
 
 describe("the body", () => {
@@ -78,6 +100,13 @@ describe("the body", () => {
     }
   });
 
+  it("casts its shadow from a lighter copy", () => {
+    expect(shadow.length % 3).toBe(0);
+    expect(shadow.length).toBeGreaterThan(3000);
+    expect(shadow.length).toBeLessThan(indices.length / 2);
+    expect(shadow.reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(count);
+  });
+
   it("has hair and a flat drawing for every head", () => {
     const heads = Object.keys(HAIR_PARTS) as (keyof typeof MINI.front.hair)[];
     expect(heads).toHaveLength(6);
@@ -91,8 +120,52 @@ describe("the body", () => {
   });
 });
 
+describe("exercise names", () => {
+  it.each([
+    ["Barbell Deadlift", "deadlift"],
+    ["Romanian Deadlift", "hinge"],
+    ["Kettlebell Thruster", "squat"],
+    ["Barbell Hack Squat", "squat"],
+    ["Cable Rear Delt Fly", "raise"],
+    ["Dumbbell Flyes", "fly"],
+    ["Bent Over Barbell Row", "row"],
+    ["Narrow Stance Squats", "squat"],
+  ] as const)("%s", (name, move) => {
+    expect(moveFor({ name, primaryMuscles: [], kind: "weightReps" })).toBe(
+      move,
+    );
+  });
+});
+
 describe.each(names)("%s", (name) => {
   const move = MOVES[name];
+  it("keeps the bar and the bench out of the body", () => {
+    const { prop } = move;
+    for (const t of TIMES) {
+      const p = move.at(t);
+      const at = posed(p);
+      if (prop === "bar" || prop === "benchBar" || prop === "seatBar") {
+        const [y, z] = [(p.hly + p.hry) / 2, (p.hlz + p.hrz) / 2];
+        for (const x of [0.013, 0.05, 0.083, 0.12, 0.155])
+          expect(inside(at, x, y, z), `t=${t} x=${x}`).toBe(false);
+      }
+      if (prop?.startsWith("bench")) {
+        // The pad is 0.42 high. Soft tissue may press 2 cm into it.
+        let low = 9;
+        for (let i = 0; i < at.length; i += 3) {
+          const [x, y, z] = [at[i], at[i + 1], at[i + 2]] as [
+            number,
+            number,
+            number,
+          ];
+          if (Math.abs(x) < 0.14 && z > -0.76 && z < 0.36 && y > 0.2)
+            low = Math.min(low, y);
+        }
+        expect(low, `t=${t}`).toBeGreaterThan(0.4);
+      }
+    }
+  });
+
   it("keeps its hands where they hold", () => {
     for (const t of TIMES) {
       const p = move.at(t);
