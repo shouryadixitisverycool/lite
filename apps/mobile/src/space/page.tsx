@@ -12,6 +12,7 @@ import type { ReadFailure } from "@/friends/use-focused-read";
 import { useSatelliteRoom } from "@/scene/satellite";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Box } from "./box";
 import { Glyph, type GlyphName } from "./glyph";
 import { Key } from "./key";
 import { SHRINK_SPACE } from "./zoom-stack";
@@ -97,7 +98,7 @@ export function Heading({ text }: { text: string }) {
   );
 }
 
-/** Loading, missing and failed all look the same: one block, one line, one way on. */
+/** Loading, missing and failed all look the same: one hollow block, one line, one way on. */
 export function Blank({
   glyph,
   text,
@@ -118,14 +119,18 @@ export function Blank({
       style={styles.blank}
       {...(alert && { accessibilityRole: "alert" as const })}
     >
-      {busy ? (
-        <ActivityIndicator
-          color={c.text}
-          size="large"
-          accessibilityLabel={text ?? "Loading"}
-        />
-      ) : glyph ? (
-        <Glyph name={glyph} size={48} color={c.muted} />
+      {busy || glyph ? (
+        <Box w={112} h={112} deep={24} hollow={c.muted}>
+          {busy ? (
+            <ActivityIndicator
+              color={c.text}
+              size="large"
+              accessibilityLabel={text ?? "Loading"}
+            />
+          ) : glyph ? (
+            <Glyph name={glyph} size={48} color={c.muted} />
+          ) : null}
+        </Box>
       ) : null}
       {text ? <Text style={styles.blankText}>{text}</Text> : null}
       {children}

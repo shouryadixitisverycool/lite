@@ -38,15 +38,11 @@ import { compactVolume } from "@/history/logic";
 import { Field } from "@/space/field";
 import { Glyph } from "@/space/glyph";
 import { Key } from "@/space/key";
-import {
-  BLOCK_INK,
-  HUES,
-  type MuscleGroup,
-  muscleGroup,
-} from "@/space/muscles";
+import { muscleGroup } from "@/space/muscles";
 import { Blank, Fault, Line, Page, Unread } from "@/space/page";
+import { Podium } from "@/space/podium";
 import { Haptic } from "@/ui/haptic";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Text, themedStyles } from "@/ui/theme";
 
 type Board = "activity" | "exercise";
 
@@ -379,97 +375,8 @@ function ExerciseBoard({
   );
 }
 
-const TALL = 330;
-
-/** Everyone on the same ground. Taller is ahead, and yours is in ink. */
-function Podium({
-  rows,
-  group,
-}: {
-  rows: readonly {
-    id: string;
-    rank: number;
-    self: boolean;
-    name: string;
-    score: number;
-    value: string;
-    sub: string;
-    spoken: string;
-  }[];
-  group?: MuscleGroup;
-}) {
-  const styles = useStyles();
-  const c = useColors();
-  const top = Math.max(1, ...rows.map((r) => r.score));
-  const hue = group ? HUES[group].front : c.secondary;
-  return (
-    <View style={styles.podium}>
-      {rows.map((r) => {
-        const h = Math.max(62, (r.score / top) * TALL);
-        return (
-          <View
-            key={r.id}
-            style={styles.stand}
-            accessible
-            accessibilityLabel={`Rank ${r.rank}, ${r.name}, ${r.spoken}`}
-          >
-            <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
-              {r.value}
-            </Text>
-            <Text style={styles.sub} numberOfLines={1} adjustsFontSizeToFit>
-              {r.sub}
-            </Text>
-            <View
-              style={[
-                styles.column,
-                { height: h, backgroundColor: r.self ? c.primary : hue },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.rank,
-                  { color: r.self ? c.onPrimary : group ? BLOCK_INK : c.text },
-                ]}
-              >
-                {r.rank}
-              </Text>
-            </View>
-            <Text style={styles.name} numberOfLines={1}>
-              {r.name}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles(() => ({
   keys: { flexDirection: "row", gap: 6 },
   pick: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60 },
   pickName: { flex: 1, fontSize: 32, lineHeight: 34, fontWeight: "800" },
-  podium: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 10,
-    minHeight: TALL + 110,
-  },
-  stand: { flex: 1, maxWidth: 120 },
-  value: {
-    fontSize: 25,
-    lineHeight: 28,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-  sub: { fontSize: 17, lineHeight: 20, color: c.muted, fontWeight: "600" },
-  column: { marginTop: 6, justifyContent: "flex-end", padding: 8 },
-  rank: { fontSize: 44, lineHeight: 46, fontWeight: "800" },
-  name: {
-    fontSize: 20,
-    lineHeight: 24,
-    fontWeight: "800",
-    borderTopWidth: 4,
-    borderTopColor: c.text,
-    paddingTop: 4,
-  },
 }));
