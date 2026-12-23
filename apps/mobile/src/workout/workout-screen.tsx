@@ -121,8 +121,10 @@ const PR_BANNER_MS = 6000;
 const isTimed = (exercise: ExerciseItem | null) =>
   exercise?.kind === "duration";
 
-/** On a shorter screen than this the open number pad takes the 3D weight's place. */
-const ROOM_FOR_BOTH = 720;
+/** With less height than this between the system bars, the open number pad takes the 3D weight's place. */
+const ROOM_FOR_BOTH = 800;
+/** How much of that is text, which grows with the phone's text size. */
+const TEXT_ROOM = 150;
 
 /** The set you ticked last, and its exercise. */
 function lastLogged(view: { entries: EntryView[] }) {
@@ -197,7 +199,10 @@ export function WorkoutScreen({
   const [focus, setFocus] = useState<Focus>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
+  const roomForBoth =
+    windowHeight - insets.top - insets.bottom >=
+    ROOM_FOR_BOTH + TEXT_ROOM * Math.max(0, fontScale - 1);
   const stage = useRef<StageHandle>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padPhase, setPadPhase] = useState<PadPhase>("closed");
@@ -909,7 +914,7 @@ export function WorkoutScreen({
                 e.sets.some((s) => s.id === id && s.completedAt !== null),
               )
             }
-            hidden={padOpen && windowHeight < ROOM_FOR_BOTH}
+            hidden={padOpen && !roomForBoth}
             padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
             onLive={showLiveWeight}

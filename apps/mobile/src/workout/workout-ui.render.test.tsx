@@ -37,9 +37,11 @@ import {
   Animated,
   AppState,
   DeviceEventEmitter,
+  Dimensions,
   ScrollView,
   Vibration,
 } from "react-native";
+import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
@@ -1096,6 +1098,30 @@ describe("active workout", () => {
     expect(screen.getByLabelText("Weight").props.accessibilityValue).toEqual({
       text: "100 kg",
     });
+  });
+
+  it.each([
+    ["a tall phone", 915, 24, true],
+    ["a phone with a navigation bar", 853, 48, false],
+    ["a short phone", 780, 24, false],
+  ])("leaves room for the whole pad on %s", async (_, height, bottom, both) => {
+    const before = Dimensions.get("window");
+    const none = { top: 0, bottom: 0, left: 0, right: 0 };
+    // Already a mock in tests. Restoring it would leave it with no answer.
+    const insets = jest.mocked(SafeArea.useSafeAreaInsets);
+    insets.mockReturnValue({ ...none, top: 28, bottom });
+    Dimensions.set({ window: { width: 412, height, scale: 2, fontScale: 1 } });
+    try {
+      await open();
+      expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+      await press("Weight 90 kg");
+      expect(screen.queryByTestId("lift-stage") !== null).toBe(both);
+      await press("Done");
+      expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+    } finally {
+      insets.mockReturnValue(none);
+      await act(() => Dimensions.set({ window: before }));
+    }
   });
 
   it("saves plates for their own set when the deck moves before they settle", async () => {
