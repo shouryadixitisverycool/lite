@@ -41,16 +41,21 @@ export function PairStage({
         mine && other
           ? [mine, there ? other : { ...other, id: GHOST, ghost: true }]
           : [],
-      camera: { at: [0, 0.96, 0], height: 2.1, width: 1.9, pitch: 0.1 },
-      inset: { top: 6, bottom: 6 },
-      floor: { radius: 0.95 },
+      camera: { at: [0, 0.96, 0], height: 2.15, width: 1.7, pitch: 0.1 },
+      // Room below for the front edge of the floor.
+      inset: { top: 6, bottom: height * 0.08 },
+      floor: { radius: 0.85 },
     };
-  }, [me, them, there, room]);
+  }, [me, them, there, room, height]);
   const themId = them?.id;
   useEffect(() => {
     if (met && themId) return slap(me.id, themId, 420);
   }, [met, me.id, themId]);
   return (
-    <StageBox scene={scene} {...(ground && { ground })} style={{ height }} />
+    <StageBox
+      scene={scene}
+      {...(ground && { ground })}
+      style={{ height, alignSelf: "stretch" }}
+    />
   );
 }

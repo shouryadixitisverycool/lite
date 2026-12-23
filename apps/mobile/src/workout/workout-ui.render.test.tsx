@@ -678,9 +678,7 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
     );
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "– reps" }),
-    );
+    await screen.findByRole("button", { name: "Reps –" });
     const strip = () =>
       screen
         .getAllByRole("button", { name: /^\d+ reps$/ })
@@ -696,7 +694,7 @@ describe("active workout", () => {
     expect(strip()).toEqual([6, 7, 8, 9, 10]);
 
     // 12 on the pad is outside, so the strip follows it and then stays there.
-    await fireEvent.press(screen.getByHintText("Opens the number pad"));
+    await fireEvent.press(screen.getByRole("button", { name: "Reps 10" }));
     for (const key of ["1", "2", "Done"])
       await fireEvent.press(screen.getByRole("button", { name: key }));
     await waitFor(() => expect(strip()).toEqual([10, 11, 12, 13, 14]));
@@ -749,7 +747,6 @@ describe("active workout", () => {
         row("SELECT completed_at FROM sets WHERE id = ?", SET_ROW),
       ).toEqual({ completed_at: null });
 
-      await fireEvent.press(screen.getByRole("button", { name: "– reps" }));
       await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
       await fireEvent.press(screen.getByRole("checkbox", { name: check }));
       expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
@@ -786,7 +783,7 @@ describe("active workout", () => {
   });
 
   it.each([
-    ["the reps", /^5 reps$/],
+    ["the reps", "Reps 5"],
     ["another set", /^Set 3, \d/],
     ["Add set", "Add set"],
   ])("saves the number on the pad when you tap %s", async (_, name) => {
@@ -800,6 +797,16 @@ describe("active workout", () => {
         weight_g: 100_000,
       }),
     );
+    // Tapping the reps moves the pad on to them. Anything else closes it.
+    if (name === "Reps 5") {
+      await fireEvent.press(screen.getByRole("button", { name: "7" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() =>
+        expect(
+          row("SELECT weight_g, reps FROM sets WHERE id = ?", SET_HEAVY),
+        ).toEqual({ weight_g: 100_000, reps: 7 }),
+      );
+    }
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
@@ -970,6 +977,27 @@ describe("active workout", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("logs the weight on the bar when you tick before the plates settle", async () => {
+    await open();
+    await fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
+      nativeEvent: { actionName: "increment" },
+    });
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 92_500, done: 1 }),
+    );
+    // What friends see and what records count is the logged set, so no later write may change it.
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 92_500,
+    });
+  });
+
   it("goes back to the saved weight when a stepped weight can't be saved", async () => {
     await open();
     db().exec(
@@ -978,6 +1006,8 @@ describe("active workout", () => {
     await fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
       nativeEvent: { actionName: "increment" },
     });
+    // The weight saves once the plates settle.
+    await act(() => jest.advanceTimersByTimeAsync(500));
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
     );
@@ -992,6 +1022,31 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Weight 92.5 kg" }),
     ).toBeTruthy();
+  });
+
+  it("still logs a set after a stepped weight couldn't be saved", async () => {
+    await open();
+    db().exec(
+      "CREATE TRIGGER full BEFORE UPDATE OF weight_g ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
+      nativeEvent: { actionName: "increment" },
+    });
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+    );
+    db().exec("DROP TRIGGER full");
+    await screen.findByRole("button", { name: "Weight 90 kg" });
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 90_000, done: 1 }),
+    );
   });
 
   it("leaves the rest presets closed on the next rest after a countdown ends", async () => {

@@ -16,12 +16,14 @@ import {
   useRouter,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Moment, ReachedPlates } from "@/achievements/components";
 import { useReachedBefore } from "@/achievements/use-achievements";
 import { useMoment } from "@/achievements/use-moment";
+import { BodyPanel } from "@/crew/body-panel";
+import { COLD, heatOfWorkout } from "@/crew/heat";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
@@ -49,6 +51,7 @@ import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction, notify } from "@/settings/confirm";
+import { castCrew } from "@/stage/people";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -182,6 +185,19 @@ export default function SelfWorkoutScreen() {
         headerRight: data && !afterFinish ? menuButton : noMenu,
       }}
     />
+  );
+  const me = castCrew(app.ownerId, []).get(app.ownerId);
+  const heat = useMemo(
+    () =>
+      data
+        ? heatOfWorkout(
+            data.entries.map((e) => ({
+              exerciseId: e.exerciseId,
+              sets: e.sets.filter((s) => s.completedAt !== null).length,
+            })),
+          )
+        : COLD,
+    [data],
   );
   if (data === undefined || left.current || training) return header;
   if (data && moment.phase === "waiting") return header;
@@ -352,10 +368,16 @@ export default function SelfWorkoutScreen() {
               />
             </View>
           </View>
-          {muscles.length > 0 && (
-            <Text role="small" style={styles.pad}>
-              {muscles}
-            </Text>
+          {muscles.length > 0 && me && (
+            <BodyPanel
+              person={me}
+              heat={heat}
+              label={`Worked ${muscles}`}
+              height={232}
+            >
+              <Text role="small">Worked</Text>
+              <Text role="heading">{muscles}</Text>
+            </BodyPanel>
           )}
           {data.reactions.length > 0 && (
             <View style={[styles.pad, styles.reactions]}>

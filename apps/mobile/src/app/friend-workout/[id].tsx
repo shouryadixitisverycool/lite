@@ -28,7 +28,7 @@ import {
 } from "react-native";
 import { BodyPanel } from "@/crew/body-panel";
 import { figureLoad } from "@/crew/figure-load";
-import { heatOf } from "@/crew/heat";
+import { heatOfWorkout } from "@/crew/heat";
 import { useCrew } from "@/crew/use-crew";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
@@ -386,12 +386,10 @@ function FriendBody({
   );
   const heat = useMemo(
     () =>
-      heatOf(
+      heatOfWorkout(
         done.map((d) => ({
-          primary: d.info?.primaryMuscles ?? [],
-          secondary: d.info?.secondaryMuscles ?? [],
-          // Three sets read as worked, so a short workout isn't all grey.
-          sets: d.sets.length * 2.5,
+          exerciseId: d.e.entry.exerciseId,
+          sets: d.sets.length,
         })),
       ),
     [done],

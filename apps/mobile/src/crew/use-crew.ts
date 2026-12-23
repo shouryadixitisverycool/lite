@@ -8,6 +8,8 @@ import { COLD, type Heat, readCrewHeat } from "./heat";
 interface Read {
   owners: PullOwner[];
   heat: Map<Uuid, Heat>;
+  /** The weight of the last set in each live workout. */
+  lifting: Map<Uuid, number>;
 }
 
 /** How everyone looks: their colour, their head, and how warm their muscles are this week. */
@@ -26,7 +28,21 @@ export function useCrew() {
             const live = friends.flatMap(({ activity: a }) =>
               a.kind === "training_now" ? [a.workout.id] : [],
             );
+            const lifting = new Map<Uuid, number>();
+            for (const id of live) {
+              const [set] = await db.all<{ g: number | null }>(
+                `SELECT s.weight_g AS g FROM sets s
+                 JOIN exercise_entries e ON e.id = s.entry_id
+                 JOIN workouts w ON w.id = e.workout_id
+                 WHERE e.workout_id = ? AND s.completed_at IS NOT NULL
+                   AND w.private = 0
+                 ORDER BY s.completed_at_ms DESC LIMIT 1`,
+                [id],
+              );
+              if (set?.g) lifting.set(id, set.g);
+            }
             return {
+              lifting,
               owners: friends.map((f) => f.owner),
               heat: await readCrewHeat(db, {
                 nowMs,
@@ -63,6 +79,8 @@ export function useCrew() {
       personOf: (id: Uuid): Person =>
         cast.get(id) ??
         (castCrew(app.ownerId, [...cast.keys(), id]).get(id) as Person),
+      liftingOf: (workoutId: Uuid): number | null =>
+        read?.lifting.get(workoutId) ?? null,
       heatOf: (id: Uuid): Heat => read?.heat.get(id) ?? COLD,
     };
   }, [app.ownerId, read]);

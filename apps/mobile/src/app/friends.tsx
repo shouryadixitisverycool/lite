@@ -385,7 +385,7 @@ export default function FriendsScreen() {
           )}
         </>
       )}
-      {__DEV__ && (
+      {__DEV__ && process.env.EXPO_OS !== "web" && (
         <Button
           label="Seed fake friends (dev)"
           kind="plain"

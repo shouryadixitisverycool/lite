@@ -8,9 +8,11 @@ import {
   type SqlDatabase,
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BodyPanel } from "@/crew/body-panel";
+import { heatForExercise } from "@/crew/heat";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
@@ -18,6 +20,7 @@ import { setCustomExerciseArchived } from "@/exercises/data";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
 import { useSelfRead } from "@/history/use-self-read";
+import { castCrew } from "@/stage/people";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
@@ -42,6 +45,8 @@ export default function ExerciseDetailsScreen() {
   const inFlight = useRef(false);
   const { bottom } = useSafeAreaInsets();
   const exercise = resolveExercise(id, catalog.customById);
+  const me = castCrew(app.ownerId, []).get(app.ownerId);
+  const heat = useMemo(() => heatForExercise(exercise ?? null), [exercise]);
   const [range, setRange] = useState<ExerciseProgressRange>("6m");
   // Tagged with its range, so a slow read never shows old points under a new tab.
   const readProgress = useCallback(
@@ -170,10 +175,17 @@ export default function ExerciseDetailsScreen() {
           />
         )}
 
-        <View>
-          <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
-          <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
-        </View>
+        {me && exercise.primaryMuscles.length > 0 && (
+          <BodyPanel
+            person={me}
+            heat={heat}
+            label={`Works ${exercise.primaryMuscles.map(muscleLabel).join(", ")}`}
+            style={styles.body}
+          >
+            <MuscleLine label="Primary" muscles={exercise.primaryMuscles} />
+            <MuscleLine label="Secondary" muscles={exercise.secondaryMuscles} />
+          </BodyPanel>
+        )}
 
         {exercise.instructions.length > 0 && (
           <View>
@@ -277,9 +289,10 @@ const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 24, paddingBottom: 40 },
   bar: { paddingHorizontal: 16, paddingTop: 8 },
   head: { gap: 4 },
-  muscleLine: { flexDirection: "row", gap: 12, paddingVertical: 4 },
-  muscleLabel: { width: 88, lineHeight: 24 },
-  muscleValue: { flex: 1, lineHeight: 24 },
+  body: { marginHorizontal: -16 },
+  muscleLine: { paddingBottom: 8 },
+  muscleLabel: { lineHeight: 20 },
+  muscleValue: { lineHeight: 22 },
   step: { flexDirection: "row", gap: 12, paddingVertical: 12 },
   divided: { borderTopWidth: 1, borderTopColor: c.line },
   stepNumber: { width: 28, lineHeight: 30 },

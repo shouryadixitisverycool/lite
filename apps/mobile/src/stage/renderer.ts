@@ -1,8 +1,7 @@
 // Draws bodies, their shadows, the floor and a few plain shapes with one small
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
-import { figureMesh, STRIDE } from "./figure-mesh";
+import { figureMesh, HEADS, type HeadShape, STRIDE } from "./body";
 import type { Mat4, Rgb, Vec3 } from "./math";
-import { HEADS, type HeadShape } from "./people";
 
 type GL = WebGL2RenderingContext;
 

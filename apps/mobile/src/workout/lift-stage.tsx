@@ -2,9 +2,17 @@
 // muscles it hits. It stays mounted from set to set, so there's one GL view for
 // the whole workout and the bar isn't rebuilt between sets.
 import { type ExerciseItem, muscleLabel, type WeightUnit } from "@lite/core";
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { View } from "react-native";
-import { bestSide, heatForExercise } from "@/crew/heat";
+import { bestSide, heatForExercise, yawFor } from "@/crew/heat";
 import { kettleColor, plateSpec } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { FigureLoad, Scene } from "@/stage/engine";
@@ -22,7 +30,13 @@ const COLUMN = 128;
 /** A 20 kg plate, in metres, against the model's 1. */
 const PLATE_R = 0.225;
 
+export interface StageHandle {
+  /** Saves plates that are still settling. False if they can't be saved. */
+  save(): Promise<boolean>;
+}
+
 export function LiftStage({
+  ref,
   setId,
   exercise,
   unit,
@@ -34,6 +48,7 @@ export function LiftStage({
   onLive,
   onWeight,
 }: {
+  ref: Ref<StageHandle>;
   setId: string;
   exercise: ExerciseItem | null;
   unit: WeightUnit;
@@ -87,6 +102,13 @@ export function LiftStage({
     onWeight,
   });
 
+  const { flush } = loader;
+  useImperativeHandle(
+    ref,
+    () => ({ save: async () => (await flush()) !== false }),
+    [flush],
+  );
+
   const heat = useMemo(() => heatForExercise(exercise ?? null), [exercise]);
   const name = moveFor(exercise);
   const load = useMemo((): FigureLoad => {
@@ -116,7 +138,7 @@ export function LiftStage({
                 id: me.id,
                 person: me,
                 at: [0, 0],
-                yaw: move.yaw,
+                yaw: resting ? move.yaw : yawFor(name, heat),
                 move: resting ? "idle" : name,
                 motion: resting ? "still" : "reps",
                 heat,
@@ -128,11 +150,12 @@ export function LiftStage({
         : {
             at: [0, tall / 2, 0],
             height: tall + 0.12,
-            width: showBody ? 1.7 : 1.3,
+            // A bar over someone lying down is as wide as they are long.
+            width: showBody ? 1.8 : tall < 1.3 ? 2.1 : 1.35,
             pitch: 0.12,
           },
       inset: showBody
-        ? { top: 6, bottom: 8, left: width * 0.42, right: 8 }
+        ? { top: 6, bottom: 20, left: width * 0.42, right: 8 }
         : { top: 8, bottom: TRAY + 2, left: width - COLUMN, right: 4 },
       floor: { radius: turns && !showBody ? 0 : 0.6 },
     };

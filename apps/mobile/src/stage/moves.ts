@@ -1,6 +1,7 @@
 // How a body moves for each kind of lift. A move is a pose for every point of
 // a rep: t = 0 is where the rep starts, t = 1 is the far end of it.
 import type { ExerciseItem } from "@lite/core";
+import { ANKLE, type Pose, pose } from "./body";
 import {
   euler,
   lerp,
@@ -10,7 +11,6 @@ import {
   type Vec3,
   v3,
 } from "./math";
-import { ANKLE, type Pose, pose } from "./skeleton";
 
 export type Prop =
   | "bar"

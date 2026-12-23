@@ -8,12 +8,14 @@ import {
 } from "@lite/core";
 import { useMemo } from "react";
 import { View } from "react-native";
+import { useAppStore } from "@/data/app-store";
 import type { FigureSpec, Scene } from "@/stage/engine";
 import { type MoveName, moveFor, moveOf, toolFor } from "@/stage/moves";
 import { useRoom } from "@/stage/people";
 import { BodyTouch, Follow, StageBox } from "@/stage/stage";
 import { Text, themedStyles } from "@/ui/theme";
-import { bestSide, heatForExercise, warmest } from "./heat";
+import { figureLoad } from "./figure-load";
+import { bestSide, heatForExercise, warmest, yawFor } from "./heat";
 import type { useCrew } from "./use-crew";
 
 const HEIGHT = 262;
@@ -24,7 +26,8 @@ const LABELS = 50;
 type Crew = ReturnType<typeof useCrew>;
 
 /** Lying down takes more floor than standing. */
-const roomFor = (move: MoveName) => ((moveOf(move).tall ?? 2) < 1.3 ? 1.5 : 1);
+const roomFor = (move: MoveName) =>
+  (moveOf(move).tall ?? 2) < 1.3 ? 1.6 : move === "idle" ? 0.8 : 1.15;
 
 export function FriendsStage({
   friends,
@@ -39,6 +42,7 @@ export function FriendsStage({
 }) {
   const styles = useStyles();
   const room = useRoom();
+  const unit = useAppStore().weightUnit;
   const shown = useMemo(
     () =>
       [...friends]
@@ -69,20 +73,24 @@ export function FriendsStage({
       const heat = live
         ? heatForExercise(exercise)
         : crew.heatOf(f.owner.userId);
+      const grams = live ? crew.liftingOf(live.workout.id) : null;
       const at: [number, number] = [x - own / 2, live ? 0.15 : -0.25];
       return {
         id: f.owner.userId,
         person: crew.personOf(f.owner.userId),
         at,
         yaw: live
-          ? moveOf(move).yaw * 0.8
+          ? yawFor(move, heat)
           : bestSide(heat) === "back"
             ? Math.PI - 0.4
             : -0.2,
         heat,
         move: live ? move : "idle",
         motion: live ? "reps" : "still",
-        load: { tool: toolFor(exercise?.equipment ?? null) },
+        load:
+          grams === null
+            ? { tool: toolFor(exercise?.equipment ?? null) }
+            : figureLoad(grams, exercise?.equipment ?? null, unit),
         ring: live ? { progress: 1, tone: "heat", pulse: true } : null,
       };
     });
@@ -92,13 +100,13 @@ export function FriendsStage({
       camera: {
         at: [0, 0.98, 0],
         height: 2.15,
-        width: Math.max(2.6, wide + 0.15),
+        width: Math.max(2.6, wide + 0.3),
         pitch: 0.16,
       },
       inset: { top: 4, bottom: LABELS },
       floor: { radius: 0 },
     };
-  }, [shown, crew, room]);
+  }, [shown, crew, room, unit]);
   const open = (id: Uuid) => {
     const s = shown.find((x) => x.f.owner.userId === id);
     if (s?.live) onWorkout(s.live.workout.id);
@@ -127,7 +135,7 @@ export function FriendsStage({
           id={f.owner.userId}
           point="feet"
           dy={16}
-          width={Math.floor(344 / shown.length)}
+          width={Math.floor(344 / shown.length) + (live ? 14 : -14)}
         >
           <View style={styles.label} importantForAccessibility="no">
             <Text style={styles.name} numberOfLines={1}>

@@ -8,7 +8,7 @@ import { type Person, useRoom } from "@/stage/people";
 import { BodyTouch, people, StageBox } from "@/stage/stage";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
-import { bestSide, type Heat } from "./heat";
+import { bestSide, type Heat, yawFor } from "./heat";
 
 export function BodyPanel({
   person,
@@ -52,7 +52,7 @@ export function BodyPanel({
           id: person.id,
           person,
           at: [0, 0],
-          yaw: training ? m.yaw : back ? Math.PI - 0.35 : -0.3,
+          yaw: training ? yawFor(move, heat) : back ? Math.PI - 0.35 : -0.3,
           move: training ? move : "idle",
           motion: training ? "reps" : "still",
           heat,
@@ -66,7 +66,7 @@ export function BodyPanel({
         width: 1.7,
         pitch: 0.12,
       },
-      inset: { left: width * 0.44, right: 4, top: 4, bottom: 4 },
+      inset: { left: width * 0.44, right: 4, top: 4, bottom: 22 },
       floor: { radius: live ? 0 : 0.62 },
     };
   }, [person, heat, move, training, live, load, room, back, width]);

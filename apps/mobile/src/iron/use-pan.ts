@@ -72,9 +72,10 @@ export function usePan(options: {
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: (e) => {
+        // The testing library asks without an event, to see if taps work here.
         pressed =
           latest.current.onTap !== undefined &&
-          claims(e.nativeEvent.pageX, e.nativeEvent.pageY);
+          (!e || claims(e.nativeEvent.pageX, e.nativeEvent.pageY));
         return pressed;
       },
       onMoveShouldSetPanResponder: (_e, g) =>

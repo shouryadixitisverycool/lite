@@ -72,9 +72,9 @@ void main() {
   vec3 fill = normalize(vec3(0.8, 0.1, 0.5));
   float kd = max(dot(n, key), 0.0);
   float fd = max(dot(n, fill), 0.0);
-  vec3 light = mix(vec3(0.30, 0.32, 0.35), vec3(0.085, 0.09, 0.105), uDark)
+  vec3 light = mix(vec3(0.30, 0.32, 0.35), vec3(0.19, 0.20, 0.225), uDark)
     + kd * mix(vec3(0.92, 0.90, 0.86), vec3(0.95, 0.89, 0.80), uDark)
-    + fd * mix(vec3(0.12), vec3(0.09, 0.10, 0.13), uDark);
+    + fd * mix(vec3(0.12), vec3(0.42, 0.45, 0.52), uDark);
 
   float nv = max(dot(n, v), 0.0);
   float fres = pow(1.0 - nv, 5.0) * 0.7;

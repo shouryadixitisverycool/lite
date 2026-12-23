@@ -13,6 +13,9 @@ const JUN: Uuid = "00000000-0000-7000-8000-00000000f002";
 const NOA: Uuid = "00000000-0000-7000-8000-00000000f003";
 /** Jun's friend, not yours: a name on Jun's workouts and nothing else. */
 const DEE: Uuid = "00000000-0000-7000-8000-00000000f005";
+/** Two more for the preview, so there's a crowd. */
+const KAI: Uuid = "00000000-0000-7000-8000-00000000f006";
+const INES: Uuid = "00000000-0000-7000-8000-00000000f007";
 const ZERCHER: Uuid = "00000000-0000-7000-8000-00000000f004";
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-0f${n.toString(16).padStart(10, "0")}`;
@@ -49,6 +52,7 @@ export async function seedFakeFriends(
   tx: SyncStoreTx,
   selfId: Uuid,
   nowMs: number,
+  crowd = false,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
   const squat = exercise("Barbell Squat");
@@ -81,6 +85,22 @@ export async function seedFakeFriends(
       displayName: "Noa",
       friendsSince: ago(2 * DAY_MIN),
     },
+    ...(crowd
+      ? [
+          {
+            userId: KAI,
+            self: false,
+            displayName: "Kai",
+            friendsSince: ago(60 * DAY_MIN),
+          },
+          {
+            userId: INES,
+            self: false,
+            displayName: "Ines",
+            friendsSince: ago(30 * DAY_MIN),
+          },
+        ]
+      : []),
   ];
   const { owners } = await tx.getMetadata();
   const real = owners.filter((o) => !fake.some((f) => f.userId === o.userId));
@@ -177,6 +197,51 @@ export async function seedFakeFriends(
       ],
     },
   ];
+
+  if (crowd)
+    workouts.push(
+      {
+        ownerId: KAI,
+        title: "Shoulders",
+        started: 17,
+        minutes: null,
+        entries: [
+          {
+            exerciseId: exercise("Dumbbell Shoulder Press"),
+            sets: [
+              [18, 12],
+              [22, 10, 7],
+              [24, 8, 8],
+            ],
+          },
+        ],
+      },
+      {
+        ownerId: INES,
+        title: "Pull",
+        started: 5 * 60,
+        minutes: 52,
+        entries: [
+          {
+            exerciseId: row,
+            sets: [
+              [40, 10],
+              [45, 10],
+              [50, 8, 8],
+              [50, 8, 9],
+            ],
+          },
+          {
+            exerciseId: exercise("Wide-Grip Lat Pulldown"),
+            sets: [
+              [40, 12],
+              [45, 10],
+              [45, 10],
+            ],
+          },
+        ],
+      },
+    );
 
   // Older history: Jun three times a week for 15 weeks, Mira twice a week,
   // you twice a week for 8 weeks. Weights creep up so PRs land now and then.

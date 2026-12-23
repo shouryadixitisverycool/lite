@@ -4,17 +4,8 @@
 import { useMemo } from "react";
 import { useColorScheme } from "@/ui/color-scheme";
 import { useColors } from "@/ui/theme";
+import { HEADS, type HeadShape } from "./body";
 import { hex, mix, type Rgb } from "./math";
-
-export const HEADS = [
-  "ball",
-  "block",
-  "egg",
-  "drop",
-  "pebble",
-  "ring",
-] as const;
-export type HeadShape = (typeof HEADS)[number];
 
 interface Coat {
   /** The body's own colour. Cool or neutral, so the heat of real work always stands out. */

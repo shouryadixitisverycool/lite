@@ -302,6 +302,38 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
   };
 }
 
+/** Made-up replies to the invite calls, so adding a friend can be looked at without a server. */
+function answerInvites() {
+  const real = globalThis.fetch;
+  const theo = {
+    userId: "00000000-0000-7000-8000-00000000f008",
+    displayName: "Theo",
+  };
+  const expiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://preview.local/")) return real(input, init);
+    const path = new URL(url).pathname;
+    const body = path.endsWith("/server-invites")
+      ? { code: "K7QM-3FXD-9RTW", expiresAt }
+      : path.endsWith("/accept")
+        ? { friend: theo }
+        : path.endsWith("/invites")
+          ? {
+              token: "m".repeat(43),
+              url: `https://preview.local/i/${"m".repeat(43)}`,
+              expiresAt,
+            }
+          : path.includes("/invites/")
+            ? { inviter: theo }
+            : null;
+    return new Response(JSON.stringify(body ?? {}), {
+      status: body ? 200 : 404,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+}
+
 /**
  * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
@@ -312,6 +344,7 @@ export async function bootstrapWebPreview(
   const mode = readPreviewMode();
   if (!mode) return null;
 
+  answerInvites();
   const nowMs = Date.now();
   const session: Session = {
     serverUrl: "https://preview.local",
@@ -332,7 +365,11 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
+    if (previewParam("friends") === "none") {
+      const { owners } = await tx.getMetadata();
+      await tx.setMetadata({ owners: owners.filter((o) => o.self) });
+    }
     // Nothing will sync, so what's seeded is the whole history. Recaps wait for this.
     await tx.setMetadata({ firstSyncDone: true });
     await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);

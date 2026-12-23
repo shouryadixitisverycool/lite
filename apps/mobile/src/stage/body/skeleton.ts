@@ -6,7 +6,7 @@ import {
   transform,
   type Vec3,
   v3,
-} from "./math";
+} from "../math";
 
 // Bone order matches scripts/build-figure.mjs.
 export const BONES = 14;

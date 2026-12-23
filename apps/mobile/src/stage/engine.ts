@@ -3,8 +3,17 @@
 // moving between screens is the same bodies walking to new places. Every value
 // can be redirected halfway.
 
+import {
+  ANCHORS,
+  BONE,
+  BONES,
+  POSE_KEYS,
+  POSE_SIZE,
+  type Pose,
+  type Rig,
+  solveRig,
+} from "./body";
 import type { Layer } from "./director";
-import { ANCHORS } from "./figure-data";
 import {
   clamp,
   hex,
@@ -20,15 +29,6 @@ import {
 import { type MoveName, moveOf, type Prop, repCurve, swapTool } from "./moves";
 import type { Person, Room } from "./people";
 import { Renderer } from "./renderer";
-import {
-  BONE,
-  BONES,
-  POSE_KEYS,
-  POSE_SIZE,
-  type Pose,
-  type Rig,
-  solveRig,
-} from "./skeleton";
 
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
@@ -1053,11 +1053,15 @@ export class StageEngine implements Layer {
       lerp(ink[1], wall[1], 0.35),
       lerp(ink[2], wall[2], 0.35),
     ];
-    const pad: Rgb = [
-      lerp(ink[0], wall[0], 0.12),
-      lerp(ink[1], wall[1], 0.12),
-      lerp(ink[2], wall[2], 0.12),
-    ];
+    // Rubber stays dark in both themes, a little lighter on a dark screen so it shows.
+    const pad: Rgb =
+      ink[0] > wall[0]
+        ? [0.3, 0.31, 0.33]
+        : [
+            lerp(ink[0], wall[0], 0.12),
+            lerp(ink[1], wall[1], 0.12),
+            lerp(ink[2], wall[2], 0.12),
+          ];
     const put = (name: "cylinder" | "box", local: Mat4, color: Rgb) =>
       r.drawShape(name, multiply(new Float32Array(16), w, local), color, {
         shadowAt,
@@ -1158,20 +1162,24 @@ export class StageEngine implements Layer {
         handL[2] + z * d,
       ];
       const c = at(size + 0.06);
+      // The ball is a head, so it's sized and centred like one.
+      const k = size / 0.125;
       const ball = new Float32Array([
-        size,
+        k,
         0,
         0,
         0,
         0,
-        size,
+        k,
         0,
         0,
         0,
         0,
-        size,
+        k,
         0,
-        ...c,
+        c[0],
+        c[1] - 0.128 * k,
+        c[2],
         1,
       ]);
       r.drawShape(

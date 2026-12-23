@@ -60,6 +60,13 @@ interface Loaded {
 let serial = 0;
 const newKey = () => `plate-${++serial}`;
 
+// A plate you put on clicks when it lands. The ones already on the bar when a
+// set opens, or that a sync brought, land silently.
+let touchedMs = 0;
+const seated = () => {
+  if (Date.now() - touchedMs < 2000) Haptic.click();
+};
+
 export interface LoaderProps {
   /** The set being loaded. A new id starts over from `grams` and `reps`. */
   id: string;
@@ -108,18 +115,22 @@ export function useLoader(p: LoaderProps) {
   const saved = useRef(p.grams);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef(0);
+  const lastSave = useRef<unknown>(true);
   const track = (save: unknown) => {
     if (!(save instanceof Promise)) return;
     saving.current++;
+    lastSave.current = save;
     void save.finally(() => saving.current--);
   };
   const flush = useRef(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const { grams, p } = now.current;
-    if (grams === saved.current) return;
+    // Already saved, or still on its way.
+    if (grams === saved.current) return lastSave.current;
     saved.current = grams;
     track(p.onWeight(grams));
+    return lastSave.current;
   }).current;
   const later = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -151,13 +162,22 @@ export function useLoader(p: LoaderProps) {
         p.grams === saved.current);
     if (!ours) {
       saved.current = p.grams;
+      // An earlier failed save is over, so it mustn't block the next tick.
+      lastSave.current = true;
       // The same load for the next set stays on the bar, as it would in the gym.
       if (!rigSame || toUnit(p.grams, unit) !== total) setLoaded(make(p.grams));
     }
   }
-  useEffect(() => flush, [flush]);
+  useEffect(
+    () => () => {
+      flush();
+      touchedMs = 0;
+    },
+    [flush],
+  );
 
   const change = (next: Loaded) => {
+    touchedMs = Date.now();
     const from = total;
     const to = barTotal(next.load, sides);
     setLoaded(next);
@@ -230,7 +250,7 @@ export function useLoader(p: LoaderProps) {
     grams,
     /** One side's plates, for the bar the figure holds. */
     plates: loaded.load.plates,
-    /** Saves what's on the bar now. Call it before anything that reads the set. */
+    /** Saves what's on the bar now, and returns that save. Call it before anything that reads the set. */
     flush,
     controls: p.hidden ? null : (
       <Controls
@@ -402,17 +422,20 @@ function buildNodes({
       const w = sizes[at + d];
       if (w === undefined) continue;
       const near = d === 0;
+      // Farther back is also nearer the middle of the view, so this undoes that
+      // and the next sizes stay inside the equipment's own part of the box.
+      const back = Math.abs(d) * 700;
+      const middle = box.width / 2;
+      const x =
+        middle + (l.cx + d * box.gear * 0.32 - middle) * (1 + back / EYE);
       nodes.push({
         id: `pick-${w}`,
         model: pickModel(rig.shape, w, unit),
-        pos: [
-          l.cx + d * box.gear * 0.42,
-          l.cy - (near ? 0 : 26),
-          -Math.abs(d) * 420,
-        ],
+        pos: [near ? l.cx : x, l.cy - (near ? 0 : 44), -back],
         rot:
           rig.shape === "dumbbell" ? [-0.24, -0.72, 0.04] : [-0.14, -0.25, 0],
-        size: l.size * (rig.shape === "dumbbell" ? 0.86 : 0.76),
+        size:
+          l.size * (rig.shape === "dumbbell" ? 0.86 : 0.76) * (near ? 1 : 0.8),
         roll: near && rig.shape === "dumbbell" ? roll : 0,
         fade: Math.abs(d) === 2 ? 0 : 1,
         heft: heft(toGrams(w, unit)) * 0.6,
@@ -437,7 +460,7 @@ function buildNodes({
         model: { kind: "plate", spec },
         pos: [16 + step * (i + 0.42), trayAt(box), 0],
         rot: [0, -0.72, 0],
-        size: step * 0.7,
+        size: traySize(spec.r, step),
         from: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0] },
         exit: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0], fade: 1 },
         heft: 0.2,
@@ -459,13 +482,16 @@ function buildNodes({
   return nodes;
 }
 
+// Big plates stay clear of each other, and small ones are drawn a bit large so you can grab them.
+const traySize = (r: number, step: number) => (step * 0.56) / r ** 0.35;
+
 const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
 
 function traySpot(value: number, unit: WeightUnit, box: LoaderBox) {
   const list = PLATES[unit];
   const step = (box.width - 32) / list.length;
   const i = list.findIndex((p) => p.value === value);
-  return { x: 16 + step * (i + 0.42), size: step * 0.7 };
+  return { x: 16 + step * (i + 0.42), size: traySize(list[i]?.r ?? 1, step) };
 }
 
 /** A plate comes from its place in the tray and goes back to it. */
@@ -479,7 +505,7 @@ function plateTravel(
   return {
     from: { pos: tip, size: size * 1.6 },
     exit: { pos: [x, trayAt(box), 0], size, rot: [0, -0.72, 0], fade: 0 },
-    onSeat: () => Haptic.click(),
+    onSeat: seated,
   };
 }
 
@@ -557,7 +583,7 @@ function stackNodes(
       size: v.s * 0.72,
       from: { pos: [l.cx + 260, v.y(v.first) - 60, 0] },
       exit: { pos: [l.cx + 260, v.y(v.first) - 60, 0], fade: 0 },
-      onSeat: () => Haptic.click(),
+      onSeat: seated,
     });
   if (v.count > 0)
     nodes.push({
@@ -628,7 +654,7 @@ function Controls({
       );
     else {
       const small = (plates.at(-1)?.value ?? 1) * (rig.kind === "bar" ? 2 : 1);
-      next = Math.max(0, total + by * small * 2);
+      next = Math.max(0, total + by * small);
     }
     if (next === total) return Haptic.reject();
     if (set(next)) return Haptic.confirm();
@@ -771,7 +797,11 @@ function Controls({
           accessibilityRole="button"
           accessibilityLabel={`${loaded.load.bar} ${unit} bar`}
           accessibilityHint="Swaps the bar"
-          style={styles.barTag}
+          style={[
+            styles.barTag,
+            // With the bar in the middle, the label goes to the free corner.
+            box.gear === box.width ? styles.barTagEnd : styles.barTagMid,
+          ]}
         >
           <Text role="small" style={styles.barText}>
             {loaded.load.bar} {unit} bar
@@ -843,12 +873,13 @@ const useStyles = themedStyles((c) => ({
   area: { position: "absolute", left: 0, right: 0, top: 0 },
   barTag: {
     position: "absolute",
-    left: "38%",
     bottom: TRAY - 14,
     minHeight: 48,
     paddingHorizontal: 12,
     justifyContent: "center",
   },
+  barTagMid: { left: "38%" },
+  barTagEnd: { right: 8 },
   barText: { color: c.muted },
   tray: {
     position: "absolute",

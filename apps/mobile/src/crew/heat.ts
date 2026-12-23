@@ -7,6 +7,7 @@ import {
   type SqlDatabase,
   type Uuid,
 } from "@lite/core";
+import { type MoveName, moveOf } from "@/stage/moves";
 
 const DAY_MS = 86_400_000;
 const HALF_LIFE_DAYS = 2;
@@ -49,6 +50,22 @@ export function heatOf(work: Iterable<Worked>): Heat {
       }
   }
   return warm(load);
+}
+
+/** The body after one workout. Fresh work shows strongly, so a short one isn't all grey. */
+export function heatOfWorkout(
+  entries: readonly { exerciseId: Uuid; sets: number }[],
+): Heat {
+  return heatOf(
+    entries.map(({ exerciseId, sets }) => {
+      const e = resolveExercise(exerciseId);
+      return {
+        primary: e?.primaryMuscles ?? [],
+        secondary: e?.secondaryMuscles ?? [],
+        sets: sets * 2.5,
+      };
+    }),
+  );
 }
 
 /** Full for the muscles a lift is for, a small dot for the ones that help. */
@@ -146,8 +163,10 @@ export async function readCrewHeat(
      JOIN exercise_entries e ON e.workout_id = w.id
      JOIN sets s ON s.entry_id = e.id
      WHERE w.started_at_ms >= ? AND s.completed_at IS NOT NULL
+       -- The server never sends a friend's private workout. This holds even if one got here.
+       AND (w.private = 0 OR w.owner_id = ?)
      GROUP BY w.id, e.id`,
-    [o.nowMs - HEAT_DAYS * DAY_MS],
+    [o.nowMs - HEAT_DAYS * DAY_MS, o.selfId],
   );
   const muscles = await readMuscles(
     db,
@@ -187,6 +206,17 @@ export function warmest(heat: Heat, max = 3): string[] {
     .map((x) => x.m);
 }
 
+/** How far to turn someone doing a lift so the muscles it's for face you. Lying down, there's only one good angle. */
+export function yawFor(move: MoveName, heat: Heat): number {
+  const m = moveOf(move);
+  // From behind, the body would hide a kettlebell swung in front of it.
+  if (move === "swing") return bestSide(heat) === "back" ? -2.5 : m.yaw;
+  // Raised arms cover the shoulders from the front.
+  if (move === "press") return 2.4;
+  const stands = (m.tall ?? 2) >= 1.3;
+  return stands && bestSide(heat) === "back" ? m.yaw + Math.PI : m.yaw;
+}
+
 /** Which side of the body shows this heat best. */
 export function bestSide(heat: Heat): "front" | "back" {
   const back = new Set([
@@ -207,9 +237,11 @@ export function bestSide(heat: Heat): "front" | "back" {
     "adductors",
   ]);
   let score = 0;
-  heat.forEach((h, i) => {
+  heat.forEach((warmth, i) => {
     const m = MUSCLES[i];
     if (!m) return;
+    // The muscles worked most decide, not a crowd of ones that helped.
+    const h = warmth ** 3;
     if (back.has(m)) score += h;
     if (front.has(m)) score -= h;
   });

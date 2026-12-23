@@ -320,7 +320,7 @@ function ErrorText({ children }: { children: string }) {
 const useStyles = themedStyles((c) => ({
   root: { flex: 1, justifyContent: "flex-end" },
   grow: { flex: 1, minWidth: 0 },
-  who: { paddingHorizontal: 16 },
+  who: { paddingHorizontal: 16, paddingTop: 12 },
   gone: { display: "none" },
   scrim: {
     position: "absolute",

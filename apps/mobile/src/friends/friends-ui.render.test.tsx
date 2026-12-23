@@ -508,7 +508,8 @@ function installFakeServer() {
 
 /** The opacity of the closest ancestor of `text` that sets one. */
 function opacityAround(text: string): unknown {
-  let node = screen.getByText(text).parent;
+  // The figure names it first, and the list of sets after.
+  let node = screen.getAllByText(text).at(-1)?.parent ?? null;
   while (node) {
     const style = StyleSheet.flatten(node.props.style) as
       | { opacity?: unknown }
@@ -702,8 +703,8 @@ describe("friends and live follow-along", () => {
       screen.getByText("20 min").props.accessibilityLiveRegion,
     ).toBeUndefined();
     expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
-    expect(screen.getByText("Barbell Squat")).toBeTruthy();
-    expect(screen.getAllByText("80 kg × 5")).toHaveLength(2);
+    expect(screen.getAllByText("Barbell Squat")).toHaveLength(2);
+    expect(screen.getAllByText("80 kg × 5")).toHaveLength(3);
 
     // Mira logs a set. The server nudges over /v1/live and the app pulls.
     const live = net.server.workouts[0];
@@ -713,7 +714,8 @@ describe("friends and live follow-along", () => {
     );
     live.updatedAt = ago(0);
     await net.changed(MIRA);
-    expect(await screen.findByText("85 kg × 3")).toBeTruthy();
+    // Under the figure, and in the list of sets.
+    expect(await screen.findAllByText("85 kg × 3")).toHaveLength(2);
     expect(screen.getByLabelText("New best")).toBeTruthy();
     expect(screen.getByText("3 sets")).toBeTruthy();
 
@@ -749,7 +751,7 @@ describe("friends and live follow-along", () => {
       live.updatedAt = ago(0);
       const timing = jest.spyOn(Animated, "timing");
       await net.changed(MIRA);
-      expect(await screen.findByText("85 kg × 3")).toBeTruthy();
+      expect(await screen.findAllByText("85 kg × 3")).toHaveLength(2);
       expect(opacityAround("85 kg × 3")).toBe(start);
       // The preset mocks the native driver, so the value never moves in
       // tests. Check that the fade started instead.
@@ -1295,6 +1297,7 @@ describe("friends and live follow-along", () => {
     });
 
     // Server sign-up code.
+    await fireEvent.press(screen.getByRole("tab", { name: "New to lite" }));
     await fireEvent.press(
       screen.getByRole("button", { name: "Create sign-up code" }),
     );
@@ -1357,6 +1360,9 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
     );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Go to friends" }),
+    );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
     expect(net.calls).toContain(`POST /v1/invites/${INVITE_TOKEN}/accept`);
@@ -1368,6 +1374,9 @@ describe("friends and live follow-along", () => {
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Go to friends" }),
     );
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
 
@@ -1391,6 +1400,9 @@ describe("friends and live follow-along", () => {
     expect(screen.getByText("Accept friend invite?")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Accept invite" }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Go to friends" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(alertSpy).not.toHaveBeenCalled();
@@ -1458,6 +1470,9 @@ describe("friends and live follow-along", () => {
     );
     await fireEvent.press(
       await screen.findByRole("button", { name: "Accept invite" }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Go to friends" }),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
@@ -1712,7 +1727,7 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText("RPE 8.5")).toBeTruthy();
       expect(screen.getByLabelText("Volume: 2,400 kg")).toBeTruthy();
       expect(screen.getByLabelText("Sets: 4")).toBeTruthy();
-      expect(screen.getByText("Chest")).toBeTruthy();
+      expect(screen.getAllByText("Chest").length).toBeGreaterThan(0);
       // Removing a friend lives on their profile now.
       expect(
         screen.queryByRole("button", { name: "Remove friend" }),

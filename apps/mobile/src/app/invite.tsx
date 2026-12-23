@@ -71,13 +71,15 @@ export default function InviteScreen() {
       {parsed.ok ? (
         <>
           <View style={styles.top}>
-            <PairStage
-              crew={crew}
-              them={them ? crew.personOf(them.userId) : null}
-              there={them !== null}
-              met={met !== null}
-              height={320}
-            />
+            <View style={styles.stage}>
+              <PairStage
+                crew={crew}
+                them={them ? crew.personOf(them.userId) : null}
+                there={them !== null}
+                met={met !== null}
+                height={380}
+              />
+            </View>
             <Text role="title" accessibilityLiveRegion="polite">
               {met
                 ? `You and ${met.displayName} are now friends`
@@ -97,7 +99,12 @@ export default function InviteScreen() {
               haptic="none"
               label="Go to friends"
               kind="primary"
-              onPress={toFriends}
+              onPress={() =>
+                router.dismissTo({
+                  pathname: "/friends",
+                  params: { added: met.userId, addedName: met.displayName },
+                })
+              }
             />
           ) : (
             <>
@@ -143,6 +150,8 @@ export default function InviteScreen() {
 }
 
 const useStyles = themedStyles((c) => ({
+  // Edge to edge, so a long shadow runs off the screen.
+  stage: { marginHorizontal: -16, alignSelf: "stretch" },
   screen: { flex: 1, padding: 16, gap: 8, backgroundColor: c.background },
   // Pushes the buttons to the bottom, in thumb reach like Start workout on home.
   top: { flex: 1, gap: 8 },

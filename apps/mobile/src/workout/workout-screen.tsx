@@ -73,7 +73,7 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
-import { LiftStage } from "./lift-stage";
+import { LiftStage, type StageHandle } from "./lift-stage";
 import {
   deckTarget,
   type Focus,
@@ -175,6 +175,7 @@ export function WorkoutScreen({
   // The weight on the bar while its plates still move, before it's saved.
   const [liveGrams, setLiveGrams] = useState<number | null>(null);
   const [stageTry, setStageTry] = useState(0);
+  const stage = useRef<StageHandle>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padOpen, setPadOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -330,8 +331,10 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
-  // A number still on the pad, saved before the deck moves on. False if it can't be.
-  const savePad = async () => !pad.current || pad.current.save();
+  // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
+  const savePad = async () =>
+    (!stage.current || (await stage.current.save())) &&
+    (!pad.current || pad.current.save());
 
   // Sets timed since the screen opened. A time from a routine or typed in wasn't, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlySet<Uuid>>(new Set());
@@ -460,8 +463,8 @@ export function WorkoutScreen({
     if (toggling.current.has(set.id)) return;
     toggling.current.add(set.id);
     try {
-      // The number on the pad is what the user sees, so it's what gets logged.
-      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
+      // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
+      if (pad.current?.setId === set.id && !(await savePad())) return;
       const wasTiming = timing?.setId === set.id;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
@@ -730,6 +733,8 @@ export function WorkoutScreen({
                 app={app}
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
+                onRowLayout={added.onRowLayout}
+                showSet={added.showSet}
                 exercise={exercise}
                 rest={restOf(entry)}
                 deckSetId={target.setId}
@@ -834,6 +839,7 @@ export function WorkoutScreen({
         )}
         {deckEntry && deckSet && !deckTimed && (
           <LiftStage
+            ref={stage}
             setId={`${deckSet.id} ${stageTry}`}
             exercise={exerciseOf(deckEntry.exerciseId)}
             unit={app.weightUnit}
@@ -1253,6 +1259,8 @@ function OpenEntry(props: {
   /** Its own rest, or null for the default. */
   rest: number | null;
   onLayout(e: LayoutChangeEvent): void;
+  onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
+  showSet: (id: Uuid) => () => void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
@@ -1273,6 +1281,12 @@ function OpenEntry(props: {
 }) {
   const styles = useStyles();
   const { entry } = props;
+  // As the deck moves on, its set comes into view above it.
+  const { deckSetId, showSet } = props;
+  useEffect(
+    () => (deckSetId ? showSet(deckSetId) : undefined),
+    [deckSetId, showSet],
+  );
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -1344,6 +1358,7 @@ function OpenEntry(props: {
           when={when}
           inDeck={set.id === props.deckSetId}
           justTicked={set.id === props.justTicked}
+          onLayout={(e) => props.onRowLayout(set.id, e)}
           onMenu={() => props.onSetMenu(set.id)}
           onCycleType={() => props.onCycleType(set)}
           onPick={() => props.onPick(set.id)}
@@ -1375,6 +1390,7 @@ function SetRowView(props: {
   when: string | null;
   inDeck: boolean;
   justTicked: boolean;
+  onLayout(e: LayoutChangeEvent): void;
   onMenu(): void;
   onCycleType(): void;
   onPick(): void;
@@ -1410,7 +1426,10 @@ function SetRowView(props: {
   const pr = done && set.prKinds.length > 0;
   const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View style={[styles.setRow, props.inDeck && styles.inDeck]}>
+    <View
+      style={[styles.setRow, props.inDeck && styles.inDeck]}
+      onLayout={props.onLayout}
+    >
       <Pressable
         haptic="tap"
         onPress={props.onMenu}
@@ -1734,7 +1753,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("reps")}
           accessibilityRole="button"
-          accessibilityLabel={`${shown("reps", reps)} reps`}
+          accessibilityLabel={`Reps ${shown("reps", reps)}`}
           accessibilityHint="Opens the number pad"
           style={[styles.field, pad && field === "reps" && styles.fieldOn]}
         >
