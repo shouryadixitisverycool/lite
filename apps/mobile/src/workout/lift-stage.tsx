@@ -29,6 +29,8 @@ const TRAY = 68;
 const COLUMN = 128;
 /** A 20 kg plate, in metres, against the model's 1. */
 const PLATE_R = 0.225;
+/** Long enough to see the bar land before the figure takes its place. */
+const RACK_MS = 1400;
 
 export interface StageHandle {
   /** Saves plates that are still settling. False if they can't be saved. */
@@ -76,13 +78,25 @@ export function LiftStage({
   });
 
   const turns = STAGE_LAYOUT === "turns";
+  const name = moveFor(exercise);
+  // The lifts you do out of a rack go back in it.
+  const racked =
+    resting &&
+    exercise?.equipment === "barbell" &&
+    (name === "squat" || name === "bench" || name === "press");
   // The figure has the whole area: by itself while you rest, or after a tap on it.
   const [showBody, setBody] = useState(turns && resting);
   const rested = useRef(resting);
+  // First the bar lands in the rack.
+  const landing = useRef(0);
+  landing.current = racked ? RACK_MS : 0;
   useEffect(() => {
     if (rested.current === resting) return;
     rested.current = resting;
-    if (turns) setBody(resting);
+    if (!turns) return;
+    if (landing.current === 0) return setBody(resting);
+    const t = setTimeout(() => setBody(true), landing.current);
+    return () => clearTimeout(t);
   }, [resting, turns]);
 
   const loader = useLoader({
@@ -93,6 +107,7 @@ export function LiftStage({
     reps,
     lastGrams,
     hidden: showBody,
+    racked,
     box: useMemo(
       () => ({ width, height: HEIGHT, gear: turns ? width : width - COLUMN }),
       [width, turns],
@@ -110,7 +125,6 @@ export function LiftStage({
   );
 
   const heat = useMemo(() => heatForExercise(exercise ?? null), [exercise]);
-  const name = moveFor(exercise);
   const load = useMemo((): FigureLoad => {
     const kg = loader.grams / 1000;
     return {
@@ -119,6 +133,7 @@ export function LiftStage({
         return { r: p.r * PLATE_R, t: p.t * 0.16, color: p.color };
       }),
       tool: toolFor(exercise?.equipment ?? null),
+      ez: exercise?.equipment === "ez_bar",
       heavy: Math.min(1, kg / 40),
       color: kettleColor(kg),
     };
@@ -204,7 +219,14 @@ export function LiftStage({
             haptic="tick"
             onPress={() => setBody(!showBody)}
             accessibilityRole="button"
-            style={[styles.swap, showBody ? styles.swapLow : styles.swapHigh]}
+            style={[
+              styles.swap,
+              showBody
+                ? styles.swapLow
+                : loader.shelf
+                  ? styles.swapMid
+                  : styles.swapHigh,
+            ]}
           >
             <Text style={styles.swapText}>
               {showBody ? "Weight" : "Muscles"}
@@ -238,6 +260,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   swapLow: { left: 16, bottom: 8 },
+  // Under the shelf of a rack, so it covers none of the weights.
+  swapMid: { right: 16, bottom: TRAY + 8 },
   swapHigh: { right: 16, top: 8 },
   swapText: { fontSize: 16, fontWeight: "600" },
 }));

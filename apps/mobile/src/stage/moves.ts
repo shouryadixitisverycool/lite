@@ -19,6 +19,7 @@ export type Prop =
   | "benchBar"
   | "benchDumbbells"
   | "seat"
+  | "pulley"
   | "high"
   | "kettlebell"
   | null;
@@ -272,7 +273,7 @@ export const MOVES = {
         hand: [lerp(0.4, 0.36, t), lerp(1.55, 1.1, t), lerp(0.05, 0.1, t)],
         elbow: [1, -0.8, -0.3],
       }),
-    prop: "seat",
+    prop: "pulley",
     yaw: Math.PI - 0.55,
     tall: 1.7,
   },

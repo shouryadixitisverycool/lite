@@ -64,6 +64,7 @@ const LIFTS: Record<
   squat: { name: "Barbell Squat", weightG: 100_000, reps: 5 },
   press: { name: "Dumbbell Shoulder Press", weightG: 22_000, reps: 10 },
   curl: { name: "Dumbbell Bicep Curl", weightG: 14_000, reps: 12 },
+  ez: { name: "EZ-Bar Curl", weightG: 30_000, reps: 10 },
   swing: { name: "One-Arm Kettlebell Swings", weightG: 24_000, reps: 12 },
   pulldown: { name: "Wide-Grip Lat Pulldown", weightG: 55_000, reps: 10 },
   plank: { name: "Plank", weightG: null, reps: null, s: 60 },

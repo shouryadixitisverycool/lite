@@ -998,6 +998,18 @@ describe("active workout", () => {
     });
   });
 
+  it("counts every step of a fast swipe, also before the last one is drawn", async () => {
+    await open();
+    const step = screen.getByLabelText("Weight").props.onAccessibilityAction;
+    await act(async () => {
+      for (let i = 0; i < 3; i++)
+        step({ nativeEvent: { actionName: "increment" } });
+    });
+    expect(
+      await screen.findByRole("button", { name: "Weight 97.5 kg" }),
+    ).toBeTruthy();
+  });
+
   it("goes back to the saved weight when a stepped weight can't be saved", async () => {
     await open();
     db().exec(

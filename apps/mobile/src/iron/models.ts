@@ -23,11 +23,12 @@ export type Model =
   | { kind: "kettlebell"; kg: number; label: string }
   | { kind: "ball"; weight: number; heavy: number }
   | { kind: "band"; heavy: number }
-  | { kind: "slab"; label: string; on: boolean }
+  | { kind: "slab"; label: string; on: boolean; dark?: boolean }
   | { kind: "stackHead" }
   | { kind: "rod"; length: number }
   | { kind: "pin" }
   | { kind: "hook" }
+  | { kind: "shelf"; length: number; ends: readonly number[] }
   | { kind: "belt" }
   | { kind: "peg"; height: number }
   | { kind: "disc"; r: number; t: number; color: string; brass?: boolean }
@@ -42,6 +43,10 @@ const KNURL: Surface = { color: hex("#8B9095"), metal: 1, rough: 0.6 };
 const RUBBER: Surface = { color: hex("#26282B"), metal: 0, rough: 0.72 };
 /** Sandblasted, so it's bright from any side and words on it stay readable. */
 const IRON: Surface = { color: hex("#3B3E42"), metal: 0.35, rough: 0.55 };
+/** Numbers you have to read on a dark screen as well. */
+const PAINTED: Surface = { color: hex("#D9DBDD"), metal: 0, rough: 0.5 };
+/** Bare steel reflects a dark room, so words on it would get lost there. */
+const PALE_STEEL: Surface = { color: hex("#A9AEB3"), metal: 0.1, rough: 0.5 };
 const BRASS: Surface = { color: hex("#D3A243"), metal: 1, rough: 0.2 };
 const paint = (c: string, k = 1): Surface => ({
   color: shade(hex(c), k),
@@ -50,6 +55,8 @@ const paint = (c: string, k = 1): Surface => ({
 });
 
 export const SHAFT = 5.8;
+/** A curl bar is shorter, and all of its bends sit between the sleeves. */
+export const EZ_SHAFT = 4.4;
 export const SLEEVE = 1.95;
 export const SLEEVE_R = 0.115;
 
@@ -76,20 +83,21 @@ const BUILD: {
       );
     end(b);
     if (label) b.text(label, [0, 0], 0.12, SLEEVE + 0.03, 0.012, RUBBER);
-    b.within(moveBy([-SHAFT, 0, 0]), () => b.within(mirrorX, () => end(b)));
+    const s = ez ? EZ_SHAFT : SHAFT;
+    b.within(moveBy([-s, 0, 0]), () => b.within(mirrorX, () => end(b)));
     if (ez) {
       const pts: V3[] = [];
-      for (let i = 0; i <= 24; i++) {
-        const x = -SHAFT + (i / 24) * SHAFT;
-        const mid = Math.abs(x + SHAFT / 2);
-        const wave = mid < 1.8 ? Math.cos((mid / 1.8) * Math.PI * 3) * 0.16 : 0;
-        pts.push([x, wave, 0]);
+      for (let i = 0; i <= 88; i++) {
+        const x = -s + (i / 88) * s;
+        const mid = Math.abs(x + s / 2) / 1.75;
+        // Straight runs with tight corners, so it reads as a zigzag and not a wave.
+        const zig = Math.asin(0.94 * Math.cos(mid * Math.PI * 2.5)) / 1.22;
+        pts.push([x, mid < 1 ? zig * 0.25 : 0, 0]);
       }
-      b.tube(pts, 0.08, WORN, 12);
+      b.tube(pts, 0.085, STEEL, 14);
       return b;
     }
     // Bare centre, two rings where the hands line up, knurling between.
-    const s = SHAFT;
     b.lathe(
       [
         [-s, 0.075],
@@ -197,7 +205,7 @@ const BUILD: {
         44,
       );
     head();
-    b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, STEEL);
+    b.text(String(weight), [0, 0], r * 0.62, g + w - 0.03, 0.03, PAINTED);
     b.within(mirrorX, head);
     b.lathe(
       [
@@ -296,9 +304,14 @@ const BUILD: {
   },
 
   /** One plate of a machine stack, its number on the front edge. */
-  slab: ({ label, on }) => {
+  slab: ({ label, on, dark }) => {
     const b = new MeshBuilder();
-    b.box([0, 0, 0], [2.5, 0.27, 0.8], on ? STEEL : IRON, 0.035);
+    b.box(
+      [0, 0, 0],
+      [2.5, 0.27, 0.8],
+      on ? (dark ? PALE_STEEL : STEEL) : IRON,
+      0.035,
+    );
     b.lathe(
       [
         [-0.02, 0],
@@ -377,9 +390,11 @@ const BUILD: {
   /** A rack upright with a J hook. The bar rests at the origin. */
   hook: () => {
     const b = new MeshBuilder();
-    b.box([0, 0.6, -0.34], [0.34, 2.5, 0.34], IRON, 0.03);
+    b.box([0, -0.08, -0.34], [0.34, 2.4, 0.34], IRON, 0.03);
+    // Its foot, so it stands on the floor above the plates.
+    b.box([0, 1.12, -0.3], [0.5, 0.1, 1.3], IRON, 0.03);
     for (let i = -2; i <= 2; i++)
-      b.within(moveBy([0, i * 0.46 + 0.6, -0.17]), () =>
+      b.within(moveBy([0, i * 0.46 - 0.05, -0.17]), () =>
         b.within(faceViewer, () =>
           b.lathe(
             [
@@ -393,6 +408,18 @@ const BUILD: {
       );
     b.box([0, 0.16, 0.04], [0.3, 0.13, 0.5], RUBBER, 0.03);
     b.box([0, 0.0, 0.25], [0.3, 0.34, 0.1], RUBBER, 0.03);
+    return b;
+  },
+
+  /** One shelf of a dumbbell rack: two rails across, and an upright at each of `ends`. Sizes sit on the origin. */
+  shelf: ({ length, ends }) => {
+    const b = new MeshBuilder();
+    b.box([0, -0.05, 0.16], [length, 0.1, 0.08], IRON, 0.02);
+    b.box([0, 0.02, -0.16], [length, 0.1, 0.08], IRON, 0.02);
+    for (const x of ends) {
+      b.box([x, -0.32, -0.02], [0.1, 1.5, 0.12], IRON, 0.02);
+      b.box([x, -1.05, 0.04], [0.12, 0.08, 0.6], IRON, 0.02);
+    }
     return b;
   },
 

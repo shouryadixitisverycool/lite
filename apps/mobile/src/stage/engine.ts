@@ -36,6 +36,8 @@ export type Heat = readonly number[];
 export interface FigureLoad {
   /** What it really is, when a move is drawn with something else by default. */
   tool?: "bar" | "dumbbells" | "none" | undefined;
+  /** The bar is a curl bar, bent between the hands. */
+  ez?: boolean | undefined;
   /** One side, inside out. Metres. */
   plates?: readonly { r: number; t: number; color: string }[];
   /** How big the dumbbells or the kettlebell are, 0..1, and a bell's colour. */
@@ -1090,6 +1092,19 @@ export class StageEngine implements Layer {
         ]),
         color,
       );
+    /** A cylinder between two points at the same depth. */
+    const slant = (a: Vec3, b: Vec3, radius: number, color: Rgb) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const n = Math.hypot(dx, dy);
+      const m = [
+        [(dy / n) * radius, (-dx / n) * radius, 0, 0],
+        [dx, dy, 0, 0],
+        [0, 0, radius, 0],
+        [...a, 1],
+      ];
+      put("cylinder", new Float32Array(m.flat()), color);
+    };
     const box = (c: Vec3, s: Vec3, color: Rgb) =>
       put(
         "box",
@@ -1122,10 +1137,30 @@ export class StageEngine implements Layer {
       box([0, 0.375, -0.2], [0.3, 0.09, 1.15], pad);
       box([0, 0.17, -0.2], [0.1, 0.34, 0.8], steel);
     }
-    if (prop === "seat") box([0, 0.4, -0.14], [0.4, 0.09, 0.4], pad);
-    if (prop === "seat") box([0, 0.18, -0.14], [0.12, 0.36, 0.2], steel);
+    if (prop === "seat" || prop === "pulley") {
+      box([0, 0.4, -0.14], [0.4, 0.09, 0.4], pad);
+      box([0, 0.18, -0.14], [0.12, 0.36, 0.2], steel);
+    }
+    if (prop === "pulley") {
+      // The bar in your hands, on a cable that runs up out of view.
+      rod(mid, 0.015, 1.05, steel);
+      box([mid[0], mid[1] + 0.6, mid[2]], [0.014, 1.2, 0.014], steel);
+    }
     if (prop === "bar" || prop === "benchBar") {
-      rod(mid, 0.013, 1.5, steel);
+      if (load?.ez) {
+        for (const s of [-1, 1])
+          rod([mid[0] + s * 0.575, mid[1], mid[2]], 0.015, 0.35, steel);
+        for (let i = 0; i < EZ.length - 1; i++) {
+          const [x0, y0] = EZ[i] as readonly [number, number];
+          const [x1, y1] = EZ[i + 1] as readonly [number, number];
+          slant(
+            [mid[0] + x0, mid[1] + y0, mid[2]],
+            [mid[0] + x1, mid[1] + y1, mid[2]],
+            0.017,
+            steel,
+          );
+        }
+      } else rod(mid, 0.013, 1.5, steel);
       for (const s of [-1, 1]) {
         let x = 0.58;
         for (const p of load?.plates ?? PLAIN) {
@@ -1200,6 +1235,17 @@ export class StageEngine implements Layer {
     }
   }
 }
+
+/** The bends of a curl bar, in metres from its middle. */
+const EZ: readonly (readonly [number, number])[] = [
+  [-0.4, 0],
+  [-0.32, 0.035],
+  [-0.18, -0.035],
+  [0, 0.035],
+  [0.18, -0.035],
+  [0.32, 0.035],
+  [0.4, 0],
+];
 
 /** The people on screen. The director draws them. */
 export const stage = new StageEngine();

@@ -4,10 +4,11 @@
 import type { WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
+import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Text, themedStyles } from "@/ui/theme";
 import {
   addPlate,
   type BarLoad,
@@ -27,17 +28,25 @@ import {
   toUnit,
 } from "./load";
 import { axisOf, type V3 } from "./math";
-import type { Model } from "./models";
+import { EZ_SHAFT, type Model, SHAFT } from "./models";
 import { EYE, type NodeSpec, stage } from "./stage";
 import { usePan } from "./use-pan";
 
 /** The right end comes at you, so every plate shows its face or its rim. */
 export const BAR_ROT: V3 = [0.06, -0.95, 0.05];
-const AXIS = axisOf(BAR_ROT);
+/** A curl bar lies flatter across the view, so its bends show. */
+const EZ_ROT: V3 = [0.06, -0.62, 0.04];
+/** Mixed into dark things on a dark screen. */
+const PALE: V3 = [0.75, 0.78, 0.82];
+/** The size of a rack weight's slot, in layout pixels. */
+const SLOT = 44;
+/** How far down the rack's shelf is, and how far back. */
+const SHELF_Y = 58;
+const SHELF_Z = -130;
 const REP_ROLL = 0.42;
 /** How much of a machine's stack shows at once. */
 const ROWS = 6;
-const PX_PER_PICK = 30;
+const PX_PER_PICK = 34;
 /** Ten plates on and off is one change to save, not ten. */
 const SETTLE_MS = 450;
 
@@ -79,6 +88,8 @@ export interface LoaderProps {
   lastGrams: number | null;
   /** Nothing on the floor while the figure has it. */
   hidden: boolean;
+  /** Between sets the bar rests in a rack's hooks. You can still load it there. */
+  racked: boolean;
   box: LoaderBox;
   origin: RefObject<{ x: number; y: number }>;
   /** The weight on the bar, on every change. */
@@ -225,7 +236,8 @@ export function useLoader(p: LoaderProps) {
     Haptic.tick();
     change({ ...loaded, load: { ...loaded.load, bar, odd: 0 } });
   };
-  const layout = place(rig, box, loaded, unit);
+  const dark = useColorScheme() === "dark";
+  const layout = place(rig, box, loaded, unit, p.racked);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `layout` follows from the rest
   const nodes = useMemo(
     () =>
@@ -240,12 +252,16 @@ export function useLoader(p: LoaderProps) {
             reps: p.reps,
             flying,
             layout,
+            racked: p.racked,
+            dark,
           }),
-    [p.hidden, rig, box, loaded, unit, total, p.reps, flying],
+    [p.hidden, p.racked, dark, rig, box, loaded, unit, total, p.reps, flying],
   );
 
   return {
     nodes,
+    /** The weights stand on a shelf along the top. */
+    shelf: rig.kind === "pick",
     /** The weight on the bar now. */
     grams,
     /** One side's plates, for the bar the figure holds. */
@@ -260,6 +276,7 @@ export function useLoader(p: LoaderProps) {
         unit={unit}
         total={total}
         layout={layout}
+        racked={p.racked}
         setFlying={setFlying}
         put={put}
         take={take}
@@ -281,27 +298,44 @@ interface Layout {
   /** Where each plate seats along the bar, in model units. */
   seats: number[];
   end: number;
+  rot: V3;
+  axis: V3;
 }
+
+const isEz = (rig: Rig) =>
+  rig.kind === "bar" && (rig.bars[0] === 10 || rig.bars[0] === 25);
 
 function place(
   rig: Rig,
   box: LoaderBox,
   loaded: Loaded,
   unit: WeightUnit,
+  racked: boolean,
 ): Layout {
   const room = box.height - TRAY;
+  const ez = isEz(rig);
+  const rot = ez ? EZ_ROT : BAR_ROT;
+  const axis = axisOf(rot);
   if (rig.kind === "stack") {
     const wide = box.gear - 24;
     return {
-      cx: box.gear / 2,
-      cy: room / 2 + 4,
+      // Left of the button in the corner when it has the whole width.
+      cx: box.gear * (box.gear === box.width ? 0.42 : 0.5),
+      cy: room / 2 + 2,
       size: Math.min((room - 16) / (ROWS + 0.4) / 0.31, wide / 2.62),
       seats: [],
       end: 0,
+      rot,
+      axis,
     };
   }
-  const size = Math.min(box.gear * 0.38, room * 0.44, 170);
-  const cy = room * 0.5;
+  // Far enough back to see the bends of a curl bar, or the rack around a bar.
+  const size = ez
+    ? Math.min(box.gear * 0.175, room * 0.4)
+    : racked
+      ? Math.min(box.gear * 0.18, room * 0.33)
+      : Math.min(box.gear * 0.38, room * 0.44, 170);
+  const cy = rig.kind === "pick" ? room * 0.66 : room * (racked ? 0.6 : 0.5);
   let x = 0.012;
   const seats = loaded.load.plates.map((v) => {
     const at = x;
@@ -309,18 +343,32 @@ function place(
     return at;
   });
   return {
-    cx: box.gear * (rig.kind === "bar" ? 0.36 : 0.5),
+    cx:
+      box.gear *
+      (rig.kind !== "bar"
+        ? box.gear === box.width
+          ? 0.42
+          : 0.47
+        : ez
+          ? 0.71
+          : racked
+            ? box.gear === box.width
+              ? 0.56
+              : 0.7
+            : 0.36),
     cy,
     size,
     seats,
     end: x,
+    rot,
+    axis,
   };
 }
 
 const along = (l: Layout, at: number, lift = 0): V3 => [
-  l.cx + AXIS[0] * at * l.size,
-  l.cy + AXIS[1] * at * l.size + lift,
-  AXIS[2] * at * l.size,
+  l.cx + l.axis[0] * at * l.size,
+  l.cy + l.axis[1] * at * l.size + lift,
+  l.axis[2] * at * l.size,
 ];
 
 function buildNodes({
@@ -332,6 +380,8 @@ function buildNodes({
   reps,
   flying,
   layout: l,
+  racked,
+  dark,
 }: {
   rig: Rig;
   box: LoaderBox;
@@ -339,10 +389,14 @@ function buildNodes({
   unit: WeightUnit;
   total: number;
   reps: number;
+  racked: boolean;
+  dark: boolean;
   flying: { key: string; value: number } | null;
   layout: Layout;
 }): NodeSpec[] {
-  const roll = -reps * REP_ROLL;
+  const ez = isEz(rig);
+  // The bends of a curl bar stay upright.
+  const roll = ez ? 0 : -reps * REP_ROLL;
   const mass = heft(toGrams(total, unit));
   const floor = l.cy + l.size * 1.08;
   const nodes: NodeSpec[] = [];
@@ -353,24 +407,24 @@ function buildNodes({
       id: "bar",
       model: {
         kind: "bar",
-        ez: rig.bars[0] === 10 || rig.bars[0] === 25,
+        ez,
         label: String(loaded.load.bar),
       },
       pos: [l.cx, l.cy, 0],
-      rot: BAR_ROT,
+      rot: l.rot,
       size: l.size,
       roll,
       heft: mass,
       from: { pos: away },
       exit: { pos: away, fade: 1 },
-      shadow: { y: floor, w: l.size * 1.5 },
+      shadow: racked ? undefined : { y: floor, w: l.size * 1.5 },
     });
     loaded.load.plates.forEach((v, i) => {
       nodes.push({
         id: loaded.keys[i] as string,
         model: { kind: "plate", spec: plateSpec(v, unit) },
         pos: along(l, l.seats[i] as number),
-        rot: BAR_ROT,
+        rot: l.rot,
         size: l.size,
         roll,
         heft: mass,
@@ -382,13 +436,48 @@ function buildNodes({
         id: "clip",
         model: { kind: "clip" },
         pos: along(l, l.end),
-        rot: BAR_ROT,
+        rot: l.rot,
         size: l.size,
         roll,
         heft: mass,
         from: { pos: along(l, 3) },
         exit: { pos: along(l, 3), fade: 0 },
       });
+    const shaft = ez ? EZ_SHAFT : SHAFT;
+    // From farther back the other end is in view too, so it's loaded the same.
+    if (ez || racked)
+      loaded.load.plates.forEach((v, i) => {
+        const spec = plateSpec(v, unit);
+        const pos = along(l, -shaft - (l.seats[i] as number) - spec.t);
+        const out: V3 = [pos[0] - 160, pos[1], pos[2]];
+        nodes.push({
+          id: `${loaded.keys[i]}-far`,
+          model: { kind: "plate", spec },
+          pos,
+          rot: l.rot,
+          size: l.size,
+          roll,
+          heft: mass,
+          from: { pos: out, fade: 0 },
+          exit: { pos: out, fade: 0 },
+        });
+      });
+    if (racked)
+      for (const at of [-1.7, 1.7 - shaft]) {
+        const pos = along(l, at);
+        nodes.push({
+          id: `hook${at}`,
+          model: { kind: "hook" },
+          tint: dark ? PALE : null,
+          tintAmount: 0.05,
+          pos,
+          rot: l.rot,
+          size: l.size,
+          heft: 0.5,
+          from: { pos: [pos[0], pos[1] - 50, pos[2]], fade: 0 },
+          exit: { pos: [pos[0], pos[1] - 50, pos[2]], fade: 0 },
+        });
+      }
   } else if (rig.kind === "belt") {
     const s = l.size * 0.86;
     nodes.push({
@@ -418,38 +507,79 @@ function buildNodes({
   } else if (rig.kind === "pick") {
     const sizes = pickSizes(rig.shape, unit, total);
     const at = sizes.indexOf(total);
-    for (let d = -2; d <= 2; d++) {
+    const reach = Math.ceil(Math.max(l.cx, box.gear - l.cx) / SLOT);
+    // Farther back is also nearer the middle of the view, so this undoes that.
+    const k = (EYE - SHELF_Z) / EYE;
+    const back = (x: number, y: number): V3 => [
+      box.width / 2 + (x - box.width / 2) * k,
+      box.height / 2 + (y - box.height / 2) * k,
+      SHELF_Z,
+    ];
+    const whole = box.gear === box.width;
+    const left = whole ? -30 : 1;
+    const right = whole ? box.width + 30 : box.gear;
+    const mid = (left + right) / 2;
+    nodes.push({
+      id: "shelf",
+      tint: dark ? PALE : null,
+      tintAmount: 0.05,
+      model: {
+        kind: "shelf",
+        length: (right - left) / 60,
+        // The ends stand clear of the weight in front.
+        ends: whole
+          ? [-2.55, 2.55]
+          : [-1, 1].map((s) => s * ((right - mid) / 60 - 0.06)),
+      },
+      pos: back(mid, SHELF_Y),
+      size: 60 * k,
+      from: { fade: 0 },
+      exit: { fade: 0 },
+    });
+    // Next to the figure the shelf ends sooner, and what's past its end waits unseen behind the last weight.
+    const last = whole
+      ? reach + 1
+      : Math.floor((right - SLOT / 3 - l.cx) / SLOT);
+    const spot = (d: number) => l.cx + Math.min(d, last) * SLOT;
+    for (let d = -reach; d <= reach; d++) {
       const w = sizes[at + d];
       if (w === undefined) continue;
       const near = d === 0;
-      // Farther back is also nearer the middle of the view, so this undoes that
-      // and the next sizes stay inside the equipment's own part of the box.
-      const back = Math.abs(d) * 700;
-      const middle = box.width / 2;
-      const x =
-        middle + (l.cx + d * box.gear * 0.32 - middle) * (1 + back / EYE);
+      const x = spot(d);
+      const next = spot(d + Math.sign(d));
+      const model = pickModel(rig.shape, w, unit);
+      const { r, foot } = reachOf(model);
+      // Every size fits its slot, and heavier still looks bigger.
+      const small = 30 * Math.sqrt(0.63 / r);
+      const hidden = d > last;
+      const big = l.size * Math.min(1, Math.sqrt(0.63 / r));
       nodes.push({
         id: `pick-${w}`,
-        model: pickModel(rig.shape, w, unit),
-        pos: [near ? l.cx : x, l.cy - (near ? 0 : 44), -back],
+        model,
+        pos: near ? [l.cx, l.cy, 0] : back(x, SHELF_Y - foot * small),
         rot:
-          rig.shape === "dumbbell" ? [-0.24, -0.72, 0.04] : [-0.14, -0.25, 0],
-        size:
-          l.size * (rig.shape === "dumbbell" ? 0.86 : 0.76) * (near ? 1 : 0.8),
-        roll: near && rig.shape === "dumbbell" ? roll : 0,
-        fade: Math.abs(d) === 2 ? 0 : 1,
+          rig.shape !== "dumbbell"
+            ? [-0.1, near ? -0.25 : 0, 0]
+            : near
+              ? [-0.24, -0.72, 0.04]
+              : [0, -1.4, 0],
+        size: near ? big * 0.9 : small * k,
+        fade: hidden ? 0 : 1,
+        // Black rubber on a black screen needs some light.
+        tint: dark && rig.shape === "dumbbell" ? PALE : null,
+        tintAmount: 0.05,
         heft: heft(toGrams(w, unit)) * 0.6,
-        from: { pos: [l.cx + d * box.width, l.cy, -900], fade: 0 },
+        from: { pos: back(next, SHELF_Y - foot * small) },
         exit: {
-          pos: [l.cx + Math.sign(d || 1) * box.width, l.cy, -900],
+          pos: back(next, SHELF_Y - foot * small),
           fade: 0,
         },
         shadow: near
-          ? { y: floor - l.size * 0.14, w: l.size * 1.15 }
+          ? { y: box.height - TRAY - 6, w: l.size * 1.15 }
           : undefined,
       });
     }
-  } else nodes.push(...stackNodes(l, unit, total, away));
+  } else nodes.push(...stackNodes(l, unit, total, away, dark));
 
   if (rig.kind === "bar" || rig.kind === "belt") {
     const list = PLATES[unit];
@@ -509,6 +639,23 @@ function plateTravel(
   };
 }
 
+/** Half a weight's width, and how far its middle is above the shelf, in model units. */
+function reachOf(m: Model): { r: number; foot: number } {
+  if (m.kind === "dumbbell") {
+    const r = 0.4 + m.heavy * 0.62;
+    return { r, foot: r };
+  }
+  if (m.kind === "kettlebell") {
+    const r = 0.5 + Math.min(1, Math.sqrt(m.kg / 48)) * 0.36;
+    return { r, foot: r * 0.9 };
+  }
+  if (m.kind === "ball") {
+    const r = 0.62 + m.heavy * 0.42;
+    return { r, foot: r };
+  }
+  return { r: 0.8, foot: 1.05 };
+}
+
 const pickSizes = (
   shape: Extract<Rig, { kind: "pick" }>["shape"],
   unit: WeightUnit,
@@ -537,13 +684,15 @@ function stackView(l: Layout, unit: WeightUnit, total: number) {
   const { slab } = STACK[unit];
   const count = Math.floor(total / slab + 1e-6);
   const extra = Math.round((total - count * slab) * 1000) / 1000;
-  const first = Math.max(1, count - 4);
+  // The add-on lies on top, so it takes the first slab's room.
+  const rows = extra > 0 ? ROWS - 1 : ROWS;
+  const first = Math.max(1, count - rows + 2);
   const s = l.size;
   const gap = s * 0.31;
-  const top = l.cy - ((ROWS - 1.7) / 2) * gap;
+  const top = l.cy - ((ROWS - 1.7) / 2 - (ROWS - rows)) * gap;
   const lift = -gap * 0.7;
   const y = (n: number) => top + (n - first) * gap + (n <= count ? lift : 0);
-  return { slab, count, extra, first, s, gap, top, y };
+  return { slab, count, extra, rows, first, s, gap, top, y };
 }
 
 function stackNodes(
@@ -551,6 +700,7 @@ function stackNodes(
   unit: WeightUnit,
   total: number,
   away: V3,
+  dark: boolean,
 ): NodeSpec[] {
   const v = stackView(l, unit, total);
   const rot: V3 = [-0.16, -0.42, 0];
@@ -562,10 +712,15 @@ function stackNodes(
     from: { pos: away },
     exit: { pos: away, fade: 0 },
   }));
-  for (let n = v.first; n < v.first + ROWS; n++) {
+  for (let n = v.first; n < v.first + v.rows; n++) {
     nodes.push({
       id: `slab-${n}`,
-      model: { kind: "slab", label: String(n * v.slab), on: n <= v.count },
+      model: {
+        kind: "slab",
+        label: String(n * v.slab),
+        on: n <= v.count,
+        dark,
+      },
       pos: [l.cx, v.y(n), 0],
       rot,
       size: v.s,
@@ -577,7 +732,7 @@ function stackNodes(
   if (v.extra > 0)
     nodes.push({
       id: "add-on",
-      model: { kind: "slab", label: String(v.extra), on: true },
+      model: { kind: "slab", label: String(v.extra), on: true, dark },
       pos: [l.cx, v.y(v.first) - v.gap * 0.8, 0],
       rot,
       size: v.s * 0.72,
@@ -607,6 +762,7 @@ function Controls({
   unit,
   total,
   layout: l,
+  racked,
   setFlying,
   put,
   take,
@@ -621,6 +777,7 @@ function Controls({
   unit: WeightUnit;
   total: number;
   layout: Layout;
+  racked: boolean;
   setFlying: (f: { key: string; value: number } | null) => void;
   put: (value: number, key?: string) => void;
   take: (index: number) => void;
@@ -631,7 +788,6 @@ function Controls({
   exact: string;
 }) {
   const styles = useStyles();
-  const _c = useColors();
   // Taken off screen mid-drag: a plate still in hand goes back to the tray.
   const letGo = useRef(setFlying);
   letGo.current = setFlying;
@@ -642,7 +798,11 @@ function Controls({
   const { slab, addOn, max } = STACK[unit];
 
   // From here on, everything steps through one function, so drags, taps and a screen reader agree.
+  // A fast swipe steps again before the last step is drawn, so it counts from `live`.
+  const live = useRef(total);
+  live.current = total;
   const nudge = (by: number) => {
+    const total = live.current;
     let next = total;
     if (rig.kind === "pick") {
       const i = sizes.indexOf(total);
@@ -657,6 +817,7 @@ function Controls({
       next = Math.max(0, total + by * small);
     }
     if (next === total) return Haptic.reject();
+    live.current = next;
     if (set(next)) return Haptic.confirm();
     if (rig.kind === "stack") Haptic.click();
     else Haptic.tick();
@@ -677,7 +838,7 @@ function Controls({
       const px = box.width / 2 + (at[0] - box.width / 2) * k;
       const py = stage.height / 2 + (at[1] - stage.height / 2) * k;
       const r = spec.r * l.size * k * (rig.kind === "bar" ? 1 : 0.7);
-      const rx = r * (rig.kind === "bar" ? 0.82 : 0.95);
+      const rx = r * (rig.kind === "bar" ? Math.abs(Math.sin(l.rot[1])) : 0.95);
       if (((x - px) / rx) ** 2 + ((y - py) / r) ** 2 < 1) return i;
     }
     return -1;
@@ -693,14 +854,18 @@ function Controls({
     onTap: (x, y) => {
       if (rig.kind === "bar" || rig.kind === "belt") return take(plateAt(x, y));
       if (rig.kind === "pick") {
-        if (Math.abs(x - l.cx) > box.gear * 0.2)
+        // On the shelf you take the one you touch. Below it, either side is one step.
+        const slot = Math.round((x - l.cx) / SLOT);
+        if (y < SHELF_Y + 10) {
+          if (slot !== 0 && x < box.gear) latest.current.nudge(slot);
+        } else if (Math.abs(x - l.cx) > box.gear * 0.2)
           latest.current.nudge(x > l.cx ? 1 : -1);
         return;
       }
       const v = stackView(l, unit, total);
       let best = v.count;
       let gap = Number.POSITIVE_INFINITY;
-      for (let n = v.first; n < v.first + ROWS; n++) {
+      for (let n = v.first; n < v.first + v.rows; n++) {
         const d = Math.abs(v.y(n) - y);
         if (d < gap) {
           gap = d;
@@ -801,6 +966,13 @@ function Controls({
             styles.barTag,
             // With the bar in the middle, the label goes to the free corner.
             box.gear === box.width ? styles.barTagEnd : styles.barTagMid,
+            racked &&
+              box.gear !== box.width && {
+                left: "auto",
+                bottom: "auto",
+                top: 0,
+                right: box.width - box.gear - 4,
+              },
           ]}
         >
           <Text role="small" style={styles.barText}>
@@ -854,7 +1026,6 @@ function Step({
   onPress: () => void;
 }) {
   const styles = useStyles();
-  const _c = useColors();
   return (
     <Pressable
       onPress={onPress}
