@@ -165,7 +165,17 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
 - No muscle model.
-- Achievements, monthly recaps, a year in review and small boosts on Home. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+- Achievements and small boosts on Home. `core` has the data ([achievements.md](achievements.md)). The screens come after the redesign is picked. Only finishing a workout celebrates an achievement, the same way only a set you complete shows the PR card.
+
+## Recaps
+
+`core` has the rules ([achievements.md](achievements.md)).
+
+- "December so far" on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. The row shows once you have a finished workout.
+- The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
+- Under your month are the year, and the group's month once you have a friend. The year has a tile per month that opens it.
+- The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Private workouts don't count there, your own included. They do count in your own recap.
+- Until the first sync is done there are no numbers, only a line that says your history is still syncing.
 
 ## Onboarding
 

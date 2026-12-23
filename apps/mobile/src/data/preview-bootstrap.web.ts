@@ -308,6 +308,8 @@ export async function bootstrapWebPreview(
       syncError: false,
     });
     await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs);
+    // Nothing will sync, so what's seeded is the whole history. Recaps wait for this.
+    await tx.setMetadata({ firstSyncDone: true });
     await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);
