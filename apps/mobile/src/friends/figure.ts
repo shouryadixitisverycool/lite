@@ -21,7 +21,7 @@ export const LIFTING_MS = 10 * 60_000;
 
 /** How much each muscle did lately, 0 to 1. Helping counts half. */
 export function heatOfWork(work: readonly FriendWork[]): Heat {
-  const heat = MUSCLES.map((m) => {
+  const did = MUSCLES.map((m) => {
     let sets = 0;
     for (const w of work) {
       const share = w.primaryMuscles.includes(m)
@@ -31,10 +31,14 @@ export function heatOfWork(work: readonly FriendWork[]): Heat {
           : 0;
       sets += w.sets * share * 0.5 ** (w.ageMs / DAY_MS / HALF_LIFE_DAYS);
     }
-    return 1 - Math.exp(-sets / SCALE);
+    return sets;
   });
-  const least = Math.max(0.05, Math.max(...heat) * FAINT);
-  return heat.map((h) => (h < least ? 0 : h));
+  // By sets, because the colours of a lot and a whole lot are nearly the same.
+  const least = Math.max(...did) * FAINT;
+  return did.map((sets) => {
+    const heat = 1 - Math.exp(-sets / SCALE);
+    return sets < least || heat < 0.05 ? 0 : heat;
+  });
 }
 
 /** The muscles that did the most, for saying it in words. */

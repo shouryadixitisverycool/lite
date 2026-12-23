@@ -1401,6 +1401,24 @@ describe("friends and live follow-along", () => {
     ).toBeTruthy();
   });
 
+  it("goes to Friends when 3D fails before the answer comes", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    let release = () => {};
+    net.server.holdAccept = new Promise((r) => {
+      release = r;
+    });
+    const router = await open(
+      `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Accept invite" }),
+    );
+    await act(async () => glFailed(new Error("no GL")));
+    await act(async () => release());
+    await waitFor(() => expect(router.getPathname()).toBe("/friends"));
+    expect(await screen.findByText("You and Sam are now friends")).toBeTruthy();
+  });
+
   it("still lets you accept when the inviter lookup fails", async () => {
     net.server.invitePreviewStatus = 410;
     const router = await open(

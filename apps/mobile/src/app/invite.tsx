@@ -6,7 +6,7 @@ import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { parseInviteParams } from "@/friends/invite-link";
 import { PairStage } from "@/friends/pair-stage";
-import { useGlWorks } from "@/stage/gl-support";
+import { glWorks, useGlWorks } from "@/stage/gl-support";
 import { Button } from "@/ui/button";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -60,7 +60,8 @@ export default function InviteScreen() {
       if (!mounted.current) return;
       setBusy(false);
       if (!r.ok) return setError(r.message);
-      if (works) return setMet(r.friend);
+      // 3D can fail while the answer is on its way.
+      if (glWorks()) return setMet(r.friend);
       router.dismissTo({
         pathname: "/friends",
         params: { added: r.friend.userId, addedName: r.friend.displayName },
@@ -78,7 +79,7 @@ export default function InviteScreen() {
               testID="invite-stage"
               style={[
                 styles.stage,
-                met && stageHeight > 0 && { height: stageHeight },
+                works && met && stageHeight > 0 && { height: stageHeight },
               ]}
               onLayout={(e) => {
                 if (!met) setStageHeight(e.nativeEvent.layout.height);
