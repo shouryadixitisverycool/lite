@@ -130,7 +130,7 @@ export default function SelfWorkoutScreen() {
   );
   const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
   const moment = useMoment(id, !!data);
-  const before = useReachedBefore(id, !moment.fresh && !!data);
+  const before = useReachedBefore(id, moment.fresh ? null : data);
   const reached = moment.fresh ? moment.reached : before;
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);

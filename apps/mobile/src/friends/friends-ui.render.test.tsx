@@ -2404,6 +2404,52 @@ describe("friends and live follow-along", () => {
         );
       });
 
+      /** Hears about a change on another phone, as the live socket tells it. */
+      const syncNow = async () => {
+        const socket = sockets.filter((s) => !s.closed).at(-1);
+        if (!socket) throw new Error("no open live socket");
+        await act(async () => {
+          socket.onmessage?.({
+            data: JSON.stringify({ t: "changed", owner: USER_ID }),
+          });
+        });
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+      };
+
+      it("goes away when the friend removes you while it's open", async () => {
+        net.server.workouts.push(finished(JUN, "Push", 3, [[bench, 80, 5]]));
+        await open(`/achievements?userId=${JUN}`);
+        expect(await screen.findByText("Reached")).toBeTruthy();
+        net.server.owners = net.server.owners.filter((o) => o.userId !== JUN);
+        // Only the list of friends changed, so this pull has no rows.
+        net.server.workouts = [];
+        net.server.customExercises = [];
+        await syncNow();
+        expect(
+          await screen.findByText("You're no longer friends."),
+        ).toBeTruthy();
+        expect(screen.queryByText("Reached")).toBeNull();
+      });
+
+      it("updates a workout's plates when a sync changes your history", async () => {
+        const mine = finished(USER_ID, "Push", 3, [[bench, 80, 5]]);
+        net.server.workouts.push(mine);
+        await open(`/history/${mine.id}`);
+        expect(
+          await screen.findByRole("button", { name: /^80 kg bench press/ }),
+        ).toBeTruthy();
+        // An older workout from another phone got there first.
+        net.server.workouts.push(
+          finished(USER_ID, "Push", 5, [[bench, 80, 5]]),
+        );
+        await syncNow();
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("button", { name: /^80 kg bench press/ }),
+          ).toBeNull(),
+        );
+      });
+
       it("shows nothing for someone who isn't a friend", async () => {
         await open("/achievements?userId=0193c8a1-0000-7000-8000-0000000000ff");
         expect(

@@ -7,7 +7,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends } from "@/friends/actions";
-import { useSelfRead } from "@/history/use-self-read";
+import { useFocusedRead } from "@/friends/use-focused-read";
 import { type Reached, reachedBy } from "./logic";
 
 /** Until the first sync is done, nothing about your history is final. */
@@ -53,20 +53,24 @@ export function useAchievements(userId: Uuid | undefined): {
     },
     [ownerId, friendId],
   );
-  const { data, nowMs } = useSelfRead(read, "Couldn't load achievements");
+  // Not useSelfRead: a friend who removes you arrives without any changed rows.
+  const { data, nowMs } = useFocusedRead(read, {
+    errorTitle: "Couldn't load achievements",
+  });
   return { data: friendId && removedIds.has(friendId) ? null : data, nowMs };
 }
 
 /**
- * What an older workout reached. Read once its page has drawn (`ready`), since
- * it goes through your whole history. Empty before the first sync is done, and
- * when the read fails.
+ * What an older workout reached. Read after its page has drawn, since it goes
+ * through your whole history, and again each time the page reads. `readKey` is
+ * new each time it does, and null for no read. Empty before the first sync is
+ * done.
  */
-export function useReachedBefore(workoutId: Uuid, ready: boolean): Reached[] {
+export function useReachedBefore(workoutId: Uuid, readKey: unknown): Reached[] {
   const { store, ownerId } = useAppStore();
   const [reached, setReached] = useState<Reached[]>([]);
   useEffect(() => {
-    if (!ready) return;
+    if (!readKey) return;
     let current = true;
     store
       .read(async (db) =>
@@ -81,6 +85,6 @@ export function useReachedBefore(workoutId: Uuid, ready: boolean): Reached[] {
     return () => {
       current = false;
     };
-  }, [ready, store, ownerId, workoutId]);
+  }, [readKey, store, ownerId, workoutId]);
   return reached;
 }
