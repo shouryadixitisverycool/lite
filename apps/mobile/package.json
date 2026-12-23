@@ -57,5 +57,14 @@
     "jest-expo": "~58.0.17",
     "typescript": "~6.0.3",
     "vitest": "5.1.2"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-gl"
+        ]
+      }
+    }
   }
 }

@@ -157,6 +157,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 ## 3D
 
 - Anything 3D goes in a `StageBox` (`src/stage/stage-box.tsx`). It draws with `expo-gl`, and only the screen in front has a GL view, so there is never more than one.
+- `expo-gl` is patched (`patches/`) so closing a GL view can't freeze the app on phones that use ANGLE. Android builds it from source for that. Drop both once Expo fixes `deinitEGL`.
 - Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
 - People are in `src/stage`. `engine.ts` poses and draws them, `moves.ts` has the exercises, and `body/` has the mesh and skeleton behind one `index.ts`. `pnpm figure` rebuilds the mesh with Blender. A person's look comes only from their `Person` value (`people.ts`).
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
