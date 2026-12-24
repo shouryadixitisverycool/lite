@@ -27,6 +27,13 @@ import {
   type SyncStoreTx,
 } from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
+import {
+  buildRightSides,
+  planFromLogged,
+  routineLeftLift,
+  routineRightLift,
+} from "./planned-sides.ts";
+import { isAnySideLogged } from "./split-sets.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
   "normal",
@@ -202,7 +209,7 @@ async function loadCompletedSourceWorkout(
 
   const completedSetsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
   for (const set of rawSets) {
-    if (set.completedAt === null) continue;
+    if (!isAnySideLogged(set)) continue;
     const list = completedSetsByEntry.get(set.entryId);
     if (list) {
       list.push(set);
@@ -479,12 +486,10 @@ export async function copyFriendWorkoutToActiveWorkout(
         entryId,
         position: setPos,
         type: normalizeSetType(sourceSet.type),
-        weightG: sourceSet.weightG,
-        reps: sourceSet.reps,
+        ...planFromLogged(sourceSet),
         durationS: sourceSet.durationS,
         distanceM: sourceSet.distanceM,
         rpe: null,
-        completedAt: null,
         prKinds: [],
       });
       setCount++;
@@ -606,8 +611,7 @@ export async function saveFriendWorkoutAsRoutine(
       notes: null,
       sets: keptSets.map((set) => ({
         type: normalizeSetType(set.type),
-        weightG: set.weightG,
-        reps: set.reps,
+        ...routineLeftLift(set),
         durationS: set.durationS,
         distanceM: set.distanceM,
       })),
@@ -642,9 +646,16 @@ export async function saveFriendWorkoutAsRoutine(
 
   const exercises: RoutineExerciseTemplate[] = [];
   let setCount = 0;
-  for (const draft of draftExercises) {
+  // Under the resolved IDs, and only for the sets that weren't cut.
+  const withRights: Parameters<typeof buildRightSides>[0][number][] = [];
+  for (const [i, draft] of draftExercises.entries()) {
     const exerciseId = await resolver.resolve(draft.exerciseId);
     setCount += draft.sets.length;
+    withRights.push({
+      exerciseId,
+      sets: draft.sets,
+      rights: (keptEntries[i]?.sets ?? []).map(routineRightLift),
+    });
     exercises.push({
       ...draft,
       exerciseId,
@@ -657,6 +668,7 @@ export async function saveFriendWorkoutAsRoutine(
     position,
     notes: null,
     exercises,
+    rightSides: buildRightSides(withRights),
   });
   const createdRoutine = await tx.getRoutine(routineId);
   if (createdRoutine && createdRoutine.ownerId !== ownerId) {

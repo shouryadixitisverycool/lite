@@ -20,7 +20,7 @@ import type {
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
-import { readLastEntrySides } from "../sqlite/volume.ts";
+import { readLastEntrySides, readLastSetWasSplit } from "../sqlite/volume.ts";
 import {
   type LocalWriter,
   newWorkoutPrivacy,
@@ -29,6 +29,7 @@ import {
 } from "../sync/store.ts";
 import { ActiveWorkoutExistsError } from "./copy-workout.ts";
 import { compareByPosition } from "./order.ts";
+import { createRightSideReader, plannedSplit } from "./planned-sides.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
   "normal",
@@ -985,7 +986,9 @@ export async function deleteRoutineFolder(
  * each `exercise_entry` (preserving `exerciseId`, `supersetGroup`,
  * `restSeconds`, `notes`, `position`, plus the `sides` override of the owner's
  * latest entry for the exercise), and all planned sets (`completedAt: null`,
- * `rpe: null`, `prKinds: []`). Uses the injected `nextId` so it is RN-safe.
+ * `rpe: null`, `prKinds: []`). Sets with a right side in `rightSides` start
+ * split. An exercise without any starts split too when the owner's last set of
+ * it was, with the routine's numbers on both sides. Uses the injected `nextId` so it is RN-safe.
  *
  * Must run inside a `SyncStore.transaction` so any error rolls back atomically.
  */
@@ -1033,6 +1036,7 @@ export async function startWorkoutFromRoutine(
   }
 
   let setCount = 0;
+  const rightSideOf = createRightSideReader(routine.rightSides);
   for (let entryPos = 0; entryPos < routine.exercises.length; entryPos++) {
     const exercise = routine.exercises[entryPos];
     if (!exercise) continue;
@@ -1040,6 +1044,15 @@ export async function startWorkoutFromRoutine(
       ownerId,
       exerciseId: exercise.exerciseId,
     });
+    const rights = exercise.sets.map((set) =>
+      rightSideOf(exercise.exerciseId, set),
+    );
+    const splitLastTime =
+      rights.every((right) => right === null) &&
+      (await readLastSetWasSplit(db, {
+        ownerId,
+        exerciseId: exercise.exerciseId,
+      }));
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -1054,6 +1067,7 @@ export async function startWorkoutFromRoutine(
     for (let setPos = 0; setPos < exercise.sets.length; setPos++) {
       const plannedSet = exercise.sets[setPos];
       if (!plannedSet) continue;
+      const right = rights[setPos] ?? (splitLastTime ? plannedSet : null);
       await writer.createSet(tx, nextId(), {
         workoutId,
         entryId,
@@ -1066,6 +1080,7 @@ export async function startWorkoutFromRoutine(
         rpe: null,
         completedAt: null,
         prKinds: [],
+        ...(right === null ? {} : plannedSplit(plannedSet, right)),
       });
       setCount++;
     }
