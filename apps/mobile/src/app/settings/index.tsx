@@ -16,6 +16,7 @@ import { PrivacySection } from "@/settings/privacy-section";
 import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
+import { ZenSection } from "@/settings/zen-section";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /** Profile, the rest timer, sync status and errors, the Hevy import, the server, devices and sign-out. */
@@ -76,6 +77,7 @@ export default function SettingsScreen() {
             onSaved={refresh}
           />
           <RestSection />
+          <ZenSection />
           <Section title="Gym">
             <Row
               title="Bars and plates"

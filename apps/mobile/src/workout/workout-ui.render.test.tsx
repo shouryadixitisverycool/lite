@@ -536,10 +536,10 @@ describe("active workout", () => {
     });
   };
 
-  async function open() {
+  async function open(sets = / 1 of 4 sets/) {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText(/ 1 of 4 sets/)).toBeTruthy();
+    expect(await screen.findByText(sets)).toBeTruthy();
     return router;
   }
 
@@ -5439,6 +5439,377 @@ describe("active workout", () => {
     // Back skips the finished workout.
     await act(async () => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
+  describe("Zen", () => {
+    const press = (name: string | RegExp) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const button = (name: string | RegExp) =>
+      screen.findByRole("button", { name });
+    const bench = () => {
+      const entry = net.server.workouts[1]?.entries[0];
+      if (!entry) throw new Error("no entry");
+      return entry;
+    };
+    const stored = (id: Uuid) =>
+      row(
+        "SELECT weight_g AS g, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+        id,
+      );
+    const saved = () => JSON.parse(mockKvStore.get("zen") ?? "{}");
+    /** Zen was used before, so there's no sheet. */
+    const used = (more: object = {}) =>
+      mockKvStore.set("zen", JSON.stringify({ started: true, ...more }));
+    const openZen = async () => {
+      used();
+      await open(/ \d of \d sets?/);
+      await press("Zen mode");
+      await button("Leave Zen");
+    };
+    /** How much of the screen is orange. */
+    const level = () => {
+      const { transform } = StyleSheet.flatten(
+        screen.getByTestId("zen-accent", { includeHiddenElements: true }).props
+          .style,
+      ) as { transform: [{ translateY: number }] };
+      return 1 - transform[0].translateY / Dimensions.get("window").height;
+    };
+    const isNormal = () => screen.queryByLabelText("Workout title") !== null;
+
+    beforeEach(() => {
+      // Heavier than the set before it, so there's something to load.
+      bench().sets[2] = set(SET_EMPTY, 2, 95, 5, null);
+    });
+
+    it("opens from its sheet the first time, and in one tap after that", async () => {
+      await open();
+      await press("Zen mode");
+      expect(
+        screen.getByRole("switch", { name: "Keep screen on" }).props
+          .accessibilityState,
+      ).toMatchObject({ checked: true });
+      expect(
+        screen.getByRole("switch", { name: "Every workout" }).props
+          .accessibilityState,
+      ).toMatchObject({ checked: false });
+      await press("Close");
+      expect(isNormal()).toBe(true);
+      await press("Zen mode");
+      await press("Start Zen");
+      await button("Leave Zen");
+      expect(isNormal()).toBe(false);
+      expect(screen.getByRole("header", { name: BENCH_NAME })).toBeTruthy();
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
+      expect(level()).toBe(1);
+      expect(mockScreen.keptOn).toBe(true);
+
+      await press("Leave Zen");
+      expect(isNormal()).toBe(true);
+      expect(mockScreen.keptOn).toBe(false);
+      await press("Zen mode");
+      await button("Leave Zen");
+      expect(screen.queryByRole("button", { name: "Start Zen" })).toBeNull();
+    });
+
+    it("logs a set, shows the rest with what to load, and holds the record until you leave", async () => {
+      await openZen();
+      const played = recordHaptics();
+      await press("Done");
+      expect(
+        await screen.findByRole("timer", { name: /^Resting 1:(30|29)$/ }),
+      ).toBeTruthy();
+      expect(stored(SET_HEAVY)).toEqual({ g: 90_000, reps: 5, done: 1 });
+      expect(played).toEqual(["success"]);
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+      expect(screen.getByText("95 kg × 5")).toBeTruthy();
+      expect(screen.getByText("Add 2.5 kg each side")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      expect(level()).toBe(0);
+      await tick(46_000);
+      expect(level()).toBe(0.5);
+      expect(screen.queryByText(/new PR/)).toBeNull();
+      // Ready: the screen is full and it's your turn.
+      await tick(45_000);
+      expect(level()).toBe(1);
+      expect(await button("Weight 95 kg")).toBeTruthy();
+      expect(await button("Done")).toBeTruthy();
+      await press("Leave Zen");
+      expect(await screen.findByText(/new PR/)).toBeTruthy();
+    });
+
+    it("shows the rest's buttons for five seconds after a tap", async () => {
+      await openZen();
+      await press("Done");
+      await button("Show the rest buttons");
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      await press("Show the rest buttons");
+      await tick(4_000);
+      const before = JSON.parse(mockKvStore.get("rest") ?? "").timer.endsAt;
+      await press("15 seconds more");
+      await waitFor(() =>
+        expect(JSON.parse(mockKvStore.get("rest") ?? "").timer.endsAt).toBe(
+          before + 15_000,
+        ),
+      );
+      await press("15 seconds less");
+      await tick(4_000);
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      await tick(1_500);
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+
+      await press("Show the rest buttons");
+      await press("Skip rest");
+      expect(await button("Done")).toBeTruthy();
+      expect(level()).toBe(1);
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+    });
+
+    it("doesn't log the next set with the second tap of a double tap on Skip", async () => {
+      await openZen();
+      await press("Done");
+      await button("Show the rest buttons");
+      await press("Show the rest buttons");
+      await press("Skip rest");
+      await press("Done");
+      await tick(500);
+      expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+      await press("Done");
+      await waitFor(() => expect(stored(SET_EMPTY)).toMatchObject({ done: 1 }));
+    });
+
+    it("undoes the last set, and logs it again", async () => {
+      await openZen();
+      await press("Done");
+      await button("Show the rest buttons");
+      await press("Show the rest buttons");
+      await press("Undo last set");
+      expect(await button("Weight 90 kg")).toBeTruthy();
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+      await tick(500);
+      await press("Done");
+      await waitFor(() => expect(stored(SET_HEAVY)).toMatchObject({ done: 1 }));
+    });
+
+    it("changes the weight and the reps in the deck's steps", async () => {
+      await openZen();
+      expect(screen.queryByRole("button", { name: "2.5 kg more" })).toBeNull();
+      await press("Weight 90 kg");
+      await press("2.5 kg more");
+      expect(await button("Weight 92.5 kg")).toBeTruthy();
+      await waitFor(() =>
+        expect(stored(SET_HEAVY)).toMatchObject({ g: 92_500 }),
+      );
+      await press("Reps 5");
+      expect(screen.queryByRole("button", { name: "2.5 kg more" })).toBeNull();
+      await press("1 rep less");
+      await waitFor(() => expect(stored(SET_HEAVY)).toMatchObject({ reps: 4 }));
+
+      // Holding repeats, and saves once you let go.
+      const more = await button("1 rep more");
+      await fireEvent(more, "pressIn");
+      await tick(1_000);
+      expect(stored(SET_HEAVY)).toMatchObject({ reps: 4 });
+      await fireEvent(more, "pressOut");
+      await fireEvent.press(more);
+      await waitFor(() => expect(stored(SET_HEAVY)).toMatchObject({ reps: 7 }));
+      await press("Done");
+      await waitFor(() =>
+        expect(stored(SET_HEAVY)).toEqual({ g: 92_500, reps: 7, done: 1 }),
+      );
+    });
+
+    it("refuses a set without reps, like the deck", async () => {
+      bench().sets = [set(SET_DONE, 0, 80, 5, 10)];
+      await openZen();
+      expect(screen.getByRole("header", { name: ROW_NAME })).toBeTruthy();
+      expect(await button("No reps yet")).toBeTruthy();
+      await press("Done");
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenLastCalledWith(
+          "Add reps first",
+          expect.anything(),
+        ),
+      );
+      expect(stored(SET_ROW)).toMatchObject({ done: 0 });
+    });
+
+    it("goes straight to the next set with rests off", async () => {
+      mockKvStore.set("restSettings", JSON.stringify({ on: false }));
+      await openZen();
+      await press("Done");
+      expect(await button("Weight 95 kg")).toBeTruthy();
+      expect(level()).toBe(1);
+      expect(await button("Done")).toBeTruthy();
+    });
+
+    it("names the next exercise from the start of the rest, without a load for it", async () => {
+      bench().sets = [
+        set(SET_DONE, 0, 80, 5, 10),
+        set(SET_HEAVY, 1, 90, 5, null),
+      ];
+      const rows = net.server.workouts[1]?.entries[1];
+      if (!rows) throw new Error("no entry");
+      rows.sets = [set(SET_ROW, 0, 60, 8, null)];
+      await openZen();
+      await press("Done");
+      expect(
+        await screen.findByRole("header", { name: ROW_NAME }),
+      ).toBeTruthy();
+      expect(screen.getByText("60 kg × 8")).toBeTruthy();
+      expect(screen.queryByText(/each side/)).toBeNull();
+    });
+
+    it("runs a timed set, and empties the screen at its planned time", async () => {
+      bench().exerciseId = exerciseId("Plank");
+      bench().sets = [
+        { ...set(SET_HEAVY, 0, null, null, null), durationS: 60 },
+      ];
+      await openZen();
+      expect(screen.getByRole("timer", { name: "Time 1 minute" })).toBeTruthy();
+      await press("Start");
+      expect(screen.getByRole("timer", { name: "Starts in 5" })).toBeTruthy();
+      await press("Cancel");
+      await press("Start");
+      await tick(4_000);
+      expect(screen.getByRole("timer", { name: "Starts in 1" })).toBeTruthy();
+      expect(level()).toBe(1);
+      await tick(31_100);
+      expect(screen.getByText("of 1:00")).toBeTruthy();
+      expect(level()).toBe(0.5);
+      // Leaving and coming back leaves it running.
+      await press("Leave Zen");
+      expect(await button("Stop")).toBeTruthy();
+      await press("Zen mode");
+      await tick(35_000);
+      expect(screen.getByText("Past 1:00")).toBeTruthy();
+      expect(level()).toBe(0);
+      await press("Done");
+      await waitFor(() =>
+        expect(
+          row("SELECT duration_s AS s FROM sets WHERE id = ?", SET_HEAVY),
+        ).toEqual({ s: 65 }),
+      );
+      expect(
+        await screen.findByRole("header", { name: ROW_NAME }),
+      ).toBeTruthy();
+    });
+
+    it("comes back in the same rest after a restart", async () => {
+      await openZen();
+      await press("Done");
+      await screen.findByRole("timer", { name: /^Resting/ });
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(true));
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      expect(
+        await screen.findByRole("timer", { name: /^Resting 1:2\d$/ }),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("goes to the normal screen with Android's back, in the same workout", async () => {
+      await openZen();
+      await act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
+      expect(isNormal()).toBe(true);
+      expect(saved().picked).toEqual({ workoutId: ACTIVE, on: false });
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+    });
+
+    it("counts the sets at the end, and finishes the normal way", async () => {
+      bench().sets = [
+        set(SET_DONE, 0, 80, 5, 10),
+        set(SET_HEAVY, 1, 90, 5, null),
+        { ...set(SET_EMPTY, 2, 60, 5, null), type: "drop" },
+      ];
+      net.server.workouts[1]?.entries.pop();
+      await openZen();
+      await press("Done");
+      // The drop comes next, without a rest.
+      expect(await screen.findByLabelText("Set 2 of 2, drop 1")).toBeTruthy();
+      await tick(500);
+      await press("Done");
+      expect(await screen.findByText("sets done")).toBeTruthy();
+      expect(screen.getByText("2")).toBeTruthy();
+      expect(screen.getByText("1 record is waiting for you.")).toBeTruthy();
+      expect(level()).toBe(1);
+      await press("Finish");
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await waitFor(() =>
+        expect(
+          row(
+            "SELECT finished_at IS NOT NULL AS done FROM workouts WHERE id = ?",
+            ACTIVE,
+          ),
+        ).toEqual({ done: 1 }),
+      );
+      await waitFor(() => expect(screen).toHavePathname(`/history/${ACTIVE}`));
+    });
+
+    it("sends a set it can't log to the normal screen, with that set open", async () => {
+      bench().sets[1] = { ...set(SET_HEAVY, 1, 90, 5, null), side: "left" };
+      await openZen();
+      expect(screen.getByText("Zen can't log this set.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      await press("Normal screen");
+      expect(isNormal()).toBe(true);
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+    });
+
+    it("opens every workout in Zen when Settings says so, unless you left it", async () => {
+      await open();
+      await act(async () => expoRouter.push("/settings"));
+      await fireEvent.press(
+        await screen.findByRole("switch", { name: "Every workout in Zen" }),
+      );
+      await fireEvent.press(
+        screen.getByRole("switch", { name: "Keep screen on in Zen" }),
+      );
+      expect(saved()).toMatchObject({ every: true, keepScreenOn: false });
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await button("Leave Zen");
+      expect(mockScreen.keptOn).toBe(false);
+      await press("Leave Zen");
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByLabelText("Workout title");
+    });
+
+    it("keeps a workout that starts empty on the normal screen, also with exercises added", async () => {
+      used({ every: true });
+      const today = net.server.workouts[1];
+      if (!today) throw new Error("no workout");
+      const { entries } = today;
+      net.server.workouts[1] = { ...today, entries: [] };
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await act(async () => expoRouter.push("/workout"));
+      await screen.findByText("Empty workout");
+      expect(screen.queryByRole("button", { name: "Zen mode" })).toBeNull();
+      net.server.next = [{ ...today, entries, updatedAt: ago(1) }];
+      await net.changed();
+      expect(await button("Zen mode")).toBeTruthy();
+      expect(isNormal()).toBe(true);
+    });
+
+    it("gives a screen reader one copy, and leaves it the rest's buttons", async () => {
+      jest
+        .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+        .mockResolvedValue(true);
+      await openZen();
+      await press("Done");
+      await button("Show the rest buttons");
+      expect(
+        screen.queryByTestId("zen-accent", { includeHiddenElements: true }),
+      ).toBeNull();
+      await press("Show the rest buttons");
+      await tick(20_000);
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+    });
   });
 
   describe("achievements after Finish", () => {
