@@ -4,6 +4,7 @@ import {
   asSplit,
   type Checkable,
   isDone,
+  isHalfDone,
   isLogged,
   loggedAt,
   nextPart,
@@ -221,13 +222,13 @@ export function progress(
     done: countDone(groups),
     total: groups.length,
     toDrop: groups.length - countLogged(groups),
-    halfDone: groups.flat().filter((s) => isLogged(s) && !isDone(s)).length,
+    halfDone: groups.flat().filter(isHalfDone).length,
   };
 }
 
-/** How many sets are done, each with its drops as one. With drops, one that's done is enough. */
+/** How many sets are done, each with its drops as one. With drops, one that's done is enough, unless a side is still open. */
 export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
-  groups.filter((g) => g.some(isDone)).length;
+  groups.filter((g) => g.some(isDone) && !g.some(isHalfDone)).length;
 
 /** How many have something logged, also just one side. */
 export const countLogged = (

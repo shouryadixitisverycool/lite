@@ -275,7 +275,7 @@ function SmallRest(props: {
       accessibilityHint="Does this side next"
       style={[styles.small, props.onAccent && styles.smallOnAccent]}
     >
-      <Text style={[styles.smallText, ink]}>
+      <Text style={[styles.smallText, ink]} maxFontSizeMultiplier={BESIDE_TIME}>
         {SIDE_LETTERS[side]} {resting ? state.label : "Ready"}
       </Text>
     </Pressable>

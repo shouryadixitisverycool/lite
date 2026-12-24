@@ -95,6 +95,7 @@ import {
   useDrafts,
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
+import { saveFirstSplit, wasFirstSplit } from "./first-splits";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
@@ -124,6 +125,7 @@ import {
 import {
   bestSide,
   isDone,
+  isHalfDone,
   isLogged,
   nextPart,
   onSide,
@@ -277,6 +279,11 @@ export function WorkoutScreen({
   const edits = workoutEdits(app);
   // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, setFocus] = useState<Focus>(null);
+  // For a save that ends after you picked something else.
+  const latestFocus = useRef(focus);
+  useEffect(() => {
+    latestFocus.current = focus;
+  }, [focus]);
   // The exercise you added last, once it had its chance to open.
   const [seenNew, setSeenNew] = useState<string | null>(null);
   // Without working 3D, the deck has its flat stepper and bar.
@@ -336,8 +343,6 @@ export function WorkoutScreen({
   const prSeq = useRef(0);
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
-  // Exercises that a first split here turned to ×2. Joining their last split set brings back ×1.
-  const turnedToTwo = useRef(new Set<Uuid>());
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
   useMinuteTick();
 
@@ -610,7 +615,7 @@ export function WorkoutScreen({
     if (pr?.exerciseId === entry.exerciseId && sides !== sidesOf(entry))
       setPr(null);
     // You picked it now, so joining its sets leaves it.
-    turnedToTwo.current.delete(entry.id);
+    saveFirstSplit(workoutId, entry.id, false).catch(() => {});
     return write((tx) => edits.setSides(tx, entry.id, sides));
   };
   /** Splits a set, joins it, or leaves it one side. */
@@ -621,17 +626,15 @@ export function WorkoutScreen({
   ) => {
     if (!(await settleDeck())) return;
     const out = { turned: false };
+    const backToOne =
+      choice === "even" && (await wasFirstSplit(workoutId, entry.id));
     const saved = await write(async (tx) => {
-      out.turned = await edits.chooseSides(
-        tx,
-        set.id,
-        choice,
-        turnedToTwo.current.has(entry.id),
-      );
+      out.turned = await edits.chooseSides(tx, set.id, choice, backToOne);
     });
     if (!saved) return;
     Haptic.tick();
-    if (out.turned) turnedToTwo.current.add(entry.id);
+    // Failing only means that joining leaves it at ×2.
+    if (out.turned) saveFirstSplit(workoutId, entry.id, true).catch(() => {});
   };
 
   const addExercise = () => {
@@ -676,9 +679,12 @@ export function WorkoutScreen({
     }
   }
 
-  /** Ends the rest if a set or one of its drops started it. */
+  /**
+   * Ends the rest if a set or one of its drops started it. With one side of a set still to do, the
+   * other one rests on, because that side comes before any drop.
+   */
   function endGroupRest(group: readonly SetRow[]) {
-    for (const s of group) endRestOf(s.id);
+    for (const s of group) if (!isHalfDone(s)) endRestOf(s.id);
   }
 
   async function toggleNow(
@@ -746,8 +752,9 @@ export function WorkoutScreen({
     );
     // What you picked while this saved stays in the deck, and so does another
     // set of this exercise that you still have to log.
+    const picked = latestFocus.current;
     const waiting = after.find(
-      (x) => x.id === focus?.setId && x.id !== set.id && !isDone(x),
+      (x) => x.id === picked?.setId && x.id !== set.id && !isDone(x),
     );
     const n = setLabels(types)[after.indexOf(group[0] ?? set)] ?? "";
     logRest(workoutId, s === null ? null : startRest(Date.now(), s), {
@@ -756,7 +763,7 @@ export function WorkoutScreen({
       // A drop comes next, without a rest on either side.
       side: sideOpen || group.every(isDone) ? side : null,
       upNext: waiting
-        ? sideToShow(after, waiting, focus?.side)
+        ? sideToShow(after, waiting, picked?.side)
         : (nextPart(after)?.side ?? null),
       // Warm-ups and failure sets have a letter for a number.
       label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
@@ -2565,6 +2572,8 @@ function SetMarks({ entry, setId, side }: { entry: EntryView } & Part) {
 }
 
 function BigCheck(props: {
+  /** The side it logs. Null for an even set. */
+  side: SideName | null;
   small?: boolean;
   done: boolean;
   justTicked: boolean;
@@ -2586,7 +2595,9 @@ function BigCheck(props: {
         disabled={disabled}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: done, disabled }}
-        accessibilityLabel="This set done"
+        accessibilityLabel={
+          props.side ? `${SIDE_NAMES[props.side]} side done` : "This set done"
+        }
       >
         <Icon
           name="check"
@@ -2634,6 +2645,7 @@ function Deck(props: {
   useEffect(() => letGo, [letGo]);
   // One row: the numbers, a button for the rest of the deck, and the check.
   const small = view.show === "closed";
+  const ofSide = part.side ? `${SIDE_NAMES[part.side]} side, ` : "";
   /** The closed deck has no room for a side's letter beside the numbers and the check. */
   const narrow = useWindowDimensions().width < 350;
   // Without the stepper and the rep counts, a number only has the pad.
@@ -2798,7 +2810,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
-          accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
+          accessibilityLabel={`${ofSide}Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
             direct || field === "weight"
               ? "Opens the number pad"
@@ -2827,7 +2839,10 @@ function Deck(props: {
           accessibilityRole="button"
           // "5 reps" is one of the choices below it.
           accessibilityLabel={
-            in3D ? `Reps ${shown("reps", reps)}` : `${shown("reps", reps)} reps`
+            ofSide +
+            (in3D
+              ? `Reps ${shown("reps", reps)}`
+              : `${shown("reps", reps)} reps`)
           }
           accessibilityHint={
             direct || field === "reps"
@@ -2853,6 +2868,7 @@ function Deck(props: {
           {small && props.sides}
           {small && !pad && opener}
           <BigCheck
+            side={part.side}
             small={small}
             done={done}
             justTicked={props.justTicked}
@@ -3045,6 +3061,7 @@ function TimedDeck(props: {
           )}
         </View>
         <BigCheck
+          side={null}
           done={done}
           justTicked={props.justTicked}
           // The countdown and 0:00 aren't a time to log.

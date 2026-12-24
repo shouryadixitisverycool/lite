@@ -135,6 +135,7 @@ const REST_SIDES = [null, "left", "right"] as const;
 const readRestChanges = () =>
   REST_SIDES.map(readRestChange).filter((c) => c !== null);
 
+type RestsChange = (now: SavedRests) => SavedRests;
 type SettingsChange = (current: RestSettings) => Partial<RestSettings>;
 
 const Context = createContext<ActiveWorkoutState | null>(null);
@@ -174,8 +175,9 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   );
   const [savedRests, setSavedRests] = useState(NO_RESTS);
   // The same, before the next render: a set's save can end after the next set started its rest.
-  // Null until they're read. A set logged before that wins.
-  const latestRests = useRef<SavedRests | null>(null);
+  const latestRests = useRef(NO_RESTS);
+  /** Changes from before the read landed, to go on top of what it finds. Null once it has. */
+  const earlyRests = useRef<RestsChange[] | null>([]);
   // Null until read. A choice made before the read lands wins over it.
   const [savedDirection, setSavedDirection] = useState<RestDirection | null>(
     null,
@@ -201,10 +203,15 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       ),
       loadRests(Date.now(), readRestChanges()).then(
         (r) => {
-          latestRests.current ??= r;
+          const early = earlyRests.current ?? [];
+          earlyRests.current = null;
+          latestRests.current = early.reduce((now, change) => change(now), r);
           setSavedRests(latestRests.current);
+          if (early.length > 0) saveRests(latestRests.current).catch(() => {});
         },
-        () => {}, // Unreadable: no rest.
+        () => {
+          earlyRests.current = null; // Unreadable: no rest.
+        },
       ),
     ]).then(([settings]) => {
       // Last, so a change from Settings always finds the saved rest it may have to end.
@@ -218,11 +225,11 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       () => {}, // Unreadable: no stopwatch.
     );
   }, []);
-  const changeRests = useCallback((change: (now: SavedRests) => SavedRests) => {
-    const now = latestRests.current ?? NO_RESTS;
+  const changeRests = useCallback((change: RestsChange) => {
+    const now = latestRests.current;
+    earlyRests.current?.push(change);
     // Checked here because a set's save can end after rests were turned off.
     const next = latestSettings.current?.on === false ? NO_RESTS : change(now);
-    // Also before they're read, or a change that isn't about them would save "none" over them.
     if (next === now) return Promise.resolve();
     latestRests.current = next;
     setSavedRests(next);
@@ -230,8 +237,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   }, []);
   // Failing only means a restart forgets this rest, not worth an alert mid-set.
   const updateRests = useCallback(
-    (change: (now: SavedRests) => SavedRests) =>
-      void changeRests(change).catch(() => {}),
+    (change: RestsChange) => void changeRests(change).catch(() => {}),
     [changeRests],
   );
   const logRest = useCallback(
@@ -258,8 +264,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     [updateRests],
   );
   const clearRests = useCallback(
-    // A new object, because clearing counts before they're read too.
-    () => updateRests(() => ({ ...NO_RESTS })),
+    () => updateRests(() => NO_RESTS),
     [updateRests],
   );
   const turnRestTo = useCallback(
@@ -464,7 +469,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           const mine = rests.rests.find((r) => r.side === side);
           return (
             <RestAlerts
-              key={side}
+              key={side ?? "even"}
               side={side}
               upNext={mine === main}
               timer={mine?.timer ?? null}

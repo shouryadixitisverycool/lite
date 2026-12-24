@@ -87,7 +87,7 @@ export function SideSwitch(props: {
     );
 
   return (
-    <View style={styles.row}>
+    <View style={styles.row} accessibilityRole="radiogroup">
       {(["left", "right"] as const).map((s) => (
         <Pressable
           key={s}

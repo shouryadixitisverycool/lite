@@ -4050,7 +4050,9 @@ describe("active workout", () => {
       await screen.findByRole("radio", { name: "Left side" });
     };
     const logDeck = () =>
-      fireEvent.press(screen.getByRole("checkbox", { name: "This set done" }));
+      fireEvent.press(
+        screen.getByRole("checkbox", { name: /^(This set|\w+ side) done$/ }),
+      );
     const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
     const lit = () =>
       screen
@@ -4254,6 +4256,141 @@ describe("active workout", () => {
       ).toBeTruthy();
       expect(rowOf(/^Right, resting 1:/)).toBeTruthy();
       expect(rowOf("Skip rest")).toBeTruthy();
+    });
+
+    it("rests on when you add a drop with one side still to do", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      await press("Set 1, Normal");
+      await press("Add drop");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Set 1, drop 1, / }),
+      );
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      // The drop first. The set isn't done before its right side is.
+      await fireEvent.press(
+        await screen.findByRole("checkbox", { name: "This set done" }),
+      );
+      await waitFor(() =>
+        expect(
+          row(
+            "SELECT count(*) AS n FROM sets WHERE type = 'drop' AND completed_at IS NOT NULL",
+          ),
+        ).toEqual({ n: 1 }),
+      );
+      expect(await screen.findByText(/ 0 of 3 sets/)).toBeTruthy();
+    });
+
+    it("says in the deck which side it's about", async () => {
+      await start();
+      await split();
+      expect(rowOf("Left side, Weight 20 kg")).toBeTruthy();
+      expect(
+        screen.getByRole("checkbox", { name: "Left side done" }),
+      ).toBeTruthy();
+    });
+
+    it("keeps the other side's rest when you log before the rests are read", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await cleanup();
+      const storage = require("expo-sqlite/kv-store").default as {
+        getItem: jest.Mock<(key: string) => Promise<string | null>>;
+      };
+      const read = storage.getItem.getMockImplementation();
+      if (!read) throw new Error("no getItem");
+      let land = () => {};
+      const held = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      storage.getItem.mockImplementation(async (key) => {
+        const value = await read(key);
+        if (key === "rest") await held;
+        return value;
+      });
+      try {
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+        await screen.findByRole("checkbox", { name: "Right side done" });
+        await logDeck();
+        await waitFor(() =>
+          expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 1 }),
+        );
+        await act(async () => land());
+        expect(
+          await screen.findByRole("button", { name: /^Right, resting / }),
+        ).toBeTruthy();
+        expect(rowOf("Skip rest")).toBeTruthy();
+      } finally {
+        storage.getItem.mockImplementation(read);
+      }
+    });
+
+    it("moves only the side whose notification you pressed while the app was closed", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await cleanup();
+      const rests = () =>
+        JSON.parse(mockKvStore.get("rest") ?? "null")?.rests as {
+          side: string;
+          timer: { startedAt: number; endsAt: number };
+        }[];
+      const [left, right] = rests();
+      if (!left || !right) throw new Error("no rests");
+      expect([left.side, right.side]).toEqual(["left", "right"]);
+      const { startedAt, endsAt } = right.timer;
+      const json = JSON.stringify({
+        startedAt,
+        knownEnds: [endsAt],
+        endsAt: endsAt + 60_000,
+      });
+      mockRestNotification.acknowledge.mockReset();
+      mockRestNotification.pendingChange.mockImplementation((side) =>
+        side === "right" ? json : "",
+      );
+      try {
+        await renderRouter("./src/app", { initialUrl: "/" });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "right",
+            json,
+          ),
+        );
+        expect(rests().map((r) => r.timer.endsAt)).toEqual([
+          left.timer.endsAt,
+          endsAt + 60_000,
+        ]);
+      } finally {
+        mockRestNotification.pendingChange.mockReset().mockReturnValue("");
+      }
+    });
+
+    it("counts a barbell lift once again after a join, also when you left in between", async () => {
+      net.server.workouts = [active()];
+      await open();
+      const sides = () =>
+        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
+      const inSheet = async (name: string) => {
+        await press("Set 3, Normal");
+        await press(name);
+      };
+      await inSheet("Split left and right");
+      await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Set 3, Normal" });
+      await inSheet("Join left and right");
+      await waitFor(() => expect(sides()).toEqual({ sides: null }));
     });
 
     it("offers a barbell lift its split in the sheet and not in the deck", async () => {

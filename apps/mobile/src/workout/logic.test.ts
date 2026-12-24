@@ -597,5 +597,13 @@ describe("progress with split sets", () => {
       toDrop: 1,
       halfDone: 1,
     });
+    // A drop done first doesn't finish a set with a side to do.
+    const drop = { id: "d", type: "drop", completedAt: "4" };
+    expect(progress([{ sets: [split("1", null), drop] }])).toMatchObject({
+      done: 0,
+      total: 1,
+      toDrop: 0,
+      halfDone: 1,
+    });
   });
 });

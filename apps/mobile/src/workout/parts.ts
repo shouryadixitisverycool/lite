@@ -2,6 +2,7 @@
 // one. Free of React Native so vitest runs it in Node.
 import {
   betterLift,
+  nextPart as corePart,
   isAnySideLogged,
   isSetDone,
   isSplit,
@@ -42,6 +43,10 @@ export const isDone = (set: Checkable): boolean => isSetDone(asSplit(set));
 /** Something in it is logged, which is what Finish keeps. */
 export const isLogged = (set: Checkable): boolean =>
   isAnySideLogged(asSplit(set));
+
+/** One side is logged and the other isn't. */
+export const isHalfDone = (set: Checkable): boolean =>
+  isLogged(set) && !isDone(set);
 
 /** The later of a set's two times. */
 export const loggedAt = (set: Checkable): string | null =>
@@ -95,27 +100,12 @@ export function sideToShow(
   return open[0] ?? lastLoggedSide(full) ?? null;
 }
 
-/**
- * What comes next in an exercise. After a side, that's the other side, on its first set that isn't
- * done. Otherwise it's the first set that isn't. Null once everything is.
- */
-export function nextPart<S extends Checkable & { id: string }>(
-  sets: readonly S[],
+/** What comes next in an exercise, by core's rule. Null once everything is done. */
+export function nextPart(
+  sets: readonly (Checkable & { id: string })[],
 ): Part | null {
-  const full = sets.map(asSplit);
-  const even = full.findIndex((s) => !isSplit(s) && !isSetDone(s));
-  const side = sideUpNext(full);
-  const sided =
-    side === null ? -1 : full.findIndex((s) => openSides(s).includes(side));
-  let last: SplitFields | null = null;
-  for (const s of full)
-    if ((lastLoggedAt(s) ?? "") > ((last && lastLoggedAt(last)) ?? ""))
-      last = s;
-  // A warm-up you skipped doesn't come between the two sides of a set.
-  const between = last !== null && openSides(last).length > 0;
-  const useSide = sided >= 0 && (even < 0 || sided < even || between);
-  const set = sets[useSide ? sided : even];
-  return set ? { setId: set.id, side: useSide ? side : null } : null;
+  const next = corePart(sets.map((s) => ({ ...asSplit(s), id: s.id })));
+  return next && { setId: next.set.id, side: next.side };
 }
 
 /**

@@ -326,6 +326,8 @@ export function newSet(
     loadedWeight: previous?.loadedWeight ?? null,
     loadedRightWeight: previous?.loadedRightWeight ?? null,
     fill: FOLLOWS,
+    // A drop is always even.
+    ...(type === "drop" ? JOINED : {}),
   };
 }
 

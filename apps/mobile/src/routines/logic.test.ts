@@ -601,6 +601,20 @@ describe("filling sets from the first one", () => {
     expect(show(addSetOfType([], "warmup"))).toBe("warmup ");
   });
 
+  it("adds an even drop after a split set", () => {
+    const [first] = load([[20, 8]]);
+    if (!first) throw new Error("no set");
+    const split = { ...first, split: true, rightWeight: "18", rightReps: "7" };
+    expect(addSetOfType([split], "drop")[1]).toMatchObject({
+      type: "drop",
+      split: false,
+      weight: "20",
+      rightWeight: "",
+      rightReps: "",
+    });
+    expect(addSetOfType([split], "normal")[1]).toMatchObject({ split: true });
+  });
+
   it("adds a warm-up that follows the first one only if the one it copies did", () => {
     const more = (sets: DraftSet[]) => addSetOfType(sets, "warmup");
     let sets = type(more(load([[100, 5]])), 1, "weight", "40");
