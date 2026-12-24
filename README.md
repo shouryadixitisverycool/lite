@@ -105,4 +105,4 @@ Node 25 and later don't ship corepack. On those, run `npm i -g corepack` first.
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
-MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE). The feather in the icon comes from [Lucide](https://lucide.dev) (ISC).
+MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE).
