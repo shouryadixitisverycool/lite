@@ -1,0 +1,55 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index c1944914e3a76a16f710b940e95154ef8a00e1cf..b0a75f5f59c4e5502e7927be4f541f49788b5b97 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -45,7 +45,6 @@ android {
+ dependencies { dependencyHandler ->
+   implementation 'com.facebook.react:react-android'
+   implementation 'com.squareup.okio:okio:3.16.0'
+-  implementation 'com.squareup.zstd:zstd-kmp-okio:0.4.0'
+   implementation 'org.brotli:dec:0.1.2'
+ 
+   testImplementation 'junit:junit:4.13.2'
+diff --git a/android/proguard-rules.pro b/android/proguard-rules.pro
+index 90167978769f70e374d0f12442c01f079a0f1210..e6df66df7e7045d8b2069a3aa6a7e1586a2aa9d4 100644
+--- a/android/proguard-rules.pro
++++ b/android/proguard-rules.pro
+@@ -30,9 +30,6 @@
+   *;
+ }
+ 
+-# Workaround zstd-kmp R8 issue - https://github.com/square/zstd-kmp/issues/108
+--keep class com.squareup.zstd.** { *; }
+-
+ # Workaround Fresco R8 issue - https://github.com/facebook/fresco/issues/2867
+ -keep class com.facebook.animated.gif.GifImageDecoder { public <init>(...); }
+ -keep class com.facebook.animated.webp.WebPImageDecoder { public <init>(...); }
+diff --git a/android/src/main/java/expo/modules/fetch/TransparentCompressionInterceptor.kt b/android/src/main/java/expo/modules/fetch/TransparentCompressionInterceptor.kt
+index 4b644a4d3498181f38314b8876d50be0d0c6cb42..3fb7ff8120e127481bc0a5943c1a2e4347d17672 100644
+--- a/android/src/main/java/expo/modules/fetch/TransparentCompressionInterceptor.kt
++++ b/android/src/main/java/expo/modules/fetch/TransparentCompressionInterceptor.kt
+@@ -17,7 +17,6 @@
+ 
+ package expo.modules.fetch
+ 
+-import com.squareup.zstd.okio.zstdDecompress
+ import okhttp3.Interceptor
+ import okhttp3.Response
+ import okhttp3.ResponseBody.Companion.asResponseBody
+@@ -48,7 +47,7 @@ object TransparentCompressionInterceptor : Interceptor {
+     return uncompress(
+       chain.proceed(
+         when (request.header("Accept-Encoding")) {
+-          null -> request.newBuilder().header("Accept-Encoding", "zstd, br, gzip").build()
++          null -> request.newBuilder().header("Accept-Encoding", "br, gzip").build()
+           else -> request
+         }
+       )
+@@ -63,7 +62,6 @@ object TransparentCompressionInterceptor : Interceptor {
+     val encoding = response.header("Content-Encoding") ?: return response
+ 
+     val decompressedSource = when (encoding.lowercase()) {
+-      "zstd" -> body.source().zstdDecompress().buffer()
+       "br" -> BrotliInputStream(body.source().inputStream()).source().buffer()
+       "gzip" -> GzipSource(body.source()).buffer()
+       else -> return response

@@ -16,6 +16,7 @@ import { PrivacySection } from "@/settings/privacy-section";
 import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
+import { ZenSection } from "@/settings/zen-section";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -88,6 +89,7 @@ export default function SettingsScreen() {
             />
           </Section>
           <RestSection />
+          <ZenSection />
           <Section title="Gym">
             <Row
               title="Bars and plates"

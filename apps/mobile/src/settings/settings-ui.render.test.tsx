@@ -147,7 +147,7 @@ jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(async () => {}),
 }));
 
-// The picker returns a cache file URI, and expo-file-system reads it.
+// The picker returns a cache file URI, and fetch() reads it.
 jest.mock("expo-document-picker", () => ({
   getDocumentAsync: jest.fn(async () =>
     mockPicked.canceled
@@ -163,19 +163,6 @@ jest.mock("expo-document-picker", () => ({
           ],
         },
   ),
-}));
-
-jest.mock("expo-file-system", () => ({
-  File: class {
-    uri: string;
-    constructor(uri: string) {
-      this.uri = uri;
-    }
-    async text() {
-      if (mockPicked.canceled) throw new Error("nothing picked");
-      return mockPicked.text;
-    }
-  },
 }));
 
 const NOW = Date.parse("2026-06-15T12:00:00.000Z");
@@ -312,6 +299,19 @@ function installFakeServer() {
 
   const fetchMock = jest.fn(
     async (input: string, init?: { method?: string; body?: string }) => {
+      if (input.startsWith("file:///cache/")) {
+        const picked = mockPicked;
+        if (picked.canceled) throw new Error("nothing picked");
+        return {
+          status: 200,
+          ok: true,
+          headers: new Headers(),
+          json: async () => {
+            throw new Error("CSV file is not JSON");
+          },
+          text: async () => picked.text,
+        };
+      }
       const url = new URL(input);
       const method = init?.method ?? "GET";
       calls.push(`${method} ${url.pathname}`);

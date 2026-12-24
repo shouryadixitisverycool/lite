@@ -53,6 +53,7 @@ import { forgetExerciseRests } from "@/workout/rest-settings";
 import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
+import { loadZen } from "@/workout/zen-store";
 import { createLiveSocket } from "./live-socket";
 import { openLocalDb } from "./local-db";
 import { bootstrapWebPreview } from "./preview-bootstrap";
@@ -120,6 +121,7 @@ async function openAppStore(
   );
   await loadUnposted(ownerId);
   await loadGym();
+  await loadZen();
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({

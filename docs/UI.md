@@ -42,7 +42,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
 - `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
-- Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others.
+- Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. The one exception is the large label on Zen's main button, accent on `onAccent`.
 - Errors stay red.
 - Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
@@ -397,6 +397,24 @@ ARCHITECTURE.md describes the screen. From the research:
 - A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
 - A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
 
+## Zen
+
+The workout with everything else off the screen: one set at a time, read from the floor and tapped with a thumb. It's another view of the same workout. The workout screen still picks the set, saves it, starts the rest and finishes, so an edit, the watch and the rest notification show in both.
+
+- **Getting in and out.** The Zen button in the workout's header opens it in one tap. The first time, a sheet asks for "Keep screen on" (on) and "Every workout" (off), then "Start Zen". The X and Android's back go to the normal screen.
+- **Every workout.** Workouts open in Zen. Turning Zen on or off in a workout wins for that workout, also after a restart. Zen can't add exercises, so a workout that opens without any stays on the normal screen until you tap the Zen button.
+- **The screen is the rest strip.** All accent is your turn. Done clears it, and the accent rises from the bottom while you rest, up to the top when the rest is ready. A timed set with a planned time drains to empty at that time, and the clock counts on. The text is drawn in the colours of both sides and cut at the edge. The status bar's icons turn black or white, whichever reads better on the accent behind them.
+- **Your turn.** The exercise and its lasting note, a mark for each set, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
+- **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With Keep ringing on, a "Stop ringing" button shows from Ready until you tap it or log the set.
+- **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
+- **All sets done.** How many sets, how many records wait, and Finish, which opens the usual finish sheet. A set and its drops count as one.
+- **What waits.** The PR banner shows when you leave Zen, and achievements after Finish.
+- **Split sets.** "Left side" or "Right side" shows under the marks, and Done logs that side. The time is the rest of the side you do next. The other side's rest shows once it's that side's turn. "Undo last set" takes back the last side.
+- **What Zen can't log.** A distance, or a weight with a time. It names the exercise and has a button to the normal screen, with that set open.
+- **Remove animations.** The accent moves in tenths.
+- **Screen readers.** They read one copy of the text, and the time isn't read out each second. The rest buttons stay until you tap again.
+- Numbers don't grow with Android's font size, because they fill the width already. Other text grows, and the middle shrinks to fit a short screen.
+
 ## Settings
 
 One scrolling screen of grouped cards, in this order:
@@ -405,6 +423,7 @@ One scrolling screen of grouped cards, in this order:
 - **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
 - **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. On this phone only, and signing out keeps it.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
+- **Zen.** "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
