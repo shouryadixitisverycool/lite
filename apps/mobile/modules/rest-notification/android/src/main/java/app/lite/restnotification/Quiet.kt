@@ -23,7 +23,8 @@ private const val CHECK_MS = 5 * 60_000L
 /**
  * "Quiet other apps" (docs/UI.md, "Zen"): lite's own Do Not Disturb mode, next to the phone's own,
  * which it never changes. Android keeps a mode on after the app that turned it on is gone, also over
- * a restart, so while it's on an alarm checks that the app still runs and was in front lately, and ends it if not.
+ * a restart. So while it's on, an alarm checks that the app still runs and was in front lately, and
+ * ends it if not.
  */
 internal object Quiet {
   /** The app that turned it on. Null in a process Android started for the alarm. */
@@ -47,7 +48,7 @@ internal object Quiet {
     frontAt = SystemClock.elapsedRealtime()
     // Zen works without it, so a phone that refuses must not stop Zen.
     runCatching { if (on && supported && allowed(context)) turnOn(context) else turnOff(context) }
-      .onFailure { Log.w("lite", "Couldn't change Do Not Disturb", it) }
+      .onFailure(::warn)
   }
 
   @Synchronized
@@ -58,7 +59,10 @@ internal object Quiet {
     val inFront = react?.lifecycleState == LifecycleState.RESUMED
     val now = SystemClock.elapsedRealtime()
     if (inFront) frontAt = now
-    if (isOn(context) && staysQuiet(runs, inFront, now - frontAt)) schedule(context, true) else turnOff(context)
+    if (!isOn(context)) return
+    // Before turning it off, which cancels this again. If that fails, the next check tries again.
+    schedule(context, true)
+    if (!staysQuiet(runs, inFront, now - frontAt)) runCatching { turnOff(context) }.onFailure(::warn)
   }
 
   /**
@@ -71,6 +75,10 @@ internal object Quiet {
       return false
     val lite = rules(manager).values.firstOrNull()?.zenPolicy ?: return false
     return letsThrough(allows(lite), manager.consolidatedNotificationPolicy.priorityCategories)
+  }
+
+  private fun warn(e: Throwable) {
+    Log.w("lite", "Couldn't change Do Not Disturb", e)
   }
 
   private fun turnOn(context: Context) {
