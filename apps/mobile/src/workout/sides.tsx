@@ -17,29 +17,40 @@ const NAMES: Record<Sides, string> = { 1: "Once", 2: "Both sides" };
 /** A person, whole when a set counts once and split down the middle when each side counts. */
 function Body(props: { sides: Sides; size: number; color: string }) {
   const { sides, size, color } = props;
-  const half = (left: boolean) => {
-    const r = size / 2;
-    const head = size * 0.2;
-    const outer = left ? "Left" : "Right";
+  // Whole is one head and one body. Two halves that touch round to pixels
+  // on their own, and leave a line between them on some screens.
+  const part = (side: "left" | "right" | "whole") => {
+    const width = side === "whole" ? 2 : 1;
+    const left = side !== "right";
+    const right = side !== "left";
+    const corners = (top: number, bottom: number) => ({
+      borderTopLeftRadius: left ? top : 0,
+      borderBottomLeftRadius: left ? bottom : 0,
+      borderTopRightRadius: right ? top : 0,
+      borderBottomRightRadius: right ? bottom : 0,
+    });
     return (
-      <View style={{ alignItems: left ? "flex-end" : "flex-start" }}>
+      <View
+        style={{
+          alignItems:
+            side === "whole" ? "center" : left ? "flex-end" : "flex-start",
+        }}
+      >
         <View
           style={{
-            width: head,
-            height: head * 2,
+            width: size * 0.2 * width,
+            height: size * 0.4,
             marginBottom: size * 0.08,
             backgroundColor: color,
-            [`borderTop${outer}Radius`]: head,
-            [`borderBottom${outer}Radius`]: head,
+            ...corners(size * 0.2, size * 0.2),
           }}
         />
         <View
           style={{
-            width: size * 0.4,
+            width: size * 0.4 * width,
             height: size * 0.5,
             backgroundColor: color,
-            [`borderTop${outer}Radius`]: r * 0.7,
-            [`borderBottom${outer}Radius`]: size * 0.08,
+            ...corners(size * 0.35, size * 0.08),
           }}
         />
       </View>
@@ -54,11 +65,17 @@ function Body(props: { sides: Sides; size: number; color: string }) {
         height: size,
         flexDirection: "row",
         alignItems: "center",
-        gap: sides === 2 ? Math.max(2, size * 0.12) : 0,
+        gap: Math.max(2, size * 0.12),
       }}
     >
-      {half(true)}
-      {half(false)}
+      {sides === 1 ? (
+        part("whole")
+      ) : (
+        <>
+          {part("left")}
+          {part("right")}
+        </>
+      )}
     </View>
   );
 }
