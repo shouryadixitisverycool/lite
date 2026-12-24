@@ -15,28 +15,31 @@ import io.github.expo.modules.v2.react.reactContext
 @ExpoModule("RestNotification")
 class RestNotificationModule : Module() {
   /**
-   * Shows this rest and sets its alarms, in place of the rest before it. Times are epoch ms:
-   * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`. `label` names the set.
+   * Shows this rest and sets its alarms, in place of the rest this side had before. Times are epoch ms:
+   * ready at `endsAt`, over at `overAt`, and off the lock screen [STALE_MS] later. `label` names the set.
    * `began` says a phase just began with the app in front. True when the notification vibrates for it.
+   * `side` is "left", "right" or "" for an even set. Only a rest that's `upNext` alerts when it's over.
    */
   @JS
   fun show(
     startedAt: Double,
     endsAt: Double,
     overAt: Double,
-    goneAt: Double,
     countUp: Boolean,
     label: String,
-    began: Boolean
+    began: Boolean,
+    side: String,
+    upNext: Boolean
   ): Boolean = RestAlerts.set(
     reactContext,
-    Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label),
+    Side.of(side),
+    Rest.of(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), countUp, label, upNext),
     began
   )
 
   @JS
-  fun hide() {
-    RestAlerts.set(reactContext, null, began = false)
+  fun hide(side: String) {
+    RestAlerts.set(reactContext, Side.of(side), null, began = false)
   }
 
   /** How the next alert sounds and feels. Kept for when the app isn't running. */
@@ -70,11 +73,11 @@ class RestNotificationModule : Module() {
   @JS
   fun cancelStartAlarm() = StartAlarm.set(reactContext, null)
 
-  /** What the notification's buttons did that JS hasn't acknowledged, as JSON, or "". */
+  /** What the buttons on this side's notification did that JS hasn't acknowledged, as JSON, or "". */
   @JS
-  fun pendingChange(): String = RestAlerts.changeJson(reactContext)
+  fun pendingChange(side: String): String = RestAlerts.changeJson(reactContext, Side.of(side))
 
   /** JS saved this change, so it can go. */
   @JS
-  fun acknowledge(change: String) = RestAlerts.acknowledge(reactContext, change)
+  fun acknowledge(side: String, change: String) = RestAlerts.acknowledge(reactContext, Side.of(side), change)
 }

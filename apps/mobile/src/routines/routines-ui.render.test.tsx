@@ -391,6 +391,12 @@ const routineRow = (name: string) => {
     exercises: JSON.parse(r.exercises_json) as RoutineExerciseTemplate[],
   };
 };
+const rightSides = (name: string) => {
+  const row = mockSqliteDb
+    ?.prepare("SELECT right_sides_json FROM routines WHERE name = ?")
+    .get(name) as { right_sides_json: string };
+  return JSON.parse(row.right_sides_json);
+};
 const folderRows = () =>
   (mockSqliteDb
     ?.prepare("SELECT id, name FROM routine_folders ORDER BY position, id")
@@ -1072,6 +1078,62 @@ describe("routines, folders and the tab bar", () => {
       [55000, 5],
       [70000, 5],
     ]);
+  });
+
+  it("splits planned sets into left and right, saves both sides and joins them again", async () => {
+    const router = await openRoutines();
+    const open = async () => {
+      await fireEvent.press(button(/^Push, /));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+      await screen.findByLabelText("Routine name");
+    };
+    const save = async () => {
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    };
+    const field = (n: number, column: string) =>
+      screen.getByLabelText(`${DB_BENCH} set ${n} ${column}`);
+    const pickSides = async (n: number, name: string) => {
+      await fireEvent.press(button(`${DB_BENCH} set ${n}, Normal`));
+      await fireEvent.press(await findButton(name));
+    };
+    await open();
+    await pickSides(2, "Split left and right");
+    expect(field(1, "weight in kg").props.value).toBe("22.5");
+    expect(field(2, "left weight in kg").props.value).toBe("22.5");
+    await fireEvent.changeText(field(2, "right weight in kg"), "20");
+    await fireEvent.changeText(field(2, "right reps"), "9");
+    await save();
+    expect(rightSides("Push")).toEqual([
+      {
+        exerciseId: exerciseId(DB_BENCH),
+        setNumber: 2,
+        weightG: 22_500,
+        reps: 10,
+        rightWeightG: 20_000,
+        rightReps: 9,
+      },
+    ]);
+
+    await open();
+    expect(field(2, "right weight in kg").props.value).toBe("20");
+    await pickSides(2, "Join left and right");
+    expect(field(2, "weight in kg").props.value).toBe("22.5");
+    await save();
+    expect(rightSides("Push")).toEqual([]);
+  });
+
+  it("offers no sides for a drop set", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button(`${BENCH} set 3, Normal`));
+    await fireEvent.press(await findButton("Drop set"));
+    await fireEvent.press(button(`${BENCH} set 3, Drop set`));
+    await findButton("Remove set");
+    expect(
+      screen.queryByRole("button", { name: "Split left and right" }),
+    ).toBeNull();
   });
 
   it("removes an exercise from its menu, and drops an emptied note field on blur", async () => {

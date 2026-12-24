@@ -2,19 +2,20 @@ import type { RestDirection, RestTimer } from "@lite/core";
 import { requireOptionalNativeModule } from "expo";
 import { DeviceEventEmitter, PermissionsAndroid, Platform } from "react-native";
 import type { RestSettings } from "@/workout/rest-settings";
-import { REST_STALE_MS } from "@/workout/saved-rest";
-import type { RestChange } from "./rest-notification";
+import type { RestChange, RestSide } from "./rest-notification";
 
 // The local module in modules/rest-notification. Optional, so Expo Go and an unbuilt module just show no notification.
 const native = requireOptionalNativeModule<{
+  /** Kotlin takes at most 8 arguments. */
   show(
     startedAt: number,
     endsAt: number,
     overAt: number,
-    goneAt: number,
     countUp: boolean,
     label: string,
     began: boolean,
+    side: string,
+    upNext: boolean,
   ): boolean;
   setAlerts(
     sound: boolean,
@@ -24,28 +25,34 @@ const native = requireOptionalNativeModule<{
   ): void;
   exactAlarmsOff(): boolean;
   openExactAlarmSettings(): void;
-  hide(): void;
+  hide(side: string): void;
   setStartAlarm(at: number): void;
   cancelStartAlarm(): void;
-  pendingChange(): string;
-  acknowledge(change: string): void;
+  pendingChange(side: string): string;
+  acknowledge(side: string, change: string): void;
 }>("RestNotification");
+
+/** Rest.kt names the sides the same, with "" for an even set. */
+const nativeSide = (side: RestSide) => side ?? "";
+const SIDES: readonly RestSide[] = [null, "left", "right"];
 
 export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   label: string,
   began: boolean,
+  side: RestSide = null,
+  upNext = true,
 ): boolean {
-  const overAt = timer.endsAt + timer.readyMs;
   const vibrates = native?.show(
     timer.startedAt,
     timer.endsAt,
-    overAt,
-    overAt + REST_STALE_MS,
+    timer.endsAt + timer.readyMs,
     direction === "up",
     label,
     began,
+    nativeSide(side),
+    upNext,
   );
   return vibrates ?? false;
 }
@@ -68,8 +75,12 @@ export function openExactAlarmSettings() {
   native?.openExactAlarmSettings();
 }
 
-export function hideRestNotification() {
-  native?.hide();
+export function hideRestNotification(side: RestSide = null) {
+  native?.hide(nativeSide(side));
+}
+
+export function hideRestNotifications() {
+  for (const side of SIDES) hideRestNotification(side);
 }
 
 export function setStartAlarm(at: number) {
@@ -80,13 +91,13 @@ export function cancelStartAlarm() {
   native?.cancelStartAlarm();
 }
 
-export function readRestChange(): RestChange | null {
-  const id = native?.pendingChange();
-  return id ? { ...JSON.parse(id), id } : null;
+export function readRestChange(side: RestSide = null): RestChange | null {
+  const id = native?.pendingChange(nativeSide(side));
+  return id ? { ...JSON.parse(id), id, side } : null;
 }
 
 export function acknowledgeRestChange(change: RestChange) {
-  native?.acknowledge(change.id);
+  native?.acknowledge(nativeSide(change.side), change.id);
 }
 
 export function onRestChange(listener: () => void) {

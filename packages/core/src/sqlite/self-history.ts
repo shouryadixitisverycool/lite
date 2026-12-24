@@ -692,9 +692,14 @@ export async function readSelfHome(
         [activeId, ownerId],
       ),
       db.get<ActiveSetCountRow>(
+        // As the workout's header counts them: with drops, one that's done is enough, but a
+        // split set needs its own sides too. So groups with an open split set are taken off.
+        // The rule is `countDone` in the app's workout/logic.ts.
         `SELECT
            COUNT(DISTINCT ${SET_GROUP_SQL}) AS total_sets,
-           COUNT(DISTINCT CASE WHEN ${SET_DONE_SQL} THEN ${SET_GROUP_SQL} END) AS done_sets
+           COUNT(DISTINCT CASE WHEN ${SET_DONE_SQL} OR s.side IS NOT NULL THEN ${SET_GROUP_SQL} END)
+             - COUNT(DISTINCT CASE WHEN s.side IS NOT NULL AND NOT ${SET_DONE_SQL} THEN ${SET_GROUP_SQL} END)
+             AS done_sets
          FROM sets s INDEXED BY sets_workout
          WHERE s.workout_id = ?
            AND +s.owner_id = ?`,

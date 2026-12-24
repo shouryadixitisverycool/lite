@@ -1,8 +1,24 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
+import {
+  fillSide,
+  groupSets,
+  isDrop,
+  previousLift,
+  type SideName,
+} from "@lite/core";
+import {
+  asSplit,
+  type Checkable,
+  isDone,
+  isHalfDone,
+  isLogged,
+  loggedAt,
+  nextPart,
+  type Part,
+  sideToShow,
+} from "./parts";
 
-import { countLogged, groupSets, isDrop } from "@lite/core";
-
-export { countLogged, groupSets, isDrop };
+export { groupSets, isDrop };
 
 export type WeightReps = {
   weightG: number | null;
@@ -105,6 +121,25 @@ export function hintFor(
 }
 
 /**
+ * `hintFor` for one side of a split set. The numbers come from the same side of the set it follows,
+ * now or last time, or from the side that one has. A null `side` is an even set.
+ */
+export function hintOn(
+  side: SideName | null,
+  index: number,
+  lastTime: readonly (WeightReps & Typed & Checkable)[],
+  sets: readonly (WeightReps & Typed & Checkable)[],
+  lighter?: Lighter,
+): WeightReps | null {
+  return hintFor(
+    index,
+    lastTime.map((s) => ({ ...s, ...previousLift(asSplit(s), side) })),
+    sets.map((s) => ({ ...s, ...fillSide(asSplit(s), side) })),
+    lighter,
+  );
+}
+
+/**
  * The weight a closed exercise shows: its first working set's, or that set's
  * hint. With only warm-ups, the first warm-up's.
  */
@@ -162,26 +197,38 @@ export function fillFromHint(
 }
 
 export interface Progress {
-  /** Sets with something logged. A set and its drops count as one here and in the rest. */
+  /** Sets that are done. A set and its drops count as one here and in the rest. */
   done: number;
   total: number;
-  /** Sets with nothing done. Finishing deletes them (decision 11), so the confirm dialog shows this. */
+  /** Sets with nothing logged. Finishing deletes them (decision 11), so the confirm dialog shows this. */
   toDrop: number;
+  /** Split sets with one side logged. Finishing keeps that side. */
+  halfDone: number;
 }
 
+type Typable = Checkable & Typed;
+
 export function progress(
-  entries: readonly {
-    sets: readonly { id: string; type?: string; completedAt: string | null }[];
-  }[],
+  entries: readonly { sets: readonly Typable[] }[],
 ): Progress {
   const groups = entries.flatMap((e) => groupSets(e.sets));
-  const done = countLogged(groups);
   return {
-    done,
+    done: countDone(groups),
     total: groups.length,
-    toDrop: groups.length - done,
+    toDrop: groups.length - countLogged(groups),
+    halfDone: groups.flat().filter(isHalfDone).length,
   };
 }
+
+/** How many sets are done, each with its drops as one. Home counts the same in SQL, in `readSelfHome`. With drops, one that's done is enough, but a split set needs its own sides too. */
+export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
+  groups.filter((g) => g.some(isDone) && !g.some((s) => s.side && !isDone(s)))
+    .length;
+
+/** How many have something logged, also just one side, whichever it is. That's what Finish keeps. */
+export const countLogged = (
+  groups: readonly (readonly Checkable[])[],
+): number => groups.filter((g) => g.some(isLogged)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",
@@ -212,9 +259,7 @@ export function dropIndex(sets: readonly Typed[], index: number): number {
  * The set a drop picked under "Add set" goes on: the one you logged last, or
  * else the last one. A warm-up takes none.
  */
-export function dropTarget<S extends Typed & { completedAt: string | null }>(
-  sets: readonly S[],
-): S | null {
+export function dropTarget<S extends Typable>(sets: readonly S[]): S | null {
   const working = groupSets(sets)
     .filter((g) => !isWarmup(g[0]))
     .flat();
@@ -226,11 +271,11 @@ export function dropTarget<S extends Typed & { completedAt: string | null }>(
  * before the first working set you haven't done.
  */
 export function addIndex(
-  sets: readonly { type: string; completedAt: string | null }[],
+  sets: readonly (Checkable & { type: string })[],
   type: string,
 ): number {
   const next = sets.findIndex(
-    (s) => s.completedAt === null && s.type !== "warmup" && s.type !== "drop",
+    (s) => !isLogged(s) && s.type !== "warmup" && s.type !== "drop",
   );
   return type === "warmup" && next >= 0 ? next : sets.length;
 }
@@ -268,11 +313,16 @@ export function lastTimeLabel(thenMs: number, nowMs: number): string {
 }
 
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */
-export type Focus = { entryId: string; setId: string | null } | null;
+export type Focus = {
+  entryId: string;
+  setId: string | null;
+  /** The side you picked. Without one, `deckTarget` picks. */
+  side?: SideName | null;
+} | null;
 
 /** The set you ticked last, and its exercise. */
 export function lastLogged<
-  S extends { completedAt: string | null },
+  S extends Checkable,
   E extends { sets: readonly S[] },
 >(
   entries: readonly (E & { sets: readonly S[] })[],
@@ -280,35 +330,47 @@ export function lastLogged<
   let last: { entry: E; set: S } | null = null;
   for (const entry of entries)
     for (const set of entry.sets)
-      if ((set.completedAt ?? "") > (last?.set.completedAt ?? ""))
+      if ((loggedAt(set) ?? "") > ((last && loggedAt(last.set)) ?? ""))
         last = { entry, set };
   return last;
 }
 
 /**
- * The open exercise and the set in the deck. A picked set wins. A picked
- * exercise shows its first unlogged set. Once it has none, the deck moves on to
- * the next exercise below with unlogged sets, and from the bottom back up to
- * the first one you skipped. With nothing picked, like after reopening the
- * workout, it goes on from the exercise you logged last. With every set logged,
- * it stays there.
+ * The open exercise, and the set in the deck with its side. A picked set wins.
+ * A picked exercise shows what's next in it (`nextPart`). Once it has nothing
+ * left, the deck moves on to the next exercise below with something to log, and
+ * from the bottom back up to the first one you skipped. With nothing picked,
+ * like after reopening the workout, it goes on from the exercise you logged
+ * last. With every set logged, it stays there.
  */
 export function deckTarget(
   entries: readonly {
     id: string;
-    sets: readonly { id: string; completedAt: string | null }[];
+    sets: readonly (Checkable & { id: string; type?: string })[];
   }[],
   focus: Focus,
-): { entryId: string | null; setId: string | null } {
+):
+  | { entryId: string | null; setId: null; side: null }
+  | (Part & { entryId: string }) {
   const picked = entries.find((e) => e.id === focus?.entryId);
-  if (picked && focus?.setId && picked.sets.some((s) => s.id === focus.setId))
-    return { entryId: picked.id, setId: focus.setId };
-  if (picked?.sets.length === 0) return { entryId: picked.id, setId: null };
+  const set = focus?.setId && picked?.sets.find((s) => s.id === focus.setId);
+  if (picked && set)
+    return {
+      entryId: picked.id,
+      setId: set.id,
+      side: sideToShow(picked.sets, set, focus.side),
+    };
+  if (picked?.sets.length === 0)
+    return { entryId: picked.id, setId: null, side: null };
   const from = picked ?? lastLogged(entries)?.entry;
   const start = from ? entries.indexOf(from) : 0;
   for (const entry of [...entries.slice(start), ...entries.slice(0, start)]) {
-    const open = entry.sets.find((s) => s.completedAt === null);
-    if (open) return { entryId: entry.id, setId: open.id };
+    const next = nextPart(entry.sets);
+    if (next) return { entryId: entry.id, ...next };
   }
-  return { entryId: (from ?? entries.at(-1))?.id ?? null, setId: null };
+  return {
+    entryId: (from ?? entries.at(-1))?.id ?? null,
+    setId: null,
+    side: null,
+  };
 }

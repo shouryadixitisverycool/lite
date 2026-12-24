@@ -79,7 +79,14 @@ export function WorkoutBar({
 }) {
   const styles = useStyles();
   const openWorkout = useOpenWorkout();
-  const { rest, restDirection, stopwatch } = useActiveWorkout();
+  const {
+    rest: main,
+    otherRest,
+    restDirection,
+    stopwatch,
+  } = useActiveWorkout();
+  // One side can rest while the other is up next.
+  const rest = main ?? otherRest?.timer ?? null;
   const timing = useStopwatchState(stopwatch);
   const up = restDirection === "up";
   const [, tick] = useReducer((n: number) => n + 1, 0);

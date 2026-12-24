@@ -24,7 +24,7 @@ Every app in the research shows the same row: last time's values greyed out, and
   - An arrow down beside the check adds a drop, in one tap. It's on the set you logged last, also when that exercise has closed. Any other set has "Add drop" in its sheet. A warm-up and a timed set have neither.
   - The new drop is greyed in the line and opens in the deck. Its hint is last time's drop at that place, or else the next weight down (`nextLighter`): the next dumbbell, one slab off a stack, or 10 kg or 20 lb off a bar, and from an empty bar the next bar down. From a weight your bars and plates can make, it goes down to another one they can make. Equipment the app doesn't know steps down by 2.5 kg or 5 lb once it's at 20 kg or 45 lb. An assisted lift gets more help, which is a lower number below 0. Above 0 it could be help or added weight, so it takes last time's drop after the same weight, or else repeats the number. From 0 it also takes last time's drop after a 0. Its reps are last time's, or else the ones above it. The next set skips the drops and starts from the last set's own weight.
   - Tapping a value opens it in the deck, with a line under it. The boxed number then opens that drop's sheet, to change or delete it alone. Holding a value opens its sheet too. Once one of them is logged, those still open are greyed, and a logged one's label ends in "logged". The check logs the first one still open, and with all logged it unticks the last.
-  - A set and its drops count as one set everywhere lite counts sets: the header, the closed exercise, the summary, Home, recaps, friends, the leaderboards and routines. In the deck's marks each drop is a short mark. Volume, reps and records count every drop. History still lists each drop on its own line.
+  - A set and its drops count as one set everywhere lite counts sets: the header, the closed exercise, the summary, Home, recaps, friends, the leaderboards and routines. The open workout and Home don't count a split set as done until both its sides are, also when a drop under it is logged (`countDone`). In the deck's marks each drop is a short mark. Volume, reps and records count every drop. History still lists each drop on its own line.
   - Deleting a set keeps its drops: the first one takes its place. Finish does the same when a drop was logged but its set wasn't. A set with drops can't become a warm-up.
   - With drops, now or last time, last time's values go on a line of their own under the row.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). Warm-ups compare with warm-ups, and working sets with working sets (`lastFor`). A planned row leaves it out when its hint is that same set.
@@ -46,6 +46,23 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - Errors stay red.
 - Two orange buttons never sit side by side. On Routines the cards' Start buttons are orange, so New routine is a secondary button.
 
+## Split sets
+
+A split set has a left and a right side, each with its own weight, reps, check, time and rest. You do one side at a time, and either can go first. The words are "Split left and right" and "Join left and right" everywhere.
+
+- In the deck, an "L | R" button splits the set and the later ones that have nothing logged. Then it's two buttons, L and R, with the one in the deck filled (`src/workout/side-switch.tsx`). The link beside them joins the sets again, until you log a side.
+- A barbell or an EZ bar has no split button in the deck, because both hands hold it. Its split is in the sheet behind the set's number, like every other set's. That sheet also has "Left only" and "Right only", and "Left and right" to bring the other side back. It never offers to remove a logged side.
+- Timed and distance sets and drops stay even.
+- Splitting the first set of a ×1 exercise makes it ×2 (`sidesAfterFirstSplit` in `core`). Joining the last one again brings ×1 back, unless you picked a count yourself in between.
+- A new set is split if the set before it is. An exercise starts split if you ended on a split set last time.
+- The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns orange once both sides are done, and then unticks the one you logged last.
+- Tapping a side opens it in the deck. A screen reader has "Log the left side" or "Untick the left side" as an action on each.
+- A side's hint is the same side of the set above it or of last time (`hintOn`). After an even set, both sides take its numbers.
+- After one side, the deck goes to the other side's first open set (`nextPart` in `src/workout/parts.ts`). Once both sides are done, a drop under the set comes first, also after you leave the workout and come back. So you alternate, and the side you started with goes first in every set.
+- A set counts as done once both sides are. Finish keeps a set with one side done as a one-sided set, and its sheet says so first.
+- A record shows on the side with the better lift.
+- "Rest timer" has how two rests work.
+
 ## Planning sets in a routine
 
 - Typing a weight, reps or a time in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
@@ -54,7 +71,9 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - "Add set" adds a normal set with the last set's numbers, or after drops, the numbers of the set above them. After a normal set, it follows the first normal set if that one did, or if that one is the first. After any other type, it follows the first normal set only where it's empty or equal to it.
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - An exercise of kind `duration` has one field per set, Time. Digits fill from the right as in the workout, so 1, 1, 0 is 1:10, and the longest time is 24 hours. An empty one is fine. The kinds with a distance, or with weight and time, have no field for those.
-- The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
+- A set can be split into a left and a right side, each with its own weight and reps. The right side of the first set copies the left as you type, until you type in it. Later sets follow the first one side by side.
+- Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
+- The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType` and `splitSets` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
 
@@ -65,6 +84,7 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
 - Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
 - The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set, and a caret on the number says so. The caret beside "Add set", or holding "Add set", adds a set of another type: a warm-up under the ones at the top, the rest at the end. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
+- The sheet behind a set's number also has "Split left and right", or "Join left and right". A split set is two lines beside one tall number, with a small L or R in the weight field. The next key goes through the left side and then the right.
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 
@@ -92,6 +112,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - A tap opens a sheet, "Volume counts", with two cards: Once and Both sides. Each does the sum with your newest logged set, or last time's if there is none yet, like "20 × 8 × 2" and "320 kg". Holding the pill switches without the sheet, with a tick, and a screen reader says the new choice. With large text the cards stack and scroll.
   - It never says "per side" or "one side", which on a barbell reads as the plates on one end. The weight, the reps and the 3D equipment stay as they are.
   - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones. A finished workout of yours has it on every such lift, and a custom exercise's form has the same two cards for its default.
+- A split set loads each side on its own, and the 3D shows the side in the deck.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
 - The deck shrinks while you rest, so the list gets most of the screen (`src/workout/stage-view.ts`):
@@ -100,6 +121,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - Tapping a number in the row opens the pad under it. The row stays until the pad closes.
   - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
   - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
+  - After one side of a split set, it closes only if the side you do next is resting too. The row then has one letter, the side in the deck, and a tap on it switches sides. On a phone narrower than 350 the letter, the arrow and the check go under the numbers.
   - Timed sets have no 3D, so their deck stays as it is. After the workout's last set there's no next set, so the weight stays too.
   - The labels beside the rest time don't grow with the system font, or they'd cut the time off.
 - For lifts with equipment, the 3D area shows the weight or you, never both:
@@ -164,7 +186,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Button that does something, icon button, opening a menu or sheet | Tap |
 | Number pad key | Tap |
 | One stepper step | Tick |
-| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set | Tick |
+| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, splitting or joining sides, swapping two rests | Tick |
 | A routine's day on or off | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
@@ -220,7 +242,11 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with orange while you rest. Ready and over turn the whole strip orange with "Ready" or "Rest over", and the in-progress bar under the other screens turns orange with it.
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The phone computes the watch's `restEndsAt` from when the last set was logged and the exercise's effective rest (routine, remembered pick, or default, respecting "Start after each set"), and the watch schedules its own buzz. The watch doesn't hear about -15 s, +15 s, Skip or the notification's buttons; changing a rest setting mid-workout recalculates the watch's `restEndsAt` from the last logged set.
-- Adding a drop ends the rest its set started, and the rest starts once the set and all its drops are done. Unticking the set or any drop ends that rest, and so does turning the set below into a drop while anything in the two is open.
+- Adding a drop ends the rest its set started, and the rest starts once the set and all its drops are done. Unticking the set or any drop ends that rest, and so does turning the set below into a drop while anything in the two is open. A split set with one side still to do keeps that rest, because the other side comes before the drop.
+- Each side of a split set has its own rest, from when you logged that side (`splitRests` in `src/workout/saved-rest.ts`). The strip shows the side you do next large, with −15, +15 and Skip for it. The other one is small. Tapping the small one swaps them, and the deck turns to that side. Turning the deck to a side swaps them too.
+  - After your first side only that one rests, small and alone, because the other side is free to go.
+  - Each side has its own notification. Only the side you do next says "Rest over". The other one alerts once, when it's ready.
+  - Logging a side replaces only that side's rest. An even set or another exercise ends both.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
@@ -265,6 +291,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
+- A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
 ## Progress
 

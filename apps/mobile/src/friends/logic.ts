@@ -1,7 +1,13 @@
 import {
   displayReactionEmoji,
+  EVEN_SET,
   formatWeight,
   type IncomingActivityItem,
+  loggedSides,
+  readSide,
+  type SideName,
+  type SplitFields,
+  sidesOf,
   type WeightUnit,
 } from "@lite/core";
 import { axisDateLabel, DAYS_SHORT } from "../history/logic";
@@ -184,16 +190,49 @@ export function namesLabel(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00". A time or distance of 0 is none. */
-export function setValueLabel(
-  set: {
-    weightG: number | null;
-    reps: number | null;
+/** What a set's numbers are shown from. Without `side` it's an even set. */
+export type LoggedSet = Pick<SplitFields, "weightG" | "reps"> &
+  Partial<SplitFields> & {
     durationS: number | null;
     distanceM: number | null;
-  },
+  };
+
+/** The logged sides of a split set, left first, each with its numbers. Empty for an even set. */
+export function sideValues(
+  set: LoggedSet,
   unit: WeightUnit,
-): string {
+): { side: SideName; letter: "L" | "R"; value: string }[] {
+  if (set.side == null) return [];
+  const full: SplitFields = { ...EVEN_SET, completedAt: null, ...set };
+  const logged = loggedSides(full);
+  return (logged.length > 0 ? logged : sidesOf(full)).map((side) => ({
+    side,
+    letter: side === "left" ? "L" : "R",
+    value:
+      evenLabel(
+        { ...(readSide(full, side) ?? full), durationS: null, distanceM: null },
+        unit,
+      ) || "Done",
+  }));
+}
+
+/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00", "L 20 kg × 8 · R 18 kg × 7". A time or distance of 0 is none. */
+export function setValueLabel(set: LoggedSet, unit: WeightUnit): string {
+  const sides = sideValues(set, unit);
+  return sides.length > 0
+    ? sides.map((s) => `${s.letter} ${s.value}`).join(" · ")
+    : evenLabel(set, unit);
+}
+
+/** The same for a screen reader: "left 20 kg × 8, right 18 kg × 7". */
+export function spokenSetValue(set: LoggedSet, unit: WeightUnit): string {
+  const sides = sideValues(set, unit);
+  return sides.length > 0
+    ? sides.map((s) => `${s.side} ${s.value}`).join(", ")
+    : evenLabel(set, unit);
+}
+
+function evenLabel(set: LoggedSet, unit: WeightUnit): string {
   const weight = set.weightG !== null ? formatWeight(set.weightG, unit) : null;
   const load =
     weight !== null && set.reps !== null

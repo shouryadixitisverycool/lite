@@ -1,24 +1,31 @@
 import {
   assertSetLogged,
+  assertSideOf,
+  canHaveSides,
   dropOpenSets,
+  editSide,
   isAnySideLogged,
   isTimedExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
+  logSide,
   newWorkoutPrivacy,
   type PrKind,
   patchSetAndRecomputeExercisePrs,
   readExerciseWorkoutsFrom,
   readLastEntrySides,
+  readLastSetWasSplit,
   readPriorExercisePrBests,
   type SetType,
+  type SideName,
   type SqlDatabase,
   type StoredWorkoutSet,
   type SyncStoreTx,
   setSetType,
   type Timestamp,
   type Uuid,
+  unlogSide,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
 import {
@@ -27,11 +34,12 @@ import {
   fillFromHint,
   groupSets,
   headType,
-  hintFor,
+  hintOn,
   type Lighter,
   MAX_REPS,
   timeHint,
 } from "./logic";
+import { followsSplit, onSide } from "./parts";
 import { MAX_TIME_S } from "./stopwatch";
 
 /**
@@ -65,7 +73,8 @@ export interface SetActions {
   ): Promise<void>;
   /**
    * Adds an entry with one empty set at the end of an open workout. It
-   * repeats the `sides` override of your latest entry for the exercise. Does
+   * repeats the `sides` override of your latest entry for the exercise, and
+   * starts split if you ended on a split set. Does
    * nothing once it's finished, for example on another phone, and resolves
    * false then, so the screen can say so instead of reporting success.
    */
@@ -77,7 +86,7 @@ export interface SetActions {
   ): Promise<boolean>;
   /**
    * Adds an empty set to an entry, a normal one unless `type` says otherwise, at the end or where
-   * `addIndex` puts its type. Does nothing once its workout is finished.
+   * `addIndex` puts its type. It's split if the set before it is. Does nothing once its workout is finished.
    */
   addSet(
     tx: SyncStoreTx,
@@ -99,17 +108,33 @@ export interface SetActions {
    * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
    * nothing when the set was already done, e.g. a second tap before the screen re-read.
    * `lighter` is the exercise's next weight down, for a drop's hint.
+   * A split set needs the `side` to log. Only what that side adds counts as earned.
    */
   completeSet(
     tx: SyncStoreTx,
     setId: Uuid,
     completedAt: Timestamp,
     lighter?: Lighter,
+    side?: SideName | null,
   ): Promise<PrKind[] | null>;
-  uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
-  setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
+  uncompleteSet(
+    tx: SyncStoreTx,
+    setId: Uuid,
+    side?: SideName | null,
+  ): Promise<void>;
+  setWeight(
+    tx: SyncStoreTx,
+    setId: Uuid,
+    weightG: number,
+    side?: SideName | null,
+  ): Promise<void>;
   /** Saves the chosen count, at most `MAX_REPS`. */
-  setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
+  setReps(
+    tx: SyncStoreTx,
+    setId: Uuid,
+    reps: number,
+    side?: SideName | null,
+  ): Promise<void>;
   /** Saves a timed set's seconds, from 1 to `MAX_TIME_S`. */
   setTime(tx: SyncStoreTx, setId: Uuid, durationS: number): Promise<void>;
   /**
@@ -167,6 +192,11 @@ export function createSetActions(options: {
     return set;
   };
 
+  /** Whether you ended this exercise on a split set, so it starts split now. */
+  const wasSplit = async (tx: SyncStoreTx, ownerId: Uuid, exerciseId: Uuid) =>
+    (await canHaveSides(tx, exerciseId)) &&
+    (await readLastSetWasSplit(db, { ownerId, exerciseId }));
+
   const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
     readPriorExercisePrBests(db, query);
   const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, query) =>
@@ -193,6 +223,7 @@ export function createSetActions(options: {
         ownerId: workout.ownerId,
         exerciseId,
       });
+      const isSplit = await wasSplit(tx, workout.ownerId, exerciseId);
       const position = nextPosition(await tx.listEntriesByWorkout(workoutId));
       await writer.createEntry(tx, entryId, {
         workoutId,
@@ -200,7 +231,12 @@ export function createSetActions(options: {
         position,
         ...(sides === null ? {} : { sides }),
       });
-      await writer.createSet(tx, setId, { workoutId, entryId, position: 0 });
+      await writer.createSet(tx, setId, {
+        workoutId,
+        entryId,
+        position: 0,
+        ...(isSplit && { side: "left" }),
+      });
       return true;
     },
 
@@ -208,11 +244,17 @@ export function createSetActions(options: {
       const entry = await tx.getEntry(entryId);
       if (!entry || !(await isOpen(tx, entry.workoutId))) return;
       const sets = await setsInOrder(tx, entryId);
+      const index = addIndex(sets, type);
+      const isSplit =
+        type !== "drop" &&
+        (followsSplit(sets.slice(0, index)) ??
+          (await wasSplit(tx, entry.ownerId, entry.exerciseId)));
       await writer.createSet(tx, setId, {
         workoutId: entry.workoutId,
         entryId,
-        position: await makeRoom(tx, sets, addIndex(sets, type)),
+        position: await makeRoom(tx, sets, index),
         type,
+        ...(isSplit && { side: "left" }),
       });
     },
 
@@ -228,8 +270,10 @@ export function createSetActions(options: {
       });
     },
 
-    async completeSet(tx, setId, completedAt, lighter) {
-      const set = await openSet(tx, setId);
+    async completeSet(tx, setId, completedAt, lighter, side = null) {
+      const stored = await openSet(tx, setId);
+      assertSideOf(stored, side);
+      const set = onSide(stored, side);
       // A completed set stays as it is, so a double tap keeps its time and
       // earns nothing twice.
       if (set.completedAt !== null) return null;
@@ -254,42 +298,56 @@ export function createSetActions(options: {
           const durationS = timeHint(index, lastTime, siblings);
           if (durationS !== null) fill = { durationS };
         } else
-          fill = fillFromHint(set, hintFor(index, lastTime, siblings, lighter));
+          fill = fillFromHint(
+            set,
+            hintOn(side, index, lastTime, siblings, lighter),
+          );
       }
       await assertSetLogged(tx, set.entryId, { ...set, ...fill });
-      return patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { ...fill, completedAt },
+      const kinds = await patchSetAndRecomputeExercisePrs(tx, writer, stored, {
+        patch:
+          side === null
+            ? { ...fill, completedAt }
+            : logSide(stored, side, { ...set, ...fill, completedAt }),
+        alwaysIncludePrKinds: true,
+        loadPriorBest,
+        loadExerciseWorkoutsFrom,
+      });
+      // The other side's records had their moment when it was logged.
+      return isAnySideLogged(stored)
+        ? kinds.filter((k) => !stored.prKinds.includes(k))
+        : kinds;
+    },
+
+    async uncompleteSet(tx, setId, side = null) {
+      const set = await openSet(tx, setId);
+      assertSideOf(set, side);
+      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+        patch: side === null ? { completedAt: null } : unlogSide(set, side),
         alwaysIncludePrKinds: true,
         loadPriorBest,
         loadExerciseWorkoutsFrom,
       });
     },
 
-    async uncompleteSet(tx, setId) {
+    async setWeight(tx, setId, weightG, side = null) {
       const set = await openSet(tx, setId);
+      assertSideOf(set, side);
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { completedAt: null },
-        alwaysIncludePrKinds: true,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
-      });
-    },
-
-    async setWeight(tx, setId, weightG) {
-      const set = await openSet(tx, setId);
-      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { weightG },
+        patch: side === null ? { weightG } : editSide(set, side, { weightG }),
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,
       });
     },
 
-    async setReps(tx, setId, reps) {
+    async setReps(tx, setId, wanted, side = null) {
       const set = await openSet(tx, setId);
-      if (reps === set.reps) return;
+      assertSideOf(set, side);
+      const reps = Math.min(MAX_REPS, wanted);
+      if (reps === onSide(set, side).reps) return;
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-        patch: { reps: Math.min(MAX_REPS, reps) },
+        patch: side === null ? { reps } : editSide(set, side, { reps }),
         alwaysIncludePrKinds: false,
         loadPriorBest,
         loadExerciseWorkoutsFrom,

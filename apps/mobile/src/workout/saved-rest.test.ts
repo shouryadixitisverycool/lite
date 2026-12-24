@@ -1,6 +1,19 @@
 import { startRest } from "@lite/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyRestChange, loadRest, saveRest } from "./saved-rest";
+import {
+  applyRestChange,
+  changeMain,
+  endRests,
+  loadRests,
+  NO_RESTS,
+  passRests,
+  restsAfterLog,
+  type SavedRest,
+  type SavedRests,
+  saveRests,
+  splitRests,
+  turnTo,
+} from "./saved-rest";
 
 const kv = vi.hoisted(() => new Map<string, string>());
 /** How long the next write takes, in turns of the event loop. */
@@ -28,42 +41,67 @@ vi.mock("expo-sqlite/kv-store", () => {
 
 const T0 = Date.parse("2026-06-17T12:00:00.000Z");
 const MIN = 60_000;
-const rest = { workoutId: "w1", setId: "s1", timer: startRest(T0, 90) };
+const rest: SavedRest = {
+  workoutId: "w1",
+  entryId: "e1",
+  setId: "s1",
+  side: null,
+  timer: startRest(T0, 90),
+};
+const left: SavedRest = { ...rest, side: "left" };
+const right: SavedRest = {
+  ...rest,
+  side: "right",
+  timer: startRest(T0 + 30_000, 90),
+};
+const only = (one: SavedRest): SavedRests => ({ rests: [one], upNext: null });
+/** Both sides rest and the left one is next. */
+const both: SavedRests = { rests: [left, right], upNext: "left" };
 
 beforeEach(() => kv.clear());
 
-describe("saved rest", () => {
+describe("saved rests", () => {
   it("gives back a rest that is running, ready or just over", async () => {
-    await saveRest(rest);
+    await saveRests(only(rest));
     for (const at of [T0 + 20_000, T0 + 2 * MIN, T0 + 5 * MIN])
-      expect(await loadRest(at)).toEqual(rest);
+      expect(await loadRests(at)).toEqual(only(rest));
   });
 
-  it("still reads a rest saved without its set, by an older version", async () => {
+  it("gives back both sides and which is next", async () => {
+    await saveRests(both);
+    expect(await loadRests(T0)).toEqual(both);
+  });
+
+  it("still reads a rest saved by a version without sides", async () => {
     const { workoutId, timer } = rest;
+    const old = { workoutId, entryId: null, setId: null, side: null, timer };
     kv.set("rest", JSON.stringify({ workoutId, timer }));
-    expect(await loadRest(T0)).toEqual({ workoutId, setId: null, timer });
+    expect(await loadRests(T0)).toEqual(only(old));
+    kv.set("rest", JSON.stringify({ workoutId, setId: "s1", timer }));
+    expect(await loadRests(T0)).toEqual(only({ ...old, setId: "s1" }));
   });
 
   it("keeps the set's label, and ignores one that isn't text", async () => {
-    await saveRest({ ...rest, label: "Bench press, set 2" });
-    expect((await loadRest(T0))?.label).toBe("Bench press, set 2");
-    kv.set("rest", JSON.stringify({ ...rest, label: 2 }));
-    expect(await loadRest(T0)).toEqual(rest);
+    await saveRests(only({ ...rest, label: "Bench press, set 2" }));
+    expect((await loadRests(T0)).rests[0]?.label).toBe("Bench press, set 2");
+    kv.set("rest", JSON.stringify({ rests: [{ ...rest, label: 2 }] }));
+    expect(await loadRests(T0)).toEqual(only(rest));
   });
 
-  it("drops a rest that was over half an hour ago", async () => {
-    await saveRest(rest);
-    // Over at 3:00.
-    expect(await loadRest(T0 + 33 * MIN - 1)).toEqual(rest);
-    expect(await loadRest(T0 + 33 * MIN)).toBeNull();
+  it("drops a rest that was over half an hour ago, and only that one", async () => {
+    await saveRests(both);
+    // The left is over at 3:00 and the right at 3:30.
+    expect((await loadRests(T0 + 33 * MIN - 1)).rests).toEqual([left, right]);
+    expect((await loadRests(T0 + 33 * MIN)).rests).toEqual([right]);
+    expect((await loadRests(T0 + 33.5 * MIN)).rests).toEqual([]);
   });
 
-  it("has nothing after the rest was cleared, or before the first one", async () => {
-    expect(await loadRest(T0)).toBeNull();
-    await saveRest(rest);
-    await saveRest(null);
-    expect(await loadRest(T0)).toBeNull();
+  it("has nothing after the rests were cleared, or before the first one", async () => {
+    expect(await loadRests(T0)).toEqual(NO_RESTS);
+    await saveRests(only(rest));
+    await saveRests(NO_RESTS);
+    expect(await loadRests(T0)).toEqual(NO_RESTS);
+    expect(kv.size).toBe(0);
   });
 
   it.each([
@@ -72,6 +110,8 @@ describe("saved rest", () => {
     "not json",
     "[]",
     '"rest"',
+    '{"rests":null}',
+    '{"rests":[null,1,{}]}',
     '{"workoutId":"w1"}',
     '{"workoutId":"w1","timer":null}',
     `{"workoutId":"w1","timer":{"startedAt":${T0},"endsAt":"soon","readyMs":90000}}`,
@@ -79,71 +119,159 @@ describe("saved rest", () => {
     `{"timer":{"startedAt":${T0},"endsAt":${T0},"readyMs":90000}}`,
   ])("reads the unusable value %j as no rest", async (value) => {
     kv.set("rest", value);
-    expect(await loadRest(T0)).toBeNull();
+    expect(await loadRests(T0)).toEqual(NO_RESTS);
   });
 
   it("keeps the last of two quick changes, even when the first write is slow", async () => {
     slow.turns = 3;
-    void saveRest(rest);
-    void saveRest(null);
-    expect(await loadRest(T0)).toBeNull();
+    void saveRests(only(rest));
+    void saveRests(NO_RESTS);
+    expect(await loadRests(T0)).toEqual(NO_RESTS);
     expect(kv.size).toBe(0);
+  });
+});
+
+describe("the rests of two sides", () => {
+  it("shows the side you do next large", () => {
+    expect(splitRests(both)).toEqual({ main: left, other: right });
+    expect(splitRests({ ...both, upNext: "right" })).toEqual({
+      main: right,
+      other: left,
+    });
+  });
+
+  it("shows no large one when only the side you just did rests", () => {
+    expect(splitRests({ rests: [left], upNext: "right" })).toEqual({
+      main: null,
+      other: left,
+    });
+  });
+
+  it("shows the newest one large with no side next", () => {
+    expect(splitRests({ ...both, upNext: null })).toEqual({
+      main: right,
+      other: left,
+    });
+    expect(splitRests(only(rest))).toEqual({ main: rest, other: null });
+    expect(splitRests(NO_RESTS)).toEqual({ main: null, other: null });
+  });
+
+  it("ends only a side's own rest when you log that side", () => {
+    const again = { ...left, setId: "s2", timer: startRest(T0 + MIN, 90) };
+    expect(restsAfterLog(both, again, "right")).toEqual({
+      rests: [right, again],
+      upNext: "right",
+    });
+    // Resting is off, so it starts none.
+    expect(restsAfterLog(both, { ...left, timer: null }, "right")).toEqual({
+      rests: [right],
+      upNext: "right",
+    });
+  });
+
+  it("ends both for an even set, and for another exercise or workout", () => {
+    expect(restsAfterLog(both, rest, "left")).toEqual(only(rest));
+    for (const other of [{ entryId: "e2" }, { workoutId: "w2" }]) {
+      const logged = { ...left, ...other };
+      expect(restsAfterLog(both, logged, "right").rests).toEqual([logged]);
+    }
+    expect(restsAfterLog(only(rest), left, "right").rests).toEqual([left]);
+  });
+
+  it("changes or ends the large one and leaves the other", () => {
+    const timer = { ...left.timer, endsAt: left.timer.endsAt + 15_000 };
+    expect(changeMain(both, "w1", timer).rests).toEqual([
+      { ...left, timer },
+      right,
+    ]);
+    expect(changeMain(both, "w1", null).rests).toEqual([right]);
+  });
+
+  it("starts an even rest from a preset only when nothing rests", () => {
+    const { timer } = rest;
+    expect(changeMain(NO_RESTS, "w1", timer)).toEqual(
+      only({ workoutId: "w1", entryId: null, setId: null, side: null, timer }),
+    );
+    expect(changeMain(NO_RESTS, "w1", null)).toBe(NO_RESTS);
+    const waiting: SavedRests = { rests: [left], upNext: "right" };
+    expect(changeMain(waiting, "w1", timer)).toBe(waiting);
+  });
+
+  it("ends the rests of a set, or of one side of it", () => {
+    expect(endRests(both, "s1").rests).toEqual([]);
+    expect(endRests(both, "s1", "left").rests).toEqual([right]);
+    // It started before the set was split.
+    expect(endRests(only(rest), "s1", "left").rests).toEqual([]);
+    expect(endRests(both, "s2")).toBe(both);
+  });
+
+  it("passes a set's rests on to another set", () => {
+    expect(passRests(both, "s1", "s2").rests.map((r) => r.setId)).toEqual([
+      "s2",
+      "s2",
+    ]);
+    expect(passRests(both, "s3", "s2")).toBe(both);
+  });
+
+  it("follows the side you turn to, only in the exercise that rests", () => {
+    expect(turnTo(both, "e1", "right")).toEqual({ ...both, upNext: "right" });
+    expect(turnTo(both, "e1", "left")).toBe(both);
+    expect(turnTo(both, "e2", "right")).toBe(both);
+    expect(turnTo(only(rest), "e1", "right").upNext).toBeNull();
   });
 });
 
 describe("a press on the notification", () => {
   const { startedAt, endsAt } = rest.timer;
   const knownEnds = [endsAt];
+  const change = { side: null, startedAt, knownEnds };
+  const more = only({
+    ...rest,
+    timer: { ...rest.timer, endsAt: endsAt + MIN },
+  });
 
   it("ends the rest, or moves its end and keeps the rest of it", () => {
-    expect(
-      applyRestChange(rest, { startedAt, knownEnds, endsAt: null }),
-    ).toBeNull();
-    expect(
-      applyRestChange(rest, {
-        startedAt,
-        knownEnds,
-        endsAt: endsAt + MIN,
-      }),
-    ).toEqual({
-      ...rest,
-      timer: { ...rest.timer, endsAt: endsAt + MIN },
-    });
+    const saved = only(rest);
+    expect(applyRestChange(saved, { ...change, endsAt: null }).rests).toEqual(
+      [],
+    );
+    expect(applyRestChange(saved, { ...change, endsAt: endsAt + MIN })).toEqual(
+      more,
+    );
+  });
+
+  it("changes only the side it was about", () => {
+    const stop = { ...change, side: "left" as const, endsAt: null };
+    expect(applyRestChange(both, stop).rests).toEqual([right]);
+    expect(applyRestChange(both, { ...stop, side: "right" })).toBe(both);
   });
 
   it("applies a second press whether or not the first one was", () => {
-    const more = {
-      ...rest,
-      timer: { ...rest.timer, endsAt: endsAt + MIN },
-    };
     const stop = {
-      startedAt,
+      ...change,
       knownEnds: [endsAt, endsAt + MIN],
       endsAt: null,
     };
-    expect(applyRestChange(rest, stop)).toBeNull();
-    expect(applyRestChange(more, stop)).toBeNull();
+    expect(applyRestChange(only(rest), stop).rests).toEqual([]);
+    expect(applyRestChange(more, stop).rests).toEqual([]);
   });
 
   it("saves a rest from being dropped as too old", async () => {
-    await saveRest(rest);
+    await saveRests(only(rest));
     // Over at 3:00, forgotten at 33:00. A minute more at 32:30.
-    const more = {
-      startedAt,
-      knownEnds,
-      endsAt: T0 + 33.5 * MIN,
-    };
-    expect(await loadRest(T0 + 33 * MIN)).toBeNull();
-    const now = await loadRest(T0 + 33 * MIN, more);
-    expect(now?.timer.endsAt).toBe(more.endsAt);
+    const late = { ...change, endsAt: T0 + 33.5 * MIN };
+    expect((await loadRests(T0 + 33 * MIN)).rests).toEqual([]);
+    const now = await loadRests(T0 + 33 * MIN, [late]);
+    expect(now.rests[0]?.timer.endsAt).toBe(late.endsAt);
   });
 
   it("leaves a newer rest, a changed one and no rest alone", () => {
-    const stop = { startedAt, knownEnds, endsAt: null };
-    expect(applyRestChange(rest, { ...stop, startedAt: startedAt - MIN })).toBe(
-      rest,
-    );
-    expect(applyRestChange(rest, { ...stop, knownEnds: [1] })).toBe(rest);
-    expect(applyRestChange(null, stop)).toBeNull();
+    const saved = only(rest);
+    const stop = { ...change, endsAt: null };
+    expect(
+      applyRestChange(saved, { ...stop, startedAt: startedAt - MIN }),
+    ).toBe(saved);
+    expect(applyRestChange(saved, { ...stop, knownEnds: [1] })).toBe(saved);
+    expect(applyRestChange(NO_RESTS, stop)).toBe(NO_RESTS);
   });
 });
