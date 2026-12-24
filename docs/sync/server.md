@@ -79,7 +79,11 @@ CREATE TABLE sets (
   distance_m   integer,
   rpe          numeric(3, 1),
   completed_at timestamptz,
-  pr_kinds     text[] NOT NULL DEFAULT '{}'
+  pr_kinds     text[] NOT NULL DEFAULT '{}',
+  side               text CHECK (side IN ('left', 'right', 'leftOnly', 'rightOnly')),
+  other_weight_g     integer CHECK (other_weight_g BETWEEN -500000 AND 1000000),
+  other_reps         integer CHECK (other_reps BETWEEN 0 AND 1000),
+  other_completed_at timestamptz
 );
 CREATE INDEX sets_workout ON sets (workout_id);
 
@@ -88,6 +92,7 @@ CREATE INDEX sets_workout ON sets (workout_id);
 --   deleted boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL,
 --   then the entity's fields. routines.exercises is jsonb.
 --   routines.weekdays is integer[] NOT NULL DEFAULT '{}', with a CHECK for 1 to 7.
+--   routines.right_sides is jsonb NOT NULL DEFAULT '[]'.
 --   custom_exercises.sides is integer NOT NULL DEFAULT 1 CHECK (sides IN (1, 2)).
 --   custom_exercises.friend_rev is bigint, with an index on (owner_id, friend_rev).
 -- Each gets: CREATE INDEX <table>_owner_rev ON <table> (owner_id, rev);
@@ -286,5 +291,6 @@ These follow `server/internal/db/migrations/README.md`.
 - Indexes: `CREATE INDEX CONCURRENTLY` can't run in a migration transaction. At our size (tens of thousands of rows) a plain `CREATE INDEX` takes well under a second, so use it. If a table ever gets big enough to matter, add the index by hand first, then a migration with `CREATE INDEX IF NOT EXISTS`.
 - `0006_social.sql` only adds, so the previous release runs against it, but that release would send private workouts to friends. [social.md](social.md#migration) says what to do after a rollback.
 - `0008_private_by_default.sql` only adds a defaulted column. The previous release ignores it, so after a rollback a workout from a phone that leaves `private` out is shared again. The current app sends `private: true` itself.
+- `0010_split_sets.sql` only adds nullable and defaulted columns. After a rollback the previous release answers with the first side and rejects the new fields, so the app holds them until the server is updated again.
 - Never rename a column that a wire field maps to. Add the new one, write both, and drop the old one a release later.
 - The foreign keys from `sets` and `exercise_entries` to `workouts` work because the parent is created first, in the same push or an earlier one. The outbox order guarantees that. Tombstones are rows, so nothing is ever physically deleted out from under a foreign key.

@@ -1,6 +1,7 @@
-// Routine weekdays (protocol 4) and the default for who can see new workouts
-// (protocol 5) when the app and the server are different ages. The second half starts on a real protocol 3 server and then deploys
-// this checkout over it, on the same database.
+// Routine weekdays (protocol 4), the default for who can see new workouts and
+// split sets (both protocol 5) when the app and the server are different ages.
+// The second half starts on a real protocol 3 server and then deploys this
+// checkout over it, on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -63,6 +64,55 @@ const defaultOn = (d: Device) =>
     async (tx) => (await tx.getProfile(d.userId))?.privateByDefault ?? false,
   );
 
+const FIRST = "2026-12-15T09:05:00.000Z";
+const SECOND = "2026-12-15T09:06:00.000Z";
+
+/** Starts a workout with one set: right side first, left side after it. */
+async function addSplitSet(d: Device): Promise<{ workoutId: Uuid; id: Uuid }> {
+  const [workoutId, entryId, id] = [uuidv7(), uuidv7(), uuidv7()];
+  await d.write(async (tx, w) => {
+    await w.createWorkout(tx, workoutId, {
+      title: "Curls",
+      startedAt: "2026-12-15T09:00:00.000Z",
+    });
+    await w.createEntry(tx, entryId, {
+      workoutId,
+      exerciseId: uuidv7(),
+      position: 0,
+    });
+    await w.createSet(tx, id, {
+      workoutId,
+      entryId,
+      position: 0,
+      weightG: 20_000,
+      reps: 8,
+      completedAt: FIRST,
+      side: "right",
+      otherWeightG: 17_500,
+      otherReps: 10,
+    });
+    await w.patchSet(tx, id, { otherCompletedAt: SECOND, prKinds: ["reps"] });
+  });
+  return { workoutId, id };
+}
+
+const splitSetOn = (d: Device, id: Uuid) =>
+  d.store.transaction(async (tx) => {
+    const s = await tx.getSet(id);
+    return (
+      s && [
+        s.weightG,
+        s.reps,
+        s.completedAt,
+        s.side,
+        s.otherWeightG,
+        s.otherReps,
+        s.otherCompletedAt,
+        s.prKinds.join(),
+      ]
+    );
+  });
+
 const daysOn = (d: Device, id: Uuid) =>
   d.store.listRoutines().find((r) => r.id === id)?.weekdays;
 
@@ -121,6 +171,49 @@ describe("an older app on this server", {
       assert.deepEqual(daysOn(phone, id), [1, 4]);
     }
   });
+
+  test("editing one side of a set keeps the other", async () => {
+    const phone = await register(stack, new WireLog(), "cara");
+    const { id } = await addSplitSet(phone);
+    await phone.sync();
+
+    for (const [i, protocol] of ["1", "2", String(OLD)].entries()) {
+      const weightG = 21_000 + i;
+      const res = await api<PushResponse>(
+        stack.baseUrl,
+        "POST",
+        "/v1/sync/push",
+        {
+          token: phone.token as string,
+          protocol,
+          body: {
+            ops: [
+              {
+                opId: uuidv7(),
+                entity: "set",
+                id,
+                kind: "upsert",
+                fields: { weightG, prKinds: [] },
+              },
+            ],
+          },
+        },
+      );
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.results[0]?.status, "applied");
+      await phone.sync();
+      assert.deepEqual(await splitSetOn(phone, id), [
+        weightG,
+        8,
+        FIRST,
+        "right",
+        17_500,
+        10,
+        SECOND,
+        "",
+      ]);
+    }
+  });
 });
 
 describe("this app on an older server", {
@@ -145,7 +238,7 @@ describe("this app on an older server", {
     await stack?.stop();
   });
 
-  test("everything but the days syncs, and the days follow once it's updated", async () => {
+  test("what the server doesn't know waits, and follows once it's updated", async () => {
     const wire = new WireLog();
     const phone = await register(stack, wire, "bob");
     // Its own sign-in: the server doesn't nudge the device that pushed.
@@ -181,11 +274,18 @@ describe("this app on an older server", {
         ...(await newWorkoutPrivacy(tx, phone.userId)),
       });
     });
+    const split = await addSplitSet(phone);
+    const bothSides = await splitSetOn(phone, split.id);
     await phone.sync();
     assert.equal(phone.engine.getState().negotiatedVersion, OLD);
     assert.deepEqual(
       phone.store.getOutbox().map((op) => op.fields),
-      [{ weekdays: [2, 6] }, { privateByDefault: true }],
+      [
+        { weekdays: [2, 6] },
+        { privateByDefault: true },
+        { side: "right", otherWeightG: 17_500, otherReps: 10 },
+        { otherCompletedAt: SECOND, prKinds: ["reps"] },
+      ],
     );
     assert.equal(await defaultOn(phone), true);
     assert.deepEqual(phone.store.getSyncErrors(), []);
@@ -199,9 +299,21 @@ describe("this app on an older server", {
       new Map([
         [workoutId, false],
         [hiddenId, true],
+        [split.workoutId, false],
       ]),
     );
     assert.equal(await defaultOn(tablet), false);
+    // It gets the side logged first, as an ordinary set.
+    assert.deepEqual(await splitSetOn(tablet, split.id), [
+      20_000,
+      8,
+      FIRST,
+      null,
+      null,
+      null,
+      null,
+      "",
+    ]);
 
     // Later edits go out past the waiting op, and pulls leave the days alone.
     await phone.write((tx, w) => w.patchRoutine(tx, id, { name: "Pull" }));
@@ -227,6 +339,14 @@ describe("this app on an older server", {
     );
     assert.deepEqual(phone.store.getOutbox(), []);
     await waitFor("the default on the tablet", () => defaultOn(tablet), 15_000);
+    await waitFor(
+      "both sides on the tablet",
+      async () =>
+        JSON.stringify(await splitSetOn(tablet, split.id)) ===
+        JSON.stringify(bothSides),
+      15_000,
+    );
+    assert.deepEqual(await splitSetOn(phone, split.id), bothSides);
     assert.equal(phone.engine.getState().negotiatedVersion, PROTOCOL_VERSION);
     assert.deepEqual(phone.terminal, []);
     assert.deepEqual(phone.store.getSyncErrors(), []);

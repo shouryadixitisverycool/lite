@@ -27,7 +27,7 @@ A deleted row becomes a tombstone on the server. Its ID can never be used again:
 | `profile` | Yes | `displayName` only, through the pull `owners` list |
 | `workout` | Yes | Yes, unless it's `private`, with only completed sets. In-progress ones too. See [visibility](push-pull.md#visibility). |
 | `exerciseEntry` | Yes | Only entries with at least one completed set |
-| `set` | Yes | Only sets with `completedAt` set |
+| `set` | Yes | Only sets with `completedAt` set. The other side of a [split set](#split-sets) only once it's logged. |
 | `customExercise` | Yes | Only with a visible workout that has a completed set of it. Needed to show the name. |
 | `routine`, `routineFolder` | Yes | No |
 | `bodyWeight` | Yes | No |
@@ -92,7 +92,11 @@ Reordering: the client renumbers the entries whose position changed and sends on
 | `durationS` | integer 0–86,400, or null | | |
 | `distanceM` | integer 0–1,000,000, or null | | |
 | `rpe` | number 1–10 in steps of 0.5, or null | | |
-| `completedAt` | timestamp or null | | `null` means planned. Setting it means done. Clearing it means undone. |
+| `completedAt` | timestamp or null | | `null` means planned. Setting it means done. Clearing it means undone. On a [split set](#split-sets) it means one side is done. |
+| `side` | `"left"`, `"right"`, `"leftOnly"`, `"rightOnly"` or null | | Default `null`, an even set. See [split sets](#split-sets). |
+| `otherWeightG` | like `weightG` | | The other side's weight |
+| `otherReps` | like `reps` | | The other side's reps |
+| `otherCompletedAt` | timestamp or null | | When the other side was logged |
 | `prKinds` | array of `"weight"`, `"reps"`, `"volume"`, `"oneRm"`, `"duration"`, `"distance"` | | Default `[]`. Computed by the owner's `core` when the set is completed or edited, and sent like any other field. Friends' apps display it and never recompute it. |
 
 PR flags are data, not something the server derives. That keeps PR logic in one place (`core`) and lets friends see the PR badge the owner saw. If two devices disagree, the last write wins like any field. `core` recomputes when the user changes history on this device (logs, edits or deletes a set or workout, or imports) and sends patches for any set whose `prKinds` changed. Data that arrives by pull never triggers a recompute that writes, except once over the user's own sets when a first sync or full resync reaches `hasMore: false` (see [first sync](push-pull.md#first-sync-and-full-resync)). Otherwise a new phone, getting history page by page in `rev` order, would flag sets as PRs before the older workouts arrived and push wrong badges to friends.
@@ -128,6 +132,26 @@ Only volume uses `sides`. Weight and estimated 1RM stay per side, and reps show 
 
 The server stores `sides` and sends it to the owner's devices and to friends. It doesn't have the library, so it can't resolve a null and never computes volume. Routines have no `sides`: a `sides` key inside a routine's `exercises` is `invalid`.
 
+### Split sets
+
+A set can have a left and a right side, each with its own weight, reps and completion time. It's still one row. `weightG`, `reps` and `completedAt` hold the side logged first, `side` says which one that is, and the `other*` fields hold the other.
+
+| `side` | Meaning |
+|---|---|
+| null | An even set. The `other*` fields are null and mean nothing. |
+| `"left"`, `"right"` | Both sides. The value names the one in `weightG`, `reps` and `completedAt`. Before anything is logged it's `"left"`. |
+| `"leftOnly"`, `"rightOnly"` | One side, with no other |
+
+The side logged first gets the old fields because apps older than version 5 read only those. They show it as a normal finished set, and their Finish keeps it. If the fields were fixed as left and right, a set with only its right side done would have no `completedAt`, and an old app's Finish would delete it.
+
+So logging the right side first writes `side: "right"` and swaps the numbers. Unticking the first side while the other is done swaps them too. A swap writes all seven fields.
+
+A set can still end up with `otherCompletedAt` and no `completedAt`. An old app's untick clears only the field it knows, and one phone can untick a side while another logs the other. Readers take it as "the other side is done".
+
+The server checks each field on its own and doesn't check that they fit together. A push can carry them in two ops, and either can arrive first or change on another device in between. Friends get `otherWeightG` and `otherReps` only when `otherCompletedAt` is set, because until then they're a plan.
+
+`core` sends the four fields in an op of their own, which may have to [wait for a server update](../sync-protocol.md#a-server-older-than-the-app). When the second side changes `prKinds`, they go in that op too. An op with `prKinds` alone reads as a recount, and friends would get no alert. If `prKinds` changes again while that op waits, `core` changes it in the waiting op, or the old badge would come back with it.
+
 ### routineFolder
 
 | Field | Type | Req. | Notes |
@@ -147,6 +171,7 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 | `notes` | string, max 2,000, or null | | |
 | `exercises` | array, max 50 | yes | See below |
 | `weekdays` | array of different integers 1–7 | | Default `[]`. See [weekdays](#weekdays) |
+| `rightSides` | array, max 1,000 | | Default `[]`. See [right sides](#right-sides) |
 
 ```json
 "exercises": [
@@ -172,6 +197,20 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 The server accepts the days in any order and stores them ascending. Duplicates, numbers outside 1–7, fractions and `null` are `invalid`. The array is one field, so the last save wins, separately from the routine's other fields.
 
 `core` always sends `weekdays` in an op of its own, because it may have to [wait for a server update](../sync-protocol.md#a-server-older-than-the-app). Copying a routine copies its days. Starting a workout from one doesn't read them.
+
+#### Right sides
+
+`exercises` holds the left side of a planned [split set](#split-sets). `rightSides` holds the right one:
+
+```json
+"rightSides": [
+  { "exerciseId": "0190f0a2-...", "setNumber": 2, "weightG": 20000, "reps": 10, "rightWeightG": 17500, "rightReps": 12 }
+]
+```
+
+`setNumber` starts at 1 and counts every set of that exercise in the routine, also when the routine has the exercise twice. `weightG` and `reps` repeat the left values the item goes with. An older app rewrites `exercises` whole and doesn't know this field, so if its edit changed that set, the values no longer match and `core` reads the set as even. `exerciseId` and `setNumber` are required, and the other four can be null.
+
+It isn't inside `exercises` because an older app would drop it there on its next save, and an older server rejects a set with a key it doesn't know. Like `weekdays`, it goes in an op of its own.
 
 ### bodyWeight
 
