@@ -42,7 +42,9 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
 - "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
-- The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
+- A set can be split into a left and a right side, each with its own weight and reps. The right side of the first set copies the left as you type, until you type in it. Later sets follow the first one side by side.
+- Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
+- The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType` and `splitSets` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
 
@@ -53,6 +55,7 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
 - Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
 - The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
+- The sheet behind a set's number also has "Split left and right", or "Join left and right". A split set is two lines beside one tall number, with a small L or R in the weight field. The next key goes through the left side and then the right.
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 
@@ -234,6 +237,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
+- A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
 ## Progress
 

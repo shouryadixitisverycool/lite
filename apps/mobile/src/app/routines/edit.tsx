@@ -67,6 +67,9 @@ import {
   removeSet,
   type SetColumn,
   sameDraft,
+  setFields,
+  sideOf,
+  splitSets,
   validationMessage,
 } from "@/routines/logic";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
@@ -339,7 +342,10 @@ export default function RoutineEditorScreen() {
     const name = exerciseName(exercise.exerciseId);
     if (field.kind === "exercise") return [name];
     const set = exercise.sets.findIndex((s) => s.key === field.setKey);
-    return [name, `set ${set + 1}`];
+    const place = `set ${set + 1}`;
+    if (!exercise.sets[set]?.split || field.column === "type")
+      return [name, place];
+    return [name, `${place} ${sideOf(field.column)}`];
   };
 
   // Marks the problems and brings the first one up. It may be far down the
@@ -396,7 +402,10 @@ export default function RoutineEditorScreen() {
               ...(changed.folderId && { folderId: draft.folderId }),
               ...(changed.weekdays && { weekdays: draft.weekdays }),
               ...(changed.notes && { notes: check.notes }),
-              ...(changed.exercises && { exercises: check.exercises }),
+              ...(changed.exercises && {
+                exercises: check.exercises,
+                rightSides: check.rightSides,
+              }),
             })
           : createRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
@@ -406,6 +415,7 @@ export default function RoutineEditorScreen() {
               weekdays: draft.weekdays,
               notes: check.notes,
               exercises: check.exercises,
+              rightSides: check.rightSides,
             }),
       );
       leavingNow = true;
@@ -748,6 +758,16 @@ export default function RoutineEditorScreen() {
               changeExercise({
                 ...target,
                 sets: changeSetType(target.sets, shownSheet.setKey, type),
+              });
+            }}
+            canSplit={
+              setFields(items.get(target.exerciseId)?.kind ?? "weightReps").reps
+            }
+            onSplit={(split) => {
+              closeSheet();
+              changeExercise({
+                ...target,
+                sets: splitSets(target.sets, shownSheet.setKey, split),
               });
             }}
             onRemove={() => {

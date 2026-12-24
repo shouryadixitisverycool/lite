@@ -2326,6 +2326,7 @@ const useStyles = themedStyles((c, dark) => ({
   openHead: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 12,
     paddingLeft: 16,
     paddingRight: 4,
     paddingTop: 8,

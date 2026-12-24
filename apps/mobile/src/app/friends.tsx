@@ -61,6 +61,7 @@ import {
   reactionSummary,
   setsLabel,
   setValueLabel,
+  spokenSetValue,
   trainingNowLabel,
   whenLabel,
 } from "@/friends/logic";
@@ -478,13 +479,15 @@ function PrRows({
       ? (nameOf(exerciseId) ?? "Unknown exercise")
       : null;
     const value = setValueLabel(set, unit);
-    const label = [exercise, value].filter(Boolean).join(" ");
+    const label = [exercise, spokenSetValue(set, unit)]
+      .filter(Boolean)
+      .join(" ");
     const summary = reactions(list);
     return (
       <View key={set.id}>
         <View style={styles.prRow}>
           {/* The name gives way before the numbers, which are the point. */}
-          <Text style={styles.prText}>
+          <Text style={styles.prText} accessibilityLabel={`New best ${label}`}>
             New best {exercise}
             {value ? <Text style={styles.prValue}> {value}</Text> : null}
           </Text>

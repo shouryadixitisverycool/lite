@@ -261,7 +261,7 @@ async function seedPreviewRoutines(
       [day(0), day(1), day(2), day(3), day(4), day(5), day(6)],
       ["Plank"],
     ],
-    ["Travel", null, [], ["Dumbbell Bench Press"]],
+    ["Travel", null, [], ["Dumbbell Bench Press", "Dumbbell Bicep Curl"]],
   ];
   for (const [i, [name, folder, weekdays, exercises]] of routines.entries())
     await tx.upsertRoutine({
@@ -272,7 +272,17 @@ async function seedPreviewRoutines(
       folderId: folder,
       position: i,
       weekdays: weekdays.sort((a, b) => a - b),
-      rightSides: [],
+      // The curls are split, with a weaker right.
+      rightSides: exercises.includes("Dumbbell Bicep Curl")
+        ? [1, 2, 3].map((setNumber) => ({
+            exerciseId: exerciseId("Dumbbell Bicep Curl"),
+            setNumber,
+            weightG: 15_000,
+            reps: 10,
+            rightWeightG: 12_500,
+            rightReps: 10,
+          }))
+        : [],
       notes: null,
       exercises: exercises.map((e) => ({
         exerciseId: exerciseId(e),
@@ -281,8 +291,13 @@ async function seedPreviewRoutines(
         notes: null,
         sets: [1, 2, 3].map(() => ({
           type: "normal",
-          weightG: e === "Plank" ? null : 60_000,
-          reps: e === "Plank" ? null : 8,
+          weightG:
+            e === "Plank"
+              ? null
+              : e === "Dumbbell Bicep Curl"
+                ? 15_000
+                : 60_000,
+          reps: e === "Plank" ? null : e === "Dumbbell Bicep Curl" ? 10 : 8,
           durationS: e === "Plank" ? 60 : null,
           distanceM: null,
         })),

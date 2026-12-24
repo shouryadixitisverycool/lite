@@ -94,14 +94,20 @@ export function SetTypeActions({
   exercise,
   setKey,
   name,
+  canSplit,
   onPick,
+  onSplit,
   onRemove,
   onClose,
 }: {
   exercise: DraftExercise;
   setKey: string;
   name: string;
+  /** Counted in reps. A drop set stays even all the same. */
+  canSplit: boolean;
   onPick: (type: string) => void;
+  /** For this set and the later ones. */
+  onSplit: (split: boolean) => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -118,6 +124,16 @@ export function SetTypeActions({
           selected: set.type === t,
           onPress: () => onPick(t),
         })),
+        ...(canSplit && set.type !== "drop"
+          ? [
+              {
+                label: set.split
+                  ? "Join left and right"
+                  : "Split left and right",
+                onPress: () => onSplit(!set.split),
+              },
+            ]
+          : []),
         { label: "Remove set", destructive: true, onPress: onRemove },
       ]}
     />

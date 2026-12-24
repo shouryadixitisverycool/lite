@@ -1,6 +1,10 @@
 export * from "./copy-workout.ts";
 export * from "./finish-workout.ts";
 export * from "./order.ts";
+export {
+  buildRightSides,
+  createRightSideReader,
+} from "./planned-sides.ts";
 export * from "./pr-detection.ts";
 export * from "./previous-performance.ts";
 export * from "./routines.ts";
