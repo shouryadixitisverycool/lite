@@ -1,76 +1,78 @@
-<p align="center"><img src="assets/icon.png" width="128" alt="lite icon"></p>
+<p align="center"><img src="assets/icon.png" width="128" alt="lite app icon"></p>
 
 # lite
 
-A gym tracker for you and your friends. You log workouts, see when your friends are training, and get a nudge when someone hits a PR. There's no public feed, no subscription and no paywall. You run the server yourself.
+lite is a self-hosted gym tracker for small groups of friends. Log workouts offline on your phone, see who is training right now, and cheer each other on when someone hits a PR. There is no subscription and no public feed. Your group runs its own server and controls who joins.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/workout-dark.webp">
-    <img src="docs/images/workout-light.webp" width="24%" alt="A workout with a loaded barbell, the plates to pick from, and 70 kg for 8 reps">
+    <img src="docs/images/workout-light.webp" width="24%" alt="Workout screen showing Barbell Bench Press with a 3D barbell loaded to 70 kg, selectable plates, a rep picker, and rest presets">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/friends-dark.webp">
-    <img src="docs/images/friends-light.webp" width="24%" alt="Friends as 3D figures, two of them in the middle of a lift, with comments and reactions below">
+    <img src="docs/images/friends-light.webp" width="24%" alt="Friends screen showing 3D figures for four friends, two mid-lift with worked muscles highlighted, plus recent comments and reactions">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/friend-dark.webp">
-    <img src="docs/images/friend-light.webp" width="24%" alt="A friend's page with their streak, the muscles they trained lately and their last 90 days">
+    <img src="docs/images/friend-light.webp" width="24%" alt="Friend profile showing recently worked muscles, a 16-week streak, a 90-day activity grid, and all-time lift totals">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/achievements-dark.webp">
-    <img src="docs/images/achievements-light.webp" width="24%" alt="Achievements for streaks, workouts, total weight and lifts">
+    <img src="docs/images/achievements-light.webp" width="24%" alt="Achievements screen showing the next milestone at 100 kg Squat and earned badges for streaks, workouts, total weight lifted, and lifts">
   </picture>
 </p>
 
-## What it does
+## Features
 
-**Logging**
+### Logging workouts
 
-- Load a 3D bar by tapping plates, or pick up a dumbbell or kettlebell from the rack. You can tell the app which bars and plates your gym has.
-- Mark warm-up and failure sets, and log drop sets as part of the set they follow.
-- Each exercise shows what you did last time and keeps your note for the next workout.
-- The rest timer runs in a notification and vibrates when it ends, also with the app closed.
-- Every set is saved on your phone first, so logging works without a connection. The app syncs when it has one.
-- Pick from about 900 exercises or add your own, and plan routines in folders and by weekday.
-- Import your history from a Hevy CSV export.
+- **3D weight loading.** Load plates onto a barbell or EZ bar, grab a dumbbell or kettlebell off the rack, or move the pin on a cable or machine stack. You can set the exact bars and plates your gym carries in Settings.
+- **Set types and timed holds.** Mark warm-up and failure sets, attach drop sets under the set they follow, and time holds like planks with the built-in stopwatch.
+- **Last session and exercise notes.** Each exercise displays what you did last time and carries your personal note forward to the next workout.
+- **Background rest timer.** The countdown runs in an Android notification and vibrates when time runs out, even after you close the app.
+- **Offline first.** Every set saves to SQLite on your phone first, so dead gym Wi-Fi never gets in the way. The app syncs pending changes once your connection returns.
+- **Exercises, routines, and Hevy import.** Pick from 897 built-in exercises or add custom ones. Organize routines in folders, schedule them by weekday, and import past training history from a Hevy CSV export.
 
-**Friends**
+### Training with friends
 
-- See who's training now and what they're lifting.
-- React to a set or a workout, and leave comments.
-- Compare lifts, and check the leaderboards and your group's month.
-- Keep one workout private, or all of them. Your friends' phones never receive a private one.
-- Join with one invite link that has the server and the code in it.
+- **Live gym floor.** See which friends are lifting right now and follow their current workout as they log sets.
+- **Reactions and comments.** React to a whole workout or a single set, and leave short comments.
+- **Comparisons and group recaps.** Compare lifts against a friend, browse group leaderboards, and look back at your group's month together.
+- **Privacy controls.** Keep a single workout private, or make workouts private by default in Settings. The server never sends private workouts to friends' phones.
+- **One-link invites.** Join a server through one invite link that fills in both the server address and the single-use invite code.
+- **Optional Android push alerts.** When your server has Firebase configured, friends can receive alerts for started workouts, finished workouts, PRs, reactions, and comments.
 
-**Progress**
+### Progress
 
-- Records, streaks, achievements, and a recap of each month and year.
+Track personal records, weekly streaks, and milestone achievements, and read monthly and yearly recaps of your training.
 
-## Get the app
+## Installing the app
 
-lite runs on Android phones with a 64-bit ARM chip, which is nearly all recent ones. Download `lite-<version>-arm64.apk` from the newest `app-v…` [release](https://github.com/shouryadixitisverycool/lite/releases) and open it on your phone. To update, install the new one over it. Your workouts stay.
+lite runs on Android phones with a 64-bit ARM processor, which covers almost every modern Android device. Download `lite-<version>-arm64.apk` from the newest `app-v*` release on the [Releases](https://github.com/shouryadixitisverycool/lite/releases) page and open it on your phone. Android asks you to allow installs from your browser or file manager the first time. To update later, install the newer APK over the existing one. Your local workout history stays intact.
 
-You need an account on a lite server. Ask the friend who runs yours for an invite link, or run one yourself.
+You need an account on a lite server to sign in. Ask whoever hosts your group's server for an invite link, or set up your own server using the guide below.
 
-The app is in active development, and a small group of friends uses it. There's no iPhone release yet. There's no watch app either, but the phone's side of one is in the code.
+A small group of friends uses lite every day, and development is still active. There is no iPhone release yet. There is no Wear OS watch app either, though the shared relay logic for one lives in `packages/core/src/watch`.
 
-## Run a server
+## Running your own server
 
-Follow [deploy/README.md](deploy/README.md). You download a compose file and run a released image, so you don't need this repo. A cheap VPS with 1 GB of RAM or a Raspberry Pi 4 is enough. The guide also covers updates, backups and phone notifications, which need a free Firebase project.
+Follow [deploy/README.md](deploy/README.md) to host a server for your group. You download a Docker Compose file and pull a prebuilt image, so you do not need to clone this repository or install build tools. Once the server is running, generate the first sign-up invite code with `docker compose exec server /lite-server admin invite` as shown in [server/README.md](server/README.md#first-account).
 
-Update the server before the app. A newer app still syncs with a slightly older server, and holds back what that server doesn't know until you update it.
+A VPS with 1 GB of RAM or a Raspberry Pi 4 or 5 running a 64-bit OS is enough for the server and PostgreSQL. The deployment guide also covers HTTPS with Caddy, reverse proxies, updates, automated daily backups, restores, and optional Android push notifications through a free Firebase project.
 
-## Work on lite
+Update the server before updating the app. A newer app still syncs with an older server down to its minimum supported protocol version and queues unsupported changes on the phone until the server catches up. Below that floor, the app stops syncing until you update the server.
 
-| Folder | What's in it |
+## Working on the code
+
+| Folder | What lives here |
 |---|---|
-| [`apps/mobile`](apps/mobile) | The phone app, in Expo and React Native |
-| [`packages/core`](packages/core) | The rules for sets, records and sync, in plain TypeScript |
-| [`server`](server) | The server, in Go with PostgreSQL |
-| [`tests/e2e`](tests/e2e) | Tests that run several phones against a real server |
+| [`apps/mobile`](apps/mobile) | Expo and React Native phone app |
+| [`packages/core`](packages/core) | Plain TypeScript domain logic for sets, records, SQLite storage, and sync |
+| [`server`](server) | Go API server and PostgreSQL migrations |
+| [`tests/e2e`](tests/e2e) | Cross-stack sync and chaos tests running simulated devices against a real server |
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, [docs/sync-protocol.md](docs/sync-protocol.md) how phones and the server talk, and [docs/UI.md](docs/UI.md) how the app should look and behave.
+Start with [docs/sync-protocol.md](docs/sync-protocol.md) for the wire contract and [docs/UI.md](docs/UI.md) for how screens behave. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) keeps the early architecture draft from the start of the project, and [docs/push-notifications.md](docs/push-notifications.md) explains how Firebase alerts work.
 
 ### Server
 
@@ -80,26 +82,32 @@ docker compose up -d --build
 curl localhost:8080/v1/meta
 ```
 
-Details in [server/README.md](server/README.md).
+Read [server/README.md](server/README.md) to run the Go binary locally without Docker, generate the first admin invite code, configure environment variables, or run the Go test suite.
 
 ### App and shared code
 
-The TypeScript code is a pnpm workspace (`apps/*`, `packages/*`). Shared logic lives in `packages/core` (`@lite/core`). It runs in plain Node, and the app bundles the same source, so core can't use React, Expo or Node built-ins. You need Node 24 or later.
+The TypeScript workspace uses pnpm across `apps/*` and `packages/*` and requires Node 24 or later. Shared logic lives in `packages/core`, imported as `@lite/core`. Plain Node runs it directly for tests, and the mobile app bundles the same source, so non-test code in `packages/core` cannot import React, Expo, or Node built-ins.
 
 ```sh
-corepack enable   # pnpm then runs the version pinned in package.json
+corepack enable   # uses the pnpm version pinned in package.json
 pnpm i
 pnpm --filter @lite/core test
 pnpm --filter @lite/mobile web   # then open http://localhost:8081/?preview=1
 ```
 
-The last command runs the app in your browser with sample data, without a server or an emulator. The screenshots above come from it. For an Android build, see [apps/mobile/README.md](apps/mobile/README.md).
+Node 25 and later do not ship corepack, so run `npm i -g corepack` first on those versions.
 
-Node 25 and later don't ship corepack. On those, run `npm i -g corepack` first.
+Opening `http://localhost:8081/?preview=1` runs the app in your browser with seeded sample data and an in-memory database, without a server or an emulator. The screenshots at the top come from web preview. Web preview is for UI inspection only and cannot run live server sync, so testing against a local server requires an Android emulator or device. See [apps/mobile/README.md](apps/mobile/README.md) for Android builds.
 
-`pnpm typecheck`, `pnpm lint` and `pnpm test` run across the whole workspace. `pnpm format` fixes formatting.
+Root workspace scripts:
 
-`@lite/core` has no build step. Its `exports` point at `src/index.ts`, and its relative imports end in `.ts`. A package that imports it must extend `tsconfig.base.json`, which sets `allowImportingTsExtensions` and the strict flags (including `erasableSyntaxOnly`, so no enums). An Expo app can extend both: `"extends": ["expo/tsconfig.base", "../../tsconfig.base.json"]`.
+- `pnpm typecheck`, `pnpm lint`, and `pnpm test` check types, lint, and run Vitest tests across the workspace.
+- `NODE_OPTIONS=--max-old-space-size=8192 pnpm test:render` runs the Jest render tests in `apps/mobile`, which need more than Node's default 4 GB heap.
+- `pnpm format` runs `biome check --write` to fix formatting, import order, and safe lint issues.
+
+`tests/e2e` sits outside the pnpm workspace with its own lockfile. See [tests/e2e/README.md](tests/e2e/README.md) to run it against PostgreSQL.
+
+`@lite/core` has no build step. Its `exports` point to `src/index.ts`, and relative imports inside it keep their `.ts` extensions. Any package that imports `@lite/core` must extend `tsconfig.base.json`, which turns on `allowImportingTsExtensions` and strict checks including `erasableSyntaxOnly`, so TypeScript enums are not allowed. An Expo package can extend both configs with `"extends": ["expo/tsconfig.base", "../../tsconfig.base.json"]`.
 
 ## License
 
