@@ -25,6 +25,7 @@ export const glyphs = {
   keyboard_arrow_down: 0xe313,
   keyboard_arrow_up: 0xe316,
   light_mode: 0xe518,
+  link: 0xe250,
   lock: 0xe899,
   mood: 0xea22,
   more_horiz: 0xe5d3,

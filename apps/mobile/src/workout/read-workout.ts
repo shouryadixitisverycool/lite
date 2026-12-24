@@ -1,13 +1,11 @@
-import type { SetSide, Sides, SqlDatabase, Uuid } from "@lite/core";
+import type { Sides, SplitFields, SqlDatabase, Uuid } from "@lite/core";
 import { type LastSet, readLastTime } from "./last-time";
-import type { SetTime, WeightReps } from "./logic";
+import type { SetTime } from "./logic";
 
-export type SetRow = WeightReps &
+export type SetRow = SplitFields &
   SetTime & {
     id: Uuid;
     type: string;
-    /** Null for an even set. */
-    side: SetSide | null;
     completedAt: string | null;
     /** The PRs this set holds right now. Recomputes change them; only a live tap celebrates. */
     prKinds: string[];
@@ -92,6 +90,7 @@ export async function readActiveWorkout(
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
   >(
     `SELECT id, entry_id AS entryId, type, side, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
+       other_weight_g AS otherWeightG, other_reps AS otherReps, other_completed_at AS otherCompletedAt,
        pr_kinds_json AS prKinds
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],

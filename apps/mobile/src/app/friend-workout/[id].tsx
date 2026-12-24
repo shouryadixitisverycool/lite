@@ -56,6 +56,7 @@ import {
   type ReactionSummary,
   reactionSummary,
   setValueLabel,
+  spokenSetValue,
   whenLabel,
 } from "@/friends/logic";
 import {
@@ -74,6 +75,7 @@ import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
+import { SetValue } from "@/workout/set-value";
 
 // Keeps elapsed time current while the friend trains. Sets arrive through sync, not this clock.
 const LIVE_CLOCK_MS = 30_000;
@@ -415,7 +417,9 @@ function LatestSet({
     >
       <Text role="small">Latest set</Text>
       <Text role="heading">{lift.exercise.name}</Text>
-      {value ? <Text>{value}</Text> : null}
+      {value ? (
+        <Text accessibilityLabel={spokenSetValue(lift.set, unit)}>{value}</Text>
+      ) : null}
     </FriendPanel>
   );
 }
@@ -545,7 +549,6 @@ function EntryCard({
       </Text>
       {notes && <Note text={notes} />}
       {entry.sets.map(({ set }, i) => {
-        const value = setValueLabel(set, unit);
         const label = labels[i] ?? "Set";
         const rpe = rpeLabel(set.rpe);
         const pr = set.prKinds.length > 0;
@@ -559,13 +562,15 @@ function EntryCard({
                 </Text>
               </View>
               <View style={styles.setBody}>
-                <Text role="value">{value || "Done"}</Text>
+                <SetValue set={set} unit={unit} />
                 {pr && <PrMark />}
                 {rpe && <Text role="small">{rpe}</Text>}
               </View>
               {(pr || summary.count > 0) && (
                 <ReactionChip
-                  label={[name, value, pr && "PR"].filter(Boolean).join(" ")}
+                  label={[name, spokenSetValue(set, unit), pr && "PR"]
+                    .filter(Boolean)
+                    .join(" ")}
                   summary={summary}
                   open={open === set.id}
                   onPress={() => setOpen(open === set.id ? null : set.id)}

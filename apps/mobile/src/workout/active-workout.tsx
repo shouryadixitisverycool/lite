@@ -3,6 +3,7 @@ import {
   type RestPhase,
   type RestTimer,
   restState,
+  type SideName,
   type Uuid,
 } from "@lite/core";
 import { useKeepAwake } from "expo-keep-awake";
@@ -33,6 +34,7 @@ import {
   setStartAlarm,
   showRestNotification,
 } from "@/ui/rest-notification";
+import { isDone } from "./parts";
 import { readActiveWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
 import {
@@ -43,9 +45,16 @@ import {
 } from "./rest-settings";
 import {
   applyRestChange,
-  loadRest,
-  type SavedRest,
-  saveRest,
+  changeMain,
+  endRests,
+  loadRests,
+  NO_RESTS,
+  passRests,
+  restsAfterLog,
+  type SavedRests,
+  saveRests,
+  splitRests,
+  turnTo,
 } from "./saved-rest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
 import {
@@ -65,23 +74,46 @@ export interface RunningWorkout {
   openSetIds: ReadonlySet<Uuid>;
 }
 
+/** The set a rest is after. */
+interface RestingSet {
+  entryId: Uuid;
+  id: Uuid;
+  side: SideName | null;
+  /** The side you do next in this exercise, if that's one. */
+  upNext: SideName | null;
+  /** "Bench press, set 2", for the lock screen. */
+  label: string;
+}
+
+export interface OtherRest {
+  entryId: Uuid | null;
+  side: SideName;
+  timer: RestTimer;
+}
+
 interface ActiveWorkoutState {
   /** Undefined until the first read lands. */
   workout: RunningWorkout | null | undefined;
   refresh(): Promise<void>;
-  /** The rest timer lives here, so it keeps counting while you're off the workout screen. */
+  /** The rest timer lives here, so it keeps counting while you're off the workout screen. With a rest on each side, it's the one of the side you do next. */
   rest: RestTimer | null;
   /** The set that started `rest`. Null without a rest, or when a preset started it. */
   restSetId: Uuid | null;
-  /** Starts, moves or ends (null) the rest of `workoutId`. Starts none while rests are off. `set` is the set that starts it. Without one, the rest keeps its set. */
-  setRest(
-    workoutId: Uuid,
-    timer: RestTimer | null,
-    set?: { id: Uuid; label?: string },
-  ): void;
-  /** Ends the rest if this set started it. */
-  endRestOf(setId: Uuid): void;
-  /** The rest this set started now belongs to another one, for when it's deleted. */
+  /** The side that rests in `rest`. Null for an even set. */
+  restSide: SideName | null;
+  /** The side you don't do next, while it rests. It can rest alone, after your first set on one side. */
+  otherRest: OtherRest | null;
+  /** Ends the rests you had and starts one, after a set you logged. Starts none without a timer or while rests are off. */
+  logRest(workoutId: Uuid, timer: RestTimer | null, set: RestingSet): void;
+  /** Moves or ends (null) `rest`, or starts one when nothing rests. */
+  changeRest(workoutId: Uuid, timer: RestTimer | null): void;
+  /** Ends every rest. */
+  clearRests(): void;
+  /** You turned to this side of an exercise, so its rest is the one you wait for. */
+  turnRestTo(entryId: Uuid, side: SideName): void;
+  /** Ends the rests this set started, or only the one of a side. */
+  endRestOf(setId: Uuid, side?: SideName | null): void;
+  /** The rests this set started now belong to another one, for when it's deleted. */
   passRestOn(setId: Uuid, to: Uuid): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
   stopwatch: Stopwatch | null;
@@ -97,6 +129,13 @@ interface ActiveWorkoutState {
   setExerciseRest(exerciseId: Uuid, seconds: number | null): void;
 }
 
+const REST_SIDES = [null, "left", "right"] as const;
+
+/** What Stop and "+1 min" did on each side's notification. */
+const readRestChanges = () =>
+  REST_SIDES.map(readRestChange).filter((c) => c !== null);
+
+type RestsChange = (now: SavedRests) => SavedRests;
 type SettingsChange = (current: RestSettings) => Partial<RestSettings>;
 
 const Context = createContext<ActiveWorkoutState | null>(null);
@@ -134,9 +173,14 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [workout, setWorkout] = useState<RunningWorkout | null | undefined>(
     undefined,
   );
-  const [savedRest, setSavedRest] = useState<SavedRest | null>(null);
+  const [savedRests, setSavedRests] = useState(NO_RESTS);
   // The same, before the next render: a set's save can end after the next set started its rest.
-  const latestRest = useRef<SavedRest | null>(null);
+  const latestRests = useRef(NO_RESTS);
+  /**
+   * Changes from before the read landed, to go on top of what it finds. They save together with it,
+   * so a rest it hasn't read yet stays on disk. Null once it has.
+   */
+  const earlyRests = useRef<RestsChange[] | null>([]);
   // Null until read. A choice made before the read lands wins over it.
   const [savedDirection, setSavedDirection] = useState<RestDirection | null>(
     null,
@@ -160,12 +204,20 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         (d) => setSavedDirection((current) => current ?? d),
         () => {}, // Unreadable: it counts down, as by default.
       ),
-      loadRest(Date.now(), readRestChange()).then(
+      loadRests(Date.now(), readRestChanges()).then(
         (r) => {
-          latestRest.current ??= r;
-          setSavedRest(latestRest.current);
+          const early = earlyRests.current ?? [];
+          earlyRests.current = null;
+          latestRests.current = early.reduce((now, change) => change(now), r);
+          setSavedRests(latestRests.current);
+          if (early.length > 0) saveRests(latestRests.current).catch(() => {});
         },
-        () => {}, // Unreadable: no rest.
+        () => {
+          // Unreadable: only the rests from since then.
+          const early = earlyRests.current ?? [];
+          earlyRests.current = null;
+          if (early.length > 0) saveRests(latestRests.current).catch(() => {});
+        },
       ),
     ]).then(([settings]) => {
       // Last, so a change from Settings always finds the saved rest it may have to end.
@@ -179,65 +231,77 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       () => {}, // Unreadable: no stopwatch.
     );
   }, []);
-  const setRest = useCallback(
+  const changeRests = useCallback((change: RestsChange) => {
+    const now = latestRests.current;
+    earlyRests.current?.push(change);
+    // Checked here because a set's save can end after rests were turned off.
+    const next = latestSettings.current?.on === false ? NO_RESTS : change(now);
+    if (next === now) return Promise.resolve();
+    latestRests.current = next;
+    setSavedRests(next);
+    return earlyRests.current ? Promise.resolve() : saveRests(next);
+  }, []);
+  // Failing only means a restart forgets this rest, not worth an alert mid-set.
+  const updateRests = useCallback(
+    (change: RestsChange) => void changeRests(change).catch(() => {}),
+    [changeRests],
+  );
+  const logRest = useCallback(
     (
       workoutId: Uuid,
       timer: RestTimer | null,
-      set?: { id: Uuid; label?: string },
-    ) => {
-      // A rest of a workout that ended on another device can still be here.
-      const last =
-        latestRest.current?.workoutId === workoutId ? latestRest.current : null;
-      // Checked here because a set's save can end after rests were turned off.
-      const off = latestSettings.current?.on === false;
-      const next =
-        off || !timer
-          ? null
-          : {
-              workoutId,
-              setId: set?.id ?? last?.setId ?? null,
-              timer,
-              label: set?.label ?? last?.label,
-            };
-      latestRest.current = next;
-      setSavedRest(next);
-      // Failing only means a restart forgets this rest, not worth an alert mid-set.
-      saveRest(next).catch(() => {});
-    },
-    [],
+      { id: setId, upNext, ...set }: RestingSet,
+    ) =>
+      updateRests((now) =>
+        restsAfterLog(now, { ...set, workoutId, setId, timer }, upNext),
+      ),
+    [updateRests],
   );
-  // Stop and "+1 min" on the notification, also from while the app was closed.
+  const changeRest = useCallback(
+    (workoutId: Uuid, timer: RestTimer | null) =>
+      updateRests((now) =>
+        changeMain(
+          // Rests of a workout that ended on another device can still be here.
+          now.rests.every((r) => r.workoutId === workoutId) ? now : NO_RESTS,
+          workoutId,
+          timer,
+        ),
+      ),
+    [updateRests],
+  );
+  const clearRests = useCallback(
+    () => updateRests(() => NO_RESTS),
+    [updateRests],
+  );
+  const turnRestTo = useCallback(
+    (entryId: Uuid, side: SideName) =>
+      updateRests((now) => turnTo(now, entryId, side)),
+    [updateRests],
+  );
+  // Stop and "+1 min" on a notification, also from while the app was closed.
   useEffect(() => {
     if (!restLoaded) return;
     const apply = () => {
-      const change = readRestChange();
-      if (!change) return;
-      const next = applyRestChange(latestRest.current, change);
-      latestRest.current = next;
-      setSavedRest(next);
-      // Only once it's saved, or a restart in between would bring the old rest back.
-      saveRest(next).then(
-        () => acknowledgeRestChange(change),
+      const changes = readRestChanges();
+      if (changes.length === 0) return;
+      // Only once they're saved, or a restart in between would bring the old rests back. Always a
+      // new object, because the read at the start already has the change and saved nothing.
+      changeRests((now) => ({ ...changes.reduce(applyRestChange, now) })).then(
+        () => changes.forEach(acknowledgeRestChange),
         () => {},
       );
     };
     apply();
     return onRestChange(apply);
-  }, [restLoaded]);
+  }, [restLoaded, changeRests]);
   const endRestOf = useCallback(
-    (setId: Uuid) => {
-      const current = latestRest.current;
-      if (current?.setId === setId) setRest(current.workoutId, null);
-    },
-    [setRest],
+    (setId: Uuid, side?: SideName | null) =>
+      updateRests((now) => endRests(now, setId, side)),
+    [updateRests],
   );
   const passRestOn = useCallback(
-    (setId: Uuid, to: Uuid) => {
-      const current = latestRest.current;
-      if (current?.setId === setId)
-        setRest(current.workoutId, current.timer, { id: to });
-    },
-    [setRest],
+    (setId: Uuid, to: Uuid) => updateRests((now) => passRests(now, setId, to)),
+    [updateRests],
   );
   const setStopwatch = useCallback((next: Stopwatch | null) => {
     setSavedStopwatch(next);
@@ -263,13 +327,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       };
       latestSettings.current = next;
       setSavedSettings(next);
-      if (!next.on && latestRest.current)
-        setRest(latestRest.current.workoutId, null);
+      if (!next.on) clearRests();
       saveRestSettings(next).catch((e: unknown) =>
         notify("Couldn't save the rest timer setting", String(e)),
       );
     },
-    [setRest],
+    [clearRests],
   );
   const setRestSettings = useCallback(
     (change: Partial<RestSettings>) => changeSettings(() => change),
@@ -291,9 +354,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     for (const change of earlySettings.current.splice(0))
       changeSettings(change);
     // A set logged before the read landed started one, though rests are off.
-    if (!latestSettings.current?.on && latestRest.current)
-      setRest(latestRest.current.workoutId, null);
-  }, [restLoaded, setRest, changeSettings]);
+    if (!latestSettings.current?.on) clearRests();
+  }, [restLoaded, clearRests, changeSettings]);
   // Until they're read, the notification keeps the ones it has. Only on a change of these four, because it ends a ring.
   const { sound, vibration, longVibration, keepRinging } = restSettings;
   useEffect(() => {
@@ -314,9 +376,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
                 startedAt: v.startedAt,
                 openSetIds: new Set(
                   v.entries.flatMap((e) =>
-                    e.sets
-                      .filter((s) => s.completedAt === null)
-                      .map((s) => s.id),
+                    e.sets.filter((s) => !isDone(s)).map((s) => s.id),
                   ),
                 ),
               },
@@ -336,11 +396,21 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       }),
     [app, refresh],
   );
-  // A workout that ended, here or on another device, takes its rest with it,
+  // A workout that ended, here or on another device, takes its rests with it,
   // even when the same sync brought the next one.
-  const rest =
-    savedRest && savedRest.workoutId === workout?.id ? savedRest.timer : null;
-  const restSetId = rest ? (savedRest?.setId ?? null) : null;
+  const rests =
+    savedRests.rests[0]?.workoutId === workout?.id ? savedRests : NO_RESTS;
+  const { main, other } = useMemo(() => splitRests(rests), [rests]);
+  const rest = main?.timer ?? null;
+  const restSetId = main?.setId ?? null;
+  const restSide = main?.side ?? null;
+  const otherRest = useMemo(
+    () =>
+      other?.side
+        ? { entryId: other.entryId, side: other.side, timer: other.timer }
+        : null,
+    [other],
+  );
   const stopwatch =
     savedStopwatch && savedStopwatch.workoutId === workout?.id
       ? savedStopwatch
@@ -357,7 +427,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       refresh,
       rest,
       restSetId,
-      setRest,
+      restSide,
+      otherRest,
+      logRest,
+      changeRest,
+      clearRests,
+      turnRestTo,
       endRestOf,
       passRestOn,
       stopwatch,
@@ -373,7 +448,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       refresh,
       rest,
       restSetId,
-      setRest,
+      restSide,
+      otherRest,
+      logRest,
+      changeRest,
+      clearRests,
+      turnRestTo,
       endRestOf,
       passRestOn,
       stopwatch,
@@ -389,15 +469,23 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     <Context.Provider value={value}>
       {children}
       {/* Until both are read, a rest from before a restart keeps its alarm. */}
-      {restLoaded && workout !== undefined && (
-        <RestAlerts
-          timer={rest}
-          direction={restDirection}
-          label={savedRest?.label ?? ""}
-          haptics={restSettings.vibration}
-          keepScreenOn={restSettings.keepScreenOn}
-        />
-      )}
+      {restLoaded &&
+        workout !== undefined &&
+        REST_SIDES.map((side) => {
+          const mine = rests.rests.find((r) => r.side === side);
+          return (
+            <RestAlerts
+              key={side ?? "even"}
+              side={side}
+              upNext={mine === main}
+              timer={mine?.timer ?? null}
+              direction={restDirection}
+              label={mine?.label ?? ""}
+              haptics={restSettings.vibration}
+              keepScreenOn={restSettings.keepScreenOn}
+            />
+          );
+        })}
       <StopwatchAlerts
         stopwatch={stopwatch}
         targetHaptic={restSettings.vibration}
@@ -489,6 +577,8 @@ function StopwatchAlerts({
 }
 
 /**
+ * One for each side, and one for an even set.
+ *
  * Keeps the lock-screen notification and its alarm on this timer, on any screen,
  * and plays one haptic per phase change while the app is in front. When it isn't,
  * the alarm alerts instead. A new or adjusted timer, or a new direction, only
@@ -499,12 +589,17 @@ function StopwatchAlerts({
  * Signing out ends it in AppStoreProvider.
  */
 function RestAlerts({
+  side,
+  upNext,
   timer,
   direction,
   label,
   haptics,
   keepScreenOn,
 }: {
+  side: SideName | null;
+  /** You wait for this one. The other side only says when it's ready, not when its rest is over. */
+  upNext: boolean;
   timer: RestTimer | null;
   direction: RestDirection;
   label: string;
@@ -523,19 +618,29 @@ function RestAlerts({
 
   // Undefined until the first run, which also clears what an ended rest left on the lock screen.
   const shown = useRef<
-    | { timer: RestTimer; phase: RestPhase; direction: RestDirection }
+    | {
+        timer: RestTimer;
+        phase: RestPhase;
+        direction: RestDirection;
+        upNext: boolean;
+      }
     | null
     | undefined
   >(undefined);
   useEffect(() => {
     if (!timer || !phase) {
-      if (shown.current !== null) hideRestNotification();
+      if (shown.current !== null) hideRestNotification(side);
       shown.current = null;
       return;
     }
     const prev = shown.current;
     const phaseChanged = prev?.timer === timer && prev.phase !== phase;
-    if (prev?.timer === timer && !phaseChanged && prev.direction === direction)
+    if (
+      prev?.timer === timer &&
+      !phaseChanged &&
+      prev.direction === direction &&
+      prev.upNext === upNext
+    )
       return;
     // Something else re-rendered this in the background. The alarm announces the phase, maybe late.
     if (phaseChanged && inFrontSince.current === Number.POSITIVE_INFINITY)
@@ -543,26 +648,36 @@ function RestAlerts({
     const changedAt =
       phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
     const began = phaseChanged && changedAt >= inFrontSince.current;
-    shown.current = { timer, phase, direction };
-    const vibrates = showRestNotification(timer, direction, label, began);
-    if (began && haptics && !vibrates) Haptic.phase();
-  }, [timer, phase, direction, label, haptics, inFrontSince]);
+    shown.current = { timer, phase, direction, upNext };
+    const vibrates = showRestNotification(
+      timer,
+      direction,
+      label,
+      began,
+      side,
+      upNext,
+    );
+    const alerts = upNext || phase === "ready";
+    if (began && haptics && !vibrates && alerts) Haptic.phase();
+  }, [timer, phase, direction, label, haptics, inFrontSince, side, upNext]);
   // Coming back ends an alert that still rings, and sets the alarm again in case it may be exact now.
   useEffect(() => {
     if (!timer) return;
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active")
-        showRestNotification(timer, direction, label, false);
+        showRestNotification(timer, direction, label, false, side, upNext);
     });
     return () => sub.remove();
-  }, [timer, direction, label]);
+  }, [timer, direction, label, side, upNext]);
   // Over has no end, so there the screen may turn off.
-  return keepScreenOn && phase && phase !== "over" ? <ScreenOn /> : null;
+  return keepScreenOn && phase && phase !== "over" ? (
+    <ScreenOn tag={side ?? "rest"} />
+  ) : null;
 }
 
 /** Keeps the screen on while it's mounted. */
-function ScreenOn() {
+function ScreenOn({ tag }: { tag: string }) {
   // Browsers without a wake lock can't release one either.
-  useKeepAwake("rest", { suppressDeactivateWarnings: true });
+  useKeepAwake(tag, { suppressDeactivateWarnings: true });
   return null;
 }

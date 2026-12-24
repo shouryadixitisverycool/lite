@@ -5,21 +5,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The rest on the lock screen, what its buttons did that JS hasn't saved yet, and how it alerts. On
+ * One side's rest on the lock screen, what its buttons did that JS hasn't saved yet, and how it alerts. On
  * disk, so they outlive the process. Writes wait for the disk, because Android can end the process right after.
  */
-internal class RestStore(context: Context) {
+internal class RestStore(context: Context, side: Side) {
+  private val restKey = "rest" + side.keySuffix
+  private val changeKey = "change" + side.keySuffix
   private val prefs = context.getSharedPreferences("rest_timer", Context.MODE_PRIVATE)
 
   var state: RestState
-    get() = RestState(parse(prefs.getString("rest", null), ::restOf), parseChange(changeJson))
+    get() = RestState(parse(prefs.getString(restKey, null), ::restOf), parseChange(changeJson))
     set(value) {
       prefs.edit()
-        .putString("rest", value.rest?.let(::json))
-        .putString("change", value.change?.let(::json))
+        .putString(restKey, value.rest?.let(::json))
+        .putString(changeKey, value.change?.let(::json))
         .commit()
     }
 
+  /** The same for every side. */
   var alerts: AlertSettings
     get() = AlertSettings().let {
       AlertSettings(
@@ -39,7 +42,7 @@ internal class RestStore(context: Context) {
     }
 
   /** The change as JS gets it and hands it back in `acknowledge`. "" for none. */
-  val changeJson: String get() = prefs.getString("change", null).orEmpty()
+  val changeJson: String get() = prefs.getString(changeKey, null).orEmpty()
 
   fun parseChange(json: String): RestChange? = parse(json) {
     val ends = it.getJSONArray("knownEnds")
@@ -54,7 +57,9 @@ internal class RestStore(context: Context) {
     val t = json.getJSONArray("times")
     return Rest(
       t.getLong(0), t.getLong(1), t.getLong(2), t.getLong(3),
-      json.getBoolean("countUp"), json.getString("label")
+      json.getBoolean("countUp"), json.getString("label"),
+      // A rest from before there were sides has none.
+      json.optBoolean("upNext", true)
     )
   }
 
@@ -62,6 +67,7 @@ internal class RestStore(context: Context) {
     .put("times", JSONArray(listOf(rest.startedAt, rest.endsAt, rest.overAt, rest.goneAt)))
     .put("countUp", rest.countUp)
     .put("label", rest.label)
+    .put("upNext", rest.upNext)
     .toString()
 
   private fun json(change: RestChange) = JSONObject()

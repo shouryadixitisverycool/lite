@@ -27,10 +27,10 @@ const exercise = (name: string): Uuid => {
   return e.id;
 };
 
-/** One exercise: its sets as [kg, reps, rpe?, pr?], a superset number and a note. */
+/** One exercise: its sets as [kg, reps, rpe?, pr?, right?], a superset number and a note. A set with a `right` is split, and `kg` and `reps` are its left. */
 interface SeedEntry {
   exerciseId: Uuid;
-  sets: [number, number, (number | null)?, boolean?][];
+  sets: [number, number, (number | null)?, boolean?, [number, number]?][];
   superset?: number;
   notes?: string;
 }
@@ -65,6 +65,7 @@ export async function seedFakeFriends(
   const pushdown = exercise("Triceps Pushdown");
   const curl = exercise("Barbell Curl");
   const rdl = exercise("Romanian Deadlift");
+  const dbCurl = exercise("Dumbbell Bicep Curl");
 
   // Keeps the owners a pull brought. The next pull drops the fake ones again, since the server doesn't list them.
   const fake = [
@@ -278,6 +279,19 @@ export async function seedFakeFriends(
                   [65, 8],
                 ],
               },
+              // The latest one has split sets.
+              ...(i === 0
+                ? [
+                    {
+                      exerciseId: dbCurl,
+                      sets: [
+                        [12.5, 12],
+                        [15, 10, 7, false, [15, 8]],
+                        [17.5, 8, 9, true, [15, 9]],
+                      ] satisfies SeedEntry["sets"],
+                    },
+                  ]
+                : []),
             ]
           : [
               {
@@ -333,6 +347,13 @@ export async function seedFakeFriends(
               [45, 10],
             ],
           },
+          {
+            exerciseId: dbCurl,
+            sets: [
+              [8, 12, 7, false, [7, 12]],
+              [9, 10, 8, true, [8, 9]],
+            ],
+          },
         ],
       },
     );
@@ -370,7 +391,7 @@ export async function seedFakeFriends(
         syncError: false,
       };
       await tx.upsertEntry(entry);
-      for (const [i, [kg, reps, rpe, pr]] of e.sets.entries()) {
+      for (const [i, [kg, reps, rpe, pr, right]] of e.sets.entries()) {
         minute -= 3;
         const set: StoredWorkoutSet = {
           id: id(n++),
@@ -385,7 +406,14 @@ export async function seedFakeFriends(
           distanceM: null,
           rpe: rpe ?? null,
           completedAt: ago(Math.max(1, minute)),
-          ...EVEN_SET,
+          ...(right
+            ? {
+                side: "left" as const,
+                otherWeightG: Math.round(right[0] * 1000),
+                otherReps: right[1],
+                otherCompletedAt: ago(Math.max(1, minute - 1)),
+              }
+            : EVEN_SET),
           prKinds: pr ? ["weight"] : [],
           syncError: false,
         };

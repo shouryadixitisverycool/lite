@@ -35,12 +35,7 @@ import {
   UnpostedComments,
   useRevealPosted,
 } from "@/friends/comments";
-import {
-  durationLabel,
-  groupByEmoji,
-  reactedLabel,
-  setValueLabel,
-} from "@/friends/logic";
+import { durationLabel, groupByEmoji, reactedLabel } from "@/friends/logic";
 import {
   countLabel,
   groupSupersets,
@@ -80,6 +75,7 @@ import {
 } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
+import { SetValue } from "@/workout/set-value";
 import { SidesPill, SidesSheet } from "@/workout/sides";
 import { countsSides, exampleSet } from "@/workout/sides-logic";
 import {
@@ -753,7 +749,6 @@ function ExerciseBlock({
       </View>
       {notes && <Text role="small">{notes}</Text>}
       {entry.sets.map((set, i) => {
-        const value = setValueLabel(set, unit);
         const rpe = rpeLabel(set.rpe);
         const reactions = groupByEmoji(set.reactions);
         const pr = set.prKinds.length > 0;
@@ -773,19 +768,21 @@ function ExerciseBlock({
                 )}
                 <Text style={styles.cellText}>{label}</Text>
               </View>
-              <Text role="value">{value || "Done"}</Text>
-              {rpe && <Text role="small">{rpe}</Text>}
-              {reactions.length > 0 && (
-                <Text
-                  role="small"
-                  style={styles.setReactions}
-                  accessibilityLabel={reactedLabel(reactions)}
-                >
-                  {reactions
-                    .map((g) => `${g.emoji} ${g.names.join(", ")}`)
-                    .join("   ")}
-                </Text>
-              )}
+              <View style={styles.setBody}>
+                <SetValue set={set} unit={unit} />
+                {rpe && <Text role="small">{rpe}</Text>}
+                {reactions.length > 0 && (
+                  <Text
+                    role="small"
+                    style={styles.setReactions}
+                    accessibilityLabel={reactedLabel(reactions)}
+                  >
+                    {reactions
+                      .map((g) => `${g.emoji} ${g.names.join(", ")}`)
+                      .join("   ")}
+                  </Text>
+                )}
+              </View>
             </View>
           </View>
         );
@@ -873,7 +870,14 @@ const useStyles = themedStyles((c) => ({
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },
   cellText: { fontSize: 16, fontWeight: "600", color: c.onAccent },
-  setReactions: { flex: 1, textAlign: "right" },
+  setBody: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 12,
+  },
+  setReactions: { flexGrow: 1, flexShrink: 1, textAlign: "right" },
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   reaction: {
     flexDirection: "row",

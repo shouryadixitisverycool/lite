@@ -13,6 +13,7 @@ import {
   reactionSummary,
   setsLabel,
   setValueLabel,
+  spokenSetValue,
   trainingNowLabel,
   whenLabel,
 } from "./logic";
@@ -300,5 +301,26 @@ describe("setValueLabel", () => {
         "kg",
       ),
     ).toBe("100 kg × 5");
+  });
+  it("shows the logged sides of a split set, left first", () => {
+    const set = {
+      ...blank,
+      side: "right" as const,
+      weightG: 17_500,
+      reps: 7,
+      completedAt: "2026-12-20T10:00:00.000Z",
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: "2026-12-20T10:01:00.000Z",
+    };
+    expect(setValueLabel(set, "kg")).toBe("L 20 kg × 8 · R 17.5 kg × 7");
+    expect(spokenSetValue(set, "kg")).toBe("left 20 kg × 8, right 17.5 kg × 7");
+    // The left is still planned.
+    expect(setValueLabel({ ...set, otherCompletedAt: null }, "kg")).toBe(
+      "R 17.5 kg × 7",
+    );
+    expect(setValueLabel({ ...set, side: "leftOnly" }, "kg")).toBe(
+      "L 17.5 kg × 7",
+    );
   });
 });

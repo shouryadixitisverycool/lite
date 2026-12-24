@@ -40,6 +40,7 @@ import {
   elapsedLabel,
   reactionSummary,
   setValueLabel,
+  spokenSetValue,
   trainingNowLabel,
   whenLabel,
 } from "@/friends/logic";
@@ -576,12 +577,17 @@ function LiveCard({
           ? (nameOf(exerciseId) ?? "Unknown exercise")
           : null;
         const value = setValueLabel(set, unit);
-        const label = [exercise, value].filter(Boolean).join(" ");
+        const label = [exercise, spokenSetValue(set, unit)]
+          .filter(Boolean)
+          .join(" ");
         const summary = reactionSummary(reactions, selfId, profile.ownerNames);
         return (
           <View key={set.id}>
             <View style={styles.livePr}>
-              <Text style={styles.livePrText}>
+              <Text
+                style={styles.livePrText}
+                accessibilityLabel={`New best ${label}`}
+              >
                 New best {exercise}
                 {value ? (
                   <Text style={styles.livePrValue}> {value}</Text>

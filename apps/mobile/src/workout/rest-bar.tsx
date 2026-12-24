@@ -2,6 +2,7 @@ import {
   type RestDirection,
   type RestTimer,
   restState,
+  type SideName,
   startRest,
 } from "@lite/core";
 import { useEffect, useReducer, useState } from "react";
@@ -23,24 +24,38 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * The time is what's left, or with `direction` "up" the time since the set was
  * logged. Ready and over turn the strip solid accent.
  *
+ * While both sides of a split set rest, the big time is the side you do next. The
+ * other one is small, and tapping it swaps them. It can also rest alone, when
+ * the side you do next is free.
+ *
  * −15 and +15 move only this timer's end. The exercise's rest stays as it was,
  * so the next logged set rests for the usual time again.
  */
 export function RestBar(props: {
   timer: RestTimer | null;
+  /** The side that rests in `timer`. Null for an even set. */
+  side: SideName | null;
+  /** The side you don't do next, while it rests. */
+  other: { side: SideName; timer: RestTimer } | null;
   direction: RestDirection;
   onChange(timer: RestTimer | null): void;
+  /** You tapped the other side's time. */
+  onSwap(): void;
 }) {
   const styles = useStyles();
-  const { timer, direction, onChange } = props;
+  const { timer, side, other, direction, onChange } = props;
   const up = direction === "up";
   const state = useRestTick(timer, direction);
   const [presetsOpen, setPresetsOpen] = useState(false);
-  // Ready unmounts the sheet, so close it too or the next rest would reopen it.
+  // Ready unmounts the sheet, so close it too or the next rest would reopen it. The other side's
+  // rest isn't the one it was opened for.
   const phase = state?.phase;
-  useEffect(() => {
-    if (phase !== "resting") setPresetsOpen(false);
-  }, [phase]);
+  const forRest = phase === "resting" ? (side ?? "both") : null;
+  const [openedFor, setOpenedFor] = useState(forRest);
+  if (openedFor !== forRest) {
+    setOpenedFor(forRest);
+    setPresetsOpen(false);
+  }
   const pickPreset = (s: number) => {
     setPresetsOpen(false);
     const next = startRest(Date.now(), s);
@@ -48,8 +63,22 @@ export function RestBar(props: {
     onChange(timer ? { ...next, startedAt: timer.startedAt } : next);
   };
 
+  const small = (onAccent: boolean) =>
+    other && (
+      <SmallRest
+        side={other.side}
+        timer={other.timer}
+        direction={direction}
+        onAccent={onAccent}
+        onPress={props.onSwap}
+      />
+    );
+  const spokenSide = side ? `${SIDE_NAMES[side]}, ` : "";
+
   if (!timer || !state)
-    return (
+    return other ? (
+      <View style={styles.row}>{small(false)}</View>
+    ) : (
       <View style={styles.row}>
         {PRESETS.map((s) => (
           <View key={s} style={styles.grow}>
@@ -66,58 +95,81 @@ export function RestBar(props: {
 
   if (state.phase !== "resting") {
     const ready = state.phase === "ready";
-    return (
-      <View style={[styles.row, styles.inverted]}>
+    const label = (
+      <>
         <Text
           role="timer"
+          numberOfLines={1}
           style={styles.invertedText}
           accessibilityLabel={
-            up
+            spokenSide +
+            (up
               ? `${ready ? "Ready" : "Rest over"}, rested for ${state.label}`
               : ready
                 ? "Ready"
-                : `Rest over ${state.label}`
+                : `Rest over ${state.label}`)
           }
         >
+          {side && (
+            <Text style={[styles.letter, styles.invertedText]}>
+              {SIDE_LETTERS[side]}{" "}
+            </Text>
+          )}
           {ready && !up ? "0:00" : state.label}
         </Text>
         <Text style={[styles.grow, styles.invertedText]}>
           {ready ? "Ready" : "Rest over"}
         </Text>
-        <Pressable
-          haptic="tap"
-          style={styles.skip}
-          onPress={() => onChange(null)}
-          accessibilityRole="button"
-          accessibilityLabel="Skip rest"
-        >
-          <Text style={styles.skipText}>Skip</Text>
-        </Pressable>
+      </>
+    );
+    const skip = (
+      <Pressable
+        haptic="tap"
+        style={styles.skip}
+        onPress={() => onChange(null)}
+        accessibilityRole="button"
+        accessibilityLabel="Skip rest"
+      >
+        <Text style={styles.skipText}>Skip</Text>
+      </Pressable>
+    );
+    return other ? (
+      <View style={[styles.sides, styles.inverted]}>
+        <View style={[styles.times, styles.wraps]}>
+          {label}
+          {small(true)}
+        </View>
+        {skip}
+      </View>
+    ) : (
+      <View style={[styles.row, styles.inverted]}>
+        {label}
+        {skip}
       </View>
     );
   }
 
   const left = Math.max(0, timer.endsAt - Date.now());
   const elapsed = Math.min(1, Math.max(0, 1 - left / timer.readyMs));
-  return (
-    <View>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${elapsed * 100}%` }]} />
-      </View>
-      <View style={styles.row}>
-        <Pressable
-          haptic="tap"
-          feedback="dim"
-          style={styles.grow}
-          onPress={() => setPresetsOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`Resting ${up ? "for " : ""}${state.label}`}
-          accessibilityHint="Pick another rest"
-        >
-          <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
-            {state.label}
-          </Text>
-        </Pressable>
+  const time = (
+    <Pressable
+      haptic="tap"
+      feedback="dim"
+      style={styles.grow}
+      onPress={() => setPresetsOpen(true)}
+      accessibilityRole="button"
+      accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
+      accessibilityHint="Pick another rest"
+    >
+      <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
+        {side && <Text style={styles.letter}>{SIDE_LETTERS[side]} </Text>}
+        {state.label}
+      </Text>
+    </Pressable>
+  );
+  const buttons = (
+    <>
+      <View style={other && styles.grow}>
         <Button
           label="−15"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -125,6 +177,8 @@ export function RestBar(props: {
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, -15))}
         />
+      </View>
+      <View style={other && styles.grow}>
         <Button
           label="+15"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -132,6 +186,8 @@ export function RestBar(props: {
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, 15))}
         />
+      </View>
+      <View style={other && styles.grow}>
         <Button
           label="Skip"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -139,6 +195,27 @@ export function RestBar(props: {
           onPress={() => onChange(null)}
         />
       </View>
+    </>
+  );
+  return (
+    <View>
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${elapsed * 100}%` }]} />
+      </View>
+      {other ? (
+        <View style={styles.sides}>
+          <View style={styles.times}>
+            {time}
+            {small(false)}
+          </View>
+          <View style={styles.times}>{buttons}</View>
+        </View>
+      ) : (
+        <View style={styles.row}>
+          {time}
+          {buttons}
+        </View>
+      )}
       <Modal
         visible={presetsOpen}
         transparent
@@ -171,6 +248,40 @@ export function RestBar(props: {
   );
 }
 
+const SIDE_LETTERS: Record<SideName, string> = { left: "L", right: "R" };
+const SIDE_NAMES: Record<SideName, string> = { left: "Left", right: "Right" };
+
+/** The rest of the side you don't do next. Tapping it makes that side the next one. */
+function SmallRest(props: {
+  side: SideName;
+  timer: RestTimer;
+  direction: RestDirection;
+  /** It's on the solid accent strip. */
+  onAccent: boolean;
+  onPress(): void;
+}) {
+  const styles = useStyles();
+  const { side, direction } = props;
+  const state = useRestTick(props.timer, direction);
+  if (!state) return null;
+  const resting = state.phase === "resting";
+  const ink = props.onAccent && styles.invertedText;
+  return (
+    <Pressable
+      haptic="tick"
+      onPress={props.onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${SIDE_NAMES[side]}, ${resting ? `resting ${direction === "up" ? "for " : ""}${state.label}` : "ready"}`}
+      accessibilityHint="Does this side next"
+      style={[styles.small, props.onAccent && styles.smallOnAccent]}
+    >
+      <Text style={[styles.smallText, ink]} maxFontSizeMultiplier={BESIDE_TIME}>
+        {SIDE_LETTERS[side]} {resting ? state.label : "Ready"}
+      </Text>
+    </Pressable>
+  );
+}
+
 /** Moves only this timer's end. The ready window keeps its length. */
 export const shiftRest = (timer: RestTimer, s: number): RestTimer => ({
   ...timer,
@@ -197,6 +308,28 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 12,
   },
   grow: { flex: 1 },
+  // Two times don't fit beside the buttons, so those go under them.
+  sides: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  // On the narrowest phones the small time goes under the big one.
+  wraps: { flexWrap: "wrap" },
+  times: { flexDirection: "row", alignItems: "center", gap: 8 },
+  letter: { fontSize: 20, fontWeight: "600" },
+  small: {
+    marginLeft: "auto",
+    minHeight: 48,
+    minWidth: 48,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.secondary,
+  },
+  smallOnAccent: {
+    backgroundColor: "transparent",
+    borderWidth: 1.5,
+    borderColor: c.onAccent,
+  },
+  smallText: { fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
   track: { height: 6, backgroundColor: c.line },
   fill: { height: 6, backgroundColor: c.accent },
   inverted: { backgroundColor: c.accent, paddingTop: 18 },

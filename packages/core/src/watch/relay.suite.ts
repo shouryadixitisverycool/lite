@@ -1459,6 +1459,45 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
     });
 
+    it("goes through every drop of a split set, also when an earlier set is still open", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [second, drop] = [nth(rows, 1), nth(rows, 2)];
+      const lastDrop = "0193c8a1-0000-7000-8000-00000000d0d0";
+      await h.store.transaction(async (tx) => {
+        await h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" });
+        await h.writer.createSet(tx, lastDrop, {
+          workoutId: fx.workoutId,
+          entryId: must(await tx.getSet(drop)).entryId,
+          position: 3,
+          type: "drop",
+          weightG: 40_000,
+          reps: 8,
+        });
+      });
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      expect(upcoming()[0]).toEqual([3, undefined]);
+      await send(h.watch.done(fx.workoutId, drop, T(12)));
+      expect(upcoming()[0]).toEqual([4, undefined]);
+      await send(h.watch.done(fx.workoutId, lastDrop, T(13)));
+      expect(upcoming()).toEqual([[1, "left"]]);
+    });
+
+    it("goes back to a split set whose drop was logged first", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const drop = nth(rows, 2);
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, drop, T(10)));
+      expect(upcoming()).toEqual([
+        [2, "left"],
+        [1, "left"],
+      ]);
+    });
+
     it("ends the rests before a drop for good, also once an earlier set gets a side", async () => {
       const h = await harness();
       const { fx, rows, send } = await split(h);

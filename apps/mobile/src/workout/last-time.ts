@@ -1,9 +1,16 @@
-import type { SetSide, SqlDatabase, Uuid } from "@lite/core";
+import type { SplitFields, SqlDatabase, Uuid } from "@lite/core";
 import type { SetTime, WeightReps } from "./logic";
 
 /** A set of last time. */
 export type LastSet = WeightReps &
-  SetTime & { type: string; side: SetSide | null };
+  SetTime &
+  Pick<
+    SplitFields,
+    "side" | "otherWeightG" | "otherReps" | "otherCompletedAt"
+  > & {
+    type: string;
+    completedAt: string;
+  };
 
 /**
  * The owner's completed sets of `exerciseId` from the most recently started workout other than
@@ -20,7 +27,9 @@ export function readLastTime(
   beforeMs: number | null = null,
 ): Promise<(LastSet & { startedAtMs: number | null })[]> {
   return db.all<LastSet & { startedAtMs: number | null }>(
-    `SELECT type, side, weight_g AS weightG, reps, duration_s AS durationS,
+    `SELECT type, side, weight_g AS weightG, reps, completed_at AS completedAt,
+       other_weight_g AS otherWeightG, other_reps AS otherReps, other_completed_at AS otherCompletedAt,
+       duration_s AS durationS,
        (SELECT started_at_ms FROM workouts w WHERE w.id = sets.workout_id) AS startedAtMs
      FROM sets
      WHERE completed_at IS NOT NULL AND entry_id = (
