@@ -670,10 +670,9 @@ describe("active workout", () => {
       await open();
       await menu("Add exercise note");
       // Still typing when the page opens, so nothing has blurred.
-      await fireEvent.changeText(
-        await screen.findByLabelText(`${BENCH_NAME} note`),
-        "Seat 4",
-      );
+      const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
+      await fireEvent(typing, "focus");
+      await fireEvent.changeText(typing, "Seat 4");
       await fireEvent.press(screen.getByRole("button", { name: BENCH_NAME }));
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
@@ -688,7 +687,37 @@ describe("active workout", () => {
             .props.value,
         ).toBe("Seat 5"),
       );
+      // The field never blurred. Now it does, and mustn't bring Seat 4 back.
+      await fireEvent(screen.getByLabelText(`${BENCH_NAME} note`), "blur");
+      await screen.unmount();
+      expect(lasting()).toEqual({ text: "Seat 5" });
     });
+
+    it.each(["Finish", "Discard workout", "Remove exercise"])(
+      "is kept when %s comes with the keyboard still up",
+      async (way) => {
+        await open();
+        await menu("Add exercise note");
+        const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
+        await fireEvent(typing, "focus");
+        await fireEvent.changeText(typing, "Seat 4");
+        if (way === "Finish") {
+          await fireEvent.press(screen.getByRole("button", { name: way }));
+          const sheet = within(screen.getByTestId("finish-sheet"));
+          await fireEvent.press(sheet.getByRole("button", { name: way }));
+        } else if (way === "Remove exercise") {
+          await menu(`Remove ${BENCH_NAME}`);
+          await pressAlert(alertSpy, "Remove");
+        } else {
+          await fireEvent.press(
+            screen.getByRole("button", { name: "Workout options" }),
+          );
+          await fireEvent.press(screen.getByRole("button", { name: way }));
+          await pressAlert(alertSpy, "Discard");
+        }
+        await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
+      },
+    );
   });
 
   it("changes a set's type from its badge and deletes a set", async () => {

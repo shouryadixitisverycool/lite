@@ -997,6 +997,8 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         applyPullPageInTx(tx, page, {
           wasNoCursor: false,
           serverClockOffsetMs: 0,
+          nowMs: 0,
+          generateId: () => crypto.randomUUID(),
         }),
       );
       samples.push(performance.now() - started);

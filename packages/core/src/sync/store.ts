@@ -356,6 +356,7 @@ export interface SyncStoreTx {
 
   // Lasting exercise notes
   getExerciseNote(id: Uuid): Promise<StoredExerciseNote | null>;
+  listExerciseNotes(): Promise<StoredExerciseNote[]>;
   upsertExerciseNote(row: StoredExerciseNote): Promise<void>;
 
   // Reactions

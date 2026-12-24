@@ -860,6 +860,13 @@ export class MemorySyncStore implements SyncStore {
         return row ? cloneJson(row) : null;
       },
 
+      async listExerciseNotes() {
+        check();
+        return [...working.exerciseNotes.entries()].map(([, row]) =>
+          cloneJson(row),
+        );
+      },
+
       async upsertExerciseNote(row) {
         check();
         working.exerciseNotes.set(row.id, cloneJson(row));

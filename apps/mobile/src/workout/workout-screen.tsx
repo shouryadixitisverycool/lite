@@ -417,6 +417,7 @@ export function WorkoutScreen({
     setConfirming(false);
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
+    lastingDrafts.flush();
     onEnding(true);
     void write(async (tx) => {
       // Before the finish, so hiding it also stops the "finished" alert to friends.

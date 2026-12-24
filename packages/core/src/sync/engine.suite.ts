@@ -1511,6 +1511,8 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         applyPullPageInTx(tx, page, {
           wasNoCursor: false,
           serverClockOffsetMs: 0,
+          nowMs: 0,
+          generateId: () => crypto.randomUUID(),
         }),
       );
 

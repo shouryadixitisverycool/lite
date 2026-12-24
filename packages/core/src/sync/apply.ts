@@ -1,4 +1,5 @@
 import {
+  EXERCISE_NOTES_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
@@ -738,6 +739,8 @@ export interface ApplyPullPageOptions {
   serverClockOffsetMs: number;
   /** The version spoken with the server. Defaults to this build's. */
   protocolVersion?: number;
+  nowMs: number;
+  generateId: () => Uuid;
 }
 
 /**
@@ -757,7 +760,8 @@ export async function applyPullPageInTx(
   //    plus the workouts and entries those rows belong to.
   //    Your own profile stays until the server's replaces it in step 4. An older server
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
-  //    It doesn't send exercise notes at all, so those stay too.
+  //    It doesn't send exercise notes at all, so those stay too, and are queued: once
+  //    updated it no longer has them, and only this phone can give them back.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
@@ -765,6 +769,22 @@ export async function applyPullPageInTx(
       keepExerciseNotes: page.exerciseNotes === undefined,
     });
     if (own) await tx.upsertProfile(own);
+    if (page.exerciseNotes === undefined) {
+      for (const note of await tx.listExerciseNotes()) {
+        // One the server refused stays an error, not a new try at every reset.
+        if (note.syncError || pending.rowIds.has(note.id)) continue;
+        if (note.ownerId !== selfId) continue;
+        await tx.appendOutbox({
+          opId: options.generateId(),
+          entity: "exerciseNote",
+          rowId: note.id,
+          kind: "upsert",
+          fields: { exerciseId: note.exerciseId, text: note.text },
+          createdAt: options.nowMs,
+          minProtocol: EXERCISE_NOTES_PROTOCOL_VERSION,
+        });
+      }
+    }
   }
 
   // 2. Delete every local row whose owner isn't in `owners` (unfriending wipe).

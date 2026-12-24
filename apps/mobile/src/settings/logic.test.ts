@@ -128,6 +128,7 @@ describe("labels", () => {
   it("names entities, with a fallback for ones from a newer app", () => {
     expect(entityLabel("set")).toBe("Set");
     expect(entityLabel("customExercise")).toBe("Custom exercise");
+    expect(entityLabel("exerciseNote")).toBe("Exercise note");
     expect(entityLabel("hologram")).toBe("Change");
   });
 

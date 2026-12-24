@@ -267,16 +267,34 @@ export function defineExerciseNotesSuite(harness: EngineSuiteHarness): void {
     });
 
     it("doesn't wipe notes when the server is rolled back", async () => {
-      const { store, server, sync } = await setup(N);
+      const { store, server, engine, sync } = await setup(N);
       await write(store, PRESS, "Seat 4");
+      await write(store, SQUAT, "Low bar");
       await sync();
       server.version = N - 1;
       await sync();
+      expect(store.getOutbox()).toEqual([]);
       expect(await read(store, PRESS)).toBe("Seat 4");
       // Also when it was restored from a backup, which replaces the phone's rows.
+      server.notes.clear();
       server.resetNext = true;
+      await write(store, SQUAT, "High bar");
       await sync();
       expect(server.resetNext).toBe(false);
+      expect(await read(store, PRESS)).toBe("Seat 4");
+      // A second one doesn't queue them again.
+      server.resetNext = true;
+      await sync();
+      expect(store.getOutbox()).toHaveLength(2);
+
+      // The update brings a full pull, and the backup had no notes.
+      server.version = N;
+      server.resetNext = true;
+      engine.noteServerVersion(N);
+      await sync();
+      expect(store.getOutbox()).toEqual([]);
+      expect(server.text(PRESS)).toBe("Seat 4");
+      expect(server.text(SQUAT)).toBe("High bar");
       expect(await read(store, PRESS)).toBe("Seat 4");
     });
   });

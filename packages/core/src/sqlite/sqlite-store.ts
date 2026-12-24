@@ -691,6 +691,7 @@ function createSqliteTx(
     deleteBodyWeight: (id) => deleteRow(bodyWeightCodec, id),
 
     getExerciseNote: (id) => getRow(exerciseNoteCodec, id),
+    listExerciseNotes: () => listRows(exerciseNoteCodec, "", []),
     upsertExerciseNote: (row) => upsertRow(exerciseNoteCodec, row),
 
     getReaction: (id) => getRow(reactionCodec, id),

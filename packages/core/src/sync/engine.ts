@@ -1929,6 +1929,8 @@ export class SyncEngine {
             wasNoCursor,
             serverClockOffsetMs,
             protocolVersion: version,
+            nowMs: this.now(),
+            generateId: this.generateId,
           });
           if (this.isAborted(gen)) {
             throw new SyncAbortedError();
