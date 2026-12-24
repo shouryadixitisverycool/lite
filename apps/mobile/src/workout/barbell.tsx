@@ -1,21 +1,40 @@
-import { platesPerSide, type WeightUnit } from "@lite/core";
+import type { Uuid, WeightUnit } from "@lite/core";
 import { View } from "react-native";
+import { barFor, useKit } from "@/iron/gym";
+import { loadBar, USUAL } from "@/iron/load";
+import { PLATES } from "@/iron/plates";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
-import { platesFor } from "./logic";
 
-// Plate height by weight (UI v1 spec, call 11). Unknown sizes fall back to the smallest.
-const HEIGHT: Record<WeightUnit, Record<number, number>> = {
-  kg: { 25: 56, 20: 52, 15: 46, 10: 40, 5: 32, 2.5: 26, 1.25: 22 },
-  lb: { 45: 56, 35: 50, 25: 44, 10: 36, 5: 30, 2.5: 24 },
+// Plate height by weight (UI v1 spec, call 11), in the order of `PLATES`.
+const HEIGHTS: Record<WeightUnit, readonly number[]> = {
+  kg: [56, 52, 46, 40, 32, 26, 22],
+  lb: [56, 50, 44, 36, 30, 24],
+};
+/** A size you added is as tall as the nearest one listed. */
+const heightOf = (value: number, unit: WeightUnit): number => {
+  const off = PLATES[unit].map((p) => Math.abs(p.value - value));
+  return HEIGHTS[unit][off.indexOf(Math.min(...off))] ?? 22;
 };
 const BIG: Record<WeightUnit, number> = { kg: 10, lb: 25 };
 
 /** The bar with each plate drawn and labelled on both sides, heaviest next to the collar. */
-export function Barbell(props: { weight: number; unit: WeightUnit }) {
+export function Barbell(props: {
+  exerciseId: Uuid;
+  weight: number;
+  unit: WeightUnit;
+}) {
   const styles = useStyles();
   const c = useColors();
   const { unit } = props;
-  const { plates, rest } = platesFor(platesPerSide(props.weight, unit), unit);
+  const kit = useKit(unit);
+  const { bar, plates, odd } = loadBar(
+    props.weight,
+    { bars: kit.barbell, plates: kit.plates },
+    barFor(props.exerciseId, unit),
+  );
+  const rest = Math.max(0, odd / 2);
+  // The usual bar goes without saying.
+  const name = bar === USUAL[unit].barbell[0] ? null : `${bar} ${unit} bar`;
   const side = (flip: boolean) => {
     const drawn = plates.map((p, i) => (
       <View
@@ -23,7 +42,7 @@ export function Barbell(props: { weight: number; unit: WeightUnit }) {
         key={i}
         style={[
           styles.plate,
-          { height: HEIGHT[unit][p] ?? 22, minWidth: p >= BIG[unit] ? 26 : 18 },
+          { height: heightOf(p, unit), minWidth: p >= BIG[unit] ? 26 : 18 },
         ]}
       >
         <Text style={styles.label} maxFontSizeMultiplier={1}>
@@ -34,9 +53,10 @@ export function Barbell(props: { weight: number; unit: WeightUnit }) {
     return <View style={styles.side}>{flip ? drawn.reverse() : drawn}</View>;
   };
   const label =
-    plates.length === 0
+    (plates.length === 0
       ? "Empty bar"
-      : `${plates.join(", ")} a side${rest > 0 ? `, plus ${rest}` : ""}`;
+      : `${plates.join(", ")} a side${rest > 0 ? `, plus ${rest}` : ""}`) +
+    (name ? `, ${name}` : "");
   return (
     <View
       style={styles.root}
@@ -48,7 +68,13 @@ export function Barbell(props: { weight: number; unit: WeightUnit }) {
       <View style={styles.row}>
         <View style={styles.sleeve}>{side(true)}</View>
         <View style={styles.collar} />
-        <View style={styles.middle} />
+        <View style={styles.middle}>
+          {name && (
+            <Text role="small" style={styles.rest} maxFontSizeMultiplier={1}>
+              {name}
+            </Text>
+          )}
+        </View>
         <View style={styles.collar} />
         <View style={[styles.sleeve, styles.right]}>
           {side(false)}
@@ -77,7 +103,7 @@ const useStyles = themedStyles((c) => ({
   },
   right: { justifyContent: "flex-start" },
   side: { flexDirection: "row", alignItems: "center", gap: 2 },
-  middle: { flex: 1 },
+  middle: { flex: 1, alignItems: "center" },
   collar: {
     width: 4,
     height: 14,

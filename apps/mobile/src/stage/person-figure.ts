@@ -56,9 +56,7 @@ export function doingSet(
     tool: toolFor(rig),
     load: figureLoad({
       plates:
-        rig.kind === "bar"
-          ? loadBar(gramsToUnit(grams, unit), rig.bars, unit).plates
-          : [],
+        rig.kind === "bar" ? loadBar(gramsToUnit(grams, unit), rig).plates : [],
       unit,
       ez: rig.kind === "bar" && rig.ez === true,
       grams,

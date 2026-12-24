@@ -1,8 +1,23 @@
-import { describe, expect, it, jest } from "@jest/globals";
-import { act, render, screen } from "@testing-library/react-native";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useRef } from "react";
+import { forgetBars, loadGym, setSize } from "./gym";
 import { type LoaderProps, useLoader } from "./loader";
 import { stage } from "./stage";
+
+const mockKvStore = new Map<string, string>();
+jest.mock("expo-sqlite/kv-store", () => ({
+  __esModule: true,
+  default: {
+    getItem: async (key: string) => mockKvStore.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      mockKvStore.delete(key);
+    },
+  },
+}));
 
 const BOX = { width: 360, height: 300 };
 
@@ -71,5 +86,108 @@ describe("loading a weight", () => {
     await act(async () => area().onResponderRelease(touch(330)));
     expect(onLive.mock.lastCall).toEqual([picked]);
     expect(area().accessibilityValue.text).toBe(`${picked / 1000} kg`);
+  });
+});
+
+function Bar(p: Partial<LoaderProps>) {
+  const origin = useRef({ x: 0, y: 0 });
+  const { nodes, controls } = useLoader({
+    exerciseId: "curl",
+    id: "set",
+    equipment: "barbell",
+    kind: "weightReps",
+    unit: "kg",
+    grams: 20_000,
+    lastGrams: null,
+    ownGrams: [],
+    racked: false,
+    box: BOX,
+    origin,
+    onLive: () => {},
+    onWeight: async () => true,
+    ...p,
+  });
+  useEffect(() => stage.set(nodes), [nodes]);
+  return controls;
+}
+describe("loading a bar", () => {
+  const button = (name: string) => screen.getByRole("button", { name });
+  const press = (name: string) => fireEvent.press(button(name));
+  const plates = () =>
+    screen
+      .getAllByRole("button", { name: /^Add .* each side$/ })
+      .map((b) => b.props.accessibilityLabel.split(" ")[1]);
+
+  afterEach(async () => {
+    mockKvStore.clear();
+    await forgetBars();
+    await act(async () => loadGym());
+  });
+
+  it("brings back the bar you picked, also after a restart", async () => {
+    const onLive = jest.fn();
+    const first = await render(<Bar onLive={onLive} />);
+    await press("20 kg bar");
+    await press("15 kg bar");
+    await press("Add 5 kg each side");
+    expect(onLive.mock.lastCall).toEqual([20_000]);
+    await first.unmount();
+    // What's on the phone, read as at launch.
+    await loadGym();
+    const again = await render(<Bar />);
+    expect(button("10 kg bar")).toBeTruthy();
+    // Another exercise with the same weight has its own bar.
+    await again.rerender(<Bar exerciseId="squat" id="other" />);
+    expect(button("20 kg bar")).toBeTruthy();
+    await again.rerender(<Bar />);
+    expect(button("10 kg bar")).toBeTruthy();
+    // Pounds have their own.
+    await again.rerender(<Bar unit="lb" grams={20_412} />);
+    expect(button("45 lb bar")).toBeTruthy();
+  });
+
+  it("remembers a light bar you loaded without swapping to it", async () => {
+    const first = await render(<Bar grams={10_000} />);
+    await press("Add 5 kg each side");
+    await first.unmount();
+    await render(<Bar grams={20_000} />);
+    expect(button("10 kg bar")).toBeTruthy();
+  });
+
+  it("follows your bars and plates without touching the weight", async () => {
+    const onLive = jest.fn();
+    const onWeight = jest.fn(async () => true);
+    await render(<Bar grams={63_000} onLive={onLive} onWeight={onWeight} />);
+    expect(plates()).toEqual(["25", "20", "15", "10", "5", "2.5", "1.25"]);
+    await act(async () => {
+      for (const size of [25, 15, 5, 2.5, 1.25])
+        setSize("kg", "plates", size, false);
+      setSize("kg", "barbell", 12, true);
+      setSize("kg", "barbell", 20, false);
+      setSize("lb", "plates", 100, true);
+    });
+    expect(plates()).toEqual(["20", "10"]);
+    expect(screen.getByLabelText("Weight").props.accessibilityValue.text).toBe(
+      "63 kg",
+    );
+    expect(onLive).not.toHaveBeenCalled();
+    expect(onWeight).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last of each", () => {
+    expect(setSize("kg", "ez", 10, false)).toBe(true);
+    expect(setSize("kg", "ez", 7.5, false)).toBe(false);
+  });
+
+  it("starts from the usual lists when the saved ones are broken", async () => {
+    mockKvStore.set(
+      "gym",
+      '{"kg":{"plates":["x",-5,0],"barbell":7},"lb":null}',
+    );
+    mockKvStore.set("exerciseBars", "nonsense");
+    await loadGym();
+    await render(<Bar />);
+    expect(plates()).toHaveLength(7);
+    expect(button("20 kg bar")).toBeTruthy();
   });
 });

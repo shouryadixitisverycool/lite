@@ -72,6 +72,10 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
+- The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
+- Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
+- The set saves only its total, so the phone remembers which bar you picked for each exercise. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
+- Plates go on heaviest first. When your sizes make that fall short of the weight, or take two or more plates too many on a side, you get the fewest plates that make it.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
 - For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):
@@ -87,7 +91,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - Tapping either number opens lite's own number pad, never the system keyboard. The five rep counts are always there. While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
-- Opening a set never changes its weight. What no plate covers is kept until you change the load.
+- Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 
 ### Without 3D: `NumberStepper`
 
@@ -97,7 +101,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
 - The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
-- For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar.
+- For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it. It picks the bar and plates the same way as the 3D. A bar other than the usual 20 kg (45 lb) is named in the middle. There's no way to swap the bar here.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
@@ -320,6 +324,7 @@ One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
+- **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.

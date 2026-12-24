@@ -1,14 +1,19 @@
 // The touch side of loading a weight. Every drag has a tap that does the same,
 // and the weight can still be typed on the deck's number pad.
 import type { WeightUnit } from "@lite/core";
-import { type RefObject, useEffect, useRef } from "react";
-import { View } from "react-native";
+import {
+  type ComponentRef,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from "react";
+import { ScrollView, View } from "react-native";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { type Rig, STACK } from "./load";
-import { PLATES } from "./plates";
 import {
   barNameSpan,
   carriedAt,
@@ -22,6 +27,7 @@ import {
   stackView,
   TRAY,
   trayAt,
+  trayFit,
 } from "./scene";
 import type { Slider } from "./slider";
 import { stage } from "./stage";
@@ -37,6 +43,8 @@ export function Controls({
   unit,
   total,
   shelf: { sizes, slider },
+  tray: slid,
+  stepPlates,
   layout: l,
   newKey,
   setFlying,
@@ -54,6 +62,10 @@ export function Controls({
   unit: WeightUnit;
   total: number;
   shelf: { sizes: readonly number[]; slider: Slider };
+  /** How many plates the tray has slid past. */
+  tray: Slider;
+  /** The next total up or down the plates can make. */
+  stepPlates: (total: number, by: 1 | -1) => number;
   layout: Layout;
   newKey: () => string;
   setFlying: (f: { key: string; value: number } | null) => void;
@@ -80,8 +92,8 @@ export function Controls({
     stage.wake();
   };
   useEffect(() => () => letGo.current(), []);
-  const plates = PLATES[unit];
-  const step = (box.width - 32) / plates.length;
+  const plates = rig.kind === "bar" ? rig.plates : [];
+  const { step, slides } = trayFit(plates.length, box);
   const { slab, addOn, max } = STACK[unit];
 
   // From here on, everything steps through one function, so drags, taps and a screen reader agree.
@@ -107,10 +119,7 @@ export function Controls({
             slab,
         ),
       );
-    else {
-      const small = (plates.at(-1)?.value ?? 1) * 2;
-      next = Math.max(0, total + by * small);
-    }
+    else next = stepPlates(total, by > 0 ? 1 : -1);
     // A typed weight can be past the end of a machine's stack.
     if (by > 0 ? next <= total : next >= total) return Haptic.reject();
     go(next);
@@ -239,8 +248,11 @@ export function Controls({
   const tray = usePan({
     origin,
     axis: "any",
+    // Sideways slides a tray that has more than fits.
+    claim: (_x, _y, dx, dy) => !slides || -dy > Math.abs(dx) * 0.6,
     onStart: ({ x0 }) => {
-      const value = plates[Math.floor((x0 - 16) / step)]?.value;
+      const at = (x0 - 16) / step + (slides ? slid.x : 0);
+      const value = plates[Math.floor(at)];
       if (value === undefined) return;
       const f = { key: newKey(), value };
       carried.current = f;
@@ -263,6 +275,16 @@ export function Controls({
       setTimeout(() => stage.release(f.key), 0);
     },
   });
+
+  const places = plates.map((value) => (
+    <Pressable
+      key={value}
+      onPress={() => put(value)}
+      accessibilityRole="button"
+      accessibilityLabel={`Add ${value} ${unit} each side`}
+      style={slides ? { width: step } : styles.flex}
+    />
+  ));
 
   return (
     <>
@@ -301,16 +323,14 @@ export function Controls({
         </Pressable>
       )}
       {rig.kind === "bar" && (
-        <View {...tray} style={styles.tray}>
-          {plates.map((spec) => (
-            <Pressable
-              key={spec.value}
-              onPress={() => put(spec.value)}
-              accessibilityRole="button"
-              accessibilityLabel={`Add ${spec.value} ${unit} each side`}
-              style={styles.flex}
-            />
-          ))}
+        <View {...tray} style={[styles.tray, slides && styles.trayWide]}>
+          {slides ? (
+            <SlidingTray key={plates.join(" ")} slid={slid} step={step}>
+              {places}
+            </SlidingTray>
+          ) : (
+            places
+          )}
         </View>
       )}
       {(rig.kind === "pick" || rig.kind === "stack") && (
@@ -331,6 +351,44 @@ export function Controls({
         </View>
       )}
     </>
+  );
+}
+
+/** The touch side of a tray that slides. The phone scrolls it, a screen reader too, and the plates in 3D follow. */
+function SlidingTray({
+  slid,
+  step,
+  children,
+}: {
+  slid: Slider;
+  step: number;
+  children: ReactNode[];
+}) {
+  const styles = useStyles();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const follow = (x: number) => {
+    slid.drag(x / step, children.length);
+    // The phone brings it to a stop by itself.
+    slid.settle(slid.x);
+    stage.wake();
+  };
+  return (
+    <ScrollView
+      ref={scroll}
+      horizontal
+      bounces={false}
+      overScrollMode="never"
+      showsHorizontalScrollIndicator={false}
+      scrollEventThrottle={16}
+      onScroll={(e) => follow(e.nativeEvent.contentOffset.x)}
+      // Back from your figure, it's where you left it.
+      onContentSizeChange={() =>
+        scroll.current?.scrollTo({ x: slid.x * step, animated: false })
+      }
+      contentContainerStyle={styles.sliding}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -378,6 +436,8 @@ const useStyles = themedStyles((c) => ({
     height: TRAY,
     flexDirection: "row",
   },
+  trayWide: { left: 0, right: 0 },
+  sliding: { paddingHorizontal: 16 },
   steps: {
     position: "absolute",
     left: 16,

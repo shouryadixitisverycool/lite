@@ -72,6 +72,13 @@ export default function SettingsScreen() {
             onSaved={refresh}
           />
           <RestSection />
+          <Section title="Gym">
+            <Row
+              title="Bars and plates"
+              chevron
+              onPress={() => router.push("/settings/gym")}
+            />
+          </Section>
           <SyncSection
             diag={diag}
             refresh={refresh}

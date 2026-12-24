@@ -2,29 +2,57 @@
 import { gramsToUnit, unitToGrams, type WeightUnit } from "@lite/core";
 import { PLATES } from "./plates";
 
+/** What there is to load a bar with, each list heaviest first and never empty. */
+export interface Kit {
+  barbell: readonly number[];
+  ez: readonly number[];
+  /** As many of each as you like. */
+  plates: readonly number[];
+}
+
+/** What a gym usually has, until you change it in Settings. */
+export const USUAL: Record<WeightUnit, Kit> = {
+  kg: {
+    barbell: [20, 15, 10],
+    ez: [10, 7.5],
+    plates: PLATES.kg.map((p) => p.value),
+  },
+  lb: {
+    barbell: [45, 35, 15],
+    ez: [25, 15],
+    plates: PLATES.lb.map((p) => p.value),
+  },
+};
+
 /** How a piece of equipment takes weight, which decides the control. */
 export type Rig =
-  | { kind: "bar"; ez?: true; bars: readonly number[] }
+  | {
+      kind: "bar";
+      ez?: true;
+      bars: readonly number[];
+      plates: readonly number[];
+    }
   /** Your own weight. Added weight is typed. */
   | { kind: "body" }
   | { kind: "pick"; shape: "dumbbell" | "kettlebell" | "ball" | "band" }
   | { kind: "stack" };
 
-/** `kind` is how the exercise is logged. It decides only when the equipment says nothing. */
+/**
+ * `kind` is how the exercise is logged. It decides only when the equipment says nothing.
+ * `kit` is yours for a bar you load. Without it, as for a friend, it's the usual one.
+ */
 export function rigFor(
   equipment: string | null,
   unit: WeightUnit,
   kind: string | null = null,
+  kit: Kit = USUAL[unit],
 ): Rig {
+  const { plates } = kit;
   switch (equipment) {
     case "barbell":
-      return { kind: "bar", bars: unit === "kg" ? [20, 15, 10] : [45, 35, 15] };
+      return { kind: "bar", bars: kit.barbell, plates };
     case "ez_bar":
-      return {
-        kind: "bar",
-        ez: true,
-        bars: unit === "kg" ? [10, 7.5] : [25, 15],
-      };
+      return { kind: "bar", ez: true, bars: kit.ez, plates };
     case "bodyweight":
       return { kind: "body" };
     case "dumbbell":
@@ -45,10 +73,7 @@ export function rigFor(
       // Dips and pull-ups.
       if (kind === "repsOnly" || kind?.endsWith("Bodyweight"))
         return { kind: "body" };
-      return {
-        kind: "bar",
-        bars: unit === "kg" ? [20, 15, 10, 0] : [45, 35, 15, 0],
-      };
+      return { kind: "bar", bars: [...kit.barbell, 0], plates };
   }
 }
 
@@ -62,29 +87,131 @@ export interface BarLoad {
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The fewest plates per side that make `total` on the heaviest bar that fits. */
+type BarRig = Pick<Extract<Rig, { kind: "bar" }>, "bars" | "plates">;
+
+const EPS = 1e-6;
+const sum = (plates: readonly number[]) => plates.reduce((a, b) => a + b, 0);
+
+/** More than this on one end and the rest stays a number. The usual plates never get here, and a gym with only 0.5 kg plates would. */
+const MOST = 40;
+
+/** Every amount a set of plates can make on one end, and the fewest plates for it. */
+class Makes {
+  private readonly plates: readonly number[];
+  /** Amounts count in steps of this many hundredths, which every plate is a multiple of. */
+  private readonly step: number;
+  /** For each amount, how many plates it takes, and the biggest one to start with. It grows as needed. */
+  private readonly count = [0];
+  private readonly first = [0];
+
+  constructor(plates: readonly number[]) {
+    this.plates = plates;
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    this.step = plates.map((p) => Math.round(p * 100)).reduce(gcd, 0);
+  }
+
+  private can(n: number): boolean {
+    for (let i = this.count.length; i <= n; i++) {
+      let best = Number.POSITIVE_INFINITY;
+      let first = 0;
+      for (const p of this.plates) {
+        const less = this.count[i - Math.round((p * 100) / this.step)];
+        if (less === undefined || less + 1 >= best) continue;
+        best = less + 1;
+        first = p;
+      }
+      this.count.push(best);
+      this.first.push(first);
+    }
+    return Number.isFinite(this.count[n]);
+  }
+
+  /** The closest amount to `side` that isn't over it, heaviest plate first. */
+  upTo(side: number): number[] {
+    let n = Math.floor((side * 100) / this.step + EPS);
+    while (!this.can(n)) n--;
+    const plates: number[] = [];
+    while (n > 0) {
+      const p = this.first[n] as number;
+      plates.push(p);
+      n -= Math.round((p * 100) / this.step);
+    }
+    return plates.sort((a, b) => b - a);
+  }
+
+  /** The next amount up or down from `side`. */
+  next(side: number, by: 1 | -1): number {
+    let n = Math.round((side * 100) / this.step) + by;
+    while (n > 0 && !this.can(n)) n += by;
+    return (Math.max(0, n) * this.step) / 100;
+  }
+}
+
+const made = new WeakMap<readonly number[], Makes>();
+const makes = (plates: readonly number[]): Makes => {
+  const known = made.get(plates) ?? new Makes(plates);
+  made.set(plates, known);
+  return known;
+};
+
+/**
+ * One end's plates for `side`, or for as much of it as they can make. The
+ * heaviest go on first, as people load a bar. Without some of the usual sizes
+ * that can fall short or take a pile of small ones. Then it's the fewest plates.
+ */
+function fill(side: number, sizes: readonly number[]): number[] {
+  const plates: number[] = [];
+  let left = side;
+  for (const p of sizes)
+    while (left >= p - EPS && plates.length < MOST) {
+      plates.push(p);
+      left -= p;
+    }
+  const best = makes(sizes).upTo(side);
+  const better =
+    sum(best) > sum(plates) + EPS || best.length <= plates.length - 2;
+  return better ? best.slice(0, MOST) : plates;
+}
+
+/**
+ * The bar and plates for `total`. It's the bar `picked` for the exercise, if you
+ * have it and it isn't too heavy. Otherwise it's the heaviest bar that makes the
+ * total exactly, or else the heaviest that fits.
+ */
 export function loadBar(
   total: number,
-  bars: readonly number[],
-  unit: WeightUnit,
+  { bars, plates }: BarRig,
+  picked: number | null = null,
 ): BarLoad {
-  // Nothing planned yet starts from the usual bar.
-  const bar =
-    bars.find((b) => b <= total) ?? (total > 0 ? bars.at(-1) : bars[0]) ?? 0;
-  // Lighter than the lightest bar: show that bar with nothing on it.
-  let left = Math.max(0, (total - bar) / 2);
-  const plates: number[] = [];
-  for (const p of PLATES[unit])
-    while (left >= p.value - 1e-6) {
-      plates.push(p.value);
-      left -= p.value;
-    }
-  return { bar, plates, odd: round(total < bar ? total - bar : left * 2) };
+  const on = (bar: number): BarLoad => {
+    const side = fill(Math.max(0, (total - bar) / 2), plates);
+    return { bar, plates: side, odd: round(total - bar - sum(side) * 2) };
+  };
+  if (picked !== null && bars.includes(picked) && (picked <= total || !total))
+    return on(picked);
+  const fits = bars.filter((b) => b <= total).map(on);
+  // Nothing planned yet starts from the usual bar. Lighter than the lightest bar shows that bar with nothing on it.
+  const none = (total > 0 ? bars.at(-1) : bars[0]) ?? 0;
+  return fits.find((l) => l.odd === 0) ?? fits[0] ?? on(none);
+}
+
+/** The next total up or down that the plates on this bar can make. What they don't cover stays. */
+export function stepBar(
+  total: number,
+  by: 1 | -1,
+  rig: BarRig,
+  picked: number | null = null,
+): number {
+  const { plates, odd } = loadBar(total, rig, picked);
+  // Under the bar's own weight there are no plates to go by.
+  if (odd < 0 || (by < 0 && plates.length === 0))
+    return Math.max(0, round(total + by * 2 * (rig.plates.at(-1) ?? 1)));
+  const side = sum(plates);
+  return round(total + (makes(rig.plates).next(side, by) - side) * 2);
 }
 
 export function barTotal(load: BarLoad, sides: 1 | 2): number {
-  const plates = load.plates.reduce((a, b) => a + b, 0);
-  return Math.max(0, round(load.bar + plates * sides + load.odd));
+  return Math.max(0, round(load.bar + sum(load.plates) * sides + load.odd));
 }
 
 /** Biggest inside, the way a bar is loaded so small plates come off first. */

@@ -28,6 +28,7 @@ import {
   setLocalDataOwner,
 } from "@/account/session-store";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
+import { forgetBars, loadGym } from "@/iron/gym";
 import { Onboarding } from "@/onboarding/onboarding";
 import { PushNative } from "@/push/native";
 import {
@@ -114,6 +115,7 @@ async function openAppStore(
     readWeightUnit(db, ownerId),
   );
   await loadUnposted(ownerId);
+  await loadGym();
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({
@@ -253,6 +255,7 @@ export function AppStoreProvider({
         setSession(null);
         // Only here: an expired sign-in keeps them. Last, so it goes behind every save of this account.
         forgetExerciseRests().catch(() => {});
+        forgetBars().catch(() => {});
         return true;
       },
       refreshProfile: () => refreshUnit.current(),

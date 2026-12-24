@@ -1915,7 +1915,11 @@ function Deck(props: {
         />
       </View>
       {!in3D && props.equipment === "barbell" && (
-        <Barbell weight={shownWeight ?? 0} unit={unit} />
+        <Barbell
+          exerciseId={props.entry.exerciseId}
+          weight={shownWeight ?? 0}
+          unit={unit}
+        />
       )}
       {pad ? (
         <View style={styles.padWrap}>

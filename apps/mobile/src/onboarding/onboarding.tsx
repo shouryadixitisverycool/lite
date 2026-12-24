@@ -36,6 +36,7 @@ import {
   wipeLocalData,
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
+import { forgetBars } from "@/iron/gym";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { askNotificationPermission } from "@/ui/rest-notification";
@@ -158,6 +159,7 @@ function Account({
             return { ok: false, message: null };
           await wipeLocalData(local.store, local.db);
           await forgetExerciseRests();
+          await forgetBars();
         }
         await setLocalDataOwner(owner);
       } catch {

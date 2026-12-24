@@ -11,7 +11,7 @@ import {
 } from "./load";
 import { compose, toScreen, type V3 } from "./math";
 import { EZ_SHAFT, HOOK, type Model, SHAFT, SLEEVE } from "./models";
-import { PLATES, plateSpec } from "./plates";
+import { plateSpec } from "./plates";
 import type { Slider } from "./slider";
 import { EYE, type NodeSpec, type Track } from "./stage";
 
@@ -191,6 +191,7 @@ export function buildNodes({
   layout: l,
   racked,
   dark,
+  tray,
   onSeat,
 }: {
   rig: Rig;
@@ -202,6 +203,8 @@ export function buildNodes({
   dark: boolean;
   flying: { key: string; value: number } | null;
   layout: Layout;
+  /** How many plates the tray has slid past. */
+  tray: Slider;
   /** A plate landed. */
   onSeat: () => void;
 }): NodeSpec[] {
@@ -210,6 +213,7 @@ export function buildNodes({
   const floor = l.cy + l.size * 1.08;
   const nodes: NodeSpec[] = [];
   const away: V3 = [l.cx - 60, l.cy - 700, 0];
+  const sizes = rig.kind === "bar" ? rig.plates : [];
 
   if (rig.kind === "bar") {
     nodes.push({
@@ -236,7 +240,7 @@ export function buildNodes({
         rot: l.rot,
         size: l.size,
         heft: mass,
-        ...plateTravel(v, unit, box, along(l, 2.6)),
+        ...plateTravel(traySpot(v, sizes, unit, box, tray), box, along(l, 2.6)),
         shadow: i === 0 ? shadow : undefined,
         onSeat,
       });
@@ -288,24 +292,32 @@ export function buildNodes({
   } else if (rig.kind === "stack")
     nodes.push(...stackNodes(l, unit, total, away, dark, onSeat));
 
-  if (rig.kind === "bar") {
-    const list = PLATES[unit];
-    const step = (box.width - 32) / list.length;
-    list.forEach((spec, i) => {
-      nodes.push({
-        id: `tray-${spec.value}`,
-        model: { kind: "plate", spec },
-        pos: [16 + step * (i + 0.42), trayAt(box), 0],
-        rot: [0, -0.72, 0],
-        size: traySize(spec.r, step),
-        from: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0] },
-        exit: { pos: [16 + step * (i + 0.42), trayAt(box) + 90, 0], fade: 1 },
-        heft: 0.2,
-      });
+  const { step, slides } = trayFit(sizes.length, box);
+  sizes.forEach((value, i) => {
+    const spec = plateSpec(value, unit);
+    const pos: V3 = [16 + step * (i + 0.42), trayAt(box), 0];
+    const size = traySize(spec.r, step);
+    const rot: V3 = [0, -0.72, 0];
+    const at: Track["at"] = (d) => {
+      const x = 16 + step * (d + 0.42);
+      if (x < -step || x > box.width + step) return null;
+      return { pos: [x, pos[1], 0], rot, size, fade: 1, shadow: 0 };
+    };
+    const below: V3 = slides ? [0, 90, 0] : [pos[0], pos[1] + 90, 0];
+    nodes.push({
+      id: `tray-${value}`,
+      model: { kind: "plate", spec },
+      // Riding on the slider, so sliding builds no new nodes.
+      ...(slides
+        ? { track: { slider: tray, index: i, at }, pos: [0, 0, 0] }
+        : { pos, rot, size }),
+      from: { pos: below },
+      exit: { pos: below, fade: 1 },
+      heft: 0.2,
     });
-  }
+  });
   if (flying) {
-    const { x } = traySpot(flying.value, unit, box);
+    const { x } = traySpot(flying.value, sizes, unit, box, tray);
     nodes.push({
       id: flying.key,
       model: { kind: "plate", spec: plateSpec(flying.value, unit) },
@@ -502,21 +514,45 @@ const traySize = (r: number, step: number) => (step * 0.56) / r ** 0.35;
 
 export const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
 
-function traySpot(value: number, unit: WeightUnit, box: LoaderBox) {
-  const list = PLATES[unit];
-  const step = (box.width - 32) / list.length;
-  const i = list.findIndex((p) => p.value === value);
-  return { x: 16 + step * (i + 0.42), size: traySize(list[i]?.r ?? 1, step) };
+/** This many always fit, even on a small phone. */
+const TRAY_FITS = 7;
+/** The narrowest place in the tray a finger still hits, and a plate's place once the tray slides. */
+const TRAY_MIN = 40;
+const TRAY_SLOT = 46;
+
+/** How wide each plate's place in the tray is, and whether the tray slides because they don't all fit. */
+export function trayFit(count: number, box: LoaderBox) {
+  const room = box.width - 32;
+  if (count <= Math.max(TRAY_FITS, Math.floor(room / TRAY_MIN)))
+    return { step: room / Math.max(1, count), slides: false };
+  // The last one in view is cut in half, so you see there are more.
+  const inView = Math.floor((box.width - 16) / TRAY_SLOT - 0.5) + 0.5;
+  return { step: (box.width - 16) / inView, slides: true };
+}
+
+/** Where a size sits in the tray right now, or just off its edge. */
+function traySpot(
+  value: number,
+  sizes: readonly number[],
+  unit: WeightUnit,
+  box: LoaderBox,
+  tray: Slider,
+) {
+  const { step, slides } = trayFit(sizes.length, box);
+  const i = sizes.indexOf(value) - (slides ? tray.x : 0);
+  const x = 16 + step * (i + 0.42);
+  return {
+    x: Math.min(box.width + step, Math.max(-step, x)),
+    size: traySize(plateSpec(value, unit).r, step),
+  };
 }
 
 /** A plate comes from its place in the tray and goes back to it. */
 function plateTravel(
-  value: number,
-  unit: WeightUnit,
+  { x, size }: { x: number; size: number },
   box: LoaderBox,
   tip: V3,
 ): Pick<NodeSpec, "from" | "exit"> {
-  const { x, size } = traySpot(value, unit, box);
   return {
     from: { pos: tip, size: size * 1.6 },
     exit: { pos: [x, trayAt(box), 0], size, rot: [0, -0.72, 0], fade: 0 },

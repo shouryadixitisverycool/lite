@@ -1702,6 +1702,24 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
+  it("draws the flat bar with your own bars and plates, and leaves the weight alone", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({ kg: { barbell: [18], plates: [20, 10, 5] } }),
+    );
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    // 90 kg isn't something these make, so 2 kg goes uncovered.
+    expect(
+      screen.getByLabelText("20, 10, 5 a side, plus 1, 18 kg bar"),
+    ).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 90_000,
+    });
+    await act(async () => forgetGlFailure());
+  });
+
   it("leaves the rest presets closed on the next rest after a countdown ends", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));

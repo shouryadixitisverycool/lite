@@ -24,6 +24,7 @@ import {
   plateUnder,
   shelfNodes,
   TRAY,
+  trayFit,
 } from "./scene";
 import { Slider } from "./slider";
 import { EYE, type NodeSpec, type Pose, Stage } from "./stage";
@@ -39,7 +40,7 @@ const box = { width: 360, height: 236 };
 const barLoad = (rig: Rig, total: number): Loaded => {
   const load =
     rig.kind === "bar"
-      ? loadBar(total, rig.bars, "kg")
+      ? loadBar(total, rig)
       : { bar: total, plates: [], odd: 0 };
   return { load, keys: load.plates.map((_, i) => `p${i}`) };
 };
@@ -61,6 +62,7 @@ const loadedNodes = (
     layout,
     racked,
     dark: false,
+    tray: new Slider(0),
     onSeat: () => {},
   });
   return { nodes, loaded, layout };
@@ -248,6 +250,57 @@ describe("a loaded bar", () => {
     for (const key of loaded.keys) {
       expect(ids).toContain(key);
       expect(ids).toContain(farId(key));
+    }
+  });
+});
+
+describe("the tray", () => {
+  const nodesFor = (count: number, at: LoaderBox, tray: Slider) => {
+    const plates = Array.from({ length: count }, (_, i) => count - i);
+    const rig: Rig = { kind: "bar", bars: [20], plates };
+    const loaded = barLoad(rig, 20);
+    const layout = place(rig, at, loaded, "kg", false);
+    const stage = new Stage();
+    stage.set(
+      buildNodes({
+        rig,
+        box: at,
+        loaded,
+        unit: "kg",
+        total: 20,
+        flying: null,
+        layout,
+        racked: false,
+        dark: false,
+        tray,
+        onSeat: () => {},
+      }),
+      false,
+    );
+    return (size: number) => stage.pose(`tray-${size}`)?.pos[0] ?? null;
+  };
+
+  it("holds the usual plates without sliding, on any phone", () => {
+    for (const at of [{ width: 280, height: 184 }, ...BOXES])
+      expect(trayFit(7, at)).toEqual({
+        step: (at.width - 32) / 7,
+        slides: false,
+      });
+  });
+
+  it("slides when there are more than a finger can tell apart", () => {
+    for (const at of BOXES) {
+      const { step, slides } = trayFit(14, at);
+      expect(slides).toBe(true);
+      expect(step).toBeGreaterThan(42);
+      const tray = new Slider(0);
+      const x = nodesFor(14, at, tray);
+      expect(x(14)).toBeCloseTo(16 + step * 0.42);
+      expect(x(1)).toBeNull();
+      // As far as the phone scrolls it, the last plate is in view.
+      tray.drag(14 - (at.width - 32) / step, 14);
+      expect(x(1)).toBeLessThan(at.width - 16);
+      expect(x(14)).toBeNull();
     }
   });
 });
