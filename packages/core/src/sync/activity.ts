@@ -136,7 +136,9 @@ export function selectFriendActivity(
       return {
         kind: "training_now",
         workout: active.workout,
-        completedSetCount: countLoggedSets(active.sets),
+        completedSetCount: countLoggedSets(
+          active.sets.map((s) => ({ ...s, completedAt: lastLoggedAt(s) })),
+        ),
         currentExerciseId: latestEntry?.exerciseId ?? null,
         latestCompletedAt: latest?.loggedAt ?? null,
       };

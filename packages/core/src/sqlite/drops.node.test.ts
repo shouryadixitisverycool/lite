@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
-  countLogged,
   createLocalWriter,
   createNodeSqliteDriver,
   readFriendCompare,
@@ -225,16 +224,6 @@ describe("a set and its drops count as one", () => {
     await patch({ otherCompletedAt: at });
     expect(await home()).toMatchObject({ doneSets: 2, totalSets: 2 });
     expect(await logged()).toBe(2);
-  });
-
-  it("counts a set whose only logged side is stored second", () => {
-    const half = {
-      completedAt: null,
-      otherCompletedAt: "2026-12-20T11:00:00.000Z",
-    };
-    expect(countLogged([[{ ...half, side: "left" }]])).toBe(1);
-    // An even set has no other side, so a leftover time there means nothing.
-    expect(countLogged([[{ ...half, side: null }]])).toBe(0);
   });
 
   it("for friends, on the boards and side by side", async () => {

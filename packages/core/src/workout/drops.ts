@@ -1,6 +1,5 @@
-import type { SetSide, Timestamp, Uuid } from "../protocol/types.ts";
+import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { compareByPosition } from "./order.ts";
-import { hasTwoSides } from "./split-sets.ts";
 
 // Which drops belong to which set. `SET_GROUP_SQL` in `sqlite/volume.ts` is the same rule for
 // queries. Change both together.
@@ -21,26 +20,17 @@ export function groupSets<S extends { type?: string }>(
   return groups;
 }
 
-/** What counting needs of a set. Without the side fields it's an even one. */
-interface Loggable {
-  completedAt: Timestamp | null;
-  side?: SetSide | null;
-  otherCompletedAt?: Timestamp | null;
-}
+/** How many sets have something logged, each with its drops as one. */
+export const countLogged = (
+  groups: readonly (readonly { completedAt: string | null }[])[],
+): number => groups.filter((g) => g.some((s) => s.completedAt !== null)).length;
 
-const isLogged = ({ completedAt, side, otherCompletedAt }: Loggable) =>
-  completedAt !== null ||
-  (otherCompletedAt != null && hasTwoSides({ side: side ?? null }));
-
-/** How many sets have something logged, also just one side, each with its drops as one. */
-export const countLogged = (groups: readonly (readonly Loggable[])[]): number =>
-  groups.filter((g) => g.some(isLogged)).length;
-
-interface CountedSet extends Loggable {
+interface CountedSet {
   id: Uuid;
   entryId: Uuid;
   position: number;
   type: string;
+  completedAt: Timestamp | null;
 }
 
 /** `countLogged` for sets of any entries, in any order, by entry ID. */

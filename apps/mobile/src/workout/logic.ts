@@ -1,6 +1,5 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
 import {
-  countLogged,
   fillSide,
   groupSets,
   isDrop,
@@ -19,7 +18,7 @@ import {
   sideToShow,
 } from "./parts";
 
-export { countLogged, groupSets, isDrop };
+export { groupSets, isDrop };
 
 export type WeightReps = {
   weightG: number | null;
@@ -225,6 +224,11 @@ export function progress(
 export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
   groups.filter((g) => g.some(isDone) && !g.some((s) => s.side && !isDone(s)))
     .length;
+
+/** How many have something logged, also just one side, whichever it is. That's what Finish keeps. */
+export const countLogged = (
+  groups: readonly (readonly Checkable[])[],
+): number => groups.filter((g) => g.some(isLogged)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",

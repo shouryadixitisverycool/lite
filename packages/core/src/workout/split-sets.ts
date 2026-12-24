@@ -453,8 +453,11 @@ export function nextPart<S extends SplitFields & { type?: string | undefined }>(
     while (start > 0 && sets[start]?.type === "drop") start--;
     for (let i = start; i === start || sets[i]?.type === "drop"; i++) {
       const set = sets[i];
-      if (set && !isSetDone(set))
-        return { set, side: sidesToShow(sets)[i] ?? null };
+      if (!set || isSetDone(set)) continue;
+      const open = openSides(set);
+      // With both open it's the next side now, not the one it'd start with after the sets above.
+      const side = open.length === 2 ? sideUpNext(sets) : open[0];
+      return { set, side: side ?? null };
     }
   }
   const even = sets.findIndex((s) => !isSplit(s) && !isSetDone(s));
