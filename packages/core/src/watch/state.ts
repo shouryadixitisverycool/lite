@@ -15,6 +15,11 @@ import type {
   WeightUnit,
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import {
+  DEFAULT_REST_PREFERENCES,
+  effectiveRestSecondsAfter,
+  type RestPreferences,
+} from "../rest-timer.ts";
 import type {
   StoredExerciseEntry,
   StoredWorkout,
@@ -102,8 +107,10 @@ export interface WorkoutWatchView {
  * - Workout order is entry `position`, then set `position` within the entry (ties by ID).
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.
  *   `setCount` is the number of sets in the entry, done or not.
- * - `restEndsAt` is the most recently completed set's `completedAt` plus its entry's
- *   `restSeconds`. Null when nothing is done, the entry has no rest, or no set is left.
+ * - `restEndsAt` is the most recently completed set's `completedAt` plus its effective rest
+ *   seconds (entry's own rest, else remembered pick, else default; null when rests are off,
+ *   while any set in its drop group is still open, or after a warm-up group). Null when nothing
+ *   is done, that set has no rest, or no set is left.
  * - `lastPr` is the most recently completed set with non-empty `prKinds`.
  * - `weightG`, `reps` and `durationS` are what a tap logs: the set's own values, filled by `plan`
  *   (one call for all upcoming sets). Without `plan`, the set's own values.
@@ -114,6 +121,7 @@ export async function buildWorkoutView(
   sets: readonly StoredWorkoutSet[],
   resolveName: ExerciseNameResolver,
   plan?: PlanCompletionsFn,
+  restPreferences: RestPreferences = DEFAULT_REST_PREFERENCES,
 ): Promise<WorkoutWatchView> {
   const sortedEntries = [...entries].sort(compareByPosition);
   const setsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
@@ -132,15 +140,20 @@ export async function buildWorkoutView(
   let workoutId: Uuid | null = null;
   const names = new Map<Uuid, string>();
   let lastDone: StoredWorkoutSet | null = null;
+  let lastDoneIndex = -1;
   let lastPrSet: StoredWorkoutSet | null = null;
 
   for (const entry of sortedEntries) {
     entryById.set(entry.id, entry);
     const entrySets = (setsByEntry.get(entry.id) ?? []).sort(compareByPosition);
+    setsByEntry.set(entry.id, entrySets);
     for (let i = 0; i < entrySets.length; i++) {
       const set = entrySets[i] as StoredWorkoutSet;
       if (set.completedAt !== null) {
-        if (laterCompleted(set, lastDone)) lastDone = set;
+        if (laterCompleted(set, lastDone)) {
+          lastDone = set;
+          lastDoneIndex = i;
+        }
         if (set.prKinds.length > 0 && laterCompleted(set, lastPrSet)) {
           lastPrSet = set;
         }
@@ -167,7 +180,13 @@ export async function buildWorkoutView(
         durationS: set.durationS,
         durationFromPrevious: false,
         distanceM: set.distanceM,
-        restSeconds: entry.restSeconds,
+        restSeconds: effectiveRestSecondsAfter(
+          entry,
+          entrySets,
+          i,
+          restPreferences,
+          { assumePriorDone: true },
+        ),
       });
       targets.push({ set, exerciseId: entry.exerciseId, setNumber: i + 1 });
       workoutId ??= set.workoutId;
@@ -190,9 +209,19 @@ export async function buildWorkoutView(
 
   let restEndsAt: Timestamp | null = null;
   if (lastDone !== null && upcoming.length > 0) {
-    const rest = entryById.get(lastDone.entryId)?.restSeconds ?? null;
+    const lastEntry = entryById.get(lastDone.entryId);
+    const lastSets = setsByEntry.get(lastDone.entryId) ?? [];
+    const rest =
+      lastEntry === undefined
+        ? null
+        : effectiveRestSecondsAfter(
+            lastEntry,
+            lastSets,
+            lastDoneIndex,
+            restPreferences,
+          );
     const doneMs = Date.parse(lastDone.completedAt ?? "");
-    if (rest !== null && rest > 0 && Number.isFinite(doneMs)) {
+    if (rest !== null && Number.isFinite(doneMs)) {
       restEndsAt = new Date(doneMs + rest * 1000).toISOString();
     }
   }
@@ -243,6 +272,8 @@ export interface BuildWatchStateOptions {
   resolveExerciseName: ExerciseNameResolver;
   /** Fills `upcoming` weight, reps and time the way a tap would. Pass `SetActions.planCompletions`. */
   planCompletions?: PlanCompletionsFn;
+  /** Phone-local rest preferences (Settings -> Rest timer and per-exercise picks). */
+  restPreferences?: RestPreferences;
   sessionAcks: readonly WatchInboxEntry[];
   /** msgIds of applied commands whose result the relay hasn't sent yet. */
   unsent?: ReadonlySet<Uuid>;
@@ -293,6 +324,7 @@ export async function buildWatchState(
     sets,
     options.resolveExerciseName,
     options.planCompletions,
+    options.restPreferences,
   );
   return {
     v: WATCH_PROTOCOL_VERSION,

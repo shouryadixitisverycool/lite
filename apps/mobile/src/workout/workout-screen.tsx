@@ -1,5 +1,6 @@
 import {
   type ExerciseItem,
+  effectiveRestSecondsAfter,
   epley1RM,
   formatWeight,
   gramsToUnit,
@@ -7,7 +8,7 @@ import {
   RepsMissingError,
   resolveEffectiveSides,
   resolveExercise,
-  restSecondsAfter,
+  restForEntry,
   type SetType,
   type Sides,
   type SyncStoreTx,
@@ -350,7 +351,7 @@ export function WorkoutScreen({
     exerciseOf(exerciseId)?.name ?? "Unknown exercise";
   /** The routine's rest, or else the one remembered on this phone. Null: the default. */
   const restOf = (entry: EntryView) =>
-    entry.restSeconds ?? restSettings.exercises[entry.exerciseId] ?? null;
+    restForEntry(entry, restSettings.exercises);
   /** A rest from the routine changes for this workout only. Default drops both. */
   const pickRest = (entry: EntryView, seconds: number | null) => {
     if (seconds === null || entry.restSeconds === null)
@@ -625,18 +626,12 @@ export function WorkoutScreen({
     setJustTicked(set.id);
     const types = entry.sets.map((x) => x.type);
     const { group } = groupOf(entry, set.id);
-    // It rests once the set and its drops are all done, in any order.
-    const over = group.every((x) => x.id === set.id || x.completedAt !== null);
-    // After a warm-up there's none, also with a drop from a routine under it.
-    const s =
-      over && !isWarmup(group[0])
-        ? restSecondsAfter(
-            types,
-            entry.sets.indexOf(group.at(-1) ?? set),
-            restOf(entry),
-            restSettings.defaultSeconds,
-          )
-        : null;
+    const s = effectiveRestSecondsAfter(
+      entry,
+      entry.sets,
+      entry.sets.indexOf(set),
+      restSettings,
+    );
     const head = group[0] ?? set;
     const n = setLabels(types)[entry.sets.indexOf(head)] ?? "";
     setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
