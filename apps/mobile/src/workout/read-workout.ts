@@ -1,4 +1,4 @@
-import type { Sides, SqlDatabase, Uuid } from "@lite/core";
+import type { SetSide, Sides, SqlDatabase, Uuid } from "@lite/core";
 import { type LastSet, readLastTime } from "./last-time";
 import type { SetTime, WeightReps } from "./logic";
 
@@ -6,6 +6,8 @@ export type SetRow = WeightReps &
   SetTime & {
     id: Uuid;
     type: string;
+    /** Null for an even set. */
+    side: SetSide | null;
     completedAt: string | null;
     /** The PRs this set holds right now. Recomputes change them; only a live tap celebrates. */
     prKinds: string[];
@@ -89,7 +91,7 @@ export async function readActiveWorkout(
   const sets = await db.all<
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
   >(
-    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
+    `SELECT id, entry_id AS entryId, type, side, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
        pr_kinds_json AS prKinds
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],

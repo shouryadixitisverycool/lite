@@ -1,5 +1,7 @@
 import {
   assertSetLogged,
+  dropOpenSets,
+  isAnySideLogged,
   isTimedExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
@@ -12,6 +14,7 @@ import {
   readPriorExercisePrBests,
   type SetType,
   type SqlDatabase,
+  type StoredWorkoutSet,
   type SyncStoreTx,
   setSetType,
   type Timestamp,
@@ -110,8 +113,9 @@ export interface SetActions {
   /** Saves a timed set's seconds, from 1 to `MAX_TIME_S`. */
   setTime(tx: SyncStoreTx, setId: Uuid, durationS: number): Promise<void>;
   /**
-   * Deletes every incomplete set, then writes `finishedAt` (decision 11). When a set goes but its
-   * drops were logged, the first of them takes its place.
+   * Deletes every set with nothing logged and drops the open side of a split one, then writes
+   * `finishedAt` (decision 11). When a set goes but its drops were logged, the first of them takes
+   * its place.
    */
   finishWorkout(
     tx: SyncStoreTx,
@@ -306,22 +310,23 @@ export function createSetActions(options: {
     async finishWorkout(tx, workoutId, finishedAt) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt) return; // a double tap finishes once
+      // A drop logged without its set takes its place, or it would join the set above.
+      const promoted: { drop: StoredWorkoutSet; type: SetType }[] = [];
       for (const entry of await tx.listEntriesByWorkout(workoutId)) {
         for (const group of groupSets(await setsInOrder(tx, entry.id))) {
           const [head] = group;
-          const kept = group.find((s) => s.completedAt !== null);
-          for (const set of group)
-            if (set.completedAt === null)
-              await writer.deleteRow(tx, "set", set.id);
-          // A drop logged without its set takes its place, or it would join the set above.
+          const kept = group.find(isAnySideLogged);
           if (head && kept?.type === "drop" && kept !== head)
-            await setSetType(tx, writer, db, {
-              ownerId: kept.ownerId,
-              setId: kept.id,
-              type: headType(head.type),
-            });
+            promoted.push({ drop: kept, type: headType(head.type) });
         }
       }
+      await dropOpenSets(tx, writer, workoutId, db);
+      for (const { drop, type } of promoted)
+        await setSetType(tx, writer, db, {
+          ownerId: drop.ownerId,
+          setId: drop.id,
+          type,
+        });
       await writer.patchWorkout(tx, workoutId, { finishedAt });
     },
   };

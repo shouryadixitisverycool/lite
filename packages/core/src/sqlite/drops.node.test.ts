@@ -15,6 +15,7 @@ import {
   readSelfWorkouts,
   type SetType,
   saveFriendWorkoutAsRoutine,
+  type Uuid,
 } from "../index.ts";
 import {
   BENCH,
@@ -94,6 +95,35 @@ describe("a set and its drops count as one", () => {
     expect(recap.topExercises.map((e) => e.sets)).toEqual([5, 1]);
     expect(recap.muscles.find((m) => m.muscle === "chest")?.sets).toBe(5);
     expect(recap.busiestDay?.sets).toBe(6);
+  });
+
+  it("with a left and a right side, which are one set too", async () => {
+    const h = await open();
+    const at = "2026-12-18T10:00:00.000Z";
+    const { id, setIds } = await h.add({
+      at,
+      exercises: [[BENCH, [set("normal"), set("drop"), set("normal")]]],
+    });
+    const [split, , half] = setIds as [Uuid, Uuid, Uuid];
+    await h.store.transaction(async (tx) => {
+      const w = h.writerFor(SAM);
+      const left = {
+        side: "left",
+        otherWeightG: 10_000,
+        otherReps: 10,
+      } as const;
+      await w.patchSet(tx, split, { ...left, otherCompletedAt: at });
+      await w.patchSet(tx, half, left);
+    });
+    // Both sides of the first set, its drop, and the left side of the other one.
+    expect(
+      await readSelfWorkoutDetail(h.db, { ownerId: SAM, workoutId: id }),
+    ).toMatchObject({ completedSetCount: 2, totalVolumeG: 400_000 });
+    const home = await readSelfHome(h.db, { ownerId: SAM, nowMs: NOW_MS });
+    expect(home.stats).toMatchObject({
+      totalCompletedSets: 2,
+      totalVolumeG: 400_000,
+    });
   });
 
   it("against last time", async () => {

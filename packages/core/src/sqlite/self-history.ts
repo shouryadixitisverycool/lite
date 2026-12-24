@@ -24,7 +24,8 @@ import {
   groupSets,
 } from "../workout/drops.ts";
 import { compareByPosition } from "../workout/order.ts";
-import type { SqlDatabase } from "./driver.ts";
+import { liftsOf, type SplitFields, setReps } from "../workout/split-sets.ts";
+import type { SqlDatabase, SqlRow } from "./driver.ts";
 import {
   computeWeeklyStreak,
   type IncomingReaction,
@@ -46,11 +47,19 @@ import {
   readServerClockOffsetMs,
   readSocialByWorkout,
 } from "./friends-internal.ts";
-import { entryCodec, selectSql, setCodec, workoutCodec } from "./rows.ts";
+import {
+  entryCodec,
+  SPLIT_COLUMNS_SQL,
+  selectSql,
+  setCodec,
+  splitFieldsOf,
+  workoutCodec,
+} from "./rows.ts";
 import {
   readDefaultSides,
   readFinishedSetTotals,
   readWorkoutSetTotals,
+  SET_DONE_SQL,
   SET_GROUP_SQL,
 } from "./volume.ts";
 
@@ -189,18 +198,15 @@ export interface SelfWorkoutDetailReaction {
   updatedAt: Timestamp | null;
 }
 
-export interface SelfWorkoutDetailSet {
+export interface SelfWorkoutDetailSet extends SplitFields {
   id: Uuid;
   workoutId: Uuid;
   entryId: Uuid;
   position: number;
   type: OpenString<SetType>;
-  weightG: number | null;
-  reps: number | null;
   durationS: number | null;
   distanceM: number | null;
   rpe: number | null;
-  completedAt: Timestamp | null;
   prKinds: Array<OpenString<PrKind>>;
   syncError: boolean;
   /** Active (`removed = 0`) non-self reactions on this set (always empty for incomplete sets), oldest first. */
@@ -374,17 +380,14 @@ interface PreviousWorkoutRow {
   [column: string]: unknown;
 }
 
-interface ExerciseProgressSetRow {
+interface ExerciseProgressSetRow extends SqlRow {
   workout_id: string;
   started_at: string;
   started_at_ms: number | null;
   entry_sides: number | null;
   set_type: string;
-  weight_g: number | null;
-  reps: number | null;
   duration_s: number | null;
   distance_m: number | null;
-  [column: string]: unknown;
 }
 
 function pickMostRecentActiveWorkout(
@@ -691,10 +694,10 @@ export async function readSelfHome(
       db.get<ActiveSetCountRow>(
         `SELECT
            COUNT(DISTINCT ${SET_GROUP_SQL}) AS total_sets,
-           COUNT(DISTINCT CASE WHEN s.completed_at IS NOT NULL THEN ${SET_GROUP_SQL} END) AS done_sets
+           COUNT(DISTINCT CASE WHEN ${SET_DONE_SQL} THEN ${SET_GROUP_SQL} END) AS done_sets
          FROM sets s INDEXED BY sets_workout
-         WHERE workout_id = ?
-           AND +owner_id = ?`,
+         WHERE s.workout_id = ?
+           AND +s.owner_id = ?`,
         [activeId, ownerId],
       ),
     ]);
@@ -886,9 +889,7 @@ export async function readSelfWorkoutDetail(
     setsByEntry.set(set.entryId, list);
     if (set.completedAt !== null) {
       allCompletedSets.push(set);
-      if (set.reps !== null && set.reps > 0) {
-        totalCompletedReps += set.reps;
-      }
+      totalCompletedReps += Math.max(0, setReps(set) ?? 0);
       if (set.prKinds.length > 0) {
         prCount++;
       }
@@ -955,6 +956,10 @@ export async function readSelfWorkoutDetail(
           distanceM: set.distanceM,
           rpe: set.rpe,
           completedAt: set.completedAt,
+          side: set.side,
+          otherWeightG: set.otherWeightG,
+          otherReps: set.otherReps,
+          otherCompletedAt: set.otherCompletedAt,
           prKinds: set.prKinds,
           syncError: set.syncError,
           reactions,
@@ -1050,8 +1055,7 @@ export async function readExerciseProgress(
        w.started_at_ms AS started_at_ms,
        e.sides AS entry_sides,
        s.type AS set_type,
-       s.weight_g AS weight_g,
-       s.reps AS reps,
+       ${SPLIT_COLUMNS_SQL},
        s.duration_s AS duration_s,
        s.distance_m AS distance_m
      FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
@@ -1098,12 +1102,7 @@ export async function readExerciseProgress(
       sessions.set(workoutId, session);
     }
 
-    const weightG =
-      row.weight_g === null || row.weight_g === undefined
-        ? null
-        : Number(row.weight_g);
-    const reps =
-      row.reps === null || row.reps === undefined ? null : Number(row.reps);
+    const set = splitFieldsOf(row);
     const durationS =
       row.duration_s === null || row.duration_s === undefined
         ? null
@@ -1114,7 +1113,7 @@ export async function readExerciseProgress(
         : Number(row.distance_m);
 
     const setVolume = setVolumeG(
-      { weightG, reps },
+      set,
       normalizeSides(row.entry_sides) ?? defaultSides,
     );
     session.totalVolumeG += setVolume;
@@ -1123,36 +1122,45 @@ export async function readExerciseProgress(
       continue;
     }
 
-    if (weightG !== null && weightG > 0) {
-      if (session.bestWeightG === null || weightG > session.bestWeightG) {
-        session.bestWeightG = weightG;
-      }
-      if (allTimeBestWeightG === null || weightG > allTimeBestWeightG) {
-        allTimeBestWeightG = weightG;
-      }
+    if (
+      setVolume > 0 &&
+      (allTimeBestSetVolumeG === null || setVolume > allTimeBestSetVolumeG)
+    ) {
+      allTimeBestSetVolumeG = setVolume;
     }
 
-    if (weightG !== null && weightG > 0 && reps !== null && reps > 0) {
-      const scaled = scaledEpley1RM(weightG, reps);
-      if (
-        session.bestOneRmScaled === null ||
-        scaled > session.bestOneRmScaled
-      ) {
-        session.bestOneRmScaled = scaled;
-        session.bestOneRmG = Math.round(epley1RM(weightG, reps));
+    for (const { weightG, reps } of liftsOf(set)) {
+      if (weightG !== null && weightG > 0) {
+        if (session.bestWeightG === null || weightG > session.bestWeightG) {
+          session.bestWeightG = weightG;
+        }
+        if (allTimeBestWeightG === null || weightG > allTimeBestWeightG) {
+          allTimeBestWeightG = weightG;
+        }
       }
-      if (allTimeBestOneRmScaled === null || scaled > allTimeBestOneRmScaled) {
-        allTimeBestOneRmScaled = scaled;
-        allTimeBestOneRmG = Math.round(epley1RM(weightG, reps));
-      }
-      if (allTimeBestSetVolumeG === null || setVolume > allTimeBestSetVolumeG) {
-        allTimeBestSetVolumeG = setVolume;
-      }
-    }
 
-    if (reps !== null && reps > 0) {
-      if (session.bestReps === null || reps > session.bestReps) {
-        session.bestReps = reps;
+      if (weightG !== null && weightG > 0 && reps !== null && reps > 0) {
+        const scaled = scaledEpley1RM(weightG, reps);
+        if (
+          session.bestOneRmScaled === null ||
+          scaled > session.bestOneRmScaled
+        ) {
+          session.bestOneRmScaled = scaled;
+          session.bestOneRmG = Math.round(epley1RM(weightG, reps));
+        }
+        if (
+          allTimeBestOneRmScaled === null ||
+          scaled > allTimeBestOneRmScaled
+        ) {
+          allTimeBestOneRmScaled = scaled;
+          allTimeBestOneRmG = Math.round(epley1RM(weightG, reps));
+        }
+      }
+
+      if (reps !== null && reps > 0) {
+        if (session.bestReps === null || reps > session.bestReps) {
+          session.bestReps = reps;
+        }
       }
     }
 

@@ -101,6 +101,13 @@ describe("restSecondsAfter", () => {
     expect(restSecondsAfter(["normal", "drop", "drop"], 1, 120)).toBeNull();
     expect(restSecondsAfter(["normal", "drop", "drop"], 2, 120)).toBe(120);
   });
+
+  it("rests before a drop set while the other side is still to do", () => {
+    const rest = (sideOpen: boolean) =>
+      restSecondsAfter(["normal", "drop"], 0, 120, undefined, sideOpen);
+    expect(rest(true)).toBe(120);
+    expect(rest(false)).toBeNull();
+  });
 });
 
 describe("restForEntry", () => {
@@ -189,6 +196,31 @@ describe("effectiveRestSecondsAfter", () => {
         { on: true, defaultSeconds: 150, exercises: { [ex]: 0 } },
       ),
     ).toBeNull();
+  });
+
+  it("rests after one side of a split set, and after the other only without a drop to do", () => {
+    const entry = { exerciseId: ex, restSeconds: 120 };
+    const at = "2026-12-15T09:10:00.000Z";
+    const half = {
+      type: "normal",
+      side: "left" as const,
+      completedAt: at,
+      otherCompletedAt: null,
+    };
+    const whole = { ...half, otherCompletedAt: at };
+    const rest = (
+      sets: Parameters<typeof effectiveRestSecondsAfter>[1],
+      index: number,
+      sideOpen: boolean,
+    ) => effectiveRestSecondsAfter(entry, sets, index, undefined, { sideOpen });
+    expect(rest([half], 0, true)).toBe(120);
+    expect(rest([half, open("drop")], 0, true)).toBe(120);
+    expect(rest([whole, open("drop")], 0, false)).toBeNull();
+    expect(rest([whole, done("drop")], 0, false)).toBe(120);
+    // The drop came first. The set above it still has a side to do.
+    expect(rest([half, done("drop")], 1, false)).toBeNull();
+    expect(rest([whole, done("drop")], 1, false)).toBe(120);
+    expect(rest([{ ...half, type: "warmup" }], 0, true)).toBeNull();
   });
 
   it("returns null when Start after each set is off", () => {

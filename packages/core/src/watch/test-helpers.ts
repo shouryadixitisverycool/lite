@@ -178,18 +178,35 @@ export class FakeWatch {
   constructor(clock: () => number) {
     this.nextId = createUuidv7Generator({ now: clock });
   }
-  done(workoutId: Uuid, setId: Uuid, completedAt: string): WatchCommandPayload {
+  done(
+    workoutId: Uuid,
+    setId: Uuid,
+    completedAt: string,
+    side?: "left" | "right",
+  ): WatchCommandPayload {
     return {
       v: 1,
       msgId: this.nextId(),
       t: "setDone",
       workoutId,
       setId,
+      ...(side ? { side } : {}),
       completedAt,
     };
   }
-  undone(workoutId: Uuid, setId: Uuid): WatchCommandPayload {
-    return { v: 1, msgId: this.nextId(), t: "setUndone", workoutId, setId };
+  undone(
+    workoutId: Uuid,
+    setId: Uuid,
+    side?: "left" | "right",
+  ): WatchCommandPayload {
+    return {
+      v: 1,
+      msgId: this.nextId(),
+      t: "setUndone",
+      workoutId,
+      setId,
+      ...(side ? { side } : {}),
+    };
   }
 }
 

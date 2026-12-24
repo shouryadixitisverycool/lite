@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { LIBRARY_EXERCISES } from "../library/catalog.ts";
 import type { ExerciseKind, PrKind, Uuid } from "../protocol/types.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
-import { createLocalWriter, type StoredWorkoutSet } from "../sync/store.ts";
+import {
+  createLocalWriter,
+  EVEN_SET,
+  type StoredWorkoutSet,
+} from "../sync/store.ts";
 import { S, SAM, seedWorkout } from "../watch/test-helpers.ts";
 import {
   fillFromPrevious,
@@ -15,6 +19,7 @@ import {
   RepsMissingError,
   TimeMissingError,
 } from "./set-actions.ts";
+import { SideMissingError, SideNotFoundError } from "./split-sets.ts";
 
 const AT = "2026-12-15T09:30:00.000Z";
 
@@ -28,7 +33,14 @@ function stubLookup(bySetNumber: Record<number, Partial<PreviousPerformance>>) {
     for (const q of queries) {
       const p = bySetNumber[q.setNumber];
       if (p) {
-        out.set(q.setId, { weightG: null, reps: null, durationS: null, ...p });
+        out.set(q.setId, {
+          ...EVEN_SET,
+          weightG: null,
+          reps: null,
+          completedAt: null,
+          durationS: null,
+          ...p,
+        });
       }
     }
     return out;
@@ -314,7 +326,12 @@ describe("planCompletions", () => {
       t.actions.planCompletions(
         tx,
         t.fx.workoutId,
-        sets.map((set, i) => ({ set, exerciseId, setNumber: i + 1 })),
+        sets.map((set, i) => ({
+          set,
+          side: null,
+          exerciseId,
+          setNumber: i + 1,
+        })),
       ),
     );
     expect(t.calls).toHaveLength(1);
@@ -354,6 +371,7 @@ describe("planCompletions", () => {
       t.actions.planCompletions(tx, t.fx.workoutId, [
         {
           set: t.row(0) as StoredWorkoutSet,
+          side: null,
           exerciseId: t.fx.exerciseIds[0] as Uuid,
           setNumber: 1,
         },
@@ -396,5 +414,95 @@ describe("fillFromPrevious", () => {
       repsFromPrevious: false,
       durationFromPrevious: false,
     });
+  });
+});
+
+describe("a split set", () => {
+  const LATER = "2026-12-15T09:31:00.000Z";
+  const splitUp = async (
+    previous: Record<number, Partial<PreviousPerformance>> = {},
+    lift: { weightG: number | null; reps: number | null } = {
+      weightG: null,
+      reps: null,
+    },
+  ) => {
+    const t = await setup(previous, [lift]);
+    const id = S(t.fx, 0, 0);
+    await t.store.transaction((tx) =>
+      t.writer.patchSet(tx, id, { side: "left" }),
+    );
+    const complete = (at: string, side?: "left" | "right") =>
+      t.store.transaction((tx) => t.actions.completeSet(tx, id, at, side));
+    const undo = (side: "left" | "right") =>
+      t.store.transaction((tx) => t.actions.uncompleteSet(tx, id, side));
+    return { ...t, id, complete, undo };
+  };
+
+  it("fills each side from the same side last time", async () => {
+    const t = await splitUp({
+      1: {
+        weightG: 20_000,
+        reps: 8,
+        completedAt: AT,
+        side: "left",
+        otherWeightG: 17_500,
+        otherReps: 6,
+        otherCompletedAt: AT,
+      },
+    });
+    await t.complete(AT, "right");
+    expect(t.row(0)).toMatchObject({
+      side: "right",
+      weightG: 17_500,
+      reps: 6,
+      completedAt: AT,
+      otherCompletedAt: null,
+    });
+    await t.complete(LATER, "left");
+    expect(t.row(0)).toMatchObject({
+      side: "right",
+      completedAt: AT,
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: LATER,
+    });
+  });
+
+  it("unticks one side, and the other keeps its time and moves first", async () => {
+    const t = await splitUp({}, { weightG: 100_000, reps: 5 });
+    await t.store.transaction((tx) =>
+      t.writer.patchSet(tx, t.id, { otherWeightG: 90_000, otherReps: 5 }),
+    );
+    await t.complete(AT, "left");
+    await t.complete(LATER, "right");
+    await t.undo("left");
+    expect(t.row(0)).toMatchObject({
+      side: "right",
+      weightG: 90_000,
+      completedAt: LATER,
+      otherWeightG: 100_000,
+      otherCompletedAt: null,
+      prKinds: [],
+    });
+    await t.undo("right");
+    expect(t.row(0)).toMatchObject({
+      side: "left",
+      weightG: 100_000,
+      completedAt: null,
+      otherWeightG: 90_000,
+      otherCompletedAt: null,
+    });
+  });
+
+  it("needs a side it has, and writes nothing without one", async () => {
+    const t = await splitUp({}, { weightG: 60_000, reps: 5 });
+    await expect(t.complete(AT)).rejects.toThrow(SideMissingError);
+    await t.store.transaction((tx) =>
+      t.writer.patchSet(tx, t.id, { ...EVEN_SET, side: "rightOnly" }),
+    );
+    await expect(t.complete(AT, "left")).rejects.toThrow(SideNotFoundError);
+    expect(t.row(0)?.completedAt).toBeNull();
+    await t.complete(AT, "right");
+    expect(t.row(0)).toMatchObject({ side: "rightOnly", completedAt: AT });
   });
 });

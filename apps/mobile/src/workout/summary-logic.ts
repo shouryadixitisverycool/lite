@@ -1,13 +1,14 @@
 // Pure rules for the finished workout's summary (UI v1 spec, "Finish"). Free of React Native so vitest runs them in Node.
 import {
   type ExercisePrBests,
+  emptyExercisePrBests,
   gramsToUnit,
+  mergeMetricsIntoBest,
   type PrKind,
   type Sides,
-  setVolumeG,
+  setPrMetrics,
   type WeightUnit,
 } from "@lite/core";
-import type { SetTime, WeightReps } from "./logic";
 import { timeLabel } from "./stopwatch";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
@@ -68,28 +69,17 @@ const LABELS: Record<string, string> = {
   duration: "Time",
 };
 
-/** The best of each metric over logged sets, in core's units (`oneRm` is grams × 30 Epley, see `ExercisePrBests`). `sides` is the entry's `effectiveSides` and only counts toward volume. */
+/**
+ * The best of each metric over logged sets, as core's detector counts them.
+ * `sides` is the entry's `effectiveSides` and only counts toward volume.
+ */
 export function bestsOf(
-  sets: readonly (WeightReps & Partial<SetTime>)[],
+  sets: readonly Parameters<typeof setPrMetrics>[0][],
   sides: Sides,
 ): ExercisePrBests {
-  const max = (xs: number[]) => (xs.length ? Math.max(...xs) : null);
-  const w = sets.flatMap((s) => (s.weightG && s.weightG > 0 ? [s] : []));
-  const wr = w.filter((s) => s.reps !== null && s.reps > 0);
-  return {
-    weight: max(w.map((s) => s.weightG ?? 0)),
-    oneRm: max(
-      wr.map((s) =>
-        s.reps === 1
-          ? (s.weightG ?? 0) * 30
-          : (s.weightG ?? 0) * (30 + (s.reps ?? 0)),
-      ),
-    ),
-    volume: max(wr.map((s) => setVolumeG(s, sides))),
-    reps: max(sets.flatMap((s) => (s.reps && s.reps > 0 ? [s.reps] : []))),
-    duration: max(sets.flatMap((s) => (s.durationS ? [s.durationS] : []))),
-    distance: null,
-  };
+  const best = emptyExercisePrBests();
+  for (const set of sets) mergeMetricsIntoBest(best, setPrMetrics(set, sides));
+  return best;
 }
 
 export interface RecordRow {
@@ -101,7 +91,11 @@ export interface RecordRow {
   unit: string;
 }
 
-/** One before/after row per record kind the workout's sets set (spec call 19). */
+/**
+ * One before/after row per record kind the workout's sets set (spec call 19).
+ * Volume uses the measure core's detector compared, or a split set after an even
+ * one on a x1 exercise would show twice the gain.
+ */
 export function recordRows(
   kinds: readonly string[],
   before: ExercisePrBests,
@@ -116,14 +110,17 @@ export function recordRows(
     if (kind === "volume") return thousands(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
+  const bothSides = before.hasSplitSet || after.hasSplitSet;
+  const bestFor = (best: ExercisePrBests, kind: PrKind) =>
+    kind === "volume" && bothSides ? best.bothSidesVolume : best[kind];
   return SHOWN.flatMap((kind) => {
-    const now = show(kind, after[kind]);
+    const now = show(kind, bestFor(after, kind));
     if (!kinds.includes(kind) || now === null) return [];
     return [
       {
         kind,
         label: LABELS[kind] ?? kind,
-        before: show(kind, before[kind]),
+        before: show(kind, bestFor(before, kind)),
         after: now,
         unit: kind === "reps" ? "reps" : kind === "duration" ? "" : unit,
       },

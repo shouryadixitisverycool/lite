@@ -15,6 +15,8 @@ import {
   readCustomExerciseInfo,
 } from "./friends-internal.ts";
 import {
+  BEST_LIFT_KEY_SQL,
+  betterSideSql,
   type DefaultSidesOf,
   groupVolumeG,
   readDefaultSides,
@@ -53,11 +55,14 @@ WHERE ${FINISHED_IN_RANGE}
   AND ${HAS_COMPLETED_SET_SQL}`;
 
 const IS_WORKING = "s.type != 'warmup'";
-// Scaled Epley 1RM (see `ExercisePrBests`), then weight, in one integer. SQL
-// splits it again, because the whole key can pass 2^53.
-const BEST_SET_KEY = `MAX(CASE WHEN ${IS_WORKING} AND s.weight_g > 0 AND s.reps > 0 THEN
-  (CASE WHEN s.reps = 1 THEN 30 ELSE 30 + s.reps END) * s.weight_g * 10000000 + s.weight_g
-END)`;
+// SQL splits the key again, because the whole of it can pass 2^53.
+const BEST_SET_KEY = `MAX(CASE WHEN ${IS_WORKING} THEN ${BEST_LIFT_KEY_SQL} END)`;
+const HEAVIEST_G = `MAX(CASE WHEN ${IS_WORKING} THEN ${betterSideSql(
+  (weightG, reps) => `CASE WHEN ${reps} > 0 THEN ${weightG} END`,
+)} END)`;
+const MOST_REPS = `MAX(CASE WHEN ${IS_WORKING} THEN ${betterSideSql(
+  (weightG, reps) => `CASE WHEN IFNULL(${weightG}, 0) >= 0 THEN ${reps} END`,
+)} END)`;
 
 // One row per workout with its exercises as JSON. Correlated subqueries walk
 // the indexes in order, where GROUP BY would sort every set by UUID first.
@@ -77,8 +82,8 @@ SELECT w.id, w.started_at, w.started_at_ms, w.finished_at, (
         SUM(s.pr_kinds_json != '[]') AS record_sets,
         SUM(CASE WHEN s.distance_m > 0 THEN s.distance_m ELSE 0 END) AS distance_m,
         ${BEST_SET_KEY} AS best_key,
-        MAX(CASE WHEN ${IS_WORKING} AND s.reps > 0 THEN s.weight_g END) AS heaviest_g,
-        MAX(CASE WHEN ${IS_WORKING} AND IFNULL(s.weight_g, 0) >= 0 THEN s.reps END) AS most_reps
+        ${HEAVIEST_G} AS heaviest_g,
+        ${MOST_REPS} AS most_reps
       FROM sets s INDEXED BY sets_entry
       WHERE s.entry_id = e.id
         AND +s.owner_id = w.owner_id

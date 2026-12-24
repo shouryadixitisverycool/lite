@@ -1026,6 +1026,7 @@ describe("readActiveWorkout", () => {
       {
         id: today.setIds[0]![0],
         type: "normal",
+        side: null,
         weightG: null,
         durationS: null,
         reps: null,
@@ -1035,6 +1036,7 @@ describe("readActiveWorkout", () => {
       {
         id: today.setIds[0]![1],
         type: "normal",
+        side: null,
         weightG: 70_000,
         durationS: null,
         reps: 5,
@@ -1052,6 +1054,7 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.lastTime).toEqual([
       {
         type: "normal",
+        side: null,
         weightG: 60_000,
         reps: 8,
         durationS: null,
@@ -1059,6 +1062,7 @@ describe("readActiveWorkout", () => {
       },
       {
         type: "normal",
+        side: null,
         weightG: 62_500,
         reps: 6,
         durationS: null,
