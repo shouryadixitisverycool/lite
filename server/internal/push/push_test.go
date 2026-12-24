@@ -330,6 +330,15 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 90000, "otherReps": 5, "otherCompletedAt": w.ago(0)}))
 	w.want("side added after the finish", w.after(6*time.Minute), "bob friendFinished+pr", "carol friendFinished+pr")
 
+	// A record that only the later side earned is an edit to the history.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("the finish", w.after(6*time.Minute), "bob friendFinished", "carol friendFinished")
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 120000, "otherReps": 5, "otherCompletedAt": w.ago(0), "prKinds": []string{"weight"}}))
+	w.want("a record on a side added after the finish", w.after(6*time.Minute))
+
 	// The held PR is undone, and a set ticked before it is corrected into one.
 	x = quietStart()
 	early, late := uuid.New(), uuid.New()

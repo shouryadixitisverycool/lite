@@ -87,9 +87,10 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 			return
 		}
 		at, ok := timeField(op, "completedAt")
+		second := false // the record comes from the side logged second
 		if !ok {
-			// Logging the second side.
 			at, ok = timeField(op, "otherCompletedAt")
+			second = ok
 		}
 		if !ok {
 			if set.completedAt == nil || !changesSet(op) {
@@ -97,10 +98,16 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 			}
 			at = *set.completedAt
 			if set.otherCompletedAt != nil && changesOtherSide(op) {
-				at = *set.otherCompletedAt
+				at, second = *set.otherCompletedAt, true
 			}
 		}
-		if w := state.workouts[set.workoutID]; w == nil || w.source != "app" {
+		w := state.workouts[set.workoutID]
+		if w == nil || w.source != "app" {
+			return
+		}
+		// A side added after the finish is an edit to the history. The push
+		// service can't tell, because the first side was in the session.
+		if second && w.finishedAt != nil && at.After(*w.finishedAt) {
 			return
 		}
 		record(ActivityPR, set.workoutID, at)

@@ -40,6 +40,8 @@ type workoutState struct {
 	deleted bool
 	private bool
 	source  string
+	// Null while it's still running.
+	finishedAt *time.Time
 
 	wasVisible bool // friends could see it before this push
 	changed    bool // an op on the workout itself was applied
@@ -553,7 +555,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepProfile)
 	}
 	if len(workoutIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
+		b.Queue(`SELECT id, owner_id, deleted, private, source, finished_at FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
 		steps = append(steps, stepWorkouts)
 	}
 	if len(entryIDSet) > 0 {
@@ -836,7 +838,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		fb := &pgx.Batch{}
 		var fSteps []step
 		if len(missingWorkouts) > 0 {
-			fb.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
+			fb.Queue(`SELECT id, owner_id, deleted, private, source, finished_at FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
 			fSteps = append(fSteps, stepWorkouts)
 		}
 		if len(missingEntries) > 0 {
@@ -878,7 +880,7 @@ func scanWorkoutsState(br pgx.BatchResults, dst map[uuid.UUID]*workoutState) err
 	}
 	for rows.Next() {
 		var w workoutState
-		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.private, &w.source); err != nil {
+		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.private, &w.source, &w.finishedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1277,7 +1279,7 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 
 	rev := takeRev()
 	if !exists {
-		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source, private: private, changed: true}
+		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source, private: private, finishedAt: finishedAt, changed: true}
 		batch.Queue(
 			`INSERT INTO workouts (id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source, private)
 			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -1285,6 +1287,9 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	} else {
 		existing.private = private
 		existing.changed = true
+		if _, ok := op.fields["finishedAt"]; ok {
+			existing.finishedAt = finishedAt
+		}
 		add("rev", rev)
 		add("updated_at", now)
 		args = append(args, op.id)
