@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createNodeSqliteDriver,
+  EVEN_SET,
   type PullOwner,
   readExerciseProgress,
   readSelfHome,
@@ -133,6 +134,7 @@ function makeSet(
     distanceM: null,
     rpe: 8,
     completedAt: new Date(NOW_MS - 3_600_000).toISOString(),
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
     ...overrides,

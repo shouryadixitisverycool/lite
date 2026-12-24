@@ -89,6 +89,7 @@ describe("SQLite routine read helpers", () => {
         folderId: folderB,
         position: 1,
         weekdays: [1, 4],
+        rightSides: [],
         notes: "Pause reps",
         exercises: [
           {
@@ -156,6 +157,7 @@ describe("SQLite routine read helpers", () => {
         folderId: folderA,
         position: 1,
         weekdays: [],
+        rightSides: [],
         notes: null,
         exercises: [
           {
@@ -185,6 +187,7 @@ describe("SQLite routine read helpers", () => {
         folderId: null,
         position: 0,
         weekdays: [],
+        rightSides: [],
         notes: "Express",
         exercises: [
           {
@@ -206,6 +209,7 @@ describe("SQLite routine read helpers", () => {
         folderId: folderB,
         position: 5,
         weekdays: [],
+        rightSides: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -339,6 +343,7 @@ describe("SQLite routine read helpers", () => {
         folderId: missingFolderId,
         position: 0,
         weekdays: [],
+        rightSides: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -351,6 +356,7 @@ describe("SQLite routine read helpers", () => {
         folderId: riaFolderId,
         position: 1,
         weekdays: [],
+        rightSides: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -419,6 +425,7 @@ describe("SQLite routine read helpers", () => {
         folderId,
         position: 0,
         weekdays: [],
+        rightSides: [],
         notes: "Heavy bench focus",
         exercises,
         syncError: false,
@@ -443,6 +450,7 @@ describe("SQLite routine read helpers", () => {
       notes: "Heavy bench focus",
       updatedAt: "2026-12-15T08:00:00.000Z",
       weekdays: [],
+      rightSides: [],
       exercises,
       syncError: false,
     });

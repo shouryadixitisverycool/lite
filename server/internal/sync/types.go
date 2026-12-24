@@ -184,6 +184,13 @@ type Set struct {
 	RPE         *float64   `json:"rpe"`
 	CompletedAt *Timestamp `json:"completedAt"`
 	PRKinds     []string   `json:"prKinds"`
+	// Side names the side that WeightG, Reps and CompletedAt belong to: left,
+	// right, leftOnly or rightOnly. Nil for an even set. The Other fields hold
+	// the other side. A friend never gets them before it is logged.
+	Side             *string    `json:"side"`
+	OtherWeightG     *int32     `json:"otherWeightG"`
+	OtherReps        *int32     `json:"otherReps"`
+	OtherCompletedAt *Timestamp `json:"otherCompletedAt"`
 }
 
 // CustomExercise is a user-defined exercise on the wire.
@@ -218,6 +225,19 @@ type RoutineExercise struct {
 	Sets          []RoutineSet `json:"sets"`
 }
 
+// RoutineRightSide is the right side of one planned set of a Routine. The set
+// is found by its exercise and its number among all sets of that exercise in
+// the routine, and only counts while it still has WeightG and Reps. The server
+// stores the item and never matches it.
+type RoutineRightSide struct {
+	ExerciseID   uuid.UUID `json:"exerciseId"`
+	SetNumber    int32     `json:"setNumber"`
+	WeightG      *int32    `json:"weightG"`
+	Reps         *int32    `json:"reps"`
+	RightWeightG *int32    `json:"rightWeightG"`
+	RightReps    *int32    `json:"rightReps"`
+}
+
 // Routine is a workout routine template on the wire.
 type Routine struct {
 	ID        uuid.UUID         `json:"id"`
@@ -230,6 +250,8 @@ type Routine struct {
 	Exercises []RoutineExercise `json:"exercises"`
 	// Weekdays is ascending, 1 (Monday) to 7 (Sunday). Never nil: empty means unscheduled.
 	Weekdays []int32 `json:"weekdays"`
+	// RightSides is never nil: empty means every planned set is even.
+	RightSides []RoutineRightSide `json:"rightSides"`
 }
 
 // RoutineFolder is a folder grouping routines on the wire.

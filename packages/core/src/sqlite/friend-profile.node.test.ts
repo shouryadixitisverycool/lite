@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   computeWeeklyStreak,
   createNodeSqliteDriver,
+  EVEN_SET,
   LIBRARY_EXERCISES,
   migrateSqliteSchema,
   type PullOwner,
@@ -142,6 +143,7 @@ function makeSet(
     distanceM: null,
     rpe: 8,
     completedAt: new Date(NOW_MS - 3_600_000).toISOString(),
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
     ...overrides,

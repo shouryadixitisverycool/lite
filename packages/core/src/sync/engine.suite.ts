@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildPushBatch,
   createLocalWriter,
+  EVEN_SET,
   type HttpResult,
   type MetaResponse,
   type OutboxEntry,
@@ -1294,6 +1295,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: 8,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });
@@ -1826,6 +1828,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });
@@ -2165,6 +2168,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: true,
         });
@@ -2972,6 +2976,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: true,
         });
@@ -3079,6 +3084,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });
@@ -3867,6 +3873,7 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });

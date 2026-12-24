@@ -2,10 +2,15 @@ import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
+  SPLIT_SETS_PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import { normalizeSides } from "../protocol/sides.ts";
+import {
+  normalizeRightSides,
+  normalizeSetSide,
+} from "../protocol/split-sets.ts";
 import type {
   DeletableEntity,
   PullBodyWeight,
@@ -427,6 +432,39 @@ export async function applyWorkoutReplacement(
           setFields,
           "prKinds",
         ),
+        // Missing from an older server, which doesn't mean the set is even.
+        side: pickField(
+          existingSet,
+          set.side === undefined
+            ? (existingSet?.side ?? null)
+            : normalizeSetSide(set.side),
+          setFields,
+          "side",
+        ),
+        otherWeightG: pickField(
+          existingSet,
+          set.otherWeightG === undefined
+            ? (existingSet?.otherWeightG ?? null)
+            : set.otherWeightG,
+          setFields,
+          "otherWeightG",
+        ),
+        otherReps: pickField(
+          existingSet,
+          set.otherReps === undefined
+            ? (existingSet?.otherReps ?? null)
+            : set.otherReps,
+          setFields,
+          "otherReps",
+        ),
+        otherCompletedAt: pickField(
+          existingSet,
+          set.otherCompletedAt === undefined
+            ? (existingSet?.otherCompletedAt ?? null)
+            : set.otherCompletedAt,
+          setFields,
+          "otherCompletedAt",
+        ),
         syncError: existingSet?.syncError ?? false,
       };
       await tx.upsertSet(nextSet);
@@ -443,12 +481,15 @@ export async function applyWorkoutReplacement(
     if (keptSetIds.has(localSet.id)) {
       continue;
     }
-    const protectedSet =
-      pending.upsertIds.has(localSet.id) || localSet.syncError;
-    if (protectedSet) {
+    const hasOps = pending.upsertIds.has(localSet.id);
+    // With no op the server can take now, its create has already arrived. So
+    // another device deleted the set, and an op that waits can't bring it back.
+    const canSend = pending.sendableIds.has(localSet.id);
+    if ((hasOps && canSend) || localSet.syncError) {
       retainedEntryIds.add(localSet.entryId);
     } else {
       await tx.deleteSet(localSet.id);
+      if (hasOps) await tx.deleteOutboxByRowIds([localSet.id]);
     }
   }
 
@@ -557,6 +598,12 @@ export async function applyRoutineRow(
       normalizeWeekdays(row.weekdays) ?? existing?.weekdays ?? [],
       fields,
       "weekdays",
+    ),
+    rightSides: pickField(
+      existing,
+      normalizeRightSides(row.rightSides) ?? existing?.rightSides ?? [],
+      fields,
+      "rightSides",
     ),
     syncError: existing?.syncError ?? false,
   };
@@ -697,11 +744,12 @@ async function applyTombstone(
       let hasPendingChild = false;
 
       for (const s of sets) {
-        if (pending.rowIds.has(s.id)) {
+        if (pending.sendableIds.has(s.id)) {
           hasPendingChild = true;
           keptEntryIds.add(s.entryId);
         } else {
           await tx.deleteSet(s.id);
+          if (pending.rowIds.has(s.id)) await tx.deleteOutboxByRowIds([s.id]);
         }
       }
       for (const e of entries) {
@@ -916,6 +964,8 @@ export interface ApplyPushResponseOptions {
   selfUserId: Uuid | null;
   nowMs: number;
   generateId: () => Uuid;
+  /** The version spoken with the server. Defaults to this build's. */
+  protocolVersion?: number;
 }
 
 /** A change that only removes a reaction, which the server always accepts. */
@@ -937,7 +987,8 @@ async function requeueRoutineCreate(
   routine: StoredRoutine,
   options: ApplyPushResponseOptions,
 ): Promise<void> {
-  const { id, name, folderId, position, notes, exercises, weekdays } = routine;
+  const { id, name, folderId, position, notes, exercises } = routine;
+  const { weekdays, rightSides } = routine;
   const op = {
     entity: "routine",
     rowId: id,
@@ -945,6 +996,14 @@ async function requeueRoutineCreate(
     createdAt: options.nowMs,
   } as const;
   // Each goes to the front, so the create is queued last.
+  if (rightSides.length > 0) {
+    await tx.prependOutbox({
+      ...op,
+      opId: options.generateId(),
+      fields: { rightSides },
+      minProtocol: SPLIT_SETS_PROTOCOL_VERSION,
+    });
+  }
   if (weekdays.length > 0) {
     await tx.prependOutbox({
       ...op,
@@ -1413,7 +1472,10 @@ export async function applyPushResponseInTx(
 
   // Phase 4: reconcile non-null `current` snapshots after all sync_error flags are set.
   if (ordinaryRejections.length > 0) {
-    const currentPending = summarizePendingOps(await tx.listOutbox());
+    const currentPending = summarizePendingOps(
+      await tx.listOutbox(),
+      options.protocolVersion,
+    );
     for (const { sentOp, result } of ordinaryRejections) {
       if (result.current !== null) {
         await applyCurrentSnapshot(

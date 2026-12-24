@@ -493,6 +493,16 @@ function createSqliteTx(
       return rows.map(decodeOutboxRow);
     },
 
+    async listHeldOutbox(rowIds) {
+      check();
+      if (rowIds.length === 0) return [];
+      const rows = await db.all(
+        `${OUTBOX_SELECT} WHERE min_protocol > 1 AND +row_id ${IN_IDS} ORDER BY seq`,
+        [jsonIds(rowIds)],
+      );
+      return rows.map(decodeOutboxRow);
+    },
+
     async listSendableOutbox(protocolVersion, limit) {
       check();
       // Unary + keeps the walk in seq order instead of using the index.

@@ -5,10 +5,12 @@ import {
   MAX_ROUTINE_SETS_PER_EXERCISE,
   MAX_TITLE_LENGTH,
 } from "../protocol/constants.ts";
+import { normalizeRightSides } from "../protocol/split-sets.ts";
 import type {
   RoutineCreateFields,
   RoutineExerciseTemplate,
   RoutinePatch,
+  RoutineRightSide,
   RoutineSetTemplate,
   SetType,
   Timestamp,
@@ -86,6 +88,7 @@ export type RoutineValidationReason =
   | "invalid_set"
   | "invalid_position"
   | "invalid_weekdays"
+  | "invalid_right_sides"
   | "duplicate_routine_id";
 
 /**
@@ -113,6 +116,8 @@ export interface CreateRoutineOptions {
   notes?: string | null | undefined;
   exercises: readonly RoutineExerciseTemplate[];
   weekdays?: readonly Weekday[] | undefined;
+  /** The right side of the planned sets that have one. */
+  rightSides?: readonly RoutineRightSide[] | undefined;
 }
 
 export interface CreateRoutineResult {
@@ -134,6 +139,8 @@ export interface UpdateRoutineOptions {
   notes?: string | null | undefined;
   exercises?: readonly RoutineExerciseTemplate[] | undefined;
   weekdays?: readonly Weekday[] | undefined;
+  /** The right side of the planned sets that have one. */
+  rightSides?: readonly RoutineRightSide[] | undefined;
 }
 
 export interface UpdateRoutineResult {
@@ -415,11 +422,29 @@ function validateWeekdays(value: readonly Weekday[]): Weekday[] {
   return days;
 }
 
-/** Leaves out `weekdays`, which the writer sends in an op of its own. */
+function validateRightSides(
+  value: readonly RoutineRightSide[],
+): RoutineRightSide[] {
+  const items = normalizeRightSides(value);
+  if (items === null) {
+    throw new RoutineValidationError(
+      "invalid_right_sides",
+      "A right side needs its set's number and whole numbers in range",
+    );
+  }
+  assertOpBytes({ rightSides: items });
+  return items;
+}
+
+/** Leaves out `weekdays` and `rightSides`, which the writer sends in ops of their own. */
 function assertOpFieldsByteLimit(
   fields: RoutineCreateFields | RoutinePatch,
 ): void {
-  const { weekdays: _, ...op } = fields;
+  const { weekdays: _, rightSides: __, ...op } = fields;
+  assertOpBytes(op);
+}
+
+function assertOpBytes(op: RoutinePatch): void {
   const bytes = utf8ByteLength(JSON.stringify(op));
   if (bytes > MAX_OP_FIELDS_BYTES) {
     throw new RoutineValidationError(
@@ -559,6 +584,7 @@ export async function createRoutine(
   const notes = validateNotes(options.notes ?? null);
   const exercises = sanitizeRoutineExercises(options.exercises);
   const weekdays = validateWeekdays(options.weekdays ?? []);
+  const rightSides = validateRightSides(options.rightSides ?? []);
 
   if (folderId !== null) {
     await assertOwnedFolder(tx, ownerId, folderId);
@@ -572,6 +598,7 @@ export async function createRoutine(
     notes,
     exercises,
     weekdays,
+    rightSides,
   };
   assertOpFieldsByteLimit(fields);
 
@@ -664,6 +691,12 @@ export async function updateRoutine(
       await writer.patchRoutine(tx, routineId, { weekdays });
     }
   }
+  if (options.rightSides !== undefined) {
+    const rightSides = validateRightSides(options.rightSides);
+    if (JSON.stringify(rightSides) !== JSON.stringify(existing.rightSides)) {
+      await writer.patchRoutine(tx, routineId, { rightSides });
+    }
+  }
 
   const finalName = patch.name ?? existing.name;
   const finalFolderId =
@@ -736,7 +769,7 @@ export async function duplicateRoutine(
     normalizeUnknownSetType: true,
   });
   const position = await computeNextRoutinePosition(db, ownerId, folderId);
-  const { weekdays } = source;
+  const { weekdays, rightSides } = source;
 
   const fields: RoutineCreateFields = {
     name,
@@ -745,6 +778,7 @@ export async function duplicateRoutine(
     notes,
     exercises,
     weekdays,
+    rightSides,
   };
   assertOpFieldsByteLimit(fields);
 

@@ -1,7 +1,7 @@
-// Routine weekdays (protocol 4), and the default for who can see new workouts
-// and lasting exercise notes (protocol 5), when the app and the server are
-// different ages. The second half starts on a real protocol 3 server and then
-// deploys this checkout over it, on the same database.
+// Routine weekdays (protocol 4), and the default for who can see new workouts,
+// lasting exercise notes (both protocol 5) and split sets (protocol 6), when the
+// app and the server are different ages. Two parts start on a real older server,
+// at protocol 3 and 5, and then deploy this checkout over it on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -12,6 +12,7 @@ import {
   PROTOCOL_VERSION,
   type PullResponse,
   type PushResponse,
+  SPLIT_SETS_PROTOCOL_VERSION,
   type Uuid,
   uuidv7,
   WEEKDAYS_PROTOCOL_VERSION,
@@ -23,7 +24,13 @@ import { type Stack, startStack } from "./harness.ts";
 const PASSWORD = "correct horse battery staple";
 const databaseUrl = process.env.LITE_TEST_DATABASE_URL;
 const oldServerBin = process.env.LITE_E2E_OLD_SERVER_BIN;
+const v5ServerBin = process.env.LITE_E2E_V5_SERVER_BIN;
 const OLD = WEEKDAYS_PROTOCOL_VERSION - 1;
+/** Every version without split sets. 5 is what app 1.2.0 speaks. */
+const OLDER_APPS = Array.from(
+  { length: SPLIT_SETS_PROTOCOL_VERSION - 1 },
+  (_, i) => String(i + 1),
+);
 
 async function register(
   stack: Stack,
@@ -44,6 +51,24 @@ async function register(
   // A device pulls its history before it pushes anything.
   await d.sync();
   return d;
+}
+
+/** A second device with its own sign-in, because the server doesn't nudge the one that pushed. */
+async function signIn(
+  stack: Stack,
+  wire: WireLog,
+  username: string,
+): Promise<Device> {
+  const res = await api<Session>(stack.baseUrl, "POST", "/v1/login", {
+    protocol: String(OLD),
+    body: {
+      username,
+      password: PASSWORD,
+      device: { name: `${username} tablet`, platform: "android" },
+    },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return new Device(stack.baseUrl, wire, "tablet", res.body);
 }
 
 function addRoutine(
@@ -73,6 +98,55 @@ const noteOn = (d: Device) =>
     async (tx) =>
       (await tx.getExerciseNote(exerciseNoteId(d.userId, SQUAT)))?.text,
   );
+
+const FIRST = "2026-12-15T09:05:00.000Z";
+const SECOND = "2026-12-15T09:06:00.000Z";
+
+/** Starts a workout with one set: right side first, left side after it. */
+async function addSplitSet(d: Device): Promise<{ workoutId: Uuid; id: Uuid }> {
+  const [workoutId, entryId, id] = [uuidv7(), uuidv7(), uuidv7()];
+  await d.write(async (tx, w) => {
+    await w.createWorkout(tx, workoutId, {
+      title: "Curls",
+      startedAt: "2026-12-15T09:00:00.000Z",
+    });
+    await w.createEntry(tx, entryId, {
+      workoutId,
+      exerciseId: uuidv7(),
+      position: 0,
+    });
+    await w.createSet(tx, id, {
+      workoutId,
+      entryId,
+      position: 0,
+      weightG: 20_000,
+      reps: 8,
+      completedAt: FIRST,
+      side: "right",
+      otherWeightG: 17_500,
+      otherReps: 10,
+    });
+    await w.patchSet(tx, id, { otherCompletedAt: SECOND, prKinds: ["reps"] });
+  });
+  return { workoutId, id };
+}
+
+const splitSetOn = (d: Device, id: Uuid) =>
+  d.store.transaction(async (tx) => {
+    const s = await tx.getSet(id);
+    return (
+      s && [
+        s.weightG,
+        s.reps,
+        s.completedAt,
+        s.side,
+        s.otherWeightG,
+        s.otherReps,
+        s.otherCompletedAt,
+        s.prKinds.join(),
+      ]
+    );
+  });
 
 const daysOn = (d: Device, id: Uuid) =>
   d.store.listRoutines().find((r) => r.id === id)?.weekdays;
@@ -132,6 +206,49 @@ describe("an older app on this server", {
       assert.deepEqual(daysOn(phone, id), [1, 4]);
     }
   });
+
+  test("editing one side of a set keeps the other", async () => {
+    const phone = await register(stack, new WireLog(), "cara");
+    const { id } = await addSplitSet(phone);
+    await phone.sync();
+
+    for (const [i, protocol] of OLDER_APPS.entries()) {
+      const weightG = 21_000 + i;
+      const res = await api<PushResponse>(
+        stack.baseUrl,
+        "POST",
+        "/v1/sync/push",
+        {
+          token: phone.token as string,
+          protocol,
+          body: {
+            ops: [
+              {
+                opId: uuidv7(),
+                entity: "set",
+                id,
+                kind: "upsert",
+                fields: { weightG, prKinds: [] },
+              },
+            ],
+          },
+        },
+      );
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body.results[0]?.status, "applied");
+      await phone.sync();
+      assert.deepEqual(await splitSetOn(phone, id), [
+        weightG,
+        8,
+        FIRST,
+        "right",
+        17_500,
+        10,
+        SECOND,
+        "",
+      ]);
+    }
+  });
 });
 
 describe("this app on an older server", {
@@ -156,20 +273,10 @@ describe("this app on an older server", {
     await stack?.stop();
   });
 
-  test("everything but the days syncs, and the days follow once it's updated", async () => {
+  test("what the server doesn't know waits, and follows once it's updated", async () => {
     const wire = new WireLog();
     const phone = await register(stack, wire, "bob");
-    // Its own sign-in: the server doesn't nudge the device that pushed.
-    const login = await api<Session>(stack.baseUrl, "POST", "/v1/login", {
-      protocol: String(OLD),
-      body: {
-        username: "bob",
-        password: PASSWORD,
-        device: { name: "bob tablet", platform: "android" },
-      },
-    });
-    assert.equal(login.status, 200, JSON.stringify(login.body));
-    const tablet = new Device(stack.baseUrl, wire, "tablet", login.body);
+    const tablet = await signIn(stack, wire, "bob");
     devices.push(phone, tablet);
 
     const id = uuidv7();
@@ -194,6 +301,8 @@ describe("this app on an older server", {
       // And a note on an exercise.
       await w.setExerciseNote(tx, SQUAT, "Rack at nine");
     });
+    const split = await addSplitSet(phone);
+    const bothSides = await splitSetOn(phone, split.id);
     await phone.sync();
     assert.equal(phone.engine.getState().negotiatedVersion, OLD);
     assert.deepEqual(
@@ -202,6 +311,8 @@ describe("this app on an older server", {
         { weekdays: [2, 6] },
         { privateByDefault: true },
         { exerciseId: SQUAT, text: "Rack at nine" },
+        { side: "right", otherWeightG: 17_500, otherReps: 10 },
+        { otherCompletedAt: SECOND, prKinds: ["reps"] },
       ],
     );
     assert.equal(await noteOn(phone), "Rack at nine");
@@ -217,10 +328,22 @@ describe("this app on an older server", {
       new Map([
         [workoutId, false],
         [hiddenId, true],
+        [split.workoutId, false],
       ]),
     );
     assert.equal(await defaultOn(tablet), false);
     assert.equal(await noteOn(tablet), undefined);
+    // It gets the side logged first, as an ordinary set.
+    assert.deepEqual(await splitSetOn(tablet, split.id), [
+      20_000,
+      8,
+      FIRST,
+      null,
+      null,
+      null,
+      null,
+      "",
+    ]);
 
     // Later edits go out past the waiting op, and pulls leave the days alone.
     await phone.write((tx, w) => w.patchRoutine(tx, id, { name: "Pull" }));
@@ -244,16 +367,146 @@ describe("this app on an older server", {
       () => daysOn(tablet, id)?.join() === "2,6",
       15_000,
     );
-    assert.deepEqual(phone.store.getOutbox(), []);
+    // The other device can hear of a push before its answer reaches the phone.
+    await waitFor(
+      "an empty outbox",
+      () => phone.store.getOutbox().length === 0,
+    );
     await waitFor("the default on the tablet", () => defaultOn(tablet), 15_000);
     await waitFor(
       "the note on the tablet",
       async () => (await noteOn(tablet)) === "Rack at nine",
       15_000,
     );
+    await waitFor(
+      "both sides on the tablet",
+      async () =>
+        JSON.stringify(await splitSetOn(tablet, split.id)) ===
+        JSON.stringify(bothSides),
+      15_000,
+    );
+    assert.deepEqual(await splitSetOn(phone, split.id), bothSides);
     assert.equal(phone.engine.getState().negotiatedVersion, PROTOCOL_VERSION);
     assert.deepEqual(phone.terminal, []);
     assert.deepEqual(phone.store.getSyncErrors(), []);
     assert.deepEqual(daysOn(phone, id), [2, 6]);
+  });
+});
+
+describe("this app on a protocol 5 server", {
+  skip:
+    databaseUrl && v5ServerBin
+      ? false
+      : "LITE_TEST_DATABASE_URL or LITE_E2E_V5_SERVER_BIN is not set",
+}, () => {
+  let stack: Stack;
+  const devices: Device[] = [];
+
+  before(async () => {
+    stack = await startStack(databaseUrl as string, {
+      serverBin: v5ServerBin as string,
+    });
+  });
+  after(async () => {
+    for (const d of devices) {
+      d.disconnectLive();
+      d.engine.stop();
+    }
+    await stack?.stop();
+  });
+
+  test("the other side waits, and follows once the server is updated", async () => {
+    const wire = new WireLog();
+    const phone = await register(stack, wire, "dana");
+    const tablet = await signIn(stack, wire, "dana");
+    devices.push(phone, tablet);
+
+    const routineId = uuidv7();
+    const rightSides = [
+      {
+        exerciseId: SQUAT,
+        setNumber: 1,
+        weightG: 20_000,
+        reps: 8,
+        rightWeightG: 17_500,
+        rightReps: 10,
+      },
+    ];
+    const rightSidesOn = (d: Device) =>
+      d.store.listRoutines().find((r) => r.id === routineId)?.rightSides;
+    await phone.write(async (tx, w) => {
+      // Version 5 knows these two, so they go out at once.
+      await w.patchProfile(tx, { privateByDefault: true });
+      await w.setExerciseNote(tx, SQUAT, "Rack at nine");
+      await w.createRoutine(tx, routineId, {
+        name: "Curls",
+        position: 0,
+        exercises: [],
+        weekdays: [1],
+        rightSides,
+      });
+    });
+    const split = await addSplitSet(phone);
+    const bothSides = await splitSetOn(phone, split.id);
+    await phone.sync();
+    assert.equal(phone.engine.getState().negotiatedVersion, 5);
+    assert.deepEqual(phone.store.getSyncErrors(), []);
+    assert.deepEqual(
+      phone.store.getOutbox().map((op) => op.fields),
+      [
+        { rightSides },
+        { side: "right", otherWeightG: 17_500, otherReps: 10 },
+        { otherCompletedAt: SECOND, prKinds: ["reps"] },
+      ],
+    );
+    assert.deepEqual(await splitSetOn(phone, split.id), bothSides);
+
+    // The other device gets everything else, and the side logged first.
+    await tablet.sync();
+    assert.equal(await defaultOn(tablet), true);
+    assert.equal(await noteOn(tablet), "Rack at nine");
+    assert.deepEqual(daysOn(tablet, routineId), [1]);
+    assert.deepEqual(rightSidesOn(tablet), []);
+    assert.deepEqual(await splitSetOn(tablet, split.id), [
+      20_000,
+      8,
+      FIRST,
+      null,
+      null,
+      null,
+      null,
+      "",
+    ]);
+
+    phone.engine.start();
+    tablet.engine.start();
+    phone.connectLive();
+    tablet.connectLive();
+    await waitFor("both live sockets", () =>
+      devices.every((d) => d.live?.getStatus() === "connected"),
+    );
+    await stack.upgrade();
+    await waitFor(
+      "both sides on the tablet",
+      async () =>
+        JSON.stringify(await splitSetOn(tablet, split.id)) ===
+        JSON.stringify(bothSides),
+      15_000,
+    );
+    await waitFor(
+      "the routine's right sides on the tablet",
+      () => JSON.stringify(rightSidesOn(tablet)) === JSON.stringify(rightSides),
+      15_000,
+    );
+    // The other device can hear of a push before its answer reaches the phone.
+    await waitFor(
+      "an empty outbox",
+      () => phone.store.getOutbox().length === 0,
+    );
+    assert.deepEqual(await splitSetOn(phone, split.id), bothSides);
+    assert.deepEqual(rightSidesOn(phone), rightSides);
+    assert.equal(phone.engine.getState().negotiatedVersion, PROTOCOL_VERSION);
+    assert.deepEqual(phone.terminal, []);
+    assert.deepEqual(phone.store.getSyncErrors(), []);
   });
 });

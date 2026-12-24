@@ -94,13 +94,27 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 			return
 		}
 		at, ok := timeField(op, "completedAt")
+		second := false // the record comes from the side logged second
+		if !ok {
+			at, ok = timeField(op, "otherCompletedAt")
+			second = ok
+		}
 		if !ok {
 			if set.completedAt == nil || !changesSet(op) {
 				return
 			}
 			at = *set.completedAt
+			if set.otherCompletedAt != nil && changesOtherSide(op) {
+				at, second = *set.otherCompletedAt, true
+			}
 		}
-		if w := state.workouts[set.workoutID]; w == nil || w.source != "app" {
+		w := state.workouts[set.workoutID]
+		if w == nil || w.source != "app" {
+			return
+		}
+		// A side added after the finish is an edit to the history. The push
+		// service can't tell, because the first side was in the session.
+		if second && w.finishedAt != nil && at.After(*w.finishedAt) {
 			return
 		}
 		record(ActivityPR, set.workoutID, at)
@@ -132,12 +146,20 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 // changesSet reports whether a set operation changes what was lifted, or turns
 // a warm-up into a set that counts.
 func changesSet(op *parsedOp) bool {
-	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM"} {
+	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM", "side", "otherWeightG", "otherReps", "otherCompletedAt"} {
 		if _, ok := op.fields[f]; ok {
 			return true
 		}
 	}
 	return false
+}
+
+// changesOtherSide reports whether a set operation corrects the side that was
+// logged second. It then counts from that side's time, not the first one's.
+func changesOtherSide(op *parsedOp) bool {
+	_, weight := op.fields["otherWeightG"]
+	_, reps := op.fields["otherReps"]
+	return weight || reps
 }
 
 // timeField returns a timestamp the operation sets, and false if it leaves the

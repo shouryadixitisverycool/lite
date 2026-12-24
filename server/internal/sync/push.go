@@ -40,6 +40,8 @@ type workoutState struct {
 	deleted bool
 	private bool
 	source  string
+	// Null while it's still running.
+	finishedAt *time.Time
 
 	wasVisible bool // friends could see it before this push
 	changed    bool // an op on the workout itself was applied
@@ -62,6 +64,8 @@ type setState struct {
 	entryID     uuid.UUID
 	deleted     bool
 	completedAt *time.Time
+	// When the other side of a split set was logged.
+	otherCompletedAt *time.Time
 }
 
 type customExerciseState struct {
@@ -558,7 +562,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepProfile)
 	}
 	if len(workoutIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
+		b.Queue(`SELECT id, owner_id, deleted, private, source, finished_at FROM workouts WHERE id = ANY($1)`, setToSlice(workoutIDSet))
 		steps = append(steps, stepWorkouts)
 	}
 	if len(entryIDSet) > 0 {
@@ -566,7 +570,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepEntries)
 	}
 	if len(setIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at FROM sets WHERE id = ANY($1)`, setToSlice(setIDSet))
+		b.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at, other_completed_at FROM sets WHERE id = ANY($1)`, setToSlice(setIDSet))
 		steps = append(steps, stepSets)
 	}
 	if len(customExIDSet) > 0 {
@@ -867,7 +871,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		fb := &pgx.Batch{}
 		var fSteps []step
 		if len(missingWorkouts) > 0 {
-			fb.Queue(`SELECT id, owner_id, deleted, private, source FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
+			fb.Queue(`SELECT id, owner_id, deleted, private, source, finished_at FROM workouts WHERE id = ANY($1)`, setToSlice(missingWorkouts))
 			fSteps = append(fSteps, stepWorkouts)
 		}
 		if len(missingEntries) > 0 {
@@ -875,7 +879,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			fSteps = append(fSteps, stepEntries)
 		}
 		if len(missingSets) > 0 {
-			fb.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at FROM sets WHERE id = ANY($1)`, setToSlice(missingSets))
+			fb.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at, other_completed_at FROM sets WHERE id = ANY($1)`, setToSlice(missingSets))
 			fSteps = append(fSteps, stepSets)
 		}
 		fbr := tx.SendBatch(ctx, fb)
@@ -909,7 +913,7 @@ func scanWorkoutsState(br pgx.BatchResults, dst map[uuid.UUID]*workoutState) err
 	}
 	for rows.Next() {
 		var w workoutState
-		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.private, &w.source); err != nil {
+		if err := rows.Scan(&w.id, &w.ownerID, &w.deleted, &w.private, &w.source, &w.finishedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -942,7 +946,7 @@ func scanSetsState(br pgx.BatchResults, dst map[uuid.UUID]*setState) error {
 	}
 	for rows.Next() {
 		var s setState
-		if err := rows.Scan(&s.id, &s.ownerID, &s.workoutID, &s.entryID, &s.deleted, &s.completedAt); err != nil {
+		if err := rows.Scan(&s.id, &s.ownerID, &s.workoutID, &s.entryID, &s.deleted, &s.completedAt, &s.otherCompletedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1310,7 +1314,7 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 
 	rev := takeRev()
 	if !exists {
-		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source, private: private, changed: true}
+		state.workouts[op.id] = &workoutState{id: op.id, ownerID: userID, source: source, private: private, finishedAt: finishedAt, changed: true}
 		batch.Queue(
 			`INSERT INTO workouts (id, owner_id, rev, deleted, updated_at, title, notes, started_at, finished_at, routine_id, source, private)
 			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -1318,6 +1322,9 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	} else {
 		existing.private = private
 		existing.changed = true
+		if _, ok := op.fields["finishedAt"]; ok {
+			existing.finishedAt = finishedAt
+		}
 		add("rev", rev)
 		add("updated_at", now)
 		args = append(args, op.id)
@@ -1566,6 +1573,11 @@ func applySetUpsert(
 		completedAt *time.Time
 		hasCompAt   bool
 		prKinds     = []string{}
+
+		side             *string
+		otherWeightG     *int32
+		otherReps        *int32
+		otherCompletedAt *time.Time
 	)
 	var sets []string
 	var args []any
@@ -1648,6 +1660,34 @@ func applySetUpsert(
 			}
 			prKinds = arr
 			add("pr_kinds", arr)
+		case "side":
+			s, ok := parseNullableSide(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "side must be left, right, leftOnly, rightOnly or null")
+			}
+			side = s
+			add("side", s)
+		case "otherWeightG":
+			n, ok := parseNullableInt32(v, -500_000, 1_000_000)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "otherWeightG must be -500000 to 1000000 or null")
+			}
+			otherWeightG = n
+			add("other_weight_g", n)
+		case "otherReps":
+			n, ok := parseNullableInt32(v, 0, 1000)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "otherReps must be 0 to 1000 or null")
+			}
+			otherReps = n
+			add("other_reps", n)
+		case "otherCompletedAt":
+			t, ok := parseNullableTimestamp(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "otherCompletedAt must be an RFC 3339 timestamp or null")
+			}
+			otherCompletedAt = t
+			add("other_completed_at", t)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1656,19 +1696,23 @@ func applySetUpsert(
 	_ = takeRev()
 	if !exists {
 		state.sets[op.id] = &setState{
-			id:          op.id,
-			ownerID:     userID,
-			workoutID:   parentWorkoutID,
-			entryID:     parentEntryID,
-			completedAt: completedAt,
+			id:               op.id,
+			ownerID:          userID,
+			workoutID:        parentWorkoutID,
+			entryID:          parentEntryID,
+			completedAt:      completedAt,
+			otherCompletedAt: otherCompletedAt,
 		}
 		batch.Queue(
-			`INSERT INTO sets (id, owner_id, workout_id, entry_id, deleted, updated_at, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds)
-			 VALUES ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			op.id, userID, parentWorkoutID, parentEntryID, now, position, setType, weightG, reps, durationS, distanceM, rpe, completedAt, prKinds)
+			`INSERT INTO sets (id, owner_id, workout_id, entry_id, deleted, updated_at, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds, side, other_weight_g, other_reps, other_completed_at)
+			 VALUES ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+			op.id, userID, parentWorkoutID, parentEntryID, now, position, setType, weightG, reps, durationS, distanceM, rpe, completedAt, prKinds, side, otherWeightG, otherReps, otherCompletedAt)
 	} else {
 		if hasCompAt {
 			existing.completedAt = completedAt
+		}
+		if _, ok := op.fields["otherCompletedAt"]; ok {
+			existing.otherCompletedAt = otherCompletedAt
 		}
 		add("updated_at", now)
 		args = append(args, op.id)
@@ -1872,6 +1916,7 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		notes     *string
 		exercises []byte
 		weekdays  = []int32{}
+		right     = []byte("[]")
 	)
 	var sets []string
 	var args []any
@@ -1928,6 +1973,17 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 			}
 			weekdays = days
 			add("weekdays", days)
+		case "rightSides":
+			items, err := parseRightSides(v)
+			if err != nil {
+				return reject(op.raw.OpID, "invalid", err.Error())
+			}
+			enc, err := json.Marshal(items)
+			if err != nil {
+				return reject(op.raw.OpID, "invalid", "invalid rightSides")
+			}
+			right = enc
+			add("right_sides", enc)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1937,9 +1993,9 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	if !exists {
 		state.routines[op.id] = &simpleRowState{id: op.id, ownerID: userID}
 		batch.Queue(
-			`INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays)
-			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
-			op.id, userID, rev, now, name, folderID, position, notes, exercises, weekdays)
+			`INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays, right_sides)
+			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			op.id, userID, rev, now, name, folderID, position, notes, exercises, weekdays, right)
 	} else {
 		add("rev", rev)
 		add("updated_at", now)
@@ -2441,11 +2497,11 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		}
 		var rt Routine
 		var updatedAt time.Time
-		var exJSON []byte
+		var exJSON, rightJSON []byte
 		err := tx.QueryRow(ctx,
-			`SELECT id, owner_id, updated_at, name, folder_id, position, notes, exercises, weekdays
+			`SELECT id, owner_id, updated_at, name, folder_id, position, notes, exercises, weekdays, right_sides
 			 FROM routines WHERE id = $1 AND owner_id = $2 AND NOT deleted`,
-			id, userID).Scan(&rt.ID, &rt.OwnerID, &updatedAt, &rt.Name, &rt.FolderID, &rt.Position, &rt.Notes, &exJSON, &rt.Weekdays)
+			id, userID).Scan(&rt.ID, &rt.OwnerID, &updatedAt, &rt.Name, &rt.FolderID, &rt.Position, &rt.Notes, &exJSON, &rt.Weekdays, &rightJSON)
 		if errors.Is(err, pgx.ErrNoRows) {
 			cache.rows[key] = nil
 			return nil, nil
@@ -2459,6 +2515,9 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		}
 		if rt.Exercises == nil {
 			rt.Exercises = []RoutineExercise{}
+		}
+		if err := json.Unmarshal(rightJSON, &rt.RightSides); err != nil {
+			return nil, err
 		}
 		cache.rows[key] = rt
 		return rt, nil

@@ -7,12 +7,12 @@ import {
 import { createUuidv7Generator } from "../protocol/ids.ts";
 import type { WatchStatePayload } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { EVEN_SET } from "../sync/store.ts";
 import { parseWatchCommand } from "./commands.ts";
 import { WatchCommandsFailedError, type WatchRelayOptions } from "./relay.ts";
 import { buildHandled, encodeWatchState } from "./state.ts";
 import {
   createHarness,
-  flushMicrotasks,
   id,
   must,
   nth,
@@ -951,6 +951,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });
@@ -1390,14 +1391,18 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const gate = new Promise<void>((r) => {
         release = r;
       });
+      let writing: () => void = () => {};
+      const writeStarted = new Promise<void>((r) => {
+        writing = r;
+      });
       const realPut = h.transport.putState.bind(h.transport);
       h.transport.putState = async (json) => {
+        writing();
         await gate;
         return realPut(json);
       };
       const finishing = h.relay.finishWorkout(fx.workoutId, T(31));
-      await flushMicrotasks();
-      await flushMicrotasks();
+      await writeStarted;
       expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
       const late = h.watch.done(fx.workoutId, S(fx, 0, 0), T(32));
       const delivered = h.relay.handleCommands([h.transport.put(late)]);

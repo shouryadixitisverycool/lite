@@ -8,6 +8,7 @@ import {
   MAX_ROUTINE_SETS_PER_EXERCISE,
   MAX_TITLE_LENGTH,
   PRIVATE_DEFAULT_PROTOCOL_VERSION,
+  SPLIT_SETS_PROTOCOL_VERSION,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import {
@@ -21,6 +22,10 @@ import {
   type ReactionEmoji,
 } from "../protocol/reactions.ts";
 import { normalizeSides } from "../protocol/sides.ts";
+import {
+  normalizeRightSides,
+  normalizeSetSide,
+} from "../protocol/split-sets.ts";
 import type {
   BodyWeightCreateFields,
   CommentCreateFields,
@@ -38,7 +43,10 @@ import type {
   RoutineCreateFields,
   RoutineExerciseTemplate,
   RoutineFolderCreateFields,
+  RoutineRightSide,
   SetCreateFields,
+  SetPatch,
+  SetSide,
   SetType,
   Sides,
   SyncEntity,
@@ -106,10 +114,27 @@ export interface StoredWorkoutSet {
   durationS: number | null;
   distanceM: number | null;
   rpe: number | null;
+  /**
+   * When the set was logged. On a split set it's the side logged first, so it
+   * doesn't mean the other side is done.
+   */
   completedAt: Timestamp | null;
   prKinds: Array<OpenString<PrKind>>;
+  /** Which side the fields above belong to, or null for an even set. */
+  side: SetSide | null;
+  otherWeightG: number | null;
+  otherReps: number | null;
+  otherCompletedAt: Timestamp | null;
   syncError: boolean;
 }
+
+/** The split fields of a set that isn't split. */
+export const EVEN_SET = {
+  side: null,
+  otherWeightG: null,
+  otherReps: null,
+  otherCompletedAt: null,
+} as const satisfies Partial<StoredWorkoutSet>;
 
 export interface StoredCustomExercise {
   id: Uuid;
@@ -146,6 +171,8 @@ export interface StoredRoutine {
   exercises: RoutineExerciseTemplate[];
   /** Ascending. Empty means unscheduled. */
   weekdays: Weekday[];
+  /** The right side of the planned sets that have one. */
+  rightSides: RoutineRightSide[];
   syncError: boolean;
 }
 
@@ -287,6 +314,8 @@ export interface SyncStoreTx {
     protocolVersion: number,
     limit?: number,
   ): Promise<OutboxEntry[]>;
+  /** The ops for these rows that need a server above protocol 1. */
+  listHeldOutbox(rowIds: readonly Uuid[]): Promise<OutboxEntry[]>;
   appendOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
   /** Like `appendOutbox`, but the op is sent before everything already queued. */
   prependOutbox(op: Omit<OutboxEntry, "seq">): Promise<OutboxEntry>;
@@ -683,6 +712,10 @@ const SET_FIELDS = [
   "rpe",
   "completedAt",
   "prKinds",
+  "side",
+  "otherWeightG",
+  "otherReps",
+  "otherCompletedAt",
 ] as const;
 const PROFILE_FIELDS = [
   "displayName",
@@ -706,6 +739,7 @@ const ROUTINE_FIELDS = [
   "notes",
   "exercises",
   "weekdays",
+  "rightSides",
 ] as const;
 const BODY_WEIGHT_FIELDS = ["measuredAt", "weightG"] as const;
 const REACTION_FIELDS = ["workoutId", "setId", "emoji", "removed"] as const;
@@ -721,17 +755,48 @@ function readWeekdays(value: unknown): Weekday[] {
   return days;
 }
 
+function readRightSides(value: unknown): RoutineRightSide[] {
+  const items = normalizeRightSides(value);
+  if (items === null) {
+    throw new Error("routine.rightSides has an invalid item");
+  }
+  return items;
+}
+
+function assertSplitFields(fields: SetPatch): void {
+  if (fields.side != null && normalizeSetSide(fields.side) === null) {
+    throw new Error(`side is not one a set can have (got ${fields.side})`);
+  }
+  assertOptionalIntRange(
+    "otherWeightG",
+    fields.otherWeightG,
+    -500_000,
+    1_000_000,
+  );
+  assertOptionalIntRange("otherReps", fields.otherReps, 0, 1_000);
+}
+
 /**
  * Fields that came after protocol 1, by entity, with the version that added
  * them. Older servers reject such a field, so it goes in an op of its own that
- * can wait while the rest syncs. To add one, add it here and patch it on its
- * own, also right after a create (see `createRoutine`). If its entity can be
- * deleted, `deleteRow` has to drop the waiting op too.
+ * can wait while the rest syncs. Fields of one version can share that op. To
+ * add one, add it here and patch it without older fields, also right after a
+ * create (see `createRoutine`). If its entity can be deleted, `deleteRow` has
+ * to drop the waiting op too.
  */
 const FIELD_PROTOCOLS: Partial<
   Record<SyncEntity, Readonly<Record<string, number>>>
 > = {
-  routine: { weekdays: WEEKDAYS_PROTOCOL_VERSION },
+  routine: {
+    weekdays: WEEKDAYS_PROTOCOL_VERSION,
+    rightSides: SPLIT_SETS_PROTOCOL_VERSION,
+  },
+  set: {
+    side: SPLIT_SETS_PROTOCOL_VERSION,
+    otherWeightG: SPLIT_SETS_PROTOCOL_VERSION,
+    otherReps: SPLIT_SETS_PROTOCOL_VERSION,
+    otherCompletedAt: SPLIT_SETS_PROTOCOL_VERSION,
+  },
   profile: { privateByDefault: PRIVATE_DEFAULT_PROTOCOL_VERSION },
 };
 
@@ -751,10 +816,57 @@ function minProtocolOf(
   const names = Object.keys(fields);
   const late = names.find((name) => versions[name] !== undefined);
   if (late === undefined) return undefined;
-  if (names.length > 1) {
-    throw new Error(`${entity}.${late} must be patched on its own`);
+  const version = versions[late];
+  for (const name of names) {
+    // `splitSetPatch` says when a set's `prKinds` comes along.
+    if (versions[name] === version || (entity === "set" && name === "prKinds"))
+      continue;
+    throw new Error(
+      `${entity}.${late} must be patched on its own, without ${name}`,
+    );
   }
-  return versions[late];
+  return version;
+}
+
+/** The older fields that say what was lifted. */
+const LIFT_FIELDS = new Set([
+  "type",
+  "weightG",
+  "reps",
+  "durationS",
+  "distanceM",
+  "completedAt",
+]);
+
+/**
+ * Splits a set's fields into the op every server takes and the op with the
+ * other side. `prKinds` goes with the change that earned the record. Without
+ * one the server reads it as a recount, and friends get no alert. On an even
+ * set it never waits, because nothing would update it there.
+ */
+function splitSetPatch(
+  fields: Record<string, unknown>,
+  side: SetSide | null,
+): {
+  early: Record<string, unknown>;
+  late: Record<string, unknown>;
+} {
+  const early: Record<string, unknown> = {};
+  const late: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(fields)) {
+    const isLate = FIELD_PROTOCOLS.set?.[name] !== undefined;
+    (isLate ? late : early)[name] = value;
+  }
+  if (
+    side !== null &&
+    early.prKinds !== undefined &&
+    Object.keys(late).length > 0 &&
+    !Object.keys(early).some((name) => LIFT_FIELDS.has(name))
+  ) {
+    late.prKinds = early.prKinds;
+    delete early.prKinds;
+  }
+  return { early, late };
 }
 
 /**
@@ -811,6 +923,40 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         ? { parentEntryId: ancestry.parentEntryId }
         : {}),
     });
+  }
+
+  /** Drops the ops of deleted rows that an older server would never take, so they don't outlive the rows. */
+  async function dropHeldOps(
+    tx: SyncStoreTx,
+    rowIds: readonly Uuid[],
+  ): Promise<void> {
+    const held = await tx.listHeldOutbox(rowIds);
+    if (held.length > 0) {
+      await tx.deleteOutboxByOpIds(held.map((op) => op.opId));
+    }
+  }
+
+  /**
+   * Ops with the other side can wait for months. A `prKinds` in one must not
+   * bring an old badge back when it's finally sent, so it follows every later
+   * change. Joining the set takes it out, and then its new value needs an op
+   * of its own. Returns whether it took any out.
+   */
+  async function updateWaitingPrKinds(
+    tx: SyncStoreTx,
+    set: StoredWorkoutSet,
+  ): Promise<boolean> {
+    let removed = false;
+    for (const op of await tx.listHeldOutbox([set.id])) {
+      if (op.fields?.prKinds === undefined) continue;
+      const { prKinds: _, ...rest } = op.fields;
+      if (set.side === null) removed = true;
+      await tx.updateOutboxFields(
+        op.opId,
+        set.side === null ? rest : { ...rest, prKinds: set.prKinds },
+      );
+    }
+    return removed;
   }
 
   /**
@@ -1029,6 +1175,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertOptionalIntRange("durationS", fields.durationS, 0, 86_400);
       assertOptionalIntRange("distanceM", fields.distanceM, 0, 1_000_000);
       assertOptionalRpe(fields.rpe);
+      assertSplitFields(fields);
       await tx.upsertSet({
         id,
         ownerId,
@@ -1043,12 +1190,22 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         rpe: fields.rpe ?? null,
         completedAt: fields.completedAt ?? null,
         prKinds: fields.prKinds ? [...fields.prKinds] : [],
+        side: fields.side ?? null,
+        otherWeightG: fields.otherWeightG ?? null,
+        otherReps: fields.otherReps ?? null,
+        otherCompletedAt: fields.otherCompletedAt ?? null,
         syncError: false,
       });
-      return enqueueUpsert(tx, "set", id, sanitized, {
+      const ancestry = {
         parentWorkoutId: fields.workoutId,
         parentEntryId: fields.entryId,
-      });
+      };
+      const { early, late } = splitSetPatch(sanitized, fields.side ?? null);
+      const created = await enqueueUpsert(tx, "set", id, early, ancestry);
+      if (Object.values(late).some((value) => value !== null)) {
+        await enqueueUpsert(tx, "set", id, late, ancestry);
+      }
+      return created;
     },
 
     async patchSet(tx, id, fields) {
@@ -1076,7 +1233,8 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertOptionalIntRange("durationS", fields.durationS, 0, 86_400);
       assertOptionalIntRange("distanceM", fields.distanceM, 0, 1_000_000);
       assertOptionalRpe(fields.rpe);
-      await tx.upsertSet({
+      assertSplitFields(fields);
+      const next: StoredWorkoutSet = {
         ...existing,
         ...(fields.workoutId !== undefined
           ? { workoutId: fields.workoutId }
@@ -1099,11 +1257,35 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         ...(fields.prKinds !== undefined
           ? { prKinds: [...fields.prKinds] }
           : {}),
-      });
-      return enqueueUpsert(tx, "set", id, sanitized, {
+        ...(fields.side !== undefined ? { side: fields.side } : {}),
+        ...(fields.otherWeightG !== undefined
+          ? { otherWeightG: fields.otherWeightG }
+          : {}),
+        ...(fields.otherReps !== undefined
+          ? { otherReps: fields.otherReps }
+          : {}),
+        ...(fields.otherCompletedAt !== undefined
+          ? { otherCompletedAt: fields.otherCompletedAt }
+          : {}),
+      };
+      await tx.upsertSet(next);
+      const joins = existing.side !== null && next.side === null;
+      if (joins || (next.side !== null && fields.prKinds !== undefined)) {
+        const removed = await updateWaitingPrKinds(tx, next);
+        if (removed) sanitized.prKinds ??= next.prKinds;
+      }
+      const ancestry = {
         parentWorkoutId: existing.workoutId,
         parentEntryId: existing.entryId,
-      });
+      };
+      const { early, late } = splitSetPatch(sanitized, next.side);
+      if (Object.keys(late).length === 0) {
+        return enqueueUpsert(tx, "set", id, early, ancestry);
+      }
+      if (Object.keys(early).length > 0) {
+        await enqueueUpsert(tx, "set", id, early, ancestry);
+      }
+      return enqueueUpsert(tx, "set", id, late, ancestry);
     },
 
     async patchProfile(tx, fields) {
@@ -1240,12 +1422,13 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
     },
 
     async createRoutine(tx, id, fields) {
-      // Older servers reject `weekdays`, so it goes in its own op, which can
-      // wait while the routine itself syncs.
-      const { weekdays: _, ...create } = pickAllowedFields(
-        fields,
-        ROUTINE_FIELDS,
-      );
+      // Older servers reject `weekdays` and `rightSides`, so each goes in its
+      // own op, which can wait while the routine itself syncs.
+      const {
+        weekdays: _,
+        rightSides: __,
+        ...create
+      } = pickAllowedFields(fields, ROUTINE_FIELDS);
       assertFieldsSize(create);
       const existing = await tx.getRoutine(id);
       if (existing) {
@@ -1259,6 +1442,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       assertOptionalNotes(fields.notes);
       assertRoutineExercises(fields.exercises);
       const weekdays = readWeekdays(fields.weekdays ?? []);
+      const rightSides = readRightSides(fields.rightSides ?? []);
       await tx.upsertRoutine({
         id,
         ownerId,
@@ -1269,11 +1453,15 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         notes: fields.notes ?? null,
         exercises: fields.exercises,
         weekdays,
+        rightSides,
         syncError: false,
       });
       const created = await enqueueUpsert(tx, "routine", id, create);
       if (weekdays.length > 0) {
         await enqueueUpsert(tx, "routine", id, { weekdays });
+      }
+      if (rightSides.length > 0) {
+        await enqueueUpsert(tx, "routine", id, { rightSides });
       }
       return created;
     },
@@ -1303,6 +1491,13 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       if (weekdays !== undefined) {
         sanitized.weekdays = weekdays;
       }
+      const rightSides =
+        fields.rightSides !== undefined
+          ? readRightSides(fields.rightSides)
+          : undefined;
+      if (rightSides !== undefined) {
+        sanitized.rightSides = rightSides;
+      }
       await tx.upsertRoutine({
         ...existing,
         ...(fields.name !== undefined ? { name: fields.name } : {}),
@@ -1313,6 +1508,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? { exercises: fields.exercises }
           : {}),
         ...(weekdays !== undefined ? { weekdays } : {}),
+        ...(rightSides !== undefined ? { rightSides } : {}),
       });
       return enqueueUpsert(tx, "routine", id, sanitized);
     },
@@ -1487,6 +1683,10 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           }
           await deleteWorkoutSocialRows(tx, id);
           await tx.deleteWorkout(id);
+          await dropHeldOps(
+            tx,
+            sets.map((s) => s.id),
+          );
           break;
         }
         case "exerciseEntry": {
@@ -1498,6 +1698,10 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
             await tx.deleteSet(s.id);
           }
           await tx.deleteEntry(id);
+          await dropHeldOps(
+            tx,
+            sets.map((s) => s.id),
+          );
           break;
         }
         case "set": {
@@ -1506,18 +1710,14 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           parentWorkoutId = set?.workoutId ?? null;
           parentEntryId = set?.entryId ?? null;
           await tx.deleteSet(id);
+          await dropHeldOps(tx, [id]);
           break;
         }
         case "routine": {
           const routine = await tx.getRoutine(id);
           if (routine) assertOwned("routine", routine.ownerId, ownerId);
           await tx.deleteRoutine(id);
-          // An older server would never take these, so they'd outlive the row.
-          await tx.deleteOutboxByOpIds(
-            (await tx.listOutbox())
-              .filter((op) => op.rowId === id && op.minProtocol !== undefined)
-              .map((op) => op.opId),
-          );
+          await dropHeldOps(tx, [id]);
           break;
         }
         case "routineFolder": {

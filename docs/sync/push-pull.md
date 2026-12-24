@@ -162,7 +162,7 @@ A rejection means the device's copy of the row is wrong. The client makes its co
 | `forbidden`, `invalid` or `not_found` on a `reaction` | Expected race (the friendship ended, or the workout or set was deleted, hidden or un-completed). Delete the local reaction and its queued ops. If the refused op was a change to an existing reaction, keep a queued `removed: true`, or the old reaction would come back with the workout. Say nothing. |
 | `forbidden` or `invalid` on a new `comment` | Usually the same race. Delete the local comment and tell the author it wasn't posted. |
 | `forbidden` or `invalid` on a `comment` delete | The comment is still on the server. Leave the local one where it is. Say nothing. |
-| `not_found` on a `routine` edit | A server restored from a backup lost the routine, and a pending op kept it here through the `reset`. Queue the whole routine at the front of the outbox, then its weekdays in their own op. If that create is refused too, or the row already has `sync_error = 1`, treat it as anything else. |
+| `not_found` on a `routine` edit | A server restored from a backup lost the routine, and a pending op kept it here through the `reset`. Queue the whole routine at the front of the outbox, then its `weekdays` and `rightSides` in ops of their own. If that create is refused too, or the row already has `sync_error = 1`, treat it as anything else. |
 | Anything else | A bug. First mark the local row `sync_error = 1` and add a line to the `sync_errors` table with the code and message. Then, if `current` is not null, apply it the same way as a pull, with the [pending-op rules](#pending-ops-win-locally). Since replacement keeps `sync_error` rows, a rejected new set survives even though `current` doesn't contain it. No data is lost. Settings shows "N changes couldn't sync" with the details, so someone can file a bug. |
 
 The client never sends a rejected op again. It would get the same answer.
@@ -235,7 +235,7 @@ Inside the SQLite transaction that applies a page, before writing anything, the 
 
 1. **Pending delete:** don't write the row. It stays deleted locally. A pending delete on a workout or entry also skips everything nested under it in the page.
 2. **Pending upserts:** write the server's value only into fields that no pending op sets. Keep the local value of the others. The server will apply the pending ops after this pull, so the local value is where the server is heading.
-3. **Workout replacement** deletes a local entry, set, reaction or comment missing from the response unless it has a pending op, or `sync_error = 1`, or (for an entry) one of its sets is being kept.
+3. **Workout replacement** deletes a local entry, set, reaction or comment missing from the response unless it has a pending op, or `sync_error = 1`, or (for an entry) one of its sets is being kept. An op that [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) doesn't count. A new row's own create never waits, so a row with only waiting ops did reach the server, and another device deleted it. A `reset` keeps such a row and its workout if the server, restored from a backup, no longer has that workout. If it has the workout without the row, the row goes, like everything else that synced after the backup.
 
 Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. They stay until the user deletes them.
 
@@ -244,7 +244,7 @@ Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. The
 | What | You get it if |
 |---|---|
 | Your rows | Always, every entity, deleted ones as tombstones |
-| A friend's workout | It's not deleted or private. It contains only completed sets, and only entries with at least one completed set. Both finished and in-progress workouts, including an in-progress one with no completed sets yet (it arrives with `entries: []`). |
+| A friend's workout | It's not deleted or private. It contains only completed sets, and only entries with at least one completed set. The other side of a [split set](data-model.md#split-sets) comes without its weight and reps until it's logged. Both finished and in-progress workouts, including an in-progress one with no completed sets yet (it arrives with `entries: []`). |
 | A friend's workout that was deleted or made private | As a tombstone in `deleted`, only if friends could see it before and it went away after you became friends |
 | A friend's custom exercise | Only if a workout you can see has a completed set of it |
 | A reaction or comment | If you can see the workout it's on, whoever wrote it |
