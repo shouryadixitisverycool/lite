@@ -65,7 +65,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Timed and distance sets and drops stay even.
 - Splitting the first set of a ×1 exercise makes it ×2 (`sidesAfterFirstSplit` in `core`). Joining the last one again brings ×1 back, unless you picked a count yourself in between.
 - A new set is split if the set before it is. An exercise starts split if you ended on a split set last time.
-- The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns to the accent once both sides are done, and then unticks the one you logged last.
+- The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check, in ink, is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns to the accent once both sides are done, and then unticks the one you logged last.
 - Tapping a side opens it in the deck. A screen reader has "Log the left side" or "Untick the left side" as an action on each.
 - A side's hint is the same side of the set above it or of last time (`hintOn`). After an even set, both sides take its numbers.
 - After one side, the deck goes to the other side's first open set (`nextPart` in `src/workout/parts.ts`). Once both sides are done, a drop under the set comes first, also after you leave the workout and come back. So you alternate, and the side you started with goes first in every set.

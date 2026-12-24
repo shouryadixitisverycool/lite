@@ -2444,7 +2444,7 @@ function SetValue(props: {
           {value}
         </Text>
       </View>
-      {props.ticked && <Icon name="check" size="caret" color="accent" />}
+      {props.ticked && <Icon name="check" size="caret" />}
       {pr && (
         <View style={styles.record}>
           <PrMark />
