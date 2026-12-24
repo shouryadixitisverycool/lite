@@ -140,10 +140,13 @@ export function ZenScreen(props: ZenProps) {
     ? holdLevel(stopwatch)
     : resting && restLevel(resting);
   // With the accent over everything there is only one copy, and that's the one you use.
-  const filled = level === null ? 1 : levelAt(level, now);
-  const full = filled >= 1;
-  // The accent is behind the status bar's icons before it's all the way up.
-  const behindIcons = filled * height > height - insets.top / 2;
+  const full = level === null || levelAt(level, now) >= 1;
+  const stepped = reduce && level ? steppedLevelAt(level, now) : null;
+  // The accent is behind the status bar's icons a little before it's all the way up.
+  const behindIcons =
+    full ||
+    (!screenReader &&
+      (1 - (stepped ?? levelAt(level, now))) * height < insets.top / 2);
   const icons = inkOn(c.accent) === "#000000" ? "dark" : "light";
 
   const [tools, setTools] = useState(false);
@@ -193,12 +196,7 @@ export function ZenScreen(props: ZenProps) {
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}
       {(full || !screenReader) && (
-        <Rising
-          level={level}
-          stepped={reduce && level ? steppedLevelAt(level, now) : null}
-          height={height}
-          hidden={!full}
-        >
+        <Rising level={level} stepped={stepped} height={height} hidden={!full}>
           <Face {...face} filled />
         </Rising>
       )}
