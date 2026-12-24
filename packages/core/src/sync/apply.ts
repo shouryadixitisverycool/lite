@@ -873,10 +873,11 @@ export async function applyPullPageInTx(
   // The pull is complete, so the server doesn't have the notes still unconfirmed:
   // it lost them in a restore. Queue them only now, so its own text wins if it has one.
   if (page.exerciseNotes !== undefined && !page.hasMore) {
+    const selfId = page.owners.find((o) => o.self)?.userId;
     for (const note of await tx.listExerciseNotes()) {
       // One the server refused stays an error, not a new try at every pull.
       if (note.updatedAt !== null || note.syncError) continue;
-      if (pending.rowIds.has(note.id)) continue;
+      if (note.ownerId !== selfId || pending.rowIds.has(note.id)) continue;
       await tx.appendOutbox({
         opId: options.generateId(),
         entity: "exerciseNote",
