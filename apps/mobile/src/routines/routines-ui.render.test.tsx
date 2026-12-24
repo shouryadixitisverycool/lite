@@ -1689,24 +1689,98 @@ describe("routines, folders and the tab bar", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
-  it("shows a timed set's planned time in the editor", async () => {
+  /** The Pull routine with only `name` in it, `times` planned, open in the editor. */
+  async function openTimed(name: string, times: (number | null)[]) {
     const rows = seededRows();
-    const plank = planned("Plank", [
-      [null, null],
-      [null, null],
-    ]);
-    const first = plank.sets[0];
-    if (!first) throw new Error("fixture");
-    first.durationS = 72;
+    const exercise = planned(
+      name,
+      times.map(() => [null, null]),
+    );
+    exercise.sets.forEach((s, i) => {
+      s.durationS = times[i] ?? null;
+    });
     rows.routines = rows.routines.map((r) =>
-      r.id === PULL ? { ...r, exercises: [plank] } : r,
+      r.id === PULL ? { ...r, exercises: [exercise] } : r,
     );
     Object.assign(net.state, rows);
     jest.useFakeTimers({ now: NOW });
-    await renderRouter("./src/app", { initialUrl: "/routines" });
+    const router = await renderRouter("./src/app", { initialUrl: "/routines" });
     await fireEvent.press(await findButton(/^Pull, /));
-    expect(await screen.findByText("1:12")).toBeTruthy();
+    await screen.findByLabelText("Routine name");
+    return router;
+  }
+
+  it("plans a time per set, fills the later ones, and starts the workout with them", async () => {
+    const router = await openTimed("Plank", [72, 72, null, null]);
+    const time = (n: number) => screen.getByLabelText(`Plank set ${n} time`);
+    const shown = () => [1, 2, 3, 4].map((n) => time(n).props.value);
+    /** Types on the end of what's there, or over it right after focus. */
+    const keys = async (n: number, digits: string) => {
+      await fireEvent(time(n), "focus");
+      let text = "";
+      for (const d of digits) {
+        await fireEvent.changeText(time(n), text + d);
+        text = time(n).props.value;
+      }
+    };
+    expect(shown()).toEqual(["1:12", "1:12", "", ""]);
+
+    await keys(3, "45");
+    await fireEvent(time(3), "blur");
+    await keys(1, "90");
+    expect(shown()).toEqual(["0:90", "1:30", "0:45", "1:30"]);
+    // Another digit goes on what was typed, not on 1:30.
+    await fireEvent.changeText(time(1), "0:900");
+    expect(shown()[0]).toBe("9:00");
+    await fireEvent.changeText(time(1), "0:90");
+    await fireEvent(time(1), "blur");
+    expect(shown()).toEqual(["1:30", "1:30", "0:45", "1:30"]);
+    // A day is the most.
+    await keys(2, "240001");
+    expect(shown()[1]).toBe("2:40:00");
+    await fireEvent.changeText(time(2), "");
+    await fireEvent(time(2), "blur");
+    expect(shown()).toEqual(["1:30", "", "0:45", "1:30"]);
+
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(
+      routineRow("Pull").exercises[0]?.sets.map((s) => s.durationS),
+    ).toEqual([90, null, 45, 90]);
+
+    await fireEvent.press(await findButton("Start Pull"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(await findButton("Time 1 minute 30 seconds")).toBeTruthy();
+    expect(button("Start")).toBeTruthy();
+    expect(button(/^Set 3, 45 seconds/)).toBeTruthy();
+    // The set without a time takes the one above it as its hint.
+    expect(button(/^Set 2, 1 minute 30 seconds/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    expect(await findButton("Skip rest")).toBeTruthy();
+    expect(
+      mockSqliteDb
+        ?.prepare(
+          "SELECT duration_s AS s, completed_at IS NOT NULL AS done FROM sets WHERE owner_id = ? ORDER BY position",
+        )
+        .all(USER_ID),
+    ).toEqual([
+      { s: 90, done: 1 },
+      { s: null, done: 0 },
+      { s: 45, done: 0 },
+      { s: 90, done: 0 },
+    ]);
+  });
+
+  it("has no time field for a run, and keeps the time it came with", async () => {
+    const run = "Running, Treadmill";
+    const router = await openTimed(run, [600]);
+    expect(screen.queryByLabelText(`${run} set 1 time`)).toBeNull();
     expect(screen.getByText("Logged in the workout")).toBeTruthy();
+    expect(screen.getByText("10:00")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Routine name"), "Cardio");
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(routineRow("Cardio").exercises[0]?.sets[0]?.durationS).toBe(600);
   });
 
   it("hides a refused folder name's error once the name changes", async () => {
