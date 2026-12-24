@@ -28,7 +28,9 @@ import type {
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
+import { settleSides } from "../workout/split-sets.ts";
 import type {
+  LocalWriter,
   OutboxEntry,
   StoredBodyWeight,
   StoredCustomExercise,
@@ -265,10 +267,47 @@ export async function applyProfileRow(
   await tx.upsertProfile(next);
 }
 
+/** "local" swaps the sides on this phone only, which is right for a friend's set. */
+type SetRepair = LocalWriter | "local";
+
+/**
+ * Stores a pulled set. An app from before split sets can untick the first side
+ * while the other is done, and then `completedAt` is null on a set that has a
+ * lift in it. `settleSides` swaps the two. For your own set, the swap goes
+ * through a writer, or the server would keep the old order and a later change to
+ * one field would land on the wrong side there.
+ */
+async function storePulledSet(
+  tx: SyncStoreTx,
+  set: StoredWorkoutSet,
+  repair: SetRepair | undefined,
+): Promise<void> {
+  const settled = settleSides(set);
+  if (repair === "local") {
+    await tx.upsertSet({ ...set, ...settled });
+    return;
+  }
+  await tx.upsertSet(set);
+  if (settled !== set && repair !== undefined) {
+    const { weightG, reps, completedAt, side } = settled;
+    const { otherWeightG, otherReps, otherCompletedAt } = settled;
+    await repair.patchSet(tx, set.id, {
+      weightG,
+      reps,
+      completedAt,
+      side,
+      otherWeightG,
+      otherReps,
+      otherCompletedAt,
+    });
+  }
+}
+
 export async function applyWorkoutReplacement(
   tx: SyncStoreTx,
   workout: PullWorkout,
   pending: PendingOpSummary,
+  repair?: SetRepair,
 ): Promise<void> {
   if (pending.deleteIds.has(workout.id)) {
     return;
@@ -464,7 +503,7 @@ export async function applyWorkoutReplacement(
         ),
         syncError: existingSet?.syncError ?? false,
       };
-      await tx.upsertSet(nextSet);
+      await storePulledSet(tx, nextSet, repair);
       keptSetIds.add(set.id);
     }
   }
@@ -764,6 +803,8 @@ export interface ApplyPullPageOptions {
   serverClockOffsetMs: number;
   /** The version spoken with the server. Defaults to this build's. */
   protocolVersion?: number;
+  /** Makes the writer that repairs your own rows. Without it they stay as pulled. */
+  repairWriter?: (ownerId: Uuid) => LocalWriter;
 }
 
 /**
@@ -817,8 +858,14 @@ export async function applyPullPageInTx(
   if (page.profile !== null && page.profile !== undefined) {
     await applyProfileRow(tx, page.profile, pending);
   }
+  const self = page.owners.find((o) => o.self)?.userId;
   for (const workout of page.workouts ?? []) {
-    await applyWorkoutReplacement(tx, workout, pending);
+    await applyWorkoutReplacement(
+      tx,
+      workout,
+      pending,
+      workout.ownerId === self ? options.repairWriter?.(self) : "local",
+    );
   }
   for (const customExercise of page.customExercises ?? []) {
     await applyCustomExerciseRow(tx, customExercise, pending);
@@ -854,7 +901,6 @@ export async function applyPullPageInTx(
 
   // 6. What's already there when a phone first catches up isn't news.
   if (!page.hasMore && prevMeta.activitySeenMs === null) {
-    const self = page.owners.find((o) => o.self)?.userId;
     if (self !== undefined) {
       await tx.setMetadata({
         activitySeenMs: (await tx.getLatestIncomingActivityMs(self)) ?? 0,

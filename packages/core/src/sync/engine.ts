@@ -29,7 +29,13 @@ import {
   type WorkoutDeletedNotice,
 } from "./apply.ts";
 import { computeBackoffDelayMs } from "./backoff.ts";
-import type { OutboxEntry, SyncStore, SyncStoreTx } from "./store.ts";
+import {
+  createLocalWriter,
+  type LocalWriter,
+  type OutboxEntry,
+  type SyncStore,
+  type SyncStoreTx,
+} from "./store.ts";
 import type { HttpResult, SyncTransport } from "./transport.ts";
 
 export type TimerHandle = unknown;
@@ -611,6 +617,7 @@ export class SyncEngine {
   private readonly random: () => number;
   private readonly scheduler: SyncScheduler;
   private readonly generateId: () => Uuid;
+  private readonly repairWriter: (ownerId: Uuid) => LocalWriter;
   private readonly recomputePrs: (tx: SyncStoreTx) => Promise<void>;
   private readonly listeners = new Set<(event: SyncEngineEvent) => void>();
 
@@ -701,6 +708,12 @@ export class SyncEngine {
     this.scheduler = options.scheduler ?? createDefaultScheduler();
     this.generateId =
       options.generateId ?? createUuidv7Generator({ now: this.now });
+    this.repairWriter = (ownerId) =>
+      createLocalWriter({
+        ownerId,
+        now: this.now,
+        generateId: this.generateId,
+      });
     this.recomputePrs = options.recomputePrs;
     if (options.onEvent) {
       this.listeners.add(options.onEvent);
@@ -1928,6 +1941,7 @@ export class SyncEngine {
             wasNoCursor,
             serverClockOffsetMs,
             protocolVersion: version,
+            repairWriter: this.repairWriter,
           });
           if (this.isAborted(gen)) {
             throw new SyncAbortedError();
