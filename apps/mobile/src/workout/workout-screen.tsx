@@ -52,7 +52,8 @@ import {
   restLabel,
   SET_TYPE_LABELS,
 } from "@/history/logic";
-import { rigFor } from "@/iron/load";
+import { useKit } from "@/iron/gym";
+import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
@@ -84,10 +85,17 @@ import { cleanNotes, workoutEdits } from "./edits";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
+  countLogged,
   deckTarget,
+  dropTarget,
   type Focus,
+  groupSets,
   hintFor,
+  isDrop,
+  isWarmup,
+  type Lighter,
   lastFor,
+  lastGroupFor,
   lastLogged,
   lastTimeLabel,
   MAX_REPS,
@@ -132,6 +140,33 @@ const PR_BANNER_MS = 6000;
 /** Sets of this exercise log one time instead of weight and reps. */
 const isTimed = (exercise: ExerciseItem | null) =>
   exercise?.kind === "duration";
+
+/** The exercise's next weight down, for a drop's hint. */
+const lighterFor =
+  (
+    exercise: ExerciseItem | null,
+    app: Pick<AppStore, "weightUnit">,
+    kit: Kit,
+  ): Lighter =>
+  (grams) =>
+    nextLighter(
+      grams,
+      exercise?.equipment ?? null,
+      app.weightUnit,
+      exercise?.kind ?? null,
+      kit,
+    );
+
+/** What a set or one of its drops is called: "Set 1", "Set 1, drop 2". */
+const memberName = (label: string, place: number) =>
+  `Set ${label}${place > 0 ? `, drop ${place}` : ""}`;
+
+/** A set with its drops, and the place of one of them in it. */
+const groupOf = (entry: EntryView, setId: Uuid) => {
+  const group =
+    groupSets(entry.sets).find((g) => g.some((s) => s.id === setId)) ?? [];
+  return { group, place: group.findIndex((s) => s.id === setId) };
+};
 
 /** With less height than this between the system bars, the open number pad takes the 3D weight's place. */
 const ROOM_FOR_BOTH = 800;
@@ -193,6 +228,7 @@ export function WorkoutScreen({
 }) {
   const styles = useStyles();
   const app = useAppStore();
+  const kit = useKit(app.weightUnit);
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -229,12 +265,14 @@ export function WorkoutScreen({
   const finishing = useRef(false);
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
+  const addingDrop = useRef(false);
   const pad = useRef<PadHandle>(null);
   const {
     rest,
     restSetId,
     setRest,
     endRestOf,
+    passRestOn,
     restDirection,
     restSettings,
     setExerciseRest,
@@ -503,7 +541,7 @@ export function WorkoutScreen({
 
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
-    const done = entry.sets.filter((s) => s.completedAt !== null).length;
+    const done = countLogged(groupSets(entry.sets));
     if (done === 0) return go();
     void confirmAction({
       title: `Remove ${nameOf(entry.exerciseId)}?`,
@@ -538,13 +576,18 @@ export function WorkoutScreen({
     }
   }
 
+  /** Ends the rest if a set or one of its drops started it. */
+  function endGroupRest(group: readonly SetRow[]) {
+    for (const s of group) endRestOf(s.id);
+  }
+
   async function toggleNow(entry: EntryView, set: SetRow) {
     if (set.completedAt !== null) {
       const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
-      // Its rest goes with it. The rest after a later set stays.
+      // Its rest goes with it, also when one of its drops started it. The rest after a later set stays.
       if (!saved) return;
       Haptic.tick();
-      endRestOf(set.id);
+      endGroupRest(groupOf(entry, set.id).group);
       // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
       setFocus((f) =>
         f && (f.setId || isEmpty(f.entryId))
@@ -555,7 +598,12 @@ export function WorkoutScreen({
     }
     const out: { earned: PrKind[] | null } = { earned: null };
     const saved = await write(async (tx) => {
-      out.earned = await app.actions.completeSet(tx, set.id, now());
+      out.earned = await app.actions.completeSet(
+        tx,
+        set.id,
+        now(),
+        lighterFor(exerciseOf(entry.exerciseId), app, kit),
+      );
     });
     const { earned } = out;
     // Null: a second tap on a set that was already done. No haptic, no new rest.
@@ -565,16 +613,24 @@ export function WorkoutScreen({
     else Haptic.confirm();
     setJustTicked(set.id);
     const types = entry.sets.map((x) => x.type);
-    const s = restSecondsAfter(
-      types,
-      entry.sets.indexOf(set),
-      restOf(entry),
-      restSettings.defaultSeconds,
-    );
-    const n = setLabels(types)[entry.sets.indexOf(set)] ?? "";
+    const { group } = groupOf(entry, set.id);
+    // It rests once the set and its drops are all done, in any order.
+    const over = group.every((x) => x.id === set.id || x.completedAt !== null);
+    // After a warm-up there's none, also with a drop from a routine under it.
+    const s =
+      over && !isWarmup(group[0])
+        ? restSecondsAfter(
+            types,
+            entry.sets.indexOf(group.at(-1) ?? set),
+            restOf(entry),
+            restSettings.defaultSeconds,
+          )
+        : null;
+    const head = group[0] ?? set;
+    const n = setLabels(types)[entry.sets.indexOf(head)] ?? "";
     setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
       id: set.id,
-      // Drop and failure sets have a letter for a number.
+      // Warm-ups and failure sets have a letter for a number.
       label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
     });
     if (earned.length > 0) {
@@ -591,9 +647,11 @@ export function WorkoutScreen({
     const waiting = entry.sets.some(
       (s) => s.id === focus?.setId && s.id !== set.id && s.completedAt === null,
     );
+    // What's still open in the set itself comes first.
+    const open = group.find((x) => x.id !== set.id && x.completedAt === null);
     setFocus((f) =>
       f && (f === focus || f.setId === set.id) && !waiting
-        ? { entryId: entry.id, setId: null }
+        ? { entryId: entry.id, setId: open?.id ?? null }
         : f,
     );
   }
@@ -609,7 +667,13 @@ export function WorkoutScreen({
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
   const deckHint =
-    (deckEntry && hintFor(deckIndex, deckEntry.lastTime, deckEntry.sets)) ??
+    (deckEntry &&
+      hintFor(
+        deckIndex,
+        deckEntry.lastTime,
+        deckEntry.sets,
+        lighterFor(exerciseOf(deckEntry.exerciseId), app, kit),
+      )) ??
     null;
   const deckTimed =
     deckEntry !== undefined && isTimed(exerciseOf(deckEntry.exerciseId));
@@ -624,6 +688,7 @@ export function WorkoutScreen({
           liftEntry.sets.indexOf(liftSet),
           liftEntry.lastTime,
           liftEntry.sets,
+          lighterFor(liftExercise, app, kit),
         )
       : null;
   const lift: Lift | null =
@@ -682,6 +747,52 @@ export function WorkoutScreen({
       setFocus({ entryId: entry.id, setId });
   };
 
+  /**
+   * Adds a drop to a set and opens it in the deck, or first what's still open above it. The set
+   * isn't over, so its rest ends.
+   */
+  const addDrop = async (entry: EntryView, set: SetRow) => {
+    // One at a time, so a quick second tap doesn't add another.
+    if (addingDrop.current) return;
+    addingDrop.current = true;
+    try {
+      if (!(await settleDeck())) return;
+      Haptic.tap();
+      const dropId = app.newId();
+      if (!(await write((tx) => app.actions.addDrop(tx, set.id, dropId))))
+        return;
+      const { group } = groupOf(entry, set.id);
+      endGroupRest(group);
+      const open = group.find((s) => s.completedAt === null);
+      setFocus({ entryId: entry.id, setId: open?.id ?? dropId });
+    } finally {
+      addingDrop.current = false;
+    }
+  };
+
+  const changeType = async (entry: EntryView, setId: Uuid, type: SetType) => {
+    if (!(await write((tx) => edits.setType(tx, setId, type)))) return;
+    if (type !== "drop") return;
+    // It joins the set above. With anything open in the two, that set isn't over.
+    const groups = groupSets(entry.sets);
+    const at = groups.findIndex((g) => g[0]?.id === setId);
+    const joined = groups.slice(Math.max(0, at - 1), at + 1).flat();
+    if (joined.some((s) => s.completedAt === null)) endGroupRest(joined);
+  };
+
+  // One tap adds a drop to the set you just logged, until something in it is open.
+  const lastDone = lastLogged(view.entries);
+  const lastGroup = lastDone
+    ? groupOf(lastDone.entry, lastDone.set.id).group
+    : [];
+  const dropOn =
+    lastDone &&
+    !isTimed(exerciseOf(lastDone.entry.exerciseId)) &&
+    !isWarmup(lastGroup[0]) &&
+    lastGroup.every((s) => s.completedAt !== null)
+      ? (lastGroup[0] ?? null)
+      : null;
+
   const deleteSet = (set: SetRow) => {
     const others = (
       view.entries.find((e) => e.sets.some((s) => s.id === set.id))?.sets ?? []
@@ -693,12 +804,18 @@ export function WorkoutScreen({
         : (others.at(-1)?.id ?? set.id);
     const go = () => {
       setFocus((f) => (f?.setId === set.id ? { ...f, setId: next } : f));
+      // Unticking what's left of the set still ends its rest.
+      const heir = view.entries
+        .flatMap((e) => groupSets(e.sets))
+        .find((g) => g.some((s) => s.id === set.id))
+        ?.find((s) => s.id !== set.id);
+      if (heir) passRestOn(set.id, heir.id);
       void write((tx) => edits.deleteSet(tx, set.id));
     };
     if (set.completedAt === null) return go();
     // A logged set can hold PRs, and later ones recompute without it.
     void confirmAction({
-      title: "Delete this set?",
+      title: isDropOf(view, set) ? "Delete this drop?" : "Delete this set?",
       message: "It's logged, and you can't undo this.",
       confirm: "Delete",
       destructive: true,
@@ -774,18 +891,28 @@ export function WorkoutScreen({
         entry: sheetEntry,
         setId: sheet.setId,
         name,
-        onType: (setId, type) =>
-          void write((tx) => edits.setType(tx, setId, type)),
+        timed: isTimed(exerciseOf(sheetEntry.exerciseId)),
+        onType: (setId, type) => void changeType(sheetEntry, setId, type),
+        onAddDrop: (set) => void addDrop(sheetEntry, set),
         onDelete: deleteSet,
       });
     if (sheet?.kind === "addSet") {
       const types = sheetEntry.sets.map((s) => s.type);
+      const parent = dropTarget(sheetEntry.sets);
       return {
         title: "Add set",
         subtitle: name,
         actions: typeActions(
           setNumber(types, types.length),
-          (type) => void addSet(sheetEntry, type),
+          (type) =>
+            void (type === "drop" && parent
+              ? addDrop(sheetEntry, parent)
+              : addSet(sheetEntry, type)),
+          // A time has no weight to drop.
+          {
+            drops:
+              parent !== null && !isTimed(exerciseOf(sheetEntry.exerciseId)),
+          },
         ),
       };
     }
@@ -910,6 +1037,7 @@ export function WorkoutScreen({
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
                 onRowLayout={added.onRowLayout}
+                onValueLayout={added.onValueLayout}
                 showSet={added.showSet}
                 exercise={exercise}
                 rest={restOf(entry)}
@@ -921,6 +1049,8 @@ export function WorkoutScreen({
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
+                dropOn={dropOn?.id ?? null}
+                onAddDrop={(set) => void addDrop(entry, set)}
                 onOpenExercise={() =>
                   router.push({
                     pathname: "/exercises/[id]",
@@ -933,9 +1063,12 @@ export function WorkoutScreen({
                 }
                 onCycleType={(set) => {
                   Haptic.tick();
-                  void write((tx) =>
-                    edits.setType(tx, set.id, nextSetType(set.type)),
-                  );
+                  // Never into a drop, which would join the set above, or into a warm-up with drops.
+                  let next = nextSetType(set.type);
+                  if (next === "warmup" && hasDrops(entry, set))
+                    next = nextSetType(next);
+                  if (next === "drop") next = nextSetType(next);
+                  void write((tx) => edits.setType(tx, set.id, next));
                 }}
                 noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
                 drafts={drafts}
@@ -967,6 +1100,11 @@ export function WorkoutScreen({
                 entry={entry}
                 onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
+                onAddDrop={
+                  dropOn && entry.sets.includes(dropOn)
+                    ? () => void addDrop(entry, dropOn)
+                    : null
+                }
                 onOpen={() =>
                   void pick({
                     entryId: entry.id,
@@ -1300,26 +1438,33 @@ function setSheetContent({
   entry,
   setId,
   name,
+  timed,
   onType,
+  onAddDrop,
   onDelete,
 }: {
   entry: EntryView;
   setId: Uuid;
   name: string;
+  timed: boolean;
   onType: (setId: Uuid, type: SetType) => void;
+  onAddDrop: (set: SetRow) => void;
   onDelete: (set: SetRow) => void;
 }): SheetContent | null {
   const set = entry.sets.find((s) => s.id === setId);
   // The set was deleted, e.g. by Finish on another phone.
   if (!set) return null;
-  const number = setNumber(
-    entry.sets.map((s) => s.type),
-    entry.sets.indexOf(set),
-  );
+  const types = entry.sets.map((s) => s.type);
+  const number = setNumber(types, entry.sets.indexOf(set));
+  const groups = groupSets(entry.sets);
+  const { group, place } = groupOf(entry, setId);
+  const head = group[0] ?? set;
+  const above = groups[groups.findIndex((g) => g[0] === head) - 1];
+  const headLabel = setLabels(types)[entry.sets.indexOf(head)] ?? "";
   return {
     title:
-      set.type === "normal"
-        ? `Set ${number}`
+      place > 0 || set.type === "normal"
+        ? memberName(headLabel, place)
         : (SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set"),
     subtitle: name,
     actions: [
@@ -1328,12 +1473,43 @@ function setSheetContent({
         (type) => {
           if (set.type !== type) onType(set.id, type);
         },
-        set.type,
+        {
+          current: set.type,
+          // A drop needs a working set above it, and a weight to drop.
+          drops: !timed && !!above && !isWarmup(above[0]),
+          warmups: !hasDrops(entry, set),
+        },
       ),
-      { label: "Delete set", danger: true, onPress: () => onDelete(set) },
+      ...(timed || isWarmup(head)
+        ? []
+        : [
+            {
+              label: "Add drop",
+              haptic: "none" as const,
+              onPress: () => onAddDrop(set),
+            },
+          ]),
+      {
+        label:
+          place > 0
+            ? `Delete drop ${place}`
+            : group.length > 1
+              ? "Delete set, keep its drops"
+              : "Delete set",
+        danger: true,
+        onPress: () => onDelete(set),
+      },
     ],
   };
 }
+
+/** Whether a drop comes right after a set. */
+const hasDrops = (entry: EntryView, set: SetRow) =>
+  isDrop(entry.sets, entry.sets.indexOf(set) + 1);
+
+/** Whether a set is a drop under another. */
+const isDropOf = (view: WorkoutView, set: SetRow) =>
+  view.entries.some((e) => groupOf(e, set.id).place > 0);
 
 /**
  * The banner celebrates a set that's still done and still holds a PR.
@@ -1392,56 +1568,76 @@ function ClosedEntry(props: {
   exercise: ExerciseItem | null;
   onLayout(e: LayoutChangeEvent): void;
   onOpen(): void;
+  /** Adds a drop to its last set. Null unless you just logged that one. */
+  onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
   const { entry, app } = props;
   const name = props.exercise?.name ?? "Unknown exercise";
   const timed = isTimed(props.exercise);
   const weightG = timed ? null : shownWeightG(entry.lastTime, entry.sets);
-  const logged = entry.sets.filter((s) => s.completedAt !== null).length;
+  const groups = groupSets(entry.sets);
+  const kit = useKit(app.weightUnit);
+  const lighter = lighterFor(props.exercise, app, kit);
   return (
-    <Pressable
-      feedback="dim"
-      onLayout={props.onLayout}
-      onPress={props.onOpen}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, ${logged} of ${entry.sets.length} sets logged`}
-      style={styles.closed}
-    >
-      <View style={styles.grow}>
-        <Text style={styles.strong}>{name}</Text>
-        {weightG !== null && (
-          <Text role="small">{formatWeight(weightG, app.weightUnit)}</Text>
-        )}
-      </View>
-      <View style={styles.cells}>
-        {entry.sets.map((set, i) => {
-          const done = set.completedAt !== null;
-          return (
-            <View
-              key={set.id}
-              style={[
-                styles.cell,
-                timed && styles.cellWide,
-                done ? styles.cellDone : styles.cellTodo,
-              ]}
-            >
-              <Text
+    <View style={styles.closed} onLayout={props.onLayout}>
+      <Pressable
+        feedback="dim"
+        onPress={props.onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={`${name}, ${countLogged(groups)} of ${groups.length} sets logged`}
+        style={styles.closedMain}
+      >
+        <View style={styles.grow}>
+          <Text style={styles.strong}>{name}</Text>
+          {weightG !== null && (
+            <Text role="small">{formatWeight(weightG, app.weightUnit)}</Text>
+          )}
+        </View>
+        <View style={styles.cells}>
+          {groups.map((group) => {
+            const logged = group.find((s) => s.completedAt !== null);
+            const set = logged ?? group[0];
+            if (!set) return null;
+            const i = entry.sets.indexOf(set);
+            const done = logged !== undefined;
+            return (
+              <View
+                key={group[0]?.id}
                 style={[
-                  styles.cellText,
-                  done ? styles.onDone : styles.faintText,
+                  styles.cell,
+                  timed && styles.cellWide,
+                  done ? styles.cellDone : styles.cellTodo,
                 ]}
               >
-                {(timed
-                  ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
-                  : cellReps(set, hintFor(i, entry.lastTime, entry.sets))) ??
-                  ""}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-    </Pressable>
+                <Text
+                  style={[
+                    styles.cellText,
+                    done ? styles.onDone : styles.faintText,
+                  ]}
+                >
+                  {(timed
+                    ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
+                    : cellReps(
+                        set,
+                        hintFor(i, entry.lastTime, entry.sets, lighter),
+                      )) ?? ""}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </Pressable>
+      {props.onAddDrop && (
+        <IconButton
+          icon="arrow_downward"
+          color="text"
+          haptic="none"
+          label={`Add a drop to ${name}`}
+          onPress={props.onAddDrop}
+        />
+      )}
+    </View>
   );
 }
 
@@ -1458,12 +1654,16 @@ function OpenEntry(props: {
   onSwitchSides(): Promise<boolean>;
   onLayout(e: LayoutChangeEvent): void;
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
-  showSet: (id: Uuid) => () => void;
+  onValueLayout(id: Uuid, rowId: Uuid, e: LayoutChangeEvent): void;
+  showSet: (id: Uuid, above: Uuid | null) => () => void;
   deckSetId: Uuid | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
   /** The set the user just ticked. */
   justTicked: Uuid | null;
+  /** The set you logged last, while it can take another drop. */
+  dropOn: Uuid | null;
+  onAddDrop(set: SetRow): void;
   onOpenExercise(): void;
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
@@ -1481,11 +1681,17 @@ function OpenEntry(props: {
 }) {
   const styles = useStyles();
   const { entry, deckSetId, showSet } = props;
+  // The exercise that just closed keeps its drop button in view.
+  const above = entry.sets.some((s) => s.id === props.dropOn)
+    ? null
+    : props.dropOn;
   // As the deck moves on, its set comes into view above it.
   useEffect(
-    () => (deckSetId ? showSet(deckSetId) : undefined),
-    [deckSetId, showSet],
+    () => (deckSetId ? showSet(deckSetId, above) : undefined),
+    [deckSetId, above, showSet],
   );
+  const kit = useKit(props.app.weightUnit);
+  const lighter = lighterFor(props.exercise, props.app, kit);
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -1545,33 +1751,47 @@ function OpenEntry(props: {
           />
         </View>
       )}
-      {entry.sets.map((set, i) => (
-        <SetRowView
-          key={set.id}
-          app={props.app}
-          set={set}
-          label={labels[i] ?? ""}
-          hint={hintFor(i, entry.lastTime, entry.sets)}
-          last={lastFor(i, entry.lastTime, entry.sets)}
-          timed={
-            timed
-              ? {
-                  hintS: timeHint(i, entry.lastTime, entry.sets),
-                  stopwatch:
-                    props.stopwatch?.setId === set.id ? props.stopwatch : null,
-                }
-              : null
-          }
-          when={when}
-          inDeck={set.id === props.deckSetId}
-          justTicked={set.id === props.justTicked}
-          onLayout={(e) => props.onRowLayout(set.id, e)}
-          onMenu={() => props.onSetMenu(set.id)}
-          onCycleType={() => props.onCycleType(set)}
-          onPick={() => props.onPick(set.id)}
-          onToggle={() => props.onToggle(set)}
-        />
-      ))}
+      {groupSets(entry.sets).map((group) => {
+        const head = group[0];
+        if (!head) return null;
+        const first = entry.sets.indexOf(head);
+        return (
+          <SetRowView
+            key={head.id}
+            app={props.app}
+            members={group.map((set, place) => {
+              const i = first + place;
+              return {
+                set,
+                hint: hintFor(i, entry.lastTime, entry.sets, lighter),
+                timed: timed
+                  ? {
+                      hintS: timeHint(i, entry.lastTime, entry.sets),
+                      stopwatch:
+                        props.stopwatch?.setId === set.id
+                          ? props.stopwatch
+                          : null,
+                    }
+                  : null,
+              };
+            })}
+            label={labels[first] ?? ""}
+            last={lastGroupFor(first, entry.lastTime, entry.sets)}
+            when={when}
+            deckSetId={deckSetId}
+            justTicked={props.justTicked}
+            onLayout={(e) => props.onRowLayout(head.id, e)}
+            onValueLayout={(id, e) => props.onValueLayout(id, head.id, e)}
+            onMenu={props.onSetMenu}
+            onCycleType={props.onCycleType}
+            onPick={props.onPick}
+            onToggle={props.onToggle}
+            onAddDrop={
+              head.id === props.dropOn ? () => props.onAddDrop(head) : null
+            }
+          />
+        );
+      })}
       <View style={styles.addSet}>
         <Button
           label="Add set"
@@ -1585,7 +1805,11 @@ function OpenEntry(props: {
         />
         <IconButton
           icon="keyboard_arrow_down"
-          label="Add a warm-up, drop or failure set"
+          label={
+            timed
+              ? "Add a warm-up or failure set"
+              : "Add a warm-up, drop or failure set"
+          }
           onPress={props.onAddMenu}
         />
       </View>
@@ -1593,27 +1817,191 @@ function OpenEntry(props: {
   );
 }
 
-function SetRowView(props: {
-  app: AppStore;
+/** A set or one of its drops, with what the row needs to show it. */
+interface Member {
   set: SetRow;
-  label: string;
   hint: WeightReps | null;
-  /** Last time's set at this position, shown beside the row. */
-  last: EntryView["lastTime"][number] | null;
   /** For a timed set: its hint, and the stopwatch while it runs on this set. */
   timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
+}
+
+/** What a set was last time, or null for a time nobody kept. */
+const lastText = (
+  last: EntryView["lastTime"][number],
+  timed: boolean,
+  app: AppStore,
+) =>
+  !timed
+    ? valueText(last.weightG, last.reps, app)
+    : last.durationS
+      ? timeLabel(last.durationS)
+      : null;
+
+/** One set and its drops, under one number and one check. */
+function SetRowView(props: {
+  app: AppStore;
+  members: Member[];
+  label: string;
+  /** The same set last time, then its drops. */
+  last: EntryView["lastTime"];
   /** When last time was ("Sat"). */
   when: string | null;
-  inDeck: boolean;
-  justTicked: boolean;
+  deckSetId: Uuid | null;
+  justTicked: Uuid | null;
   onLayout(e: LayoutChangeEvent): void;
-  onMenu(): void;
-  onCycleType(): void;
-  onPick(): void;
-  onToggle(): void;
+  onValueLayout(setId: Uuid, e: LayoutChangeEvent): void;
+  onMenu(setId: Uuid): void;
+  onCycleType(set: SetRow): void;
+  onPick(setId: Uuid): void;
+  onToggle(set: SetRow): void;
+  /** Null when this isn't the set you just logged. */
+  onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
-  const { app, set, hint, last, timed } = props;
+  const { app, members, label, last } = props;
+  const sets = members.map((m) => m.set);
+  const inDeck = sets.findIndex((s) => s.id === props.deckSetId);
+  const open = sets.findIndex((s) => s.completedAt === null);
+  const done = open < 0;
+  // The number and the check are for one of them: the open one, and the next to log or the last logged.
+  const mine = Math.max(0, inDeck);
+  const next = done ? sets.length - 1 : open;
+  const mySet = sets[mine];
+  const nextSet = sets[next];
+  if (!mySet || !nextSet) return null;
+  const typeName = SET_TYPE_LABELS[mySet.type as KnownSetType] ?? "Set";
+  // Drops, now or last time, put last time on a line of its own.
+  const withDrops = members.length > 1 || last.length > 1;
+  const lastLine = last
+    .map((l) => lastText(l, members[0]?.timed !== null, app))
+    .filter(Boolean)
+    .join(", ");
+  const showLine = withDrops && lastLine !== "" && props.when !== null;
+  return (
+    <View style={styles.setRow} onLayout={props.onLayout}>
+      {/* Over the row, so selecting a set moves nothing in it. */}
+      {inDeck >= 0 && <View pointerEvents="none" style={styles.inDeck} />}
+      <Pressable
+        haptic="tap"
+        onPress={() => props.onMenu(mySet.id)}
+        // A drop has nothing to cycle to that keeps it in its set.
+        onLongPress={() =>
+          mine > 0 ? props.onMenu(mySet.id) : props.onCycleType(mySet)
+        }
+        accessibilityRole="button"
+        accessibilityLabel={
+          mine > 0
+            ? `${memberName(label, mine)} options`
+            : `Set ${label}, ${typeName}`
+        }
+        accessibilityHint={
+          mine > 0
+            ? "Change or delete this drop"
+            : "Change the set type or delete the set"
+        }
+        style={styles.setLabel}
+      >
+        <SetMark
+          label={label}
+          type={sets[0]?.type ?? "normal"}
+          caret={inDeck >= 0}
+          boxed={inDeck >= 0}
+        />
+      </Pressable>
+      <View style={styles.rowMiddle}>
+        <View style={styles.values}>
+          {members.map((m, place) => (
+            <SetValue
+              key={m.set.id}
+              app={app}
+              member={m}
+              name={memberName(label, place)}
+              isDrop={place > 0}
+              isLast={place === members.length - 1}
+              // With drops, a line under the open one says which it is.
+              marked={members.length > 1 && place === inDeck}
+              // The one check can't say which of them are logged.
+              shared={members.length > 1}
+              waits={
+                m.set.completedAt === null &&
+                sets.some((s) => s.completedAt !== null)
+              }
+              overLast={showLine}
+              last={withDrops ? null : (last[0] ?? null)}
+              when={props.when}
+              onLayout={(e) => props.onValueLayout(m.set.id, e)}
+              onPick={() => props.onPick(m.set.id)}
+              onMenu={() => {
+                Haptic.tap();
+                props.onMenu(m.set.id);
+              }}
+            />
+          ))}
+        </View>
+        {showLine && (
+          <View style={styles.lastLine}>
+            <Text role="small">
+              {props.when} {lastLine}
+            </Text>
+          </View>
+        )}
+      </View>
+      {props.onAddDrop && (
+        <IconButton
+          icon="arrow_downward"
+          color="text"
+          haptic="none"
+          label={`Add a drop to set ${label}`}
+          onPress={props.onAddDrop}
+        />
+      )}
+      <Pop when={done && sets.some((s) => s.id === props.justTicked)}>
+        <Pressable
+          style={styles.check}
+          onPress={() => props.onToggle(nextSet)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done }}
+          accessibilityLabel={`${memberName(label, next)} done`}
+        >
+          <View
+            style={[
+              styles.checkBox,
+              done ? styles.checkDone : styles.checkTodo,
+            ]}
+          >
+            <Icon name="check" color={done ? "onAccent" : "faint"} />
+          </View>
+        </Pressable>
+      </Pop>
+    </View>
+  );
+}
+
+/** The weight and reps of a set or a drop. A tap opens it in the deck, holding it opens its sheet. */
+function SetValue(props: {
+  app: AppStore;
+  member: Member;
+  name: string;
+  isDrop: boolean;
+  /** The last one takes the rest of the line. */
+  isLast: boolean;
+  marked: boolean;
+  /** Its row has other values too. */
+  shared: boolean;
+  /** Still open while another in its row is logged. */
+  waits: boolean;
+  /** Last time's line is under it. */
+  overLast: boolean;
+  /** Last time's, shown beside it. */
+  last: EntryView["lastTime"][number] | null;
+  when: string | null;
+  onLayout(e: LayoutChangeEvent): void;
+  onPick(): void;
+  onMenu(): void;
+}) {
+  const styles = useStyles();
+  const { app, last } = props;
+  const { set, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
   const weightG = useLiveWeight(set.id) ?? set.weightG;
   const done = set.completedAt !== null;
@@ -1628,77 +2016,39 @@ function SetRowView(props: {
         set.reps ?? hint?.reps ?? null,
         app,
       );
-  const lastText = !last
-    ? null
-    : !timed
-      ? valueText(last.weightG, last.reps, app)
-      : last.durationS
-        ? timeLabel(last.durationS)
-        : null;
+  const before = last && lastText(last, timed !== null, app);
   // A planned row whose hint equals last time would say it twice (spec call 13).
   const showLast =
-    lastText !== null &&
-    props.when !== null &&
-    (done || own || lastText !== value);
+    before !== null && props.when !== null && (done || own || before !== value);
   const pr = done && set.prKinds.length > 0;
-  const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View style={styles.setRow} onLayout={props.onLayout}>
-      {/* Over the row, so selecting a set moves nothing in it. */}
-      {props.inDeck && <View pointerEvents="none" style={styles.inDeck} />}
-      <Pressable
-        haptic="tap"
-        onPress={props.onMenu}
-        onLongPress={props.onCycleType}
-        accessibilityRole="button"
-        accessibilityLabel={`Set ${props.label}, ${typeName}`}
-        accessibilityHint="Change the set type or delete the set"
-        style={styles.setLabel}
-      >
-        <SetMark
-          label={props.label}
-          type={set.type}
-          caret={props.inDeck}
-          boxed={props.inDeck}
-        />
-      </Pressable>
-      <Pressable
-        feedback="dim"
-        style={styles.rowMain}
-        onPress={props.onPick}
-        accessibilityRole="button"
-        accessibilityLabel={`Set ${props.label}, ${timed ? spokenTime(seconds) : value}${pr ? ", new best" : ""}`}
-        accessibilityHint="Opens this set below"
-      >
-        <Text role="value" style={[styles.value, !own && styles.faintValue]}>
+    <Pressable
+      feedback="dim"
+      style={[
+        styles.setValue,
+        props.isLast && styles.lastValue,
+        props.overLast && styles.overLast,
+      ]}
+      onLayout={props.onLayout}
+      onPress={props.onPick}
+      onLongPress={props.onMenu}
+      accessibilityRole="button"
+      accessibilityLabel={`${props.name}, ${timed ? spokenTime(seconds) : value}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
+      accessibilityHint={`Opens this ${props.isDrop ? "drop" : "set"} below`}
+    >
+      {props.isDrop && <Icon name="arrow_downward" size="small" />}
+      <View style={[styles.underline, props.marked && styles.underlined]}>
+        <Text role="value" style={(!own || props.waits) && styles.faintValue}>
           {value}
         </Text>
-        {pr && <PrMark />}
-        {showLast && (
-          <Text role="small" numberOfLines={1} style={styles.grow}>
-            {props.when} {lastText}
-          </Text>
-        )}
-      </Pressable>
-      <Pop when={done && props.justTicked}>
-        <Pressable
-          style={styles.check}
-          onPress={props.onToggle}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
-          accessibilityLabel={`Set ${props.label} done`}
-        >
-          <View
-            style={[
-              styles.checkBox,
-              done ? styles.checkDone : styles.checkTodo,
-            ]}
-          >
-            <Icon name="check" color={done ? "onAccent" : "faint"} />
-          </View>
-        </Pressable>
-      </Pop>
-    </View>
+      </View>
+      {pr && <PrMark />}
+      {showLast && (
+        <Text role="small" style={styles.lastBeside}>
+          {props.when} {before}
+        </Text>
+      )}
+    </Pressable>
   );
 }
 
@@ -1801,26 +2151,33 @@ function useDeckPad(o: {
   };
 }
 
-/** One mark per set of the exercise on top of the deck. */
+/** One mark per set of the exercise on top of the deck, with a short one for each drop. */
 function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
   const styles = useStyles();
-  const index = entry.sets.findIndex((s) => s.id === setId);
+  const groups = groupSets(entry.sets);
+  const index = groups.findIndex((g) => g.some((s) => s.id === setId));
+  const { place } = groupOf(entry, setId);
   return (
     <View
       style={styles.marks}
       accessible
-      accessibilityLabel={`Set ${index + 1} of ${entry.sets.length}`}
+      accessibilityLabel={`Set ${index + 1} of ${groups.length}${place > 0 ? `, drop ${place}` : ""}`}
     >
-      {entry.sets.map((s) => (
-        <View
-          key={s.id}
-          style={[
-            styles.mark,
-            s.id === setId
-              ? styles.markHere
-              : s.completedAt !== null && styles.markDone,
-          ]}
-        />
+      {groups.map((group) => (
+        <View key={group[0]?.id} style={styles.markGroup}>
+          {group.map((s, i) => (
+            <View
+              key={s.id}
+              style={[
+                styles.mark,
+                i > 0 && styles.markDrop,
+                s.id === setId
+                  ? styles.markHere
+                  : s.completedAt !== null && styles.markDone,
+              ]}
+            />
+          ))}
+        </View>
       ))}
     </View>
   );
@@ -2357,11 +2714,16 @@ const useStyles = themedStyles((c, dark) => ({
   closed: {
     flexDirection: "row",
     alignItems: "center",
+    borderBottomWidth: 1,
+    borderColor: c.line,
+  },
+  closedMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderColor: c.line,
   },
   cells: { flexDirection: "row", flexWrap: "wrap", gap: 6, maxWidth: "60%" },
   cell: {
@@ -2390,7 +2752,7 @@ const useStyles = themedStyles((c, dark) => ({
     paddingTop: 8,
   },
   setRow: {
-    height: 52,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     // The boxes start and end 16 from the edges, like the rest of the list.
@@ -2414,14 +2776,27 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowMain: {
-    flex: 1,
-    alignSelf: "stretch",
+  rowMiddle: { flex: 1, minWidth: 0 },
+  // More drops than fit go on the next line.
+  values: { flexDirection: "row", flexWrap: "wrap" },
+  setValue: {
+    minHeight: 48,
+    minWidth: 48,
+    maxWidth: "100%",
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 12,
+    alignContent: "center",
+    gap: 1,
+    paddingRight: 5,
   },
-  value: { minWidth: 92 },
+  lastValue: { flexGrow: 1, paddingRight: 0 },
+  // Its touch area reaches over last time's line, which lets taps through.
+  overLast: { paddingBottom: 10 },
+  underline: { borderBottomWidth: 2, borderColor: "transparent" },
+  underlined: { borderColor: c.primary },
+  lastBeside: { paddingLeft: 11 },
+  lastLine: { marginTop: -10, paddingBottom: 8, pointerEvents: "none" },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
   // What a finger can hit. The box inside is what you see.
   check: {
@@ -2486,6 +2861,8 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: c.secondary,
   },
   swapText: { fontSize: 14, fontWeight: "600" },
+  markGroup: { flexDirection: "row", gap: 2 },
+  markDrop: { width: 8 },
   mark: { width: 20, height: 6, borderRadius: 3, backgroundColor: c.line },
   markDone: { backgroundColor: c.accent },
   markHere: { backgroundColor: c.primary },

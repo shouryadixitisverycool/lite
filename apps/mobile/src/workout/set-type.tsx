@@ -40,13 +40,25 @@ export function SetMark({
   );
 }
 
-/** The set types for a sheet, each with its mark. `number` is what a normal set here is called. */
+/**
+ * The set types for a sheet, each with its mark. `number` is what a normal set here is called.
+ * `drops: false` leaves out Drop, for a set with none to go on. `warmups: false` leaves out
+ * Warm-up, for a set with drops under it.
+ */
 export const typeActions = (
   number: string,
   onPick: (type: KnownSetType) => void,
-  current?: string,
+  {
+    current,
+    drops = true,
+    warmups = true,
+  }: { current?: string; drops?: boolean; warmups?: boolean } = {},
 ) =>
-  SET_TYPES.map((type) => ({
+  SET_TYPES.filter(
+    (type) =>
+      type === current ||
+      ((drops || type !== "drop") && (warmups || type !== "warmup")),
+  ).map((type) => ({
     label: SET_TYPE_LABELS[type],
     hint: SET_TYPE_HINTS[type],
     mark: (

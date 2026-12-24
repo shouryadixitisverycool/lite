@@ -695,6 +695,291 @@ describe("active workout", () => {
     expect(screen.queryByText("3 new PRs")).toBeNull();
   });
 
+  it("adds drops under the set you logged, as one set, and edits one of them", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    await press("checkbox", "Set 2 done");
+    expect(
+      await screen.findByRole("button", { name: "Skip rest" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+
+    // One tap, and the rest is over: the set goes on.
+    await press("button", "Add a drop to set 2");
+    await screen.findByRole("checkbox", { name: "Set 2, drop 1 done" });
+    expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Add a drop to set 2" }),
+    ).toBeNull();
+    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+
+    await press("checkbox", "Set 2, drop 1 done");
+    expect(
+      await screen.findByRole("button", { name: "Skip rest" }),
+    ).toBeTruthy();
+    const drop = row(
+      "SELECT weight_g, completed_at FROM sets WHERE type = 'drop'",
+    ) as { weight_g: number; completed_at: string | null };
+    const head = row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY) as {
+      weight_g: number;
+    };
+    expect(drop.completed_at).not.toBeNull();
+    expect(drop.weight_g).toBeLessThan(head.weight_g);
+    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+
+    // Holding a drop opens its own sheet, and only it goes.
+    await fireEvent(
+      screen.getByRole("button", { name: /^Set 2, drop 1, / }),
+      "longPress",
+    );
+    await press("button", "Delete drop 1");
+    expect(alertSpy.mock.lastCall?.[0]).toBe("Delete this drop?");
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(row("SELECT id FROM sets WHERE type = 'drop'")).toBeUndefined(),
+    );
+    expect(row("SELECT id FROM sets WHERE id = ?", SET_HEAVY)).toBeTruthy();
+  });
+
+  it("starts a drop from a weight your own bars and plates make", async () => {
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({ kg: { barbell: [20], plates: [35, 25] } }),
+    );
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await press("Add a drop to set 2");
+    await fireEvent.press(
+      await screen.findByRole("checkbox", { name: "Set 2, drop 1 done" }),
+    );
+    // 90 kg less 10 is 80, and 25 a side is as close as these get.
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE type = 'drop'")).toEqual({
+        weight_g: 70_000,
+      }),
+    );
+  });
+
+  it("adds one drop for a quick double tap, and rests once every drop is done", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    const resting = () => screen.queryByRole("button", { name: "Skip rest" });
+    await press("checkbox", "Set 2 done");
+    const arrow = await screen.findByRole("button", {
+      name: "Add a drop to set 2",
+    });
+    const touch = { nativeEvent: {}, stopPropagation: () => {} };
+    await act(async () => {
+      arrow.props.onClick(touch);
+      arrow.props.onClick(touch);
+    });
+    await screen.findByRole("checkbox", { name: "Set 2, drop 1 done" });
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    const drops = () =>
+      db().prepare("SELECT id FROM sets WHERE type = 'drop'").all();
+    expect(drops()).toHaveLength(1);
+
+    // A second drop, logged before the first.
+    await press("button", "Set 2, drop 1 options");
+    await press("button", "Add drop");
+    await waitFor(() => expect(drops()).toHaveLength(2));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Set 2, drop 2, / }),
+    );
+    await press("checkbox", "This set done");
+    await waitFor(() =>
+      expect(
+        db()
+          .prepare(
+            "SELECT id FROM sets WHERE type = 'drop' AND completed_at IS NOT NULL",
+          )
+          .all(),
+      ).toHaveLength(1),
+    );
+    expect(resting()).toBeNull();
+    await press("checkbox", "Set 2, drop 1 done");
+    await waitFor(() => expect(resting()).not.toBeNull());
+
+    // With drops under it, a set can't become a warm-up.
+    await press("button", "Set 2, Normal");
+    expect(screen.getByRole("button", { name: "Failure" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Warm-up" })).toBeNull();
+  });
+
+  it("moves the deck on after a drop logged from its row, and ends the rest when any of it is unticked", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string | RegExp) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    const resting = () => screen.queryByRole("button", { name: "Skip rest" });
+    await press("checkbox", "Set 2 done");
+    await press("button", "Add a drop to set 2");
+    await press("checkbox", "Set 2, drop 1 done");
+    // On to the next set, which starts from the set's own weight and not the drop's 80.
+    expect(await screen.findByLabelText("Set 3 of 3")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Weight 90 kg" })).toBeTruthy();
+    await waitFor(() => expect(resting()).not.toBeNull());
+
+    // The drop started this rest. Unticking the set above it ends it too.
+    await press("button", /^Set 2, 90 /);
+    await press("checkbox", "This set done");
+    await waitFor(() => expect(resting()).toBeNull());
+  });
+
+  it("goes on to a set's open drop, not back to an earlier set", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    // Set 2 and its drop are open, and so is set 1.
+    await press("checkbox", "Set 1 done");
+    await press("button", "Set 2, Normal");
+    await press("button", "Add drop");
+    await screen.findByRole("button", { name: /^Set 2, drop 1, / });
+    await press("checkbox", "This set done");
+    expect(
+      await screen.findByRole("button", { name: "Set 2, drop 1 options" }),
+    ).toBeTruthy();
+    // With all of it logged, the deck goes to the first open set.
+    await press("checkbox", "This set done");
+    expect(await screen.findByLabelText("Set 1 of 3")).toBeTruthy();
+  });
+
+  it("says which drops of a filled in set are logged", async () => {
+    const today = active();
+    today.entries[0]?.sets.splice(
+      2,
+      1,
+      {
+        ...set("0193c8a1-0000-7000-8000-0000000000f5", 2, 70, 6, null),
+        type: "drop",
+      },
+      set(SET_EMPTY, 3, null, null, null),
+    );
+    net.server.workouts = [lastWeek(), today];
+    await open();
+    const faint = (name: RegExp) =>
+      StyleSheet.flatten(
+        within(screen.getByRole("button", { name })).getByText(/×/).props.style,
+      ).color;
+    const plain = faint(/^Set 2, 90 × 5$/);
+    expect(faint(/^Set 2, drop 1, 70 × 6$/)).toBe(plain);
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await screen.findByRole("button", { name: /^Set 2, 90 × 5, logged/ });
+    expect(faint(/^Set 2, 90 × 5, logged/)).toBe(plain);
+    expect(faint(/^Set 2, drop 1, 70 × 6$/)).not.toBe(plain);
+  });
+
+  it("starts no rest after a warm-up's drop", async () => {
+    const today = active();
+    today.entries[0]?.sets.splice(
+      1,
+      2,
+      { ...set(SET_HEAVY, 1, 40, 8, null), type: "warmup" },
+      {
+        ...set("0193c8a1-0000-7000-8000-0000000000f5", 2, 30, 8, null),
+        type: "drop",
+      },
+      set(SET_EMPTY, 3, null, null, null),
+    );
+    net.server.workouts = [lastWeek(), today];
+    await open();
+    const row = () => screen.getByRole("checkbox", { name: /^Set W.* done$/ });
+    await fireEvent.press(row());
+    await screen.findByRole("button", { name: /^Set W, .*, logged/ });
+    await fireEvent.press(row());
+    await screen.findByRole("button", { name: /^Set W, drop 1, .*, logged/ });
+    expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+  });
+
+  it("ends the rest of a set after the drop that started it is deleted", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    await press("checkbox", "Set 2 done");
+    await press("button", "Add a drop to set 2");
+    await press("checkbox", "Set 2, drop 1 done");
+    await screen.findByRole("button", { name: "Skip rest" });
+    await fireEvent(
+      screen.getByRole("button", { name: /^Set 2, drop 1, / }),
+      "longPress",
+    );
+    await press("button", "Delete drop 1");
+    await pressAlert(alertSpy, "Delete");
+    // The rest goes on until the set itself is unticked.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Set 2, drop 1/ }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+    await press("checkbox", "Set 2 done");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull(),
+    );
+  });
+
+  it("ends the rest when a logged set joins one with an open drop", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    await press("button", "Set 1, Normal");
+    await press("button", "Add drop");
+    await screen.findByRole("checkbox", { name: "Set 1, drop 1 done" });
+    await press("checkbox", "Set 2 done");
+    await screen.findByRole("button", { name: "Skip rest" });
+    await press("button", "Set 2, Normal");
+    await press("button", "Drop set");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull(),
+    );
+  });
+
+  it("ends the rest when the next set becomes a drop", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    await press("checkbox", "Set 2 done");
+    await screen.findByRole("button", { name: "Skip rest" });
+    await press("button", "Set 3, Normal");
+    await press("button", "Drop set");
+    await screen.findByRole("checkbox", { name: "Set 2, drop 1 done" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull(),
+    );
+  });
+
+  it("shows last time's drops and starts a new one from them", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(1, 1, {
+      ...set("0193c8a1-0000-7000-8000-0000000000b3", 1, 62.5, 7, 10_065),
+      type: "drop",
+    });
+    net.server.workouts = [last, active()];
+    await open();
+    expect(screen.getByText(/80 × 5, .*62\.5 × 7/)).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 1, Normal" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add drop" }));
+    expect(
+      await screen.findByRole("button", { name: "Weight 62.5 kg" }),
+    ).toBeTruthy();
+  });
+
+  it("adds a drop to an older set from its sheet", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 1, Normal" }),
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add drop" }));
+    expect(
+      await screen.findByRole("checkbox", { name: "Set 1, drop 1 done" }),
+    ).toBeTruthy();
+  });
+
   it("changes a set's type from its badge and deletes a set", async () => {
     await open();
 
@@ -1672,8 +1957,8 @@ describe("active workout", () => {
     expect(
       row.paddingRight + (check.width - box.width) / 2 - (outline.right + edge),
     ).toBe(4);
-    expect((row.height - box.height) / 2 - (outline.top + edge)).toBe(4);
-    expect((row.height - box.height) / 2 - (outline.bottom + edge)).toBe(4);
+    expect((row.minHeight - box.height) / 2 - (outline.top + edge)).toBe(4);
+    expect((row.minHeight - box.height) / 2 - (outline.bottom + edge)).toBe(4);
   });
 
   it("stays on the exercise you opened while a tick was still saving", async () => {
@@ -2265,6 +2550,49 @@ describe("active workout", () => {
     await fireEvent(list(), "layout", layout(0, 300));
     await later(50);
     expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a drop's row in view when the deck opens", async () => {
+    await open();
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 390, height } },
+    });
+    const list = () => screen.getByTestId("workout-list");
+    const bench = screen.getByRole("button", {
+      name: `${BENCH_NAME} options`,
+    }).parent?.parent;
+    if (!bench) throw new Error("no open exercise");
+    await fireEvent(bench, "layout", layout(0, 500));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add a drop to set 2" }),
+    );
+    const drop = () =>
+      screen.findByRole("button", { name: /^Set 2, drop 1, / });
+    // It fits on its set's line, so the exercise keeps its size and gets no new layout.
+    await fireEvent(await drop(), "layout", layout(0, 52));
+    await fireEvent(
+      screen.getByRole("button", { name: "Set 2, drop 1 options" }),
+      "layout",
+      layout(400, 52),
+    );
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "Set 2, drop 1 done" }),
+    );
+    await screen.findByRole("button", { name: "Skip rest" });
+    await fireEvent.press(await drop());
+    await later(2000);
+    expect(inView()).toBe("one row");
+    await fireEvent(list(), "layout", layout(0, 600));
+    await later(2000);
+    scrollTo.mockClear();
+    await press("Show more controls");
+    await fireEvent(list(), "layout", layout(0, 235));
+    await later(50);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 225 }]]);
   });
 
   it("shrinks the deck without 3D and for your own weight too", async () => {
@@ -3645,6 +3973,22 @@ describe("active workout", () => {
         await screen.findByRole("button", { name: "Skip rest" }),
       ).toBeTruthy();
       expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("offers no drop, because a time has no weight to drop", async () => {
+      await open();
+      await fireEvent(
+        screen.getByRole("button", { name: "Add set" }),
+        "longPress",
+      );
+      expect(screen.getByRole("button", { name: "Failure" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Drop/ })).toBeNull();
+      await press("Failure");
+      await press("Set 2, Normal");
+      expect(screen.getByRole("button", { name: "Warm-up" })).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /^(Add )?drop/i }),
+      ).toBeNull();
     });
 
     it("offers Start, not Start again, on a time that came from a routine", async () => {

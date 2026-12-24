@@ -8,20 +8,53 @@ export type WeightReps = {
 /** A set's type. Left out, it's a working set. */
 type Typed = { type?: string };
 
-const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
+export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
 
-/** Last time's set to compare the one at `index` with: warm-ups line up with warm-ups, and working sets with working sets. */
+/** A drop belongs to the set above it. With none above, it's a set of its own. */
+export const isDrop = (sets: readonly Typed[], index: number) =>
+  index > 0 && sets[index]?.type === "drop";
+
+/** An entry's sets, each with the drops after it. They count as one set and share its number. */
+export function groupSets<S extends Typed>(sets: readonly S[]): S[][] {
+  const groups: S[][] = [];
+  sets.forEach((set, i) => {
+    if (isDrop(sets, i)) groups.at(-1)?.push(set);
+    else groups.push([set]);
+  });
+  return groups;
+}
+
+/**
+ * Last time's set to compare the one at `index` with, and its drops: warm-ups
+ * line up with warm-ups, and working sets with working sets.
+ */
+export function lastGroupFor<L extends Typed>(
+  index: number,
+  lastTime: readonly L[],
+  sets: readonly Typed[],
+): L[] {
+  const mine = groupSets(sets.slice(0, index + 1));
+  const warmup = isWarmup(mine.at(-1)?.[0]);
+  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === warmup;
+  return groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1] ?? [];
+}
+
+/** The one in `lastGroupFor` at the same place: the set itself, or its drop with the same number. */
 export function lastFor<L extends Typed>(
   index: number,
   lastTime: readonly L[],
   sets: readonly Typed[],
 ): L | null {
-  const warmup = isWarmup(sets[index]);
-  const alike = (s: Typed) => isWarmup(s) === warmup;
-  return (
-    lastTime.filter(alike)[sets.slice(0, index).filter(alike).length] ?? null
-  );
+  const place = (groupSets(sets.slice(0, index + 1)).at(-1)?.length ?? 1) - 1;
+  return lastGroupFor(index, lastTime, sets)[place] ?? null;
 }
+
+/** The next weight down from one, in grams. Null when either way could be down. */
+export type Lighter = (grams: number) => number | null;
+
+/** The type a drop takes when it takes its set's place. */
+export const headType = (type: string): "normal" | "warmup" | "failure" =>
+  type === "warmup" || type === "failure" ? type : "normal";
 
 /**
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
@@ -31,32 +64,54 @@ export function lastFor<L extends Typed>(
  * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
  * working set to go by, a working set takes the set above, or else last time's first. A warm-up
  * takes nothing then, because a working weight is too heavy to warm up with.
+ *
+ * A drop takes last time's drop at its place if that's lighter than what's above it, or else the
+ * next weight down. Sets skip the drops above them, so they start from the last set's own weight.
  */
 export function hintFor(
   index: number,
   lastTime: readonly (WeightReps & Typed)[],
   sets: readonly (WeightReps & Typed)[],
+  lighter: Lighter = (grams) => grams,
 ): WeightReps | null {
+  /** What the set at `i` shows. */
+  const shown = (i: number): WeightReps | null => {
+    const hint = hintFor(i, lastTime, sets, lighter);
+    const weightG = sets[i]?.weightG ?? hint?.weightG ?? null;
+    const reps = sets[i]?.reps ?? hint?.reps ?? null;
+    return weightG === null && reps === null ? null : { weightG, reps };
+  };
+  if (isDrop(sets, index)) {
+    const from = shown(index - 1);
+    const last = lastFor(index, lastTime, sets);
+    if (!from) return last && { weightG: last.weightG, reps: last.reps };
+    const reps = last?.reps ?? from.reps;
+    if (from.weightG === null) return { weightG: last?.weightG ?? null, reps };
+    const next = lighter(from.weightG);
+    // Also for an assisted lift, where help is negative. It can be typed without the minus too, so
+    // from 0, or when either way could be down, last time after the same weight tells which.
+    const same =
+      (next === null || from.weightG === 0) &&
+      lastFor(index - 1, lastTime, sets)?.weightG === from.weightG;
+    const eases =
+      last?.weightG != null &&
+      (same || (next !== null && last.weightG < from.weightG));
+    return { weightG: eases ? last.weightG : (next ?? from.weightG), reps };
+  }
   const warmup = isWarmup(sets[index]);
   const alike = (s: Typed) => isWarmup(s) === warmup;
-  const above = sets.slice(0, index).findLastIndex(alike);
-  const last = lastTime.find(alike);
-  if (warmup && above < 0 && !last) return null;
-  const from =
-    above >= 0
-      ? above
-      : !last && index > 0
-        ? Math.min(index, sets.length) - 1
-        : -1;
-  const set = sets[from];
-  if (!set) {
-    const first = last ?? lastTime[0];
-    return first ? { weightG: first.weightG, reps: first.reps } : null;
+  const above = sets.slice(0, index);
+  const before = (test: (s: Typed) => boolean) =>
+    above.findLastIndex((s, i) => !isDrop(above, i) && test(s));
+  const last = lastTime.find((s, i) => !isDrop(lastTime, i) && alike(s));
+  let from = before(alike);
+  if (from < 0 && !last) {
+    if (warmup) return null;
+    from = before(() => true);
   }
-  const hint = hintFor(from, lastTime, sets);
-  const weightG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
-  return weightG === null && reps === null ? null : { weightG, reps };
+  if (from >= 0) return shown(from);
+  const first = last ?? lastTime[0];
+  return first ? { weightG: first.weightG, reps: first.reps } : null;
 }
 
 /**
@@ -81,6 +136,7 @@ export type SetTime = { durationS: number | null };
 /**
  * The hint for a timed set, by the same rule as `hintFor`: the set above of its kind, or last
  * time's first one. Only a working set falls back on the other kind.
+ * Sets skip the drops above them.
  */
 export function timeHint(
   index: number,
@@ -88,8 +144,12 @@ export function timeHint(
   sets: readonly (SetTime & Typed)[],
 ): number | null {
   const warmup = isWarmup(sets[index]);
-  const alike = (s: Typed) => isWarmup(s) === warmup;
-  const above = sets.slice(0, index).reverse();
+  const drop = isDrop(sets, index);
+  const alike = (s: Typed) => drop || isWarmup(s) === warmup;
+  const above = sets
+    .slice(0, index)
+    .filter((_, i) => drop || !isDrop(sets, i))
+    .reverse();
   const timed = (s: SetTime) => !!s.durationS;
   const own =
     above.find((s) => alike(s) && timed(s))?.durationS ||
@@ -112,25 +172,31 @@ export function fillFromHint(
 }
 
 export interface Progress {
+  /** Sets with something logged. A set and its drops count as one here and in the rest. */
   done: number;
   total: number;
-  /** Incomplete sets. Finishing deletes them (decision 11), so the confirm dialog shows this. */
+  /** Sets with nothing done. Finishing deletes them (decision 11), so the confirm dialog shows this. */
   toDrop: number;
 }
 
 export function progress(
   entries: readonly {
-    sets: readonly { id: string; completedAt: string | null }[];
+    sets: readonly { id: string; type?: string; completedAt: string | null }[];
   }[],
 ): Progress {
-  const sets = entries.flatMap((e) => e.sets);
-  const open = sets.filter((s) => s.completedAt === null);
+  const groups = entries.flatMap((e) => groupSets(e.sets));
+  const done = countLogged(groups);
   return {
-    done: sets.length - open.length,
-    total: sets.length,
-    toDrop: open.length,
+    done,
+    total: groups.length,
+    toDrop: groups.length - done,
   };
 }
+
+/** How many sets have something logged, each with its drops as one. */
+export const countLogged = (
+  groups: readonly (readonly { completedAt: string | null }[])[],
+): number => groups.filter((g) => g.some((s) => s.completedAt !== null)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",
@@ -149,6 +215,26 @@ export function setLabels(types: readonly string[]): string[] {
 /** The number a set at `index` has, or would have as a normal set. */
 export const setNumber = (types: readonly string[], index: number): string =>
   String(types.slice(0, index).filter((t) => t === "normal").length + 1);
+
+/** Where another drop goes for the set at `index`: after the drops it has. */
+export function dropIndex(sets: readonly Typed[], index: number): number {
+  let end = index + 1;
+  while (isDrop(sets, end)) end++;
+  return end;
+}
+
+/**
+ * The set a drop picked under "Add set" goes on: the one you logged last, or
+ * else the last one. A warm-up takes none.
+ */
+export function dropTarget<S extends Typed & { completedAt: string | null }>(
+  sets: readonly S[],
+): S | null {
+  const working = groupSets(sets)
+    .filter((g) => !isWarmup(g[0]))
+    .flat();
+  return lastLogged([{ sets: working }])?.set ?? working.at(-1) ?? null;
+}
 
 /**
  * Where "Add set" puts a set of `type`: at the end, except that a warm-up goes

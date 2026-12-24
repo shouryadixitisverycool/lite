@@ -1,3 +1,4 @@
+import { unitToGrams } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   addPlate,
@@ -5,6 +6,7 @@ import {
   barTotal,
   heft,
   loadBar,
+  nextLighter,
   type Rig,
   rackSizes,
   removePlate,
@@ -155,6 +157,70 @@ describe("the bar picked for an exercise", () => {
   it("gives way when it's too heavy or gone", () => {
     expect(loadBar(17.5, KG, 20).bar).toBe(15);
     expect(loadBar(60, KG, 12).bar).toBe(20);
+  });
+});
+
+describe("the next weight down", () => {
+  const kg = (value: number, equipment: string | null, kind?: string) =>
+    (nextLighter(value * 1000, equipment, "kg", kind) ?? Number.NaN) / 1000;
+
+  it("is the next dumbbell, a slab, or two small plates", () => {
+    expect(kg(14, "dumbbell")).toBe(12);
+    expect(kg(13, "dumbbell")).toBe(12);
+    expect(kg(50, "cable")).toBe(45);
+    expect(kg(80, "barbell")).toBe(70);
+    expect(nextLighter(unitToGrams(135, "lb"), "barbell", "lb")).toBe(
+      unitToGrams(115, "lb"),
+    );
+  });
+
+  it("stops at the empty bar, then takes a lighter bar", () => {
+    expect(kg(25, "barbell")).toBe(20);
+    expect(kg(20, "barbell")).toBe(15);
+    expect(kg(10, "barbell")).toBe(10);
+    expect(nextLighter(unitToGrams(45, "lb"), "barbell", "lb")).toBe(
+      unitToGrams(35, "lb"),
+    );
+  });
+
+  it("takes small steps below a bar's weight on equipment it doesn't know", () => {
+    expect(kg(40, null)).toBe(30);
+    expect(kg(25, "other")).toBe(20);
+    expect(kg(20, "other")).toBe(17.5);
+    expect(kg(10, null)).toBe(7.5);
+    expect(nextLighter(unitToGrams(35, "lb"), null, "lb")).toBe(
+      unitToGrams(30, "lb"),
+    );
+  });
+
+  it("is one your own bars and plates make", () => {
+    const kit = { barbell: [20], ez: [12], plates: [20, 15] };
+    const own = (value: number) =>
+      (nextLighter(value * 1000, "barbell", "kg", null, kit) ?? 0) / 1000;
+    expect(own(60)).toBe(50);
+    expect(own(80)).toBe(60);
+    expect(own(50)).toBe(20);
+    // No lighter bar.
+    expect(own(20)).toBe(20);
+    // Not made of these plates to begin with, so it only gets lighter.
+    expect(own(67)).toBe(57);
+  });
+
+  it("stops at nothing", () => {
+    expect(kg(3, "cable")).toBe(0);
+    expect(kg(0, "cable")).toBe(0);
+    expect(kg(1, "dumbbell")).toBe(1);
+  });
+
+  it("takes added weight off you, and adds help on an assisted machine", () => {
+    expect(kg(10, "other", "weightedBodyweight")).toBe(7.5);
+    // Help is negative.
+    expect(kg(-20, "machine", "assistedBodyweight")).toBe(-25);
+    expect(kg(0, "machine", "assistedBodyweight")).toBe(-5);
+    // Above 0 it could be help or added weight.
+    expect(nextLighter(20_000, "machine", "kg", "assistedBodyweight")).toBe(
+      null,
+    );
   });
 });
 
