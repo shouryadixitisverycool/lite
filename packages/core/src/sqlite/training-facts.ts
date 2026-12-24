@@ -18,6 +18,7 @@ import {
   type DefaultSidesOf,
   groupVolumeG,
   readDefaultSides,
+  SET_GROUP_SQL,
   VOLUME_COLUMNS_SQL,
 } from "./volume.ts";
 
@@ -70,7 +71,7 @@ SELECT w.id, w.started_at, w.started_at_ms, w.finished_at, (
     )
     FROM (
       SELECT
-        COUNT(*) AS sets,
+        COUNT(DISTINCT ${SET_GROUP_SQL}) AS sets,
         SUM(${IS_WORKING}) AS working_sets,
         ${VOLUME_COLUMNS_SQL},
         SUM(s.pr_kinds_json != '[]') AS record_sets,

@@ -40,7 +40,7 @@ export interface RecapTotals {
   /** Time across workouts whose finish is after their start, in ms. */
   durationMs: number;
   volumeG: number;
-  /** Completed sets, warm-ups included. */
+  /** Completed sets, warm-ups included, each with its drops as one. */
   sets: number;
   /** Completed sets with at least one PR. */
   records: number;

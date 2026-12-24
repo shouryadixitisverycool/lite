@@ -142,7 +142,15 @@ describe("selectFriendActivity", () => {
           entryId: "e2",
           completedAt: "2026-12-15T09:30:00.000Z",
         }),
-        makeSet({ id: "s3", entryId: "e2", completedAt: null }),
+        makeSet({ id: "s3", entryId: "e2", position: 2, completedAt: null }),
+        // A drop counts with its set, wherever it is in the list.
+        makeSet({
+          id: "s2d",
+          entryId: "e2",
+          type: "drop",
+          position: 1,
+          completedAt: "2026-12-15T09:31:00.000Z",
+        }),
       ],
     };
 

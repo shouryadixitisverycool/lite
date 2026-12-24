@@ -33,6 +33,23 @@ export const VOLUME_COLUMNS_SQL = `
     0
   ) AS override_volume_g`;
 
+/**
+ * The set that `sets s` counts under: itself, or for a drop, the set above it.
+ * Drops with none above count as one, under their entry. Counting distinct ones
+ * counts a set and its drops once. The rule is `groupSets` in `workout/drops.ts`.
+ */
+export const SET_GROUP_SQL = `
+  CASE WHEN s.type != 'drop' THEN s.id ELSE COALESCE((
+    SELECT h.id
+    FROM sets h INDEXED BY sets_entry
+    WHERE h.entry_id = s.entry_id
+      AND +h.owner_id = s.owner_id
+      AND h.type != 'drop'
+      AND (h.position, h.id) < (s.position, s.id)
+    ORDER BY h.position DESC, h.id DESC
+    LIMIT 1
+  ), s.entry_id) END`;
+
 export interface VolumeColumns {
   /** Weight x reps of entries without an override, before their default applies. */
   default_sides_volume_g: number;
@@ -79,7 +96,7 @@ export async function readDefaultSides(
 }
 
 export interface SetTotals {
-  /** Completed sets, warm-ups included. */
+  /** Completed sets, warm-ups included, each with its drops as one. */
   completedSets: number;
   /** Effective volume of those sets in gram-reps. */
   volumeG: number;
@@ -115,7 +132,7 @@ async function sumTotals(
 const FINISHED_TOTALS_SQL = `
 SELECT
   e.exercise_id AS exercise_id,
-  COUNT(*) AS completed_sets,
+  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_sets,
   ${VOLUME_COLUMNS_SQL}
 FROM workouts w INDEXED BY workouts_owner_finished
 JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
@@ -155,7 +172,7 @@ GROUP BY e.exercise_id`,
 const WORKOUT_TOTALS_SQL = `
 SELECT
   e.exercise_id AS exercise_id,
-  COUNT(*) AS completed_sets,
+  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_sets,
   COALESCE(SUM(CASE WHEN s.reps > 0 THEN s.reps ELSE 0 END), 0) AS total_reps,
   ${VOLUME_COLUMNS_SQL}
 FROM sets s INDEXED BY sets_workout

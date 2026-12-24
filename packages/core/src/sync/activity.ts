@@ -1,5 +1,6 @@
 import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
+import { countLoggedSets } from "../workout/drops.ts";
 import type {
   StoredExerciseEntry,
   StoredWorkout,
@@ -134,7 +135,7 @@ export function selectFriendActivity(
       return {
         kind: "training_now",
         workout: active.workout,
-        completedSetCount: completedSets.length,
+        completedSetCount: countLoggedSets(active.sets),
         currentExerciseId: latestEntry?.exerciseId ?? null,
         latestCompletedAt: latestSet?.completedAt ?? null,
       };

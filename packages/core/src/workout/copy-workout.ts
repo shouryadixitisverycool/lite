@@ -26,6 +26,7 @@ import {
   type StoredWorkoutSet,
   type SyncStoreTx,
 } from "../sync/store.ts";
+import { groupSets } from "./drops.ts";
 import { compareByPosition } from "./order.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
@@ -644,7 +645,7 @@ export async function saveFriendWorkoutAsRoutine(
   let setCount = 0;
   for (const draft of draftExercises) {
     const exerciseId = await resolver.resolve(draft.exerciseId);
-    setCount += draft.sets.length;
+    setCount += groupSets(draft.sets).length;
     exercises.push({
       ...draft,
       exerciseId,
