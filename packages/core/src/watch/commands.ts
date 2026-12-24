@@ -11,6 +11,7 @@ import {
   type SetActions,
   TimeMissingError,
 } from "../workout/set-actions.ts";
+import { SideMissingError, SideNotFoundError } from "../workout/split-sets.ts";
 import { compareMsgIds } from "./state.ts";
 
 /** One `/lite/v1/cmd/<msgId>` data item as the native module hands it over. */
@@ -97,6 +98,13 @@ export function parseWatchCommand(
   if (msgId === null) return bad("msgId");
   if (pathMsgId !== msgId) return bad("path");
   if (setId === null || workoutId === null) return bad("ids");
+  const { side = null } = obj;
+  if (side !== null && side !== "left" && side !== "right") return bad("side");
+  const target: { workoutId: Uuid; setId: Uuid; side?: "left" | "right" } = {
+    workoutId,
+    setId,
+  };
+  if (side !== null) target.side = side;
 
   switch (obj.t) {
     case "setDone": {
@@ -104,13 +112,13 @@ export function parseWatchCommand(
       if (completedAt === null) return bad("completedAt");
       return {
         kind: "command",
-        command: { v: 1, msgId, t: "setDone", workoutId, setId, completedAt },
+        command: { v: 1, msgId, t: "setDone", ...target, completedAt },
       };
     }
     case "setUndone":
       return {
         kind: "command",
-        command: { v: 1, msgId, t: "setUndone", workoutId, setId },
+        command: { v: 1, msgId, t: "setUndone", ...target },
       };
     default:
       return bad("t");
@@ -142,6 +150,7 @@ export async function applyWatchCommandInTx(
   const msgId = command.msgId.toLowerCase();
   const setId = command.setId.toLowerCase();
   const workoutId = command.workoutId.toLowerCase();
+  const side = command.side ?? null;
   const existing = await tx.getWatchInboxEntry(msgId);
   if (existing) return { entry: existing, duplicate: true };
 
@@ -152,6 +161,7 @@ export async function applyWatchCommandInTx(
     const entry: WatchInboxEntry = {
       msgId,
       setId,
+      side,
       ok,
       reason,
       handledAt: ctx.now(),
@@ -160,9 +170,9 @@ export async function applyWatchCommandInTx(
     return { entry, duplicate: false };
   };
 
-  const latest = await tx.getLatestWatchInboxMsgIdForSet(setId);
+  const latest = await tx.getLatestWatchInboxMsgIdForSet(setId, side);
   if (latest !== null && compareMsgIds(latest, msgId) > 0) {
-    // A newer command for this set already applied. This one arrived late.
+    // A newer command for this set or side already applied. This one arrived late.
     return record(true, null);
   }
 
@@ -178,16 +188,18 @@ export async function applyWatchCommandInTx(
     return record(false, "set_removed");
   }
 
-  if (command.t === "setDone") {
-    try {
-      await ctx.actions.completeSet(tx, setId, command.completedAt);
-    } catch (e) {
-      if (e instanceof RepsMissingError) return record(false, "reps_missing");
-      if (e instanceof TimeMissingError) return record(false, "time_missing");
-      throw e;
+  try {
+    if (command.t === "setDone") {
+      await ctx.actions.completeSet(tx, setId, command.completedAt, side);
+    } else {
+      await ctx.actions.uncompleteSet(tx, setId, side);
     }
-  } else {
-    await ctx.actions.uncompleteSet(tx, setId);
+  } catch (e) {
+    if (e instanceof RepsMissingError) return record(false, "reps_missing");
+    if (e instanceof TimeMissingError) return record(false, "time_missing");
+    if (e instanceof SideMissingError) return record(false, "side_missing");
+    if (e instanceof SideNotFoundError) return record(false, "side_removed");
+    throw e;
   }
   return record(true, null);
 }
@@ -205,6 +217,7 @@ export async function recordInvalidCommandInTx(
   const entry: WatchInboxEntry = {
     msgId,
     setId: null,
+    side: null,
     ok: false,
     reason: "invalid",
     handledAt: ctx.now(),

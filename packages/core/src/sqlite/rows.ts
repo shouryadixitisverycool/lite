@@ -1,4 +1,8 @@
 import { normalizeSides } from "../protocol/sides.ts";
+import {
+  normalizeRightSides,
+  normalizeSetSide,
+} from "../protocol/split-sets.ts";
 import type { SyncEntity, Uuid } from "../protocol/types.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type {
@@ -16,6 +20,7 @@ import type {
   StoredWorkoutSet,
   SyncErrorEntry,
 } from "../sync/store.ts";
+import type { SplitFields } from "../workout/split-sets.ts";
 import type { SqlRow, SqlValue } from "./driver.ts";
 
 /**
@@ -187,6 +192,23 @@ export const entryCodec: TableCodec<StoredExerciseEntry> = {
   ownerOf: (r) => r.ownerId,
 };
 
+/** The columns of `sets s` that {@link splitFieldsOf} reads. */
+export const SPLIT_COLUMNS_SQL =
+  "s.weight_g, s.reps, s.completed_at, s.side, s.other_weight_g, s.other_reps, s.other_completed_at";
+
+/** Both sides of a set, from a row with {@link SPLIT_COLUMNS_SQL}. */
+export function splitFieldsOf(r: SqlRow): SplitFields {
+  return {
+    weightG: numOrNull(r, "weight_g"),
+    reps: numOrNull(r, "reps"),
+    completedAt: textOrNull(r, "completed_at"),
+    side: normalizeSetSide(textOrNull(r, "side")),
+    otherWeightG: numOrNull(r, "other_weight_g"),
+    otherReps: numOrNull(r, "other_reps"),
+    otherCompletedAt: textOrNull(r, "other_completed_at"),
+  };
+}
+
 export const setCodec: TableCodec<StoredWorkoutSet> = {
   table: "sets",
   columns: [
@@ -204,6 +226,10 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     "completed_at",
     "completed_at_ms",
     "pr_kinds_json",
+    "side",
+    "other_weight_g",
+    "other_reps",
+    "other_completed_at",
     "sync_error",
   ],
   encode: (r) => [
@@ -221,6 +247,10 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     r.completedAt,
     timestampMs(r.completedAt),
     JSON.stringify(r.prKinds),
+    r.side,
+    r.otherWeightG,
+    r.otherReps,
+    r.otherCompletedAt,
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -230,13 +260,11 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     entryId: text(r, "entry_id"),
     position: num(r, "position"),
     type: text(r, "type"),
-    weightG: numOrNull(r, "weight_g"),
-    reps: numOrNull(r, "reps"),
     durationS: numOrNull(r, "duration_s"),
     distanceM: numOrNull(r, "distance_m"),
     rpe: numOrNull(r, "rpe"),
-    completedAt: textOrNull(r, "completed_at"),
     prKinds: json(r, "pr_kinds_json"),
+    ...splitFieldsOf(r),
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
@@ -320,6 +348,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     "notes",
     "exercises_json",
     "weekdays_json",
+    "right_sides_json",
     "sync_error",
   ],
   encode: (r) => [
@@ -332,6 +361,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     r.notes,
     JSON.stringify(r.exercises),
     JSON.stringify(r.weekdays),
+    JSON.stringify(r.rightSides),
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -344,6 +374,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     notes: textOrNull(r, "notes"),
     exercises: json(r, "exercises_json"),
     weekdays: normalizeWeekdays(json(r, "weekdays_json")) ?? [],
+    rightSides: normalizeRightSides(json(r, "right_sides_json")) ?? [],
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,

@@ -103,6 +103,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         folderId: rf1,
         position: 0,
         weekdays: [],
+        rightSides: [],
         notes: null,
         exercises: [],
         syncError: false,
@@ -127,7 +128,14 @@ describe("MemorySyncStore transactions and overlay", () => {
         syncError: false,
       });
       await tx.insertWatchInboxEntry(
-        { msgId: msg1, setId: s1, ok: true, reason: null, handledAt: 100 },
+        {
+          msgId: msg1,
+          setId: s1,
+          side: null,
+          ok: true,
+          reason: null,
+          handledAt: 100,
+        },
         500,
       );
     });
@@ -174,6 +182,7 @@ describe("MemorySyncStore transactions and overlay", () => {
           {
             msgId: rolledBackMsgId,
             setId: s1,
+            side: null,
             ok: true,
             reason: null,
             handledAt: 200,
@@ -193,6 +202,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         {
           msgId: rolledBackMsgId,
           setId: s1,
+          side: null,
           ok: true,
           reason: null,
           handledAt: 300,

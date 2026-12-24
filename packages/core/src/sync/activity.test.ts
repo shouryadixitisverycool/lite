@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  EVEN_SET,
   type FriendWorkoutWithDetails,
   isTrainingNow,
   type StoredExerciseEntry,
@@ -57,6 +58,7 @@ function makeSet(overrides: Partial<StoredWorkoutSet> = {}): StoredWorkoutSet {
     distanceM: null,
     rpe: null,
     completedAt: "2026-12-15T09:10:00.000Z",
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
     ...overrides,

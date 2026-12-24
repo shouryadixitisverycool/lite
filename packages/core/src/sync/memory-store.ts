@@ -553,6 +553,16 @@ export class MemorySyncStore implements SyncStore {
         return cloneJson(items as OutboxEntry[]);
       },
 
+      async listHeldOutbox(rowIds) {
+        check();
+        const wanted = new Set(rowIds);
+        return cloneJson(
+          working.outbox.filter(
+            (op) => (op.minProtocol ?? 1) > 1 && wanted.has(op.rowId),
+          ) as OutboxEntry[],
+        );
+      },
+
       async listSendableOutbox(protocolVersion, limit) {
         check();
         const items = working.outbox
@@ -1080,13 +1090,14 @@ export class MemorySyncStore implements SyncStore {
         return row ? cloneJson(row) : null;
       },
 
-      async getLatestWatchInboxMsgIdForSet(setId) {
+      async getLatestWatchInboxMsgIdForSet(setId, side) {
         check();
         let latest: Uuid | null = null;
         for (const row of working.watchInbox) {
           if (
             row.ok &&
             row.setId === setId &&
+            row.side === side &&
             (latest === null || row.msgId > latest)
           ) {
             latest = row.msgId;

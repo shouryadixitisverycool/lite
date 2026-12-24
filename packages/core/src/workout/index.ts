@@ -5,4 +5,5 @@ export * from "./pr-detection.ts";
 export * from "./previous-performance.ts";
 export * from "./routines.ts";
 export * from "./set-actions.ts";
+export * from "./split-sets.ts";
 export * from "./workout-edits.ts";

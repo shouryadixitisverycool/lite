@@ -1,6 +1,8 @@
 import {
   type ExercisePrBests,
   gramsToUnit,
+  isAnySideLogged,
+  isSplit,
   readCustomExercises,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
@@ -319,20 +321,24 @@ export default function SelfWorkoutScreen() {
     "Unknown exercise";
   // As on home, an exercise with nothing logged stays out, unless its note has something to say.
   const shown = data.entries.filter(
-    (e) => e.sets.some((s) => s.completedAt !== null) || noteText(e.notes),
+    (e) => e.sets.some(isAnySideLogged) || noteText(e.notes),
   );
   const records = data.entries.flatMap((e) => {
     const before = data.before[e.id];
     if (!before) return [];
     // Core leaves warm-ups out of records.
     const counted = e.sets.filter(
-      (s) => s.completedAt !== null && s.type !== "warmup",
+      (s) => isAnySideLogged(s) && s.type !== "warmup",
     );
     const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
+    // One split set, a warm-up too, makes core compare volume on both sides.
+    const hasSplitSet = data.entries.some(
+      (o) => o.exerciseId === e.exerciseId && o.sets.some(isSplit),
+    );
     const rows = recordRows(
       kinds,
       before,
-      bestsOf(counted, e.effectiveSides),
+      { ...bestsOf(counted, e.effectiveSides), hasSplitSet },
       unit,
     );
     return rows.length > 0 ? [{ entry: e, rows }] : [];

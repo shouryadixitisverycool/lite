@@ -22,7 +22,8 @@ The harness builds `server/cmd/lite-server` into a temp directory, creates a dat
 |---|---|
 | `LITE_TEST_DATABASE_URL` | Admin connection used to create and drop the test database. Same variable as the Go integration tests. |
 | `LITE_E2E_SERVER_BIN` | Use this binary instead of running `go build`. |
-| `LITE_E2E_OLD_SERVER_BIN` | A `lite-server` built from the last commit at protocol 3, for the half of `version-skew.e2e.test.ts` that needs one. Without it that half is skipped. `e2e.yml` has the commit and the build command. |
+| `LITE_E2E_OLD_SERVER_BIN` | A `lite-server` built from the last commit at protocol 3, for the part of `version-skew.e2e.test.ts` that needs one. Without it that part is skipped. `e2e.yml` has the commit and the build command. |
+| `LITE_E2E_V5_SERVER_BIN` | The same for protocol 5, built from `server-v0.4.0`. |
 | `LITE_E2E_SERVER_LOG` | Append the server's log here. Each test file starts its own server, and they all append to this file. Defaults to the temp directory, which teardown deletes. |
 
 The suite prints push, pull and live round-trip latencies at the end.
@@ -41,7 +42,7 @@ The suite prints push, pull and live round-trip latencies at the end.
 - `chaos.e2e.test.ts` is the chaos suite.
 - `sync.e2e.test.ts` is the scenarios. They run in order on one server, and later steps use the accounts and workouts that earlier steps made.
 - `social.e2e.test.ts` checks who sees reactions, comments, private workouts and exercise notes, with an owner, two friends who don't know each other, and a stranger. It searches every byte each phone received, not only its store.
-- `version-skew.e2e.test.ts` edits a routine with days from older protocol versions, then runs this app on a real older server and deploys the new one over it. A private default and an exercise note set on the older server wait on the phone until then.
+- `version-skew.e2e.test.ts` runs the app and the server at different versions, for routine days, the default for who can see new workouts, exercise notes and split sets. Older apps edit a routine and a split set on this server. This app also syncs with two real older servers, at protocol 3 and 5, which are then updated on the same database.
 - `import.e2e.test.ts` pushes a Hevy import through the real server and checks that re-importing sends nothing.
 
 ## Chaos suite

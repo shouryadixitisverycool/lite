@@ -7,11 +7,16 @@ import type {
   Timestamp,
   Uuid,
 } from "../protocol/types.ts";
+import { betterLift, lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
+import { SPLIT_COLUMNS_SQL, splitFieldsOf } from "./rows.ts";
 import {
+  betterSideSql,
   groupVolumeG,
+  LAST_LOGGED_MS_SQL,
   readDefaultSides,
   readFinishedSetTotals,
+  scaledOneRmSql,
   VOLUME_COLUMNS_SQL,
   type VolumeColumns,
 } from "./volume.ts";
@@ -200,8 +205,6 @@ interface BestSetRow extends SqlRow {
   id: string;
   workout_id: string;
   type: string;
-  weight_g: number | null;
-  reps: number | null;
   duration_s: number | null;
   distance_m: number | null;
   rpe: number | null;
@@ -213,11 +216,18 @@ interface CustomExerciseMeta {
   primaryMuscles: string[];
 }
 
+const BEST_WEIGHT_SQL = `
+  MAX(
+    CASE
+      WHEN s.type != 'warmup' THEN
+        ${betterSideSql((weightG) => `CASE WHEN ${weightG} > 0 THEN ${weightG} END`)}
+    END
+  ) AS best_weight_g`;
+
 const SCALED_ONE_RM_MAX_SQL = `
   MAX(
     CASE
-      WHEN s.type != 'warmup' AND s.weight_g > 0 AND s.reps > 0 THEN
-        CASE WHEN s.reps = 1 THEN s.weight_g * 30 ELSE s.weight_g * (30 + s.reps) END
+      WHEN s.type != 'warmup' THEN ${betterSideSql(scaledOneRmSql)}
     END
   ) AS best_scaled_one_rm`;
 
@@ -230,25 +240,27 @@ const SCALED_ONE_RM_MAX_SQL = `
 //   category 3 (unassisted weight<=null/0 & reps): (3<<60) | reps
 //   category 2 (assisted weightG < 0 & reps):   (2<<60) | ((500000 + weightG)<<10) | reps
 //   category 1 (duration / distance):           (1<<60) | (durationS<<30) | distanceM
-const BEST_SET_SCORE_EXPR = `CASE
-  WHEN s.weight_g > 0 AND s.reps > 0 THEN
+const BEST_SET_SCORE_EXPR = betterSideSql(
+  (weightG, reps) => `CASE
+  WHEN ${weightG} > 0 AND ${reps} > 0 THEN
     (5 << 60)
-    | (MIN(CASE WHEN s.reps = 1 THEN s.weight_g * 30 ELSE s.weight_g * (30 + s.reps) END, 1073741823) << 30)
-    | (MIN(s.weight_g, 1048575) << 10)
-    | MIN(s.reps, 1023)
-  WHEN s.weight_g > 0 THEN
-    (4 << 60) | MIN(s.weight_g, 1073741823)
-  WHEN (s.weight_g IS NULL OR s.weight_g = 0) AND s.reps > 0 THEN
-    (3 << 60) | MIN(s.reps, 1073741823)
-  WHEN s.weight_g < 0 AND s.reps > 0 THEN
+    | (MIN(CASE WHEN ${reps} = 1 THEN ${weightG} * 30 ELSE ${weightG} * (30 + ${reps}) END, 1073741823) << 30)
+    | (MIN(${weightG}, 1048575) << 10)
+    | MIN(${reps}, 1023)
+  WHEN ${weightG} > 0 THEN
+    (4 << 60) | MIN(${weightG}, 1073741823)
+  WHEN (${weightG} IS NULL OR ${weightG} = 0) AND ${reps} > 0 THEN
+    (3 << 60) | MIN(${reps}, 1073741823)
+  WHEN ${weightG} < 0 AND ${reps} > 0 THEN
     (2 << 60)
-    | (MIN(MAX(0, 500000 + s.weight_g), 1048575) << 10)
-    | MIN(s.reps, 1023)
+    | (MIN(MAX(0, 500000 + ${weightG}), 1048575) << 10)
+    | MIN(${reps}, 1023)
   ELSE
     (1 << 60)
     | (MIN(CASE WHEN s.duration_s > 0 THEN s.duration_s ELSE 0 END, 1073741823) << 30)
     | MIN(CASE WHEN s.distance_m > 0 THEN s.distance_m ELSE 0 END, 1073741823)
-END`;
+END`,
+);
 
 const BEST_SET_KEY_SQL = `
   MAX(
@@ -356,21 +368,21 @@ async function readBestSetsByIds(
     const chunk = uniqueIds.slice(i, i + LOOKUP_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");
     const rows = await db.all<BestSetRow>(
-      `SELECT id, workout_id, type, weight_g, reps, duration_s, distance_m, rpe, completed_at FROM sets WHERE id IN (${placeholders})`,
+      `SELECT s.id, s.workout_id, s.type, ${SPLIT_COLUMNS_SQL}, s.duration_s, s.distance_m, s.rpe FROM sets s WHERE s.id IN (${placeholders})`,
       chunk,
     );
     for (const row of rows) {
       const id = String(row.id);
+      const set = splitFieldsOf(row);
       result.set(id, {
         setId: id,
         workoutId: String(row.workout_id),
         type: String(row.type),
-        weightG: numOrNull(row.weight_g),
-        reps: numOrNull(row.reps),
+        ...betterLift(set),
         durationS: numOrNull(row.duration_s),
         distanceM: numOrNull(row.distance_m),
         rpe: numOrNull(row.rpe),
-        completedAt: String(row.completed_at),
+        completedAt: String(lastLoggedAt(set)),
       });
     }
   }
@@ -495,10 +507,10 @@ SELECT
   e.exercise_id,
   COUNT(*) AS completed_set_count,
   ${VOLUME_COLUMNS_SQL},
-  MAX(CASE WHEN s.type != 'warmup' AND s.weight_g > 0 THEN s.weight_g END) AS best_weight_g,
+  ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
-  MAX(COALESCE(s.completed_at_ms, w.started_at_ms)) AS last_performed_ms,
+  MAX(${LAST_LOGGED_MS_SQL}) AS last_performed_ms,
   MAX(
     CASE
       WHEN COALESCE(s.completed_at_ms, w.started_at_ms) IS NULL THEN
@@ -774,10 +786,10 @@ export async function readFriendCompare(
 const EXERCISE_LEADERBOARD_BASE_SQL = `
 SELECT
   COUNT(*) AS completed_set_count,
-  MAX(CASE WHEN s.type != 'warmup' AND s.weight_g > 0 THEN s.weight_g END) AS best_weight_g,
+  ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
-  MAX(COALESCE(s.completed_at_ms, w.started_at_ms)) AS last_performed_ms,
+  MAX(${LAST_LOGGED_MS_SQL}) AS last_performed_ms,
   MAX(
     CASE
       WHEN COALESCE(s.completed_at_ms, w.started_at_ms) IS NULL THEN

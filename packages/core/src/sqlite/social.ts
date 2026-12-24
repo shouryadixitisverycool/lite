@@ -1,6 +1,7 @@
 import { getLibraryExerciseName } from "../library/catalog.ts";
 import { displayReactionEmoji } from "../protocol/reactions.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
+import { betterLift } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
 import {
   addAuthorNames,
@@ -8,7 +9,13 @@ import {
   readAllOwners,
   readSocialByWorkout,
 } from "./friends-internal.ts";
-import { commentCodec, selectSql, workoutCodec } from "./rows.ts";
+import {
+  commentCodec,
+  SPLIT_COLUMNS_SQL,
+  selectSql,
+  splitFieldsOf,
+  workoutCodec,
+} from "./rows.ts";
 
 const DEFAULT_ACTIVITY_LIMIT = 30;
 
@@ -202,8 +209,6 @@ interface ReactionActivityRow extends ActivityRow {
   set_id: string | null;
   exercise_id: string | null;
   custom_exercise_name: string | null;
-  weight_g: number | null;
-  reps: number | null;
   duration_s: number | null;
   distance_m: number | null;
 }
@@ -236,7 +241,7 @@ const REACTIONS_SQL = `
 SELECT r.id, r.owner_id AS author_id, r.updated_at AS at, r.updated_at_ms AS at_ms,
   ${nameOf("r.owner_id")} AS display_name,
   w.id AS workout_id, w.title AS workout_title, w.started_at AS workout_started_at,
-  r.emoji, r.set_id, e.exercise_id, s.weight_g, s.reps, s.duration_s, s.distance_m,
+  r.emoji, r.set_id, e.exercise_id, ${SPLIT_COLUMNS_SQL}, s.duration_s, s.distance_m,
   (SELECT name FROM custom_exercises WHERE id = e.exercise_id) AS custom_exercise_name
 ${REACTIONS_FROM_SQL}
 ORDER BY r.updated_at_ms DESC, r.id DESC
@@ -316,8 +321,7 @@ export async function readIncomingActivity(
                   (row.custom_exercise_name === null
                     ? null
                     : String(row.custom_exercise_name)),
-                weightG: row.weight_g === null ? null : Number(row.weight_g),
-                reps: row.reps === null ? null : Number(row.reps),
+                ...betterLift(splitFieldsOf(row)),
                 durationS:
                   row.duration_s === null ? null : Number(row.duration_s),
                 distanceM:

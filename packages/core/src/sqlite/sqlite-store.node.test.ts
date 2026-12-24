@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   createLocalWriter,
   createNodeSqliteDriver,
+  EVEN_SET,
   migrateSqliteSchema,
   readExerciseNote,
   SQLITE_MIGRATIONS,
@@ -24,6 +25,7 @@ import {
 } from "../sync/engine.suite.ts";
 import { defineExerciseNotesSuite } from "../sync/exercise-notes.suite.ts";
 import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
+import { defineSplitSetsSuite } from "../sync/split-sets.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
 import { inspectSqliteStore } from "./testing.ts";
 
@@ -72,6 +74,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   defineWeekdaysSuite(harness);
   definePrivateDefaultSuite(harness);
   defineExerciseNotesSuite(harness);
+  defineSplitSetsSuite(harness);
 });
 
 describe("SqliteSyncStore on disk", () => {
@@ -310,6 +313,36 @@ describe("SqliteSyncStore on disk", () => {
     db.close();
   });
 
+  it("reads sets and routines from schema 9 as even", async () => {
+    const path = nextPath();
+    const old = new DatabaseSync(path);
+    await migrateSqliteSchema(
+      createNodeSqliteDriver(old),
+      SQLITE_MIGRATIONS.slice(0, 9),
+    );
+    const id = "0193c8a1-0000-7000-8000-0000000000e1";
+    old
+      .prepare(
+        "INSERT INTO sets (id, owner_id, workout_id, entry_id, position, type, weight_g, reps) VALUES (?, ?, ?, ?, 0, 'normal', 20000, 8)",
+      )
+      .run(id, SAM, id, id);
+    old
+      .prepare(
+        "INSERT INTO routines (id, owner_id, name, position, exercises_json) VALUES (?, ?, 'Pull', 0, '[]')",
+      )
+      .run(id, SAM);
+    old.close();
+
+    const { db, store } = await openAt(path);
+    const [set, routine] = await store.transaction(async (tx) => [
+      await tx.getSet(id),
+      await tx.getRoutine(id),
+    ]);
+    expect(set).toMatchObject({ weightG: 20_000, reps: 8, ...EVEN_SET });
+    expect(routine).toMatchObject({ name: "Pull", rightSides: [] });
+    db.close();
+  });
+
   it("prunes every row of a removed friend and keeps everyone else's", async () => {
     const { store, inspected, db } = await openAt(nextPath());
     const workout = (id: Uuid, ownerId: Uuid) => ({
@@ -407,6 +440,7 @@ describe("SqliteSyncStore on disk", () => {
       distanceM: null,
       rpe: null,
       completedAt,
+      ...EVEN_SET,
       prKinds,
       syncError: false,
     });
@@ -659,6 +693,7 @@ describe("SqliteSyncStore on disk", () => {
       distanceM: null,
       rpe: null,
       completedAt: "2026-12-14T10:10:00.000Z",
+      ...EVEN_SET,
       prKinds: ["weight"],
       syncError: false,
     });

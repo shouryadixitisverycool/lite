@@ -1,5 +1,5 @@
-import { setVolumeG } from "../library/sides.ts";
 import { normalizeSides } from "../protocol/sides.ts";
+import { normalizeSetSide } from "../protocol/split-sets.ts";
 import type { PrKind, Sides, Timestamp, Uuid } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow } from "../sqlite/driver.ts";
 import { readPriorExercisePrBests } from "../sqlite/pr-history.ts";
@@ -9,13 +9,24 @@ import type {
   SyncStore,
   SyncStoreTx,
 } from "../sync/store.ts";
+import { EVEN_SET } from "../sync/store.ts";
 import {
+  compareTimestamps,
+  computePrKindsFromMetrics,
   detectPrKindsWithPriorBest,
   type ExercisePrBests,
   emptyExercisePrBests,
-  PR_KIND_ORDER,
+  hasAnyPositiveMetric,
+  mergeMetricsIntoBest,
   samePrKinds,
+  setPrMetrics,
 } from "../workout/pr-detection.ts";
+import {
+  isAnySideLogged,
+  isSplit,
+  lastLoggedAt,
+  type SplitFields,
+} from "../workout/split-sets.ts";
 import { type HevyCsvFormatError, parseHevyCsv } from "./csv.ts";
 import {
   type HevyImportOptions,
@@ -47,10 +58,14 @@ interface SetHistoryRow extends SqlRow {
   duration_s: number | null;
   distance_m: number | null;
   completed_at: string | null;
+  side: string | null;
+  other_weight_g: number | null;
+  other_reps: number | null;
+  other_completed_at: string | null;
   pr_kinds_json: string;
 }
 
-interface ParsedSetHistoryItem {
+interface ParsedSetHistoryItem extends SplitFields {
   workoutId: Uuid;
   workoutStartedAt: Timestamp;
   entryId: Uuid;
@@ -61,11 +76,8 @@ interface ParsedSetHistoryItem {
   setId: Uuid;
   setPosition: number;
   type: string;
-  weightG: number | null;
-  reps: number | null;
   durationS: number | null;
   distanceM: number | null;
-  completedAt: Timestamp | null;
   prKinds: string[];
 }
 
@@ -85,6 +97,10 @@ SELECT
   s.duration_s AS duration_s,
   s.distance_m AS distance_m,
   s.completed_at AS completed_at,
+  s.side AS side,
+  s.other_weight_g AS other_weight_g,
+  s.other_reps AS other_reps,
+  s.other_completed_at AS other_completed_at,
   s.pr_kinds_json AS pr_kinds_json
 FROM workouts w
 JOIN exercise_entries e ON e.workout_id = w.id
@@ -117,92 +133,13 @@ function numOrNull(v: unknown): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
 
-// The pure PR helpers below intentionally mirror
-// `packages/core/src/workout/pr-detection.ts` (kept local here so import
-// recompute stays disjoint from `workout/**`). Keep in sync with
-// `pr-detection.ts` if PR rules ever change.
-function scaledEpley1RM(weightG: number, reps: number): number {
-  return reps === 1 ? weightG * 30 : weightG * (30 + reps);
-}
-
-function extractMetrics(
-  set: {
-    weightG: number | null;
-    reps: number | null;
-    durationS: number | null;
-    distanceM: number | null;
-  },
-  sides: Sides,
-): ExercisePrBests {
-  const weight = set.weightG !== null && set.weightG > 0 ? set.weightG : null;
-  const reps = set.reps !== null && set.reps > 0 ? set.reps : null;
-  const volume = setVolumeG(set, sides) || null;
-  const oneRm =
-    weight !== null && reps !== null ? scaledEpley1RM(weight, reps) : null;
-  const duration =
-    set.durationS !== null && set.durationS > 0 ? set.durationS : null;
-  const distance =
-    set.distanceM !== null && set.distanceM > 0 ? set.distanceM : null;
-  return { weight, oneRm, volume, reps, duration, distance };
-}
-
-function hasAnyPositiveMetric(metrics: ExercisePrBests): boolean {
-  for (const kind of PR_KIND_ORDER) {
-    if (metrics[kind] !== null) return true;
-  }
-  return false;
-}
-
-function mergeMetricsIntoBest(
-  best: ExercisePrBests,
-  metrics: ExercisePrBests,
-): void {
-  for (const kind of PR_KIND_ORDER) {
-    const value = metrics[kind];
-    if (value === null) continue;
-    const prev = best[kind];
-    if (prev === null || value > prev) {
-      best[kind] = value;
-    }
-  }
-}
-
-function computePrKindsFromMetrics(
-  metrics: ExercisePrBests,
-  bestPrior: ExercisePrBests,
-): PrKind[] {
-  const prs: PrKind[] = [];
-  for (const kind of PR_KIND_ORDER) {
-    const value = metrics[kind];
-    const prior = bestPrior[kind];
-    if (value !== null && prior !== null && value - prior > 1e-9) {
-      prs.push(kind);
-    }
-  }
-  return prs;
-}
-
-function compareTimestamps(a: Timestamp, b: Timestamp): number {
-  const msA = Date.parse(a);
-  const msB = Date.parse(b);
-  const validA = Number.isFinite(msA);
-  const validB = Number.isFinite(msB);
-  if (validA && validB) {
-    return msA < msB ? -1 : msA > msB ? 1 : 0;
-  }
-  if (validA !== validB) {
-    return validA ? -1 : 1;
-  }
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function compareSameWorkoutItems(
   a: ParsedSetHistoryItem,
   b: ParsedSetHistoryItem,
 ): number {
   const timeCmp = compareTimestamps(
-    a.completedAt as Timestamp,
-    b.completedAt as Timestamp,
+    lastLoggedAt(a) as Timestamp,
+    lastLoggedAt(b) as Timestamp,
   );
   if (timeCmp !== 0) return timeCmp;
   if (a.entryPosition !== b.entryPosition) {
@@ -233,6 +170,11 @@ function decodeHistoryRow(row: SetHistoryRow): ParsedSetHistoryItem {
     durationS: numOrNull(row.duration_s),
     distanceM: numOrNull(row.distance_m),
     completedAt: row.completed_at === null ? null : String(row.completed_at),
+    side: normalizeSetSide(row.side),
+    otherWeightG: numOrNull(row.other_weight_g),
+    otherReps: numOrNull(row.other_reps),
+    otherCompletedAt:
+      row.other_completed_at === null ? null : String(row.other_completed_at),
     prKinds: JSON.parse(String(row.pr_kinds_json)) as string[],
   };
 }
@@ -263,7 +205,8 @@ export function createSqliteHevyPrCompute(
     set: ImportedSetForPr,
   ): Promise<readonly PrKind[]> => {
     if (set.type === "warmup") return [];
-    if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
+    if (!hasAnyPositiveMetric(setPrMetrics({ ...set, ...EVEN_SET }, 1)))
+      return [];
 
     let cache = txCache.get(tx);
     if (!cache) {
@@ -307,6 +250,7 @@ export function createSqliteHevyPrCompute(
       distanceM: set.distanceM,
       rpe: set.rpe,
       completedAt: set.completedAt,
+      ...EVEN_SET,
       prKinds: [],
       syncError: false,
     };
@@ -394,7 +338,7 @@ export function createSqliteHevyPrRecompute(
         };
         workoutsById.set(item.workoutId, bucket);
       }
-      if (item.completedAt !== null && item.type !== "warmup") {
+      if (isAnySideLogged(item) && item.type !== "warmup") {
         bucket.eligible.push(item);
       } else {
         bucket.ineligible.push(item);
@@ -448,10 +392,16 @@ export function createSqliteHevyPrRecompute(
 
           workout.eligible.sort(compareSameWorkoutItems);
           const runningBest: ExercisePrBests = { ...committedBest };
+          const splitWorkout =
+            workout.eligible.some(isSplit) || workout.ineligible.some(isSplit);
 
           for (const set of workout.eligible) {
-            const metrics = extractMetrics(set, set.entrySides ?? defaultSides);
-            const expected = computePrKindsFromMetrics(metrics, runningBest);
+            const metrics = setPrMetrics(set, set.entrySides ?? defaultSides);
+            const expected = computePrKindsFromMetrics(
+              metrics,
+              runningBest,
+              splitWorkout,
+            );
             mergeMetricsIntoBest(runningBest, metrics);
             mergeMetricsIntoBest(groupBest, metrics);
             if (!samePrKinds(set.prKinds, expected)) {

@@ -2,10 +2,15 @@ import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
+  SPLIT_SETS_PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import { normalizeSides } from "../protocol/sides.ts";
+import {
+  normalizeRightSides,
+  normalizeSetSide,
+} from "../protocol/split-sets.ts";
 import type {
   DeletableEntity,
   PullBodyWeight,
@@ -25,7 +30,9 @@ import type {
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
+import { settleSides } from "../workout/split-sets.ts";
 import type {
+  LocalWriter,
   OutboxEntry,
   StoredBodyWeight,
   StoredCustomExercise,
@@ -37,7 +44,7 @@ import type {
   StoredWorkoutSet,
   SyncStoreTx,
 } from "./store.ts";
-import { deleteWorkoutSocialRows } from "./store.ts";
+import { createLocalWriter, deleteWorkoutSocialRows } from "./store.ts";
 
 /** Entities with tombstones: the ones a push may delete, and that a `deleted` rejection may name. */
 export const DELETABLE_ENTITIES: ReadonlySet<string> = new Set<string>([
@@ -263,10 +270,63 @@ export async function applyProfileRow(
   await tx.upsertProfile(next);
 }
 
+/**
+ * Who swaps a set's sides. "local" does it on this phone only, which is right
+ * for a friend's set. With `skipRefused`, a set the server has refused a change
+ * to stays as it is.
+ */
+type SetRepair = { writer: LocalWriter; skipRefused: boolean } | "local";
+
+/**
+ * Stores a pulled set. An app from before split sets can untick the first side
+ * while the other is done, and then `completedAt` is null on a set that has a
+ * lift in it. `settleSides` swaps the two. For your own set, the swap goes
+ * through a writer, or the server would keep the old order and a later change to
+ * one field would land on the wrong side there.
+ */
+async function storePulledSet(
+  tx: SyncStoreTx,
+  set: StoredWorkoutSet,
+  repair: SetRepair | undefined,
+): Promise<void> {
+  const settled = settleSides(set);
+  if (repair === "local") {
+    await tx.upsertSet({ ...set, ...settled });
+    return;
+  }
+  await tx.upsertSet(set);
+  if (repair === undefined || (repair.skipRefused && set.syncError)) return;
+  if (settled !== set) {
+    const { weightG, reps, completedAt, side } = settled;
+    const { otherWeightG, otherReps, otherCompletedAt } = settled;
+    await repair.writer.patchSet(tx, set.id, {
+      weightG,
+      reps,
+      completedAt,
+      side,
+      otherWeightG,
+      otherReps,
+      otherCompletedAt,
+    });
+  }
+}
+
+function repairWriter(
+  ownerId: Uuid,
+  options: { nowMs: number; generateId: () => Uuid },
+): LocalWriter {
+  return createLocalWriter({
+    ownerId,
+    now: () => options.nowMs,
+    generateId: options.generateId,
+  });
+}
+
 export async function applyWorkoutReplacement(
   tx: SyncStoreTx,
   workout: PullWorkout,
   pending: PendingOpSummary,
+  repair?: SetRepair,
 ): Promise<void> {
   if (pending.deleteIds.has(workout.id)) {
     return;
@@ -427,9 +487,42 @@ export async function applyWorkoutReplacement(
           setFields,
           "prKinds",
         ),
+        // Missing from an older server, which doesn't mean the set is even.
+        side: pickField(
+          existingSet,
+          set.side === undefined
+            ? (existingSet?.side ?? null)
+            : normalizeSetSide(set.side),
+          setFields,
+          "side",
+        ),
+        otherWeightG: pickField(
+          existingSet,
+          set.otherWeightG === undefined
+            ? (existingSet?.otherWeightG ?? null)
+            : set.otherWeightG,
+          setFields,
+          "otherWeightG",
+        ),
+        otherReps: pickField(
+          existingSet,
+          set.otherReps === undefined
+            ? (existingSet?.otherReps ?? null)
+            : set.otherReps,
+          setFields,
+          "otherReps",
+        ),
+        otherCompletedAt: pickField(
+          existingSet,
+          set.otherCompletedAt === undefined
+            ? (existingSet?.otherCompletedAt ?? null)
+            : set.otherCompletedAt,
+          setFields,
+          "otherCompletedAt",
+        ),
         syncError: existingSet?.syncError ?? false,
       };
-      await tx.upsertSet(nextSet);
+      await storePulledSet(tx, nextSet, repair);
       keptSetIds.add(set.id);
     }
   }
@@ -443,12 +536,15 @@ export async function applyWorkoutReplacement(
     if (keptSetIds.has(localSet.id)) {
       continue;
     }
-    const protectedSet =
-      pending.upsertIds.has(localSet.id) || localSet.syncError;
-    if (protectedSet) {
+    const hasOps = pending.upsertIds.has(localSet.id);
+    // With no op the server can take now, its create has already arrived. So
+    // another device deleted the set, and an op that waits can't bring it back.
+    const canSend = pending.sendableIds.has(localSet.id);
+    if ((hasOps && canSend) || localSet.syncError) {
       retainedEntryIds.add(localSet.entryId);
     } else {
       await tx.deleteSet(localSet.id);
+      if (hasOps) await tx.deleteOutboxByRowIds([localSet.id]);
     }
   }
 
@@ -557,6 +653,12 @@ export async function applyRoutineRow(
       normalizeWeekdays(row.weekdays) ?? existing?.weekdays ?? [],
       fields,
       "weekdays",
+    ),
+    rightSides: pickField(
+      existing,
+      normalizeRightSides(row.rightSides) ?? existing?.rightSides ?? [],
+      fields,
+      "rightSides",
     ),
     syncError: existing?.syncError ?? false,
   };
@@ -697,11 +799,12 @@ async function applyTombstone(
       let hasPendingChild = false;
 
       for (const s of sets) {
-        if (pending.rowIds.has(s.id)) {
+        if (pending.sendableIds.has(s.id)) {
           hasPendingChild = true;
           keptEntryIds.add(s.entryId);
         } else {
           await tx.deleteSet(s.id);
+          if (pending.rowIds.has(s.id)) await tx.deleteOutboxByRowIds([s.id]);
         }
       }
       for (const e of entries) {
@@ -804,8 +907,18 @@ export async function applyPullPageInTx(
   if (page.profile !== null && page.profile !== undefined) {
     await applyProfileRow(tx, page.profile, pending);
   }
+  const self = page.owners.find((o) => o.self)?.userId;
+  const ownRepair: SetRepair | undefined =
+    self === undefined
+      ? undefined
+      : { writer: repairWriter(self, options), skipRefused: false };
   for (const workout of page.workouts ?? []) {
-    await applyWorkoutReplacement(tx, workout, pending);
+    await applyWorkoutReplacement(
+      tx,
+      workout,
+      pending,
+      workout.ownerId === self ? ownRepair : "local",
+    );
   }
   for (const customExercise of page.customExercises ?? []) {
     await applyCustomExerciseRow(tx, customExercise, pending);
@@ -863,7 +976,6 @@ export async function applyPullPageInTx(
 
   // 6. What's already there when a phone first catches up isn't news.
   if (!page.hasMore && prevMeta.activitySeenMs === null) {
-    const self = page.owners.find((o) => o.self)?.userId;
     if (self !== undefined) {
       await tx.setMetadata({
         activitySeenMs: (await tx.getLatestIncomingActivityMs(self)) ?? 0,
@@ -879,6 +991,7 @@ async function applyCurrentSnapshot(
   entity: OutboxEntry["entity"],
   current: PushCurrentSnapshot,
   pending: PendingOpSummary,
+  repair: SetRepair | undefined,
 ): Promise<void> {
   switch (entity) {
     case "profile":
@@ -888,7 +1001,12 @@ async function applyCurrentSnapshot(
     case "exerciseEntry":
     case "set":
       // Spec: for set or exerciseEntry, `current` is the whole parent workout.
-      await applyWorkoutReplacement(tx, current as PullWorkout, pending);
+      await applyWorkoutReplacement(
+        tx,
+        current as PullWorkout,
+        pending,
+        repair,
+      );
       break;
     case "customExercise":
       await applyCustomExerciseRow(tx, current as PullCustomExercise, pending);
@@ -916,6 +1034,8 @@ export interface ApplyPushResponseOptions {
   selfUserId: Uuid | null;
   nowMs: number;
   generateId: () => Uuid;
+  /** The version spoken with the server. Defaults to this build's. */
+  protocolVersion?: number;
 }
 
 /** A change that only removes a reaction, which the server always accepts. */
@@ -937,7 +1057,8 @@ async function requeueRoutineCreate(
   routine: StoredRoutine,
   options: ApplyPushResponseOptions,
 ): Promise<void> {
-  const { id, name, folderId, position, notes, exercises, weekdays } = routine;
+  const { id, name, folderId, position, notes, exercises } = routine;
+  const { weekdays, rightSides } = routine;
   const op = {
     entity: "routine",
     rowId: id,
@@ -945,6 +1066,14 @@ async function requeueRoutineCreate(
     createdAt: options.nowMs,
   } as const;
   // Each goes to the front, so the create is queued last.
+  if (rightSides.length > 0) {
+    await tx.prependOutbox({
+      ...op,
+      opId: options.generateId(),
+      fields: { rightSides },
+      minProtocol: SPLIT_SETS_PROTOCOL_VERSION,
+    });
+  }
   if (weekdays.length > 0) {
     await tx.prependOutbox({
       ...op,
@@ -1413,7 +1542,17 @@ export async function applyPushResponseInTx(
 
   // Phase 4: reconcile non-null `current` snapshots after all sync_error flags are set.
   if (ordinaryRejections.length > 0) {
-    const currentPending = summarizePendingOps(await tx.listOutbox());
+    const currentPending = summarizePendingOps(
+      await tx.listOutbox(),
+      options.protocolVersion,
+    );
+    // The next push sends the repair at once. If the server refuses that too, the
+    // set is marked by now, and repairing it again would go on forever. So any
+    // set with a refused change waits for a pull.
+    const repair: SetRepair | undefined =
+      selfUserId === null
+        ? undefined
+        : { writer: repairWriter(selfUserId, options), skipRefused: true };
     for (const { sentOp, result } of ordinaryRejections) {
       if (result.current !== null) {
         await applyCurrentSnapshot(
@@ -1421,6 +1560,7 @@ export async function applyPushResponseInTx(
           sentOp.entity,
           result.current,
           currentPending,
+          repair,
         );
       }
     }

@@ -5,14 +5,17 @@ import {
   WATCH_STATE_MAX_BYTES,
 } from "../protocol/constants.ts";
 import { createUuidv7Generator } from "../protocol/ids.ts";
-import type { WatchStatePayload } from "../protocol/types.ts";
+import type {
+  WatchCommandPayload,
+  WatchStatePayload,
+} from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { EVEN_SET } from "../sync/store.ts";
 import { parseWatchCommand } from "./commands.ts";
 import { WatchCommandsFailedError, type WatchRelayOptions } from "./relay.ts";
 import { buildHandled, encodeWatchState } from "./state.ts";
 import {
   createHarness,
-  flushMicrotasks,
   id,
   must,
   nth,
@@ -353,6 +356,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
             {
               msgId: id(0xaa, i),
               setId: id(0xbb, i),
+              side: null,
               ok: false,
               reason: "workout_finished",
               handledAt: 0,
@@ -869,6 +873,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const entries = Array.from({ length: 120 }, (_, i) => ({
         msgId: id(3, i),
         setId: null,
+        side: null,
         ok: true,
         reason: null,
         handledAt: i,
@@ -951,6 +956,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });
@@ -1316,6 +1322,309 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
     });
   });
 
+  describe("split sets", () => {
+    /** Rows are split with nothing logged: 60 kg x 8 on the left, 50 x 6 on the right. */
+    async function split(h: RelayHarness) {
+      const fx = await pushDay(h);
+      const rows = [S(fx, 1, 0), S(fx, 1, 1), S(fx, 1, 2)];
+      await h.store.transaction(async (tx) => {
+        for (const n of [0, 1, 2, 3])
+          await h.writer.deleteRow(tx, "set", S(fx, 0, n));
+        for (const setId of rows)
+          await h.writer.patchSet(tx, setId, {
+            side: "left",
+            otherWeightG: 50_000,
+            otherReps: 6,
+          });
+      });
+      await h.relay.start();
+      const send = async (command: WatchCommandPayload) => {
+        h.transport.deliver(h.transport.put(command));
+        await settle(h);
+        return must(
+          h.transport.lastState.handled.find((r) => r.msgId === command.msgId),
+          "result",
+        );
+      };
+      /** `[set number, side]` of the rows still to do. */
+      const upcoming = () =>
+        h.transport.lastState.upcoming
+          .filter((u) => u.entryId === fx.entryIds[1])
+          .map((u) => [u.setNumber, u.side]);
+      return { fx, rows, send, upcoming };
+    }
+
+    it("shows one side at a time and alternates", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [first, second] = [nth(rows, 0), nth(rows, 1)];
+      expect(upcoming()).toEqual([
+        [1, "left"],
+        [2, "left"],
+        [3, "left"],
+      ]);
+      expect(h.transport.lastState.upcoming[0]).toMatchObject({
+        weightG: 60_000,
+        reps: 8,
+      });
+
+      expect(
+        await send(h.watch.done(fx.workoutId, first, T(10), "left")),
+      ).toMatchObject({ ok: true });
+      expect(setRow(h, first)).toMatchObject({
+        side: "left",
+        completedAt: T(10),
+        otherCompletedAt: null,
+      });
+      expect(upcoming()[0]).toEqual([1, "right"]);
+      expect(h.transport.lastState.upcoming[0]).toMatchObject({
+        weightG: 50_000,
+        reps: 6,
+      });
+
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(setRow(h, first)?.otherCompletedAt).toBe(T(11));
+      expect(upcoming()).toEqual([
+        [2, "left"],
+        [3, "left"],
+      ]);
+
+      // The right can go first.
+      await send(h.watch.done(fx.workoutId, second, T(13), "right"));
+      expect(setRow(h, second)).toMatchObject({
+        side: "right",
+        weightG: 50_000,
+        completedAt: T(13),
+        otherWeightG: 60_000,
+        otherCompletedAt: null,
+      });
+    });
+
+    it("gives each side its own rest", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const first = nth(rows, 0);
+      await send(h.watch.done(fx.workoutId, first, T(10), "left"));
+      // The right hasn't worked yet, so only the left rests.
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(11, 30),
+      });
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: T(11, 30),
+        otherRestEndsAt: T(12, 30),
+      });
+    });
+
+    it("rests between the sides of a set with a drop, and not before the drop", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [first, drop] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      h.relay.notifyChanged();
+      await settle(h);
+      // A tap logs the left. The right comes before the drop, so the left rests.
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(90);
+
+      await send(h.watch.done(fx.workoutId, first, T(10), "left"));
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(11, 30),
+      });
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+
+      await send(h.watch.done(fx.workoutId, drop, T(12)));
+      expect(h.transport.lastState.restEndsAt).toBe(T(13, 30));
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("ends both rests before a drop, also when an earlier set is still open", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [second, drop] = [nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      expect(nth(h.transport.lastState.upcoming, 0).setNumber).toBe(3);
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("ends the rests before a drop for good, also once an earlier set gets a side", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [first, second, drop] = [nth(rows, 0), nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      await send(h.watch.done(fx.workoutId, first, T(12), "right"));
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(13, 30),
+      });
+    });
+
+    it("offers the other side before a warm-up you skipped", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [warmup, first] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, warmup, { ...EVEN_SET, type: "warmup" }),
+      );
+      await send(h.watch.done(fx.workoutId, first, T(10), "left"));
+      expect(upcoming()).toEqual([
+        [2, "right"],
+        [1, undefined],
+        [3, "left"],
+      ]);
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(11, 30),
+      });
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(upcoming()).toEqual([
+        [1, undefined],
+        [3, "left"],
+      ]);
+    });
+
+    it("offers the side that follows, also when an earlier set has the other one open", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "right"));
+      await send(h.watch.done(fx.workoutId, nth(rows, 1), T(11), "left"));
+      expect(upcoming()[0]).toEqual([2, "right"]);
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: T(11, 30),
+        otherRestEndsAt: T(12, 30),
+      });
+    });
+
+    it("offers a drop right after its set, also when an earlier set is still open", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [second, drop] = [nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      expect(upcoming()[0]?.[0]).toBe(3);
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+    });
+
+    it("stays on the exercise after a split set when an even one follows", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, nth(rows, 1), EVEN_SET),
+      );
+      // Other exercises with open sets come before this one.
+      await h.store.transaction((tx) =>
+        h.writer.patchEntry(tx, nth(fx.entryIds, 1), { position: 99 }),
+      );
+      h.relay.notifyChanged();
+      await settle(h);
+      expect(h.transport.lastState.upcoming[0]?.entryId).not.toBe(
+        fx.entryIds[1],
+      );
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "left"));
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(11), "right"));
+      expect(upcoming()[0]).toEqual([2, undefined]);
+      expect(h.transport.lastState.upcoming[0]?.setId).toBe(nth(rows, 1));
+    });
+
+    it("keeps the rest of a side when the other one does a late warm-up", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [warmup, first] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, warmup, { type: "warmup" }),
+      );
+      await send(h.watch.done(fx.workoutId, first, T(10), "right"));
+      await send(h.watch.done(fx.workoutId, warmup, T(11), "left"));
+      expect(h.transport.lastState.upcoming[0]?.side).toBe("right");
+      expect(h.transport.lastState.restEndsAt).toBe(T(11, 30));
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("has no rest for a side when the exercise's rest is off", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      await h.store.transaction((tx) =>
+        h.writer.patchEntry(tx, nth(fx.entryIds, 1), { restSeconds: 0 }),
+      );
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "left"));
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("refuses a command without a side, and one for a side that's gone", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const first = nth(rows, 0);
+      expect(
+        await send(h.watch.done(fx.workoutId, first, T(10))),
+      ).toMatchObject({ ok: false, reason: "side_missing" });
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, first, {
+          ...EVEN_SET,
+          side: "leftOnly",
+        }),
+      );
+      expect(
+        await send(h.watch.done(fx.workoutId, first, T(10), "right")),
+      ).toMatchObject({ ok: false, reason: "side_removed" });
+      expect(setRow(h, first)?.completedAt).toBeNull();
+    });
+
+    it("a late command for one side doesn't hide behind a newer one for the other", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const first = nth(rows, 0);
+      const left = h.watch.done(fx.workoutId, first, T(10), "left");
+      const lateLeft = h.watch.done(fx.workoutId, first, T(12), "left");
+      const right = h.watch.done(fx.workoutId, first, T(11), "right");
+      const undoLeft = h.watch.undone(fx.workoutId, first, "left");
+      await send(right);
+      await send(left);
+      expect(setRow(h, first)).toMatchObject({
+        side: "right",
+        completedAt: T(11),
+        otherCompletedAt: T(10),
+      });
+      await send(undoLeft);
+      await send(lateLeft);
+      expect(setRow(h, first)).toMatchObject({
+        side: "right",
+        completedAt: T(11),
+        otherCompletedAt: null,
+      });
+    });
+
+    it("answers invalid for a side that isn't left or right", () => {
+      const command = createHarness().watch.done(id(1, 0), id(1, 1), T(10));
+      expect(
+        parseWatchCommand({
+          path: `/lite/v1/cmd/${command.msgId}`,
+          data: JSON.stringify({ ...command, side: "both" }),
+        }),
+      ).toMatchObject({ kind: "invalid", why: "side" });
+    });
+  });
+
   describe("finishing a workout on the phone", () => {
     it("handles commands already in the phone's Data Layer before deleting incomplete sets", async () => {
       const h = await harness();
@@ -1390,14 +1699,18 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const gate = new Promise<void>((r) => {
         release = r;
       });
+      let writing: () => void = () => {};
+      const writeStarted = new Promise<void>((r) => {
+        writing = r;
+      });
       const realPut = h.transport.putState.bind(h.transport);
       h.transport.putState = async (json) => {
+        writing();
         await gate;
         return realPut(json);
       };
       const finishing = h.relay.finishWorkout(fx.workoutId, T(31));
-      await flushMicrotasks();
-      await flushMicrotasks();
+      await writeStarted;
       expect(h.store.getWorkout(fx.workoutId)?.finishedAt).toBe(T(31));
       const late = h.watch.done(fx.workoutId, S(fx, 0, 0), T(32));
       const delivered = h.relay.handleCommands([h.transport.put(late)]);

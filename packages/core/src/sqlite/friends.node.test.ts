@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createLocalWriter,
   createNodeSqliteDriver,
+  EVEN_SET,
   localDayBoundaries,
   type PullOwner,
   reactionId,
@@ -122,6 +123,7 @@ function makeSet(
     distanceM: null,
     rpe: 8,
     completedAt: hoursAgo(1.5),
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
     ...overrides,

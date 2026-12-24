@@ -1,7 +1,9 @@
 import {
+  EVEN_SET,
   gramsToUnit,
   isExerciseKind,
   type Sides,
+  type SplitFields,
   setVolumeG,
   type WeightUnit,
 } from "@lite/core";
@@ -22,11 +24,18 @@ export function countsSides(kind: string | null | undefined): boolean {
   );
 }
 
-/** The newest set with a weight and reps, as the sheet's example. A drop only if there's no other. `sets` is oldest first. */
+const volumeG = ({ weightG, reps }: WeightReps, sides: Sides) =>
+  setVolumeG({ ...EVEN_SET, completedAt: null, weightG, reps }, sides);
+
+/**
+ * The newest set with a weight and reps, as the sheet's example. A drop only if
+ * there's no other. `sets` is oldest first. Skips split sets, because `sides`
+ * doesn't change their volume.
+ */
 export function exampleSet(
-  sets: readonly (WeightReps & { type?: string })[],
+  sets: readonly (WeightReps & Pick<SplitFields, "side"> & { type?: string })[],
 ): WeightReps | null {
-  const counted = sets.filter((s) => setVolumeG(s, 1) > 0);
+  const counted = sets.filter((s) => s.side == null && volumeG(s, 1) > 0);
   return counted.findLast((s) => s.type !== "drop") ?? counted.at(-1) ?? null;
 }
 
@@ -34,6 +43,6 @@ export function exampleSet(
 export function sidesMath(set: WeightReps, sides: Sides, unit: WeightUnit) {
   return {
     sum: `${gramsToUnit(set.weightG ?? 0, unit)} × ${set.reps}${sides === 2 ? " × 2" : ""}`,
-    total: `${thousands(gramsToUnit(setVolumeG(set, sides), unit))} ${unit}`,
+    total: `${thousands(gramsToUnit(volumeG(set, sides), unit))} ${unit}`,
   };
 }

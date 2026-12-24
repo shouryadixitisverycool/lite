@@ -348,6 +348,25 @@ CREATE TABLE exercise_notes (
 CREATE INDEX exercise_notes_owner ON exercise_notes (owner_id, exercise_id);
 `,
   },
+  {
+    version: 10,
+    // The left and right side of a set (docs/sync/data-model.md, "Split sets").
+    // Existing sets and routines stay even.
+    sql: `
+ALTER TABLE sets ADD COLUMN side TEXT;
+ALTER TABLE sets ADD COLUMN other_weight_g INTEGER;
+ALTER TABLE sets ADD COLUMN other_reps INTEGER;
+ALTER TABLE sets ADD COLUMN other_completed_at TEXT;
+ALTER TABLE routines ADD COLUMN right_sides_json TEXT NOT NULL DEFAULT '[]';
+`,
+  },
+  {
+    version: 11,
+    // Which side of a split set a watch command was for.
+    sql: `
+ALTER TABLE watch_inbox ADD COLUMN side TEXT;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

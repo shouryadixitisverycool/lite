@@ -96,6 +96,7 @@ export function inspectSqliteStore(
       rows("SELECT * FROM watch_inbox ORDER BY seq").map((r) => ({
         msgId: String(r.msg_id),
         setId: (r.set_id as string | null) ?? null,
+        side: (r.side as "left" | "right" | null) ?? null,
         ok: Number(r.ok) === 1,
         reason: (r.reason as string | null) ?? null,
         handledAt: Number(r.handled_at),

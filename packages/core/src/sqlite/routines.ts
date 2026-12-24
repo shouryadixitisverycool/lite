@@ -1,5 +1,6 @@
 import type {
   RoutineExerciseTemplate,
+  RoutineRightSide,
   Timestamp,
   Uuid,
   Weekday,
@@ -57,6 +58,7 @@ export interface RoutineDetail {
   exercises: RoutineExerciseTemplate[];
   /** Ascending. Empty means unscheduled. */
   weekdays: Weekday[];
+  rightSides: RoutineRightSide[];
   syncError: boolean;
 }
 
@@ -200,6 +202,7 @@ export async function readRoutine(
     updatedAt: stored.updatedAt,
     exercises: stored.exercises,
     weekdays: stored.weekdays,
+    rightSides: stored.rightSides,
     syncError: stored.syncError,
   };
 }

@@ -666,7 +666,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 			 FROM profiles WHERE user_id = $1 AND rev `+cmp+` $2`,
 			owner, bound)
 		b.Queue(
-			`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays
+			`SELECT id, owner_id, rev, deleted, updated_at, name, folder_id, position, notes, exercises, weekdays, right_sides
 			 FROM routines WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 			owner, bound, entityLimit)
 		b.Queue(
@@ -831,10 +831,10 @@ func scanChunkRoutines(br pgx.BatchResults, dst *[]revRoutine) error {
 	for rows.Next() {
 		var rr revRoutine
 		var updatedAt time.Time
-		var exJSON []byte
+		var exJSON, rightJSON []byte
 		if err := rows.Scan(
 			&rr.row.ID, &rr.row.OwnerID, &rr.rev, &rr.deleted, &updatedAt,
-			&rr.row.Name, &rr.row.FolderID, &rr.row.Position, &rr.row.Notes, &exJSON, &rr.row.Weekdays,
+			&rr.row.Name, &rr.row.FolderID, &rr.row.Position, &rr.row.Notes, &exJSON, &rr.row.Weekdays, &rightJSON,
 		); err != nil {
 			rows.Close()
 			return err
@@ -847,6 +847,10 @@ func scanChunkRoutines(br pgx.BatchResults, dst *[]revRoutine) error {
 			}
 			if rr.row.Exercises == nil {
 				rr.row.Exercises = []RoutineExercise{}
+			}
+			if err := json.Unmarshal(rightJSON, &rr.row.RightSides); err != nil {
+				rows.Close()
+				return err
 			}
 		}
 		*dst = append(*dst, rr)
@@ -1059,13 +1063,20 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, work
 		 ORDER BY position, id`, ids)
 	if isSelf {
 		b.Queue(
-			`SELECT id, workout_id, entry_id, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds
+			`SELECT id, workout_id, entry_id, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds,
+			        side, other_weight_g, other_reps, other_completed_at
 			 FROM sets
 			 WHERE workout_id = ANY($1) AND NOT deleted
 			 ORDER BY position, id`, ids)
 	} else {
 		b.Queue(
-			`SELECT id, workout_id, entry_id, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds
+			// The other side is only planned until it's logged, and plans stay
+			// with the owner.
+			`SELECT id, workout_id, entry_id, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds,
+			        side,
+			        CASE WHEN other_completed_at IS NOT NULL THEN other_weight_g END,
+			        CASE WHEN other_completed_at IS NOT NULL THEN other_reps END,
+			        other_completed_at
 			 FROM sets
 			 WHERE workout_id = ANY($1) AND NOT deleted AND completed_at IS NOT NULL
 			 ORDER BY position, id`, ids)
@@ -1133,17 +1144,19 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, work
 	for setRows.Next() {
 		var s Set
 		var wid, eid uuid.UUID
-		var completedAt *time.Time
+		var completedAt, otherCompletedAt *time.Time
 		if err := setRows.Scan(
 			&s.ID, &wid, &eid, &s.Position, &s.Type,
 			&s.WeightG, &s.Reps, &s.DurationS, &s.DistanceM, &s.RPE,
 			&completedAt, &s.PRKinds,
+			&s.Side, &s.OtherWeightG, &s.OtherReps, &otherCompletedAt,
 		); err != nil {
 			setRows.Close()
 			_ = br.Close()
 			return extra, err
 		}
 		s.CompletedAt = tsPtr(completedAt)
+		s.OtherCompletedAt = tsPtr(otherCompletedAt)
 		if completedAt != nil {
 			doneSets[s.ID] = struct{}{}
 		}

@@ -1,4 +1,4 @@
-import { emptyExercisePrBests } from "@lite/core";
+import { EVEN_SET, emptyExercisePrBests } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   bestsOf,
@@ -50,17 +50,21 @@ describe("labels", () => {
   });
 });
 
+const lift = (weightG: number | null, reps: number | null) => ({
+  ...EVEN_SET,
+  completedAt: "2026-12-20T09:00:00.000Z",
+  weightG,
+  reps,
+  durationS: null,
+  distanceM: null,
+});
+const time = (durationS: number) => ({ ...lift(null, null), durationS });
+
 describe("records", () => {
   it("computes bests the way core's detector does", () => {
     expect(
       bestsOf(
-        [
-          { weightG: 80_000, reps: 8 },
-          { weightG: 85_000, reps: 1 },
-          { weightG: null, reps: 12 },
-          { weightG: null, reps: null, durationS: 72 },
-          { weightG: null, reps: null, durationS: 65 },
-        ],
+        [lift(80_000, 8), lift(85_000, 1), lift(null, 12), time(72), time(65)],
         1,
       ),
     ).toEqual({
@@ -70,11 +74,29 @@ describe("records", () => {
       reps: 12,
       duration: 72,
       distance: null,
+      bothSidesVolume: 1_280_000,
+      hasSplitSet: false,
+    });
+  });
+
+  it("takes the better side of a split set and adds both in volume", () => {
+    const split = {
+      ...lift(20_000, 8),
+      side: "left" as const,
+      otherWeightG: 17_500,
+      otherReps: 10,
+      otherCompletedAt: "2026-12-20T10:01:00.000Z",
+    };
+    expect(bestsOf([split], 1)).toMatchObject({
+      weight: 20_000,
+      reps: 10,
+      volume: 335_000,
+      hasSplitSet: true,
     });
   });
 
   it("counts both sides in volume only", () => {
-    const sets = [{ weightG: 20_000, reps: 10 }];
+    const sets = [lift(20_000, 10)];
     const one = bestsOf(sets, 1);
     expect(one.volume).toBe(200_000);
     expect(bestsOf(sets, 2)).toEqual({ ...one, volume: 400_000 });
@@ -86,7 +108,7 @@ describe("records", () => {
       weight: 77_500,
       oneRm: 77_500 * 38,
     };
-    const after = bestsOf([{ weightG: 80_000, reps: 8 }], 1);
+    const after = bestsOf([lift(80_000, 8)], 1);
     expect(recordRows(["oneRm", "weight"], before, after, "kg")).toEqual([
       {
         kind: "weight",
@@ -108,9 +130,31 @@ describe("records", () => {
     ]);
   });
 
+  it("compares both sides in a volume row once a split set is involved", () => {
+    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1);
+    const split = (weightG: number) =>
+      bestsOf(
+        [
+          {
+            ...lift(weightG, 8),
+            side: "left" as const,
+            otherWeightG: weightG,
+            otherReps: 8,
+            otherCompletedAt: "2026-12-20T10:01:00.000Z",
+          },
+        ],
+        1,
+      );
+    const row = (before: typeof even, after: typeof even) =>
+      recordRows(["volume"], before(20_000), after(22_000), "kg")[0];
+    expect(row(even, split)).toMatchObject({ before: "320", after: "352" });
+    expect(row(split, even)).toMatchObject({ before: "320", after: "352" });
+    expect(row(even, even)).toMatchObject({ before: "160", after: "176" });
+  });
+
   it("shows a time record as clock times with no unit", () => {
     const before = { ...emptyExercisePrBests(), duration: 45 };
-    const after = bestsOf([{ weightG: null, reps: null, durationS: 72 }], 1);
+    const after = bestsOf([time(72)], 1);
     expect(recordRows(["duration"], before, after, "kg")).toEqual([
       {
         kind: "duration",

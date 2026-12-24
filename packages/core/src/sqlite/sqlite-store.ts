@@ -493,6 +493,16 @@ function createSqliteTx(
       return rows.map(decodeOutboxRow);
     },
 
+    async listHeldOutbox(rowIds) {
+      check();
+      if (rowIds.length === 0) return [];
+      const rows = await db.all(
+        `${OUTBOX_SELECT} WHERE min_protocol > 1 AND +row_id ${IN_IDS} ORDER BY seq`,
+        [jsonIds(rowIds)],
+      );
+      return rows.map(decodeOutboxRow);
+    },
+
     async listSendableOutbox(protocolVersion, limit) {
       check();
       // Unary + keeps the walk in seq order instead of using the index.
@@ -817,11 +827,11 @@ function createSqliteTx(
       return row ? decodeWatchInboxRow(row) : null;
     },
 
-    async getLatestWatchInboxMsgIdForSet(setId) {
+    async getLatestWatchInboxMsgIdForSet(setId, side) {
       check();
       const row = await db.get<{ msg_id: string }>(
-        "SELECT msg_id FROM watch_inbox WHERE set_id = ? AND ok = 1 ORDER BY msg_id DESC LIMIT 1",
-        [setId],
+        "SELECT msg_id FROM watch_inbox WHERE set_id = ? AND ok = 1 AND side IS ? ORDER BY msg_id DESC LIMIT 1",
+        [setId, side],
       );
       return row ? row.msg_id : null;
     },
@@ -835,8 +845,15 @@ function createSqliteTx(
       if (dup) throw new Error(`Duplicate watch inbox msgId: ${msgId}`);
       count(
         await db.run(
-          "INSERT INTO watch_inbox (msg_id, set_id, ok, reason, handled_at) VALUES (?, ?, ?, ?, ?)",
-          [msgId, entry.setId, entry.ok ? 1 : 0, entry.reason, entry.handledAt],
+          "INSERT INTO watch_inbox (msg_id, set_id, side, ok, reason, handled_at) VALUES (?, ?, ?, ?, ?, ?)",
+          [
+            msgId,
+            entry.setId,
+            entry.side,
+            entry.ok ? 1 : 0,
+            entry.reason,
+            entry.handledAt,
+          ],
         ),
       );
       count(
@@ -862,12 +879,13 @@ const OUTBOX_SELECT =
   "SELECT seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol FROM outbox";
 
 const WATCH_INBOX_SELECT =
-  "SELECT seq, msg_id, set_id, ok, reason, handled_at FROM watch_inbox";
+  "SELECT seq, msg_id, set_id, side, ok, reason, handled_at FROM watch_inbox";
 
 function decodeWatchInboxRow(row: Record<string, unknown>): WatchInboxEntry {
   return {
     msgId: String(row.msg_id),
     setId: (row.set_id as string | null) ?? null,
+    side: (row.side as WatchInboxEntry["side"]) ?? null,
     ok: Number(row.ok) === 1,
     reason: (row.reason as string | null) ?? null,
     handledAt: Number(row.handled_at),

@@ -299,6 +299,58 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"weightG": 120000, "prKinds": []string{"weight"}}))
 	w.want("corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// The second side of a split set earns the record. Its first side was logged
+	// too long ago to alert anyone.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(57*time.Minute)), op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8}))
+	w.do(w.alice, op("set", set, fields{"otherCompletedAt": w.ago(0), "prKinds": []string{"reps"}}))
+	w.want("PR on the second side", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
+	// The second side is corrected into a record. It counts from that side's
+	// time, even though the first side is too old.
+	for _, fix := range []fields{
+		{"otherReps": 12, "prKinds": []string{"reps"}},
+		{"otherWeightG": 120000, "prKinds": []string{"weight"}},
+	} {
+		x = quietStart()
+		set = uuid.New()
+		w.do(w.alice, x.set(set, w.ago(90*time.Minute)), op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8}))
+		w.do(w.alice, op("set", set, fields{"otherCompletedAt": w.ago(0)}))
+		w.do(w.alice, op("set", set, fix))
+		w.want("second side corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+	}
+
+	// Adding a side after the finish doesn't take back the first one's record.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.now = w.now.Add(time.Minute)
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 90000, "otherReps": 5, "otherCompletedAt": w.ago(0)}))
+	w.want("side added after the finish", w.after(6*time.Minute), "bob friendFinished+pr", "carol friendFinished+pr")
+
+	// A record that only the later side earned is an edit to the history.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0)))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("the finish", w.after(6*time.Minute), "bob friendFinished", "carol friendFinished")
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 120000, "otherReps": 5, "otherCompletedAt": w.ago(0), "prKinds": []string{"weight"}}))
+	w.want("a record on a side added after the finish", w.after(6*time.Minute))
+	w.do(w.alice, op("set", set, fields{"otherReps": 8, "prKinds": []string{"weight", "reps"}}))
+	w.want("then corrected", w.after(6*time.Minute))
+
+	// A second side logged in the session still counts when it's corrected later.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(time.Minute)))
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8, "otherCompletedAt": w.ago(0)}))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("the finish before a correction", w.after(6*time.Minute), "bob friendFinished", "carol friendFinished")
+	w.do(w.alice, op("set", set, fields{"otherReps": 12, "prKinds": []string{"reps"}}))
+	w.want("second side corrected after the finish", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+
 	// The held PR is undone, and a set ticked before it is corrected into one.
 	x = quietStart()
 	early, late := uuid.New(), uuid.New()

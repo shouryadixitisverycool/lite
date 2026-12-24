@@ -1,4 +1,5 @@
 import {
+  EVEN_SET,
   LIBRARY_EXERCISES,
   type StoredExerciseEntry,
   type StoredWorkoutSet,
@@ -384,6 +385,7 @@ export async function seedFakeFriends(
           distanceM: null,
           rpe: rpe ?? null,
           completedAt: ago(Math.max(1, minute)),
+          ...EVEN_SET,
           prKinds: pr ? ["weight"] : [],
           syncError: false,
         };
