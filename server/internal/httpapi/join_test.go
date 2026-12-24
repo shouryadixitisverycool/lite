@@ -127,6 +127,25 @@ func TestJoinCodeStaysOutOfLogs(t *testing.T) {
 	}
 }
 
+// ServeMux answers these before joinPage runs.
+func TestJoinRedirectIsPrivate(t *testing.T) {
+	h, _ := newJoinAPI(t, "")
+	for _, path := range []string{"//join/" + testCode, "/join/./" + testCode, "/x/../join/" + testCode} {
+		r := httptest.NewRequest(http.MethodGet, "http://lite.example.com"+path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code < 300 || rec.Code > 399 {
+			t.Errorf("%s: status %d, want a redirect", path, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+		if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("%s: Referrer-Policy %q", path, got)
+		}
+	}
+}
+
 // Opening the link any number of times leaves the code unused.
 func TestJoinPageDoesNotUseTheCode(t *testing.T) {
 	e := newEnv(t)

@@ -48,6 +48,25 @@ func (a *API) joinOrigin(r *http.Request) string {
 	return "https://" + rest
 }
 
+// hideCode keeps a response out of caches and search engines, and its address
+// out of the Referer header.
+func hideCode(h http.Header) {
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+}
+
+// withPrivateJoin covers what ServeMux answers itself. It redirects //join/<code>
+// with the code in the Location, and browsers may cache a 301.
+func withPrivateJoin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if joinSecret.MatchString(r.URL.Path) {
+			hideCode(w.Header())
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // joinPage serves the page behind a sign-up link, https://<server>/join/<code>.
 //
 // The code creates an account and works once, and chat apps fetch links to
@@ -58,9 +77,7 @@ func (a *API) joinOrigin(r *http.Request) string {
 func (a *API) joinPage(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	hideCode(h)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 

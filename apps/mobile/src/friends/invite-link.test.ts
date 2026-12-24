@@ -434,6 +434,8 @@ describe("parseSignupInvite with links as other apps copy them", () => {
     `Join me: ${url.replace("https://", "")}`,
     `[${url}](${url})`,
     `Join me: “${url}”`,
+    `\`${url}\``,
+    `\`${url.replace("https://", "")}\``,
     `(${url.replace("https://", "")})`,
     `**${url.replace("https://", "")}**`,
     `[${url.replace("https://", "")}]`,
