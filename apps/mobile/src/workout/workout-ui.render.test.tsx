@@ -1511,30 +1511,43 @@ describe("active workout", () => {
     expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
   });
 
-  it("opens an exercise you add when the open one has no sets left", async () => {
-    const entries = net.server.workouts[1]?.entries;
-    entries?.splice(0, 1);
-    jest.useFakeTimers({ now: NOW });
-    await renderRouter("./src/app", { initialUrl: "/" });
-    await screen.findByText(/ 0 of 1 sets/);
-    await press("Set 1, Normal");
-    await press("Delete set");
-    await screen.findByText(/ 0 of 0 sets/);
-    await press("Workout options");
-    await fireEvent.press(
-      screen.getAllByRole("button", { name: "Add exercise" })[0] as never,
-    );
-    await fireEvent.changeText(
-      await screen.findByLabelText("Search exercises"),
-      "barbell curl",
-    );
-    await fireEvent.press(
-      await screen.findByRole("button", { name: /^Barbell Curl, / }),
-    );
-    expect(
-      await screen.findByRole("button", { name: "Barbell Curl" }),
-    ).toBeTruthy();
-  });
+  it.each([
+    ["the only one", 0],
+    ["below one with sets to log", 1],
+  ])(
+    "opens an exercise you add when the open one has no sets and is %s",
+    async (_, above) => {
+      net.server.workouts[1]?.entries.splice(0, 1 - above);
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 sets/);
+      if (above) await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await screen.findByRole("button", { name: ROW_NAME });
+      await press("Set 1, Normal");
+      await press("Delete set");
+      await screen.findByText(above ? / 1 of 3 sets/ : / 0 of 0 sets/);
+      const add = async () => {
+        await press("Workout options");
+        await fireEvent.press(
+          screen.getAllByRole("button", { name: "Add exercise" })[0] as never,
+        );
+        return screen.findByLabelText("Search exercises");
+      };
+      // Coming back without one changes nothing.
+      await add();
+      await act(() => expoRouter.back());
+      expect(
+        await screen.findByRole("button", { name: ROW_NAME }),
+      ).toBeTruthy();
+      await fireEvent.changeText(await add(), "barbell curl");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Barbell Curl, / }),
+      );
+      expect(
+        await screen.findByRole("button", { name: "Barbell Curl" }),
+      ).toBeTruthy();
+    },
+  );
 
   it("leaves the equipment where it is when you pick reps", async () => {
     const set = jest.spyOn(stage, "set");

@@ -190,6 +190,8 @@ export function WorkoutScreen({
   const edits = workoutEdits(app);
   // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, setFocus] = useState<Focus>(null);
+  // The exercises there were when you went to add one.
+  const [adding, setAdding] = useState<string[] | null>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -322,13 +324,15 @@ export function WorkoutScreen({
       : focus,
   );
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
-  // One without sets only holds if you opened it, so that an exercise you add opens.
-  if (
-    target.entryId !== null &&
-    target.entryId !== focus?.entryId &&
-    !isEmpty(target.entryId)
-  )
+  if (target.entryId !== null && target.entryId !== focus?.entryId)
     setFocus({ entryId: target.entryId, setId: null });
+  // One without sets makes way for the exercise you add.
+  const newEntry = adding && view.entries.find((e) => !adding.includes(e.id));
+  if (newEntry) {
+    setAdding(null);
+    if (target.entryId && isEmpty(target.entryId))
+      setFocus({ entryId: newEntry.id, setId: null });
+  }
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
     trouble === "stopped" && view.unsynced > 0
@@ -474,7 +478,7 @@ export function WorkoutScreen({
   };
 
   const addExercise = () => {
-    setFocus((f) => (f && isEmpty(f.entryId) ? null : f));
+    setAdding(view.entries.map((e) => e.id));
     router.push({ pathname: "/exercises", params: { workoutId } });
   };
 
