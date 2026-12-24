@@ -79,7 +79,7 @@ The data tables have no foreign keys. The sync rules keep children whose parent 
 
 Workouts also store `started_at_ms` and `updated_at_ms`, sets store `completed_at_ms`, and reactions store `updated_at_ms`. Range queries and ordering use these integers, because wire timestamps don't all have the same number of fraction digits and so don't sort as strings.
 
-`routines.weekdays_json` is a JSON array like `[1,4]`, ascending, `[]` when unscheduled. `outbox.min_protocol` is the oldest server version that knows an op. The partial index `outbox_min_protocol` counts the ones that are waiting for a server update without scanning the outbox.
+`routines.weekdays_json` is a JSON array like `[1,4]`, ascending, `[]` when unscheduled. `routines.right_sides_json` is a JSON array too. `outbox.min_protocol` is the oldest server version that knows an op. The partial index `outbox_min_protocol` counts the ones that are waiting for a server update without scanning the outbox.
 
 ## Volume and per-side lifts
 

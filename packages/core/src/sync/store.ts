@@ -1623,7 +1623,10 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           }
           await deleteWorkoutSocialRows(tx, id);
           await tx.deleteWorkout(id);
-          await dropHeldOps(tx, sets.map((s) => s.id));
+          await dropHeldOps(
+            tx,
+            sets.map((s) => s.id),
+          );
           break;
         }
         case "exerciseEntry": {
@@ -1635,7 +1638,10 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
             await tx.deleteSet(s.id);
           }
           await tx.deleteEntry(id);
-          await dropHeldOps(tx, sets.map((s) => s.id));
+          await dropHeldOps(
+            tx,
+            sets.map((s) => s.id),
+          );
           break;
         }
         case "set": {
