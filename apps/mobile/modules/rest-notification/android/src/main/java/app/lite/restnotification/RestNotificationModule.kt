@@ -16,7 +16,7 @@ import io.github.expo.modules.v2.react.reactContext
 class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest this side had before. Times are epoch ms:
-   * ready at `endsAt`, over at `overAt`, and off the lock screen at `goneAt`. `label` names the set.
+   * ready at `endsAt`, over at `overAt`, and off the lock screen [STALE_MS] later. `label` names the set.
    * `began` says a phase just began with the app in front. True when the notification vibrates for it.
    * `side` is "left", "right" or "" for an even set. Only a rest that's `upNext` alerts when it's over.
    */
@@ -25,7 +25,6 @@ class RestNotificationModule : Module() {
     startedAt: Double,
     endsAt: Double,
     overAt: Double,
-    goneAt: Double,
     countUp: Boolean,
     label: String,
     began: Boolean,
@@ -34,7 +33,7 @@ class RestNotificationModule : Module() {
   ): Boolean = RestAlerts.set(
     reactContext,
     Side.of(side),
-    Rest(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), goneAt.toLong(), countUp, label, upNext),
+    Rest.of(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), countUp, label, upNext),
     began
   )
 

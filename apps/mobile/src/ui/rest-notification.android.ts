@@ -2,16 +2,15 @@ import type { RestDirection, RestTimer } from "@lite/core";
 import { requireOptionalNativeModule } from "expo";
 import { DeviceEventEmitter, PermissionsAndroid, Platform } from "react-native";
 import type { RestSettings } from "@/workout/rest-settings";
-import { REST_STALE_MS } from "@/workout/saved-rest";
 import type { RestChange, RestSide } from "./rest-notification";
 
 // The local module in modules/rest-notification. Optional, so Expo Go and an unbuilt module just show no notification.
 const native = requireOptionalNativeModule<{
+  /** Kotlin takes at most 8 arguments. */
   show(
     startedAt: number,
     endsAt: number,
     overAt: number,
-    goneAt: number,
     countUp: boolean,
     label: string,
     began: boolean,
@@ -45,12 +44,10 @@ export function showRestNotification(
   side: RestSide = null,
   upNext = true,
 ): boolean {
-  const overAt = timer.endsAt + timer.readyMs;
   const vibrates = native?.show(
     timer.startedAt,
     timer.endsAt,
-    overAt,
-    overAt + REST_STALE_MS,
+    timer.endsAt + timer.readyMs,
     direction === "up",
     label,
     began,

@@ -60,7 +60,6 @@ const mockRestNotification = {
       startedAt: number,
       endsAt: number,
       overAt: number,
-      goneAt: number,
       countUp: boolean,
       label: string,
       began: boolean,
@@ -2999,7 +2998,6 @@ describe("active workout", () => {
       expect.any(Number),
       expect.any(Number),
       expect.any(Number),
-      expect.any(Number),
       false,
       expect.any(String),
       expect.any(Boolean),
@@ -3020,7 +3018,7 @@ describe("active workout", () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting for 0:0[01]$/ });
-    const [start = 0, end = 0, , , countUp] =
+    const [start = 0, end = 0, , countUp] =
       mockRestNotification.show.mock.lastCall ?? [];
     expect(countUp).toBe(true);
     expect(start).toBeGreaterThanOrEqual(NOW);
@@ -3044,7 +3042,6 @@ describe("active workout", () => {
       start,
       end,
       end + 90_000,
-      expect.any(Number),
       true,
       expect.any(String),
       expect.any(Boolean),
@@ -3065,7 +3062,6 @@ describe("active workout", () => {
       start,
       end,
       end + 90_000,
-      expect.any(Number),
       true,
       expect.any(String),
       expect.any(Boolean),
@@ -3102,11 +3098,11 @@ describe("active workout", () => {
     };
     /** What the last call put on the lock screen and in the alarm. */
     const shown = () => {
-      const [startedAt, endsAt, overAt, goneAt, countUp] =
+      const [startedAt, endsAt, overAt, countUp] =
         mockRestNotification.show.mock.lastCall ?? [];
-      if (startedAt === undefined || !endsAt || !overAt || !goneAt)
+      if (startedAt === undefined || !endsAt || !overAt)
         throw new Error("no rest shown");
-      return { startedAt, endsAt, overAt, goneAt, countUp };
+      return { startedAt, endsAt, overAt, countUp };
     };
     const saved = () =>
       JSON.parse(mockKvStore.get("rest") ?? "null")?.rests?.[0] ?? null;
@@ -3138,7 +3134,6 @@ describe("active workout", () => {
       const first = shown();
       expect(first.endsAt - first.startedAt).toBe(90_000);
       expect(first.overAt - first.endsAt).toBe(90_000);
-      expect(first.goneAt - first.overAt).toBe(30 * MIN);
 
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds more" }),
@@ -3147,7 +3142,6 @@ describe("active workout", () => {
         ...first,
         endsAt: first.endsAt + 15_000,
         overAt: first.overAt + 15_000,
-        goneAt: first.goneAt + 15_000,
       });
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds less" }),
@@ -3226,7 +3220,7 @@ describe("active workout", () => {
         await logSet2();
         await press("15 seconds less");
         const alerted = () =>
-          mockRestNotification.show.mock.calls.filter((c) => c[6]).length;
+          mockRestNotification.show.mock.calls.filter((c) => c[5]).length;
         expect(alerted()).toBe(0);
         await tick(76_000);
         expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -3255,7 +3249,7 @@ describe("active workout", () => {
         mockRestNotification.show.mockClear();
         await appState("active");
         expect(shown()).toEqual(before);
-        expect(mockRestNotification.show.mock.calls.map((c) => c[6])).toEqual([
+        expect(mockRestNotification.show.mock.calls.map((c) => c[5])).toEqual([
           false,
         ]);
       });
@@ -3270,7 +3264,7 @@ describe("active workout", () => {
         await appState("active");
         await tick(500);
         expect(mockRestNotification.show).toHaveBeenCalled();
-        expect(mockRestNotification.show.mock.calls.some((c) => c[6])).toBe(
+        expect(mockRestNotification.show.mock.calls.some((c) => c[5])).toBe(
           false,
         );
         expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
@@ -3633,7 +3627,7 @@ describe("active workout", () => {
       it("names the exercise and set, and keeps the name when the rest moves", async () => {
         await open();
         await logSet2();
-        const label = () => mockRestNotification.show.mock.lastCall?.[5];
+        const label = () => mockRestNotification.show.mock.lastCall?.[4];
         expect(label()).toMatch(/^.+, set \d$/);
         const first = label();
         await fireEvent.press(
@@ -3650,7 +3644,7 @@ describe("active workout", () => {
         );
         await waitFor(() => expect(saved()?.workoutId).toBe(ACTIVE));
         expect(saved().label).toBeUndefined();
-        expect(mockRestNotification.show.mock.lastCall?.[5]).toBe("");
+        expect(mockRestNotification.show.mock.lastCall?.[4]).toBe("");
       });
 
       it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
@@ -4080,7 +4074,7 @@ describe("active workout", () => {
     const alerting = () =>
       mockRestNotification.show.mock.calls
         .slice(-2)
-        .map(([, , , , , label, , side, upNext]) => ({ label, side, upNext }));
+        .map(([, , , , label, , side, upNext]) => ({ label, side, upNext }));
 
     it("splits this set and the ones after it, and joins them again", async () => {
       await start();
@@ -5031,7 +5025,7 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
     // One repost with the new direction, and only the chip's own tick for it.
-    expect(mockRestNotification.show.mock.calls.map((c) => c[4])).toEqual([
+    expect(mockRestNotification.show.mock.calls.map((c) => c[3])).toEqual([
       true,
     ]);
     expect(played).toEqual(["tick"]);

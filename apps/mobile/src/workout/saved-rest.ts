@@ -133,8 +133,8 @@ export function turnTo(
     : saved;
 }
 
-/** A rest is forgotten this long after it was over, in the app and on the lock screen. */
-export const REST_STALE_MS = 30 * 60 * 1000;
+/** A rest is forgotten this long after it was over, in the app and on the lock screen. STALE_MS in Rest.kt must match. */
+const REST_STALE_MS = 30 * 60 * 1000;
 
 // On this phone only, like the direction. It holds end times, so it's right however long the app was closed.
 const KEY = "rest";

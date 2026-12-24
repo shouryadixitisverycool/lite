@@ -20,6 +20,12 @@ class RestTest {
   }
 
   @Test
+  fun `a rest leaves the lock screen 30 minutes after it's over`() {
+    assertEquals(rest, Rest.of(1_000, 91_000, 181_000, countUp = false, label = "Bench press, set 2", upNext = true))
+    assertEquals(30 * 60_000L, rest.goneAt - rest.overAt)
+  }
+
+  @Test
   fun `the notification changes at ready and over, then never`() {
     assertEquals(91_000L, rest.nextChangeAt(1_000))
     assertEquals(181_000L, rest.nextChangeAt(91_000))

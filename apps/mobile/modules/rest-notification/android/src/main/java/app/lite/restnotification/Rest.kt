@@ -5,6 +5,9 @@ package app.lite.restnotification
 /** What "+1 min" adds. */
 internal const val MORE_MS = 60_000L
 
+/** How long a rest stays on the lock screen once it's over. REST_STALE_MS in src/workout/saved-rest.ts must match. */
+internal const val STALE_MS = 30 * 60_000L
+
 /**
  * What a rest belongs to: an even set, or one side of a split set. Each has its own notification,
  * alarm and place in [RestStore], so the two sides can rest at once.
@@ -75,6 +78,12 @@ internal data class Rest(
   fun plusMinute(now: Long): Rest {
     val by = maxOf(endsAt, now) + MORE_MS - endsAt
     return copy(endsAt = endsAt + by, overAt = overAt + by, goneAt = goneAt + by)
+  }
+
+  companion object {
+    /** A rest as JS sends it, without `goneAt`: a @JS function takes at most 8 arguments. */
+    fun of(startedAt: Long, endsAt: Long, overAt: Long, countUp: Boolean, label: String, upNext: Boolean) =
+      Rest(startedAt, endsAt, overAt, goneAt = overAt + STALE_MS, countUp, label, upNext)
   }
 }
 
