@@ -44,6 +44,7 @@ import {
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { scrollTo } from "react-native-reanimated";
 import { Haptic } from "@/ui/haptic";
+import { strayColors } from "@/ui/theme-check";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -78,6 +79,10 @@ jest.mock("expo-sqlite", () => ({
 jest.mock("expo-sqlite/kv-store", () => ({
   __esModule: true,
   default: {
+    getItemSync: (key: string) => mockKvStore.get(key) ?? null,
+    setItemSync: (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    },
     getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
     setItem: jest.fn(async (key: string, value: string) => {
       mockKvStore.set(key, value);
@@ -98,6 +103,10 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async (key: string) => {
     mockSecureStore.delete(key);
   }),
+}));
+
+jest.mock("@/ui/system-colors", () => ({
+  readSystemColors: () => require("@/ui/wallpaper-colors").WALLPAPER,
 }));
 
 jest.mock("expo-crypto", () => ({
@@ -1103,6 +1112,8 @@ describe("routines, folders and the tab bar", () => {
     expect(field(2, "left weight in kg").props.value).toBe("22.5");
     await fireEvent.changeText(field(2, "right weight in kg"), "20");
     await fireEvent.changeText(field(2, "right reps"), "9");
+    await fireEvent(field(2, "right reps"), "focus");
+    expect(await strayColors()).toEqual([]);
     await save();
     expect(rightSides("Push")).toEqual([
       {

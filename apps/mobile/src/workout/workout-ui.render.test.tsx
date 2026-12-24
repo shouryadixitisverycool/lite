@@ -50,6 +50,7 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
 import { Haptic } from "@/ui/haptic";
+import { strayColors } from "@/ui/theme-check";
 import * as readWorkout from "@/workout/read-workout";
 import { forgetStageView } from "@/workout/stage-view";
 
@@ -128,6 +129,10 @@ jest.mock("expo-sqlite", () => ({
 jest.mock("expo-sqlite/kv-store", () => ({
   __esModule: true,
   default: {
+    getItemSync: (key: string) => mockKvStore.get(key) ?? null,
+    setItemSync: (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    },
     getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
     setItem: jest.fn(async (key: string, value: string) => {
       mockKvStore.set(key, value);
@@ -151,6 +156,10 @@ jest.mock("expo-secure-store", () => ({
 }));
 
 const mockScreen = { keptOn: false };
+jest.mock("@/ui/system-colors", () => ({
+  readSystemColors: () => require("@/ui/wallpaper-colors").WALLPAPER,
+}));
+
 jest.mock("expo-keep-awake", () => ({
   useKeepAwake: () => {
     (require("react") as typeof import("react")).useEffect(() => {
@@ -4125,6 +4134,38 @@ describe("active workout", () => {
           expect.objectContaining({ side: "right", upNext: false }),
         ]),
       );
+    });
+
+    it("draws every part of a split set in the theme's colours", async () => {
+      // Lighter last week, so the first side is a record.
+      const before = lastWeek();
+      const old = before.entries[0];
+      if (!old) throw new Error("no entry");
+      old.exerciseId = CURL;
+      old.sets = old.sets.map((s) => ({ ...s, weightG: 10_000 }));
+      net.server.workouts.push(before);
+      await start();
+      expect(rowOf("Split left and right")).toBeTruthy();
+      expect(await strayColors()).toEqual([]);
+
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      expect(screen.getAllByLabelText("New best").length).toBeGreaterThan(0);
+      expect(await strayColors()).toEqual([]);
+
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+      expect(await strayColors()).toEqual([]);
+
+      // The strip is solid once the big one is ready, with the small one on it.
+      await wait(75_000);
+      expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
+      expect(rowOf(/^Right, /)).toBeTruthy();
+      expect(await strayColors()).toEqual([]);
     });
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
