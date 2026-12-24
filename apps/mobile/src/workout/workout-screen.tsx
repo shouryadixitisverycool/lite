@@ -1836,7 +1836,10 @@ function Deck(props: {
   const storedG = set.weightG ?? hint?.weightG ?? null;
   const reps = set.reps ?? hint?.reps ?? null;
   // The strip keeps its place here while the pad covers it.
-  const stripAt = useRef(repStart((hint?.reps ?? reps ?? 8) - 2, reps));
+  const strip = useRef({
+    first: repStart((hint?.reps ?? reps ?? 8) - 2, reps),
+    reps,
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
   const stageG = useLiveWeight(set.id);
@@ -2027,7 +2030,7 @@ function Deck(props: {
               onCommit={(g) => void setWeight(g)}
             />
           ) : (
-            <RepStrip at={stripAt} reps={reps} onPick={setReps} />
+            <RepStrip place={strip} reps={reps} onPick={setReps} />
           )}
         </View>
       )}
