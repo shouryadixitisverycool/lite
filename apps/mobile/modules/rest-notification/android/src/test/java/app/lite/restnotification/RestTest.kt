@@ -214,4 +214,14 @@ class RestTest {
     val moved = pressed.set(pressed.rest?.copy(upNext = true))
     assertEquals(listOf(true, pressed.change), listOf(moved.rest?.upNext, moved.change))
   }
+
+  @Test
+  fun `lite's own Do Not Disturb is alone while everything it allows gets through`() {
+    val (calls, alarms, system, reminders) = listOf(8, 32, 128, 1)
+    val lite = calls or alarms or system
+    assertEquals(true, letsThrough(lite, lite))
+    assertEquals(true, letsThrough(lite, lite or reminders))
+    // The user's own is on too, and mutes system sounds.
+    assertEquals(false, letsThrough(lite, calls or alarms))
+  }
 }

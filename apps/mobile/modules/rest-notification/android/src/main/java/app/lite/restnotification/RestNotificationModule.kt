@@ -55,15 +55,12 @@ class RestNotificationModule : Module() {
   @JS
   fun openExactAlarmSettings() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val intent = Intent(
-      Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-      Uri.parse("package:${reactContext.packageName}")
-    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-      reactContext.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-      // Some phones leave this screen out. The alert still comes, maybe late.
-    }
+    open(
+      Intent(
+        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+        Uri.parse("package:${reactContext.packageName}")
+      )
+    )
   }
 
   /** Vibrates at `at` (epoch ms) if the app isn't in front then. See [StartAlarm]. */
@@ -72,6 +69,29 @@ class RestNotificationModule : Module() {
 
   @JS
   fun cancelStartAlarm() = StartAlarm.set(reactContext, null)
+
+  /** Turns lite's own Do Not Disturb on or off. See [Quiet]. */
+  @JS
+  fun setQuiet(on: Boolean) = Quiet.set(reactContext, on)
+
+  @JS
+  fun quietSupported(): Boolean = Quiet.supported
+
+  /** The user allowed lite to use Do Not Disturb, in Android's settings. */
+  @JS
+  fun quietAllowed(): Boolean = Quiet.allowed(reactContext)
+
+  /** Opens Android's list of apps that may use Do Not Disturb. */
+  @JS
+  fun openQuietSettings() = open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+
+  private fun open(intent: Intent) {
+    try {
+      reactContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+      // Some phones leave a screen out. Alerts still come, maybe late, and Zen works without the quiet.
+    }
+  }
 
   /** What the buttons on this side's notification did that JS hasn't acknowledged, as JSON, or "". */
   @JS

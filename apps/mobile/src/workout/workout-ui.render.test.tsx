@@ -81,6 +81,10 @@ const mockRestNotification = {
   hide: jest.fn(),
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
+  setQuiet: jest.fn<(on: boolean) => void>(),
+  quietSupported: jest.fn(() => true),
+  quietAllowed: jest.fn(() => true),
+  openQuietSettings: jest.fn(),
   pendingChange: jest.fn((_side: string) => ""),
   acknowledge: jest.fn<(side: string, change: string) => void>(),
 };
@@ -6019,6 +6023,24 @@ describe("active workout", () => {
       await press("Zen mode");
       await button("Leave Zen");
       expect(screen.queryByRole("button", { name: "Start Zen" })).toBeNull();
+    });
+
+    it("quiets other apps only while Zen shows, and not with the switch off", async () => {
+      const { setQuiet } = mockRestNotification;
+      const last = () => setQuiet.mock.lastCall?.[0];
+      await openZen();
+      expect(last()).toBe(true);
+      await press("Leave Zen");
+      expect(isNormal()).toBe(true);
+      expect(last()).toBe(false);
+      await cleanup();
+      used({ quiet: false });
+      setQuiet.mockClear();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await button("Zen mode");
+      await press("Zen mode");
+      await button("Leave Zen");
+      expect(setQuiet).not.toHaveBeenCalledWith(true);
     });
 
     it("logs a set, shows the rest with what to load, and holds the record until you leave", async () => {

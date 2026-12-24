@@ -7,6 +7,10 @@ export const exactAlarmsOff = () => false;
 export function openExactAlarmSettings() {}
 export function setStartAlarm() {}
 export function cancelStartAlarm() {}
+export function setQuiet() {}
+export const quietSupported = () => false;
+export const quietAllowed = () => false;
+export function openQuietSettings() {}
 export function readRestChange() {
   return null;
 }

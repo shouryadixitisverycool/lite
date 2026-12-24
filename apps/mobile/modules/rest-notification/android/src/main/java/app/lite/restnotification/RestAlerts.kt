@@ -117,7 +117,7 @@ internal object RestAlerts {
     val channel = manager.getNotificationChannelCompat(alerts.channelId)
     val filter = manager.currentInterruptionFilter
     val heard = getsPastDoNotDisturb(
-      off = filter == NotificationManager.INTERRUPTION_FILTER_ALL,
+      off = filter == NotificationManager.INTERRUPTION_FILTER_ALL || Quiet.isAlone(context),
       priorityOnly = filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY,
       allowed = channel?.canBypassDnd() == true
     )
@@ -173,9 +173,10 @@ internal object RestAlerts {
     val resting = now < rest.endsAt
     val over = now >= rest.overAt
     // Android 15+ plays an app's second alert within a minute at 30% strength, unless it is an alarm
-    // or timer. That category also gets past Do Not Disturb, so it is used only while that is off.
-    val timer = alert &&
-      manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+    // or timer. That category also gets past Do Not Disturb, so it is used only while that is off, or
+    // on for other apps only. Then also without an alert, or the time would leave the always-on display.
+    val timer = Quiet.isAlone(context) ||
+      alert && manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
     val builder = NotificationCompat.Builder(context, alerts.channelId)
       .setSmallIcon(R.drawable.rest_timer_24)
       .setContentTitle(side.title(rest.phase(now)))

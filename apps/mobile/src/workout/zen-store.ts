@@ -2,11 +2,14 @@
 import type { Uuid } from "@lite/core";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useSyncExternalStore } from "react";
+import { setQuiet } from "@/ui/rest-notification";
 import { inOrder } from "./saved-rest";
 
 interface Zen {
   /** For all of Zen, apart from the rest timer's setting of the same name. */
   keepScreenOn: boolean;
+  /** Do Not Disturb for other apps while Zen shows. Android only, and only once the user allowed it. */
+  quiet: boolean;
   /** Workouts open in Zen. */
   every: boolean;
   /** The first Start Zen is over, so the button skips the sheet. */
@@ -18,6 +21,7 @@ interface Zen {
 const KEY = "zen";
 const DEFAULTS: Zen = {
   keepScreenOn: true,
+  quiet: true,
   every: false,
   started: false,
   picked: null,
@@ -33,6 +37,8 @@ const show = (next: Zen) => {
 /** Call before the workout shows, so it opens in the right view on the first frame. */
 export const loadZen = (): Promise<void> =>
   inOrder(async () => {
+    // Left on if Android ended the app in Zen. If Zen opens again, so does the quiet.
+    setQuiet(false);
     const saved = await Storage.getItem(KEY)
       .then((json) => JSON.parse(json ?? "{}"))
       .catch(() => ({}));

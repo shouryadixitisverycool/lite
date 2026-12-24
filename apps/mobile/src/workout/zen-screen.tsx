@@ -23,6 +23,7 @@ import {
 } from "react";
 import {
   Animated,
+  AppState,
   Easing,
   Pressable as NativePressable,
   StyleSheet,
@@ -36,6 +37,7 @@ import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
+import { setQuiet } from "@/ui/rest-notification";
 import { useScreenReader } from "@/ui/screen-reader";
 import {
   createStepperController,
@@ -109,7 +111,7 @@ const keyOf = ({ set, side }: NonNullable<ZenProps["next"]>) =>
 export function ZenScreen(props: ZenProps) {
   const styles = useStyles();
   const { stopwatch, rest, next } = props;
-  const { keepScreenOn } = useZen();
+  const { keepScreenOn, quiet } = useZen();
   const { height: windowHeight } = useWindowDimensions();
   const [height, setHeight] = useState(windowHeight);
   const reduce = useReduceMotion() !== false;
@@ -183,6 +185,7 @@ export function ZenScreen(props: ZenProps) {
     >
       <StatusBar style={full ? "dark" : "auto"} />
       {keepScreenOn && <ScreenOn />}
+      {quiet && <QuietPhone />}
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}
       {(full || !screenReader) && (
@@ -202,6 +205,22 @@ export function ZenScreen(props: ZenProps) {
 function ScreenOn() {
   // Browsers without a wake lock can't release one either.
   useKeepAwake("zen", { suppressDeactivateWarnings: true });
+  return null;
+}
+
+/** Quiets other apps for as long as Zen shows, also in the background. */
+function QuietPhone() {
+  useEffect(() => {
+    setQuiet(true);
+    // Back from Android's settings, where the user may have allowed it.
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") setQuiet(true);
+    });
+    return () => {
+      sub.remove();
+      setQuiet(false);
+    };
+  }, []);
   return null;
 }
 

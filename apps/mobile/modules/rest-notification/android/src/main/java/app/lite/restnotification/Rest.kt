@@ -204,6 +204,12 @@ internal data class AlertSettings(
 internal fun getsPastDoNotDisturb(off: Boolean, priorityOnly: Boolean, allowed: Boolean) =
   off || (priorityOnly && allowed)
 
+/**
+ * Whether everything lite's own Do Not Disturb allows still gets through. If not, the user's own is
+ * on as well, because Android then allows only what both do. Both are bits of Android's Policy.
+ */
+internal fun letsThrough(byLite: Int, now: Int) = byLite and now == byLite
+
 internal enum class Announce { NOTHING, SILENT, ALERT }
 
 /** A phase of a rest, as last put on the lock screen. */
