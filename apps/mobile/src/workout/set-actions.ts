@@ -7,6 +7,7 @@ import {
   type PrKind,
   patchSetAndRecomputeExercisePrs,
   readExerciseWorkoutsFrom,
+  readLastEntrySides,
   readPriorExercisePrBests,
   type SqlDatabase,
   type SyncStoreTx,
@@ -41,7 +42,8 @@ export interface SetActions {
     startedAt: Timestamp,
   ): Promise<void>;
   /**
-   * Adds an entry with one empty set at the end of an open workout. Does
+   * Adds an entry with one empty set at the end of an open workout. It
+   * repeats the `sides` override of your latest entry for the exercise. Does
    * nothing once it's finished, for example on another phone, and resolves
    * false then, so the screen can say so instead of reporting success.
    */
@@ -127,12 +129,18 @@ export function createSetActions(options: {
     },
 
     async addExercise(tx, workoutId, exerciseId, { entryId, setId }) {
-      if (!(await isOpen(tx, workoutId))) return false;
+      const workout = await tx.getWorkout(workoutId);
+      if (!workout || workout.finishedAt !== null) return false;
+      const sides = await readLastEntrySides(db, {
+        ownerId: workout.ownerId,
+        exerciseId,
+      });
       const position = nextPosition(await tx.listEntriesByWorkout(workoutId));
       await writer.createEntry(tx, entryId, {
         workoutId,
         exerciseId,
         position,
+        ...(sides === null ? {} : { sides }),
       });
       await writer.createSet(tx, setId, { workoutId, entryId, position: 0 });
       return true;

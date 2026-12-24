@@ -73,6 +73,10 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
+- In a running workout, a pill beside the open exercise's name says how often a set counts toward volume: "×1" in outline with a whole person, or "×2" filled in ink with a person split down the middle. ×2 is for a pair of dumbbells or a set done once per arm.
+  - A tap opens a sheet, "Volume counts", with two cards: Once and Both sides. Each does the sum with your newest logged set, or last time's if there is none yet, like "20 × 8 × 2" and "320 kg". Holding the pill switches without the sheet, with a tick, and a screen reader says the new choice. With large text the cards stack and scroll.
+  - It never says "per side" or "one side", which on a barbell reads as the plates on one end. The weight, the reps and the 3D equipment stay as they are.
+  - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones. A finished workout of yours has it on every such lift, and a custom exercise's form has the same two cards for its default.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
 - For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):

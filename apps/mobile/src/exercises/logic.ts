@@ -8,10 +8,12 @@ import {
   MAX_TITLE_LENGTH,
   muscleLabel,
   normalizeSearchText,
+  type Sides,
   type StoredCustomExercise,
   searchExercises,
   type Uuid,
 } from "@lite/core";
+import { countsSides } from "../workout/sides-logic";
 
 /** What the picker is filtering by. Null means "any". */
 export interface PickerFilter {
@@ -141,6 +143,8 @@ export interface CustomExerciseDraft {
   equipment: string | null;
   primaryMuscles: string[];
   secondaryMuscles: string[];
+  /** How many times a set counts toward volume. */
+  sides: Sides;
 }
 
 export function emptyDraft(name = ""): CustomExerciseDraft {
@@ -150,6 +154,7 @@ export function emptyDraft(name = ""): CustomExerciseDraft {
     equipment: null,
     primaryMuscles: [],
     secondaryMuscles: [],
+    sides: 1,
   };
 }
 
@@ -162,6 +167,7 @@ export function draftFrom(exercise: StoredCustomExercise): CustomExerciseDraft {
     equipment: exercise.equipment,
     primaryMuscles: [...exercise.primaryMuscles],
     secondaryMuscles: [...exercise.secondaryMuscles],
+    sides: exercise.sides,
   };
 }
 
@@ -254,6 +260,8 @@ export function createFields(
     equipment: draft.equipment,
     primaryMuscles: [...draft.primaryMuscles],
     secondaryMuscles: [...draft.secondaryMuscles],
+    // Picked before switching to a kind that has no volume, it means nothing.
+    sides: countsSides(draft.kind) ? draft.sides : 1,
   };
 }
 
@@ -286,5 +294,6 @@ export function patchFields(
     patch.primaryMuscles = [...draft.primaryMuscles];
   if (!sameList(draft.secondaryMuscles, baseline.secondaryMuscles))
     patch.secondaryMuscles = [...draft.secondaryMuscles];
+  if (draft.sides !== baseline.sides) patch.sides = draft.sides;
   return patch;
 }
