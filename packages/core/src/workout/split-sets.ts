@@ -55,6 +55,16 @@ export class SideNotFoundError extends Error {
   }
 }
 
+/** Throws unless `side` is one to log or untick on this set: null for an even set, a side it has for a split one. */
+export function assertSideOf(
+  set: Pick<SplitFields, "side">,
+  side: SideName | null,
+): void {
+  if (side === null) {
+    if (isSplit(set)) throw new SideMissingError();
+  } else if (!sidesOf(set).includes(side)) throw new SideNotFoundError(side);
+}
+
 export function oppositeSide(side: SideName): SideName {
   return side === "left" ? "right" : "left";
 }
@@ -262,8 +272,7 @@ function changeSide(
   side: SideName,
   values: Partial<SideValues>,
 ): SetPatch {
-  // An even set has no sides to name, so this refuses it too.
-  if (!sidesOf(set).includes(side)) throw new SideNotFoundError(side);
+  assertSideOf(set, side);
   const settled = settleSides(set);
   const next: SplitFields = { ...settled };
   if (firstSide(settled) === side) {

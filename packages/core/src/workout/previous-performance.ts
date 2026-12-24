@@ -1,13 +1,37 @@
 import { getLibraryExercise } from "../library/catalog.ts";
 import type { Uuid } from "../protocol/types.ts";
-import type { StoredWorkoutSet, SyncStoreTx } from "../sync/store.ts";
+import {
+  EVEN_SET,
+  type StoredWorkoutSet,
+  type SyncStoreTx,
+} from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
+import {
+  applySidePatch,
+  closeOpenSide,
+  fillSide,
+  readSide,
+  type SideLift,
+  type SideName,
+  type SplitFields,
+} from "./split-sets.ts";
 
-/** A set's values from an earlier workout, used to fill a set the user left empty. */
-export interface PreviousPerformance {
-  weightG: number | null;
-  reps: number | null;
-  durationS: number | null;
+/** A set from an earlier workout, used to fill a set the user left empty. */
+export type PreviousPerformance = SplitFields &
+  Pick<StoredWorkoutSet, "durationS">;
+
+/**
+ * What an earlier workout's set gives `side`. A side that was never logged was
+ * only a plan, so it gives the numbers of the one that was.
+ */
+export function previousLift(
+  previous: SplitFields,
+  side: SideName | null,
+): SideLift {
+  return fillSide(
+    applySidePatch(previous, closeOpenSide(previous) ?? {}),
+    side,
+  );
 }
 
 /** The values a fill reads and writes. */
@@ -61,7 +85,8 @@ export interface PreviousPerformanceQuery {
  *   order (lower `position`, then the smaller `id`). Every entry for the exercise in the running workout gets that one.
  * - Return that entry's set number `setNumber`, counting its sets in `compareByPosition` order
  *   (1-based, warm-ups included, the same counting as the running workout). Its
- *   `weightG`, `reps` and `durationS` are returned as stored, nulls included.
+ *   numbers and side fields are returned as stored, nulls included. The caller
+ *   picks the side.
  * - Leave the key out when there is no such workout, or that entry has fewer sets. Don't fall
  *   back to an older workout or another set number: the hint must match what the phone UI shows.
  *
@@ -88,7 +113,9 @@ export interface PlannedSetValues {
 
 /** An incomplete set plus the context needed to look up its previous performance. */
 export interface CompletionTarget {
-  set: Pick<StoredWorkoutSet, "id"> & FillableValues;
+  set: Pick<StoredWorkoutSet, "id" | "durationS"> & SplitFields;
+  /** The side to plan. Null plans an even set. */
+  side: SideName | null;
   exerciseId: Uuid;
   setNumber: number;
 }
@@ -100,7 +127,7 @@ export interface CompletionTarget {
  */
 export function fillFromPrevious(
   set: FillableValues,
-  previous: PreviousPerformance | undefined,
+  previous: FillableValues | undefined,
   timed: boolean,
 ): PlannedSetValues {
   const plan: PlannedSetValues = {
@@ -148,13 +175,17 @@ export async function planCompletions(
 ): Promise<Map<Uuid, PlannedSetValues>> {
   const timed = new Map<Uuid, boolean>();
   const queries: PreviousPerformanceQuery[] = [];
+  const ownValues = ({ set, side }: CompletionTarget): FillableValues => ({
+    ...((side === null ? null : readSide(set, side)) ?? set),
+    durationS: set.durationS,
+  });
   for (const t of targets) {
     let isTimed = timed.get(t.exerciseId);
     if (isTimed === undefined) {
       isTimed = await isTimedExercise(tx, t.exerciseId);
       timed.set(t.exerciseId, isTimed);
     }
-    if (needsPrevious(t.set, isTimed)) {
+    if (needsPrevious(ownValues(t), isTimed)) {
       queries.push({
         setId: t.set.id,
         exerciseId: t.exerciseId,
@@ -166,11 +197,15 @@ export async function planCompletions(
     queries.length > 0 ? await lookup(tx, workoutId, queries) : null;
   const planned = new Map<Uuid, PlannedSetValues>();
   for (const t of targets) {
+    const source = previous?.get(t.set.id);
     planned.set(
       t.set.id,
       fillFromPrevious(
-        t.set,
-        previous?.get(t.set.id),
+        ownValues(t),
+        source && {
+          ...previousLift(source, t.side),
+          durationS: source.durationS,
+        },
         timed.get(t.exerciseId) ?? false,
       ),
     );
@@ -179,14 +214,16 @@ export async function planCompletions(
 }
 
 /**
- * Plans one stored set, finding its exercise and set number itself. `values` replaces the stored
- * ones, for a caller that writes other fields in the same op.
+ * Plans one side of a stored set, or an even set with `side` null, finding its exercise and set
+ * number itself. `values` are the set's or the side's own numbers, with any the caller changes in
+ * the same op.
  */
 export async function planSetCompletion(
   lookup: LookupPreviousPerformance,
   tx: SyncStoreTx,
   set: StoredWorkoutSet,
-  values: FillableValues = set,
+  side: SideName | null,
+  values: FillableValues,
 ): Promise<FillableValues> {
   const [entry, siblings] = await Promise.all([
     tx.getEntry(set.entryId),
@@ -201,7 +238,9 @@ export async function planSetCompletion(
   const { weightG, reps, durationS } = values;
   const plan = await planCompletions(lookup, tx, set.workoutId, [
     {
-      set: { id: set.id, weightG, reps, durationS },
+      // The values already belong to `side`, so the set goes in as an even one.
+      set: { ...set, ...EVEN_SET, weightG, reps, durationS },
+      side,
       exerciseId: entry.exerciseId,
       setNumber,
     },

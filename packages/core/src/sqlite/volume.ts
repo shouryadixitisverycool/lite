@@ -7,11 +7,63 @@ import { numOrNull } from "./rows.ts";
 
 const LOOKUP_CHUNK_SIZE = 500;
 
+/** True for a set whose second side is logged too. An open side's numbers are only a plan. */
+const BOTH_SIDES_DONE_SQL =
+  "s.other_completed_at IS NOT NULL AND s.side IN ('left', 'right')";
+
+/** True when a set has nothing left to log: `isSetDone` for a query over `sets s`. */
+export const SET_DONE_SQL = `(s.completed_at IS NOT NULL
+  AND (s.side IS NULL OR s.side NOT IN ('left', 'right') OR s.other_completed_at IS NOT NULL))`;
+
+/**
+ * The higher value of a set's logged sides, for a query over `sets s`. `expr`
+ * builds a side's value from its weight and reps columns, and may give NULL.
+ */
+export function betterSideSql(
+  expr: (weightG: string, reps: string) => string,
+): string {
+  const first = expr("s.weight_g", "s.reps");
+  const other = expr("s.other_weight_g", "s.other_reps");
+  return `CASE WHEN ${BOTH_SIDES_DONE_SQL}
+    THEN IFNULL(MAX(${first}, ${other}), COALESCE(${first}, ${other}))
+    ELSE ${first} END`;
+}
+
+/** Estimated 1RM times 30, so grams and reps stay whole numbers. */
+export function scaledOneRmSql(weightG: string, reps: string): string {
+  return `CASE WHEN ${weightG} > 0 AND ${reps} > 0 THEN
+    CASE WHEN ${reps} = 1 THEN ${weightG} * 30 ELSE ${weightG} * (30 + ${reps}) END
+  END`;
+}
+
+/**
+ * Scaled 1RM, then weight, in one integer, so the highest key is the best lift.
+ * The whole key can pass 2^53, so don't read it into JS.
+ */
+export const BEST_LIFT_KEY_SQL = betterSideSql(
+  (weightG, reps) => `CASE WHEN ${weightG} > 0 AND ${reps} > 0 THEN
+    (CASE WHEN ${reps} = 1 THEN 30 ELSE 30 + ${reps} END) * ${weightG} * 10000000 + ${weightG}
+  END`,
+);
+
+/** The left plus the right of a split set, or the one side that's logged. */
+export const SPLIT_VOLUME_SQL = `(
+  CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END
+  + CASE WHEN ${BOTH_SIDES_DONE_SQL} AND s.other_weight_g > 0 AND s.other_reps > 0
+      THEN s.other_weight_g * s.other_reps ELSE 0 END
+)`;
+
+/** Reps of a logged set: the higher side of a split one. */
+export const SET_REPS_SQL = betterSideSql(
+  (_, reps) => `CASE WHEN ${reps} > 0 THEN ${reps} END`,
+);
+
 /**
  * Volume columns for a query over `sets s` and `exercise_entries e` that groups
- * by `e.exercise_id`. SQL applies the entries' own overrides. Volume that
- * depends on the exercise's default comes back unmultiplied in its own column,
- * and {@link groupVolumeG} finishes it in JS.
+ * by `e.exercise_id`. SQL applies the entries' own overrides, and adds up the
+ * sides of split sets, which `sides` never multiplies. Volume that depends on
+ * the exercise's default comes back unmultiplied in its own column, and
+ * {@link groupVolumeG} finishes it in JS.
  *
  * That keeps library defaults out of the database, so there is no copy to
  * refresh when `libraryVersion` changes, and it costs one default lookup per
@@ -20,15 +72,19 @@ const LOOKUP_CHUNK_SIZE = 500;
 export const VOLUME_COLUMNS_SQL = `
   COALESCE(
     SUM(
-      CASE WHEN e.sides IS NULL AND s.weight_g > 0 AND s.reps > 0
+      CASE WHEN e.sides IS NULL AND s.side IS NULL AND s.weight_g > 0 AND s.reps > 0
         THEN s.weight_g * s.reps ELSE 0 END
     ),
     0
   ) AS default_sides_volume_g,
   COALESCE(
     SUM(
-      CASE WHEN e.sides IS NOT NULL AND s.weight_g > 0 AND s.reps > 0
-        THEN s.weight_g * s.reps * e.sides ELSE 0 END
+      CASE
+        WHEN s.side IS NOT NULL THEN ${SPLIT_VOLUME_SQL}
+        WHEN e.sides IS NOT NULL AND s.weight_g > 0 AND s.reps > 0
+          THEN s.weight_g * s.reps * e.sides
+        ELSE 0
+      END
     ),
     0
   ) AS override_volume_g`;
@@ -36,7 +92,7 @@ export const VOLUME_COLUMNS_SQL = `
 export interface VolumeColumns {
   /** Weight x reps of entries without an override, before their default applies. */
   default_sides_volume_g: number;
-  /** Effective volume of entries that override `sides`. */
+  /** Effective volume of split sets, and of entries that override `sides`. */
   override_volume_g: number;
 }
 
@@ -156,7 +212,7 @@ const WORKOUT_TOTALS_SQL = `
 SELECT
   e.exercise_id AS exercise_id,
   COUNT(*) AS completed_sets,
-  COALESCE(SUM(CASE WHEN s.reps > 0 THEN s.reps ELSE 0 END), 0) AS total_reps,
+  COALESCE(SUM(${SET_REPS_SQL}), 0) AS total_reps,
   ${VOLUME_COLUMNS_SQL}
 FROM sets s INDEXED BY sets_workout
 LEFT JOIN exercise_entries e ON e.id = s.entry_id
@@ -182,6 +238,38 @@ export async function readWorkoutSetTotals(
     ...(await sumTotals(db, rows)),
     reps: rows.reduce((sum, row) => sum + Number(row.total_reps), 0),
   };
+}
+
+const LAST_SET_SPLIT_SQL = `
+SELECT s.side IS NOT NULL AS split
+FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
+JOIN workouts w ON w.id = e.workout_id
+JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
+WHERE e.owner_id = ?
+  AND e.exercise_id = ?
+  AND +w.owner_id = ?
+  AND s.completed_at IS NOT NULL
+ORDER BY w.started_at_ms DESC, w.id DESC, e.position DESC, e.id DESC,
+  s.position DESC, s.id DESC
+LIMIT 1`;
+
+/**
+ * True when the owner's last logged set of an exercise was a split one. The
+ * next workout then starts it split, so there's no setting to find.
+ *
+ * Call it inside the transaction that creates the entry, before creating it.
+ */
+export async function readLastSetWasSplit(
+  db: SqlDatabase,
+  options: { ownerId: Uuid; exerciseId: Uuid },
+): Promise<boolean> {
+  const { ownerId, exerciseId } = options;
+  const row = await db.get<{ split: number }>(LAST_SET_SPLIT_SQL, [
+    ownerId,
+    exerciseId,
+    ownerId,
+  ]);
+  return Number(row?.split ?? 0) === 1;
 }
 
 const LAST_ENTRY_SIDES_SQL = `

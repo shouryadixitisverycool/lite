@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { LIBRARY_EXERCISES } from "../library/catalog.ts";
 import type { ExerciseKind, PrKind, Uuid } from "../protocol/types.ts";
 import { MemorySyncStore } from "../sync/memory-store.ts";
-import { createLocalWriter, type StoredWorkoutSet } from "../sync/store.ts";
+import {
+  createLocalWriter,
+  EVEN_SET,
+  type StoredWorkoutSet,
+} from "../sync/store.ts";
 import { S, SAM, seedWorkout } from "../watch/test-helpers.ts";
 import {
   fillFromPrevious,
@@ -28,7 +32,14 @@ function stubLookup(bySetNumber: Record<number, Partial<PreviousPerformance>>) {
     for (const q of queries) {
       const p = bySetNumber[q.setNumber];
       if (p) {
-        out.set(q.setId, { weightG: null, reps: null, durationS: null, ...p });
+        out.set(q.setId, {
+          ...EVEN_SET,
+          weightG: null,
+          reps: null,
+          completedAt: null,
+          durationS: null,
+          ...p,
+        });
       }
     }
     return out;
@@ -314,7 +325,12 @@ describe("planCompletions", () => {
       t.actions.planCompletions(
         tx,
         t.fx.workoutId,
-        sets.map((set, i) => ({ set, exerciseId, setNumber: i + 1 })),
+        sets.map((set, i) => ({
+          set,
+          side: null,
+          exerciseId,
+          setNumber: i + 1,
+        })),
       ),
     );
     expect(t.calls).toHaveLength(1);
@@ -354,6 +370,7 @@ describe("planCompletions", () => {
       t.actions.planCompletions(tx, t.fx.workoutId, [
         {
           set: t.row(0) as StoredWorkoutSet,
+          side: null,
           exerciseId: t.fx.exerciseIds[0] as Uuid,
           setNumber: 1,
         },

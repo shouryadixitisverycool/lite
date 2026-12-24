@@ -3,6 +3,7 @@ import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
 import type { Uuid } from "../protocol/types.ts";
 import { selectFriendActivity } from "../sync/activity.ts";
 import type { StoredCustomExercise, StoredWorkoutSet } from "../sync/store.ts";
+import { lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase } from "./driver.ts";
 import {
   LOOKUP_CHUNK_SIZE,
@@ -172,8 +173,9 @@ export async function readFriendBodies(
     let set: StoredWorkoutSet | null = null;
     let atMs = Number.NEGATIVE_INFINITY;
     for (const s of live.sets) {
-      if (s.completedAt === null || !entries.has(s.entryId)) continue;
-      const ms = Date.parse(s.completedAt);
+      const loggedAt = lastLoggedAt(s);
+      if (loggedAt === null || !entries.has(s.entryId)) continue;
+      const ms = Date.parse(loggedAt);
       if (set && !(ms > atMs || (ms === atMs && s.id > set.id))) continue;
       set = s;
       atMs = ms;

@@ -10,11 +10,19 @@ import {
 import type { DetectPrKinds } from "../workout/set-actions.ts";
 import type { SqlDatabase } from "./driver.ts";
 import { workoutCodec } from "./rows.ts";
+import {
+  betterSideSql,
+  SET_REPS_SQL,
+  SPLIT_VOLUME_SQL,
+  scaledOneRmSql,
+} from "./volume.ts";
 
 type PriorPrBestsRow = {
   max_weight_g: number | null;
   max_scaled_one_rm: number | null;
   max_volume: number | null;
+  max_both_sides_volume: number | null;
+  has_split_set: number | null;
   max_reps: number | null;
   max_duration_s: number | null;
   max_distance_m: number | null;
@@ -29,15 +37,11 @@ type PriorPrBestsRow = {
 // or `workouts_owner_*` over `exercise_entries_owner_exercise` -> PK -> `sets_entry`.
 const SELECT_MAX_PROJECTION = `
 SELECT
-  MAX(CASE WHEN s.weight_g > 0 THEN s.weight_g END) AS max_weight_g,
+  MAX(${betterSideSql((w) => `CASE WHEN ${w} > 0 THEN ${w} END`)}) AS max_weight_g,
+  MAX(${betterSideSql(scaledOneRmSql)}) AS max_scaled_one_rm,
   MAX(
     CASE
-      WHEN s.weight_g > 0 AND s.reps > 0 THEN
-        CASE WHEN s.reps = 1 THEN s.weight_g * 30 ELSE s.weight_g * (30 + s.reps) END
-    END
-  ) AS max_scaled_one_rm,
-  MAX(
-    CASE
+      WHEN s.side IS NOT NULL THEN NULLIF(${SPLIT_VOLUME_SQL}, 0)
       WHEN s.weight_g > 0 AND s.reps > 0 THEN
         s.weight_g * s.reps * COALESCE(
           e.sides,
@@ -47,7 +51,14 @@ SELECT
         )
     END
   ) AS max_volume,
-  MAX(CASE WHEN s.reps > 0 THEN s.reps END) AS max_reps,
+  MAX(
+    CASE
+      WHEN s.side IS NOT NULL THEN NULLIF(${SPLIT_VOLUME_SQL}, 0)
+      WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps * 2
+    END
+  ) AS max_both_sides_volume,
+  MAX(s.side IS NOT NULL) AS has_split_set,
+  MAX(${SET_REPS_SQL}) AS max_reps,
   MAX(CASE WHEN s.duration_s > 0 THEN s.duration_s END) AS max_duration_s,
   MAX(CASE WHEN s.distance_m > 0 THEN s.distance_m END) AS max_distance_m
 FROM exercise_entries e
@@ -135,6 +146,8 @@ export async function readPriorExercisePrBests(
     reps: numOrNull(row.max_reps),
     duration: numOrNull(row.max_duration_s),
     distance: numOrNull(row.max_distance_m),
+    bothSidesVolume: numOrNull(row.max_both_sides_volume),
+    hasSplitSet: Number(row.has_split_set ?? 0) === 1,
   };
 }
 

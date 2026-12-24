@@ -15,7 +15,13 @@ import {
   readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
 } from "../sqlite/pr-history.ts";
-import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
+import type {
+  LocalWriter,
+  StoredCustomExercise,
+  StoredExerciseEntry,
+  StoredWorkoutSet,
+  SyncStoreTx,
+} from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
 import {
   type LoadExerciseWorkoutsFrom,
@@ -32,6 +38,18 @@ import {
   type LookupPreviousPerformance,
   planSetCompletion,
 } from "./previous-performance.ts";
+import {
+  assertSideOf,
+  chooseSides,
+  editSide,
+  hasTwoSides,
+  isAnySideLogged,
+  isSplit,
+  logSide,
+  readSide,
+  type SideChoice,
+  type SideName,
+} from "./split-sets.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
   "normal",
@@ -162,7 +180,7 @@ export async function discardWorkout(
   const affectedExerciseIds = new Set<Uuid>();
   for (const set of sets) {
     if (set.ownerId !== ownerId) continue;
-    if (set.completedAt === null || set.type === "warmup") continue;
+    if (!isAnySideLogged(set) || set.type === "warmup") continue;
     const exerciseId = exerciseByEntry.get(set.entryId);
     if (exerciseId !== undefined) {
       affectedExerciseIds.add(exerciseId);
@@ -236,9 +254,7 @@ export async function removeExerciseEntry(
   const entrySets = await tx.listSetsByEntry(entryId);
   const hadPrEligibleSet = entrySets.some(
     (set) =>
-      set.ownerId === ownerId &&
-      set.completedAt !== null &&
-      set.type !== "warmup",
+      set.ownerId === ownerId && isAnySideLogged(set) && set.type !== "warmup",
   );
 
   await writer.deleteRow(tx, "exerciseEntry", entryId);
@@ -570,7 +586,7 @@ export async function deleteSet(
 
   const entry = await tx.getEntry(set.entryId);
   const wasPrEligible =
-    set.completedAt !== null && set.type !== "warmup" && entry !== null;
+    isAnySideLogged(set) && set.type !== "warmup" && entry !== null;
 
   await writer.deleteRow(tx, "set", setId);
 
@@ -662,9 +678,116 @@ export async function setSetType(
   };
 }
 
+export interface ChooseSetSidesOptions {
+  ownerId: Uuid;
+  setId: Uuid;
+  choice: SideChoice;
+}
+
+export interface ChooseSetSidesResult {
+  /** The sets that changed, this one first. */
+  updatedSetIds: Uuid[];
+  /** True when this split also turned the entry to x2. */
+  turnedToBothSides: boolean;
+}
+
+/**
+ * What an entry's `sides` becomes when its first set is split: x2, since the
+ * work is on both sides. Undefined leaves it alone. Records don't depend on
+ * it, because they compare split sets on both sides either way.
+ */
+function sidesAfterFirstSplit(
+  entry: StoredExerciseEntry,
+  sets: readonly StoredWorkoutSet[],
+  customExercises: readonly StoredCustomExercise[],
+): Sides | null | undefined {
+  if (sets.some(hasTwoSides)) return undefined;
+  if (resolveEffectiveSides(entry, customExercises) === 2) return undefined;
+  // Null when the exercise's own default is x2, so a later change to it counts.
+  const byDefault = resolveEffectiveSides(
+    { ...entry, sides: null },
+    customExercises,
+  );
+  return byDefault === 2 ? null : 2;
+}
+
+/**
+ * Splits a set into left and right, joins it, or makes it left only or right
+ * only. Splitting and joining also change the entry's later sets that have
+ * nothing logged, so the exercise keeps alternating or stops. Later sets with
+ * only one side stay as they are.
+ *
+ * The first split on a x1 entry turns it to x2 (see `sidesAfterFirstSplit`).
+ * Throws `SideLoggedError`, and writes nothing, when the change would lose a
+ * logged side.
+ */
+export async function chooseSetSides(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  options: ChooseSetSidesOptions,
+): Promise<ChooseSetSidesResult> {
+  const { ownerId, setId, choice } = options;
+  const set = await tx.getSet(setId);
+  if (!set) {
+    throw new Error(`Set ${setId} not found locally`);
+  }
+  assertOwned("set", set.ownerId, ownerId);
+  const entry = await tx.getEntry(set.entryId);
+  if (!entry) {
+    throw new Error(`ExerciseEntry ${set.entryId} not found locally`);
+  }
+  const sets = (await tx.listSetsByEntry(entry.id)).sort(compareByPosition);
+
+  const targets = [set];
+  if (choice === "both" || choice === "even") {
+    const later = sets.slice(sets.findIndex((s) => s.id === setId) + 1);
+    targets.push(
+      ...later.filter(
+        (s) =>
+          !isAnySideLogged(s) &&
+          (choice === "both" ? !isSplit(s) : hasTwoSides(s)),
+      ),
+    );
+  }
+
+  // Works out every patch first, so a refused one leaves nothing written.
+  const patches = targets.map((target) => ({
+    target,
+    patch: chooseSides(target, choice),
+  }));
+  const updatedSetIds: Uuid[] = [];
+  for (const { target, patch } of patches) {
+    if (Object.keys(patch).length === 0) continue;
+    await patchSetAndRecomputeExercisePrs(tx, writer, target, {
+      patch,
+      ...createPrLoaders(db),
+    });
+    updatedSetIds.push(target.id);
+  }
+
+  let turnedToBothSides = false;
+  if (choice === "both") {
+    const custom = await tx.getCustomExercise(entry.exerciseId);
+    const sides = sidesAfterFirstSplit(entry, sets, custom ? [custom] : []);
+    if (sides !== undefined) {
+      await updateExerciseEntryMeta(tx, writer, {
+        ownerId,
+        entryId: entry.id,
+        sides,
+        db,
+      });
+      turnedToBothSides = true;
+    }
+  }
+  return { updatedSetIds, turnedToBothSides };
+}
+
 export interface CompleteSetReturningPrsOptions {
   ownerId: Uuid;
   setId: Uuid;
+  /** The side to log. A split set needs one, and `weightG` and `reps` are that side's. */
+  side?: SideName | null | undefined;
   completedAt: Timestamp;
   /** Optional field overrides written atomically with `completedAt` (e.g., filled previous-performance hints). */
   weightG?: number | null | undefined;
@@ -696,7 +819,8 @@ export interface CompleteSetReturningPrsResult {
  *
  * Idempotent on already-completed sets: preserves the existing `completedAt`
  * (so retries/double-taps never shift same-workout PR order) and writes no
- * outbox op when no override fields changed.
+ * outbox op when no override fields changed. On a split set that holds for the
+ * side it logs.
  */
 export async function completeSetReturningPrs(
   tx: SyncStoreTx,
@@ -705,31 +829,37 @@ export async function completeSetReturningPrs(
   options: CompleteSetReturningPrsOptions,
 ): Promise<CompleteSetReturningPrsResult> {
   const { ownerId, setId, completedAt, lookupPreviousPerformance } = options;
+  const side = options.side ?? null;
   const set = await tx.getSet(setId);
   if (!set) {
     throw new Error(`Set ${setId} not found locally`);
   }
   assertOwned("set", set.ownerId, ownerId);
+  assertSideOf(set, side);
+  const own = (side === null ? null : readSide(set, side)) ?? set;
 
   let values: FillableValues = {
-    weightG: options.weightG !== undefined ? options.weightG : set.weightG,
-    reps: options.reps !== undefined ? options.reps : set.reps,
+    weightG: options.weightG !== undefined ? options.weightG : own.weightG,
+    reps: options.reps !== undefined ? options.reps : own.reps,
     durationS:
       options.durationS !== undefined ? options.durationS : set.durationS,
   };
-  if (set.completedAt === null && lookupPreviousPerformance !== undefined) {
+  if (own.completedAt === null && lookupPreviousPerformance !== undefined) {
     values = await planSetCompletion(
       lookupPreviousPerformance,
       tx,
       set,
+      side,
       values,
     );
   }
   const { weightG, reps, durationS } = values;
 
-  const fieldPatch: Omit<SetPatch, "prKinds" | "completedAt"> = {
-    ...(weightG !== set.weightG ? { weightG } : {}),
-    ...(reps !== set.reps ? { reps } : {}),
+  const lift = {
+    ...(weightG !== own.weightG ? { weightG } : {}),
+    ...(reps !== own.reps ? { reps } : {}),
+  };
+  const otherFields: SetPatch = {
     ...(durationS !== set.durationS ? { durationS } : {}),
     ...(options.distanceM !== undefined && options.distanceM !== set.distanceM
       ? { distanceM: options.distanceM }
@@ -739,7 +869,13 @@ export async function completeSetReturningPrs(
       : {}),
   };
 
-  if (set.completedAt !== null) {
+  if (own.completedAt !== null) {
+    const fieldPatch: SetPatch = {
+      ...(side === null || Object.keys(lift).length === 0
+        ? lift
+        : editSide(set, side, lift)),
+      ...otherFields,
+    };
     if (Object.keys(fieldPatch).length === 0) {
       return {
         completed: true,
@@ -762,9 +898,11 @@ export async function completeSetReturningPrs(
     };
   }
 
-  const patch: Omit<SetPatch, "prKinds"> = {
-    completedAt,
-    ...fieldPatch,
+  const patch: SetPatch = {
+    ...(side === null
+      ? { completedAt, ...lift }
+      : logSide(set, side, { weightG, reps, completedAt })),
+    ...otherFields,
   };
 
   const earnedPrKinds = await patchSetAndRecomputeExercisePrs(tx, writer, set, {

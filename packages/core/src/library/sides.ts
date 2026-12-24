@@ -1,6 +1,6 @@
 import { normalizeSides } from "../protocol/sides.ts";
 import type { Sides, Uuid } from "../protocol/types.ts";
-import type { StoredWorkoutSet } from "../sync/store.ts";
+import { isSplit, liftsOf, type SplitFields } from "../workout/split-sets.ts";
 import {
   type CustomExerciseLookup,
   findCustomExercise,
@@ -51,13 +51,17 @@ export function resolveEffectiveSides(
 
 /**
  * One set's volume in gram-reps: weight x reps x sides, or 0 unless weight and
- * reps are both positive. Doesn't check whether the set is completed.
+ * reps are both positive. A split set is what its logged sides add up to, and
+ * `sides` doesn't multiply it. Doesn't check whether the set is completed.
  */
 export function setVolumeG(
-  set: Pick<StoredWorkoutSet, "weightG" | "reps">,
+  set: Omit<SplitFields, "completedAt">,
   sides: Sides,
 ): number {
-  const { weightG, reps } = set;
-  if (weightG === null || weightG <= 0 || reps === null || reps <= 0) return 0;
-  return weightG * reps * sides;
+  let volume = 0;
+  for (const { weightG, reps } of liftsOf(set)) {
+    if (weightG !== null && weightG > 0 && reps !== null && reps > 0)
+      volume += weightG * reps;
+  }
+  return isSplit(set) ? volume : volume * sides;
 }

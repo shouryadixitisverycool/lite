@@ -3,11 +3,13 @@ import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { readAchievementsEarnedByWorkout } from "../sqlite/achievements.ts";
 import type { SqliteSyncStore } from "../sqlite/sqlite-store.ts";
 import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
+import { closeOpenSide, isAnySideLogged } from "./split-sets.ts";
 
 /**
- * Finishes a workout (decision 11): deletes every incomplete set, then writes
- * `finishedAt`. Returns false, and writes nothing, when it already was
- * finished (a double tap, a retry).
+ * Finishes a workout (decision 11): deletes every set with nothing logged,
+ * drops the open side of a half-done one, then writes `finishedAt`. Returns
+ * false, and writes nothing, when it already was finished (a double tap, a
+ * retry).
  */
 export async function finishWorkout(
   tx: SyncStoreTx,
@@ -17,11 +19,25 @@ export async function finishWorkout(
 ): Promise<boolean> {
   const workout = await tx.getWorkout(workoutId);
   if (workout?.finishedAt) return false;
-  for (const set of await tx.listSetsByWorkout(workoutId)) {
-    if (set.completedAt === null) await writer.deleteRow(tx, "set", set.id);
-  }
+  await dropOpenSets(tx, writer, workoutId);
   await writer.patchWorkout(tx, workoutId, { finishedAt });
   return true;
+}
+
+/** Leaves only what was logged in a workout, for a finish. */
+export async function dropOpenSets(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  workoutId: Uuid,
+): Promise<void> {
+  for (const set of await tx.listSetsByWorkout(workoutId)) {
+    if (!isAnySideLogged(set)) {
+      await writer.deleteRow(tx, "set", set.id);
+      continue;
+    }
+    const patch = closeOpenSide(set);
+    if (patch !== null) await writer.patchSet(tx, set.id, patch);
+  }
 }
 
 export interface FinishWorkoutOptions {

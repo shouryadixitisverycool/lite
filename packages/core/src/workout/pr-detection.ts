@@ -16,6 +16,14 @@ import type {
 } from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
 import type { DetectPrKinds } from "./set-actions.ts";
+import {
+  applySidePatch,
+  isAnySideLogged,
+  isSplit,
+  lastLoggedAt,
+  liftsOf,
+  type SplitFields,
+} from "./split-sets.ts";
 
 /**
  * Canonical deterministic order for `prKinds` returned by PR detection and
@@ -38,7 +46,16 @@ export const PR_KIND_ORDER = [
  * (`reps === 1 ? weightG * 30 : weightG * (30 + reps)`) so integer gram/rep
  * comparisons avoid IEEE-754 float noise on ties.
  */
-export type ExercisePrBests = Record<PrKind, number | null>;
+export interface ExercisePrBests extends Record<PrKind, number | null> {
+  /**
+   * The best volume with every even set counted on both sides, whatever its
+   * entry's `sides` says. It replaces `volume` once a split set is involved,
+   * because a split 20 x 8 is 320 kg and the same work even can be stored as
+   * 160.
+   */
+  bothSidesVolume: number | null;
+  hasSplitSet: boolean;
+}
 
 export interface PriorExercisePrQuery {
   ownerId: Uuid;
@@ -123,10 +140,8 @@ export interface PatchSetAndRecomputeExercisePrsOptions {
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
 }
 
-type SetMetricInput = Pick<
-  StoredWorkoutSet,
-  "weightG" | "reps" | "durationS" | "distanceM"
->;
+type SetMetricInput = Omit<SplitFields, "completedAt"> &
+  Pick<StoredWorkoutSet, "durationS" | "distanceM">;
 
 /**
  * Exact `30_000 * epley1RM(weightG / 1000, reps)` scaling of
@@ -147,6 +162,8 @@ export function emptyExercisePrBests(): ExercisePrBests {
     reps: null,
     duration: null,
     distance: null,
+    bothSidesVolume: null,
+    hasSplitSet: false,
   };
 }
 
@@ -169,32 +186,47 @@ async function loadDefaultSides(
   return defaultSidesFrom(exerciseId, custom?.sides);
 }
 
-/** Only volume uses `sides`. Weight, reps and e1RM compare as entered. */
-function extractMetrics(set: SetMetricInput, sides: Sides): ExercisePrBests {
-  const weight = set.weightG !== null && set.weightG > 0 ? set.weightG : null;
-  const reps = set.reps !== null && set.reps > 0 ? set.reps : null;
-  const volume = setVolumeG(set, sides) || null;
-  const oneRm =
-    weight !== null && reps !== null ? scaledEpley1RM(weight, reps) : null;
-  const duration =
-    set.durationS !== null && set.durationS > 0 ? set.durationS : null;
-  const distance =
-    set.distanceM !== null && set.distanceM > 0 ? set.distanceM : null;
-  return { weight, oneRm, volume, reps, duration, distance };
+/**
+ * What one logged set can hold a record for. Only volume uses `sides`. Weight,
+ * reps and e1RM compare as entered, each from the better side of a split set.
+ */
+export function setPrMetrics(
+  set: SetMetricInput,
+  sides: Sides,
+): ExercisePrBests {
+  const best = emptyExercisePrBests();
+  const raise = (kind: "weight" | "oneRm" | "reps", value: number) => {
+    best[kind] = Math.max(best[kind] ?? 0, value);
+  };
+  for (const { weightG, reps } of liftsOf(set)) {
+    const hasWeight = weightG !== null && weightG > 0;
+    const hasReps = reps !== null && reps > 0;
+    if (hasWeight) raise("weight", weightG);
+    if (hasReps) raise("reps", reps);
+    if (hasWeight && hasReps) raise("oneRm", scaledEpley1RM(weightG, reps));
+  }
+  best.volume = setVolumeG(set, sides) || null;
+  best.bothSidesVolume = setVolumeG(set, 2) || null;
+  best.hasSplitSet = isSplit(set);
+  if (set.durationS !== null && set.durationS > 0)
+    best.duration = set.durationS;
+  if (set.distanceM !== null && set.distanceM > 0)
+    best.distance = set.distanceM;
+  return best;
 }
 
-function hasAnyPositiveMetric(metrics: ExercisePrBests): boolean {
+export function hasAnyPositiveMetric(metrics: ExercisePrBests): boolean {
   for (const kind of PR_KIND_ORDER) {
     if (metrics[kind] !== null) return true;
   }
   return false;
 }
 
-function mergeMetricsIntoBest(
+export function mergeMetricsIntoBest(
   best: ExercisePrBests,
   metrics: ExercisePrBests,
 ): void {
-  for (const kind of PR_KIND_ORDER) {
+  for (const kind of [...PR_KIND_ORDER, "bothSidesVolume"] as const) {
     const value = metrics[kind];
     if (value === null) continue;
     const prev = best[kind];
@@ -202,16 +234,24 @@ function mergeMetricsIntoBest(
       best[kind] = value;
     }
   }
+  best.hasSplitSet ||= metrics.hasSplitSet;
 }
 
-function computePrKindsFromMetrics(
+/**
+ * The records `metrics` sets over `bestPrior`, in canonical order. Once either
+ * has a split set, volume compares both sides with both sides.
+ */
+export function computePrKindsFromMetrics(
   metrics: ExercisePrBests,
   bestPrior: ExercisePrBests,
 ): PrKind[] {
+  const volume =
+    metrics.hasSplitSet || bestPrior.hasSplitSet ? "bothSidesVolume" : "volume";
   const prs: PrKind[] = [];
   for (const kind of PR_KIND_ORDER) {
-    const value = metrics[kind];
-    const prior = bestPrior[kind];
+    const measure = kind === "volume" ? volume : kind;
+    const value = metrics[measure];
+    const prior = bestPrior[measure];
     if (value !== null && prior !== null && value - prior > 1e-9) {
       prs.push(kind);
     }
@@ -224,7 +264,7 @@ function computePrKindsFromMetrics(
  * representations of the same instant compare equal (`0`). Unparseable
  * timestamps sort after valid ones and fall back to string comparison.
  */
-function compareTimestamps(a: Timestamp, b: Timestamp): number {
+export function compareTimestamps(a: Timestamp, b: Timestamp): number {
   const msA = Date.parse(a);
   const msB = Date.parse(b);
   const validA = Number.isFinite(msA);
@@ -255,8 +295,8 @@ function compareSameWorkoutSets(
   bEntry: StoredExerciseEntry,
 ): number {
   const timeCmp = compareTimestamps(
-    aSet.completedAt as Timestamp,
-    bSet.completedAt as Timestamp,
+    lastLoggedAt(aSet) as Timestamp,
+    lastLoggedAt(bSet) as Timestamp,
   );
   if (timeCmp !== 0) return timeCmp;
   const entryCmp = compareByPosition(aEntry, bEntry);
@@ -265,7 +305,7 @@ function compareSameWorkoutSets(
 }
 
 function isPrEligible(set: StoredWorkoutSet): boolean {
-  return set.completedAt !== null && set.type !== "warmup";
+  return isAnySideLogged(set) && set.type !== "warmup";
 }
 
 /**
@@ -316,7 +356,7 @@ async function loadPriorExercisePrBestsFromTx(
         if (!isPrEligible(candidate)) continue;
         mergeMetricsIntoBest(
           bestPrior,
-          extractMetrics(candidate, matchingEntry.sides ?? defaultSides),
+          setPrMetrics(candidate, matchingEntry.sides ?? defaultSides),
         );
       }
     }
@@ -410,7 +450,7 @@ async function recomputeLaterExerciseWorkouts(
     for (const { set, entry } of eligible) {
       mergeMetricsIntoBest(
         committedBest,
-        extractMetrics(set, entry.sides ?? defaultSides),
+        setPrMetrics(set, entry.sides ?? defaultSides),
       );
     }
   }
@@ -455,7 +495,7 @@ async function recomputeLaterExerciseWorkouts(
       );
       const runningBest = cloneBestMetrics(committedBest);
       for (const { set, entry } of eligible) {
-        const metrics = extractMetrics(set, entry.sides ?? defaultSides);
+        const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
         const expected = computePrKindsFromMetrics(metrics, runningBest);
         mergeMetricsIntoBest(runningBest, metrics);
         mergeMetricsIntoBest(groupBest, metrics);
@@ -483,12 +523,12 @@ export async function detectPrKindsWithPriorBest(
   priorWorkoutBest: ExercisePrBests,
 ): Promise<PrKind[]> {
   if (!isPrEligible(set)) return [];
-  if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
+  if (!hasAnyPositiveMetric(setPrMetrics(set, 1))) return [];
 
   const entry = await tx.getEntry(set.entryId);
   if (!entry) return [];
   const defaultSides = await loadDefaultSides(tx, entry.exerciseId);
-  const targetMetrics = extractMetrics(set, entry.sides ?? defaultSides);
+  const targetMetrics = setPrMetrics(set, entry.sides ?? defaultSides);
 
   const bestPrior = cloneBestMetrics(priorWorkoutBest);
   const workoutEntries = await tx.listEntriesByWorkout(set.workoutId);
@@ -507,7 +547,7 @@ export async function detectPrKindsWithPriorBest(
       }
       mergeMetricsIntoBest(
         bestPrior,
-        extractMetrics(candidate, matchingEntry.sides ?? defaultSides),
+        setPrMetrics(candidate, matchingEntry.sides ?? defaultSides),
       );
     }
   }
@@ -527,7 +567,7 @@ export function createPrDetector(
 
   return async (tx: SyncStoreTx, set: StoredWorkoutSet): Promise<PrKind[]> => {
     if (!isPrEligible(set)) return [];
-    if (!hasAnyPositiveMetric(extractMetrics(set, 1))) return [];
+    if (!hasAnyPositiveMetric(setPrMetrics(set, 1))) return [];
 
     const [entry, workout] = await Promise.all([
       tx.getEntry(set.entryId),
@@ -555,10 +595,13 @@ export function createPrDetector(
  * - A metric is evaluated only when its required field(s) are strictly `> 0`:
  *   - `"weight"`: `weightG`
  *   - `"oneRm"`: Epley estimated 1RM from `weightG` and `reps`
- *   - `"volume"`: `weightG * reps * sides` (see `resolveEffectiveSides`)
+ *   - `"volume"`: `weightG * reps * sides` (see `resolveEffectiveSides`), or
+ *     left plus right for a split set (see `ExercisePrBests.bothSidesVolume`)
  *   - `"reps"`: `reps`
  *   - `"duration"`: `durationS`
  *   - `"distance"`: `distanceM`
+ * - A split set counts the better side for weight, reps and 1RM. With one side
+ *   open, only the logged one counts.
  * - First-ever baseline rule: a metric requires at least one prior completed
  *   non-warmup set for that exercise with a positive value for that metric
  *   (you must beat a previous record, not an empty history). Ties do not count;
@@ -569,7 +612,7 @@ export function createPrDetector(
  *      the same `startedAt` do not see each other's sets, per
  *      `docs/sync/import.md`).
  *   2. Earlier completed non-warmup sets of the same exercise in the same
- *      workout, ordered by `completedAt`, then `(entry.position, entry.id)`,
+ *      workout, ordered by when they were last logged, then `(entry.position, entry.id)`,
  *      then `(set.position, set.id)`, excluding `set.id` itself.
  *
  * Returned kinds are ordered canonically by {@link PR_KIND_ORDER}.
@@ -625,7 +668,7 @@ export async function recomputeWorkoutExercisePrs(
   );
 
   for (const { set, entry } of eligible) {
-    const metrics = extractMetrics(set, entry.sides ?? defaultSides);
+    const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, priorBest);
     mergeMetricsIntoBest(priorBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
@@ -701,7 +744,7 @@ export async function recomputeExercisePrsFromWorkout(
     compareSameWorkoutSets(a.set, a.entry, b.set, b.entry),
   );
   for (const { set, entry } of eligible) {
-    const metrics = extractMetrics(set, entry.sides ?? defaultSides);
+    const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, runningBest);
     mergeMetricsIntoBest(runningBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
@@ -834,17 +877,12 @@ export async function patchSetAndRecomputeExercisePrs(
   const { patch } = options;
   const alwaysIncludePrKinds = options.alwaysIncludePrKinds ?? false;
   const updatedSet: StoredWorkoutSet = {
-    ...set,
+    ...applySidePatch(set, patch),
     ...(patch.position !== undefined ? { position: patch.position } : {}),
     ...(patch.type !== undefined ? { type: patch.type } : {}),
-    ...(patch.weightG !== undefined ? { weightG: patch.weightG } : {}),
-    ...(patch.reps !== undefined ? { reps: patch.reps } : {}),
     ...(patch.durationS !== undefined ? { durationS: patch.durationS } : {}),
     ...(patch.distanceM !== undefined ? { distanceM: patch.distanceM } : {}),
     ...(patch.rpe !== undefined ? { rpe: patch.rpe } : {}),
-    ...(patch.completedAt !== undefined
-      ? { completedAt: patch.completedAt }
-      : {}),
   };
 
   // Editing an incomplete set that stays incomplete, or a warmup that stays a
@@ -937,7 +975,7 @@ export async function patchSetAndRecomputeExercisePrs(
   }
 
   for (const { set: current, entry: currentEntry } of eligible) {
-    const metrics = extractMetrics(current, currentEntry.sides ?? defaultSides);
+    const metrics = setPrMetrics(current, currentEntry.sides ?? defaultSides);
     const expected = computePrKindsFromMetrics(metrics, runningBest);
     mergeMetricsIntoBest(runningBest, metrics);
     if (current.id === set.id) {
@@ -1064,7 +1102,7 @@ export async function recomputeAllPrs(
         }
 
         for (const { set, entry } of items) {
-          const metrics = extractMetrics(set, entry.sides ?? defaultSides);
+          const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
           const expected = computePrKindsFromMetrics(metrics, runningBest);
           mergeMetricsIntoBest(runningBest, metrics);
           mergeMetricsIntoBest(groupBest, metrics);

@@ -17,7 +17,8 @@ import {
   selectFriendActivity,
 } from "../sync/activity.ts";
 import type { StoredWorkout } from "../sync/store.ts";
-import type { SqlDatabase } from "./driver.ts";
+import { betterLift } from "../workout/split-sets.ts";
+import type { SqlDatabase, SqlRow } from "./driver.ts";
 import {
   type FriendPrSet,
   type FriendWorkoutSummary,
@@ -34,8 +35,13 @@ import {
   shownReactions,
   summarizeWorkoutsBatch,
 } from "./friends-internal.ts";
-import { selectSql, workoutCodec } from "./rows.ts";
-import { readFinishedSetTotals } from "./volume.ts";
+import {
+  SPLIT_COLUMNS_SQL,
+  selectSql,
+  splitFieldsOf,
+  workoutCodec,
+} from "./rows.ts";
+import { BEST_LIFT_KEY_SQL, readFinishedSetTotals } from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // 1970-01-05 (UTC day index 4) was a Monday, so subtracting 4 aligns every
@@ -385,14 +391,11 @@ export async function readFriendWorkouts(
   return readFriendWorkoutsUnchecked(db, options);
 }
 
-interface TopExercisePrRow {
+interface TopExercisePrRow extends SqlRow {
   exercise_id: string;
   set_id: string;
   workout_id: string;
-  weight_g: number;
-  reps: number;
   completed_at: string;
-  [column: string]: unknown;
 }
 
 interface TopExerciseTimeRow {
@@ -578,14 +581,11 @@ export async function readFriendProfile(
              e.exercise_id,
              s.id AS set_id,
              w.id AS workout_id,
-             s.weight_g,
-             s.reps,
-             s.completed_at,
+             ${SPLIT_COLUMNS_SQL},
              MAX(
                printf(
-                 '%015d:%012d:%d:%013d:%s',
-                 CASE WHEN s.reps = 1 THEN s.weight_g * 30 ELSE s.weight_g * (30 + s.reps) END,
-                 s.weight_g,
+                 '%019d:%d:%013d:%s',
+                 ${BEST_LIFT_KEY_SQL},
                  CASE WHEN s.completed_at_ms IS NULL THEN 0 ELSE 1 END,
                  CASE
                    WHEN s.completed_at_ms IS NULL THEN 0
@@ -605,8 +605,7 @@ export async function readFriendProfile(
              AND +s.workout_id = w.id
              AND s.completed_at IS NOT NULL
              AND s.type != 'warmup'
-             AND s.weight_g > 0
-             AND s.reps > 0
+             AND ${BEST_LIFT_KEY_SQL} IS NOT NULL
            GROUP BY e.exercise_id
            ORDER BY rank_key DESC, e.exercise_id ASC
            LIMIT ?`,
@@ -687,8 +686,9 @@ export async function readFriendProfile(
 
   const topExercisePrs: FriendExercisePr[] = topPrRows.map((row) => {
     const exerciseId = String(row.exercise_id);
-    const weightG = Number(row.weight_g);
-    const reps = Number(row.reps);
+    const lift = betterLift(splitFieldsOf(row));
+    const weightG = Number(lift.weightG);
+    const reps = Number(lift.reps);
     return {
       exerciseId,
       exerciseName: resolveExerciseName(exerciseId, customExerciseNames),
@@ -827,7 +827,7 @@ export async function readRecentFriendActivity(
   };
 }
 
-interface IncomingReactionRow {
+interface IncomingReactionRow extends SqlRow {
   reaction_id: string;
   reactor_id: string;
   reaction_updated_at: string | null;
@@ -838,12 +838,9 @@ interface IncomingReactionRow {
   set_id: string;
   exercise_id: string;
   custom_exercise_name: string | null;
-  weight_g: number | null;
-  reps: number | null;
   duration_s: number | null;
   distance_m: number | null;
   pr_kinds_json: string;
-  [column: string]: unknown;
 }
 
 function parsePrKinds(raw: unknown): OpenString<PrKind>[] {
@@ -888,8 +885,7 @@ export async function readIncomingReactions(
        s.id AS set_id,
        e.exercise_id AS exercise_id,
        ce.name AS custom_exercise_name,
-       s.weight_g AS weight_g,
-       s.reps AS reps,
+       ${SPLIT_COLUMNS_SQL},
        s.duration_s AS duration_s,
        s.distance_m AS distance_m,
        s.pr_kinds_json AS pr_kinds_json
@@ -932,12 +928,7 @@ export async function readIncomingReactions(
       setId: String(row.set_id),
       exerciseId,
       exerciseName: getLibraryExerciseName(exerciseId) ?? customName,
-      weightG:
-        row.weight_g === null || row.weight_g === undefined
-          ? null
-          : Number(row.weight_g),
-      reps:
-        row.reps === null || row.reps === undefined ? null : Number(row.reps),
+      ...betterLift(splitFieldsOf(row)),
       durationS:
         row.duration_s === null || row.duration_s === undefined
           ? null

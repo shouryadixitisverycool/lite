@@ -19,6 +19,7 @@ import type {
   StoredWorkoutSet,
   SyncErrorEntry,
 } from "../sync/store.ts";
+import type { SplitFields } from "../workout/split-sets.ts";
 import type { SqlRow, SqlValue } from "./driver.ts";
 
 /**
@@ -190,6 +191,23 @@ export const entryCodec: TableCodec<StoredExerciseEntry> = {
   ownerOf: (r) => r.ownerId,
 };
 
+/** The columns of `sets s` that {@link splitFieldsOf} reads. */
+export const SPLIT_COLUMNS_SQL =
+  "s.weight_g, s.reps, s.completed_at, s.side, s.other_weight_g, s.other_reps, s.other_completed_at";
+
+/** Both sides of a set, from a row with {@link SPLIT_COLUMNS_SQL}. */
+export function splitFieldsOf(r: SqlRow): SplitFields {
+  return {
+    weightG: numOrNull(r, "weight_g"),
+    reps: numOrNull(r, "reps"),
+    completedAt: textOrNull(r, "completed_at"),
+    side: normalizeSetSide(textOrNull(r, "side")),
+    otherWeightG: numOrNull(r, "other_weight_g"),
+    otherReps: numOrNull(r, "other_reps"),
+    otherCompletedAt: textOrNull(r, "other_completed_at"),
+  };
+}
+
 export const setCodec: TableCodec<StoredWorkoutSet> = {
   table: "sets",
   columns: [
@@ -241,17 +259,11 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     entryId: text(r, "entry_id"),
     position: num(r, "position"),
     type: text(r, "type"),
-    weightG: numOrNull(r, "weight_g"),
-    reps: numOrNull(r, "reps"),
     durationS: numOrNull(r, "duration_s"),
     distanceM: numOrNull(r, "distance_m"),
     rpe: numOrNull(r, "rpe"),
-    completedAt: textOrNull(r, "completed_at"),
     prKinds: json(r, "pr_kinds_json"),
-    side: normalizeSetSide(textOrNull(r, "side")),
-    otherWeightG: numOrNull(r, "other_weight_g"),
-    otherReps: numOrNull(r, "other_reps"),
-    otherCompletedAt: textOrNull(r, "other_completed_at"),
+    ...splitFieldsOf(r),
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
