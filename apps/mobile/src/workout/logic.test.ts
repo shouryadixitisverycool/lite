@@ -7,6 +7,7 @@ import {
   fillFromHint,
   groupSets,
   hintFor,
+  hintOn,
   lastFor,
   lastGroupFor,
   lastTimeLabel,
@@ -48,6 +49,44 @@ describe("hintFor", () => {
       reps: 8,
     });
     expect(hintFor(1, [], [empty, empty])).toBeNull();
+  });
+});
+
+describe("hintOn", () => {
+  /** Left 20 kg × 8, right 18 kg × 7. */
+  const split = {
+    weightG: 20_000,
+    reps: 8,
+    completedAt: "1",
+    side: "left" as const,
+    otherWeightG: 18_000,
+    otherReps: 7,
+    otherCompletedAt: "2",
+  };
+  const open = {
+    ...done(null, null),
+    completedAt: null,
+    side: "left" as const,
+    otherWeightG: null,
+    otherReps: null,
+    otherCompletedAt: null,
+  };
+  const even = { ...done(16_000, 10), completedAt: "1" };
+
+  it("follows the same side of the set above", () => {
+    expect(hintOn("left", 1, [], [split, open])).toEqual(done(20_000, 8));
+    expect(hintOn("right", 1, [], [split, open])).toEqual(done(18_000, 7));
+  });
+
+  it("follows the same side last time, or an even set for both", () => {
+    expect(hintOn("right", 0, [split], [open])).toEqual(done(18_000, 7));
+    expect(hintOn("left", 0, [even], [open])).toEqual(done(16_000, 10));
+    expect(hintOn("right", 0, [even], [open])).toEqual(done(16_000, 10));
+  });
+
+  it("is hintFor for an even set", () => {
+    const next = { ...done(null, null), completedAt: null };
+    expect(hintOn(null, 1, [], [even, next])).toEqual(done(16_000, 10));
   });
 });
 
@@ -290,6 +329,7 @@ describe("a set and its drops", () => {
       done: 1,
       total: 2,
       toDrop: 1,
+      halfDone: 0,
     });
   });
 
@@ -402,7 +442,11 @@ describe("deckTarget", () => {
 
   it("starts at the first set", () => {
     const entries = [entry("a", null, null), entry("b", null)];
-    expect(deckTarget(entries, null)).toEqual({ entryId: "a", setId: "a1" });
+    expect(deckTarget(entries, null)).toEqual({
+      entryId: "a",
+      setId: "a1",
+      side: null,
+    });
   });
 
   it("keeps a picked set, even a logged one", () => {
@@ -410,6 +454,7 @@ describe("deckTarget", () => {
     expect(deckTarget(entries, { entryId: "b", setId: "b1" })).toEqual({
       entryId: "b",
       setId: "b1",
+      side: null,
     });
   });
 
@@ -418,6 +463,7 @@ describe("deckTarget", () => {
     expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
       entryId: "b",
       setId: "b2",
+      side: null,
     });
   });
 
@@ -427,7 +473,7 @@ describe("deckTarget", () => {
       entry("b", "1", "2"),
       entry("c", null),
     ];
-    const c1 = { entryId: "c", setId: "c1" };
+    const c1 = { entryId: "c", setId: "c1", side: null };
     expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual(c1);
     // The same after reopening the workout, when nothing is picked.
     expect(deckTarget(entries, null)).toEqual(c1);
@@ -444,6 +490,7 @@ describe("deckTarget", () => {
     expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
       entryId: "e",
       setId: "e1",
+      side: null,
     });
   });
 
@@ -454,14 +501,18 @@ describe("deckTarget", () => {
       entry("c", null),
       entry("d", "3"),
     ];
-    const b2 = { entryId: "b", setId: "b2" };
+    const b2 = { entryId: "b", setId: "b2", side: null };
     expect(deckTarget(entries, { entryId: "d", setId: null })).toEqual(b2);
     expect(deckTarget(entries, null)).toEqual(b2);
   });
 
   it("stays in a half-done exercise after reopening, with one skipped above", () => {
     const entries = [entry("a", null), entry("b", "1", null), entry("c", null)];
-    expect(deckTarget(entries, null)).toEqual({ entryId: "b", setId: "b2" });
+    expect(deckTarget(entries, null)).toEqual({
+      entryId: "b",
+      setId: "b2",
+      side: null,
+    });
   });
 
   it("goes on from the last logged set when the picked exercise is gone", () => {
@@ -469,15 +520,21 @@ describe("deckTarget", () => {
     expect(deckTarget(entries, { entryId: "x", setId: null })).toEqual({
       entryId: "c",
       setId: "c1",
+      side: null,
     });
   });
 
   it("stays on the exercise you logged last once every set is done", () => {
     const done = [entry("a", "1", "4"), entry("b", "2", "3")];
-    expect(deckTarget(done, null)).toEqual({ entryId: "a", setId: null });
+    expect(deckTarget(done, null)).toEqual({
+      entryId: "a",
+      setId: null,
+      side: null,
+    });
     expect(deckTarget(done, { entryId: "b", setId: null })).toEqual({
       entryId: "b",
       setId: null,
+      side: null,
     });
   });
 
@@ -486,10 +543,76 @@ describe("deckTarget", () => {
     expect(deckTarget(entries, { entryId: "c", setId: null })).toEqual({
       entryId: "c",
       setId: null,
+      side: null,
     });
   });
 
   it("has nothing to open in an empty workout", () => {
-    expect(deckTarget([], null)).toEqual({ entryId: null, setId: null });
+    expect(deckTarget([], null)).toEqual({
+      entryId: null,
+      setId: null,
+      side: null,
+    });
+  });
+
+  describe("with split sets", () => {
+    const split = (id: string, left: string | null, right: string | null) => ({
+      id,
+      side: "left" as const,
+      completedAt: left,
+      otherCompletedAt: right,
+    });
+    const curls = (...sets: ReturnType<typeof split>[]) => ({ id: "a", sets });
+
+    it("turns to the other side after one, then to the next set", () => {
+      const at = (...sets: ReturnType<typeof split>[]) =>
+        deckTarget([curls(...sets)], { entryId: "a", setId: null });
+      const next = split("a2", null, null);
+      expect(at(split("a1", null, null), next)).toMatchObject({
+        setId: "a1",
+        side: "left",
+      });
+      expect(at(split("a1", "1", null), next)).toMatchObject({
+        setId: "a1",
+        side: "right",
+      });
+      expect(at(split("a1", "1", "2"), next)).toMatchObject({
+        setId: "a2",
+        side: "left",
+      });
+    });
+
+    it("keeps the side you picked", () => {
+      const entries = [curls(split("a1", "1", null))];
+      const focus = { entryId: "a", setId: "a1", side: "left" as const };
+      expect(deckTarget(entries, focus).side).toBe("left");
+      expect(deckTarget(entries, { ...focus, side: null }).side).toBe("right");
+    });
+
+    it("stays in the exercise until both sides are done", () => {
+      const entries = [curls(split("a1", "1", null)), entry("b", null)];
+      expect(deckTarget(entries, null).entryId).toBe("a");
+      entries[0] = curls(split("a1", "1", "2"));
+      expect(deckTarget(entries, null).entryId).toBe("b");
+    });
+  });
+});
+
+describe("progress with split sets", () => {
+  it("counts a set once both sides are done, and keeps a half-done one", () => {
+    const split = (left: string | null, right: string | null) => ({
+      id: "a",
+      type: "normal",
+      side: "left" as const,
+      completedAt: left,
+      otherCompletedAt: right,
+    });
+    const sets = [split("1", "2"), split("3", null), split(null, null)];
+    expect(progress([{ sets }])).toMatchObject({
+      done: 1,
+      total: 3,
+      toDrop: 1,
+      halfDone: 1,
+    });
   });
 });

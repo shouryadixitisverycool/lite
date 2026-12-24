@@ -1,16 +1,27 @@
 import {
+  applySidePatch,
   type ExerciseItem,
   epley1RM,
   formatWeight,
   gramsToUnit,
+  hasTwoSides,
+  logSide,
+  openSides,
   type PrKind,
   RepsMissingError,
   resolveEffectiveSides,
   resolveExercise,
   restSecondsAfter,
+  SetStaysEvenError,
   type SetType,
+  type SideChoice,
+  SideLoggedError,
+  SideMissingError,
+  type SideName,
+  SideNotFoundError,
   type Sides,
   type SyncStoreTx,
+  setReps as setRepsOf,
   startRest,
   TimeMissingError,
   type Uuid,
@@ -18,6 +29,7 @@ import {
 } from "@lite/core";
 import { Stack, useNavigation, usePathname, useRouter } from "expo-router";
 import {
+  type ReactNode,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -84,12 +96,13 @@ import { cleanNotes, workoutEdits } from "./edits";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
+  countDone,
   countLogged,
   deckTarget,
   dropTarget,
   type Focus,
   groupSets,
-  hintFor,
+  hintOn,
   isDrop,
   isWarmup,
   type Lighter,
@@ -106,6 +119,18 @@ import {
   timeHint,
   type WeightReps,
 } from "./logic";
+import {
+  bestSide,
+  isDone,
+  isLogged,
+  nextPart,
+  onSide,
+  type Part,
+  parsePartKey,
+  partKey,
+  partsOf,
+  sideToShow,
+} from "./parts";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepStrip } from "./rep-strip";
@@ -113,6 +138,7 @@ import { RestBar } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
+import { SideSwitch } from "./side-switch";
 import { SidesPill, SidesSheet } from "./sides";
 import { countsSides, exampleSet } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
@@ -150,6 +176,17 @@ const lighterFor =
       app.weightUnit,
       exercise?.kind ?? null,
     );
+
+/** Its sets can be split into a left and a right side. */
+const canSplit = (exercise: ExerciseItem | null) => countsSides(exercise?.kind);
+
+/** Both hands hold one of these, so its split is in the set's sheet and not in the deck. */
+const TWO_HANDED: readonly (string | null | undefined)[] = [
+  "barbell",
+  "ez_bar",
+];
+
+const SIDE_NAMES: Record<SideName, string> = { left: "Left", right: "Right" };
 
 /** What a set or one of its drops is called: "Set 1", "Set 1, drop 2". */
 const memberName = (label: string, place: number) =>
@@ -193,6 +230,8 @@ type SheetState =
 
 interface PrMoment {
   setId: Uuid;
+  /** The side that set it, for a split set. */
+  side: SideName | null;
   exerciseId: Uuid;
   kinds: PrKind[];
   /** Bumps on every PR, so a second PR restarts the banner's timer. */
@@ -271,7 +310,12 @@ export function WorkoutScreen({
   const {
     rest,
     restSetId,
-    setRest,
+    restSide,
+    otherRest,
+    logRest,
+    changeRest,
+    clearRests,
+    turnRestTo,
     endRestOf,
     passRestOn,
     restDirection,
@@ -282,8 +326,10 @@ export function WorkoutScreen({
   } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
   const prSeq = useRef(0);
-  // The last set ticked here, so its check pops. One that another phone ticked doesn't.
-  const [justTicked, setJustTicked] = useState<Uuid | null>(null);
+  // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
+  const [justTicked, setJustTicked] = useState<string | null>(null);
+  // Exercises that a first split here turned to ×2. Joining their last split set brings back ×1.
+  const turnedToTwo = useRef(new Set<Uuid>());
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
   useMinuteTick();
 
@@ -299,10 +345,8 @@ export function WorkoutScreen({
   }, [pr, view]);
   // The pop too, so a pull that ticks the set again stays still.
   useEffect(() => {
-    const done = view.entries.some((e) =>
-      e.sets.some((x) => x.id === justTicked && x.completedAt !== null),
-    );
-    if (!done) setJustTicked(null);
+    if (justTicked !== null && !isPartDone(view, justTicked))
+      setJustTicked(null);
   }, [justTicked, view]);
 
   // Every write goes through one store transaction, marks sync dirty, then the screen re-reads. Resolves false if the save failed.
@@ -329,12 +373,24 @@ export function WorkoutScreen({
             );
             return false;
           }
+          // Another phone split, joined or logged the set since the screen drew.
+          if (
+            e instanceof SideLoggedError ||
+            e instanceof SideMissingError ||
+            e instanceof SideNotFoundError ||
+            e instanceof SetStaysEvenError
+          ) {
+            Haptic.reject();
+            void refresh().catch(() => {});
+            return false;
+          }
           notify("Couldn't save", String(e));
           return false;
         },
       );
 
   const p = progress(view.entries);
+  const logged = p.total - p.toDrop;
   const workoutId = view.id;
   const startedMs = Date.parse(view.startedAt);
   const exerciseOf = (exerciseId: Uuid) =>
@@ -376,6 +432,11 @@ export function WorkoutScreen({
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
   if (target.entryId !== null && target.entryId !== focus?.entryId)
     setFocus({ entryId: target.entryId, setId: null });
+  // The side in the deck is the one whose rest you wait for.
+  const { entryId: targetEntryId, side: targetSide } = target;
+  useEffect(() => {
+    if (targetEntryId && targetSide) turnRestTo(targetEntryId, targetSide);
+  }, [targetEntryId, targetSide, turnRestTo]);
   // One without sets makes way for the exercise you add.
   const newEntry = view.entries.find(added.isNew);
   if (newEntry && newEntry.id !== seenNew) {
@@ -395,7 +456,7 @@ export function WorkoutScreen({
     onEnding(true);
     void write((tx) => edits.discard(tx, workoutId)).then((saved) => {
       if (saved) {
-        setRest(workoutId, null);
+        clearRests();
         setStopwatch(null);
         setPr(null);
       }
@@ -409,8 +470,8 @@ export function WorkoutScreen({
     void confirmAction({
       title: "Discard workout?",
       message: `${
-        p.done > 0
-          ? `This deletes the workout and its ${countLabel(p.done, "logged set")}.`
+        logged > 0
+          ? `This deletes the workout and its ${countLabel(logged, "logged set")}.`
           : "Nothing is logged yet."
       } You can't undo this.`,
       confirm: "Discard",
@@ -449,7 +510,7 @@ export function WorkoutScreen({
     return stopping.current;
   };
   const startTiming = (setId: Uuid) => {
-    setRest(workoutId, null);
+    clearRests();
     setStopwatch(startStopwatch(workoutId, setId, Date.now()));
   };
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
@@ -457,7 +518,11 @@ export function WorkoutScreen({
 
   const pick = async (next: Focus) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
-    if (next?.setId !== target.setId) Haptic.tick();
+    if (
+      next?.setId !== target.setId ||
+      (next?.side && next.side !== target.side)
+    )
+      Haptic.tick();
     setFocus(next);
   };
   const leave = async () => {
@@ -486,7 +551,7 @@ export function WorkoutScreen({
         return onEnding(false);
       }
       Haptic.confirm();
-      setRest(workoutId, null);
+      clearRests();
       setPr(null);
       // The summary, with "vs last time", is the reward for finishing. Skip it
       // if a slow write let the user move on, so it doesn't cover their next screen.
@@ -502,7 +567,7 @@ export function WorkoutScreen({
   };
   const finish = async (askPrivacy: boolean) => {
     if (!(await stopTiming())) return;
-    if (p.done === 0) {
+    if (logged === 0) {
       Haptic.tap();
       void confirmAction({
         title: "Nothing logged yet",
@@ -536,7 +601,29 @@ export function WorkoutScreen({
     // The banner names records that this may take away.
     if (pr?.exerciseId === entry.exerciseId && sides !== sidesOf(entry))
       setPr(null);
+    // You picked it now, so joining its sets leaves it.
+    turnedToTwo.current.delete(entry.id);
     return write((tx) => edits.setSides(tx, entry.id, sides));
+  };
+  /** Splits a set, joins it, or leaves it one side. */
+  const chooseSides = async (
+    entry: EntryView,
+    set: SetRow,
+    choice: SideChoice,
+  ) => {
+    if (!(await settleDeck())) return;
+    const out = { turned: false };
+    const saved = await write(async (tx) => {
+      out.turned = await edits.chooseSides(
+        tx,
+        set.id,
+        choice,
+        turnedToTwo.current.has(entry.id),
+      );
+    });
+    if (!saved) return;
+    Haptic.tick();
+    if (out.turned) turnedToTwo.current.add(entry.id);
   };
 
   const addExercise = () => {
@@ -555,8 +642,8 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
-  // Logs or unlogs a set. Logging starts its rest, may land a PR and moves the deck on.
-  async function toggle(entry: EntryView, set: SetRow) {
+  // Logs or unlogs a set, or one side of it. Logging starts its rest, may land a PR and moves the deck on.
+  async function toggle(entry: EntryView, set: SetRow, side: SideName | null) {
     // One write per set at a time, so a quick second tap neither undoes the
     // set nor restarts the rest timer.
     if (toggling.current.has(set.id)) return;
@@ -573,8 +660,9 @@ export function WorkoutScreen({
       )
         return;
       // Logging another set moves on too, and starts its rest. Unticking one doesn't.
-      if (set.completedAt === null && !(await stopTiming())) return;
-      await toggleNow(entry, set);
+      if (onSide(set, side).completedAt === null && !(await stopTiming()))
+        return;
+      await toggleNow(entry, set, side);
     } finally {
       toggling.current.delete(set.id);
     }
@@ -585,13 +673,21 @@ export function WorkoutScreen({
     for (const s of group) endRestOf(s.id);
   }
 
-  async function toggleNow(entry: EntryView, set: SetRow) {
-    if (set.completedAt !== null) {
-      const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
-      // Its rest goes with it, also when one of its drops started it. The rest after a later set stays.
+  async function toggleNow(
+    entry: EntryView,
+    set: SetRow,
+    side: SideName | null,
+  ) {
+    if (onSide(set, side).completedAt !== null) {
+      const saved = await write((tx) =>
+        app.actions.uncompleteSet(tx, set.id, side),
+      );
+      // Its rest goes with it, also when one of its drops started it. The rest after a later set stays,
+      // and so does the one of its other side.
       if (!saved) return;
       Haptic.tick();
-      endGroupRest(groupOf(entry, set.id).group);
+      for (const s of groupOf(entry, set.id).group)
+        endRestOf(s.id, s.id === set.id ? side : null);
       // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
       setFocus((f) =>
         f && (f.setId || isEmpty(f.entryId))
@@ -600,13 +696,15 @@ export function WorkoutScreen({
       );
       return;
     }
+    const at = now();
     const out: { earned: PrKind[] | null } = { earned: null };
     const saved = await write(async (tx) => {
       out.earned = await app.actions.completeSet(
         tx,
         set.id,
-        now(),
+        at,
         lighterFor(exerciseOf(entry.exerciseId), app),
+        side,
       );
     });
     const { earned } = out;
@@ -615,25 +713,50 @@ export function WorkoutScreen({
     // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
     if (earned.length > 0) Haptic.success();
     else Haptic.confirm();
-    setJustTicked(set.id);
-    const types = entry.sets.map((x) => x.type);
-    const { group } = groupOf(entry, set.id);
+    setJustTicked(partKey({ setId: set.id, side }));
+    // The sets as they are now. Which numbers it logged doesn't matter here.
+    const after = entry.sets.map((x) =>
+      x.id !== set.id
+        ? x
+        : side === null
+          ? { ...x, completedAt: at }
+          : applySidePatch(
+              x,
+              logSide(x, side, { ...onSide(x, side), completedAt: at }),
+            ),
+    );
+    const types = after.map((x) => x.type);
+    const { group } = groupOf({ ...entry, sets: after }, set.id);
+    // Its other side is still to do. That comes before its drops, so this side rests now.
+    const sideOpen = after.some((x) => x.id === set.id && !isDone(x));
     // It rests once the set and its drops are all done, in any order.
-    const over = group.every((x) => x.id === set.id || x.completedAt !== null);
+    const over = sideOpen || group.every(isDone);
+    const last = sideOpen ? set.id : group.at(-1)?.id;
     // After a warm-up there's none, also with a drop from a routine under it.
     const s =
       over && !isWarmup(group[0])
         ? restSecondsAfter(
             types,
-            entry.sets.indexOf(group.at(-1) ?? set),
+            after.findIndex((x) => x.id === last),
             restOf(entry),
             restSettings.defaultSeconds,
+            sideOpen,
           )
         : null;
-    const head = group[0] ?? set;
-    const n = setLabels(types)[entry.sets.indexOf(head)] ?? "";
-    setRest(workoutId, s === null ? null : startRest(Date.now(), s), {
+    // What you picked while this saved stays in the deck, and so does another
+    // set of this exercise that you still have to log.
+    const waiting = after.find(
+      (x) => x.id === focus?.setId && x.id !== set.id && !isDone(x),
+    );
+    const n = setLabels(types)[after.indexOf(group[0] ?? set)] ?? "";
+    logRest(workoutId, s === null ? null : startRest(Date.now(), s), {
       id: set.id,
+      entryId: entry.id,
+      // A drop comes next, without a rest on either side.
+      side: over ? side : null,
+      upNext: waiting
+        ? sideToShow(after, waiting, focus?.side)
+        : (nextPart(after)?.side ?? null),
       // Warm-ups and failure sets have a letter for a number.
       label: `${nameOf(entry.exerciseId)}${/^\d+$/.test(n) ? `, set ${n}` : ""}`,
     });
@@ -641,24 +764,32 @@ export function WorkoutScreen({
       prSeq.current += 1;
       setPr({
         setId: set.id,
+        side,
         exerciseId: entry.exerciseId,
         kinds: earned,
         seq: prSeq.current,
       });
     }
-    // The deck moves on. What you picked while this saved stays, and so does
-    // another set of this exercise that you still have to log.
-    const waiting = entry.sets.some(
-      (s) => s.id === focus?.setId && s.id !== set.id && s.completedAt === null,
-    );
-    // What's still open in the set itself comes first.
-    const open = group.find((x) => x.id !== set.id && x.completedAt === null);
+    // The deck moves on, first to what's still open in the set itself: its other side, then its drops.
+    const open = sideOpen ? undefined : group.find((x) => !isDone(x));
     setFocus((f) =>
       f && (f === focus || f.setId === set.id) && !waiting
         ? { entryId: entry.id, setId: open?.id ?? null }
         : f,
     );
   }
+
+  /** You tapped the small rest, so its side is the one you do next. */
+  const swapRests = () => {
+    if (!otherRest) return;
+    const { entryId, side } = otherRest;
+    const set = view.entries
+      .find((e) => e.id === entryId && e.id === target.entryId)
+      ?.sets.find((x) => openSides(x).includes(side));
+    if (entryId && set) void pick({ entryId, setId: set.id, side });
+    // With nothing left on that side, or another exercise open, only the times swap.
+    else if (entryId) turnRestTo(entryId, side);
+  };
 
   const sheetEntry =
     sheet && sheet.kind !== "workout"
@@ -670,9 +801,11 @@ export function WorkoutScreen({
   const deckIndex =
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
+  const deckKey = target.setId === null ? null : partKey(target);
   const deckHint =
     (deckEntry &&
-      hintFor(
+      hintOn(
+        target.side,
         deckIndex,
         deckEntry.lastTime,
         deckEntry.sets,
@@ -685,10 +818,15 @@ export function WorkoutScreen({
   // With every set done, the weight you used last on the open exercise stays in view.
   const liftEntry = deckEntry;
   const liftSet = deckSet ?? (deckEntry && lastLogged([deckEntry])?.set);
+  const liftSide =
+    target.side ??
+    (liftEntry && liftSet ? sideToShow(liftEntry.sets, liftSet) : null);
+  const liftNow = liftSet && onSide(liftSet, liftSide);
   const liftExercise = liftEntry ? exerciseOf(liftEntry.exerciseId) : null;
   const liftHint =
     liftEntry && liftSet
-      ? hintFor(
+      ? hintOn(
+          liftSide,
           liftEntry.sets.indexOf(liftSet),
           liftEntry.lastTime,
           liftEntry.sets,
@@ -696,16 +834,16 @@ export function WorkoutScreen({
         )
       : null;
   const lift: Lift | null =
-    liftEntry && liftSet && !isTimed(liftExercise)
+    liftEntry && liftNow && !isTimed(liftExercise)
       ? {
           entryId: liftEntry.id,
-          setId: liftSet.id,
-          done: liftSet.completedAt !== null,
+          setId: partKey({ setId: liftNow.id, side: liftSide }),
+          done: liftNow.completedAt !== null,
           exerciseId: liftEntry.exerciseId,
           name: nameOf(liftEntry.exerciseId),
           equipment: liftExercise?.equipment ?? null,
           kind: liftExercise?.kind ?? null,
-          grams: liftSet.weightG ?? liftHint?.weightG ?? 0,
+          grams: liftNow.weightG ?? liftHint?.weightG ?? 0,
           lastGrams: liftHint?.weightG ?? null,
           ownGrams: liftEntry.ownWeightsG,
           primaryMuscles: liftExercise?.primaryMuscles ?? [],
@@ -767,7 +905,7 @@ export function WorkoutScreen({
         return;
       const { group } = groupOf(entry, set.id);
       endGroupRest(group);
-      const open = group.find((s) => s.completedAt === null);
+      const open = group.find((s) => !isDone(s));
       setFocus({ entryId: entry.id, setId: open?.id ?? dropId });
     } finally {
       addingDrop.current = false;
@@ -781,7 +919,7 @@ export function WorkoutScreen({
     const groups = groupSets(entry.sets);
     const at = groups.findIndex((g) => g[0]?.id === setId);
     const joined = groups.slice(Math.max(0, at - 1), at + 1).flat();
-    if (joined.some((s) => s.completedAt === null)) endGroupRest(joined);
+    if (joined.some((s) => !isDone(s))) endGroupRest(joined);
   };
 
   // One tap adds a drop to the set you just logged, until something in it is open.
@@ -793,7 +931,7 @@ export function WorkoutScreen({
     lastDone &&
     !isTimed(exerciseOf(lastDone.entry.exerciseId)) &&
     !isWarmup(lastGroup[0]) &&
-    lastGroup.every((s) => s.completedAt !== null)
+    lastGroup.every(isDone)
       ? (lastGroup[0] ?? null)
       : null;
 
@@ -803,7 +941,7 @@ export function WorkoutScreen({
     ).filter((s) => s.id !== set.id);
     // Without this logged set the exercise is still a finished one you opened, so it stays open.
     const next =
-      set.completedAt === null || others.some((s) => s.completedAt === null)
+      !isLogged(set) || others.some((s) => !isDone(s))
         ? null
         : (others.at(-1)?.id ?? set.id);
     const go = () => {
@@ -816,7 +954,7 @@ export function WorkoutScreen({
       if (heir) passRestOn(set.id, heir.id);
       void write((tx) => edits.deleteSet(tx, set.id));
     };
-    if (set.completedAt === null) return go();
+    if (!isLogged(set)) return go();
     // A logged set can hold PRs, and later ones recompute without it.
     void confirmAction({
       title: isDropOf(view, set) ? "Delete this drop?" : "Delete this set?",
@@ -900,6 +1038,8 @@ export function WorkoutScreen({
         setId: sheet.setId,
         name,
         timed: isTimed(exerciseOf(sheetEntry.exerciseId)),
+        splits: canSplit(exerciseOf(sheetEntry.exerciseId)),
+        onSides: (set, choice) => void chooseSides(sheetEntry, set, choice),
         onType: (setId, type) => void changeType(sheetEntry, setId, type),
         onAddDrop: (set) => void addDrop(sheetEntry, set),
         onDelete: deleteSet,
@@ -1060,7 +1200,7 @@ export function WorkoutScreen({
                 onSwitchSides={() =>
                   setSides(entry, sidesOf(entry) === 2 ? 1 : 2)
                 }
-                deckSetId={target.setId}
+                deck={deckKey}
                 stopwatch={timing}
                 justTicked={justTicked}
                 dropOn={dropOn?.id ?? null}
@@ -1109,8 +1249,8 @@ export function WorkoutScreen({
                       f?.entryId === entry.id && f.kind === kind ? null : f,
                     );
                 }}
-                onPick={(setId) => void pick({ entryId: entry.id, setId })}
-                onToggle={(set) => void toggle(entry, set)}
+                onPick={(part) => void pick({ entryId: entry.id, ...part })}
+                onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
                 onAddMenu={() =>
                   setSheet({ kind: "addSet", entryId: entry.id })
@@ -1131,10 +1271,8 @@ export function WorkoutScreen({
                 onOpen={() =>
                   void pick({
                     entryId: entry.id,
-                    setId:
-                      entry.sets.find((s) => s.completedAt === null)?.id ??
-                      entry.sets.at(-1)?.id ??
-                      null,
+                    setId: entry.sets.at(-1)?.id ?? null,
+                    ...nextPart(entry.sets),
                   })
                 }
               />
@@ -1171,7 +1309,7 @@ export function WorkoutScreen({
             write={write}
             onStart={() => startTiming(deckSet.id)}
             onStop={() => void stopTiming()}
-            onToggle={() => void toggle(deckEntry, deckSet)}
+            onToggle={() => void toggle(deckEntry, deckSet, null)}
             onPadPhase={setPadPhase}
           />
         )}
@@ -1183,20 +1321,17 @@ export function WorkoutScreen({
             unit={app.weightUnit}
             view={stageView}
             restingEntryId={restingEntryId}
-            isDone={(id) =>
-              view.entries.some((e) =>
-                e.sets.some((s) => s.id === id && s.completedAt !== null),
-              )
-            }
+            isDone={(key) => isPartDone(view, key)}
             hidden={deckClosed || (padOpen && !roomForBoth)}
             padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
             onLive={showLiveWeight}
-            onWeight={async (setId, grams) => {
+            onWeight={async (key, grams) => {
+              const { setId, side } = parsePartKey(key);
               const saved = await write((tx) =>
-                app.actions.setWeight(tx, setId, grams),
+                app.actions.setWeight(tx, setId, grams, side),
               );
-              endLiveWeight(setId, grams, saved);
+              endLiveWeight(key, grams, saved);
               return saved;
             }}
           />
@@ -1204,19 +1339,39 @@ export function WorkoutScreen({
         {deckEntry && deckSet && !deckTimed && (
           <Deck
             // By unit too, so a number typed in kg can't be saved as lb.
-            key={`${deckSet.id} ${app.weightUnit}`}
+            key={`${deckKey} ${app.weightUnit}`}
             ref={pad}
             app={app}
             entry={deckEntry}
-            set={deckSet}
+            set={onSide(deckSet, target.side)}
+            part={{ setId: deckSet.id, side: target.side }}
+            sides={
+              <SideSwitch
+                set={deckSet}
+                side={target.side}
+                small={deckClosed}
+                splits={
+                  !isLogged(deckSet) &&
+                  deckSet.type !== "drop" &&
+                  canSplit(liftExercise) &&
+                  !TWO_HANDED.includes(liftExercise?.equipment)
+                }
+                onPick={(side) =>
+                  void pick({ entryId: deckEntry.id, setId: deckSet.id, side })
+                }
+                onChoose={(choice) =>
+                  void chooseSides(deckEntry, deckSet, choice)
+                }
+              />
+            }
             hint={deckHint}
             in3D={in3D}
             view={stageView}
             swaps={in3D && swaps}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
-            justTicked={deckSet.id === justTicked}
-            onToggle={() => void toggle(deckEntry, deckSet)}
+            justTicked={deckKey === justTicked}
+            onToggle={() => void toggle(deckEntry, deckSet, target.side)}
             onPadPhase={setPadPhase}
           />
         )}
@@ -1224,14 +1379,19 @@ export function WorkoutScreen({
         {/* A timed set has its Start there, so the strip shows only while resting. */}
         <View
           style={
-            (padOpen || !restSettings.on || (deckSet && deckTimed && !rest)) &&
+            (padOpen ||
+              !restSettings.on ||
+              (deckSet && deckTimed && !rest && !otherRest)) &&
             styles.hidden
           }
         >
           <RestBar
             timer={rest}
+            side={restSide}
+            other={otherRest}
             direction={restDirection}
-            onChange={(timer) => setRest(workoutId, timer)}
+            onChange={(timer) => changeRest(workoutId, timer)}
+            onSwap={swapRests}
           />
         </View>
       </View>
@@ -1250,6 +1410,7 @@ export function WorkoutScreen({
         visible={confirming}
         title={view.title.trim() || "workout"}
         toDrop={p.toDrop}
+        halfDone={p.halfDone}
         isPrivate={pickedPrivate ?? view.private}
         askPrivacy={askingPrivacy}
         onPrivate={setPickedPrivate}
@@ -1274,7 +1435,7 @@ export function WorkoutScreen({
                 sides: sidesOf(sheetEntry),
                 example: exampleSet([
                   ...sheetEntry.lastTime,
-                  ...sheetEntry.sets.filter((s) => s.completedAt !== null),
+                  ...sheetEntry.sets.filter(isLogged),
                 ]),
               }
             : null
@@ -1352,6 +1513,8 @@ function FinishSheet(props: {
   visible: boolean;
   title: string;
   toDrop: number;
+  /** Split sets with one side done. */
+  halfDone: number;
   isPrivate: boolean;
   askPrivacy: boolean;
   onPrivate(isPrivate: boolean): void;
@@ -1361,6 +1524,7 @@ function FinishSheet(props: {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const n = props.toDrop;
+  const half = props.halfDone;
   return (
     <Modal
       visible={props.visible}
@@ -1386,6 +1550,13 @@ function FinishSheet(props: {
               {n === 1
                 ? "1 planned set wasn't done and will be dropped."
                 : `${n} planned sets weren't done and will be dropped.`}
+            </Text>
+          )}
+          {half > 0 && (
+            <Text role="small" style={styles.sheetLine}>
+              {half === 1
+                ? "1 set has one side done. The other side will be dropped."
+                : `${half} sets have one side done. Their other sides will be dropped.`}
             </Text>
           )}
           {props.askPrivacy ? (
@@ -1486,6 +1657,8 @@ function setSheetContent({
   setId,
   name,
   timed,
+  splits,
+  onSides,
   onType,
   onAddDrop,
   onDelete,
@@ -1494,6 +1667,9 @@ function setSheetContent({
   setId: Uuid;
   name: string;
   timed: boolean;
+  /** The exercise can have a left and a right side. */
+  splits: boolean;
+  onSides: (set: SetRow, choice: SideChoice) => void;
   onType: (setId: Uuid, type: SetType) => void;
   onAddDrop: (set: SetRow) => void;
   onDelete: (set: SetRow) => void;
@@ -1527,6 +1703,14 @@ function setSheetContent({
           warmups: !hasDrops(entry, set),
         },
       ),
+      ...(splits && set.type !== "drop" ? sideChoices(set) : []).map(
+        ([label, choice]) => ({
+          label,
+          // The save plays its own.
+          haptic: "none" as const,
+          onPress: () => onSides(set, choice),
+        }),
+      ),
       ...(timed || isWarmup(head)
         ? []
         : [
@@ -1550,6 +1734,25 @@ function setSheetContent({
   };
 }
 
+/** What else a set's sides can be. Nothing here takes away a side that's logged. */
+function sideChoices(set: SetRow): [string, SideChoice][] {
+  if (set.side === null) return [["Split left and right", "both"]];
+  const open = openSides(set);
+  const join: [string, SideChoice][] = isLogged(set)
+    ? []
+    : [["Join left and right", "even"]];
+  if (!hasTwoSides(set)) return [["Left and right", "both"], ...join];
+  return [
+    ...join,
+    ...(open.includes("right")
+      ? [["Left only", "leftOnly"] as [string, SideChoice]]
+      : []),
+    ...(open.includes("left")
+      ? [["Right only", "rightOnly"] as [string, SideChoice]]
+      : []),
+  ];
+}
+
 /** Whether a drop comes right after a set. */
 const hasDrops = (entry: EntryView, set: SetRow) =>
   isDrop(entry.sets, entry.sets.indexOf(set) + 1);
@@ -1563,12 +1766,19 @@ const isDropOf = (view: WorkoutView, set: SetRow) =>
  * Unticking, deleting or turning it into a warm-up ends the moment.
  */
 function prStillDone(pr: PrMoment, view: WorkoutView): boolean {
-  return view.entries.some((e) =>
-    e.sets.some(
-      (s) =>
-        s.id === pr.setId && s.completedAt !== null && s.prKinds.length > 0,
-    ),
+  return (
+    isPartDone(view, partKey(pr)) &&
+    view.entries.some((e) =>
+      e.sets.some((s) => s.id === pr.setId && s.prKinds.length > 0),
+    )
   );
+}
+
+/** Whether a set, or the side of it that this `partKey` names, is logged. */
+function isPartDone(view: WorkoutView, key: string): boolean {
+  const { setId, side } = parsePartKey(key);
+  const set = view.entries.flatMap((e) => e.sets).find((s) => s.id === setId);
+  return set !== undefined && onSide(set, side).completedAt !== null;
 }
 
 /** "Bench Press · 80 kg × 5 · e1RM 93 kg". */
@@ -1578,10 +1788,11 @@ function prSubtitle(
   name: string,
   app: Pick<AppStore, "weightUnit">,
 ): string {
-  const set = view.entries
+  const row = view.entries
     .flatMap((e) => e.sets)
     .find((s) => s.id === pr.setId);
-  if (!set) return name;
+  if (!row) return name;
+  const set = onSide(row, pr.side);
   const value = setValueLabel(
     {
       weightG: set.weightG,
@@ -1595,12 +1806,13 @@ function prSubtitle(
     pr.kinds.includes("oneRm") && set.weightG && set.reps && set.reps > 1
       ? oneRmLabel(epley1RM(set.weightG, set.reps), app.weightUnit)
       : "";
-  return [name, value, e1rm].filter(Boolean).join(" · ");
+  const side = pr.side && SIDE_NAMES[pr.side];
+  return [name, side, value, e1rm].filter(Boolean).join(" · ");
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */
 const cellReps = (set: SetRow, hint: WeightReps | null) =>
-  set.reps ?? hint?.reps ?? null;
+  (isLogged(set) ? setRepsOf(set) : set.reps) ?? hint?.reps ?? null;
 
 /** The same for a timed set. */
 const cellTime = (set: SetRow, hintS: number | null) => {
@@ -1631,7 +1843,7 @@ function ClosedEntry(props: {
         feedback="dim"
         onPress={props.onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${countLogged(groups)} of ${groups.length} sets logged`}
+        accessibilityLabel={`${name}, ${countDone(groups)} of ${groups.length} sets logged`}
         style={styles.closedMain}
       >
         <View style={styles.grow}>
@@ -1642,11 +1854,10 @@ function ClosedEntry(props: {
         </View>
         <View style={styles.cells}>
           {groups.map((group) => {
-            const logged = group.find((s) => s.completedAt !== null);
-            const set = logged ?? group[0];
+            const set = group.find(isLogged) ?? group[0];
             if (!set) return null;
             const i = entry.sets.indexOf(set);
-            const done = logged !== undefined;
+            const done = group.some(isDone);
             return (
               <View
                 key={group[0]?.id}
@@ -1666,7 +1877,13 @@ function ClosedEntry(props: {
                     ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
                     : cellReps(
                         set,
-                        hintFor(i, entry.lastTime, entry.sets, lighter),
+                        hintOn(
+                          partsOf(set)[0] ?? null,
+                          i,
+                          entry.lastTime,
+                          entry.sets,
+                          lighter,
+                        ),
                       )) ?? ""}
                 </Text>
               </View>
@@ -1702,11 +1919,12 @@ function OpenEntry(props: {
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
   onValueLayout(id: Uuid, rowId: Uuid, e: LayoutChangeEvent): void;
   showSet: (id: Uuid, above: Uuid | null) => () => void;
-  deckSetId: Uuid | null;
+  /** The set or side in the deck, as its `partKey`. */
+  deck: string | null;
   /** The running stopwatch, for the row of its set. */
   stopwatch: Stopwatch | null;
-  /** The set the user just ticked. */
-  justTicked: Uuid | null;
+  /** What the user just ticked, as its `partKey`. */
+  justTicked: string | null;
   /** The set you logged last, while it can take another drop. */
   dropOn: Uuid | null;
   onAddDrop(set: SetRow): void;
@@ -1723,22 +1941,22 @@ function OpenEntry(props: {
   onNoteCommit(text: string): Promise<boolean>;
   onLastingNoteCommit(text: string): Promise<boolean>;
   onNoteBlur(kind: NoteKind, draft: string): void;
-  onPick(setId: Uuid): void;
-  onToggle(set: SetRow): void;
+  onPick(part: Part): void;
+  onToggle(set: SetRow, side: SideName | null): void;
   onAddSet(): void;
   /** Opens the types, to add a set of another one. */
   onAddMenu(): void;
 }) {
   const styles = useStyles();
-  const { entry, deckSetId, showSet } = props;
+  const { entry, deck, showSet } = props;
   // The exercise that just closed keeps its drop button in view.
   const above = entry.sets.some((s) => s.id === props.dropOn)
     ? null
     : props.dropOn;
   // As the deck moves on, its set comes into view above it.
   useEffect(
-    () => (deckSetId ? showSet(deckSetId, above) : undefined),
-    [deckSetId, above, showSet],
+    () => (deck ? showSet(deck, above) : undefined),
+    [deck, above, showSet],
   );
   const lighter = lighterFor(props.exercise, props.app);
   const labels = setLabels(entry.sets.map((s) => s.type));
@@ -1822,11 +2040,14 @@ function OpenEntry(props: {
           <SetRowView
             key={head.id}
             app={props.app}
-            members={group.map((set, place) => {
+            siblings={entry.sets}
+            members={group.flatMap((set, place) => {
               const i = first + place;
-              return {
-                set,
-                hint: hintFor(i, entry.lastTime, entry.sets, lighter),
+              return partsOf(set).map((side) => ({
+                set: onSide(set, side),
+                part: { setId: set.id, side },
+                place,
+                hint: hintOn(side, i, entry.lastTime, entry.sets, lighter),
                 timed: timed
                   ? {
                       hintS: timeHint(i, entry.lastTime, entry.sets),
@@ -1836,15 +2057,16 @@ function OpenEntry(props: {
                           : null,
                     }
                   : null,
-              };
+              }));
             })}
+            sets={group}
             label={labels[first] ?? ""}
             last={lastGroupFor(first, entry.lastTime, entry.sets)}
             when={when}
-            deckSetId={deckSetId}
+            deck={deck}
             justTicked={props.justTicked}
             onLayout={(e) => props.onRowLayout(head.id, e)}
-            onValueLayout={(id, e) => props.onValueLayout(id, head.id, e)}
+            onValueLayout={(key, e) => props.onValueLayout(key, head.id, e)}
             onMenu={props.onSetMenu}
             onCycleType={props.onCycleType}
             onPick={props.onPick}
@@ -1880,66 +2102,109 @@ function OpenEntry(props: {
   );
 }
 
-/** A set or one of its drops, with what the row needs to show it. */
+/** One value in a row: a set, one side of it, or one of its drops. */
 interface Member {
+  /** With this side's numbers and time. */
   set: SetRow;
+  part: Part;
+  /** 0 for the set itself, or which drop it is. */
+  place: number;
   hint: WeightReps | null;
   /** For a timed set: its hint, and the stopwatch while it runs on this set. */
   timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
 }
 
-/** What a set was last time, or null for a time nobody kept. */
+/** What a set was last time, "L 20 × 8, R 18 × 7" with sides, or null for a time nobody kept. */
 const lastText = (
   last: EntryView["lastTime"][number],
   timed: boolean,
   app: AppStore,
 ) =>
-  !timed
-    ? valueText(last.weightG, last.reps, app)
-    : last.durationS
+  timed
+    ? last.durationS
       ? timeLabel(last.durationS)
-      : null;
+      : null
+    : partsOf(last)
+        .map((side) => {
+          const { weightG, reps } = onSide(last, side);
+          const value = valueText(weightG, reps, app);
+          return side ? `${SIDE_NAMES[side][0]} ${value}` : value;
+        })
+        .join(", ");
 
-/** One set and its drops, under one number and one check. */
+/** One set with its sides and drops, under one number and one check. */
 function SetRowView(props: {
   app: AppStore;
+  /** Every set of the exercise, which say which side is next. */
+  siblings: readonly SetRow[];
+  /** The set, then its drops. */
+  sets: readonly SetRow[];
+  /** The same, one for each side. */
   members: Member[];
   label: string;
   /** The same set last time, then its drops. */
   last: EntryView["lastTime"];
   /** When last time was ("Sat"). */
   when: string | null;
-  deckSetId: Uuid | null;
-  justTicked: Uuid | null;
+  deck: string | null;
+  justTicked: string | null;
   onLayout(e: LayoutChangeEvent): void;
-  onValueLayout(setId: Uuid, e: LayoutChangeEvent): void;
+  onValueLayout(key: string, e: LayoutChangeEvent): void;
   onMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
-  onPick(setId: Uuid): void;
-  onToggle(set: SetRow): void;
+  onPick(part: Part): void;
+  onToggle(set: SetRow, side: SideName | null): void;
   /** Null when this isn't the set you just logged. */
   onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
-  const { app, members, label, last } = props;
-  const sets = members.map((m) => m.set);
-  const inDeck = sets.findIndex((s) => s.id === props.deckSetId);
-  const open = sets.findIndex((s) => s.completedAt === null);
+  const { app, members, sets, label, last } = props;
+  const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
+  const deckPart = members[inDeck]?.part;
+  const open = sets.findIndex((s) => !isDone(s));
   const done = open < 0;
   // The number and the check are for one of them: the open one, and the next to log or the last logged.
-  const mine = Math.max(0, inDeck);
+  const mine = members[inDeck]?.place ?? 0;
   const next = done ? sets.length - 1 : open;
   const mySet = sets[mine];
   const nextSet = sets[next];
   if (!mySet || !nextSet) return null;
+  // The side in the deck goes first, while it's still to do.
+  const deckSide =
+    deckPart?.setId === nextSet.id &&
+    onSide(nextSet, deckPart.side).completedAt === null
+      ? deckPart.side
+      : null;
+  const nextSide = sideToShow(props.siblings, nextSet, deckSide);
   const typeName = SET_TYPE_LABELS[mySet.type as KnownSetType] ?? "Set";
-  // Drops, now or last time, put last time on a line of its own.
-  const withDrops = members.length > 1 || last.length > 1;
+  const timed = members[0]?.timed !== null;
   const lastLine = last
-    .map((l) => lastText(l, members[0]?.timed !== null, app))
+    .map((l) => lastText(l, timed, app))
     .filter(Boolean)
     .join(", ");
-  const showLine = withDrops && lastLine !== "" && props.when !== null;
+  const sided = (s: { side: string | null }) => s.side !== null;
+  // Drops and sides, now or last time, put last time on a line of its own.
+  const withDrops = sets.length > 1 || last.length > 1;
+  const ownLine = withDrops || sets.some(sided) || last.some(sided);
+  // Planned sides that are the same as last time would say it twice.
+  const differs =
+    withDrops ||
+    members.some(
+      ({ set, part, hint }) =>
+        set.completedAt !== null ||
+        set.weightG !== null ||
+        set.reps !== null ||
+        !last[0] ||
+        valueText(hint?.weightG ?? null, hint?.reps ?? null, app) !==
+          valueText(
+            onSide(last[0], part.side).weightG,
+            onSide(last[0], part.side).reps,
+            app,
+          ),
+    );
+  const showLine = ownLine && differs && lastLine !== "" && props.when !== null;
+  const spoken = (place: number, side: SideName | null) =>
+    `${memberName(label, place)}${side ? `, ${side}` : ""}`;
   return (
     <View style={styles.setRow} onLayout={props.onLayout}>
       {/* Over the row, so selecting a set moves nothing in it. */}
@@ -1973,27 +2238,48 @@ function SetRowView(props: {
       </Pressable>
       <View style={styles.rowMiddle}>
         <View style={styles.values}>
-          {members.map((m, place) => (
+          {members.map((m, i) => (
             <SetValue
-              key={m.set.id}
+              key={partKey(m.part)}
               app={app}
               member={m}
-              name={memberName(label, place)}
-              isDrop={place > 0}
-              isLast={place === members.length - 1}
-              // With drops, a line under the open one says which it is.
-              marked={members.length > 1 && place === inDeck}
+              name={spoken(m.place, m.part.side)}
+              isDrop={m.place > 0}
+              isLast={i === members.length - 1}
+              // With more than one, a line under the open one says which it is.
+              marked={members.length > 1 && i === inDeck}
               // The one check can't say which of them are logged.
               shared={members.length > 1}
               waits={
                 m.set.completedAt === null &&
-                sets.some((s) => s.completedAt !== null)
+                members.some((o) => o.set.completedAt !== null)
+              }
+              // Of two sides, the logged one has a check until both are.
+              ticked={
+                m.part.side !== null &&
+                m.set.completedAt !== null &&
+                members.some(
+                  (o) =>
+                    o.part.setId === m.part.setId && o.set.completedAt === null,
+                )
+              }
+              best={
+                m.part.side === null ||
+                m.part.side === bestSide(sets[m.place] ?? m.set)
               }
               overLast={showLine}
-              last={withDrops ? null : (last[0] ?? null)}
+              last={ownLine ? null : (last[0] ?? null)}
               when={props.when}
-              onLayout={(e) => props.onValueLayout(m.set.id, e)}
-              onPick={() => props.onPick(m.set.id)}
+              onLayout={(e) => props.onValueLayout(partKey(m.part), e)}
+              onPick={() => props.onPick(m.part)}
+              onToggle={
+                m.part.side
+                  ? () => {
+                      const set = sets[m.place];
+                      if (set) props.onToggle(set, m.part.side);
+                    }
+                  : null
+              }
               onMenu={() => {
                 Haptic.tap();
                 props.onMenu(m.set.id);
@@ -2018,13 +2304,15 @@ function SetRowView(props: {
           onPress={props.onAddDrop}
         />
       )}
-      <Pop when={done && sets.some((s) => s.id === props.justTicked)}>
+      <Pop
+        when={done && members.some((m) => partKey(m.part) === props.justTicked)}
+      >
         <Pressable
           style={styles.check}
-          onPress={() => props.onToggle(nextSet)}
+          onPress={() => props.onToggle(nextSet, nextSide)}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: done }}
-          accessibilityLabel={`${memberName(label, next)} done`}
+          accessibilityLabel={`${spoken(next, nextSide)} done`}
         >
           <View
             style={[
@@ -2040,7 +2328,7 @@ function SetRowView(props: {
   );
 }
 
-/** The weight and reps of a set or a drop. A tap opens it in the deck, holding it opens its sheet. */
+/** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its sheet. */
 function SetValue(props: {
   app: AppStore;
   member: Member;
@@ -2053,6 +2341,10 @@ function SetValue(props: {
   shared: boolean;
   /** Still open while another in its row is logged. */
   waits: boolean;
+  /** Logged, with the other side still open. */
+  ticked: boolean;
+  /** Not the lesser of two sides, so a record shows here. */
+  best: boolean;
   /** Last time's line is under it. */
   overLast: boolean;
   /** Last time's, shown beside it. */
@@ -2060,13 +2352,15 @@ function SetValue(props: {
   when: string | null;
   onLayout(e: LayoutChangeEvent): void;
   onPick(): void;
+  /** Logs or unticks one side, which the row's check can't choose. Null for an even set. */
+  onToggle: (() => void) | null;
   onMenu(): void;
 }) {
   const styles = useStyles();
-  const { app, last } = props;
-  const { set, hint, timed } = props.member;
+  const { app, last, onToggle } = props;
+  const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
-  const weightG = useLiveWeight(set.id) ?? set.weightG;
+  const weightG = useLiveWeight(partKey(part)) ?? set.weightG;
   const done = set.completedAt !== null;
   const own = timed
     ? running !== null || !!set.durationS
@@ -2083,7 +2377,7 @@ function SetValue(props: {
   // A planned row whose hint equals last time would say it twice (spec call 13).
   const showLast =
     before !== null && props.when !== null && (done || own || before !== value);
-  const pr = done && set.prKinds.length > 0;
+  const pr = done && props.best && set.prKinds.length > 0;
   return (
     <Pressable
       feedback="dim"
@@ -2097,14 +2391,37 @@ function SetValue(props: {
       onLongPress={props.onMenu}
       accessibilityRole="button"
       accessibilityLabel={`${props.name}, ${timed ? spokenTime(seconds) : value}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
-      accessibilityHint={`Opens this ${props.isDrop ? "drop" : "set"} below`}
+      accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
+      accessibilityActions={
+        onToggle
+          ? [
+              {
+                name: "toggle",
+                label: `${done ? "Untick" : "Log"} the ${part.side} side`,
+              },
+            ]
+          : undefined
+      }
+      onAccessibilityAction={
+        onToggle
+          ? (e) => {
+              if (e.nativeEvent.actionName === "toggle") onToggle();
+            }
+          : undefined
+      }
     >
       {props.isDrop && <Icon name="arrow_downward" size="small" />}
+      {part.side && (
+        <Text role="small" style={styles.sideLetter}>
+          {SIDE_NAMES[part.side][0]}
+        </Text>
+      )}
       <View style={[styles.underline, props.marked && styles.underlined]}>
         <Text role="value" style={(!own || props.waits) && styles.faintValue}>
           {value}
         </Text>
       </View>
+      {props.ticked && <Icon name="check" size="caret" color="accent" />}
       {pr && <PrMark />}
       {showLast && (
         <Text role="small" style={styles.lastBeside}>
@@ -2215,7 +2532,7 @@ function useDeckPad(o: {
 }
 
 /** One mark per set of the exercise on top of the deck, with a short one for each drop. */
-function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
+function SetMarks({ entry, setId, side }: { entry: EntryView } & Part) {
   const styles = useStyles();
   const groups = groupSets(entry.sets);
   const index = groups.findIndex((g) => g.some((s) => s.id === setId));
@@ -2224,7 +2541,7 @@ function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
     <View
       style={styles.marks}
       accessible
-      accessibilityLabel={`Set ${index + 1} of ${groups.length}${place > 0 ? `, drop ${place}` : ""}`}
+      accessibilityLabel={`Set ${index + 1} of ${groups.length}${place > 0 ? `, drop ${place}` : ""}${side ? `, ${side}` : ""}`}
     >
       {groups.map((group) => (
         <View key={group[0]?.id} style={styles.markGroup}>
@@ -2234,9 +2551,7 @@ function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
               style={[
                 styles.mark,
                 i > 0 && styles.markDrop,
-                s.id === setId
-                  ? styles.markHere
-                  : s.completedAt !== null && styles.markDone,
+                s.id === setId ? styles.markHere : isDone(s) && styles.markDone,
               ]}
             />
           ))}
@@ -2292,7 +2607,11 @@ function Deck(props: {
   ref: Ref<PadHandle>;
   app: AppStore;
   entry: EntryView;
+  /** The set, with the numbers and the time of the side in the deck. */
   set: SetRow;
+  part: Part;
+  /** Switches sides, or splits the set. */
+  sides: ReactNode;
   hint: WeightReps | null;
   in3D: boolean;
   view: StageView;
@@ -2306,7 +2625,7 @@ function Deck(props: {
   onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, write, in3D, view } = props;
+  const { app, set, part, hint, write, in3D, view } = props;
   const { letGo } = view;
   // The next set gets a deck of its own.
   useEffect(() => letGo, [letGo]);
@@ -2327,7 +2646,7 @@ function Deck(props: {
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const stageG = useLiveWeight(set.id);
+  const stageG = useLiveWeight(partKey(part));
   const weightG = stageG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
@@ -2380,7 +2699,9 @@ function Deck(props: {
   });
 
   async function setWeight(grams: number) {
-    const saved = await write((tx) => app.actions.setWeight(tx, set.id, grams));
+    const saved = await write((tx) =>
+      app.actions.setWeight(tx, set.id, grams, part.side),
+    );
     if (!saved) {
       setLive(null);
       setStepper((n) => n + 1);
@@ -2388,7 +2709,7 @@ function Deck(props: {
     return saved;
   }
   const setReps = (n: number) =>
-    write((tx) => app.actions.setReps(tx, set.id, n));
+    write((tx) => app.actions.setReps(tx, set.id, n, part.side));
 
   const typed = (text: string) =>
     typedWeight(
@@ -2419,7 +2740,7 @@ function Deck(props: {
       onPress={view.swap}
       accessibilityRole="button"
       accessibilityLabel={small ? "Show more controls" : "Show fewer controls"}
-      hitSlop={small ? undefined : { top: 10, bottom: 6, left: 4, right: 16 }}
+      hitSlop={small ? undefined : { top: 10, bottom: 6, right: 16 }}
       style={small ? styles.opener : [styles.swap, styles.closer]}
     >
       <Icon
@@ -2432,26 +2753,34 @@ function Deck(props: {
   return (
     <View>
       {!small && (
-        <View style={(view.canClose || props.swaps) && styles.marksBesideSwap}>
-          <SetMarks entry={props.entry} setId={set.id} />
+        <View style={[styles.marksRow, styles.withControls]}>
+          <SetMarks entry={props.entry} {...part} />
+          <View style={styles.controls}>
+            {props.sides}
+            {pad
+              ? null
+              : view.canClose
+                ? opener
+                : props.swaps && (
+                    <Pressable
+                      haptic="tick"
+                      onPress={view.swap}
+                      hitSlop={{ top: 10, bottom: 6, right: 16 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        view.show === "figure"
+                          ? "Show the weight"
+                          : "Show the muscles"
+                      }
+                      style={styles.swap}
+                    >
+                      <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
+                        {view.show === "figure" ? "Weight" : "Muscles"}
+                      </Text>
+                    </Pressable>
+                  )}
+          </View>
         </View>
-      )}
-      {!small && !pad && view.canClose && opener}
-      {!small && !pad && !view.canClose && props.swaps && (
-        <Pressable
-          haptic="tick"
-          onPress={view.swap}
-          hitSlop={{ top: 10, bottom: 6, left: 12, right: 16 }}
-          accessibilityRole="button"
-          accessibilityLabel={
-            view.show === "figure" ? "Show the weight" : "Show the muscles"
-          }
-          style={styles.swap}
-        >
-          <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
-            {view.show === "figure" ? "Weight" : "Muscles"}
-          </Text>
-        </Pressable>
       )}
       <View style={[styles.readout, small && styles.readoutSmall]}>
         <Pressable
@@ -2510,6 +2839,7 @@ function Deck(props: {
           </Text>
         </Pressable>
         <View style={styles.grow} />
+        {small && props.sides}
         {small && !pad && opener}
         <BigCheck
           small={small}
@@ -2636,7 +2966,9 @@ function TimedDeck(props: {
 
   return (
     <View>
-      <SetMarks entry={props.entry} setId={set.id} />
+      <View style={styles.marksRow}>
+        <SetMarks entry={props.entry} setId={set.id} side={null} />
+      </View>
       <View style={styles.readout}>
         <Pressable
           feedback="dim"
@@ -2850,6 +3182,7 @@ const useStyles = themedStyles((c, dark) => ({
     gap: 1,
     paddingRight: 5,
   },
+  sideLetter: { paddingRight: 3 },
   lastValue: { flexGrow: 1, paddingRight: 0 },
   // Its touch area reaches over last time's line, which lets taps through.
   overLast: { paddingBottom: 10 },
@@ -2906,20 +3239,32 @@ const useStyles = themedStyles((c, dark) => ({
   deck: dark
     ? { backgroundColor: c.surface }
     : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
+  // On a narrow phone the controls go under the marks.
+  marksRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 8,
+    paddingHorizontal: 16,
+  },
+  // The controls reach over the numbers, whose row starts beside them.
+  withControls: { zIndex: 1, marginBottom: -12, pointerEvents: "box-none" },
   marks: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 68,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 4,
-    paddingHorizontal: 16,
     paddingTop: 14,
   },
-  marksBesideSwap: { paddingRight: 124 },
+  controls: {
+    minHeight: 32,
+    marginLeft: "auto",
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
   swap: {
-    position: "absolute",
-    top: 0,
-    right: 16,
-    // Over the numbers, whose row starts beside it.
-    zIndex: 1,
     minHeight: 32,
     paddingHorizontal: 12,
     borderRadius: 8,

@@ -1,10 +1,12 @@
 import {
+  chooseSetSides,
   deleteSet,
   discardWorkout,
   removeExerciseEntry,
   reorderExerciseEntries,
   resolveDefaultSides,
   type SetType,
+  type SideChoice,
   type Sides,
   type SyncStoreTx,
   setSetType,
@@ -27,6 +29,30 @@ type App = Pick<AppStore, "writer" | "db" | "ownerId">;
  */
 export function workoutEdits(app: App) {
   const { writer, db, ownerId } = app;
+  /**
+   * Counts an entry's volume once or for both sides, and recomputes PRs here
+   * and in later workouts. The exercise's own default is stored as null, so
+   * the entry follows that default if it's ever corrected, and the next
+   * workout has no override to repeat. Anything else is stored as picked.
+   *
+   * The default is read in the transaction, because sync may have changed it
+   * since the screen drew. An entry that's gone changes nothing.
+   */
+  const setSides = async (tx: SyncStoreTx, entryId: Uuid, sides: Sides) => {
+    const entry = await tx.getEntry(entryId);
+    if (!entry) return;
+    const custom = await tx.getCustomExercise(entry.exerciseId);
+    const byDefault = resolveDefaultSides(
+      entry.exerciseId,
+      custom ? [custom] : [],
+    );
+    await updateExerciseEntryMeta(tx, writer, {
+      ownerId,
+      entryId,
+      sides: sides === byDefault ? null : sides,
+      db,
+    });
+  };
   return {
     /** Title and notes, on an active or finished workout. Blank notes clear them. */
     meta: (
@@ -62,30 +88,7 @@ export function workoutEdits(app: App) {
     /** The note that stays with the exercise. Blank clears it. */
     lastingNote: (tx: SyncStoreTx, exerciseId: Uuid, text: string) =>
       writer.setExerciseNote(tx, exerciseId, cleanNotes(text)),
-    /**
-     * Counts an entry's volume once or for both sides, and recomputes PRs here
-     * and in later workouts. The exercise's own default is stored as null, so
-     * the entry follows that default if it's ever corrected, and the next
-     * workout has no override to repeat. Anything else is stored as picked.
-     *
-     * The default is read in the transaction, because sync may have changed it
-     * since the screen drew. An entry that's gone changes nothing.
-     */
-    setSides: async (tx: SyncStoreTx, entryId: Uuid, sides: Sides) => {
-      const entry = await tx.getEntry(entryId);
-      if (!entry) return;
-      const custom = await tx.getCustomExercise(entry.exerciseId);
-      const byDefault = resolveDefaultSides(
-        entry.exerciseId,
-        custom ? [custom] : [],
-      );
-      await updateExerciseEntryMeta(tx, writer, {
-        ownerId,
-        entryId,
-        sides: sides === byDefault ? null : sides,
-        db,
-      });
-    },
+    setSides,
     /** Deletes a set or one drop. A set's first drop takes its place, so its drops don't join the set above. */
     deleteSet: async (tx: SyncStoreTx, setId: Uuid) => {
       const set = await tx.getSet(setId);
@@ -104,6 +107,30 @@ export function workoutEdits(app: App) {
           type: headType(set.type),
         });
       return result;
+    },
+    /**
+     * Splits a set, joins it, or makes it one-sided (`chooseSetSides`). With `backToOne`, an
+     * exercise with no split set left counts once again. Resolves true when a first split turned
+     * the exercise to ×2, for the caller to pass as `backToOne` later.
+     */
+    chooseSides: async (
+      tx: SyncStoreTx,
+      setId: Uuid,
+      choice: SideChoice,
+      backToOne = false,
+    ): Promise<boolean> => {
+      const { turnedToBothSides } = await chooseSetSides(tx, writer, db, {
+        ownerId,
+        setId,
+        choice,
+      });
+      if (backToOne && choice === "even") {
+        const set = await tx.getSet(setId);
+        const sets = set ? await setsInOrder(tx, set.entryId) : [];
+        if (set && !sets.some((s) => s.side !== null))
+          await setSides(tx, set.entryId, 1);
+      }
+      return turnedToBothSides;
     },
     setType: (tx: SyncStoreTx, setId: Uuid, type: SetType) =>
       setSetType(tx, writer, db, { ownerId, setId, type }),

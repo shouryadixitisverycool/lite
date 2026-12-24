@@ -48,7 +48,7 @@ import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
-import { saveRest } from "@/workout/saved-rest";
+import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { createLiveSocket } from "./live-socket";
@@ -226,7 +226,7 @@ export function AppStoreProvider({
   useEffect(() => {
     if (session !== null) return;
     hideRestNotifications();
-    saveRest(null).catch(() => {});
+    saveRests(NO_RESTS).catch(() => {});
     saveStopwatch(null).catch(() => {});
   }, [session]);
   // Set by the effect below once the store is open.
