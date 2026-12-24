@@ -230,6 +230,11 @@ export default function ExercisePickerScreen() {
       </View>
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
+          // A new list per search. React can pause drawing the results halfway,
+          // and SectionList would then mix the old rows with the new sections
+          // and draw a section as an exercise.
+          key={query}
+          testID="exercise-list"
           sections={sections}
           // SectionList prefixes the section key, so a recent exercise can also sit in "All exercises".
           keyExtractor={(item) => item.id}
