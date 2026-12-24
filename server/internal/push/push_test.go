@@ -309,12 +309,17 @@ func TestPRs(t *testing.T) {
 
 	// The second side is corrected into a record. It counts from that side's
 	// time, even though the first side is too old.
-	x = quietStart()
-	set = uuid.New()
-	w.do(w.alice, x.set(set, w.ago(90*time.Minute)), op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8}))
-	w.do(w.alice, op("set", set, fields{"otherCompletedAt": w.ago(0)}))
-	w.do(w.alice, op("set", set, fields{"otherReps": 12, "prKinds": []string{"reps"}}))
-	w.want("second side corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+	for _, fix := range []fields{
+		{"otherReps": 12, "prKinds": []string{"reps"}},
+		{"otherWeightG": 120000, "prKinds": []string{"weight"}},
+	} {
+		x = quietStart()
+		set = uuid.New()
+		w.do(w.alice, x.set(set, w.ago(90*time.Minute)), op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8}))
+		w.do(w.alice, op("set", set, fields{"otherCompletedAt": w.ago(0)}))
+		w.do(w.alice, op("set", set, fix))
+		w.want("second side corrected into a PR", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
+	}
 
 	// Adding a side after the finish doesn't take back the first one's record.
 	x = quietStart()
