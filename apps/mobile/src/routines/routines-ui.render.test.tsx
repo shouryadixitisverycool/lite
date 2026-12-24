@@ -44,7 +44,7 @@ import {
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { scrollTo } from "react-native-reanimated";
 import { Haptic } from "@/ui/haptic";
-import { strayColors } from "@/ui/theme-check";
+import { themeFaults } from "@/ui/theme-check";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -1113,7 +1113,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.changeText(field(2, "right weight in kg"), "20");
     await fireEvent.changeText(field(2, "right reps"), "9");
     await fireEvent(field(2, "right reps"), "focus");
-    expect(await strayColors()).toEqual([]);
+    expect(await themeFaults()).toEqual([]);
     await save();
     expect(rightSides("Push")).toEqual([
       {

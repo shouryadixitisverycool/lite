@@ -1,7 +1,9 @@
-// For render tests: is every colour on screen the current theme's?
+// For render tests: is every colour on screen the current theme's, and does the text read on it?
 import { act, screen } from "@testing-library/react-native";
 import { processColor, StyleSheet } from "react-native";
 import { changeAppearance } from "./appearance";
+import { contrast } from "./color-math";
+import { ICON_FONT } from "./icon-glyphs";
 import {
   type AppearanceChoice,
   DEFAULT_APPEARANCE,
@@ -41,6 +43,37 @@ function colorsUnder(node: Node | Node[], found: Map<string, string>): void {
   colorsUnder((node.children ?? []) as Node[], found);
 }
 
+/** Each text with the colour it's in and the solid one behind it. */
+interface Written {
+  text: string;
+  color: string;
+  ground: string;
+  icon: boolean;
+}
+
+function textUnder(
+  node: Node | Node[],
+  at: Omit<Written, "text">,
+  found: Written[],
+): void {
+  if (Array.isArray(node)) {
+    for (const child of node) textUnder(child, at, found);
+    return;
+  }
+  if (node === null) return;
+  if (typeof node === "string") {
+    if (node.trim()) found.push({ ...at, text: node });
+    return;
+  }
+  const style = StyleSheet.flatten(node.props.style) ?? {};
+  const own = { ...at };
+  if (/^#[0-9a-f]{6}$/i.test(String(style.backgroundColor)))
+    own.ground = style.backgroundColor;
+  if (typeof style.color === "string") own.color = style.color;
+  if (style.fontFamily) own.icon = style.fontFamily === ICON_FONT;
+  textUnder((node.children ?? []) as Node[], own, found);
+}
+
 /** Black and see-through ones are shadows and scrims, the same in every theme. */
 function isShade(color: string): boolean {
   const argb = processColor(color);
@@ -49,9 +82,13 @@ function isShade(color: string): boolean {
   );
 }
 
-/** Switches the open screen through the themes, and names each colour that isn't the theme's. */
-export async function strayColors(): Promise<string[]> {
-  const stray: string[] = [];
+/**
+ * Switches the open screen through the themes. Names each colour that isn't the
+ * theme's, and each text too close to what's behind it. `faint` is quiet on
+ * purpose, and `themes.test.ts` has its limits.
+ */
+export async function themeFaults(): Promise<string[]> {
+  const faults: string[] = [];
   for (const [name, choice] of LOOKS) {
     await act(async () => changeAppearance(choice));
     const scheme = choice.mode === "dark" ? "dark" : "light";
@@ -64,11 +101,24 @@ export async function strayColors(): Promise<string[]> {
     own.add(`${palette.text}40`); // Selected text on Android.
     const found = new Map<string, string>();
     colorsUnder(screen.toJSON() as Node, found);
-    if (!found.has(palette.text)) stray.push(`${name}: nothing is drawn in it`);
+    if (!found.has(palette.text))
+      faults.push(`${name}: nothing is drawn in it`);
     for (const [color, where] of found)
       if (!own.has(color) && !isShade(color))
-        stray.push(`${name}: ${where} ${color}`);
+        faults.push(`${name}: ${where} ${color}`);
+    const written: Written[] = [];
+    textUnder(
+      screen.toJSON() as Node,
+      { color: palette.text, ground: palette.background, icon: false },
+      written,
+    );
+    for (const { text, color, ground, icon } of written) {
+      if (color === palette.faint) continue;
+      const ratio = contrast(color, ground);
+      if (ratio < (icon ? 3 : 4.5))
+        faults.push(`${name}: "${text}" is ${ratio.toFixed(1)} on ${ground}`);
+    }
   }
   await act(async () => changeAppearance(DEFAULT_APPEARANCE));
-  return stray;
+  return faults;
 }

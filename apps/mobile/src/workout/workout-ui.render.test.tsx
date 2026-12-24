@@ -40,6 +40,7 @@ import {
   Dimensions,
   Keyboard,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Vibration,
 } from "react-native";
@@ -49,8 +50,10 @@ import { Director } from "@/stage/director";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
+import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
-import { strayColors } from "@/ui/theme-check";
+import { themeFaults } from "@/ui/theme-check";
+import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
 import { forgetStageView } from "@/workout/stage-view";
 
@@ -4146,26 +4149,26 @@ describe("active workout", () => {
       net.server.workouts.push(before);
       await start();
       expect(rowOf("Split left and right")).toBeTruthy();
-      expect(await strayColors()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
 
       await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(rowOf(/^Left, resting /)).toBeTruthy();
       expect(screen.getAllByLabelText("New best").length).toBeGreaterThan(0);
-      expect(await strayColors()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
 
       await wait(20_000);
       await logDeck();
       await screen.findByLabelText("Set 2 of 3, left");
       expect(rowOf(/^Right, resting /)).toBeTruthy();
-      expect(await strayColors()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
 
       // The strip is solid once the big one is ready, with the small one on it.
       await wait(75_000);
       expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
       expect(rowOf(/^Right, /)).toBeTruthy();
-      expect(await strayColors()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
     });
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
@@ -6016,7 +6019,7 @@ describe("active workout", () => {
       await press("Zen mode");
       await button("Leave Zen");
     };
-    /** How much of the screen is orange. */
+    /** How much of the screen is the accent. */
     const level = () => {
       const { transform } = StyleSheet.flatten(
         screen.getByTestId("zen-accent", { includeHiddenElements: true }).props
@@ -6400,6 +6403,85 @@ describe("active workout", () => {
       await net.changed();
       expect(await button("Zen mode")).toBeTruthy();
       expect(isNormal()).toBe(true);
+    });
+
+    it("reads in every theme, from the sheet to all sets done", async () => {
+      bench().sets = [
+        set(SET_DONE, 0, 80, 5, 10),
+        set(SET_HEAVY, 1, 90, 5, null),
+      ];
+      const plank = net.server.workouts[1]?.entries[1];
+      if (!plank) throw new Error("no entry");
+      plank.exerciseId = exerciseId("Plank");
+      plank.sets = [{ ...set(SET_ROW, 0, null, null, null), durationS: 60 }];
+      mockKvStore.set("restSettings", JSON.stringify({ keepRinging: true }));
+      await open();
+      await press("Zen mode");
+      await button("Start Zen");
+      expect(await themeFaults()).toEqual([]);
+
+      await press("Start Zen");
+      await press(/^Weight /);
+      await button("2.5 kg more");
+      expect(await themeFaults()).toEqual([]);
+
+      // Half the rest, so both copies of the text show, with the rest's buttons.
+      await press("Done");
+      await button("Show the rest buttons");
+      await tick(46_000);
+      await press("Show the rest buttons");
+      expect(level()).toBeCloseTo(0.5, 1);
+      expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+      expect(await themeFaults()).toEqual([]);
+
+      await tick(45_000);
+      await button("Stop ringing");
+      expect(await themeFaults()).toEqual([]);
+
+      await press("Start");
+      await tick(35_100);
+      expect(screen.getByText("of 1:00")).toBeTruthy();
+      expect(await themeFaults()).toEqual([]);
+
+      await press("Done");
+      await screen.findByText(/^sets? done$/);
+      expect(await themeFaults()).toEqual([]);
+    });
+
+    it("turns the status bar's icons white on a dark accent", async () => {
+      const put = jest.spyOn(StatusBar, "replaceStackEntry");
+      const styles = () =>
+        put.mock.calls.map(([, props]) => props.barStyle).slice(-1);
+      await openZen();
+      await act(async () => changeAppearance({ mode: "light", light: "iris" }));
+      expect(styles()).toEqual(["light-content"]);
+      await act(async () => changeAppearance({ mode: "dark", dark: "iris" }));
+      expect(styles()).toEqual(["dark-content"]);
+      await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      put.mockRestore();
+    });
+
+    it("covers the One UI bar, which is back once you leave the workout", async () => {
+      const bar = () => screen.queryByTestId("floating-bar");
+      await act(async () => changeAppearance({ nav: "one-ui" }));
+      try {
+        await openZen();
+        expect(bar()).toBeNull();
+        expect(screen.queryByTestId("workout-bar")).toBeNull();
+        await press("Leave Zen");
+        expect(isNormal()).toBe(true);
+        expect(bar()).toBeNull();
+        await act(async () => expoRouter.back());
+        await waitFor(() => expect(bar()).toBeTruthy());
+        expect(
+          screen.getByRole("button", { name: "Back to workout" }),
+        ).toBeTruthy();
+        await press("Back to workout");
+        await button("Zen mode");
+        expect(bar()).toBeNull();
+      } finally {
+        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      }
     });
 
     it("gives a screen reader one copy, and leaves it the rest's buttons", async () => {

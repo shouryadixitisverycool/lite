@@ -32,6 +32,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { barFor } from "@/iron/gym";
 import type { Kit } from "@/iron/load";
+import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
@@ -41,7 +42,7 @@ import {
   createStepperController,
   type StepperController,
 } from "@/ui/stepper-controller";
-import { fonts, Text, themedStyles } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
@@ -108,6 +109,8 @@ const keyOf = ({ set, side }: NonNullable<ZenProps["next"]>) =>
 
 export function ZenScreen(props: ZenProps) {
   const styles = useStyles();
+  const c = useColors();
+  const insets = useSafeAreaInsets();
   const { stopwatch, rest, next } = props;
   const { keepScreenOn } = useZen();
   const { height: windowHeight } = useWindowDimensions();
@@ -137,7 +140,11 @@ export function ZenScreen(props: ZenProps) {
     ? holdLevel(stopwatch)
     : resting && restLevel(resting);
   // With the accent over everything there is only one copy, and that's the one you use.
-  const full = level === null || levelAt(level, now) >= 1;
+  const filled = level === null ? 1 : levelAt(level, now);
+  const full = filled >= 1;
+  // The accent is behind the status bar's icons before it's all the way up.
+  const behindIcons = filled * height > height - insets.top / 2;
+  const icons = inkOn(c.accent) === "#000000" ? "dark" : "light";
 
   const [tools, setTools] = useState(false);
   const hideTools = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -181,7 +188,7 @@ export function ZenScreen(props: ZenProps) {
       style={styles.screen}
       onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
     >
-      <StatusBar style={full ? "dark" : "auto"} />
+      <StatusBar style={behindIcons ? icons : "auto"} />
       {keepScreenOn && <ScreenOn />}
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}
@@ -223,7 +230,7 @@ function Rising(props: {
   const { level, stepped, height, hidden } = props;
   const value = useRef(new Animated.Value(1)).current;
   const { startsAt = 0, endsAt = 0, fills = true } = level ?? {};
-  // Before the frame shows, or the screen would flash orange after Done.
+  // Before the frame shows, or the screen would flash the accent after Done.
   useLayoutEffect(() => {
     if (stepped !== null) return value.setValue(stepped);
     const line = { startsAt, endsAt, fills };
@@ -941,7 +948,7 @@ const useStyles = themedStyles((c) => ({
   accent: { backgroundColor: c.accent },
   onAccent: { color: c.onAccent },
   onAccentFill: { backgroundColor: c.onAccent },
-  // Only on the filled button's `onAccent`, never on the background (docs/UI.md, "Orange and ink").
+  // Only on the filled button's `onAccent`, never on the background (docs/UI.md, "Accent and ink").
   accentText: { color: c.accent },
   strong: { fontWeight: "600" },
   number: { fontFamily: fonts.condensed },

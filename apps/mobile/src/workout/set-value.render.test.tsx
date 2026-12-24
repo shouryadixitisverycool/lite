@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react-native";
-import { strayColors } from "@/ui/theme-check";
+import { themeFaults } from "@/ui/theme-check";
 import { SetValue } from "./set-value";
 
 jest.mock("expo-sqlite/kv-store", () => ({
@@ -46,6 +46,6 @@ describe("SetValue", () => {
         .map((side) => side.props.accessibilityLabel),
     ).toEqual(["Left, 22.5 kg × 7", "Right, 20 kg × 8"]);
     // Past workouts and friends' workouts both draw their sets with this.
-    expect(await strayColors()).toEqual([]);
+    expect(await themeFaults()).toEqual([]);
   });
 });
