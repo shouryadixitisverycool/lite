@@ -267,7 +267,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
-- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
+- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
 
@@ -289,7 +289,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - "December so far" on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. The row shows once you have a finished workout.
 - The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
-- Under your month are the year, and the group's month once you have a friend. The year has a tile per month that opens it.
+- Under your month are the year, and the group's month once you have a friend. Friends has a row for the group's month too, under Leaderboards. The year has a tile per month that opens it.
 - The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Private workouts don't count there, your own included. They do count in your own recap.
 - Until the first sync is done there are no numbers, only a line that says your history is still syncing.
 
