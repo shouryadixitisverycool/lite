@@ -24,7 +24,7 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, Linking, TextInput } from "react-native";
 import { redirectSystemPath } from "@/app/+native-intent";
 
 const mockSecureStore = new Map<string, string>();
@@ -254,6 +254,7 @@ describe("navigation render smoke test", () => {
   let consoleErrors: string[] = [];
   let consoleErrorSpy: jest.SpiedFunction<typeof console.error> | null = null;
   let alertSpy: jest.SpiedFunction<typeof Alert.alert> | null = null;
+  let getInitialURL: jest.SpiedFunction<typeof Linking.getInitialURL>;
   let network: ReturnType<typeof installFakeNetwork> | null = null;
 
   beforeEach(() => {
@@ -268,6 +269,9 @@ describe("navigation render smoke test", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    getInitialURL = jest
+      .spyOn(Linking, "getInitialURL")
+      .mockResolvedValue(null);
 
     consoleErrors = [];
     consoleErrorSpy = jest
@@ -604,6 +608,99 @@ describe("navigation render smoke test", () => {
         first?.find((b) => b.text === "Use link")?.onPress?.(),
       );
       expect(screen.getByText("second.example")).toBeTruthy();
+    });
+
+    describe("when the router gave up waiting for the link", () => {
+      /** The router starts at the root. The returned function delivers the link. */
+      const startLate = async () => {
+        let deliver: (url: string | null) => void = () => {};
+        getInitialURL.mockReturnValueOnce(
+          new Promise<string | null>((resolve) => {
+            deliver = resolve;
+          }),
+        );
+        await act(async () => {
+          expect(redirectSystemPath({ path: "lite:///", initial: true })).toBe(
+            "lite:///",
+          );
+        });
+        return (url: string | null) => act(async () => deliver(url));
+      };
+
+      it("still fills in the invite, and not again after signing up", async () => {
+        mockKvStore.set("splashSeen", "1");
+        const deliver = await startLate();
+        await renderRouter("./src/app");
+        await screen.findByText("Create your account");
+        await type("Username", "alex");
+        await deliver(link(SERVER_URL));
+        expect(await screen.findByText("Joining")).toBeTruthy();
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(calls()).toEqual([]);
+
+        await type("Password", "correct-horse-battery");
+        await press("Create account");
+        await screen.findByText("About you");
+        await press("Done");
+        await screen.findByRole("button", { name: "Start empty workout" });
+        // Reopened from recents, Android hands over the old link.
+        await (await startLate())(link(SERVER_URL));
+        expect(alertSpy).not.toHaveBeenCalled();
+      });
+
+      it("asks first when you've already typed an invite", async () => {
+        mockKvStore.set("splashSeen", "1");
+        const deliver = await startLate();
+        await renderRouter("./src/app");
+        await screen.findByText("Create your account");
+        await type("Invite link or code", `https://other.example/join/${CODE}`);
+        await deliver(link(SERVER_URL));
+        expect(alertSpy?.mock.calls.at(-1)?.[0]).toBe(
+          "Create an account on lite.example.test?",
+        );
+        await answer("Not now");
+        expect(screen.getByText("other.example")).toBeTruthy();
+      });
+
+      it("doesn't bring back a used link after signing out", async () => {
+        mockKvStore.set("splashSeen", "1");
+        mockKvStore.set("usedInvite", CODE);
+        const deliver = await startLate();
+        await renderRouter("./src/app");
+        await screen.findByText("Create your account");
+        await deliver(link(SERVER_URL));
+        expect(screen.getByText(/already used this invite/)).toBeTruthy();
+        expect(screen.queryByText("Joining")).toBeNull();
+      });
+
+      it("takes one link once, and prefers one opened in the meantime", async () => {
+        signedIn();
+        await renderRouter("./src/app");
+        await screen.findByRole("button", { name: "Start empty workout" });
+
+        // The router had it, so nobody reads it again.
+        getInitialURL.mockClear();
+        await openLink(link("https://other.example"), true);
+        expect(getInitialURL).not.toHaveBeenCalled();
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+
+        const deliver = await startLate();
+        const deliverAgain = await startLate();
+        await deliver(link("https://other.example"));
+        await deliverAgain(link("https://other.example"));
+        expect(alertSpy).toHaveBeenCalledTimes(2);
+
+        const late = await startLate();
+        await openLink(link("https://newer.example"));
+        await late(link("https://other.example"));
+        expect(alertSpy).toHaveBeenCalledTimes(3);
+        expect(alertSpy?.mock.calls.at(-1)?.[1]).toContain("newer.example");
+
+        // An ordinary start, or a link for another screen.
+        await (await startLate())(null);
+        await (await startLate())("lite://workout");
+        expect(alertSpy).toHaveBeenCalledTimes(3);
+      });
     });
 
     it("only explains itself when you're signed in", async () => {

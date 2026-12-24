@@ -1,5 +1,9 @@
 import { router } from "expo-router";
-import { isSignupLink, openSignupLink } from "@/onboarding/opened-invite";
+import {
+  isSignupLink,
+  openLateSignupLink,
+  openSignupLink,
+} from "@/onboarding/opened-invite";
 import { workoutScreen } from "@/workout/workout-on-stack";
 
 /**
@@ -18,6 +22,8 @@ export function redirectSystemPath({
     openSignupLink(path);
     return initial ? "/" : null;
   }
+  // The router says this once per start, with the root if it has no link yet.
+  if (initial) void openLateSignupLink();
   if (initial || path !== "lite://workout" || !workoutScreen.onStack)
     return path;
   router.dismissTo("/workout");
