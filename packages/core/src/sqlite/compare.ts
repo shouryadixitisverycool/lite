@@ -13,6 +13,7 @@ import { SPLIT_COLUMNS_SQL, splitFieldsOf } from "./rows.ts";
 import {
   betterSideSql,
   groupVolumeG,
+  LAST_LOGGED_MS_SQL,
   readDefaultSides,
   readFinishedSetTotals,
   scaledOneRmSql,
@@ -508,7 +509,7 @@ SELECT
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
-  MAX(COALESCE(s.completed_at_ms, w.started_at_ms)) AS last_performed_ms,
+  MAX(${LAST_LOGGED_MS_SQL}) AS last_performed_ms,
   MAX(
     CASE
       WHEN COALESCE(s.completed_at_ms, w.started_at_ms) IS NULL THEN
@@ -787,7 +788,7 @@ SELECT
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
-  MAX(COALESCE(s.completed_at_ms, w.started_at_ms)) AS last_performed_ms,
+  MAX(${LAST_LOGGED_MS_SQL}) AS last_performed_ms,
   MAX(
     CASE
       WHEN COALESCE(s.completed_at_ms, w.started_at_ms) IS NULL THEN

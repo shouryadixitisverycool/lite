@@ -327,13 +327,14 @@ export function chooseSides(set: SplitFields, choice: SideChoice): SetPatch {
   if (choice === current) return patchTo(set, from);
 
   if (choice === "both") {
-    return patchTo(set, {
+    const both: SplitFields = {
       ...from,
       side: firstSide(from) ?? "left",
       otherWeightG: weightG,
       otherReps: reps,
       otherCompletedAt: current === "even" ? completedAt : null,
-    });
+    };
+    return patchTo(set, layOut(both));
   }
   if (choice === "even") {
     if (isAnySideLogged(from)) throw new SideLoggedError();

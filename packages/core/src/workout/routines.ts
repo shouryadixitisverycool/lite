@@ -1037,6 +1037,15 @@ export async function startWorkoutFromRoutine(
 
   let setCount = 0;
   const rightSideOf = createRightSideReader(routine.rightSides);
+  const rightsByEntry = routine.exercises.map((exercise) =>
+    exercise.sets.map((set) => rightSideOf(exercise.exerciseId, set)),
+  );
+  // An exercise can be in the routine twice, with sides on one of the two.
+  const plannedSplits = new Set(
+    routine.exercises
+      .filter((_, i) => rightsByEntry[i]?.some((right) => right !== null))
+      .map((exercise) => exercise.exerciseId),
+  );
   for (let entryPos = 0; entryPos < routine.exercises.length; entryPos++) {
     const exercise = routine.exercises[entryPos];
     if (!exercise) continue;
@@ -1044,11 +1053,9 @@ export async function startWorkoutFromRoutine(
       ownerId,
       exerciseId: exercise.exerciseId,
     });
-    const rights = exercise.sets.map((set) =>
-      rightSideOf(exercise.exerciseId, set),
-    );
+    const rights = rightsByEntry[entryPos] ?? [];
     const splitLastTime =
-      rights.every((right) => right === null) &&
+      !plannedSplits.has(exercise.exerciseId) &&
       (await readLastSetWasSplit(db, {
         ownerId,
         exerciseId: exercise.exerciseId,

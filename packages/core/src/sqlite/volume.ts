@@ -53,6 +53,19 @@ export const SPLIT_VOLUME_SQL = `(
       THEN s.other_weight_g * s.other_reps ELSE 0 END
 )`;
 
+/**
+ * When a logged set was last logged, in ms: the later of its two times. A time
+ * that can't be parsed falls back to the workout's start, `w.started_at_ms`.
+ */
+export const LAST_LOGGED_MS_SQL = `COALESCE(
+  MAX(
+    COALESCE(s.completed_at_ms, w.started_at_ms),
+    CAST(ROUND((julianday(s.other_completed_at) - 2440587.5) * 86400000) AS INTEGER)
+  ),
+  s.completed_at_ms,
+  w.started_at_ms
+)`;
+
 /** Reps of a logged set: the higher side of a split one. */
 export const SET_REPS_SQL = betterSideSql(
   (_, reps) => `CASE WHEN ${reps} > 0 THEN ${reps} END`,
@@ -249,8 +262,8 @@ WHERE e.owner_id = ?
   AND e.exercise_id = ?
   AND +w.owner_id = ?
   AND s.completed_at IS NOT NULL
-ORDER BY w.started_at_ms DESC, w.id DESC, e.position DESC, e.id DESC,
-  s.position DESC, s.id DESC
+ORDER BY w.started_at_ms DESC, w.id DESC, ${LAST_LOGGED_MS_SQL} DESC,
+  e.position DESC, e.id DESC, s.position DESC, s.id DESC
 LIMIT 1`;
 
 /**

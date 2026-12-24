@@ -207,6 +207,15 @@ describe("chooseSides", () => {
     });
   });
 
+  it("puts the left first when an open right only set gets a left", () => {
+    const set = run(
+      split(),
+      (s) => chooseSides(s, "rightOnly"),
+      (s) => chooseSides(s, "both"),
+    );
+    expect(set).toMatchObject({ side: "left", completedAt: null });
+  });
+
   it("writes nothing when the choice is the same", () => {
     expect(chooseSides(split(), "both")).toEqual({});
     expect(chooseSides(even(), "even")).toEqual({});

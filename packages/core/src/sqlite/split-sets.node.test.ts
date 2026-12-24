@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
   chooseSetSides,
+  completeSetReturningPrs,
   copyFriendWorkoutToActiveWorkout,
   createLocalWriter,
   createNodeSqliteDriver,
@@ -21,6 +22,7 @@ import {
   readSelfWorkoutDetail,
   recomputeAllPrs,
   SideLoggedError,
+  SideMissingError,
   type Sides,
   type SplitFields,
   SQLITE_MIGRATIONS,
@@ -213,6 +215,33 @@ describe("a split set in volume and history", () => {
     ]);
   });
 
+  it("was last done when its later side was", async () => {
+    const { db, store } = await openSqlite();
+    const both: SetSpec = [
+      [20_000, 8],
+      [20_000, 8],
+    ];
+    await log(store, sam, 18, LUNGE, [both]);
+    await log(store, ria, 18, LUNGE, [both]);
+    const options = { nowMs: NOW_MS };
+    const board = await readGroupExerciseLeaderboard(db, {
+      exerciseId: LUNGE,
+      ...options,
+    });
+    const compare = await readFriendCompare(db, {
+      selfId: SAM,
+      friendId: RIA,
+      range: "all",
+      ...options,
+    });
+    const shared = compare?.sharedExercises[0];
+    expect([
+      ...board.entries.map((e) => e.lastPerformedAt),
+      shared?.self.lastPerformedAt,
+      shared?.friend.lastPerformedAt,
+    ]).toEqual(Array(4).fill(at(18, 2)));
+  });
+
   it("ranks by the better side, even when it was logged second", async () => {
     const { db, store } = await openSqlite();
     await log(store, sam, 18, LUNGE, [[[21_000, 8]]]);
@@ -295,6 +324,58 @@ describe("records with split sets", () => {
       expect(await kinds(store, more.workoutId)).toEqual([
         ["oneRm", "volume", "reps"],
       ]);
+    });
+  });
+
+  it("counts an even set as both sides after a left only one", async () => {
+    await onBothStores(async (store) => {
+      const leftOnly = {
+        ...PLANNED,
+        side: "leftOnly" as const,
+        completedAt: at(1, 1),
+      };
+      await log(store, sam, 1, LUNGE, [leftOnly]);
+      const even = await log(store, sam, 2, LUNGE, [[[20_000, 8]]]);
+      const again = await log(store, sam, 3, LUNGE, [[[20_000, 8]]]);
+      await recompute(store);
+      expect(await kinds(store, even.workoutId)).toEqual([["volume"]]);
+      expect(await kinds(store, again.workoutId)).toEqual([[]]);
+    });
+  });
+
+  it("completeSetReturningPrs logs one side and says what it earned", async () => {
+    await onBothStores(async (store, db) => {
+      await log(store, sam, 1, CURL, [[[20_000, 8]]]);
+      const { workoutId, setIds } = await log(
+        store,
+        sam,
+        2,
+        CURL,
+        [{ ...PLANNED, side: "left", otherWeightG: 22_500, otherReps: 8 }],
+        { open: true },
+      );
+      const setId = setIds[0] as Uuid;
+      const complete = (side: "left" | "right" | null, minute: number) =>
+        store.transaction((tx) =>
+          completeSetReturningPrs(tx, sam, db, {
+            ownerId: SAM,
+            setId,
+            side,
+            completedAt: at(2, minute),
+          }),
+        );
+      await expect(complete(null, 1)).rejects.toThrow(SideMissingError);
+      expect((await complete("left", 1)).earnedPrKinds).toEqual([]);
+      const records = ["weight", "oneRm", "volume"];
+      expect((await complete("right", 2)).earnedPrKinds).toEqual(records);
+      // A second tap keeps the time.
+      expect((await complete("right", 9)).earnedPrKinds).toEqual(records);
+      expect((await setsOf(store, workoutId))[0]).toMatchObject({
+        side: "left",
+        completedAt: at(2, 1),
+        otherCompletedAt: at(2, 2),
+        prKinds: records,
+      });
     });
   });
 });
@@ -532,5 +613,85 @@ describe("starting split again", () => {
     expect(await wasSplit()).toBe(true);
     await log(store, sam, 20, CURL, [[[15_000, 12]]]);
     expect(await wasSplit()).toBe(false);
+  });
+
+  it("goes by the set logged last, not the one lowest in the list", async () => {
+    const { db, store } = await openSqlite();
+    const wasSplit = () =>
+      readLastSetWasSplit(db, { ownerId: SAM, exerciseId: CURL });
+    const even = (minute: number) => ({
+      ...PLANNED,
+      completedAt: at(17, minute),
+    });
+    const split = (minute: number, other: number) => ({
+      ...even(minute),
+      side: "left" as const,
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: at(17, other),
+    });
+    const { setIds } = await log(store, sam, 17, CURL, [even(9), split(1, 2)]);
+    expect(await wasSplit()).toBe(false);
+    // The second side counts, even when the first is older than the even set.
+    await store.transaction((tx) =>
+      sam.patchSet(tx, setIds[1] as Uuid, { otherCompletedAt: at(17, 10) }),
+    );
+    expect(await wasSplit()).toBe(true);
+  });
+
+  it("leaves an exercise even where the routine splits it elsewhere", async () => {
+    const { db, store } = await openSqlite();
+    await log(store, sam, 17, CURL, [LEFT_RIGHT]);
+    const [routineId, workoutId] = [nextId(), nextId()];
+    const curls = (weightG: number) => ({
+      exerciseId: CURL,
+      supersetGroup: null,
+      restSeconds: null,
+      notes: null,
+      sets: [
+        {
+          type: "normal" as const,
+          weightG,
+          reps: 8,
+          durationS: null,
+          distanceM: null,
+        },
+      ],
+    });
+    await store.transaction(async (tx) => {
+      await sam.createRoutine(tx, routineId, {
+        name: "Arms",
+        position: 0,
+        exercises: [curls(20_000), curls(15_000)],
+        rightSides: [
+          {
+            exerciseId: CURL,
+            setNumber: 1,
+            weightG: 20_000,
+            reps: 8,
+            rightWeightG: 17_500,
+            rightReps: 8,
+          },
+        ],
+      });
+      await startWorkoutFromRoutine(tx, sam, db, {
+        ownerId: SAM,
+        routineId,
+        workoutId,
+        startedAt: at(19, 0),
+        nextId,
+      });
+    });
+    const sides = (await setsOf(store, workoutId)).map((s) => [
+      s.weightG,
+      s.side,
+    ]);
+    expect(sides).toHaveLength(2);
+    expect(sides).toEqual(
+      expect.arrayContaining([
+        [20_000, "left"],
+        [15_000, null],
+      ]),
+    );
   });
 });
