@@ -199,18 +199,25 @@ function Account({
     (invite.kind === "code" && (inviteText.trim() !== "" || serverUrl !== ""));
 
   const linksOpened = useRef(0);
+  const newestInvite = useRef(0);
   useOpenedInvite(!busy, async (opened) => {
+    const link = ++linksOpened.current;
     if (opened.kind !== "invite") {
       if (opened.kind === "wrong") setError(opened.message);
       return;
     }
     // Android can hand over the link you signed up with again after you sign out.
-    if ((await usedInvite().catch(() => null)) === opened.code)
-      return setError("You already used this invite. Sign in instead.");
-    const link = ++linksOpened.current;
+    if ((await usedInvite().catch(() => null)) === opened.code) {
+      if (link === linksOpened.current)
+        setError("You already used this invite. Sign in instead.");
+      return;
+    }
+    // Only a usable link takes the place of an open question.
+    if (link < newestInvite.current) return;
+    newestInvite.current = link;
     const use = () => {
       // Two links can leave two questions open. The newest link wins.
-      if (link !== linksOpened.current) return;
+      if (link !== newestInvite.current) return;
       setInviteText(`${opened.serverOrigin}/join/${opened.code}`);
       setCreating(true);
       setError(null);

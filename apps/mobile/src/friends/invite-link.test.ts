@@ -436,6 +436,7 @@ describe("parseSignupInvite with links as other apps copy them", () => {
     `Join me: “${url}”`,
     `(${url.replace("https://", "")})`,
     `**${url.replace("https://", "")}**`,
+    `[${url.replace("https://", "")}]`,
     `“${url.replace("https://", "")}”`,
   ])("reads %s", (text) => {
     expect(parseSignupInvite(text)).toEqual({
@@ -443,6 +444,16 @@ describe("parseSignupInvite with links as other apps copy them", () => {
       serverOrigin: "https://lite.example.com",
       code: "7KQ2M-XW9PD-0F3RT-HB8NC",
     });
+  });
+
+  it.each([
+    ["http://home_server:8080", "http://home_server:8080"],
+    ["https://my_server.example.com", "https://my_server.example.com"],
+    ["my_server.example.com", "https://my_server.example.com"],
+  ])("keeps an underscore in the host: %s", (server, serverOrigin) => {
+    expect(
+      parseSignupInvite(`${server}/join/7KQ2M-XW9PD-0F3RT-HB8NC`),
+    ).toMatchObject({ kind: "invite", serverOrigin });
   });
 
   it("reads a bare IP address as plain HTTP", () => {
