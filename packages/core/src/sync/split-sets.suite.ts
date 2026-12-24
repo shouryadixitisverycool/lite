@@ -499,6 +499,56 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       expect(store.getOutbox()).toEqual([]);
     });
 
+    it("lets a rejected op's snapshot delete such a set too", async () => {
+      const { server, store, sync, workoutId, entryId, id, logBoth } =
+        await setup(N - 1);
+      const gone = newId();
+      await store.transaction((tx) =>
+        writer.createSet(tx, gone, {
+          workoutId,
+          entryId,
+          position: 1,
+          completedAt: LEFT,
+          side: "left",
+          otherReps: 9,
+        }),
+      );
+      await sync();
+      // Another device deletes one set, and the server refuses an edit of the other.
+      server.sets.delete(gone);
+      const { push, pull } = server.transport;
+      server.transport.push = async (request, options) => {
+        const page = await pull({ cursor: "c" } as never, options);
+        const current = page.ok ? page.data.workouts[0] : null;
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            rev: 1,
+            results: request.ops.map((op) => ({
+              opId: op.opId,
+              status: "rejected" as const,
+              code: "invalid" as const,
+              message: "no",
+              current,
+            })),
+          },
+        } as Awaited<ReturnType<typeof push>>;
+      };
+      // Offline for the pull, so only the snapshot can remove the set.
+      server.transport.pull = async () =>
+        ({
+          ok: false,
+          status: 0,
+          error: "network",
+        }) as never;
+      await logBoth();
+      await sync().catch(() => {});
+      expect(await setOf(store, id)).not.toBeNull();
+      expect(await setOf(store, gone)).toBeNull();
+      expect(store.getOutbox().some((op) => op.rowId === gone)).toBe(false);
+    });
+
     it("lets another device delete a workout whose sets only have waiting ops", async () => {
       const { server, store, sync, workoutId, logBoth } = await setup(N - 1);
       await logBoth();
