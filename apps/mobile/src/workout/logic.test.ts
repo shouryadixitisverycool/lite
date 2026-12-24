@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  addIndex,
   deckTarget,
   fillFromHint,
   hintFor,
+  lastFor,
   lastTimeLabel,
   platesFor,
   progress,
   repStart,
   setLabels,
+  setNumber,
   shownWeightG,
   timeHint,
 } from "./logic";
@@ -41,6 +44,71 @@ describe("hintFor", () => {
       reps: 8,
     });
     expect(hintFor(1, [], [empty, empty])).toBeNull();
+  });
+});
+
+describe("hintFor with warm-ups", () => {
+  const w = (weightG: number | null, reps: number | null = 10) => ({
+    ...done(weightG, reps),
+    type: "warmup",
+  });
+  const n = (weightG: number | null, reps: number | null = 5) => ({
+    ...done(weightG, reps),
+    type: "normal",
+  });
+  const last = [w(40_000), w(60_000), n(100_000), n(105_000)];
+
+  it("gives the first working set last time's first working set, not the warm-up above", () => {
+    expect(hintFor(1, last, [w(45_000), n(null, null)])).toEqual({
+      weightG: 100_000,
+      reps: 5,
+    });
+    expect(hintFor(0, last, [n(null, null)])?.weightG).toBe(100_000);
+  });
+
+  it("gives a warm-up last time's first warm-up, then the warm-up above", () => {
+    expect(hintFor(0, last, [w(null, null)])?.weightG).toBe(40_000);
+    expect(hintFor(1, last, [w(45_000), w(null, null)])?.weightG).toBe(45_000);
+  });
+
+  it("lets a working set fall back on a warm-up", () => {
+    expect(hintFor(1, [], [w(40_000), n(null, null)])?.weightG).toBe(40_000);
+    expect(hintFor(0, [w(40_000)], [n(null, null)])?.weightG).toBe(40_000);
+  });
+
+  it("never gives a warm-up a working set's weight", () => {
+    expect(hintFor(1, [n(90_000)], [n(80_000), w(null, null)])).toBeNull();
+    expect(hintFor(0, [n(90_000)], [w(null, null)])).toBeNull();
+  });
+
+  it("compares each set with last time's set of its kind", () => {
+    const sets = [w(null), n(null), n(null), n(null)];
+    expect(sets.map((_, i) => lastFor(i, last, sets)?.weightG ?? null)).toEqual(
+      [40_000, 100_000, 105_000, null],
+    );
+  });
+});
+
+describe("adding a set of a type", () => {
+  const s = (type: string, isDone = false) => ({
+    type,
+    completedAt: isDone ? "2026-12-16T09:00:00.000Z" : null,
+  });
+
+  it("puts a warm-up before the first working set that isn't done", () => {
+    const sets = [s("warmup"), s("normal", true), s("normal"), s("normal")];
+    expect(addIndex(sets, "warmup")).toBe(2);
+    expect(addIndex(sets, "normal")).toBe(4);
+    expect(addIndex([s("normal", true)], "warmup")).toBe(1);
+    expect(addIndex([], "warmup")).toBe(0);
+    // A drop belongs to the set above it, so a warm-up goes after an open one.
+    const dropping = [s("normal", true), s("drop"), s("normal")];
+    expect(addIndex(dropping, "warmup")).toBe(2);
+  });
+
+  it("numbers a set as if it were normal", () => {
+    expect(setNumber(["warmup", "normal", "failure"], 2)).toBe("2");
+    expect(setNumber([], 0)).toBe("1");
   });
 });
 
@@ -85,6 +153,14 @@ describe("timeHint", () => {
     expect(timeHint(1, [t(60), t(45)], [t(65), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(65), t(null), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(null), t(null), t(null)])).toBe(60);
+  });
+
+  it("keeps a warm-up's time off the working sets", () => {
+    const w = (durationS: number | null) => ({ durationS, type: "warmup" });
+    expect(timeHint(1, [w(30), t(90)], [w(30), t(null)])).toBe(90);
+    expect(timeHint(0, [w(30), t(90)], [t(null)])).toBe(90);
+    expect(timeHint(1, [t(90)], [t(80), w(null)])).toBeNull();
+    expect(timeHint(1, [], [w(30), t(null)])).toBe(30);
   });
 
   it("never hints zero, which isn't a time that can be logged", () => {

@@ -50,9 +50,7 @@ import {
   nextSetType,
   prBannerTitle,
   restLabel,
-  SET_TYPE_HINTS,
   SET_TYPE_LABELS,
-  SET_TYPES,
 } from "@/history/logic";
 import { rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
@@ -61,6 +59,7 @@ import { useGlWorks } from "@/stage/gl-support";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { IconButton } from "@/ui/icon-button";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
@@ -88,12 +87,14 @@ import {
   deckTarget,
   type Focus,
   hintFor,
+  lastFor,
   lastLogged,
   lastTimeLabel,
   MAX_REPS,
   progress,
   repStart,
   setLabels,
+  setNumber,
   shownWeightG,
   timeHint,
   type WeightReps,
@@ -104,6 +105,7 @@ import { RepStrip } from "./rep-strip";
 import { RestBar } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
+import { SetMark, typeActions } from "./set-type";
 import { SidesPill, SidesSheet } from "./sides";
 import { countsSides, exampleSet } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
@@ -157,6 +159,7 @@ type SheetState =
   | { kind: "sides"; entryId: Uuid }
   | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
+  | { kind: "addSet"; entryId: Uuid }
   | null;
 
 interface PrMoment {
@@ -668,6 +671,17 @@ export function WorkoutScreen({
   const touchScreen = (e: GestureResponderEvent) =>
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
+  const addSet = async (entry: EntryView, type: SetType = "normal") => {
+    if (!(await settleDeck())) return;
+    Haptic.tap();
+    const setId = app.newId();
+    // One at the end shows with "Add set" under it. The deck brings any other into view.
+    if (type !== "warmup") revealSet(setId);
+    // The deck moves to the new set once it's saved (spec, "Add set").
+    if (await write((tx) => app.actions.addSet(tx, entry.id, setId, type)))
+      setFocus({ entryId: entry.id, setId });
+  };
+
   const deleteSet = (set: SetRow) => {
     const others = (
       view.entries.find((e) => e.sets.some((s) => s.id === set.id))?.sets ?? []
@@ -764,6 +778,17 @@ export function WorkoutScreen({
           void write((tx) => edits.setType(tx, setId, type)),
         onDelete: deleteSet,
       });
+    if (sheet?.kind === "addSet") {
+      const types = sheetEntry.sets.map((s) => s.type);
+      return {
+        title: "Add set",
+        subtitle: name,
+        actions: typeActions(
+          setNumber(types, types.length),
+          (type) => void addSet(sheetEntry, type),
+        ),
+      };
+    }
     return null;
   })();
 
@@ -930,17 +955,10 @@ export function WorkoutScreen({
                 }}
                 onPick={(setId) => void pick({ entryId: entry.id, setId })}
                 onToggle={(set) => void toggle(entry, set)}
-                onAddSet={async () => {
-                  if (!(await settleDeck())) return;
-                  Haptic.tap();
-                  const setId = revealSet(app.newId());
-                  // The deck moves to the new set once it's saved (spec, "Add set").
-                  void write((tx) =>
-                    app.actions.addSet(tx, entry.id, setId),
-                  ).then(
-                    (saved) => saved && setFocus({ entryId: entry.id, setId }),
-                  );
-                }}
+                onAddSet={() => void addSet(entry)}
+                onAddMenu={() =>
+                  setSheet({ kind: "addSet", entryId: entry.id })
+                }
               />
             ) : (
               <ClosedEntry
@@ -982,7 +1000,10 @@ export function WorkoutScreen({
             entry={deckEntry}
             set={deckSet}
             hintS={timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)}
-            lastS={deckEntry.lastTime[deckIndex]?.durationS || null}
+            lastS={
+              lastFor(deckIndex, deckEntry.lastTime, deckEntry.sets)
+                ?.durationS || null
+            }
             stopwatch={timing}
             justTicked={deckSet.id === justTicked}
             timedBefore={timedSets.has(deckSet.id)}
@@ -1291,21 +1312,24 @@ function setSheetContent({
   const set = entry.sets.find((s) => s.id === setId);
   // The set was deleted, e.g. by Finish on another phone.
   if (!set) return null;
-  const label = setLabels(entry.sets.map((s) => s.type))[
-    entry.sets.indexOf(set)
-  ];
+  const number = setNumber(
+    entry.sets.map((s) => s.type),
+    entry.sets.indexOf(set),
+  );
   return {
-    title: `Set ${label ?? ""}`.trim(),
+    title:
+      set.type === "normal"
+        ? `Set ${number}`
+        : (SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set"),
     subtitle: name,
     actions: [
-      ...SET_TYPES.map((type: KnownSetType) => ({
-        label: SET_TYPE_LABELS[type],
-        hint: SET_TYPE_HINTS[type],
-        selected: set.type === type,
-        onPress: () => {
+      ...typeActions(
+        number,
+        (type) => {
           if (set.type !== type) onType(set.id, type);
         },
-      })),
+        set.type,
+      ),
       { label: "Delete set", danger: true, onPress: () => onDelete(set) },
     ],
   };
@@ -1452,6 +1476,8 @@ function OpenEntry(props: {
   onPick(setId: Uuid): void;
   onToggle(set: SetRow): void;
   onAddSet(): void;
+  /** Opens the types, to add a set of another one. */
+  onAddMenu(): void;
 }) {
   const styles = useStyles();
   const { entry, deckSetId, showSet } = props;
@@ -1526,7 +1552,7 @@ function OpenEntry(props: {
           set={set}
           label={labels[i] ?? ""}
           hint={hintFor(i, entry.lastTime, entry.sets)}
-          last={entry.lastTime[i] ?? null}
+          last={lastFor(i, entry.lastTime, entry.sets)}
           timed={
             timed
               ? {
@@ -1552,6 +1578,15 @@ function OpenEntry(props: {
           kind="plain"
           haptic="none"
           onPress={props.onAddSet}
+          onLongPress={() => {
+            Haptic.tap();
+            props.onAddMenu();
+          }}
+        />
+        <IconButton
+          icon="keyboard_arrow_down"
+          label="Add a warm-up, drop or failure set"
+          onPress={props.onAddMenu}
         />
       </View>
     </View>
@@ -1620,12 +1655,12 @@ function SetRowView(props: {
         accessibilityHint="Change the set type or delete the set"
         style={styles.setLabel}
       >
-        <Text
-          role="small"
-          style={set.type !== "normal" ? styles.typedLabel : undefined}
-        >
-          {props.label}
-        </Text>
+        <SetMark
+          label={props.label}
+          type={set.type}
+          caret={props.inDeck}
+          boxed={props.inDeck}
+        />
       </Pressable>
       <Pressable
         feedback="dim"
@@ -2354,11 +2389,11 @@ const useStyles = themedStyles((c, dark) => ({
     height: 52,
     flexDirection: "row",
     alignItems: "center",
-    // The check box ends 16 from the edge, like the rest of the list.
+    // The boxes start and end 16 from the edges, like the rest of the list.
     paddingLeft: 12,
     paddingRight: 12,
   },
-  // 4 clear of the check box at the top, bottom and right, with corners that follow the box's.
+  // 4 clear of the set number's box and the check box, with corners that follow theirs.
   inDeck: {
     position: "absolute",
     top: 0,
@@ -2370,12 +2405,11 @@ const useStyles = themedStyles((c, dark) => ({
     borderRadius: 14,
   },
   setLabel: {
-    width: 48,
+    minWidth: 48,
     alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",
   },
-  typedLabel: { color: c.text, fontWeight: "600" },
   rowMain: {
     flex: 1,
     alignSelf: "stretch",
@@ -2403,7 +2437,7 @@ const useStyles = themedStyles((c, dark) => ({
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.line },
   checkDone: { backgroundColor: c.accent },
-  addSet: { paddingHorizontal: 4, alignItems: "flex-start" },
+  addSet: { paddingHorizontal: 4, flexDirection: "row", alignItems: "center" },
   addExercise: { padding: 4, alignItems: "flex-start" },
   sheetRoot: { flex: 1, justifyContent: "flex-end" },
   scrim: {

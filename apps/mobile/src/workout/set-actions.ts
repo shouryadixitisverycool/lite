@@ -9,13 +9,14 @@ import {
   readExerciseWorkoutsFrom,
   readLastEntrySides,
   readPriorExercisePrBests,
+  type SetType,
   type SqlDatabase,
   type SyncStoreTx,
   type Timestamp,
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor, MAX_REPS, timeHint } from "./logic";
+import { addIndex, fillFromHint, hintFor, MAX_REPS, timeHint } from "./logic";
 import { MAX_TIME_S } from "./stopwatch";
 
 /**
@@ -53,8 +54,16 @@ export interface SetActions {
     exerciseId: Uuid,
     ids: { entryId: Uuid; setId: Uuid },
   ): Promise<boolean>;
-  /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
-  addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
+  /**
+   * Adds an empty set to an entry, a normal one unless `type` says otherwise, at the end or where
+   * `addIndex` puts its type. Does nothing once its workout is finished.
+   */
+  addSet(
+    tx: SyncStoreTx,
+    entryId: Uuid,
+    setId: Uuid,
+    type?: SetType,
+  ): Promise<void>;
   /**
    * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
    * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
@@ -99,6 +108,27 @@ export function createSetActions(options: {
   const isOpen = async (tx: SyncStoreTx, workoutId: Uuid) => {
     const workout = await tx.getWorkout(workoutId);
     return workout !== null && workout.finishedAt === null;
+  };
+
+  const setsInOrder = async (tx: SyncStoreTx, entryId: Uuid) =>
+    (await tx.listSetsByEntry(entryId)).sort(
+      (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
+    );
+
+  /** The position for a new set at `index`. The sets after it move only as far as they must. */
+  const makeRoom = async (
+    tx: SyncStoreTx,
+    sets: readonly { id: Uuid; position: number }[],
+    index: number,
+  ) => {
+    const position = nextPosition(sets.slice(0, index));
+    let next = position + 1;
+    for (const set of sets.slice(index)) {
+      if (set.position >= next) break;
+      await writer.patchSet(tx, set.id, { position: next });
+      next += 1;
+    }
+    return position;
   };
 
   // Set edits throw once the workout is finished, so the screen skips the
@@ -146,13 +176,15 @@ export function createSetActions(options: {
       return true;
     },
 
-    async addSet(tx, entryId, setId) {
+    async addSet(tx, entryId, setId, type = "normal") {
       const entry = await tx.getEntry(entryId);
       if (!entry || !(await isOpen(tx, entry.workoutId))) return;
+      const sets = await setsInOrder(tx, entryId);
       await writer.createSet(tx, setId, {
         workoutId: entry.workoutId,
         entryId,
-        position: nextPosition(await tx.listSetsByEntry(entryId)),
+        position: await makeRoom(tx, sets, addIndex(sets, type)),
+        type,
       });
     },
 
@@ -170,9 +202,7 @@ export function createSetActions(options: {
         ? !set.durationS
         : set.weightG === null || set.reps === null;
       if (missing && entry) {
-        const siblings = (await tx.listSetsByEntry(set.entryId)).sort(
-          (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
-        );
+        const siblings = await setsInOrder(tx, set.entryId);
         const index = siblings.findIndex((s) => s.id === setId);
         const lastTime = await readLastTime(
           db,

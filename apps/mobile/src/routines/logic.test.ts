@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { tabForPath } from "../ui/tab-paths";
 import {
   addSet,
+  addSetOfType,
   changedFields,
   changeSetType,
   checkDraft,
@@ -380,7 +381,7 @@ describe("drafts", () => {
     expect(superset.ok || superset.problems[0]?.message).toMatch(/superset/);
   });
 
-  it("new sets copy the last one, but a warm-up's copy is a working set", () => {
+  it("new sets are normal ones with the last one's numbers", () => {
     const last = { ...newSet(), type: "warmup", weight: "40", reps: "10" };
     expect(newSet(last)).toMatchObject({
       type: "normal",
@@ -388,7 +389,7 @@ describe("drafts", () => {
       reps: "10",
     });
     const drop = { ...newSet(), type: "drop", weight: "30", reps: "12" };
-    expect(newSet(drop)).toMatchObject({ type: "drop", weight: "30" });
+    expect(newSet(drop)).toMatchObject({ type: "normal", weight: "30" });
     expect(newExercise(EX_B).sets).toHaveLength(3);
   });
 
@@ -573,6 +574,74 @@ describe("filling sets from the first one", () => {
   const keyOf = (sets: DraftSet[], n: number) => sets[n - 1]?.key ?? "";
   const weights = (sets: DraftSet[]) => sets.map((s) => s.weight);
   const reps = (sets: DraftSet[]) => sets.map((s) => s.reps);
+
+  it("adds a warm-up under the ones at the top, and other types at the end", () => {
+    const sets = load([
+      [40, 10, "warmup"],
+      [100, 5],
+      [100, 5],
+    ]);
+    const show = (list: DraftSet[]) =>
+      list.map((x) => `${x.type} ${x.weight}`).join(", ");
+    expect(show(addSetOfType(sets, "warmup"))).toBe(
+      "warmup 40, warmup 40, normal 100, normal 100",
+    );
+    expect(show(addSetOfType(sets, "failure"))).toBe(
+      "warmup 40, normal 100, normal 100, failure 100",
+    );
+    // With none at the top, a warm-up is empty instead of a working weight.
+    expect(show(addSetOfType(load([[100, 5]]), "warmup"))).toBe(
+      "warmup , normal 100",
+    );
+    expect(show(addSetOfType([], "warmup"))).toBe("warmup ");
+  });
+
+  it("adds a warm-up that follows the first one only if the one it copies did", () => {
+    const more = (sets: DraftSet[]) => addSetOfType(sets, "warmup");
+    let sets = type(more(load([[100, 5]])), 1, "weight", "40");
+    // The second is typed on its own, so its copy isn't the first one's.
+    const own = more(type(more(sets), 2, "weight", "40"));
+    expect(weights(type(own, 1, "weight", "50"))).toEqual([
+      "50",
+      "40",
+      "40",
+      "100",
+    ]);
+    // Filled copies keep together when the first one goes.
+    sets = type(more(more(sets)), 2, "weight", "50");
+    sets = removeSet(sets, keyOf(sets, 1));
+    expect(weights(type(sets, 1, "weight", "45"))).toEqual(["45", "45", "100"]);
+  });
+
+  it("takes the numbers of the set before a drop, and still follows the first", () => {
+    const sets = addSet(
+      load([
+        [100, 5],
+        [60, 10, "drop"],
+      ]),
+    );
+    expect(weights(sets)).toEqual(["100", "60", "100"]);
+    expect(weights(type(sets, 1, "weight", "105"))).toEqual([
+      "105",
+      "60",
+      "105",
+    ]);
+    expect(weights(addSetOfType(sets.slice(0, 2), "drop"))).toEqual([
+      "100",
+      "60",
+      "60",
+    ]);
+  });
+
+  it("adds a normal set after a set of any other type", () => {
+    for (const type of ["warmup", "drop", "failure"])
+      expect(
+        addSet(load([[80, 5, type]])).map((s) => [s.type, s.weight]),
+      ).toEqual([
+        [type, "80"],
+        ["normal", "80"],
+      ]);
+  });
 
   it("fills the other sets on every keystroke, each column on its own", () => {
     let sets = newExercise(EX_A).sets;

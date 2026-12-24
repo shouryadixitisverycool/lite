@@ -8,6 +8,7 @@ export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 export function Button({
   label,
   onPress,
+  onLongPress,
   kind = "secondary",
   busy = false,
   disabled = false,
@@ -17,6 +18,8 @@ export function Button({
 }: {
   label: string;
   onPress: () => void;
+  /** A shortcut. What it does also needs a control you can see. */
+  onLongPress?: () => void;
   kind?: ButtonKind;
   busy?: boolean;
   disabled?: boolean;
@@ -33,6 +36,7 @@ export function Button({
     <Pressable
       haptic={haptic}
       onPress={onPress}
+      onLongPress={onLongPress}
       disabled={off}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

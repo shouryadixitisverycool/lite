@@ -701,6 +701,64 @@ describe("addExercise and addSet", () => {
     expect(sets.map((s) => s.position).sort()).toEqual([0, 1, 2]);
   });
 
+  it("puts a warm-up before the sets still to do and keeps their order", async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+          [82_000, 5, false],
+        ],
+      ],
+    ]);
+    const entryId = (await t.read())?.entries[0]?.id as Uuid;
+    const [warmup, failure] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addSet(tx, entryId, warmup, "warmup"));
+    await t.run((tx) => t.actions.addSet(tx, entryId, failure, "failure"));
+    const saved = await t.run((tx) => tx.listSetsByEntry(entryId));
+    expect(saved.map((s) => s.position).sort()).toEqual([0, 1, 2, 3, 4]);
+
+    const [a, b, c] = w.setIds[0] as [Uuid, Uuid, Uuid];
+    const sets = (await t.read())?.entries[0]?.sets;
+    expect(sets?.map((s) => [s.id, s.type])).toEqual([
+      [a, "normal"],
+      [warmup, "warmup"],
+      [b, "normal"],
+      [c, "normal"],
+      [failure, "failure"],
+    ]);
+  });
+
+  it("puts a warm-up in its place among gaps and ties", async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+          [82_000, 5, false],
+        ],
+      ],
+    ]);
+    const entryId = (await t.read())?.entries[0]?.id as Uuid;
+    const [a, b, c] = w.setIds[0] as [Uuid, Uuid, Uuid];
+    // Two phones left two sets on one position, and a deleted set left a gap.
+    await t.run(async (tx) => {
+      await t.patchSet(tx, a, { position: 3 });
+      await t.patchSet(tx, b, { position: 3 });
+      await t.patchSet(tx, c, { position: 7 });
+    });
+    const warmup = nextId();
+    await t.run((tx) => t.actions.addSet(tx, entryId, warmup, "warmup"));
+    const sets = (await t.read())?.entries[0]?.sets;
+    expect(sets?.map((s) => s.id)).toEqual([a, warmup, b, c]);
+    const saved = await t.run((tx) => tx.listSetsByEntry(entryId));
+    expect(new Set(saved.map((s) => s.position)).size).toBe(4);
+  });
+
   it("add nothing to a workout that finished first", async () => {
     const t = await setup();
     const { workoutId } = await t.workout(NOW, [[BENCH, [[60_000, 5, true]]]]);
@@ -858,8 +916,20 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.notes).toBeNull();
     const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8, durationS: null, startedAtMs: lastAt },
-      { weightG: 62_500, reps: 6, durationS: null, startedAtMs: lastAt },
+      {
+        type: "normal",
+        weightG: 60_000,
+        reps: 8,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
+      {
+        type: "normal",
+        weightG: 62_500,
+        reps: 6,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
     ]);
     expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
