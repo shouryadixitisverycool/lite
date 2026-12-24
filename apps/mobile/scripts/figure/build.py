@@ -1,4 +1,4 @@
-"""blender -b --disable-autoexec --python build.py -- <source.blend> <figure-data.ts> <hair-data.ts>"""
+"""blender -b --disable-autoexec --python build.py -- <source.blend> <figure-data.ts> <hair-data.ts> <body.bin>"""
 
 import os
 import sys
@@ -12,7 +12,7 @@ import hair
 import mesh
 import shape
 
-source, *out = sys.argv[sys.argv.index("--") + 1 :][:3]
+source, *out = sys.argv[sys.argv.index("--") + 1 :][:4]
 for ob in list(bpy.context.scene.objects):
     bpy.data.objects.remove(ob)
 body = shape.build(source)

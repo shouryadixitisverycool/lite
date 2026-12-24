@@ -1,11 +1,9 @@
+import { getBodyBinary, unpackVertices } from "./body-binary";
 import {
-  CHANGE,
   type Figure,
   INDEX_COUNT,
-  INDICES,
   LEFT_ANCHORS,
   VERTEX_COUNT,
-  VERTICES,
 } from "./figure-data";
 import { BONES, SIDE_BONES } from "./skeleton";
 
@@ -13,13 +11,6 @@ export const STRIDE = 24;
 /** Added to a muscle's number on the right side, so a lift done with one arm can show it. */
 export const RIGHT = 32;
 const FIRST_SIDE = BONES - SIDE_BONES * 2;
-
-export function bytes(base64: string): Uint8Array {
-  const raw = atob(base64);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
 
 /** Triangles from `at` on. Each corner is stored as how far it is behind the next new vertex. */
 export function corners(data: Uint8Array, at: number, count: number) {
@@ -91,8 +82,8 @@ function coarse(vertices: Uint8Array, indices: Uint16Array): Uint16Array {
 /** The second body is stored as what it adds to the first, one column after another. */
 function change(vertices: Uint8Array) {
   const view = new DataView(vertices.buffer);
-  const all = bytes(CHANGE);
-  const add = new DataView(all.buffer);
+  const all = getBodyBinary().change;
+  const add = new DataView(all.buffer, all.byteOffset, all.byteLength);
   for (let i = 0; i < VERTEX_COUNT; i++) {
     const o = i * STRIDE;
     for (let k = 0; k < 5; k++)
@@ -113,7 +104,7 @@ const cache = new Map<Figure, FigureMesh>();
 export function figureMesh(figure: Figure): FigureMesh {
   const done = cache.get(figure);
   if (done) return done;
-  const left = bytes(VERTICES);
+  const left = unpackVertices(getBodyBinary().vertices, STRIDE, 5);
   if (figure === "female") change(left);
   const vertices = new Uint8Array(left.length * 2);
   vertices.set(left);
@@ -137,7 +128,7 @@ export function figureMesh(figure: Figure): FigureMesh {
 }
 
 function triangles(): Uint16Array {
-  const left = corners(bytes(INDICES), 0, INDEX_COUNT);
+  const left = corners(getBodyBinary().indices, 0, INDEX_COUNT);
   const indices = new Uint16Array(INDEX_COUNT * 2);
   indices.set(left);
   // Mirroring turns a triangle around, so two of its corners swap.

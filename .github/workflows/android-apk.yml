@@ -345,6 +345,17 @@ jobs:
             bundle = z.getinfo("assets/index.android.bundle")
             if bundle.compress_type != zipfile.ZIP_STORED:
               sys.exit(f"Expected assets/index.android.bundle to be stored uncompressed, got compress_type={bundle.compress_type}")
+            mesh = z.getinfo("assets/stage/body.bin")
+            if mesh.compress_type != zipfile.ZIP_DEFLATED:
+              sys.exit(f"Expected assets/stage/body.bin to be deflated, got compress_type={mesh.compress_type}")
+            dups = [
+              i.filename
+              for i in z.infolist()
+              if i.filename != "assets/stage/body.bin" and i.file_size == mesh.file_size and i.CRC == mesh.CRC
+            ]
+            if dups:
+              sys.exit(f"Found duplicate copy of body.bin in APK: {dups}")
+            print(f"Mesh asset: assets/stage/body.bin raw={mesh.file_size} compressed={mesh.compress_size}")
             bad_libs = [
               i.filename
               for i in z.infolist()
@@ -364,7 +375,7 @@ jobs:
           apk_sha256=$(awk '{print $1}' "$dist/${APK_FILENAME}.sha256")
           apk_bytes=$(stat -c %s "$apk")
           apk_size=$(du -h "$apk" | awk '{print $1}')
-          max_apk_bytes=34500000
+          max_apk_bytes=33400000
           echo "APK size: $apk_bytes bytes ($apk_size), limit: $max_apk_bytes bytes"
           if [ "$apk_bytes" -gt "$max_apk_bytes" ]; then
             echo "::error::Release APK is $apk_bytes bytes, over the $max_apk_bytes byte limit."
