@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, View } from "react-native";
+import { Alert, AppState, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getPushSettings, type Session, setPushToken } from "@/account/client";
 import {
@@ -26,9 +26,12 @@ import {
   localDataOwner,
   profilePendingFor,
   setLocalDataOwner,
+  usedInvite,
 } from "@/account/session-store";
+import { type ParsedSignupInvite, serverLabel } from "@/friends/invite-link";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
 import { Onboarding } from "@/onboarding/onboarding";
+import { useOpenedInvite } from "@/onboarding/opened-invite";
 import { PushNative } from "@/push/native";
 import {
   createPushRegistration,
@@ -315,6 +318,9 @@ export function AppStoreProvider({
     };
   }, [app]);
   usePushRegistration(app);
+  useOpenedInvite(app !== null, (invite) => {
+    if (app) void explainSignupLink(app.session, invite);
+  });
   // Same object unless the unit changed, so a cycle doesn't re-render every screen.
   const value = useMemo(
     () =>
@@ -345,6 +351,20 @@ export function AppStoreProvider({
       {banner?.app === app && <SyncBanner text={banner.text} />}
       {footer}
     </AppStoreContext>
+  );
+}
+
+/** A sign-up link opened while signed in. It changes nothing here. */
+async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
+  if (invite.kind !== "invite")
+    return Alert.alert(
+      "This link doesn't work",
+      invite.kind === "wrong" ? invite.message : undefined,
+    );
+  if ((await usedInvite().catch(() => null)) === invite.code) return;
+  Alert.alert(
+    "You already have an account",
+    `You're signed in to ${serverLabel(session.serverUrl)} as @${session.user.username}. This link makes a new account on ${serverLabel(invite.serverOrigin)}. To use it, sign out first.`,
   );
 }
 

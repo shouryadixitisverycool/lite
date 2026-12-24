@@ -276,7 +276,10 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - Text types out line by line, and the "Get started" button uses a low-stiffness, bouncy spring.
 - Show onboarding once, on first launch. Kenko shows it on every launch, which is a mistake.
 - Ask for notification permission here, not in the middle of a set. Flexify asks mid-set. It covers the rest timer and friend alerts. Anyone who said no can turn it on in Settings.
-- Then the account. The server needs a server URL, an invite code, a username and a password to register. Keep everything else to at most two questions: display name, and kg or lb. See open question 1.
+- Then the account: an invite, a username and a password. Keep everything else to at most two questions: display name, and kg or lb.
+- "Invite link or code" takes a sign-up link, the whole message it came in, or a plain code. A link or message fills in the server too, and the field becomes a "Joining lite.example.com" row with Change. "Server URL" shows only for a plain code, and always when signing in.
+- Nothing goes to the server before "Create account", so people see which server they're joining first. A server on plain HTTP keeps `http://` in its name.
+- Opening a sign-up link fills in the same row. If something is already entered, the app asks before replacing the invite, and the username and password stay. Someone who already has an account is told so, and nothing changes.
 
 ## Home
 
@@ -299,7 +302,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
-- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up code. "Have an invite?" is under both.
+- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. "Have an invite?" is under both. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
@@ -340,7 +343,7 @@ One scrolling screen of grouped cards, in this order:
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
-- **Server.** The URL, your username, and a one-time sign-up code to share with someone who has no account yet.
+- **Server.** The URL, your username, and a one-time sign-up invite to share with someone who has no account yet.
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
 - **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
 
@@ -371,7 +374,6 @@ Copied files keep their upstream license header and get a line in the README's c
 
 ## Open questions
 
-1. Joining needs a server invite code to register, and then a separate friend invite link. Should a server invite also make you friends with whoever created it? Onboarding is simpler if it does.
-2. Step sizes in pounds. The kg values come from Flexify. Pounds probably want 5 lb for a barbell, but nobody has checked.
-3. Where the rest timer's "ready" phase starts and ends. Take LiftLog's values when copying the module.
-4. Hevy's minimized workout bar, and how you type numbers into it, came from the research agent's memory, not a source. Check on a real phone before copying it.
+1. Step sizes in pounds. The kg values come from Flexify. Pounds probably want 5 lb for a barbell, but nobody has checked.
+2. Where the rest timer's "ready" phase starts and ends. Take LiftLog's values when copying the module.
+3. Hevy's minimized workout bar, and how you type numbers into it, came from the research agent's memory, not a source. Check on a real phone before copying it.

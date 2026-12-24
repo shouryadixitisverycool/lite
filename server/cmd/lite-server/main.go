@@ -5,7 +5,7 @@
 //	lite-server              run the server (configured by LITE_* env vars)
 //	lite-server healthcheck  exit 0 if GET /healthz on this host answers 200
 //	lite-server version      print version, commit and protocol versions
-//	lite-server admin invite print a server invite code (for the first account)
+//	lite-server admin invite print a sign-up code, and its link if LITE_PUBLIC_URL is set
 package main
 
 import (
@@ -129,7 +129,7 @@ func healthcheck(addr string) error {
 }
 
 // adminCmd runs admin subcommands against the database in LITE_DATABASE_URL.
-// The only one is "invite", which prints a server invite code. That's how the
+// The only one is "invite", which prints a sign-up code and link. That's how the
 // first account gets made: the person running the server runs this, then signs
 // up in the app with the code like everyone after them.
 func adminCmd(args []string) error {
@@ -161,6 +161,19 @@ func adminCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s\nvalid until %s, single use\n", code, exp.UTC().Format(time.RFC3339))
+	fmt.Print(inviteText(cfg.PublicURL, code, exp))
+	if cfg.PublicURL == "" {
+		fmt.Fprintln(os.Stderr, "Set LITE_PUBLIC_URL to get a link with the server and the code in one.")
+	}
 	return nil
+}
+
+// inviteText is what "admin invite" prints. The code stays alone on the first
+// line, because scripts read it from there.
+func inviteText(publicURL, code string, exp time.Time) string {
+	link := ""
+	if publicURL != "" {
+		link = accounts.JoinURL(publicURL, code) + "\n"
+	}
+	return fmt.Sprintf("%s\n%svalid until %s, single use\n", code, link, exp.UTC().Format(time.RFC3339))
 }
