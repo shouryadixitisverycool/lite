@@ -263,17 +263,13 @@ export async function removeExerciseEntry(
       ...createPrLoaders(db),
     });
   } else if (entrySets.some(isSplit)) {
-    const same = remainingSiblings.find(
-      (sibling) => sibling.exerciseId === entry.exerciseId,
-    );
-    if (same)
-      patchedPrSetCount = await recountAfterUnsplit(tx, writer, db, same);
+    patchedPrSetCount = await recountAfterUnsplit(tx, writer, db, entry);
   }
 
   return {
     deleted: true,
     recompactedEntryIds,
-    recomputedPrs: hadPrEligibleSet,
+    recomputedPrs: hadPrEligibleSet || patchedPrSetCount > 0,
     patchedPrSetCount,
   };
 }
@@ -593,7 +589,7 @@ export async function deleteSet(
 
   return {
     deleted: true,
-    recomputedPrs: wasPrEligible,
+    recomputedPrs: wasPrEligible || patchedPrSetCount > 0,
     patchedPrSetCount,
   };
 }

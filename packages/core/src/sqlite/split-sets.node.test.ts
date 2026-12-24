@@ -685,10 +685,82 @@ describe("sets that stay even", () => {
       });
       const kinds = async () => (await setsOf(store, w.workoutId))[0]?.prKinds;
       expect(await kinds()).toContain("volume");
-      await store.transaction((tx) =>
-        removeExerciseEntry(tx, sam, db, { ownerId: SAM, entryId }),
-      );
+      expect(
+        await store.transaction((tx) =>
+          removeExerciseEntry(tx, sam, db, { ownerId: SAM, entryId }),
+        ),
+      ).toMatchObject({ recomputedPrs: true, patchedPrSetCount: 1 });
       expect(await kinds()).toEqual(["oneRm", "reps"]);
+    });
+  });
+
+  it("recounts the x1 entry when a split set goes from another entry at x2", async () => {
+    await onBothStores(async (store, db) => {
+      const removals = [
+        (setId: Uuid) => toDrop(store, db, setId),
+        (setId: Uuid) => choose(store, db, setId, "even"),
+        (setId: Uuid) =>
+          store.transaction((tx) =>
+            deleteSet(tx, sam, db, { ownerId: SAM, setId }),
+          ),
+        (_: Uuid, workoutId: Uuid) =>
+          store.transaction((tx) => dropOpenSets(tx, sam, workoutId, db)),
+        (_: Uuid, _workoutId: Uuid, entryId: Uuid) =>
+          store.transaction((tx) =>
+            removeExerciseEntry(tx, sam, db, { ownerId: SAM, entryId }),
+          ),
+      ];
+      for (const remove of removals) {
+        const exerciseId = nextId();
+        // 320 kg from both sides, 160 as entered.
+        await log(store, sam, 1, exerciseId, [[[20_000, 8]]], { sides: 1 });
+        const w = await log(store, sam, 2, exerciseId, [[[20_000, 8]]], {
+          open: true,
+          sides: 2,
+        });
+        const add = async (
+          position: number,
+          sides: Sides,
+          set: SplitFields,
+        ) => {
+          const entryId = nextId();
+          const setId = nextId();
+          await store.transaction(async (tx) => {
+            const { workoutId } = w;
+            await sam.createEntry(tx, entryId, {
+              workoutId,
+              exerciseId,
+              position,
+              sides,
+            });
+            await sam.createSet(tx, setId, {
+              ...set,
+              workoutId,
+              entryId,
+              position: 0,
+            });
+          });
+          return { entryId, setId };
+        };
+        // 340 kg from both sides beats 320. 170 as entered doesn't.
+        const single = await add(1, 1, {
+          ...PLANNED,
+          weightG: 10_000,
+          reps: 17,
+          completedAt: at(2, 9),
+        });
+        const split = await add(2, 2, { ...PLANNED, side: "left" });
+        await store.transaction((tx) => recomputeAllPrs(tx, sam, SAM));
+        const kinds = (id: Uuid | undefined) =>
+          store.transaction(
+            async (tx) => (await tx.getSet(id as Uuid))?.prKinds,
+          );
+        expect(await kinds(w.setIds[0])).toEqual([]);
+        expect(await kinds(single.setId)).toContain("volume");
+        await remove(split.setId, w.workoutId, split.entryId);
+        expect(await kinds(w.setIds[0])).toEqual([]);
+        expect(await kinds(single.setId)).toEqual(["reps"]);
+      }
     });
   });
 

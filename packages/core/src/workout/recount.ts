@@ -1,4 +1,5 @@
 import { resolveEffectiveSides } from "../library/sides.ts";
+import type { Uuid } from "../protocol/types.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import {
   readExerciseWorkoutsFrom,
@@ -6,12 +7,13 @@ import {
 } from "../sqlite/pr-history.ts";
 import type {
   LocalWriter,
-  StoredExerciseEntry,
+  StoredWorkoutSet,
   SyncStoreTx,
 } from "../sync/store.ts";
 import {
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
+  PR_KIND_ORDER,
   recomputeExercisePrsFromWorkout,
 } from "./pr-detection.ts";
 
@@ -35,23 +37,46 @@ export function createPrLoaders(db: SqlDatabase | null | undefined): {
 }
 
 /**
- * Recounts the records of `entry`'s exercise after an open split set was joined
- * or deleted, since volume may compare as entered again. An entry at x2 is left
- * alone: the split may have turned it, and then its even sets would earn
- * records for the turn. Returns how many sets changed.
+ * Recounts an exercise's records after an open split set of it was joined or
+ * deleted, since volume may compare as entered again. Sets at x2 gain no volume
+ * record from this: the split may have turned their entry to x2, and then even
+ * sets would earn records for the turn. Returns how many sets changed.
  */
 export async function recountAfterUnsplit(
   tx: SyncStoreTx,
   writer: LocalWriter,
   db: SqlDatabase | null | undefined,
-  entry: StoredExerciseEntry,
+  options: { ownerId: Uuid; workoutId: Uuid; exerciseId: Uuid },
 ): Promise<number> {
-  const custom = await tx.getCustomExercise(entry.exerciseId);
-  if (resolveEffectiveSides(entry, custom ? [custom] : []) === 2) return 0;
-  return recomputeExercisePrsFromWorkout(tx, writer, {
-    ownerId: entry.ownerId,
-    workoutId: entry.workoutId,
-    exerciseId: entry.exerciseId,
+  const { ownerId, workoutId, exerciseId } = options;
+  const custom = await tx.getCustomExercise(exerciseId);
+  const entries = (await tx.listEntriesByWorkout(workoutId)).filter(
+    (entry) => entry.ownerId === ownerId && entry.exerciseId === exerciseId,
+  );
+  const both = entries.filter(
+    (entry) => resolveEffectiveSides(entry, custom ? [custom] : []) === 2,
+  );
+  if (both.length === entries.length) return 0;
+
+  const withoutVolume: StoredWorkoutSet[] = [];
+  for (const entry of both)
+    for (const set of await tx.listSetsByEntry(entry.id))
+      if (!set.prKinds.includes("volume")) withoutVolume.push(set);
+
+  let patched = await recomputeExercisePrsFromWorkout(tx, writer, {
+    ownerId,
+    workoutId,
+    exerciseId,
     ...createPrLoaders(db),
   });
+  for (const { id, prKinds } of withoutVolume) {
+    const now = (await tx.getSet(id))?.prKinds ?? [];
+    if (!now.includes("volume")) continue;
+    const kept = PR_KIND_ORDER.filter(
+      (kind) => kind !== "volume" && now.includes(kind),
+    );
+    await writer.patchSet(tx, id, { prKinds: kept });
+    if (kept.join() === prKinds.join()) patched -= 1;
+  }
+  return patched;
 }
