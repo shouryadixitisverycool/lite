@@ -392,8 +392,9 @@ var stillTrue = map[syncsvc.ActivityKind]string{
 	syncsvc.ActivityPR: `SELECT EXISTS (
 		SELECT 1 FROM workouts w JOIN sets s ON s.workout_id = w.id
 		WHERE w.id = $1 AND w.owner_id = $2 AND w.source = 'app'
-		  AND NOT s.deleted AND s.pr_kinds <> '{}' AND s.completed_at >= $3
-		  AND (w.finished_at IS NULL OR w.finished_at >= s.completed_at))`,
+		  AND NOT s.deleted AND s.pr_kinds <> '{}' AND s.completed_at IS NOT NULL
+		  AND GREATEST(s.completed_at, s.other_completed_at) >= $3
+		  AND (w.finished_at IS NULL OR w.finished_at >= GREATEST(s.completed_at, s.other_completed_at)))`,
 	// A reaction to a set or to the whole workout.
 	syncsvc.ActivityReaction: `SELECT $3::timestamptz IS NOT NULL AND (EXISTS (
 		SELECT 1 FROM reactions r JOIN sets s ON s.id = r.set_id

@@ -388,7 +388,7 @@ func parseRightSides(raw json.RawMessage) ([]RoutineRightSide, error) {
 		rs := &out[i]
 		var hasExercise, hasNumber bool
 		for k, v := range obj {
-			ok := true
+			var ok bool
 			switch k {
 			case "exerciseId":
 				rs.ExerciseID, ok = parseJSONUUID(v)
