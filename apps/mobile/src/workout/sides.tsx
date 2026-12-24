@@ -1,5 +1,11 @@
 import type { Sides, WeightUnit } from "@lite/core";
-import { View } from "react-native";
+import {
+  AccessibilityInfo,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Haptic } from "@/ui/haptic";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { ActionSheet } from "./components";
@@ -66,18 +72,27 @@ export function SidesPill(props: {
   name: string;
   sides: Sides;
   onPress(): void;
-  onSwitch(): void;
+  /** Saves the other choice. Resolves false if that failed. */
+  onSwitch(): Promise<boolean>;
 }) {
   const styles = useStyles();
   const both = props.sides === 2;
+  const switchNow = async () => {
+    Haptic.tick();
+    // The sheet says what's picked. A hold has only this.
+    if (await props.onSwitch())
+      AccessibilityInfo.announceForAccessibility(
+        `Volume counts ${both ? "once" : "both sides"}`,
+      );
+  };
   return (
     <Pressable
       haptic="tap"
       onPress={props.onPress}
-      onLongPress={props.onSwitch}
+      onLongPress={() => void switchNow()}
       accessibilityRole="button"
       accessibilityLabel={`${props.name}, volume counts ${both ? "both sides" : "once"}`}
-      accessibilityHint="Changes it"
+      accessibilityHint="Opens the choice. Hold to switch."
       style={styles.touch}
     >
       <View style={[styles.pill, both && styles.pillOn]}>
@@ -103,9 +118,10 @@ export function SidesPicker(props: {
   unit: WeightUnit;
 }) {
   const styles = useStyles();
+  const stacked = useWindowDimensions().fontScale > 1.3;
   return (
     <View
-      style={styles.cards}
+      style={[styles.cards, stacked && styles.stacked]}
       accessibilityRole="radiogroup"
       accessibilityLabel="Volume counts"
     >
@@ -126,7 +142,11 @@ export function SidesPicker(props: {
               NAMES[sides],
               math ? `${math.sum} is ${math.total}` : `times ${sides}`,
             ].join(", ")}
-            style={[styles.card, on && styles.cardOn]}
+            style={[
+              styles.card,
+              stacked ? styles.cardStacked : styles.cardBeside,
+              on && styles.cardOn,
+            ]}
           >
             <Body
               sides={sides}
@@ -157,6 +177,7 @@ export function SidesSheet(props: {
   onChange(sides: Sides): void;
   onClose(): void;
 }) {
+  const styles = useStyles();
   const { open } = props;
   return (
     <ActionSheet
@@ -167,15 +188,18 @@ export function SidesSheet(props: {
       onClose={props.onClose}
     >
       {open && (
-        <SidesPicker
-          value={open.sides}
-          example={open.example}
-          unit={props.unit}
-          onChange={(sides) => {
-            props.onClose();
-            props.onChange(sides);
-          }}
-        />
+        // Large text on a short screen scrolls, so Cancel stays in reach.
+        <ScrollView style={styles.scroll} bounces={false}>
+          <SidesPicker
+            value={open.sides}
+            example={open.example}
+            unit={props.unit}
+            onChange={(sides) => {
+              props.onClose();
+              props.onChange(sides);
+            }}
+          />
+        </ScrollView>
       )}
     </ActionSheet>
   );
@@ -200,11 +224,12 @@ const useStyles = themedStyles((c, dark) => ({
   ink: { color: c.text },
   onPrimary: { color: c.onPrimary },
   strong: { fontWeight: "600", textAlign: "center" },
-  // Large text puts the cards under each other.
-  cards: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  cards: { flexDirection: "row", gap: 8, marginTop: 12 },
+  stacked: { flexDirection: "column" },
+  cardBeside: { flex: 1 },
+  cardStacked: { alignSelf: "stretch" },
   card: {
-    flexGrow: 1,
-    flexBasis: 140,
     alignItems: "center",
     gap: 4,
     paddingVertical: 16,

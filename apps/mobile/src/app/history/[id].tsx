@@ -262,7 +262,7 @@ export default function SelfWorkoutScreen() {
   const setPrivate = (isPrivate: boolean) =>
     void write((tx) => edits.setPrivate(tx, workout.id, isPrivate));
   const setSides = (entryId: Uuid, sides: Sides) =>
-    void write((tx) => edits.setSides(tx, entryId, sides));
+    write((tx) => edits.setSides(tx, entryId, sides));
   const sidesEntry = data.entries.find((e) => e.id === sidesFor);
   const title = workout.title.trim() || "Workout";
   const saveAsRoutine = () => {
@@ -525,10 +525,9 @@ export default function SelfWorkoutScreen() {
                     : null
                 }
                 onSides={() => setSidesFor(entry.id)}
-                onSwitchSides={() => {
-                  Haptic.tick();
-                  setSides(entry.id, entry.effectiveSides === 2 ? 1 : 2);
-                }}
+                onSwitchSides={() =>
+                  setSides(entry.id, entry.effectiveSides === 2 ? 1 : 2)
+                }
                 onOpen={() =>
                   router.push({
                     pathname: "/exercises/[id]",
@@ -601,7 +600,9 @@ export default function SelfWorkoutScreen() {
             : null
         }
         unit={unit}
-        onChange={(sides) => sidesFor && setSides(sidesFor, sides)}
+        onChange={(sides) => {
+          if (sidesFor) void setSides(sidesFor, sides);
+        }}
         onClose={() => setSidesFor(null)}
       />
     </View>
@@ -707,7 +708,7 @@ function ExerciseBlock({
   /** How many times its sets count toward volume. Null for an exercise without volume. */
   sides: Sides | null;
   onSides: () => void;
-  onSwitchSides: () => void;
+  onSwitchSides: () => Promise<boolean>;
   onOpen: () => void;
 }) {
   const styles = useStyles();

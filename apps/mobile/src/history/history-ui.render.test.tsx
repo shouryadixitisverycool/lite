@@ -604,6 +604,38 @@ describe("home, history and progress", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("takes a volume record from a later workout when an earlier one counts both sides", async () => {
+    const { push } = seedHistory();
+    const old = net.server.workouts.find((w) => w.title === "Old bench");
+    if (!old) throw new Error("fixture");
+    const router = await open(`/history/${push.id}`);
+    expect(
+      await screen.findByLabelText("Set volume, 450 to 500 kg"),
+    ).toBeTruthy();
+
+    // 90 × 5 × 2 is 900 kg, more than the later 500.
+    await act(() => expoRouter.push(`/history/${old.id}`));
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/history/${old.id}`),
+    );
+    await fireEvent(
+      await screen.findByRole("button", {
+        name: `${BENCH_NAME}, volume counts once`,
+      }),
+      "longPress",
+    );
+    expect(await screen.findByText("900")).toBeTruthy();
+
+    await act(() => expoRouter.back());
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/history/${push.id}`),
+    );
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/^Set volume, /)).toBeNull(),
+    );
+    expect(screen.getByLabelText("Weight, 90 to 100 kg")).toBeTruthy();
+  });
+
   it("counts both sides in a finished workout, and shows the new volume and records", async () => {
     const { push } = seedHistory();
     await open(`/history/${push.id}`);

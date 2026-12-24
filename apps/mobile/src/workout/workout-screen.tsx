@@ -473,8 +473,9 @@ export function WorkoutScreen({
     resolveEffectiveSides(entry, catalog.customById);
   const setSides = (entry: EntryView, sides: Sides) => {
     // The banner names records that this may take away.
-    if (pr?.exerciseId === entry.exerciseId) setPr(null);
-    void write((tx) => edits.setSides(tx, entry.id, sides));
+    if (pr?.exerciseId === entry.exerciseId && sides !== sidesOf(entry))
+      setPr(null);
+    return write((tx) => edits.setSides(tx, entry.id, sides));
   };
 
   const addExercise = () =>
@@ -836,10 +837,9 @@ export function WorkoutScreen({
                 rest={restOf(entry)}
                 sides={sidesOf(entry)}
                 onSides={() => setSheet({ kind: "sides", entryId: entry.id })}
-                onSwitchSides={() => {
-                  Haptic.tick();
-                  setSides(entry, sidesOf(entry) === 2 ? 1 : 2);
-                }}
+                onSwitchSides={() =>
+                  setSides(entry, sidesOf(entry) === 2 ? 1 : 2)
+                }
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
@@ -1043,7 +1043,9 @@ export function WorkoutScreen({
             : null
         }
         unit={app.weightUnit}
-        onChange={(sides) => sheetEntry && setSides(sheetEntry, sides)}
+        onChange={(sides) => {
+          if (sheetEntry) void setSides(sheetEntry, sides);
+        }}
         onClose={() => setSheet(null)}
       />
       {sheet?.kind === "restTime" && sheetEntry && (
@@ -1375,7 +1377,7 @@ function OpenEntry(props: {
   /** How many times its sets count toward volume. */
   sides: Sides;
   onSides(): void;
-  onSwitchSides(): void;
+  onSwitchSides(): Promise<boolean>;
   onLayout(e: LayoutChangeEvent): void;
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
   showSet: (id: Uuid) => () => void;

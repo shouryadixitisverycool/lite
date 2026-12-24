@@ -634,9 +634,56 @@ describe("active workout", () => {
     expect(screen.queryByRole("radio", { name: /^Once, / })).toBeNull();
 
     // A barbell's default is once, so going back leaves no override.
+    const { performAndroidHapticsAsync: haptic } = require("expo-haptics") as {
+      performAndroidHapticsAsync: jest.Mock;
+    };
+    const say = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    haptic.mockClear();
     await fireEvent(await pill("both sides"), "longPress");
     expect(await pill("once")).toBeTruthy();
     expect(sides()).toEqual({ sides: null });
+    expect(haptic.mock.calls).toEqual([["Clock_Tick"]]);
+    await waitFor(() =>
+      expect(say.mock.calls).toEqual([["Volume counts once"]]),
+    );
+  });
+
+  it("starts a dumbbell curl on both sides, from the library's default", async () => {
+    const curl = exerciseId("Dumbbell Bicep Curl");
+    const workout = active();
+    const [bench] = workout.entries;
+    if (!bench) throw new Error("fixture");
+    bench.exerciseId = curl;
+    net.server.workouts = [workout];
+    await open();
+    expect(
+      await screen.findByRole("button", {
+        name: "Dumbbell Bicep Curl, volume counts both sides",
+      }),
+    ).toBeTruthy();
+    expect(
+      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+    ).toEqual({ sides: null });
+  });
+
+  it("closes the PR banner when the count changes, not when it's picked again", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    expect(await screen.findByText("3 new PRs")).toBeTruthy();
+    const pick = async (now: string, choice: RegExp) => {
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: `${BENCH_NAME}, volume counts ${now}`,
+        }),
+      );
+      await fireEvent.press(await screen.findByRole("radio", { name: choice }));
+    };
+    await pick("once", /^Once, /);
+    expect(screen.getByText("3 new PRs")).toBeTruthy();
+    await pick("once", /^Both sides, /);
+    expect(screen.queryByText("3 new PRs")).toBeNull();
   });
 
   it("changes a set's type from its badge and deletes a set", async () => {
