@@ -34,6 +34,8 @@ Every command below runs on the server machine, over SSH if it's a VPS.
    nano .env    # set LITE_DOMAIN=lite.example.com, then Ctrl+O, Enter, Ctrl+X
    ```
 
+   In the same file, remove the `#` before `LITE_PUBLIC_URL` and set it to `https://lite.example.com`. Then your first invite is a link.
+
    Moving from another machine? Skip this step and copy your old `.env` into `~/lite` instead. It has to be there before step 5, because PostgreSQL only takes the password the first time it starts.
 
 4. Point your domain at the machine. In your DNS provider, add an `A` record for `lite.example.com` with the machine's public IP address (`curl -4 ifconfig.me` prints it). Wait until `ping -c 1 lite.example.com` shows that address.
@@ -54,7 +56,7 @@ The `caddy` container gets a free certificate from Let's Encrypt and renews it o
 
 ### Without a domain
 
-For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` and `LITE_TRUSTED_PROXIES` lines and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose --profile https rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
+For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https`, `LITE_TRUSTED_PROXIES` and `LITE_PUBLIC_URL` lines and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose --profile https rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
 
 ## What's running
 

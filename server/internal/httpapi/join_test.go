@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -67,6 +68,27 @@ func TestJoinPageBadCode(t *testing.T) {
 		}
 		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+	}
+}
+
+// A proxy that ends TLS but doesn't say so must not send the app to http://.
+func TestJoinOrigin(t *testing.T) {
+	for _, tc := range []struct{ publicURL, host, fetchMode, want string }{
+		{"", "lite.example.com", "navigate", "https://lite.example.com"},
+		{"", "lite.example.com", "", "http://lite.example.com"},
+		{"", "localhost:8080", "navigate", "http://localhost:8080"},
+		{"", "127.0.0.1:8080", "navigate", "http://127.0.0.1:8080"},
+		{"", "[::1]:8080", "navigate", "http://[::1]:8080"},
+		{"http://lite.example.com", "x", "navigate", "http://lite.example.com"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/join/"+testCode, nil)
+		r.Host = tc.host
+		if tc.fetchMode != "" {
+			r.Header.Set("Sec-Fetch-Mode", tc.fetchMode)
+		}
+		if got := (&API{publicURL: tc.publicURL}).joinOrigin(r); got != tc.want {
+			t.Errorf("%+v: got %q", tc, got)
 		}
 	}
 }

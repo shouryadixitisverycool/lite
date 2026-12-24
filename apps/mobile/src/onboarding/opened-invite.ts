@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import {
+  BROKEN_SIGNUP_MESSAGE,
   type ParsedSignupInvite,
   parseSignupInvite,
 } from "@/friends/invite-link";
@@ -16,7 +17,11 @@ export const isSignupLink = (path: string) =>
   /^lite:\/\/join(?:[/?#]|$)/i.test(path);
 
 export function openSignupLink(link: string) {
-  opened = parseSignupInvite(link);
+  const invite = parseSignupInvite(link);
+  opened =
+    invite.kind === "code"
+      ? { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE }
+      : invite;
   for (const listener of [...listeners]) listener();
 }
 

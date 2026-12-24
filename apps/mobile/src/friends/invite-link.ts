@@ -200,14 +200,17 @@ export type ParsedSignupInvite =
 
 const FRIEND_INVITE_MESSAGE =
   "That's a friend invite. You need an account first. Ask for a sign-up invite.";
-const BROKEN_SIGNUP_MESSAGE =
+export const BROKEN_SIGNUP_MESSAGE =
   "That sign-up invite doesn't look right. Copy the whole link again, or ask for a new one.";
 
 const JOIN_DEEP_LINK_RE = /^lite:\/\/join\/?(?:\?([^#]*))?(?:#.*)?$/i;
 const JOIN_WEB_RE =
   /^(https?:\/\/[^/\s?#]+)\/join(?:\/([^/\s?#]*))?\/?(?:[?#].*)?$/i;
 const FRIEND_DEEP_LINK_RE = /(?:^|\s)lite:\/\/invite(?:[/?#\s]|$)/i;
-const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"]+/gi;
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"“”‘’]+/gi;
+// Browsers copy an address without its https://.
+const BARE_JOIN_RE =
+  /(^|\s)(?=[a-z0-9.-]+(?::\d+)?\/join\/[0-9a-z]{5}(?:-?[0-9a-z]{5}){3}\b)/gi;
 // Only with dashes, because four ordinary words can look like a spaced code.
 const CODE_IN_TEXT_RE = /\b[0-9a-z]{5}(?:-[0-9a-z]{5}){3}\b/gi;
 const FRIEND_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -249,6 +252,8 @@ export function parseSignupInvite(raw: string): ParsedSignupInvite {
     const params = new Map<string, string | null>();
     for (const part of (deep[1] ?? "").split("&")) {
       const [key = "", ...value] = part.split("=");
+      if (params.has(key))
+        return { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
       params.set(key, safeDecode(value.join("="), true));
     }
     return signupInvite(
@@ -257,8 +262,10 @@ export function parseSignupInvite(raw: string): ParsedSignupInvite {
     );
   }
 
+  // Some apps copy a link as Markdown, [link](link).
+  const text = input.replaceAll("](", " ").replace(BARE_JOIN_RE, "$1https://");
   // A link at the end of a sentence brings the full stop along.
-  const urls = (input.match(URL_IN_TEXT_RE) ?? []).map((u) =>
+  const urls = (text.match(URL_IN_TEXT_RE) ?? []).map((u) =>
     u.replace(/[.,;:!?)\]}'*_]+$/, ""),
   );
   const joins = urls.flatMap((u) => {

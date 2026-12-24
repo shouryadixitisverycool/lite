@@ -427,6 +427,30 @@ describe("parseSignupInvite", () => {
   });
 });
 
+describe("parseSignupInvite with links as other apps copy them", () => {
+  const url = "https://lite.example.com/join/7KQ2M-XW9PD-0F3RT-HB8NC";
+  it.each([
+    url.replace("https://", ""),
+    `Join me: ${url.replace("https://", "")}`,
+    `[${url}](${url})`,
+    `Join me: “${url}”`,
+  ])("reads %s", (text) => {
+    expect(parseSignupInvite(text)).toEqual({
+      kind: "invite",
+      serverOrigin: "https://lite.example.com",
+      code: "7KQ2M-XW9PD-0F3RT-HB8NC",
+    });
+  });
+
+  it("refuses a link that names two servers", () => {
+    expect(
+      parseSignupInvite(
+        "lite://join?server=https://lite.example.com&code=7KQ2M-XW9PD-0F3RT-HB8NC&server=https://other.example",
+      ).kind,
+    ).toBe("wrong");
+  });
+});
+
 describe("signupInviteMessage", () => {
   const share = (serverUrl: string, url?: string) =>
     signupInviteMessage({ serverUrl, code: CODE, url });

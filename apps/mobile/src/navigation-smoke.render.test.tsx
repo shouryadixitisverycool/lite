@@ -577,6 +577,29 @@ describe("navigation render smoke test", () => {
       expect(screen.getByText("other.example")).toBeTruthy();
     });
 
+    it("ignores the link this phone signed up with, and uses the newest of two", async () => {
+      mockKvStore.set("splashSeen", "1");
+      mockKvStore.set("usedInvite", CODE);
+      await openLink(link(SERVER_URL), true);
+      await renderRouter("./src/app");
+      await screen.findByText("Create your account");
+      expect(screen.queryByText("Joining")).toBeNull();
+
+      await openLink(`lite://join/${CODE}`);
+      expect(screen.getByText(/doesn't look right/)).toBeTruthy();
+
+      const fresh = (server: string) => link(server).replace("7KQ2M", "8KQ2M");
+      await type("Password", "correct-horse-battery");
+      await openLink(fresh("https://first.example"));
+      const first = alertSpy?.mock.calls.at(-1)?.[2];
+      await openLink(fresh("https://second.example"));
+      await answer("Use link");
+      await act(async () =>
+        first?.find((b) => b.text === "Use link")?.onPress?.(),
+      );
+      expect(screen.getByText("second.example")).toBeTruthy();
+    });
+
     it("only explains itself when you're signed in", async () => {
       signedIn();
       const router = await renderRouter("./src/app");

@@ -28,6 +28,7 @@ import {
   saveSession,
   setLocalDataOwner,
   splashSeen,
+  usedInvite,
 } from "@/account/session-store";
 import {
   countPendingChanges,
@@ -197,12 +198,18 @@ function Account({
     !creating ||
     (invite.kind === "code" && (inviteText.trim() !== "" || serverUrl !== ""));
 
-  useOpenedInvite(!busy, (opened) => {
+  const linksOpened = useRef(0);
+  useOpenedInvite(!busy, async (opened) => {
+    const link = ++linksOpened.current;
     if (opened.kind !== "invite") {
       if (opened.kind === "wrong") setError(opened.message);
       return;
     }
+    // Android can hand over the link you signed up with again after you sign out.
+    if ((await usedInvite().catch(() => null)) === opened.code) return;
     const use = () => {
+      // Two links can leave two questions open. The newest link wins.
+      if (link !== linksOpened.current) return;
       setInviteText(`${opened.serverOrigin}/join/${opened.code}`);
       setCreating(true);
       setError(null);

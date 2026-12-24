@@ -3,6 +3,7 @@ package httpapi
 import (
 	_ "embed"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -30,6 +31,23 @@ type joinView struct {
 	DownloadURL string
 }
 
+// joinOrigin is requestOrigin, corrected when a proxy doesn't say it's on
+// HTTPS. Browsers send Sec-Fetch-* only to HTTPS and to this computer itself,
+// so the page can still send the app to the address the browser is on.
+func (a *API) joinOrigin(r *http.Request) string {
+	origin := a.requestOrigin(r)
+	rest, plain := strings.CutPrefix(origin, "http://")
+	if a.publicURL != "" || !plain || r.Header.Get("Sec-Fetch-Mode") == "" {
+		return origin
+	}
+	host := (&url.URL{Host: rest}).Hostname()
+	ip := net.ParseIP(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || (ip != nil && ip.IsLoopback()) {
+		return origin
+	}
+	return "https://" + rest
+}
+
 // joinPage serves the page behind a sign-up link, https://<server>/join/<code>.
 //
 // The code creates an account and works once, and chat apps fetch links to
@@ -46,7 +64,7 @@ func (a *API) joinPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
-	origin := a.requestOrigin(r)
+	origin := a.joinOrigin(r)
 	view := joinView{Host: strings.TrimPrefix(origin, "https://"), DownloadURL: appDownloadURL}
 	status := http.StatusNotFound
 	if code := accounts.FormatInviteCode(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, joinPrefix), "/")); code != "" {
