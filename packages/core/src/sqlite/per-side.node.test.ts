@@ -91,7 +91,7 @@ async function log(
   const setIds: Uuid[] = [];
   await store.transaction(async (tx) => {
     await writer.createWorkout(tx, workoutId, {
-      title: `Day ${day}`,
+      title: "Upper",
       startedAt: `${date}T09:00:00.000Z`,
       finishedAt: `${date}T10:00:00.000Z`,
     });

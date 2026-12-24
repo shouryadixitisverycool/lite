@@ -670,11 +670,14 @@ describe("home, history and progress", () => {
     expect(sides()).toEqual({ sides: null });
   });
 
-  it("edits a finished workout's title and notes, compares it with last time, and shows PRs and reactions", async () => {
-    const { push } = seedHistory();
+  it("edits a finished workout's title and notes, compares it with the last one of that title, and shows PRs and reactions", async () => {
+    const { push, old } = seedHistory();
+    old.title = "Push day";
     await open(`/history/${push.id}`);
 
     const title = await screen.findByLabelText("Workout title");
+    // Pull came before it, but says nothing about a Push.
+    expect(screen.queryByText("vs last time")).toBeNull();
     await fireEvent.changeText(title, "Push day");
     await fireEvent(title, "blur");
     await waitFor(() =>
@@ -694,7 +697,8 @@ describe("home, history and progress", () => {
 
     // The reaction to the whole workout sits under its numbers.
     expect(screen.getByLabelText("Mira reacted 💪")).toBeTruthy();
-    expect(screen.getByText("vs last time")).toBeTruthy();
+    expect(await screen.findByText("vs last time")).toBeTruthy();
+    expect(screen.getByText(/^Same title, Push day, /)).toBeTruthy();
     expect(screen.getByLabelText(/^Sets [+−±]\d+$/)).toBeTruthy();
     expect(screen.getByLabelText(/^Volume [+−±]/)).toBeTruthy();
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
@@ -707,6 +711,13 @@ describe("home, history and progress", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("New bests")).toBeTruthy();
     expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
+  });
+
+  it("counts one set as a set", async () => {
+    const { legs } = seedHistory();
+    await open(`/history/${legs.id}`);
+    expect(await screen.findByText("set")).toBeTruthy();
+    expect(screen.queryByText("sets")).toBeNull();
   });
 
   it("saves your own workout as a routine", async () => {
