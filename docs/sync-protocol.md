@@ -134,7 +134,7 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 
 - It never sends the new fields, so editing the set leaves the other side alone.
 - Raising the minimum would stop sync for everyone who hasn't updated, over one side of some sets.
-- After updating, the app speaks version 6 for the first time, so it [pulls everything again](#cursor-reset-on-upgrade) and has both sides.
+- Once both the app and the server are updated, the app [pulls everything again](#cursor-reset-on-upgrade) and has both sides.
 
 One thing can lose a logged side. If an older app unticks a split set and then finishes the workout, it deletes the set with both sides. It can also add or miss a badge on a split set when it recounts records, until an updated app recounts them.
 
