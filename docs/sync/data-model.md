@@ -145,7 +145,7 @@ A set can have a left and a right side, each with its own weight, reps and compl
 | `"left"`, `"right"` | Both sides. The value names the one in `weightG`, `reps` and `completedAt`. Before anything is logged it's `"left"`. |
 | `"leftOnly"`, `"rightOnly"` | One side, with no other |
 
-The side logged first gets the old fields because apps older than version 5 read only those. They show it as a normal finished set, and their Finish keeps it. If the fields were fixed as left and right, a set with only its right side done would have no `completedAt`, and an old app's Finish would delete it.
+The side logged first gets the old fields because apps older than version 6 read only those. They show it as a normal finished set, and their Finish keeps it. If the fields were fixed as left and right, a set with only its right side done would have no `completedAt`, and an old app's Finish would delete it.
 
 So logging the right side first writes `side: "right"` and swaps the numbers. Unticking the first side while the other is done swaps them too. A swap writes all seven fields.
 

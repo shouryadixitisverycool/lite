@@ -179,11 +179,20 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
         cursor: "c",
       }),
     );
+    return app(server, store, N);
+  }
+
+  /** An app that speaks `protocolVersion`, on a phone's store. */
+  function app(
+    server: FakeServer,
+    store: EngineSuiteStore,
+    protocolVersion: number,
+  ) {
     let ms = Date.parse(AT);
     const engine = new SyncEngine({
       store,
       transport: server.transport,
-      protocolVersion: N,
+      protocolVersion,
       selfUserId: SAM,
       generateId: newId,
       now: () => ms,
@@ -381,6 +390,45 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       await sync(); // sends what waited for it
       expect(store.getOutbox()).toEqual([]);
       expect(server.sets.get(id)).toMatchObject(both);
+      expect(await setOf(store, id)).toMatchObject(both);
+    });
+
+    it("gets the split fields of rows an older app pulled, once the app is updated", async () => {
+      const { server, sync, id, logBoth } = await setup(N);
+      await logBoth();
+      await sync();
+
+      // An older app on another phone drops the fields it doesn't know. The
+      // server sends rows again only without a cursor, as nothing changes.
+      const store = await harness.create();
+      const { pull } = server.transport;
+      const strip = (res: Awaited<ReturnType<typeof pull>>) => {
+        if (!res.ok) return res;
+        const data = structuredClone(res.data);
+        for (const set of data.workouts.flatMap((w) =>
+          w.entries.flatMap((e) => e.sets),
+        )) {
+          for (const key of SPLIT_FIELDS) Reflect.deleteProperty(set, key);
+        }
+        return { ...res, data };
+      };
+      server.transport.pull = async (req, options) =>
+        strip(await pull(req, options));
+      await app(server, store, N - 1).sync();
+      expect(await setOf(store, id)).toMatchObject({
+        weightG: 20_000,
+        completedAt: LEFT,
+        ...EVEN_SET,
+      });
+      expect(store.getMetadata().lastProtocolVersion).toBe(N - 1);
+
+      server.transport.pull = async (req, options) => {
+        const res = await pull(req, options);
+        return res.ok && req.cursor !== null
+          ? { ...res, data: { ...res.data, workouts: [] } }
+          : res;
+      };
+      await app(server, store, N).sync();
       expect(await setOf(store, id)).toMatchObject(both);
     });
 

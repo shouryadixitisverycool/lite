@@ -22,7 +22,8 @@ The harness builds `server/cmd/lite-server` into a temp directory, creates a dat
 |---|---|
 | `LITE_TEST_DATABASE_URL` | Admin connection used to create and drop the test database. Same variable as the Go integration tests. |
 | `LITE_E2E_SERVER_BIN` | Use this binary instead of running `go build`. |
-| `LITE_E2E_OLD_SERVER_BIN` | A `lite-server` built from the last commit at protocol 3, for the half of `version-skew.e2e.test.ts` that needs one. Without it that half is skipped. `e2e.yml` has the commit and the build command. |
+| `LITE_E2E_OLD_SERVER_BIN` | A `lite-server` built from the last commit at protocol 3, for the part of `version-skew.e2e.test.ts` that needs one. Without it that part is skipped. `e2e.yml` has the commit and the build command. |
+| `LITE_E2E_V5_SERVER_BIN` | The same for protocol 5, built from `server-v0.4.0`. |
 | `LITE_E2E_SERVER_LOG` | Append the server's log here. Each test file starts its own server, and they all append to this file. Defaults to the temp directory, which teardown deletes. |
 
 The suite prints push, pull and live round-trip latencies at the end.
