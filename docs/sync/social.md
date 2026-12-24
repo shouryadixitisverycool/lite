@@ -144,7 +144,7 @@ These move the owner's `friend_rev`:
 - a workout becoming visible, going private, or being deleted while visible.
 - creating or editing a custom exercise that a visible workout uses.
 
-Routines, body weight, the profile, a new friendship and anything on a hidden workout don't. A display name doesn't need it, because `owners` is in every response. Reacting doesn't move the reactor's own `friend_rev`, so Dee can't tell that Ana reacted.
+Routines, body weight, exercise notes, the profile, a new friendship and anything on a hidden workout don't. A display name doesn't need it, because `owners` is in every response. Reacting doesn't move the reactor's own `friend_rev`, so Dee can't tell that Ana reacted.
 
 `workouts` gets `friend_rev`, the workout's place in the stream friends read:
 

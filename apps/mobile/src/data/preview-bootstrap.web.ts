@@ -1,4 +1,5 @@
 import {
+  exerciseNoteId,
   LIBRARY_EXERCISES,
   SyncEngine,
   type SyncStoreTx,
@@ -96,6 +97,15 @@ async function seedPreviewActiveWorkout(
     routineId: null,
     source: "app",
     private: false,
+    syncError: false,
+  });
+
+  await tx.upsertExerciseNote({
+    id: exerciseNoteId(ownerId, bench),
+    ownerId,
+    updatedAt: ago(2),
+    exerciseId: bench,
+    text: "Bench at 3, pins at 7",
     syncError: false,
   });
 

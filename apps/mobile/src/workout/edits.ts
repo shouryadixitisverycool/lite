@@ -59,6 +59,9 @@ export function workoutEdits(app: App) {
       entryId: Uuid,
       patch: { notes?: string | null; restSeconds?: number | null },
     ) => updateExerciseEntryMeta(tx, writer, { ownerId, entryId, ...patch }),
+    /** The note that stays with the exercise. Blank clears it. */
+    lastingNote: (tx: SyncStoreTx, exerciseId: Uuid, text: string) =>
+      writer.setExerciseNote(tx, exerciseId, cleanNotes(text)),
     /**
      * Counts an entry's volume once or for both sides, and recomputes PRs here
      * and in later workouts. The exercise's own default is stored as null, so

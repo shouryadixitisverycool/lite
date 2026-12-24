@@ -29,6 +29,7 @@ A deleted row becomes a tombstone on the server. Its ID can never be used again:
 | `exerciseEntry` | Yes | Only entries with at least one completed set |
 | `set` | Yes | Only sets with `completedAt` set |
 | `customExercise` | Yes | Only with a visible workout that has a completed set of it. Needed to show the name. |
+| `exerciseNote` | Yes | No |
 | `routine`, `routineFolder` | Yes | No |
 | `bodyWeight` | Yes | No |
 | `reaction`, `comment` | Yes, while they can see the workout | Everyone who can see the workout it's on: the workout's owner and the owner's friends. Whether they're friends with the author doesn't matter. See [social.md](social.md#who-sees-what). |
@@ -73,7 +74,7 @@ One exercise within a workout, holding its sets.
 | `supersetGroup` | integer or null | | Entries with the same number in one workout form a superset |
 | `restSeconds` | integer 0–3,600, or null | | Rest timer for this exercise |
 | `sides` | `1`, `2` or null | | Default `null`, which means the exercise's default. How many times each set's weight x reps counts toward volume. See [per-side lifts](#per-side-lifts). |
-| `notes` | string, max 2,000, or null | | |
+| `notes` | string, max 2,000, or null | | For this workout only. Friends see it. The note that stays with the exercise is an [`exerciseNote`](#exercisenote). |
 
 Deleting an entry deletes its sets.
 
@@ -174,6 +175,23 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 The server accepts the days in any order and stores them ascending. Duplicates, numbers outside 1–7, fractions and `null` are `invalid`. The array is one field, so the last save wins, separately from the routine's other fields.
 
 `core` always sends `weekdays` in an op of its own, because it may have to [wait for a server update](../sync-protocol.md#a-server-older-than-the-app). Copying a routine copies its days. Starting a workout from one doesn't read them.
+
+### exerciseNote
+
+The note a user keeps on an exercise, like a seat height. It shows whenever the exercise comes up in a workout. One per user and exercise, built-in or custom.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `exerciseId` | UUID | yes | Immutable. The server doesn't check that it exists, as for `exerciseEntry`. |
+| `text` | string, max 2,000, or null | | `null` means no note |
+
+The ID is `uuidv5(NS_EXERCISE_NOTE, ownerId + ":" + exerciseId)`, so two phones that write a note offline write the same row and the last one sent wins. The server rejects any other ID as `invalid`, so nobody can take the ID of someone else's note.
+
+Clearing a note sets `text` to `null`. Notes can't be deleted, because a tombstoned ID could never be used again.
+
+Only its owner ever gets it. A change doesn't move the counter friends see. Nothing copies it into `exerciseEntry.notes` or a routine, because friends see workouts: the app reads it beside them.
+
+`core` always sends both fields, so an op works whether or not the server has the row. It needs version 5, and [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) on an older one.
 
 ### bodyWeight
 

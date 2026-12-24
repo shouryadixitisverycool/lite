@@ -7,6 +7,7 @@ import {
   createLocalWriter,
   createNodeSqliteDriver,
   migrateSqliteSchema,
+  readExerciseNote,
   SQLITE_MIGRATIONS,
   SQLITE_SCHEMA_VERSION,
   SqliteSyncStore,
@@ -21,6 +22,7 @@ import {
   type EngineSuiteHarness,
   type EngineSuiteStore,
 } from "../sync/engine.suite.ts";
+import { defineExerciseNotesSuite } from "../sync/exercise-notes.suite.ts";
 import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
 import { inspectSqliteStore } from "./testing.ts";
@@ -69,6 +71,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   defineEngineSuite(harness);
   defineWeekdaysSuite(harness);
   definePrivateDefaultSuite(harness);
+  defineExerciseNotesSuite(harness);
 });
 
 describe("SqliteSyncStore on disk", () => {
@@ -265,6 +268,45 @@ describe("SqliteSyncStore on disk", () => {
       );
       expect((await read())?.privateByDefault).toBe(privateByDefault);
     }
+    db.close();
+  });
+
+  it("adds exercise notes to schema 8 and keeps the profile and queued ops", async () => {
+    const path = nextPath();
+    const old = new DatabaseSync(path);
+    await migrateSqliteSchema(
+      createNodeSqliteDriver(old),
+      SQLITE_MIGRATIONS.slice(0, 8),
+    );
+    old
+      .prepare(
+        "INSERT INTO profiles (id, display_name, weight_unit, private_by_default) VALUES (?, 'Sam', 'lb', 1)",
+      )
+      .run(SAM);
+    old
+      .prepare(
+        `INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at) VALUES (?, 'profile', ?, 'upsert', '{"weightUnit":"lb"}', 1)`,
+      )
+      .run("0193c8a1-0000-7000-8000-0000000000e1", SAM);
+    old.close();
+
+    const { db, store, inspected } = await openAt(path);
+    expect(await store.transaction((tx) => tx.getProfile(SAM))).toMatchObject({
+      weightUnit: "lb",
+      privateByDefault: true,
+    });
+    expect(inspected.getOutbox()).toHaveLength(1);
+
+    const driver = createNodeSqliteDriver(db);
+    expect(await readExerciseNote(driver, SAM, BENCH)).toBeNull();
+    const writer = createLocalWriter({ ownerId: SAM });
+    await store.transaction((tx) =>
+      writer.setExerciseNote(tx, BENCH, "Seat 4"),
+    );
+    expect(await readExerciseNote(driver, SAM, BENCH)).toBe("Seat 4");
+    expect(await readExerciseNote(driver, RIA, BENCH)).toBeNull();
+    await store.transaction((tx) => writer.setExerciseNote(tx, BENCH, null));
+    expect(await readExerciseNote(driver, SAM, BENCH)).toBeNull();
     db.close();
   });
 

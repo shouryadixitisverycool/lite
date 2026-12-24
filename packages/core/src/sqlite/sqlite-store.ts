@@ -48,6 +48,7 @@ import {
   ENTITY_TABLES,
   encodeOutboxAncestry,
   entryCodec,
+  exerciseNoteCodec,
   OWNED_TABLES,
   profileCodec,
   reactionCodec,
@@ -689,6 +690,10 @@ function createSqliteTx(
     upsertBodyWeight: (row) => upsertRow(bodyWeightCodec, row),
     deleteBodyWeight: (id) => deleteRow(bodyWeightCodec, id),
 
+    getExerciseNote: (id) => getRow(exerciseNoteCodec, id),
+    listExerciseNotes: () => listRows(exerciseNoteCodec, "", []),
+    upsertExerciseNote: (row) => upsertRow(exerciseNoteCodec, row),
+
     getReaction: (id) => getRow(reactionCodec, id),
     upsertReaction: (row) => upsertRow(reactionCodec, row),
     listReactionsByWorkout: (workoutId) =>
@@ -795,6 +800,7 @@ function createSqliteTx(
         routineFolderCodec.table,
         routineCodec.table,
         bodyWeightCodec.table,
+        exerciseNoteCodec.table,
         ...SOCIAL_TABLES,
       ]) {
         count(

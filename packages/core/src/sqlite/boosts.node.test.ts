@@ -264,7 +264,12 @@ describe("readBoosts", () => {
           hasMore: false,
           reset: false,
         },
-        { wasNoCursor: false, serverClockOffsetMs: 0 },
+        {
+          wasNoCursor: false,
+          serverClockOffsetMs: 0,
+          nowMs: 0,
+          generateId: () => crypto.randomUUID(),
+        },
       ),
     );
     expect(await seen()).toEqual({

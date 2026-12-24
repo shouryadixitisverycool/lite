@@ -1,4 +1,5 @@
 import {
+  EXERCISE_NOTES_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
@@ -10,6 +11,7 @@ import type {
   PullBodyWeight,
   PullCustomExercise,
   PullDeletedTombstone,
+  PullExerciseNote,
   PullProfile,
   PullResponse,
   PullRoutine,
@@ -209,6 +211,7 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
   rows += (page.routines ?? []).length;
   rows += (page.routineFolders ?? []).length;
   rows += (page.bodyWeights ?? []).length;
+  rows += (page.exerciseNotes ?? []).length;
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
@@ -584,6 +587,26 @@ export async function applyBodyWeightRow(
   await tx.upsertBodyWeight(next);
 }
 
+export async function applyExerciseNoteRow(
+  tx: SyncStoreTx,
+  row: PullExerciseNote,
+  pending: PendingOpSummary,
+): Promise<void> {
+  const existing = await tx.getExerciseNote(row.id);
+  if (existing && existing.ownerId !== row.ownerId) {
+    throw new Error(`ExerciseNote ${row.id} owner mismatch`);
+  }
+  const fields = pending.upsertFields.get(row.id);
+  await tx.upsertExerciseNote({
+    id: row.id,
+    ownerId: row.ownerId,
+    updatedAt: row.updatedAt,
+    exerciseId: row.exerciseId,
+    text: pickField(existing, row.text, fields, "text"),
+    syncError: existing?.syncError ?? false,
+  });
+}
+
 /**
  * Replaces a workout's reactions and comments with the server's copy, by the
  * same pending-op rules as its sets.
@@ -716,6 +739,8 @@ export interface ApplyPullPageOptions {
   serverClockOffsetMs: number;
   /** The version spoken with the server. Defaults to this build's. */
   protocolVersion?: number;
+  nowMs: number;
+  generateId: () => Uuid;
 }
 
 /**
@@ -735,11 +760,21 @@ export async function applyPullPageInTx(
   //    plus the workouts and entries those rows belong to.
   //    Your own profile stays until the server's replaces it in step 4. An older server
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
+  //    It doesn't send exercise notes at all, so those stay too. Without an `updatedAt`
+  //    they count as unconfirmed, and stay until a server that knows notes has answered.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
-    await tx.resetSyncedRows(pending.upsertIds);
+    const keptNotes = (await tx.listExerciseNotes()).filter(
+      (note) => page.exerciseNotes === undefined || note.updatedAt === null,
+    );
+    await tx.resetSyncedRows(
+      new Set([...pending.upsertIds, ...keptNotes.map((note) => note.id)]),
+    );
     if (own) await tx.upsertProfile(own);
+    for (const note of keptNotes) {
+      await tx.upsertExerciseNote({ ...note, updatedAt: null });
+    }
   }
 
   // 2. Delete every local row whose owner isn't in `owners` (unfriending wipe).
@@ -783,6 +818,28 @@ export async function applyPullPageInTx(
   }
   for (const bodyWeight of page.bodyWeights ?? []) {
     await applyBodyWeightRow(tx, bodyWeight, pending);
+  }
+  for (const note of page.exerciseNotes ?? []) {
+    await applyExerciseNoteRow(tx, note, pending);
+  }
+  // The pull is complete, so the server doesn't have the notes still unconfirmed:
+  // it lost them in a restore. Queue them only now, so its own text wins if it has one.
+  if (page.exerciseNotes !== undefined && !page.hasMore) {
+    const selfId = page.owners.find((o) => o.self)?.userId;
+    for (const note of await tx.listExerciseNotes()) {
+      // One the server refused stays an error, not a new try at every pull.
+      if (note.updatedAt !== null || note.syncError) continue;
+      if (note.ownerId !== selfId || pending.rowIds.has(note.id)) continue;
+      await tx.appendOutbox({
+        opId: options.generateId(),
+        entity: "exerciseNote",
+        rowId: note.id,
+        kind: "upsert",
+        fields: { exerciseId: note.exerciseId, text: note.text },
+        createdAt: options.nowMs,
+        minProtocol: EXERCISE_NOTES_PROTOCOL_VERSION,
+      });
+    }
   }
   await tx.upsertPeople(page.people ?? []);
   await tx.prunePeople();
@@ -844,6 +901,9 @@ async function applyCurrentSnapshot(
       break;
     case "bodyWeight":
       await applyBodyWeightRow(tx, current as PullBodyWeight, pending);
+      break;
+    case "exerciseNote":
+      await applyExerciseNoteRow(tx, current as PullExerciseNote, pending);
       break;
     case "reaction":
     case "comment":

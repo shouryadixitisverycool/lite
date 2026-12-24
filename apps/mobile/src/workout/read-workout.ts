@@ -15,7 +15,10 @@ export interface EntryView {
   id: Uuid;
   exerciseId: Uuid;
   restSeconds: number | null;
+  /** The note for this workout only. */
   notes: string | null;
+  /** The note that stays with the exercise. */
+  lastingNote: string | null;
   /** Its own override. Null follows the exercise's default. */
   sides: Sides | null;
   sets: SetRow[];
@@ -74,11 +77,14 @@ export async function readActiveWorkout(
     exerciseId: Uuid;
     restSeconds: number | null;
     notes: string | null;
+    lastingNote: string | null;
     sides: Sides | null;
   }>(
-    `SELECT id, exercise_id AS exerciseId, rest_seconds AS restSeconds, notes, sides FROM exercise_entries
-     WHERE workout_id = ? ORDER BY position, id`,
-    [workout.id],
+    `SELECT e.id, e.exercise_id AS exerciseId, e.rest_seconds AS restSeconds, e.notes, e.sides, n.text AS lastingNote
+     FROM exercise_entries e
+     LEFT JOIN exercise_notes n ON n.owner_id = ? AND n.exercise_id = e.exercise_id
+     WHERE e.workout_id = ? ORDER BY e.position, e.id`,
+    [ownerId, workout.id],
   );
   const sets = await db.all<
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
