@@ -1,5 +1,12 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
-import { fillSide, previousLift, type SideName } from "@lite/core";
+import {
+  countLogged,
+  fillSide,
+  groupSets,
+  isDrop,
+  previousLift,
+  type SideName,
+} from "@lite/core";
 import {
   asSplit,
   type Checkable,
@@ -12,6 +19,8 @@ import {
   sideToShow,
 } from "./parts";
 
+export { countLogged, groupSets, isDrop };
+
 export type WeightReps = {
   weightG: number | null;
   reps: number | null;
@@ -21,20 +30,6 @@ export type WeightReps = {
 type Typed = { type?: string };
 
 export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
-
-/** A drop belongs to the set above it. With none above, it's a set of its own. */
-export const isDrop = (sets: readonly Typed[], index: number) =>
-  index > 0 && sets[index]?.type === "drop";
-
-/** An entry's sets, each with the drops after it. They count as one set and share its number. */
-export function groupSets<S extends Typed>(sets: readonly S[]): S[][] {
-  const groups: S[][] = [];
-  sets.forEach((set, i) => {
-    if (isDrop(sets, i)) groups.at(-1)?.push(set);
-    else groups.push([set]);
-  });
-  return groups;
-}
 
 /**
  * Last time's set to compare the one at `index` with, and its drops: warm-ups
@@ -226,15 +221,10 @@ export function progress(
   };
 }
 
-/** How many sets are done, each with its drops as one. With drops, one that's done is enough, but a split set needs its own sides too. */
+/** How many sets are done, each with its drops as one. Home counts the same in SQL, in `readSelfHome`. With drops, one that's done is enough, but a split set needs its own sides too. */
 export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
   groups.filter((g) => g.some(isDone) && !g.some((s) => s.side && !isDone(s)))
     .length;
-
-/** How many have something logged, also just one side. */
-export const countLogged = (
-  groups: readonly (readonly Checkable[])[],
-): number => groups.filter((g) => g.some(isLogged)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",

@@ -1,4 +1,5 @@
 export * from "./copy-workout.ts";
+export * from "./drops.ts";
 export * from "./finish-workout.ts";
 export * from "./order.ts";
 export {
