@@ -47,7 +47,13 @@ export const themesFor = (system: SystemPalettes | null): Theme[] =>
     return palettes ? [{ id, name: NAMES[id], palettes }] : [];
   });
 
-/** The colours of one theme and mode. Material You is Lite where the system has no colours. */
+/** The theme on screen for a choice: Lite for a saved Material You where the system has no colours. */
+export const shownTheme = (
+  id: ThemeId,
+  system: SystemPalettes | null,
+): ThemeId => (id === "material-you" && !system ? "lite" : id);
+
+/** The colours of one theme and mode. */
 export const paletteOf = (
   id: ThemeId,
   scheme: Scheme,

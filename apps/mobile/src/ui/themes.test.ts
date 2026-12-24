@@ -10,6 +10,7 @@ import {
   DEFAULT_APPEARANCE,
   paletteOf,
   parseAppearance,
+  shownTheme,
   systemPalettes,
   themesFor,
 } from "./themes";
@@ -208,6 +209,8 @@ describe("Material You", () => {
       "iris",
     ]);
     expect(paletteOf("material-you", "dark", null)).toBe(PALETTES.lite.dark);
+    // So the screen still marks a chosen theme.
+    expect(shownTheme("material-you", null)).toBe("lite");
     const system = systemPalettes({
       light: material(280, 60, "light"),
       dark: material(280, 60, "dark"),

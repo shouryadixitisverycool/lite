@@ -10,6 +10,7 @@ import {
   type AppearanceChoice,
   type NavStyle,
   paletteOf,
+  shownTheme,
   type Theme,
   type ThemeMode,
   themesFor,
@@ -133,7 +134,9 @@ export function ThemesSection() {
 
 function ThemeCard({ theme }: { theme: Theme }) {
   const styles = useStyles();
-  const { light, dark } = useAppearance();
+  const choice = useAppearance();
+  const light = shownTheme(choice.light, choice.system);
+  const dark = shownTheme(choice.dark, choice.system);
   const { id, name } = theme;
   const both = light === id && dark === id;
   return (

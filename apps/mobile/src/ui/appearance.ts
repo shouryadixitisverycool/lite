@@ -47,7 +47,10 @@ function refreshSystem(): void {
 refreshSystem();
 // An app that never changed the mode tells the system nothing.
 if (state.mode !== "system") applyMode(state.mode);
-let again: ReturnType<typeof setTimeout> | undefined;
+// Android can miss the first read, and says nothing when it has the colours.
+let again: ReturnType<typeof setTimeout> | undefined = state.system
+  ? undefined
+  : setTimeout(refreshSystem, 1500);
 AppState.addEventListener("change", (s) => {
   if (s !== "active") return;
   // Android forgets it when it makes the activity again, after a new font size for one.

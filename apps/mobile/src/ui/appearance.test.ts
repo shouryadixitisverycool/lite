@@ -107,6 +107,14 @@ describe("the appearance", () => {
     expect(useAppearance().light).toBe("grove");
   });
 
+  it("reads the wallpaper again soon after launch when the first read has nothing", async () => {
+    const { useAppearance } = await launch();
+    expect(useAppearance().system).toBeNull();
+    wallpaper = "#335577";
+    vi.advanceTimersByTime(2000);
+    expect(useAppearance().system).not.toBeNull();
+  });
+
   it("follows a new wallpaper when the app comes back, and keeps the palettes otherwise", async () => {
     wallpaper = "#335577";
     const { useAppearance } = await launch();
