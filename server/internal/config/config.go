@@ -35,7 +35,8 @@ type Config struct {
 	// is ignored, since clients can forge it to dodge per-IP rate limits.
 	TrustedProxies []netip.Prefix
 	// PublicURL is the external origin (scheme + host, e.g.
-	// https://lite.example.com) used in friend invite URLs and deep links.
+	// https://lite.example.com) used in sign-up and friend
+	// invite URLs and deep links.
 	// Empty derives the origin from the request.
 	PublicURL string
 	// LivePingInterval is how often /v1/live pings each socket. Zero uses the

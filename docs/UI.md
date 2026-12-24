@@ -12,13 +12,24 @@ The goal is an app that's minimal and still powerful. Two things decide most cas
 
 Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.
 
-- Each row shows the set number (or "W" for a warm-up, "D" for a drop set, "F" for failure), weight, reps and a check button.
-- If the field is empty, the row shows a greyed hint. The first set's hint is last time's first set. Every later set's hint is the set above it, so "Add set" repeats the previous set and moves the deck to it. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
-- `completeSet` in `core` fills empty weight and reps, or a timed set's empty time, from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The watch's `setDone` calls it, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. The phone app has its own `completeSet`, which fills from the hint its row shows. So for a later set the phone can log the set above where the watch logs the same set from last time.
+- Each row shows the set number (or "W" for a warm-up, an arrow down for a drop set, "F" for failure), weight, reps and a check button.
+- The number of the set in the deck has a box and a caret. It opens the set types, so changing one takes two taps. Every other number opens them too, but looks plain, so normal sets stay quiet. Holding a number moves to the next type. The touch area is 48 wide and as tall as the row, and ends where the values start.
+- "Add set" adds a normal set in one tap. The caret beside it, or holding "Add set", picks another type first. A warm-up goes before the first working set you haven't done (`addIndex`). A drop goes on the working set you logged last (`dropTarget`). A timed exercise has no Drop, here or in a set's sheet. The rest go at the end.
+- Where you pick a type, each one has its mark and a few words on what it is (`typeActions` in `apps/mobile/src/workout/set-type.tsx`). Nothing explains them anywhere else.
+- If the field is empty, the row shows a greyed hint. The first working set's hint is last time's first working set. Every later one's hint is the working set above it, so "Add set" repeats the previous set and moves the deck to it. Warm-ups follow warm-ups the same way, so adding one never lowers the sets after it (`hintFor`). A first warm-up with none last time to go by has no hint, because a working weight is too heavy to warm up with. Tapping the check logs the hints. A planned set costs 1 tap. In Strong an empty set costs 7 taps, and in Hevy 11.
+- `completeSet` in `core` fills empty weight and reps, or a timed set's empty time, from the hint before it writes, each field on its own, using the injected `LookupPreviousPerformance` (its doc comment has the rule for "last time"). The watch's `setDone` calls it, and the state item's `upcoming` list carries these values to the watch, flagged so the watch can grey them. The phone app has its own `completeSet`, which fills from the hint its row shows. So for a later set the phone can log the set above where the watch logs the same set from last time. The watch also counts warm-ups in that set number, where the phone lines working sets up with working sets.
 - An exercise logged as one time (kind `duration`, like Plank) shows and logs that time instead of weight and reps. The hint follows the same rule. See "Timed sets".
 - If reps are still empty after the fill and the exercise is counted in reps (`weightReps`, `repsOnly`, `weightedBodyweight`, `assistedBodyweight`), `completeSet` throws `RepsMissingError` and writes nothing. The phone says "Add reps first". 0 reps is a value and logs. Timed sets need a time above zero the same way: `completeSet` throws `TimeMissingError`, and the phone says "Add a time first". The phone and the watch share both checks (`assertSetLogged` in `core`). Exercises with a distance or with weight and time, and an exercise whose kind the device doesn't know, log without reps.
-- Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). A planned row leaves it out when its hint is that same set.
-- The set open in the deck below the list (the first incomplete set unless you tapped another row) has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1).
+- A set and its drops are one row under one number, like "70 × 8 ↓ 60 × 8 ↓ 50 × 8". Each drop is still its own row in the data, with the type `drop`, and belongs to the set above it (`groupSets`). When the line is full the values wrap. They never shrink or get cut off.
+  - An arrow down beside the check adds a drop, in one tap. It's on the set you logged last, also when that exercise has closed. Any other set has "Add drop" in its sheet. A warm-up and a timed set have neither.
+  - The new drop is greyed in the line and opens in the deck. Its hint is last time's drop at that place, or else the next weight down (`nextLighter`): the next dumbbell, one slab off a stack, or 10 kg or 20 lb off a bar, and from an empty bar the next bar down. Equipment the app doesn't know steps down by 2.5 kg or 5 lb once it's at 20 kg or 45 lb. An assisted lift gets more help, which is a lower number below 0. Above 0 it could be help or added weight, so it takes last time's drop after the same weight, or else repeats the number. From 0 it also takes last time's drop after a 0. Its reps are last time's, or else the ones above it. The next set skips the drops and starts from the last set's own weight.
+  - Tapping a value opens it in the deck, with a line under it. The boxed number then opens that drop's sheet, to change or delete it alone. Holding a value opens its sheet too. Once one of them is logged, those still open are greyed, and a logged one's label ends in "logged". The check logs the first one still open, and with all logged it unticks the last.
+  - A set and its drops count as one set in the header, the closed exercise and the deck's marks, where each drop is a short mark. Volume and records count every drop. History shows them as separate sets.
+  - Deleting a set keeps its drops: the first one takes its place. Finish does the same when a drop was logged but its set wasn't. A set with drops can't become a warm-up.
+  - With drops, now or last time, last time's values go on a line of their own under the row.
+- Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). Warm-ups compare with warm-ups, and working sets with working sets (`lastFor`). A planned row leaves it out when its hint is that same set.
+- The set open in the deck below the list has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1). The outline sits over the row, 4 clear of the set number's box and the check box, so selecting a set moves nothing. The check box is 40 and its touch area 48.
+- After a set, the deck goes to the first unlogged set of the same exercise. After an exercise's last set, it goes to the next exercise below with unlogged sets, and from the bottom back up to the first one you skipped. Reopening the workout goes on from the set you logged last. Tapping an exercise or a set opens that one, and a tap on a set holds until you log it. An open exercise stays open when you move it, untick or delete a logged set in it, or another phone logs a set elsewhere. With every set logged, the deck stays where it is (`deckTarget`).
 - A logged set's check is orange. See "Orange and ink" for what else is.
 - A logged set that set a record shows a PR mark: a small orange square with an up arrow. Only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
@@ -40,7 +51,7 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
 - A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
 - A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
-- "Add set" copies the last set. The copy follows the first set of its type if the last set did, or if the last set is that first set. A warm-up's copy is a working set, so it follows the first working set only if it's empty or equal to it.
+- "Add set" adds a normal set with the last set's numbers, or after drops, the numbers of the set above them. After a normal set, it follows the first normal set if that one did, or if that one is the first. After any other type, it follows the first normal set only where it's empty or equal to it.
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
@@ -52,7 +63,7 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 - A note is a "Note" chip until it has text. Then its field shows.
 - An exercise's card has its name, the rest and note chips, and its sets. Its menu has Reorder and Remove.
 - Reorder lists the exercises by number, with Up and Down fixed under the list. Moving one five places is five taps in the same spot.
-- The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
+- The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set, and a caret on the number says so. The caret beside "Add set", or holding "Add set", adds a set of another type: a warm-up under the ones at the top, the rest at the end. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 
@@ -78,20 +89,32 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones. A finished workout of yours has it on every such lift, and a custom exercise's form has the same two cards for its default.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
-- For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):
-  - You take the weight's place while you rest. The weight comes back when the rest is over.
-  - "Muscles", above the check, shows you at any other time, and then says "Weight". What you pick holds until a rest starts or ends, or you open another exercise.
-  - Your tap switches at once. A switch the app makes waits until the bar is in its rack and nobody has touched the weight for 4 seconds. It never happens under a finger or with the pad open. With a screen reader on, only your tap switches to you.
+- The deck shrinks while you rest, so the list gets most of the screen (`src/workout/stage-view.ts`):
+  - The 3D area and the rep counts close. One row stays above the rest strip, with the next set's numbers and the check. The flat deck shrinks the same way, and so does any rest, also one you start with a preset.
+  - The arrow in the row opens the whole deck to load the next set, and an arrow above the check closes it again. What you pick holds for that rest, also in another exercise or after you leave the workout and come back.
+  - Tapping a number in the row opens the pad under it. The row stays until the pad closes.
+  - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
+  - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
+  - Timed sets have no 3D, so their deck stays as it is. After the workout's last set there's no next set, so the weight stays too.
+  - The labels beside the rest time don't grow with the system font, or they'd cut the time off.
+- For lifts with equipment, the 3D area shows the weight or you, never both:
+  - "Muscles", above the check, shows you outside a rest, and then says "Weight". What you pick holds until a rest starts, or you open another exercise.
   - There is no switch for an exercise without main muscles, for your own weight, or once every set is done. Those show the weight, or you for your own weight.
-- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. While you rest it stands still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
+- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. If you open the deck during a rest and it's your own weight, you stand still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
 - `moveFor` in `src/stage/moves.ts`, or `ownMoveFor` for your own weight, picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
-- Tapping either number opens lite's own number pad, never the system keyboard. The five rep counts are always there. While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What no plate covers is kept until you change the load.
+
+### Picking reps: `RepStrip`
+
+- Five counts are in view, from the hint's reps. The strip scrolls sideways to the rest, from 1 to 1000, and always stops on whole counts. The next ones peek in at the screen's edges.
+- A tap picks a count and never moves the strip, so no number shifts under a finger. Scrolling picks nothing.
+- The strip scrolls by itself only when the reps change to a count out of view, for example from the pad. It puts that one in the middle, and jumps there with "Remove animations" on. With a finger on the strip it stays where you scroll it, also when another phone changes the reps.
 
 ### Without 3D: `NumberStepper`
 
@@ -99,7 +122,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
+- The first tap on a number selects it (the stepper for weight, the rep counts for reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
@@ -182,6 +205,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with orange while you rest. Ready and over turn the whole strip orange with "Ready" or "Rest over", and the in-progress bar under the other screens turns orange with it.
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The watch works out its own `restEndsAt` from when the set was logged and the rest in the routine, and schedules its own buzz. It doesn't hear about -15 s, +15 s, Skip or the notification's buttons.
+- Adding a drop ends the rest its set started, and the rest starts once the set and all its drops are done. Unticking the set or any drop ends that rest, and so does turning the set below into a drop while anything in the two is open.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
@@ -264,7 +288,10 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - Text types out line by line, and the "Get started" button uses a low-stiffness, bouncy spring.
 - Show onboarding once, on first launch. Kenko shows it on every launch, which is a mistake.
 - Ask for notification permission here, not in the middle of a set. Flexify asks mid-set. It covers the rest timer and friend alerts. Anyone who said no can turn it on in Settings.
-- Then the account. The server needs a server URL, an invite code, a username and a password to register. Keep everything else to at most two questions: display name, and kg or lb. See open question 1.
+- Then the account: an invite, a username and a password. Keep everything else to at most two questions: display name, and kg or lb.
+- "Invite link or code" takes a sign-up link, the whole message it came in, or a plain code. A link or message fills in the server too, and the field becomes a "Joining lite.example.com" row with Change. "Server URL" shows only for a plain code, and always when signing in.
+- Nothing goes to the server before "Create account", so people see which server they're joining first. A server on plain HTTP keeps `http://` in its name.
+- Opening a sign-up link fills in the same row. If something is already entered, the app asks before replacing the invite, and the username and password stay. Someone who already has an account is told so, and nothing changes.
 
 ## Home
 
@@ -287,7 +314,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
-- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up code. "Have an invite?" is under both.
+- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. "Have an invite?" is under both. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
@@ -329,7 +356,7 @@ One scrolling screen of grouped cards, in this order:
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
 - **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
-- **Server.** The URL, your username, and a one-time sign-up code to share with someone who has no account yet.
+- **Server.** The URL, your username, and a one-time sign-up invite to share with someone who has no account yet.
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
 - **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
 
@@ -360,7 +387,6 @@ Copied files keep their upstream license header and get a line in the README's c
 
 ## Open questions
 
-1. Joining needs a server invite code to register, and then a separate friend invite link. Should a server invite also make you friends with whoever created it? Onboarding is simpler if it does.
-2. Step sizes in pounds. The kg values come from Flexify. Pounds probably want 5 lb for a barbell, but nobody has checked.
-3. Where the rest timer's "ready" phase starts and ends. Take LiftLog's values when copying the module.
-4. Hevy's minimized workout bar, and how you type numbers into it, came from the research agent's memory, not a source. Check on a real phone before copying it.
+1. Step sizes in pounds. The kg values come from Flexify. Pounds probably want 5 lb for a barbell, but nobody has checked.
+2. Where the rest timer's "ready" phase starts and ends. Take LiftLog's values when copying the module.
+3. Hevy's minimized workout bar, and how you type numbers into it, came from the research agent's memory, not a source. Check on a real phone before copying it.

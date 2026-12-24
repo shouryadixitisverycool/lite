@@ -149,6 +149,46 @@ export const STACK: Record<
 };
 
 /**
+ * The next weight down, for a drop with nothing to go by: the next one on the
+ * shelf, a slab off the stack, or a pair of small plates off the bar. A
+ * machine that helps you gives more help instead. From an empty bar it's the
+ * next bar down, and for equipment the app doesn't know, a small step. With
+ * nothing lighter to pick, the weight stays. Null when it can't tell which way
+ * is down.
+ */
+export function nextLighter(
+  grams: number,
+  equipment: string | null,
+  unit: WeightUnit,
+  kind: string | null = null,
+): number | null {
+  const value = gramsToUnit(grams, unit);
+  const { slab, addOn } = STACK[unit];
+  // Help is negative, so more of it is lower. A number above 0 may be help typed without the
+  // minus, and then any step could be the wrong way.
+  if (kind === "assistedBodyweight")
+    return value > 0 ? null : unitToGrams(value - slab, unit);
+  if (value <= 0) return grams;
+  const rig = rigFor(equipment, unit, kind);
+  const down = (by: number, least = 0) => Math.max(least, value - by);
+  // A bar of 0 is equipment the app doesn't know, with no lighter bar to pick.
+  const bars = rig.kind === "bar" ? rig.bars.filter((b) => b > 0) : [];
+  const known = rig.kind === "bar" && bars.length === rig.bars.length;
+  const next =
+    rig.kind === "pick"
+      ? // Under half a kilo is the same weight in the other unit.
+        (rackSizes(rig.shape, unit).findLast((s) => s < value - 0.5) ?? value)
+      : rig.kind === "bar"
+        ? value > (bars[0] ?? 0)
+          ? down(slab * 2, bars[0])
+          : known
+            ? (bars.find((b) => b < value) ?? value)
+            : down(addOn)
+        : down(rig.kind === "stack" ? slab : addOn);
+  return unitToGrams(next, unit);
+}
+
+/**
  * 0 for a feather, 1 for about 200 kg. Decides how slowly things move and how
  * hard they buzz. Square root, because the jump from 20 to 60 kg is one you
  * feel more than 160 to 200.

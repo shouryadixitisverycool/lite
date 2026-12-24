@@ -154,7 +154,9 @@ export async function unfriendUser(
 /** Creates a server invite code for someone without an account yet (`POST /v1/server-invites`). */
 export async function createServerInvite(
   opts: FriendsApiOptions,
-): Promise<FriendsApiResult<{ code: string; expiresAt: string }>> {
+): Promise<
+  FriendsApiResult<{ code: string; expiresAt: string; url?: string }>
+> {
   const res = await send(opts, "POST", "/v1/server-invites");
   if (!res) return unreachableError();
   if (
@@ -168,6 +170,8 @@ export async function createServerInvite(
       ok: true,
       code: res.json.code,
       expiresAt: res.json.expiresAt,
+      // From before the /join page, a server sends no url.
+      ...(isNonEmptyString(res.json.url) && { url: res.json.url }),
     };
   }
   return mapError(res);

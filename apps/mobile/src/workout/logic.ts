@@ -6,28 +6,113 @@ export type WeightReps = {
   reps: number | null;
 };
 
+/** A set's type. Left out, it's a working set. */
+type Typed = { type?: string };
+
+export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
+
+/** A drop belongs to the set above it. With none above, it's a set of its own. */
+export const isDrop = (sets: readonly Typed[], index: number) =>
+  index > 0 && sets[index]?.type === "drop";
+
+/** An entry's sets, each with the drops after it. They count as one set and share its number. */
+export function groupSets<S extends Typed>(sets: readonly S[]): S[][] {
+  const groups: S[][] = [];
+  sets.forEach((set, i) => {
+    if (isDrop(sets, i)) groups.at(-1)?.push(set);
+    else groups.push([set]);
+  });
+  return groups;
+}
+
+/**
+ * Last time's set to compare the one at `index` with, and its drops: warm-ups
+ * line up with warm-ups, and working sets with working sets.
+ */
+export function lastGroupFor<L extends Typed>(
+  index: number,
+  lastTime: readonly L[],
+  sets: readonly Typed[],
+): L[] {
+  const mine = groupSets(sets.slice(0, index + 1));
+  const warmup = isWarmup(mine.at(-1)?.[0]);
+  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === warmup;
+  return groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1] ?? [];
+}
+
+/** The one in `lastGroupFor` at the same place: the set itself, or its drop with the same number. */
+export function lastFor<L extends Typed>(
+  index: number,
+  lastTime: readonly L[],
+  sets: readonly Typed[],
+): L | null {
+  const place = (groupSets(sets.slice(0, index + 1)).at(-1)?.length ?? 1) - 1;
+  return lastGroupFor(index, lastTime, sets)[place] ?? null;
+}
+
+/** The next weight down from one, in grams. Null when either way could be down. */
+export type Lighter = (grams: number) => number | null;
+
+/** The type a drop takes when it takes its set's place. */
+export const headType = (type: string): "normal" | "warmup" | "failure" =>
+  type === "warmup" || type === "failure" ? type : "normal";
+
 /**
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
- * set takes last time's first set (`lastTime` is that exercise's completed sets from its most
- * recent earlier workout, in position order). Every later set takes the set above it, its own
- * values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * working set takes last time's first one (`lastTime` is that exercise's completed sets from its
+ * most recent earlier workout, in position order). Every later one takes the working set above it,
+ * its own values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
+ * working set to go by, a working set takes the set above, or else last time's first. A warm-up
+ * takes nothing then, because a working weight is too heavy to warm up with.
+ *
+ * A drop takes last time's drop at its place if that's lighter than what's above it, or else the
+ * next weight down. Sets skip the drops above them, so they start from the last set's own weight.
  */
 export function hintFor(
   index: number,
-  lastTime: readonly WeightReps[],
-  sets: readonly WeightReps[],
+  lastTime: readonly (WeightReps & Typed)[],
+  sets: readonly (WeightReps & Typed)[],
+  lighter: Lighter = (grams) => grams,
 ): WeightReps | null {
-  const first = lastTime[0];
-  let hint: WeightReps | null = first
-    ? { weightG: first.weightG, reps: first.reps }
-    : null;
-  for (let i = 1; i <= index; i++) {
-    const above = sets[i - 1];
-    const weightG = above?.weightG ?? hint?.weightG ?? null;
-    const reps = above?.reps ?? hint?.reps ?? null;
-    hint = weightG === null && reps === null ? null : { weightG, reps };
+  /** What the set at `i` shows. */
+  const shown = (i: number): WeightReps | null => {
+    const hint = hintFor(i, lastTime, sets, lighter);
+    const weightG = sets[i]?.weightG ?? hint?.weightG ?? null;
+    const reps = sets[i]?.reps ?? hint?.reps ?? null;
+    return weightG === null && reps === null ? null : { weightG, reps };
+  };
+  if (isDrop(sets, index)) {
+    const from = shown(index - 1);
+    const last = lastFor(index, lastTime, sets);
+    if (!from) return last && { weightG: last.weightG, reps: last.reps };
+    const reps = last?.reps ?? from.reps;
+    if (from.weightG === null) return { weightG: last?.weightG ?? null, reps };
+    const next = lighter(from.weightG);
+    // Also for an assisted lift, where help is negative. It can be typed without the minus too, so
+    // from 0, or when either way could be down, last time after the same weight tells which.
+    const same =
+      (next === null || from.weightG === 0) &&
+      lastFor(index - 1, lastTime, sets)?.weightG === from.weightG;
+    const eases =
+      last?.weightG != null &&
+      (same || (next !== null && last.weightG < from.weightG));
+    return { weightG: eases ? last.weightG : (next ?? from.weightG), reps };
   }
-  return hint;
+  const warmup = isWarmup(sets[index]);
+  const alike = (s: Typed) => isWarmup(s) === warmup;
+  const above = sets.slice(0, index);
+  const before = (test: (s: Typed) => boolean) =>
+    above.findLastIndex((s, i) => !isDrop(above, i) && test(s));
+  const last = lastTime.find((s, i) => !isDrop(lastTime, i) && alike(s));
+  let from = before(alike);
+  if (from < 0 && !last) {
+    if (warmup) return null;
+    from = before(() => true);
+  }
+  if (from >= 0) return shown(from);
+  const first = last ?? lastTime[0];
+  return first ? { weightG: first.weightG, reps: first.reps } : null;
 }
 
 /**
@@ -35,7 +120,7 @@ export function hintFor(
  * hint. With only warm-ups, the first warm-up's.
  */
 export function shownWeightG(
-  lastTime: readonly WeightReps[],
+  lastTime: readonly (WeightReps & Typed)[],
   sets: readonly (WeightReps & { type: string })[],
 ): number | null {
   const i = Math.max(
@@ -49,17 +134,30 @@ export function shownWeightG(
 /** A set's time in seconds. 0 isn't a time, so it counts as none. */
 export type SetTime = { durationS: number | null };
 
-/** The hint for a timed set, by the same rule as `hintFor`: the set above, or last time's first set for the first one. */
+/**
+ * The hint for a timed set, by the same rule as `hintFor`: the set above of its kind, or last
+ * time's first one. Only a working set falls back on the other kind.
+ * Sets skip the drops above them.
+ */
 export function timeHint(
   index: number,
-  lastTime: readonly SetTime[],
-  sets: readonly SetTime[],
+  lastTime: readonly (SetTime & Typed)[],
+  sets: readonly (SetTime & Typed)[],
 ): number | null {
-  for (let i = index - 1; i >= 0; i--) {
-    const above = sets[i]?.durationS;
-    if (above) return above;
-  }
-  return lastTime[0]?.durationS || null;
+  const warmup = isWarmup(sets[index]);
+  const drop = isDrop(sets, index);
+  const alike = (s: Typed) => drop || isWarmup(s) === warmup;
+  const above = sets
+    .slice(0, index)
+    .filter((_, i) => drop || !isDrop(sets, i))
+    .reverse();
+  const timed = (s: SetTime) => !!s.durationS;
+  const own =
+    above.find((s) => alike(s) && timed(s))?.durationS ||
+    lastTime.find(alike)?.durationS ||
+    null;
+  if (own || warmup) return own;
+  return above.find(timed)?.durationS || lastTime[0]?.durationS || null;
 }
 
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */
@@ -75,28 +173,31 @@ export function fillFromHint(
 }
 
 export interface Progress {
-  /** The first incomplete set, in entry order then set order. It gets the tint. */
-  currentSetId: string | null;
+  /** Sets with something logged. A set and its drops count as one here and in the rest. */
   done: number;
   total: number;
-  /** Incomplete sets. Finishing deletes them (decision 11), so the confirm dialog shows this. */
+  /** Sets with nothing done. Finishing deletes them (decision 11), so the confirm dialog shows this. */
   toDrop: number;
 }
 
 export function progress(
   entries: readonly {
-    sets: readonly { id: string; completedAt: string | null }[];
+    sets: readonly { id: string; type?: string; completedAt: string | null }[];
   }[],
 ): Progress {
-  const sets = entries.flatMap((e) => e.sets);
-  const open = sets.filter((s) => s.completedAt === null);
+  const groups = entries.flatMap((e) => groupSets(e.sets));
+  const done = countLogged(groups);
   return {
-    currentSetId: open[0]?.id ?? null,
-    done: sets.length - open.length,
-    total: sets.length,
-    toDrop: open.length,
+    done,
+    total: groups.length,
+    toDrop: groups.length - done,
   };
 }
+
+/** How many sets have something logged, each with its drops as one. */
+export const countLogged = (
+  groups: readonly (readonly { completedAt: string | null }[])[],
+): number => groups.filter((g) => g.some((s) => s.completedAt !== null)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",
@@ -110,6 +211,44 @@ export function setLabels(types: readonly string[]): string[] {
   return types.map((type) =>
     type === "normal" ? String(++n) : (LETTERS[type] ?? "Set"),
   );
+}
+
+/** The number a set at `index` has, or would have as a normal set. */
+export const setNumber = (types: readonly string[], index: number): string =>
+  String(types.slice(0, index).filter((t) => t === "normal").length + 1);
+
+/** Where another drop goes for the set at `index`: after the drops it has. */
+export function dropIndex(sets: readonly Typed[], index: number): number {
+  let end = index + 1;
+  while (isDrop(sets, end)) end++;
+  return end;
+}
+
+/**
+ * The set a drop picked under "Add set" goes on: the one you logged last, or
+ * else the last one. A warm-up takes none.
+ */
+export function dropTarget<S extends Typed & { completedAt: string | null }>(
+  sets: readonly S[],
+): S | null {
+  const working = groupSets(sets)
+    .filter((g) => !isWarmup(g[0]))
+    .flat();
+  return lastLogged([{ sets: working }])?.set ?? working.at(-1) ?? null;
+}
+
+/**
+ * Where "Add set" puts a set of `type`: at the end, except that a warm-up goes
+ * before the first working set you haven't done.
+ */
+export function addIndex(
+  sets: readonly { type: string; completedAt: string | null }[],
+  type: string,
+): number {
+  const next = sets.findIndex(
+    (s) => s.completedAt === null && s.type !== "warmup" && s.type !== "drop",
+  );
+  return type === "warmup" && next >= 0 ? next : sets.length;
 }
 
 const PLATES: Record<WeightUnit, number[]> = {
@@ -141,13 +280,19 @@ export function platesFor(
 /** The most reps a set can have. */
 export const MAX_REPS = 1000;
 
-/** The five rep counts on the rep strip: centred on `center`, from 1 to `MAX_REPS`, and moved to `current` if it falls outside. */
-export function repWindow(center: number, current: number | null): number[] {
-  const startAt = (c: number) => Math.min(MAX_REPS - 4, Math.max(1, c - 2));
-  let start = startAt(center);
-  if (current !== null && (current < start || current > start + 4))
-    start = startAt(current);
-  return [0, 1, 2, 3, 4].map((i) => start + i);
+/** How many rep counts fit on the rep strip. It scrolls to the rest. */
+export const REPS_IN_VIEW = 5;
+
+/**
+ * The first rep count in view on the rep strip. It stays at `first` while
+ * `current` is in view, and otherwise puts `current` in the middle.
+ */
+export function repStart(first: number, current: number | null): number {
+  const inView =
+    current === null ||
+    (current >= first && current <= first + REPS_IN_VIEW - 1);
+  const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
+  return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -164,7 +309,7 @@ export function lastTimeLabel(thenMs: number, nowMs: number): string {
     : `${then.getDate()} ${MONTHS[then.getMonth()]}`;
 }
 
-/** What the workout screen has open: the user's pick, else the exercise holding the current set. */
+/** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */
 export type Focus = { entryId: string; setId: string | null } | null;
 
 /** The set you ticked last, and its exercise. */
@@ -184,10 +329,11 @@ export function lastLogged<
 
 /**
  * The open exercise and the set in the deck. A picked set wins. A picked
- * exercise shows its first unlogged set, and once it has none the screen
- * moves on to the current set, so logging the last set of an exercise
- * carries the deck to the next one. With every set logged, it's the
- * exercise you logged last.
+ * exercise shows its first unlogged set. Once it has none, the deck moves on to
+ * the next exercise below with unlogged sets, and from the bottom back up to
+ * the first one you skipped. With nothing picked, like after reopening the
+ * workout, it goes on from the exercise you logged last. With every set logged,
+ * it stays there.
  */
 export function deckTarget(
   entries: readonly {
@@ -195,19 +341,16 @@ export function deckTarget(
     sets: readonly { id: string; completedAt: string | null }[];
   }[],
   focus: Focus,
-  currentSetId: string | null,
 ): { entryId: string | null; setId: string | null } {
   const picked = entries.find((e) => e.id === focus?.entryId);
   if (picked && focus?.setId && picked.sets.some((s) => s.id === focus.setId))
     return { entryId: picked.id, setId: focus.setId };
-  const firstOpen = (e: (typeof entries)[number]) =>
-    e.sets.find((s) => s.completedAt === null)?.id ?? null;
-  if (picked && (firstOpen(picked) || picked.sets.length === 0))
-    return { entryId: picked.id, setId: firstOpen(picked) };
-  const current = entries.find((e) =>
-    e.sets.some((s) => s.id === currentSetId),
-  );
-  if (current) return { entryId: current.id, setId: currentSetId };
-  const last = lastLogged(entries)?.entry ?? entries.at(-1);
-  return { entryId: picked?.id ?? last?.id ?? null, setId: null };
+  if (picked?.sets.length === 0) return { entryId: picked.id, setId: null };
+  const from = picked ?? lastLogged(entries)?.entry;
+  const start = from ? entries.indexOf(from) : 0;
+  for (const entry of [...entries.slice(start), ...entries.slice(0, start)]) {
+    const open = entry.sets.find((s) => s.completedAt === null);
+    if (open) return { entryId: entry.id, setId: open.id };
+  }
+  return { entryId: (from ?? entries.at(-1))?.id ?? null, setId: null };
 }

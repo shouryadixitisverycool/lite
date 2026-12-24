@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { workoutEdits } from "./edits";
 import { readActiveWorkout } from "./read-workout";
 import { createSetActions, WorkoutFinishedError } from "./set-actions";
 
@@ -76,6 +77,7 @@ async function setup() {
     getSet,
     run,
     actions,
+    edits: workoutEdits({ writer, db, ownerId: ME }),
     read,
     patchSet,
     patchProfile,
@@ -728,6 +730,64 @@ describe("addExercise and addSet", () => {
     expect(sets.map((s) => s.position).sort()).toEqual([0, 1, 2]);
   });
 
+  it("puts a warm-up before the sets still to do and keeps their order", async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+          [82_000, 5, false],
+        ],
+      ],
+    ]);
+    const entryId = (await t.read())?.entries[0]?.id as Uuid;
+    const [warmup, failure] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addSet(tx, entryId, warmup, "warmup"));
+    await t.run((tx) => t.actions.addSet(tx, entryId, failure, "failure"));
+    const saved = await t.run((tx) => tx.listSetsByEntry(entryId));
+    expect(saved.map((s) => s.position).sort()).toEqual([0, 1, 2, 3, 4]);
+
+    const [a, b, c] = w.setIds[0] as [Uuid, Uuid, Uuid];
+    const sets = (await t.read())?.entries[0]?.sets;
+    expect(sets?.map((s) => [s.id, s.type])).toEqual([
+      [a, "normal"],
+      [warmup, "warmup"],
+      [b, "normal"],
+      [c, "normal"],
+      [failure, "failure"],
+    ]);
+  });
+
+  it("puts a warm-up in its place among gaps and ties", async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+          [82_000, 5, false],
+        ],
+      ],
+    ]);
+    const entryId = (await t.read())?.entries[0]?.id as Uuid;
+    const [a, b, c] = w.setIds[0] as [Uuid, Uuid, Uuid];
+    // Two phones left two sets on one position, and a deleted set left a gap.
+    await t.run(async (tx) => {
+      await t.patchSet(tx, a, { position: 3 });
+      await t.patchSet(tx, b, { position: 3 });
+      await t.patchSet(tx, c, { position: 7 });
+    });
+    const warmup = nextId();
+    await t.run((tx) => t.actions.addSet(tx, entryId, warmup, "warmup"));
+    const sets = (await t.read())?.entries[0]?.sets;
+    expect(sets?.map((s) => s.id)).toEqual([a, warmup, b, c]);
+    const saved = await t.run((tx) => tx.listSetsByEntry(entryId));
+    expect(new Set(saved.map((s) => s.position)).size).toBe(4);
+  });
+
   it("add nothing to a workout that finished first", async () => {
     const t = await setup();
     const { workoutId } = await t.workout(NOW, [[BENCH, [[60_000, 5, true]]]]);
@@ -748,6 +808,80 @@ describe("addExercise and addSet", () => {
     expect(
       await t.run((tx) => tx.listEntriesByWorkout(workoutId)),
     ).toHaveLength(1);
+  });
+});
+
+describe("drops", () => {
+  const drops = async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+        ],
+      ],
+    ]);
+    const [a, b] = w.setIds[0] as [Uuid, Uuid];
+    const [d1, d2] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addDrop(tx, a, d1));
+    await t.run((tx) => t.actions.addDrop(tx, a, d2));
+    const order = async () =>
+      (await t.read())?.entries[0]?.sets.map((s) => [s.id, s.type]);
+    return { t, a, b, d1, d2, order, workoutId: w.workoutId };
+  };
+
+  it("go right after their set, in the order you add them", async () => {
+    const { t, a, b, d1, d2, order, workoutId } = await drops();
+    expect(await order()).toEqual([
+      [a, "normal"],
+      [d1, "drop"],
+      [d2, "drop"],
+      [b, "normal"],
+    ]);
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    await expect(
+      t.run((tx) => t.actions.addDrop(tx, a, nextId())),
+    ).rejects.toBeInstanceOf(WorkoutFinishedError);
+  });
+
+  it("log the next weight down the screen shows", async () => {
+    const { t, d1 } = await drops();
+    await t.run((tx) =>
+      t.actions.completeSet(tx, d1, NOW, (grams) => grams - 10_000),
+    );
+    expect(await t.getSet(d1)).toMatchObject({ weightG: 70_000, reps: 5 });
+  });
+
+  it("stay a set of their own when Finish deletes their set", async () => {
+    const { t, a, b, d1, d2, order, workoutId } = await drops();
+    const [e1, e2] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addDrop(tx, b, e1));
+    await t.run((tx) => t.actions.addDrop(tx, b, e2));
+    for (const id of [d2, e1, e2])
+      await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    expect(await order()).toHaveLength(6);
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    const types = async (id: Uuid) => (await t.getSet(id))?.type;
+    expect(await Promise.all([a, d1, d2, b, e1, e2].map(types))).toEqual([
+      "normal",
+      undefined,
+      "drop",
+      undefined,
+      "normal",
+      "drop",
+    ]);
+  });
+
+  it("stay a set of their own when their set is deleted", async () => {
+    const { t, a, b, d1, d2, order } = await drops();
+    await t.run((tx) => t.edits.deleteSet(tx, d2));
+    await t.run((tx) => t.edits.deleteSet(tx, a));
+    expect(await order()).toEqual([
+      [d1, "normal"],
+      [b, "normal"],
+    ]);
   });
 });
 
@@ -885,8 +1019,20 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.notes).toBeNull();
     const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8, durationS: null, startedAtMs: lastAt },
-      { weightG: 62_500, reps: 6, durationS: null, startedAtMs: lastAt },
+      {
+        type: "normal",
+        weightG: 60_000,
+        reps: 8,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
+      {
+        type: "normal",
+        weightG: 62_500,
+        reps: 6,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
     ]);
     expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
