@@ -2437,7 +2437,11 @@ function SetValue(props: {
         </Text>
       </View>
       {props.ticked && <Icon name="check" size="caret" color="accent" />}
-      {pr && <PrMark />}
+      {pr && (
+        <View style={styles.record}>
+          <PrMark />
+        </View>
+      )}
       {showLast && (
         <Text role="small" style={styles.lastBeside}>
           {props.when} {before}
@@ -3226,6 +3230,7 @@ const useStyles = themedStyles((c, dark) => ({
   overLast: { paddingBottom: 10 },
   underline: { borderBottomWidth: 2, borderColor: "transparent" },
   underlined: { borderColor: c.primary },
+  record: { marginLeft: 5 },
   lastBeside: { paddingLeft: 11 },
   lastLine: { marginTop: -10, paddingBottom: 8, pointerEvents: "none" },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
@@ -3322,6 +3327,8 @@ const useStyles = themedStyles((c, dark) => ({
     gap: 6,
     paddingHorizontal: 16,
     paddingTop: 4,
+    // Phones draw the numbers lower than their line height. This keeps the check clear of `swap`.
+    minHeight: 96,
   },
   // Long numbers scale down, so the check stays on a narrow screen.
   field: {
@@ -3345,7 +3352,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  readoutSmall: { alignItems: "center", paddingVertical: 8 },
+  readoutSmall: { alignItems: "center", paddingVertical: 8, minHeight: 0 },
   wraps: { flexWrap: "wrap" },
   beside: {
     marginLeft: "auto",

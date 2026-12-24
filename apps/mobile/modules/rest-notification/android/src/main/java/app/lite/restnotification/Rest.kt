@@ -188,6 +188,13 @@ internal data class AlertSettings(
   }
 }
 
+/**
+ * Whether Do Not Disturb lets the alert through. The user can allow its channel, which counts only
+ * under "priority only", not under "alarms only" or total silence.
+ */
+internal fun getsPastDoNotDisturb(off: Boolean, priorityOnly: Boolean, allowed: Boolean) =
+  off || (priorityOnly && allowed)
+
 internal enum class Announce { NOTHING, SILENT, ALERT }
 
 /** A phase of a rest, as last put on the lock screen. */

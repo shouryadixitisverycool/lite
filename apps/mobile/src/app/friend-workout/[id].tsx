@@ -28,7 +28,12 @@ import {
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
-import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
+import {
+  CommentBar,
+  Comments,
+  UnpostedComments,
+  useRevealPosted,
+} from "@/friends/comments";
 import {
   Button,
   Card,
@@ -193,6 +198,7 @@ export default function FriendWorkoutScreen() {
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const works = useGlWorks();
+  const { scroll, onPost, onRow } = useRevealPosted();
   const unposted = useUnposted().filter((c) => c.workoutId === id);
 
   const onRefresh = () => {
@@ -268,6 +274,7 @@ export default function FriendWorkoutScreen() {
     >
       {header}
       <ScrollView
+        ref={scroll}
         contentContainerStyle={styles.screen}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -297,6 +304,7 @@ export default function FriendWorkoutScreen() {
             <View style={styles.action}>
               <Button
                 haptic="none"
+                fill
                 label="Copy workout"
                 kind="primary"
                 busy={busy === "copy"}
@@ -308,6 +316,7 @@ export default function FriendWorkoutScreen() {
             <View style={styles.action}>
               <Button
                 haptic="none"
+                fill
                 label="Save as routine"
                 busy={busy === "routine"}
                 disabled={busy !== null}
@@ -357,6 +366,7 @@ export default function FriendWorkoutScreen() {
             social={social}
             nowMs={nowMs + detail.serverClockOffsetMs}
             onChanged={refresh}
+            onRow={onRow}
           />
         )}
         <View style={styles.footer}>
@@ -373,7 +383,9 @@ export default function FriendWorkoutScreen() {
           />
         </View>
       </ScrollView>
-      {social && <CommentBar social={social} onChanged={refresh} />}
+      {social && (
+        <CommentBar social={social} onChanged={refresh} onPost={onPost} />
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -621,8 +633,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.accent,
   },
   footer: { alignItems: "center", marginTop: 4 },
-  // Primary is 56 high and secondary 48, so center them on one line.
-  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  actions: { flexDirection: "row", gap: 10 },
   action: { flex: 1 },
   superset: {
     gap: 8,

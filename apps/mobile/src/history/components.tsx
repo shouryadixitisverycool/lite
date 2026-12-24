@@ -443,7 +443,8 @@ const useStyles = themedStyles((c) => ({
   rowMonth: { textAlign: "center" },
   rowTitle: { fontWeight: "600" },
   deltas: { flexDirection: "row", gap: 16 },
-  delta: { flex: 1, gap: 0 },
+  // As wide as its own number, since a volume needs more room than a set count.
+  delta: { flexGrow: 1, flexShrink: 1 },
   deltaValue: { fontSize: 20, fontWeight: "600" },
   deltaLabel: { fontSize: 13, color: c.muted },
   up: { color: c.text },
