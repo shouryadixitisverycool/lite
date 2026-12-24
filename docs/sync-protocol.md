@@ -128,7 +128,7 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 3 | 1 | `private` on `workout`, `emoji` and whole-workout targets on `reaction`, the `comment` entity, reactions and comments nested in pulled workouts, and `people`. See [social.md](sync/social.md). |
 | 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
 | 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity |
-| 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides). |
+| 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides) |
 
 **Why version 6 keeps `minProtocolVersion` at 1.** Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 
