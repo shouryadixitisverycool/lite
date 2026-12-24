@@ -4,30 +4,24 @@ import { processColor, StyleSheet } from "react-native";
 import { changeAppearance } from "./appearance";
 import { contrast } from "./color-math";
 import { ICON_FONT } from "./icon-glyphs";
-import {
-  type AppearanceChoice,
-  DEFAULT_APPEARANCE,
-  paletteOf,
-  systemPalettes,
-} from "./themes";
+import { DEFAULT_APPEARANCE, systemPalettes, themesFor } from "./themes";
 import { WALLPAPER } from "./wallpaper-colors";
 
-const LOOKS: [name: string, choice: AppearanceChoice][] = [
-  ["Lite, light", { ...DEFAULT_APPEARANCE, mode: "light" }],
-  ["Lite, dark", { ...DEFAULT_APPEARANCE, mode: "dark" }],
-  ["Ocean, light", { ...DEFAULT_APPEARANCE, mode: "light", light: "ocean" }],
-  ["Ocean, dark", { ...DEFAULT_APPEARANCE, mode: "dark", dark: "ocean" }],
-  [
-    "Material You, light",
-    { ...DEFAULT_APPEARANCE, mode: "light", light: "material-you" },
-  ],
-  [
-    "Material You, dark",
-    { ...DEFAULT_APPEARANCE, mode: "dark", dark: "material-you" },
-  ],
-];
+const SYSTEM = systemPalettes(WALLPAPER);
+
+const LOOKS = themesFor(SYSTEM).flatMap(({ id, name, palettes }) =>
+  (["light", "dark"] as const).map((mode) => ({
+    name: `${name}, ${mode}`,
+    choice: { ...DEFAULT_APPEARANCE, mode, [mode]: id },
+    palette: palettes[mode],
+  })),
+);
 
 type Node = ReturnType<typeof screen.toJSON> | string;
+
+/** A screen with another one over it. */
+const isCovered = (node: Exclude<Node, string | null>) =>
+  node.type === "RNSScreen" && node.props["aria-hidden"] === true;
 
 /** Every colour under a node, with the style or prop that has it. */
 function colorsUnder(node: Node | Node[], found: Map<string, string>): void {
@@ -35,7 +29,7 @@ function colorsUnder(node: Node | Node[], found: Map<string, string>): void {
     for (const child of node) colorsUnder(child, found);
     return;
   }
-  if (!node || typeof node === "string") return;
+  if (!node || typeof node === "string" || isCovered(node)) return;
   const props = { ...node.props, ...StyleSheet.flatten(node.props.style) };
   for (const [key, value] of Object.entries(props))
     if (/color$/i.test(key) && typeof value === "string")
@@ -65,6 +59,7 @@ function textUnder(
     if (node.trim()) found.push({ ...at, text: node });
     return;
   }
+  if (isCovered(node)) return;
   const style = StyleSheet.flatten(node.props.style) ?? {};
   const own = { ...at };
   if (/^#[0-9a-f]{6}$/i.test(String(style.backgroundColor)))
@@ -85,23 +80,19 @@ function isShade(color: string): boolean {
 /**
  * Switches the open screen through the themes. Names each colour that isn't the
  * theme's, and each text too close to what's behind it. `faint` is quiet on
- * purpose, and `themes.test.ts` has its limits.
+ * purpose, and `themes.test.ts` has its limits for the grounds it's meant for.
  */
 export async function themeFaults(): Promise<string[]> {
   const faults: string[] = [];
-  for (const [name, choice] of LOOKS) {
+  for (const { name, choice, palette } of LOOKS) {
     await act(async () => changeAppearance(choice));
-    const scheme = choice.mode === "dark" ? "dark" : "light";
-    const palette = paletteOf(
-      choice[scheme],
-      scheme,
-      systemPalettes(WALLPAPER),
-    );
+    const quiet = [palette.background, palette.surface, palette.secondary];
     const own = new Set(Object.values(palette));
     own.add(`${palette.text}40`); // Selected text on Android.
     const found = new Map<string, string>();
     colorsUnder(screen.toJSON() as Node, found);
-    if (!found.has(palette.text))
+    // Zen has only `onAccent` when the accent covers the screen.
+    if (!found.has(palette.text) && !found.has(palette.onAccent))
       faults.push(`${name}: nothing is drawn in it`);
     for (const [color, where] of found)
       if (!own.has(color) && !isShade(color))
@@ -113,9 +104,10 @@ export async function themeFaults(): Promise<string[]> {
       written,
     );
     for (const { text, color, ground, icon } of written) {
-      if (color === palette.faint) continue;
+      if (color === palette.faint && quiet.includes(ground)) continue;
       const ratio = contrast(color, ground);
-      if (ratio < (icon ? 3 : 4.5))
+      // Not `<`, which a colour that can't be measured would pass.
+      if (!(ratio >= (icon ? 3 : 4.5)))
         faults.push(`${name}: "${text}" is ${ratio.toFixed(1)} on ${ground}`);
     }
   }

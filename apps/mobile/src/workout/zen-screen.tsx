@@ -12,6 +12,7 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { useKeepAwake } from "expo-keep-awake";
+import { useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
   type ReactNode,
@@ -147,7 +148,11 @@ export function ZenScreen(props: ZenProps) {
     full ||
     (!screenReader &&
       (1 - (stepped ?? levelAt(level, now))) * height < insets.top / 2);
-  const icons = inkOn(c.accent) === "#000000" ? "dark" : "light";
+  const icons =
+    inkOn(behindIcons ? c.accent : c.background) === "#000000"
+      ? "dark"
+      : "light";
+  const focused = useIsFocused();
 
   const [tools, setTools] = useState(false);
   const hideTools = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -191,7 +196,8 @@ export function ZenScreen(props: ZenProps) {
       style={styles.screen}
       onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
     >
-      <StatusBar style={behindIcons ? icons : "auto"} />
+      {/* A screen opened over this one, by a link for example, has its own background. */}
+      {focused && <StatusBar style={icons} />}
       {keepScreenOn && <ScreenOn />}
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}

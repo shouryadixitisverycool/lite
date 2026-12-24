@@ -6415,7 +6415,7 @@ describe("active workout", () => {
       plank.exerciseId = exerciseId("Plank");
       plank.sets = [{ ...set(SET_ROW, 0, null, null, null), durationS: 60 }];
       mockKvStore.set("restSettings", JSON.stringify({ keepRinging: true }));
-      await open();
+      await open(/ 1 of 3 sets/);
       await press("Zen mode");
       await button("Start Zen");
       expect(await themeFaults()).toEqual([]);
@@ -6448,17 +6448,83 @@ describe("active workout", () => {
       expect(await themeFaults()).toEqual([]);
     });
 
-    it("turns the status bar's icons white on a dark accent", async () => {
-      const put = jest.spyOn(StatusBar, "replaceStackEntry");
-      const styles = () =>
-        put.mock.calls.map(([, props]) => props.barStyle).slice(-1);
-      await openZen();
-      await act(async () => changeAppearance({ mode: "light", light: "iris" }));
-      expect(styles()).toEqual(["light-content"]);
-      await act(async () => changeAppearance({ mode: "dark", dark: "iris" }));
-      expect(styles()).toEqual(["dark-content"]);
-      await act(async () => changeAppearance(DEFAULT_APPEARANCE));
-      put.mockRestore();
+    describe("the status bar's icons", () => {
+      const insets = jest.mocked(SafeArea.useSafeAreaInsets);
+      const none = { top: 0, bottom: 0, left: 0, right: 0 };
+      /** From the last mounted StatusBar, which is the one that counts. */
+      const icons = () =>
+        (
+          StatusBar as unknown as {
+            _propsStack: { barStyle: { value: string } | null }[];
+          }
+        )._propsStack.findLast((entry) => entry.barStyle)?.barStyle?.value;
+
+      // Half of it is 7.5% of the height, which the accent gets to in the last seven seconds of a rest.
+      beforeEach(() => {
+        const { height } = Dimensions.get("window");
+        insets.mockReturnValue({ ...none, top: height * 0.15 });
+      });
+      afterEach(async () => {
+        insets.mockReturnValue(none);
+        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      });
+
+      it("read on the accent, and on a screen opened over it", async () => {
+        await openZen();
+        // Lite's orange takes black, also in dark mode.
+        expect(icons()).toBe("dark-content");
+        await act(async () => changeAppearance({ mode: "dark" }));
+        expect(icons()).toBe("dark-content");
+        await act(async () =>
+          changeAppearance({ mode: "light", light: "iris" }),
+        );
+        expect(icons()).toBe("light-content");
+        await act(async () => expoRouter.push("/history"));
+        await waitFor(() => expect(icons()).toBe("dark-content"));
+        await act(async () => expoRouter.back());
+        await waitFor(() => expect(icons()).toBe("light-content"));
+      });
+
+      it.each([
+        [
+          "just before the accent is up",
+          "dark-content",
+          () =>
+            jest
+              .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+              .mockResolvedValue(false),
+        ],
+        [
+          "not before the last step with Remove animations",
+          "light-content",
+          () =>
+            jest
+              .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+              .mockResolvedValue(true),
+        ],
+        [
+          "not before Ready with a screen reader, which gets no accent",
+          "light-content",
+          () =>
+            jest
+              .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+              .mockResolvedValue(true),
+        ],
+      ])("change in a rest %s", async (_, near, setUp) => {
+        setUp();
+        // The phone is in light mode, so this also needs the app's own mode.
+        await act(async () => changeAppearance({ mode: "dark", dark: "iris" }));
+        await openZen();
+        expect(icons()).toBe("dark-content");
+        await press("Done");
+        await button("Show the rest buttons");
+        await tick(46_000);
+        expect(icons()).toBe("light-content");
+        await tick(40_000);
+        expect(icons()).toBe(near);
+        await tick(5_000);
+        expect(icons()).toBe("dark-content");
+      });
     });
 
     it("covers the One UI bar, which is back once you leave the workout", async () => {
