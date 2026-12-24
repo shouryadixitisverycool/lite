@@ -8,6 +8,7 @@ import {
   applyPullPageInTx,
   createLocalWriter,
   createNodeSqliteDriver,
+  EVEN_SET,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type PullOwner,
@@ -198,6 +199,7 @@ beforeAll(async () => {
               distanceM: null,
               rpe: 8,
               completedAt: iso(startedMs + (e * 3 + s + 1) * 180_000),
+              ...EVEN_SET,
               prKinds: isPr ? ["weight"] : [],
               syncError: false,
             });
@@ -368,6 +370,7 @@ beforeAll(async () => {
           folderId,
           position: r,
           weekdays: r % 2 === 0 ? [((r % 7) + 1) as Weekday] : [],
+          rightSides: [],
           notes: r % 3 === 0 ? "Control eccentric" : null,
           exercises: Array.from({ length: 6 }, (_, exIdx) => ({
             exerciseId: exerciseIds[(r + exIdx) % exerciseIds.length] as Uuid,

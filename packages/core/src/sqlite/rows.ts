@@ -1,4 +1,8 @@
 import { normalizeSides } from "../protocol/sides.ts";
+import {
+  normalizeRightSides,
+  normalizeSetSide,
+} from "../protocol/split-sets.ts";
 import type { SyncEntity, Uuid } from "../protocol/types.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type {
@@ -203,6 +207,10 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     "completed_at",
     "completed_at_ms",
     "pr_kinds_json",
+    "side",
+    "other_weight_g",
+    "other_reps",
+    "other_completed_at",
     "sync_error",
   ],
   encode: (r) => [
@@ -220,6 +228,10 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     r.completedAt,
     timestampMs(r.completedAt),
     JSON.stringify(r.prKinds),
+    r.side,
+    r.otherWeightG,
+    r.otherReps,
+    r.otherCompletedAt,
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -236,6 +248,10 @@ export const setCodec: TableCodec<StoredWorkoutSet> = {
     rpe: numOrNull(r, "rpe"),
     completedAt: textOrNull(r, "completed_at"),
     prKinds: json(r, "pr_kinds_json"),
+    side: normalizeSetSide(textOrNull(r, "side")),
+    otherWeightG: numOrNull(r, "other_weight_g"),
+    otherReps: numOrNull(r, "other_reps"),
+    otherCompletedAt: textOrNull(r, "other_completed_at"),
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,
@@ -319,6 +335,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     "notes",
     "exercises_json",
     "weekdays_json",
+    "right_sides_json",
     "sync_error",
   ],
   encode: (r) => [
@@ -331,6 +348,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     r.notes,
     JSON.stringify(r.exercises),
     JSON.stringify(r.weekdays),
+    JSON.stringify(r.rightSides),
     flag(r.syncError),
   ],
   decode: (r) => ({
@@ -343,6 +361,7 @@ export const routineCodec: TableCodec<StoredRoutine> = {
     notes: textOrNull(r, "notes"),
     exercises: json(r, "exercises_json"),
     weekdays: normalizeWeekdays(json(r, "weekdays_json")) ?? [],
+    rightSides: normalizeRightSides(json(r, "right_sides_json")) ?? [],
     syncError: bool(r, "sync_error"),
   }),
   ownerOf: (r) => r.ownerId,

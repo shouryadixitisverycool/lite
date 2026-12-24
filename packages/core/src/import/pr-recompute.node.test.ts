@@ -5,6 +5,7 @@ import {
   createNodeSqliteDriver,
   createSqliteHevyPrRecompute,
   createSqlitePrDetector,
+  EVEN_SET,
   getLibraryExercise,
   HevyCsvFormatError,
   HevyImportNotReadyError,
@@ -123,6 +124,7 @@ describe("SQLite Hevy CSV import & PR recompute", () => {
         distanceM: null,
         rpe: null,
         completedAt: "2025-01-08T10:15:00.000Z",
+        ...EVEN_SET,
         prKinds: [],
         syncError: false,
       });

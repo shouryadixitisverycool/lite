@@ -7,6 +7,7 @@ import {
 import { createUuidv7Generator } from "../protocol/ids.ts";
 import type { WatchStatePayload } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import { EVEN_SET } from "../sync/store.ts";
 import { parseWatchCommand } from "./commands.ts";
 import { WatchCommandsFailedError, type WatchRelayOptions } from "./relay.ts";
 import { buildHandled, encodeWatchState } from "./state.ts";
@@ -644,6 +645,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
           distanceM: null,
           rpe: null,
           completedAt: null,
+          ...EVEN_SET,
           prKinds: [],
           syncError: false,
         });

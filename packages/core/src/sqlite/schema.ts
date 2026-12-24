@@ -332,6 +332,18 @@ CREATE INDEX outbox_min_protocol ON outbox (min_protocol) WHERE min_protocol > 1
 ALTER TABLE profiles ADD COLUMN private_by_default INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 9,
+    // The left and right side of a set (docs/sync/data-model.md, "Split sets").
+    // Existing sets and routines stay even.
+    sql: `
+ALTER TABLE sets ADD COLUMN side TEXT;
+ALTER TABLE sets ADD COLUMN other_weight_g INTEGER;
+ALTER TABLE sets ADD COLUMN other_reps INTEGER;
+ALTER TABLE sets ADD COLUMN other_completed_at TEXT;
+ALTER TABLE routines ADD COLUMN right_sides_json TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

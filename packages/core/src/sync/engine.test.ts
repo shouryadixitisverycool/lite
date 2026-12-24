@@ -1,6 +1,7 @@
 import { defineEngineSuite, type EngineSuiteHarness } from "./engine.suite.ts";
 import { MemorySyncStore } from "./memory-store.ts";
 import { definePrivateDefaultSuite } from "./private-default.suite.ts";
+import { defineSplitSetsSuite } from "./split-sets.suite.ts";
 import { defineWeekdaysSuite } from "./weekdays.suite.ts";
 
 const harness: EngineSuiteHarness = {
@@ -16,3 +17,4 @@ const harness: EngineSuiteHarness = {
 defineEngineSuite(harness);
 defineWeekdaysSuite(harness);
 definePrivateDefaultSuite(harness);
+defineSplitSetsSuite(harness);

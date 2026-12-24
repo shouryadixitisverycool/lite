@@ -23,6 +23,11 @@ export type ExerciseKind =
  * logs one side (one dumbbell, one arm) and lifts two.
  */
 export type Sides = 1 | 2;
+/**
+ * Which side a split set's `weightG`, `reps` and `completedAt` belong to. The
+ * `other…` fields hold the other side. An "only" set has no other side.
+ */
+export type SetSide = "left" | "right" | "leftOnly" | "rightOnly";
 
 export type SyncEntity =
   | "profile"
@@ -94,6 +99,14 @@ export interface PullWorkoutSet {
   rpe: number | null;
   completedAt: Timestamp | null;
   prKinds: Array<OpenString<PrKind>>;
+  /**
+   * Null for an even set. This and the `other` fields are missing on servers
+   * older than SPLIT_SETS_PROTOCOL_VERSION. A friend's open side has no numbers.
+   */
+  side?: OpenString<SetSide> | null;
+  otherWeightG?: number | null;
+  otherReps?: number | null;
+  otherCompletedAt?: Timestamp | null;
 }
 
 export interface PullExerciseEntry {
@@ -165,6 +178,21 @@ export interface RoutineExerciseTemplate {
   sets: RoutineSetTemplate[];
 }
 
+/**
+ * The right side of one planned set. The set itself holds the left. It only
+ * applies while the set still has this weight and reps, because an app from
+ * before split sets can change the set and leave this alone.
+ */
+export interface RoutineRightSide {
+  exerciseId: Uuid;
+  /** From 1, across all the routine's sets of this exercise. */
+  setNumber: number;
+  weightG: number | null;
+  reps: number | null;
+  rightWeightG: number | null;
+  rightReps: number | null;
+}
+
 /** An ISO weekday: 1 is Monday, 7 is Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -179,6 +207,8 @@ export interface PullRoutine {
   exercises: RoutineExerciseTemplate[];
   /** Missing on servers older than WEEKDAYS_PROTOCOL_VERSION. Empty means unscheduled. */
   weekdays?: Weekday[];
+  /** Missing on servers older than SPLIT_SETS_PROTOCOL_VERSION. Empty means every set is even. */
+  rightSides?: RoutineRightSide[];
 }
 
 export interface PullBodyWeight {
@@ -277,6 +307,11 @@ export interface SetCreateFields {
   rpe?: number | null;
   completedAt?: Timestamp | null;
   prKinds?: PrKind[];
+  /** Null for an even set. See docs/sync/data-model.md, "Split sets". */
+  side?: SetSide | null;
+  otherWeightG?: number | null;
+  otherReps?: number | null;
+  otherCompletedAt?: Timestamp | null;
 }
 
 export interface SetPatch {
@@ -291,6 +326,11 @@ export interface SetPatch {
   rpe?: number | null;
   completedAt?: Timestamp | null;
   prKinds?: PrKind[];
+  /** Null for an even set. See docs/sync/data-model.md, "Split sets". */
+  side?: SetSide | null;
+  otherWeightG?: number | null;
+  otherReps?: number | null;
+  otherCompletedAt?: Timestamp | null;
 }
 
 export interface CustomExerciseCreateFields {
@@ -330,6 +370,7 @@ export interface RoutineCreateFields {
   folderId?: Uuid | null;
   notes?: string | null;
   weekdays?: Weekday[];
+  rightSides?: RoutineRightSide[];
 }
 
 export interface RoutinePatch {
@@ -339,6 +380,7 @@ export interface RoutinePatch {
   notes?: string | null;
   exercises?: RoutineExerciseTemplate[];
   weekdays?: Weekday[];
+  rightSides?: RoutineRightSide[];
 }
 
 export interface BodyWeightCreateFields {

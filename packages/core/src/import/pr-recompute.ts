@@ -9,6 +9,7 @@ import type {
   SyncStore,
   SyncStoreTx,
 } from "../sync/store.ts";
+import { EVEN_SET } from "../sync/store.ts";
 import {
   detectPrKindsWithPriorBest,
   type ExercisePrBests,
@@ -307,6 +308,7 @@ export function createSqliteHevyPrCompute(
       distanceM: set.distanceM,
       rpe: set.rpe,
       completedAt: set.completedAt,
+      ...EVEN_SET,
       prKinds: [],
       syncError: false,
     };

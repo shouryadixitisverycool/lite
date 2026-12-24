@@ -4,6 +4,7 @@ import {
   type CompareRange,
   createLocalWriter,
   createNodeSqliteDriver,
+  EVEN_SET,
   epley1RM,
   libraryExerciseId,
   type PullOwner,
@@ -960,6 +961,7 @@ describe("readGroupActivityLeaderboard", () => {
         distanceM: null,
         rpe: null,
         completedAt: iso(NOW_MS - 2 * DAY_MS),
+        ...EVEN_SET,
         prKinds: [],
         syncError: false,
       });

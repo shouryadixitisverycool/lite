@@ -1,4 +1,5 @@
 import {
+  EVEN_SET,
   LIBRARY_EXERCISES,
   SyncEngine,
   type SyncStoreTx,
@@ -125,6 +126,7 @@ async function seedPreviewActiveWorkout(
     distanceM: null,
     rpe: 7,
     completedAt: ago(5),
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
   });
@@ -141,6 +143,7 @@ async function seedPreviewActiveWorkout(
     distanceM: null,
     rpe: null,
     completedAt: null,
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
   });
@@ -157,6 +160,7 @@ async function seedPreviewActiveWorkout(
     distanceM: null,
     rpe: null,
     completedAt: null,
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
   });
@@ -187,6 +191,7 @@ async function seedPreviewActiveWorkout(
     distanceM: null,
     rpe: null,
     completedAt: null,
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
   });
@@ -203,6 +208,7 @@ async function seedPreviewActiveWorkout(
     distanceM: null,
     rpe: null,
     completedAt: null,
+    ...EVEN_SET,
     prKinds: [],
     syncError: false,
   });
@@ -256,6 +262,7 @@ async function seedPreviewRoutines(
       folderId: folder,
       position: i,
       weekdays: weekdays.sort((a, b) => a - b),
+      rightSides: [],
       notes: null,
       exercises: exercises.map((e) => ({
         exerciseId: exerciseId(e),

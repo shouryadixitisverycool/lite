@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   createLocalWriter,
   createNodeSqliteDriver,
+  EVEN_SET,
   migrateSqliteSchema,
   SQLITE_MIGRATIONS,
   SQLITE_SCHEMA_VERSION,
@@ -22,6 +23,7 @@ import {
   type EngineSuiteStore,
 } from "../sync/engine.suite.ts";
 import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
+import { defineSplitSetsSuite } from "../sync/split-sets.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
 import { inspectSqliteStore } from "./testing.ts";
 
@@ -69,6 +71,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   defineEngineSuite(harness);
   defineWeekdaysSuite(harness);
   definePrivateDefaultSuite(harness);
+  defineSplitSetsSuite(harness);
 });
 
 describe("SqliteSyncStore on disk", () => {
@@ -365,6 +368,7 @@ describe("SqliteSyncStore on disk", () => {
       distanceM: null,
       rpe: null,
       completedAt,
+      ...EVEN_SET,
       prKinds,
       syncError: false,
     });
@@ -617,6 +621,7 @@ describe("SqliteSyncStore on disk", () => {
       distanceM: null,
       rpe: null,
       completedAt: "2026-12-14T10:10:00.000Z",
+      ...EVEN_SET,
       prKinds: ["weight"],
       syncError: false,
     });
