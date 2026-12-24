@@ -62,6 +62,9 @@ export default function RootLayout() {
                   }),
                 })}
               >
+                {/* Both draw their own header. Set here as well as on the screen, or the route name shows while they load. */}
+                <Stack.Screen name="index" options={{ headerShown: false }} />
+                <Stack.Screen name="workout" options={{ headerShown: false }} />
                 {/* The sheet draws its own scrim and slide, so the route itself shows the screen underneath and doesn't animate. */}
                 <Stack.Screen
                   name="add-friend"
