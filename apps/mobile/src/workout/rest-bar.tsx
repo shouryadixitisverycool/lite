@@ -95,10 +95,11 @@ export function RestBar(props: {
 
   if (state.phase !== "resting") {
     const ready = state.phase === "ready";
-    return (
-      <View style={[styles.row, styles.inverted]}>
+    const label = (
+      <>
         <Text
           role="timer"
+          numberOfLines={1}
           style={styles.invertedText}
           accessibilityLabel={
             spokenSide +
@@ -119,43 +120,56 @@ export function RestBar(props: {
         <Text style={[styles.grow, styles.invertedText]}>
           {ready ? "Ready" : "Rest over"}
         </Text>
-        {small(true)}
-        <Pressable
-          haptic="tap"
-          style={styles.skip}
-          onPress={() => onChange(null)}
-          accessibilityRole="button"
-          accessibilityLabel="Skip rest"
-        >
-          <Text style={styles.skipText}>Skip</Text>
-        </Pressable>
+      </>
+    );
+    const skip = (
+      <Pressable
+        haptic="tap"
+        style={styles.skip}
+        onPress={() => onChange(null)}
+        accessibilityRole="button"
+        accessibilityLabel="Skip rest"
+      >
+        <Text style={styles.skipText}>Skip</Text>
+      </Pressable>
+    );
+    return other ? (
+      <View style={[styles.sides, styles.inverted]}>
+        <View style={[styles.times, styles.wraps]}>
+          {label}
+          {small(true)}
+        </View>
+        {skip}
+      </View>
+    ) : (
+      <View style={[styles.row, styles.inverted]}>
+        {label}
+        {skip}
       </View>
     );
   }
 
   const left = Math.max(0, timer.endsAt - Date.now());
   const elapsed = Math.min(1, Math.max(0, 1 - left / timer.readyMs));
-  return (
-    <View>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${elapsed * 100}%` }]} />
-      </View>
-      <View style={[styles.row, other && styles.wraps]}>
-        <Pressable
-          haptic="tap"
-          feedback="dim"
-          style={[styles.grow, other && styles.bigTime]}
-          onPress={() => setPresetsOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
-          accessibilityHint="Pick another rest"
-        >
-          <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
-            {side && <Text style={styles.letter}>{SIDE_LETTERS[side]} </Text>}
-            {state.label}
-          </Text>
-        </Pressable>
-        {small(false)}
+  const time = (
+    <Pressable
+      haptic="tap"
+      feedback="dim"
+      style={styles.grow}
+      onPress={() => setPresetsOpen(true)}
+      accessibilityRole="button"
+      accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
+      accessibilityHint="Pick another rest"
+    >
+      <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
+        {side && <Text style={styles.letter}>{SIDE_LETTERS[side]} </Text>}
+        {state.label}
+      </Text>
+    </Pressable>
+  );
+  const buttons = (
+    <>
+      <View style={other && styles.grow}>
         <Button
           label="−15"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -163,6 +177,8 @@ export function RestBar(props: {
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, -15))}
         />
+      </View>
+      <View style={other && styles.grow}>
         <Button
           label="+15"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -170,6 +186,8 @@ export function RestBar(props: {
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, 15))}
         />
+      </View>
+      <View style={other && styles.grow}>
         <Button
           label="Skip"
           maxFontSizeMultiplier={BESIDE_TIME}
@@ -177,6 +195,27 @@ export function RestBar(props: {
           onPress={() => onChange(null)}
         />
       </View>
+    </>
+  );
+  return (
+    <View>
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${elapsed * 100}%` }]} />
+      </View>
+      {other ? (
+        <View style={styles.sides}>
+          <View style={styles.times}>
+            {time}
+            {small(false)}
+          </View>
+          <View style={styles.times}>{buttons}</View>
+        </View>
+      ) : (
+        <View style={styles.row}>
+          {time}
+          {buttons}
+        </View>
+      )}
       <Modal
         visible={presetsOpen}
         transparent
@@ -269,11 +308,14 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 12,
   },
   grow: { flex: 1 },
-  // At a large text size, or on a narrow phone, the buttons go under the times.
+  // Two times don't fit beside the buttons, so those go under them.
+  sides: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
-  bigTime: { flexBasis: "auto", flexShrink: 0 },
+  times: { flexDirection: "row", alignItems: "center", gap: 8 },
   letter: { fontSize: 20, fontWeight: "600" },
   small: {
+    marginLeft: "auto",
     minHeight: 48,
     minWidth: 48,
     paddingHorizontal: 12,

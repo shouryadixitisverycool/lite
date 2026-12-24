@@ -2631,6 +2631,8 @@ function Deck(props: {
   useEffect(() => letGo, [letGo]);
   // One row: the numbers, a button for the rest of the deck, and the check.
   const small = view.show === "closed";
+  /** The closed deck has no room for a side's letter beside the numbers and the check. */
+  const narrow = useWindowDimensions().width < 350;
   // Without the stepper and the rep counts, a number only has the pad.
   const direct = in3D || small;
   const unit = app.weightUnit;
@@ -2782,7 +2784,13 @@ function Deck(props: {
           </View>
         </View>
       )}
-      <View style={[styles.readout, small && styles.readoutSmall]}>
+      <View
+        style={[
+          styles.readout,
+          small && styles.readoutSmall,
+          small && part.side && narrow && styles.wraps,
+        ]}
+      >
         <Pressable
           feedback="dim"
           onPress={() => press("weight")}
@@ -2838,16 +2846,17 @@ function Deck(props: {
             {shown("reps", reps)}
           </Text>
         </Pressable>
-        <View style={styles.grow} />
-        {small && props.sides}
-        {small && !pad && opener}
-        <BigCheck
-          small={small}
-          done={done}
-          justTicked={props.justTicked}
-          disabled={checkOff}
-          onToggle={props.onToggle}
-        />
+        <View style={styles.beside}>
+          {small && props.sides}
+          {small && !pad && opener}
+          <BigCheck
+            small={small}
+            done={done}
+            justTicked={props.justTicked}
+            disabled={checkOff}
+            onToggle={props.onToggle}
+          />
+        </View>
       </View>
       {!in3D && !small && props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
@@ -3244,6 +3253,7 @@ const useStyles = themedStyles((c, dark) => ({
     flexDirection: "row",
     flexWrap: "wrap",
     columnGap: 8,
+    rowGap: 6,
     paddingHorizontal: 16,
   },
   // The controls reach over the numbers, whose row starts beside them.
@@ -3307,6 +3317,13 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   readoutSmall: { alignItems: "center", paddingVertical: 8 },
+  wraps: { flexWrap: "wrap" },
+  beside: {
+    marginLeft: "auto",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   fieldSmall: {
     minWidth: 40,
     minHeight: 48,
