@@ -74,8 +74,6 @@ export function fillFromHint(
 }
 
 export interface Progress {
-  /** The first incomplete set, in entry order then set order. It gets the tint. */
-  currentSetId: string | null;
   done: number;
   total: number;
   /** Incomplete sets. Finishing deletes them (decision 11), so the confirm dialog shows this. */
@@ -90,7 +88,6 @@ export function progress(
   const sets = entries.flatMap((e) => e.sets);
   const open = sets.filter((s) => s.completedAt === null);
   return {
-    currentSetId: open[0]?.id ?? null,
     done: sets.length - open.length,
     total: sets.length,
     toDrop: open.length,
@@ -114,13 +111,19 @@ export function setLabels(types: readonly string[]): string[] {
 /** The most reps a set can have. */
 export const MAX_REPS = 1000;
 
-/** The five rep counts on the rep strip: centred on `center`, from 1 to `MAX_REPS`, and moved to `current` if it falls outside. */
-export function repWindow(center: number, current: number | null): number[] {
-  const startAt = (c: number) => Math.min(MAX_REPS - 4, Math.max(1, c - 2));
-  let start = startAt(center);
-  if (current !== null && (current < start || current > start + 4))
-    start = startAt(current);
-  return [0, 1, 2, 3, 4].map((i) => start + i);
+/** How many rep counts fit on the rep strip. It scrolls to the rest. */
+export const REPS_IN_VIEW = 5;
+
+/**
+ * The first rep count in view on the rep strip. It stays at `first` while
+ * `current` is in view, and otherwise puts `current` in the middle.
+ */
+export function repStart(first: number, current: number | null): number {
+  const inView =
+    current === null ||
+    (current >= first && current <= first + REPS_IN_VIEW - 1);
+  const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
+  return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -137,7 +140,7 @@ export function lastTimeLabel(thenMs: number, nowMs: number): string {
     : `${then.getDate()} ${MONTHS[then.getMonth()]}`;
 }
 
-/** What the workout screen has open: the user's pick, else the exercise holding the current set. */
+/** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */
 export type Focus = { entryId: string; setId: string | null } | null;
 
 /** The set you ticked last, and its exercise. */
@@ -157,10 +160,11 @@ export function lastLogged<
 
 /**
  * The open exercise and the set in the deck. A picked set wins. A picked
- * exercise shows its first unlogged set, and once it has none the screen
- * moves on to the current set, so logging the last set of an exercise
- * carries the deck to the next one. With every set logged, it's the
- * exercise you logged last.
+ * exercise shows its first unlogged set. Once it has none, the deck moves on to
+ * the next exercise below with unlogged sets, and from the bottom back up to
+ * the first one you skipped. With nothing picked, like after reopening the
+ * workout, it goes on from the exercise you logged last. With every set logged,
+ * it stays there.
  */
 export function deckTarget(
   entries: readonly {
@@ -168,19 +172,16 @@ export function deckTarget(
     sets: readonly { id: string; completedAt: string | null }[];
   }[],
   focus: Focus,
-  currentSetId: string | null,
 ): { entryId: string | null; setId: string | null } {
   const picked = entries.find((e) => e.id === focus?.entryId);
   if (picked && focus?.setId && picked.sets.some((s) => s.id === focus.setId))
     return { entryId: picked.id, setId: focus.setId };
-  const firstOpen = (e: (typeof entries)[number]) =>
-    e.sets.find((s) => s.completedAt === null)?.id ?? null;
-  if (picked && (firstOpen(picked) || picked.sets.length === 0))
-    return { entryId: picked.id, setId: firstOpen(picked) };
-  const current = entries.find((e) =>
-    e.sets.some((s) => s.id === currentSetId),
-  );
-  if (current) return { entryId: current.id, setId: currentSetId };
-  const last = lastLogged(entries)?.entry ?? entries.at(-1);
-  return { entryId: picked?.id ?? last?.id ?? null, setId: null };
+  if (picked?.sets.length === 0) return { entryId: picked.id, setId: null };
+  const from = picked ?? lastLogged(entries)?.entry;
+  const start = from ? entries.indexOf(from) : 0;
+  for (const entry of [...entries.slice(start), ...entries.slice(0, start)]) {
+    const open = entry.sets.find((s) => s.completedAt === null);
+    if (open) return { entryId: entry.id, setId: open.id };
+  }
+  return { entryId: (from ?? entries.at(-1))?.id ?? null, setId: null };
 }

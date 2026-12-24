@@ -229,7 +229,7 @@ function installFakeServer() {
 const customRows = () =>
   mockSqliteDb
     ?.prepare(
-      "SELECT id, name, kind, equipment, primary_muscles_json, archived FROM custom_exercises",
+      "SELECT id, name, kind, equipment, primary_muscles_json, archived, sides FROM custom_exercises",
     )
     .all() as {
     id: string;
@@ -238,6 +238,7 @@ const customRows = () =>
     equipment: string | null;
     primary_muscles_json: string;
     archived: number;
+    sides: number;
   }[];
 
 const entryRows = () =>
@@ -413,6 +414,42 @@ describe("exercise picker and custom exercises", () => {
       screen.getAllByRole("button", { name: row(BENCH.name) }),
     ).toHaveLength(1);
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("sets whether a custom exercise counts both sides, when creating and editing", async () => {
+    const router = await startWorkout();
+    const search = await openPicker();
+    await fireEvent.changeText(search, "Suitcase row");
+    await fireEvent.press(await findButton('Create "Suitcase row"'));
+
+    const radio = (name: string) => screen.getByRole("radio", { name });
+    // Only a kind with volume has the choice.
+    await fireEvent.press(button("Duration"));
+    expect(screen.queryByRole("radio", { name: "Once, times 1" })).toBeNull();
+    await fireEvent.press(button("Weight & Reps"));
+    expect(radio("Once, times 1").props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await fireEvent.press(radio("Both sides, times 2"));
+    await fireEvent.press(button("Save and add to workout"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(
+      await findButton("Suitcase row, volume counts both sides"),
+    ).toBeTruthy();
+    expect(customRows()[0]).toMatchObject({ sides: 2 });
+
+    await fireEvent.press(button("Suitcase row"));
+    await fireEvent.press(await findButton("Edit"));
+    await screen.findByLabelText("Exercise name");
+    expect(radio("Both sides, times 2").props.accessibilityState).toMatchObject(
+      { checked: true },
+    );
+    await fireEvent.press(radio("Once, times 1"));
+    await fireEvent.press(button("Save changes"));
+    await waitFor(() => expect(customRows()[0]).toMatchObject({ sides: 1 }));
+    await act(() => expoRouter.back());
+    // The entry has no override, so it follows.
+    expect(await findButton("Suitcase row, volume counts once")).toBeTruthy();
   });
 
   it("creates a custom exercise from a search, adds it, edits it, archives and unarchives it", async () => {
