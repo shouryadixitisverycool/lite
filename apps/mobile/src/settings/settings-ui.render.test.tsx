@@ -274,6 +274,7 @@ function installFakeServer() {
         friendFinished: true,
         friendPr: true,
         reaction: true,
+        comment: true,
         fromTheFuture: true,
       } as Record<string, boolean>,
     },
@@ -951,6 +952,26 @@ describe("settings and Hevy import", () => {
         ),
       );
       expect(toggle("A friend starts training")).toBeChecked();
+    });
+
+    it("switches comment alerts, and hides them on a server without them", async () => {
+      await open("/settings");
+      expect(
+        await screen.findByText("Someone comments on your workout"),
+      ).toBeTruthy();
+      await fireEvent.press(toggle("Someone comments on your workout"));
+      await waitFor(() =>
+        expect(net.server.push.categories.comment).toBe(false),
+      );
+      expect(toggle("Someone comments on your workout")).not.toBeChecked();
+      await cleanup();
+
+      delete net.server.push.categories.comment;
+      await open("/settings");
+      expect(
+        await screen.findByText("Someone reacts to your workout"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Someone comments on your workout")).toBeNull();
     });
 
     it("asks for the permission from settings, and gets no token before", async () => {
