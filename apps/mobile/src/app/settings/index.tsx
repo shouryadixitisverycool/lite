@@ -35,7 +35,9 @@ export default function SettingsScreen() {
     });
   }, [app, refresh]);
 
-  const name = diag?.profile?.displayName ?? app.session.user.username;
+  // Empty when a setting was changed before the first sync brought the name.
+  const savedName = diag?.profile?.displayName || null;
+  const name = savedName ?? app.session.user.username;
 
   return (
     <ScrollView
@@ -68,10 +70,7 @@ export default function SettingsScreen() {
         <ActivityIndicator color={c.primary} style={styles.loading} />
       ) : (
         <>
-          <ProfileSection
-            savedName={diag.profile?.displayName ?? null}
-            onSaved={refresh}
-          />
+          <ProfileSection savedName={savedName} onSaved={refresh} />
           <PrivacySection
             saved={diag.profile?.privateByDefault ?? false}
             onSaved={refresh}
