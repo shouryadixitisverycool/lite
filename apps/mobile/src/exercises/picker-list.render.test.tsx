@@ -82,7 +82,13 @@ async function until(done: () => boolean) {
   expect(done()).toBe(true);
 }
 const search = () => screen.getByLabelText("Search exercises");
-const list = () => screen.getByTestId("exercise-list");
+const list = () => {
+  const [found, ...others] = screen.container.queryAll(
+    (n) => !!n.props.getItemCount,
+  );
+  if (!found || others.length > 0) throw new Error("Expected one list");
+  return found;
+};
 const headers = () =>
   screen.queryAllByRole("header").map((h) => h.props.children);
 
@@ -127,7 +133,13 @@ async function typeAndInterrupt(text: string, before: string[]) {
   pressed();
   await pause(50);
   mockDrawn.rowMs = 0;
-  await pause(300);
+  // Until the results or an error show up, however slow the machine is.
+  for (
+    let i = 0;
+    i < 200 && errors.length === 0 && headers().join() === before.join();
+    i++
+  )
+    await pause(20);
   env.IS_REACT_ACT_ENVIRONMENT = actEnv;
 }
 
