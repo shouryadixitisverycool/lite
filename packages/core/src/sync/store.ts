@@ -798,12 +798,26 @@ function minProtocolOf(
   return version;
 }
 
+/** The older fields that say what was lifted. */
+const LIFT_FIELDS = new Set([
+  "type",
+  "weightG",
+  "reps",
+  "durationS",
+  "distanceM",
+  "completedAt",
+]);
+
 /**
  * Splits a set's fields into the op every server takes and the op with the
- * other side. `prKinds` goes with the change that earned the record. On its
- * own the server reads it as a recount, and friends get no alert.
+ * other side. `prKinds` goes with the change that earned the record. Without
+ * one the server reads it as a recount, and friends get no alert. On an even
+ * set it never waits, because nothing would update it there.
  */
-function splitSetPatch(fields: Record<string, unknown>): {
+function splitSetPatch(
+  fields: Record<string, unknown>,
+  side: SetSide | null,
+): {
   early: Record<string, unknown>;
   late: Record<string, unknown>;
 } {
@@ -813,7 +827,12 @@ function splitSetPatch(fields: Record<string, unknown>): {
     const isLate = FIELD_PROTOCOLS.set?.[name] !== undefined;
     (isLate ? late : early)[name] = value;
   }
-  if (Object.keys(late).length > 0 && Object.keys(early).join() === "prKinds") {
+  if (
+    side !== null &&
+    early.prKinds !== undefined &&
+    Object.keys(late).length > 0 &&
+    !Object.keys(early).some((name) => LIFT_FIELDS.has(name))
+  ) {
     late.prKinds = early.prKinds;
     delete early.prKinds;
   }
@@ -1151,7 +1170,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         parentWorkoutId: fields.workoutId,
         parentEntryId: fields.entryId,
       };
-      const { early, late } = splitSetPatch(sanitized);
+      const { early, late } = splitSetPatch(sanitized, fields.side ?? null);
       const created = await enqueueUpsert(tx, "set", id, early, ancestry);
       if (Object.values(late).some((value) => value !== null)) {
         await enqueueUpsert(tx, "set", id, late, ancestry);
@@ -1229,11 +1248,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         parentWorkoutId: existing.workoutId,
         parentEntryId: existing.entryId,
       };
-      const { early, late } = splitSetPatch(sanitized);
-      if (joins && late.prKinds !== undefined) {
-        early.prKinds = late.prKinds;
-        delete late.prKinds;
-      }
+      const { early, late } = splitSetPatch(sanitized, next.side);
       if (Object.keys(late).length === 0) {
         return enqueueUpsert(tx, "set", id, early, ancestry);
       }

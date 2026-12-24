@@ -307,6 +307,15 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"otherCompletedAt": w.ago(0), "prKinds": []string{"reps"}}))
 	w.want("PR on the second side", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// Adding a side after the finish doesn't take back the first one's record.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.now = w.now.Add(time.Minute)
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 90000, "otherReps": 5, "otherCompletedAt": w.ago(0)}))
+	w.want("side added after the finish", w.after(6*time.Minute), "bob friendFinished+pr", "carol friendFinished+pr")
+
 	// The held PR is undone, and a set ticked before it is corrected into one.
 	x = quietStart()
 	early, late := uuid.New(), uuid.New()

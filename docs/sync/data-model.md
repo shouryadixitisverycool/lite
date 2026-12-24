@@ -171,7 +171,7 @@ Deleting a folder doesn't delete its routines. Clients patch each routine's `fol
 | `notes` | string, max 2,000, or null | | |
 | `exercises` | array, max 50 | yes | See below |
 | `weekdays` | array of different integers 1–7 | | Default `[]`. See [weekdays](#weekdays) |
-| `rightSides` | array, max 1,000 | | Default `[]`. See [right sides](#right-sides) |
+| `rightSides` | array, max 1,000 | | Default `[]`. The 16 KB limit on an op's fields comes first, at about 120 items. See [right sides](#right-sides) |
 
 ```json
 "exercises": [

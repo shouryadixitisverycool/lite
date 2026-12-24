@@ -233,7 +233,7 @@ Inside the SQLite transaction that applies a page, before writing anything, the 
 
 1. **Pending delete:** don't write the row. It stays deleted locally. A pending delete on a workout or entry also skips everything nested under it in the page.
 2. **Pending upserts:** write the server's value only into fields that no pending op sets. Keep the local value of the others. The server will apply the pending ops after this pull, so the local value is where the server is heading.
-3. **Workout replacement** deletes a local entry, set, reaction or comment missing from the response unless it has a pending op, or `sync_error = 1`, or (for an entry) one of its sets is being kept. An op that [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) doesn't count. A new row's own create never waits, so a row with only waiting ops did reach the server, and another device deleted it.
+3. **Workout replacement** deletes a local entry, set, reaction or comment missing from the response unless it has a pending op, or `sync_error = 1`, or (for an entry) one of its sets is being kept. An op that [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) doesn't count. A new row's own create never waits, so a row with only waiting ops did reach the server, and another device deleted it. A `reset` still keeps such a row, because the server may have been restored from a backup that doesn't have it.
 
 Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. They stay until the user deletes them.
 

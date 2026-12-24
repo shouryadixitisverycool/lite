@@ -293,6 +293,19 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       ]);
     });
 
+    it("sends the record with the second side when the effort changes too", async () => {
+      const { server, sync, patch, logBoth } = await setup(N);
+      await logBoth();
+      await sync();
+      server.applied = [];
+      await patch({ otherReps: 9, rpe: 9, prKinds: ["reps"] });
+      await sync();
+      expect(server.applied.map((op) => "fields" in op && op.fields)).toEqual([
+        { rpe: 9 },
+        { otherReps: 9, prKinds: ["reps"] },
+      ]);
+    });
+
     it("creates a set with both sides, and no second op for an even one", async () => {
       const { store, workoutId, entryId } = await setup(N);
       const create = async (fields: SetPatch) => {
@@ -417,6 +430,47 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       const joined = { ...EVEN_SET, completedAt: RIGHT, prKinds: ["weight"] };
       expect(server.sets.get(id)).toMatchObject(joined);
       expect(await setOf(store, id)).toMatchObject(joined);
+    });
+
+    it("never makes an even set's badge wait", async () => {
+      const { store, sync, patch } = await setup(N - 1);
+      await patch({
+        ...EVEN_SET,
+        completedAt: LEFT,
+        prKinds: ["weight"],
+      });
+      await patch({ ...EVEN_SET, prKinds: [] });
+      await sync();
+      for (const fields of waiting(store)) {
+        expect(fields).not.toHaveProperty("prKinds");
+      }
+    });
+
+    it("keeps a set whose create hasn't gone out, though the server lacks it", async () => {
+      const { server, store, sync, workoutId, entryId } = await setup(N - 1);
+      const id = newId();
+      const { pull } = server.transport;
+      server.transport.pull = async (request, options) => {
+        // Logged while the pull is on its way back.
+        server.transport.pull = pull;
+        const page = await pull(request, options);
+        await store.transaction((tx) =>
+          writer.createSet(tx, id, {
+            workoutId,
+            entryId,
+            position: 1,
+            completedAt: LEFT,
+            side: "left",
+            otherReps: 9,
+          }),
+        );
+        return page;
+      };
+      await sync();
+      expect(await setOf(store, id)).toMatchObject({ otherReps: 9 });
+      await sync();
+      expect(server.sets.has(id)).toBe(true);
+      expect(waiting(store)).toHaveLength(1);
     });
 
     it("drops the waiting ops of a deleted set, exercise or workout", async () => {
