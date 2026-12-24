@@ -17,13 +17,14 @@ import { utf8ByteLength } from "../protocol/utf8.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import { readCustomExercises } from "../sqlite/exercises.ts";
 import { readLastEntrySides } from "../sqlite/volume.ts";
-import type {
-  LocalWriter,
-  StoredCustomExercise,
-  StoredExerciseEntry,
-  StoredWorkout,
-  StoredWorkoutSet,
-  SyncStoreTx,
+import {
+  type LocalWriter,
+  newWorkoutPrivacy,
+  type StoredCustomExercise,
+  type StoredExerciseEntry,
+  type StoredWorkout,
+  type StoredWorkoutSet,
+  type SyncStoreTx,
 } from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
 
@@ -103,7 +104,7 @@ export interface CopyFriendWorkoutOptions {
   title?: string;
   /** ID generator for created entries, sets, and any cloned custom exercises. */
   nextId: () => Uuid;
-  /** Hide the workout from friends from the start. Defaults to false. */
+  /** Hide the workout from friends from the start. Defaults to the owner's setting. */
   private?: boolean | undefined;
 }
 
@@ -438,7 +439,9 @@ export async function copyFriendWorkoutToActiveWorkout(
     finishedAt: null,
     routineId: null,
     source: "app",
-    ...(options.private ? { private: true } : {}),
+    ...(options.private === undefined
+      ? await newWorkoutPrivacy(tx, ownerId)
+      : { private: options.private }),
   });
   const createdWorkout = await tx.getWorkout(workoutId);
   if (createdWorkout && createdWorkout.ownerId !== ownerId) {

@@ -245,6 +245,15 @@ export async function applyProfileRow(
       "displayName",
     ),
     weightUnit: pickField(existing, profile.weightUnit, fields, "weightUnit"),
+    privateByDefault: pickField(
+      existing,
+      // Missing from an older server, which doesn't mean it was turned off.
+      typeof profile.privateByDefault === "boolean"
+        ? profile.privateByDefault
+        : (existing?.privateByDefault ?? false),
+      fields,
+      "privateByDefault",
+    ),
     updatedAt: profile.updatedAt,
     syncError: existing?.syncError ?? false,
   };

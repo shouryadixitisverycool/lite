@@ -1482,6 +1482,42 @@ describe("startWorkoutFromRoutine", () => {
     h.raw.close();
   });
 
+  it("starts with the owner's default for who can see it, in the create itself", async () => {
+    for (const { byDefault, override, hidden, field } of [
+      { byDefault: true, hidden: true, field: true },
+      { byDefault: false, hidden: false, field: undefined },
+      { byDefault: true, override: false, hidden: false, field: false },
+      { byDefault: false, override: true, hidden: true, field: true },
+    ]) {
+      const h = await openHarness();
+      const routineId = h.selfNextId();
+      const workoutId = h.selfNextId();
+      await h.store.transaction(async (tx) => {
+        await h.selfWriter.patchProfile(tx, { privateByDefault: byDefault });
+        await createRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId,
+          name: "Push",
+          exercises: sampleExercises(),
+        });
+        await startWorkoutFromRoutine(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          routineId,
+          workoutId,
+          startedAt: "2026-12-20T09:00:00.000Z",
+          nextId: h.selfNextId,
+          private: override,
+        });
+      });
+      expect(h.inspector.getWorkout(workoutId)?.private).toBe(hidden);
+      const [create] = h.inspector
+        .getOutbox()
+        .filter((op) => op.rowId === workoutId);
+      expect(create?.fields?.private).toBe(field);
+      h.raw.close();
+    }
+  });
+
   it("throws RoutineNotFoundError for missing or foreign routine", async () => {
     const h = await openHarness();
     const otherRoutineId = h.otherNextId();

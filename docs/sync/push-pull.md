@@ -182,7 +182,7 @@ Leave out `cursor` for a first sync.
     { "userId": "a1...", "self": true,  "displayName": "Sam", "friendsSince": null },
     { "userId": "b2...", "self": false, "displayName": "Ria", "friendsSince": "2026-12-14T18:00:00.000Z" }
   ],
-  "profile": { "id": "a1...", "displayName": "Sam", "weightUnit": "kg", "updatedAt": "..." },
+  "profile": { "id": "a1...", "displayName": "Sam", "weightUnit": "kg", "privateByDefault": false, "updatedAt": "..." },
   "workouts": [
     {
       "id": "...", "ownerId": "b2...", "updatedAt": "...",
@@ -211,7 +211,7 @@ Leave out `cursor` for a first sync.
 ```
 
 - `owners` is always present and always the full list: you, then every current friend, in every response, including empty ones. It's how the client learns about new friends and ex-friends. A response without `owners` is a server bug. The client discards it and treats it like a `500`.
-- `profile` is your own profile if it changed since the cursor, else `null`. It's the only source for your `weightUnit`. Friends' names come from `owners`.
+- `profile` is your own profile if it changed since the cursor, else `null`. It's the only source for your `weightUnit` and `privateByDefault`. Friends' names come from `owners`.
 - `people` names the author of every reaction and comment on the page, friend or not. Version 3 always gets the key, as an empty list when there are none, and the client treats a page without it like one without `owners`. Versions 1 and 2 never get it.
 - The top-level `reactions` list is only for versions 1 and 2. Version 3 gets reactions inside their workout, and this list is empty.
 - Each entity list holds rows that changed since the cursor. Entries and sets have no `ownerId`, `workoutId`, `entryId` or `updatedAt` on the wire. Reactions and comments have an `ownerId`, their author. They're nested under their workout, and the workout's `updatedAt` covers them.
@@ -246,7 +246,7 @@ Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. The
 | A friend's workout that was deleted or made private | As a tombstone in `deleted`, only if friends could see it before and it went away after you became friends |
 | A friend's custom exercise | Only if a workout you can see has a completed set of it |
 | A reaction or comment | If you can see the workout it's on, whoever wrote it |
-| A friend's routines, folders, body weight, `weightUnit` | Never |
+| A friend's routines, folders, body weight, `weightUnit`, `privateByDefault` | Never |
 | A friend's history from before you were friends | Yes, all of it that isn't private |
 | Anything else from a non-friend | Never. This includes ex-friends and pending invites. |
 

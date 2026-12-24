@@ -25,6 +25,7 @@ CREATE TABLE profiles (
   user_id      uuid PRIMARY KEY REFERENCES users (id),
   display_name text NOT NULL,
   weight_unit  text NOT NULL DEFAULT 'kg' CHECK (weight_unit IN ('kg', 'lb')),
+  private_by_default boolean NOT NULL DEFAULT false, -- 0008. Only its owner may read it.
   rev          bigint NOT NULL,
   updated_at   timestamptz NOT NULL
 );
@@ -284,5 +285,6 @@ These follow `server/internal/db/migrations/README.md`.
 - Adding a set type means replacing the `CHECK` constraint. An older server rolled back onto that database still only writes old values, so it's safe. Removing one is a breaking change.
 - Indexes: `CREATE INDEX CONCURRENTLY` can't run in a migration transaction. At our size (tens of thousands of rows) a plain `CREATE INDEX` takes well under a second, so use it. If a table ever gets big enough to matter, add the index by hand first, then a migration with `CREATE INDEX IF NOT EXISTS`.
 - `0006_social.sql` only adds, so the previous release runs against it, but that release would send private workouts to friends. [social.md](social.md#migration) says what to do after a rollback.
+- `0008_private_by_default.sql` only adds a defaulted column. The previous release ignores it, so after a rollback a workout from a phone that leaves `private` out is shared again. The current app sends `private: true` itself.
 - Never rename a column that a wire field maps to. Add the new one, write both, and drop the old one a release later.
 - The foreign keys from `sets` and `exercise_entries` to `workouts` work because the parent is created first, in the same push or an earlier one. The outbox order guarantees that. Tombstones are rows, so nothing is ever physically deleted out from under a foreign key.

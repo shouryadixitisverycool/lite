@@ -235,6 +235,60 @@ func TestMigrationRoutineWeekdaysKeepsOldRowsAndWrites(t *testing.T) {
 	}
 }
 
+func TestMigrationPrivateByDefaultKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "private_by_default" })
+	if at < 0 {
+		t.Fatal("no private_by_default migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sam, alex = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+	addUser := func(id, name string) {
+		t.Helper()
+		exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'hash')`, id, name)
+		// A trigger made the profile.
+		exec(`UPDATE profiles SET weight_unit = 'lb' WHERE user_id = $1`, id)
+	}
+	addUser(sam, "sam")
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	// The previous release still registers people.
+	addUser(alex, "alex")
+
+	var friends int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM profiles WHERE NOT private_by_default AND weight_unit = 'lb'`).Scan(&friends); err != nil {
+		t.Fatal(err)
+	}
+	if friends != 2 {
+		t.Fatalf("%d profiles start on friends, want 2", friends)
+	}
+
+	// Its edits leave the setting alone.
+	exec(`UPDATE profiles SET private_by_default = true WHERE user_id = $1`, sam)
+	exec(`UPDATE profiles SET weight_unit = 'kg', rev = 2 WHERE user_id = $1`, sam)
+	var private bool
+	if err := pool.QueryRow(ctx, `SELECT private_by_default FROM profiles WHERE user_id = $1`, sam).Scan(&private); err != nil {
+		t.Fatal(err)
+	}
+	if !private {
+		t.Fatal("an old edit turned the setting off")
+	}
+}
+
 func TestMigrateMultiStatementAndOrder(t *testing.T) {
 	pool := newPool(t)
 	ctx := context.Background()

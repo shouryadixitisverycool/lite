@@ -15,6 +15,8 @@ export type SyncErrorItem = SyncErrorEntry;
 export interface SyncDiagnosticsProfile {
   displayName: string;
   weightUnit: OpenString<WeightUnit>;
+  /** New workouts start as "Only me". */
+  privateByDefault: boolean;
   updatedAt: Timestamp | null;
   syncError: boolean;
 }
@@ -50,6 +52,7 @@ interface MetaDiagRow extends SqlRow {
 interface ProfileDiagRow extends SqlRow {
   display_name: string;
   weight_unit: string;
+  private_by_default: number;
   updated_at: string | null;
   sync_error: number;
 }
@@ -67,7 +70,7 @@ const SELECT_SYNC_ERROR_COUNT_SQL = "SELECT COUNT(*) AS count FROM sync_errors";
 const SELECT_SYNC_ERRORS_SQL =
   "SELECT id, op_id, entity, row_id, code, message, created_at FROM sync_errors ORDER BY rowid DESC LIMIT ?";
 const SELECT_PROFILE_SQL =
-  "SELECT display_name, weight_unit, updated_at, sync_error FROM profiles WHERE id = ?";
+  "SELECT display_name, weight_unit, private_by_default, updated_at, sync_error FROM profiles WHERE id = ?";
 
 const DELETE_SYNC_ERROR_BY_ID_SQL = "DELETE FROM sync_errors WHERE id = ?";
 const DELETE_ALL_SYNC_ERRORS_SQL = "DELETE FROM sync_errors";
@@ -131,6 +134,7 @@ export async function readSyncDiagnostics(
       ? {
           displayName: String(profileRow.display_name),
           weightUnit: String(profileRow.weight_unit),
+          privateByDefault: Number(profileRow.private_by_default) === 1,
           updatedAt:
             profileRow.updated_at === null
               ? null

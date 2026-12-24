@@ -325,6 +325,13 @@ ALTER TABLE outbox ADD COLUMN min_protocol INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX outbox_min_protocol ON outbox (min_protocol) WHERE min_protocol > 1;
 `,
   },
+  {
+    version: 8,
+    // Whether new workouts start as "Only me" (docs/sync/social.md, "The default").
+    sql: `
+ALTER TABLE profiles ADD COLUMN private_by_default INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

@@ -24,6 +24,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import {
   AccessibilityInfo,
@@ -575,6 +576,37 @@ describe("settings and Hevy import", () => {
             .accessibilityState.selected,
         ).toBe(true),
       );
+      await waitFor(() => expect(net.pushedEntities).toContain("profile"));
+    });
+
+    it("sets who can see new workouts, and syncs it", async () => {
+      await open("/settings");
+      // The tab bar has a Friends too.
+      await screen.findByLabelText("Who can see your workouts");
+      const tab = (name: string) =>
+        within(screen.getByLabelText("Who can see your workouts")).getByRole(
+          "tab",
+          { name },
+        );
+      expect(tab("Friends").props.accessibilityState.selected).toBe(true);
+      expect(screen.getByText("Who can see your workouts")).toBeTruthy();
+      for (const [name, saved] of [
+        ["Only me", 1],
+        ["Friends", 0],
+      ] as const) {
+        await fireEvent.press(tab(name));
+        await waitFor(() =>
+          expect(
+            sql(
+              "SELECT private_by_default FROM profiles WHERE id = ?",
+              USER_ID,
+            ),
+          ).toEqual([{ private_by_default: saved }]),
+        );
+        await waitFor(() =>
+          expect(tab(name).props.accessibilityState.selected).toBe(true),
+        );
+      }
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
     });
 

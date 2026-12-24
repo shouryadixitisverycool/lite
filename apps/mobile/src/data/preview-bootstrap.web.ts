@@ -335,6 +335,7 @@ export async function bootstrapWebPreview(
       id: PREVIEW_USER_ID,
       displayName: "You",
       weightUnit: "kg",
+      privateByDefault: false,
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });

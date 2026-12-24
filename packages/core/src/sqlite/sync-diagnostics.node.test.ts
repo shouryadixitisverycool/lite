@@ -91,6 +91,7 @@ describe("SQLite sync diagnostics", () => {
         id: SAM,
         displayName: "Sam",
         weightUnit: "kg",
+        privateByDefault: true,
         updatedAt: "2026-12-16T08:00:00.000Z",
         syncError: false,
       });
@@ -98,6 +99,7 @@ describe("SQLite sync diagnostics", () => {
         id: OTHER,
         displayName: "Ria",
         weightUnit: "lb",
+        privateByDefault: false,
         updatedAt: "2026-12-16T08:00:00.000Z",
         syncError: true,
       });
@@ -157,6 +159,7 @@ describe("SQLite sync diagnostics", () => {
     expect(diag.profile).toEqual({
       displayName: "Sam Lifts",
       weightUnit: "kg",
+      privateByDefault: true,
       updatedAt: "2026-12-16T08:00:00.000Z",
       syncError: false,
     });

@@ -43,6 +43,7 @@ One per user. `id` is the user ID. The accounts PR creates it at sign-up, so cli
 |---|---|---|---|
 | `displayName` | string, 1–50 chars | | Shown to friends |
 | `weightUnit` | `"kg"` or `"lb"` | | Display only. Storage is always grams. Default `"kg"`. |
+| `privateByDefault` | boolean | | Default `false`. `true` makes new workouts [private](social.md#the-default). Only its owner ever gets it. `core` sends it in an op of its own. |
 
 ### workout
 
@@ -54,7 +55,7 @@ One per user. `id` is the user ID. The accounts PR creates it at sign-up, so cli
 | `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. |
 | `routineId` | UUID or null | | Routine it was started from. Not checked by the server, since the routine may be deleted. |
 | `source` | `"app"` or `"hevy"` | | Immutable. Default `"app"`. |
-| `private` | boolean | | Default `false`. `true` hides the workout from everyone but its owner. See [private workouts](social.md#private-workouts). |
+| `private` | boolean | | Default `false`, or the owner's [`privateByDefault`](social.md#the-default) for a workout from the app. `true` hides the workout from everyone but its owner. See [private workouts](social.md#private-workouts). |
 
 A user can have more than one in-progress workout (two devices offline). The UI shows the most recently started one as current. The friends screen shows the one with the latest `startedAt` (see [visibility](push-pull.md#visibility)).
 

@@ -93,6 +93,17 @@ While a workout is private, the server:
 
 **Custom exercises.** Friends used to get all of yours. Now they get one only with a workout they can see that has a completed set of it, on every client version. Otherwise the name of an exercise used only in a private workout would leak. If the workout goes private later, phones that already have the exercise keep its definition, but no screen shows it without a workout. A friend you add after that never gets it.
 
+### The default
+
+`profile.privateByDefault` says how new workouts start: `false` for friends, which is the default, or `true` for only you. It syncs to your other devices. Only you ever get it, and changing it doesn't move the counter friends see.
+
+- When it's `true`, `core` puts `private: true` in the op that creates the workout, for an empty one, one from a routine and a copied one. It's never visible first and hidden after.
+- When a create doesn't say `private`, the server uses the default. That covers an older app, a new phone and a phone that was offline when you changed it. The phone learns it from its next pull.
+- So `core` leaves `private` out when its copy of the default is `false`. It sends `false` only for a workout someone shared by hand.
+- Changing it touches no workout that exists. If a phone starts a workout offline and you turn "Only me" on elsewhere before it syncs, that workout is private.
+- Imports (`source: "hevy"`) don't follow it.
+- A server older than version 5 can't store it. The change waits in the outbox, and that phone's new workouts are private anyway, because `private` is from version 3. Your other phones don't know until the server is updated.
+
 ### In your own app
 
 A private workout counts in your history, streaks, stats and PRs like any other. Marking it private doesn't change `prKinds`. So a friend may see no PR badge on a lift that beats everything they can see, because a private one beat it. Deleting that private workout can give the visible lift its badge. We accept that hint.

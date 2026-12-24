@@ -53,6 +53,7 @@ describe("MemorySyncStore transactions and overlay", () => {
         id: p1,
         displayName: "Sam",
         weightUnit: "kg",
+        privateByDefault: false,
         updatedAt: "2026-12-15T09:00:00.000Z",
         syncError: false,
       });

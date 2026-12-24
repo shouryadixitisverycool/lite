@@ -4,6 +4,7 @@ import {
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   type LocalWriter,
+  newWorkoutPrivacy,
   type PrKind,
   patchSetAndRecomputeExercisePrs,
   readExerciseWorkoutsFrom,
@@ -123,6 +124,7 @@ export function createSetActions(options: {
       await writer.createWorkout(tx, workoutId, {
         title: "Workout",
         startedAt,
+        ...(await newWorkoutPrivacy(tx, ownerId)),
       });
     },
 

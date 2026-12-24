@@ -12,6 +12,7 @@ import {
   type CreateInviteResponse,
   deleteComment,
   libraryExerciseId,
+  newWorkoutPrivacy,
   setWorkoutPrivate,
   toggleReaction,
   type Uuid,
@@ -443,6 +444,76 @@ describe("who sees reactions, comments and private workouts", {
       assertNeverReceived(name, [workoutId, "Changed my mind"], mark);
     }
     assert.equal(ben.store.getWorkout(workoutId)?.private, true);
+  });
+
+  test("the default hides new workouts from their first moment, on every phone, and stays Ben's", async () => {
+    await new Promise((r) => setTimeout(r, QUIET_MS));
+    await syncAll(ana, cal);
+    const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
+    const mark = wire.mark();
+
+    // A running workout, started the way the app does it.
+    const start = async (d: Device, title: string) => {
+      const workoutId = uuidv7();
+      const entryId = uuidv7();
+      await d.write(async (tx, w) => {
+        await w.createWorkout(tx, workoutId, {
+          title,
+          startedAt: iso(-60_000),
+          ...(await newWorkoutPrivacy(tx, d.userId)),
+        });
+        await w.createEntry(tx, entryId, {
+          workoutId,
+          exerciseId: SQUAT,
+          position: 0,
+        });
+        await w.createSet(tx, uuidv7(), {
+          workoutId,
+          entryId,
+          position: 0,
+          weightG: 100_000,
+          reps: 5,
+          completedAt: iso(),
+        });
+      });
+      return workoutId;
+    };
+
+    await ben.write((tx, w) => w.patchProfile(tx, { privateByDefault: true }));
+    const running = await start(ben, "Quiet one");
+    await ben.sync();
+    // A phone that has never synced doesn't know the default yet.
+    const benNew = fresh(ben, "ben-new-phone");
+    const early = await start(benNew, "Quiet two");
+    assert.equal(benNew.store.getWorkout(early)?.private, false);
+    await benNew.sync();
+    await benNew.sync();
+    assert.deepEqual(benNew.store.getOutbox(), []);
+    assert.equal(benNew.store.getWorkout(early)?.private, true);
+
+    await new Promise((r) => setTimeout(r, QUIET_MS));
+    await syncAll(ana, cal);
+    assert.deepEqual(
+      [ana, cal].map((d) => d.store.getMetadata().cursor),
+      cursors,
+      "the counter friends see didn't move",
+    );
+    const calToo = fresh(cal, "cal-third-phone");
+    await calToo.sync();
+    for (const name of ["ana", "cal", "cal-third-phone"]) {
+      assertNeverReceived(
+        name,
+        [running, early, "Quiet", '"privateByDefault":true'],
+        mark,
+      );
+    }
+
+    // Back to how the next steps expect it.
+    await ben.write((tx, w) => w.patchProfile(tx, { privateByDefault: false }));
+    for (const id of [running, early]) {
+      await ben.write((tx, w) => w.deleteRow(tx, "workout", id));
+    }
+    await ben.sync();
   });
 
   test("showing it again brings everything back", async () => {

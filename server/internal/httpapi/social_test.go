@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
+	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
 // person is a user with one phone. The phone applies pull pages by the rules
@@ -108,7 +110,7 @@ func (p *person) page(limit int) (more bool) {
 			return true
 		}
 		before, had := p.since[owner.(string)]
-		return p.proto == "3" && had && before != now
+		return p.proto >= "3" && had && before != now
 	}
 	for _, rows := range []map[string]map[string]any{p.workouts, p.exercises, p.reactions} {
 		maps.DeleteFunc(rows, func(_ string, row map[string]any) bool { return gone(row["ownerId"]) })
@@ -128,7 +130,7 @@ func (p *person) page(limit int) (more bool) {
 	store("reactions", p.reactions)
 	// The client rejects a page without the list, even when nothing changed.
 	list, ok := r.body["people"].([]any)
-	if ok != (p.proto == "3") {
+	if ok != (p.proto >= "3") {
 		p.e.t.Fatalf("protocol %s page has people = %t: %s", p.proto, ok, r.raw)
 	}
 	if ok {
@@ -538,7 +540,7 @@ func TestTogglingPrivate(t *testing.T) {
 				if p.exercises[s.exercise] == nil {
 					t.Fatal("custom exercise didn't come with the workout")
 				}
-				if p.proto == "3" {
+				if p.proto >= "3" {
 					equal(t, "comments", p.texts(s.id), []string{})
 					equal(t, "reactions", p.claps(s.id), []string{})
 					if w["private"] != false {
@@ -887,5 +889,173 @@ func TestRegisteringWithAnInviteHidesOldTombstones(t *testing.T) {
 	ana.sync()
 	if len(ana.workouts) != 0 {
 		t.Fatal("hidden workout is still there")
+	}
+}
+
+// The default is the owner's alone. Friends can't read it, and changing it
+// doesn't tell them that anything happened.
+func TestPrivateByDefaultIsOnlyForItsOwner(t *testing.T) {
+	e, ben, ana, cal, _ := gang(t)
+	ben.proto, ana.proto = strconv.Itoa(version.ProtocolVersion), strconv.Itoa(version.ProtocolVersion)
+	profile := func(p *person) map[string]any {
+		t.Helper()
+		p.e.proto = p.proto
+		r := e.pull(p.tok, "", 0)
+		wantStatus(t, r, http.StatusOK, "")
+		return r.body["profile"].(map[string]any)
+	}
+	set := func(v any) map[string]any {
+		return op("profile", ben.id.String(), map[string]any{"privateByDefault": v})
+	}
+
+	if got := profile(ben)["privateByDefault"]; got != false {
+		t.Fatalf("privateByDefault starts as %v, want false", got)
+	}
+	shown := newSession()
+	ben.push(shown.ops("Shown", nil)...)
+	ana.sync()
+	cal.sync()
+	anaCursor, calCursor := ana.cursor, cal.cursor
+	e.rec.take()
+
+	ben.push(set(true))
+	if e.rec.take()[ben.id] {
+		t.Fatal("changing the default nudged friends")
+	}
+	if got := profile(ben)["privateByDefault"]; got != true {
+		t.Fatalf("privateByDefault = %v, want true", got)
+	}
+	equal(t, "bad values", ben.try(set(nil), set("true"), set(1)), []string{"invalid", "invalid", "invalid"})
+
+	// Nobody can write another user's.
+	if got := ana.try(set(false)); got[0] == "applied" {
+		t.Fatal("ana changed ben's default")
+	}
+	// An older app's profile edits leave it alone.
+	for _, proto := range []string{"1", "2", "3", "4"} {
+		ben.proto = proto
+		ben.push(op("profile", ben.id.String(), map[string]any{"weightUnit": "lb"}))
+		if got := profile(ben)["privateByDefault"]; got != true {
+			t.Fatalf("after a protocol %s edit privateByDefault = %v, want true", proto, got)
+		}
+	}
+	// It only says how new workouts start. The app sends that on each create,
+	// and the one friends already see stays.
+	ana.sync()
+	cal.sync()
+	if ana.cursor != anaCursor || cal.cursor != calCursor {
+		t.Fatal("changing the default moved friends' cursor")
+	}
+	if ana.workouts[shown.id] == nil {
+		t.Fatal("changing the default hid an old workout")
+	}
+
+	// Every endpoint that says something about someone else, on every version.
+	ben.proto = "3"
+	invite := ben.call("POST", "/v1/invites", nil)
+	wantStatus(t, invite, http.StatusCreated, "")
+	eve := newPerson(e, "eve")
+	for _, r := range []resp{
+		eve.call("GET", "/v1/invites/"+invite.str("token"), nil),
+		eve.call("POST", "/v1/invites/"+invite.str("token")+"/accept", nil),
+		ana.call("GET", "/v1/me", nil),
+		ana.call("GET", "/v1/devices", nil),
+	} {
+		wantStatus(t, r, http.StatusOK, "")
+		if strings.Contains(strings.ToLower(r.raw), "privatebydefault") {
+			t.Fatalf("a response carries the default: %s", r.raw)
+		}
+	}
+	_, comment := say(shown.id, "Nice")
+	eve.push(comment, eve.clap(shown.id, map[string]any{"emoji": "🔥"}))
+	for v := 1; v <= version.ProtocolVersion; v++ {
+		eve.proto = strconv.Itoa(v)
+		e.proto = eve.proto
+		r := e.pull(eve.tok, "", 0)
+		wantStatus(t, r, http.StatusOK, "")
+		// Eve's own is false, in her profile. Ben's true would be the only one.
+		own := r.body["profile"].(map[string]any)
+		if own["id"] != eve.id.String() || own["privateByDefault"] != false {
+			t.Fatalf("protocol %d: profile = %v", v, own)
+		}
+		if n := strings.Count(r.raw, "privateByDefault"); n != 1 {
+			t.Fatalf("protocol %d: the default is in the pull %d times, want 1: %s", v, n, r.raw)
+		}
+		for _, o := range r.body["owners"].([]any) {
+			if o := o.(map[string]any); len(o) != 4 {
+				t.Fatalf("protocol %d: owner = %v, want 4 fields", v, o)
+			}
+		}
+	}
+}
+
+// Whatever the phone leaves out, friends never see a workout of someone whose
+// default is "Only me". Older apps don't know the default at all.
+func TestPrivateByDefaultHidesNewWorkouts(t *testing.T) {
+	e, ben, _, cal, _ := gang(t)
+	latest := strconv.Itoa(version.ProtocolVersion)
+	set := func(v bool) map[string]any {
+		return op("profile", ben.id.String(), map[string]any{"privateByDefault": v})
+	}
+	old := newSession()
+	ben.push(old.ops("Old", nil)...)
+	cal.sync()
+	cursor := cal.cursor
+	e.rec.take()
+
+	ben.proto = latest
+	ben.push(set(true))
+	hidden := map[string]session{}
+	for _, proto := range []string{"1", "2", "3", latest} {
+		ben.proto = proto
+		s := newSession()
+		hidden[proto] = s
+		ops := s.ops("Quiet", nil)
+		delete(ops[0]["fields"].(map[string]any), "finishedAt")
+		// One op at a time, as from a phone logging a set as it goes.
+		for _, o := range ops {
+			ben.push(o)
+			if e.rec.take()[ben.id] {
+				t.Fatalf("protocol %s: friends were nudged", proto)
+			}
+			cal.sync()
+			if cal.cursor != cursor {
+				t.Fatalf("protocol %s: friends' counter moved", proto)
+			}
+		}
+		// A later edit from the same phone keeps it hidden.
+		ben.push(op("workout", s.id, map[string]any{"title": "Quiet 2", "finishedAt": "2026-12-15T10:00:00.000Z"}))
+	}
+	// Set and used in one push, both ways.
+	ben.proto = latest
+	first, second := newSession(), newSession()
+	ben.push(append(append([]map[string]any{set(false)}, first.ops("Open", nil)...), append([]map[string]any{set(true)}, second.ops("Quiet", nil)...)...)...)
+	// The phone's own answer wins, and an import isn't a new workout.
+	shared, imported := newSession(), newSession()
+	ben.push(shared.ops("Shared once", false)...)
+	ops := imported.ops("Imported", nil)
+	ops[0]["fields"].(map[string]any)["source"] = "hevy"
+	ben.push(ops...)
+
+	cal.sync()
+	for name, s := range map[string]session{"old": old, "set in the same push": first, "shared once": shared, "imported": imported} {
+		if cal.workouts[s.id] == nil {
+			t.Fatalf("friends can't see the %s workout", name)
+		}
+	}
+	hidden["same push"] = second
+	ben.proto = "3"
+	ben.sync()
+	for name, s := range hidden {
+		if strings.Contains(cal.raw.String(), s.id) {
+			t.Fatalf("%s: friends received the workout", name)
+		}
+		// Its owner's phone learns that it's private.
+		if ben.workouts[s.id]["private"] != true {
+			t.Fatalf("%s: private = %v on the owner's phone", name, ben.workouts[s.id]["private"])
+		}
+	}
+	if strings.Contains(cal.raw.String(), "Quiet") {
+		t.Fatal("friends received a title")
 	}
 }

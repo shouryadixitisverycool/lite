@@ -484,6 +484,50 @@ describe("copyFriendWorkoutToActiveWorkout", () => {
     h.raw.close();
   });
 
+  it("starts with your default for who can see it, not your friend's", async () => {
+    for (const mine of [true, false]) {
+      const h = await openHarness();
+      const sourceWorkoutId = h.friendNextId();
+      const workoutId = h.selfNextId();
+      await h.store.transaction(async (tx) => {
+        await h.friendWriter.patchProfile(tx, { privateByDefault: !mine });
+        await h.selfWriter.patchProfile(tx, { privateByDefault: mine });
+        await h.friendWriter.createWorkout(tx, sourceWorkoutId, {
+          title: "Push",
+          startedAt: "2026-12-10T09:00:00.000Z",
+          finishedAt: "2026-12-10T10:00:00.000Z",
+        });
+        const entryId = h.friendNextId();
+        await h.friendWriter.createEntry(tx, entryId, {
+          workoutId: sourceWorkoutId,
+          exerciseId: EX_BENCH,
+          position: 0,
+        });
+        await h.friendWriter.createSet(tx, h.friendNextId(), {
+          workoutId: sourceWorkoutId,
+          entryId,
+          position: 0,
+          weightG: 60_000,
+          reps: 10,
+          completedAt: "2026-12-10T09:10:00.000Z",
+        });
+        await copyFriendWorkoutToActiveWorkout(tx, h.selfWriter, h.driver, {
+          ownerId: SELF,
+          sourceWorkoutId,
+          workoutId,
+          startedAt: "2026-12-15T08:00:00.000Z",
+          nextId: h.selfNextId,
+        });
+      });
+      expect(h.inspector.getWorkout(workoutId)?.private).toBe(mine);
+      const [create] = h.inspector
+        .getOutbox()
+        .filter((op) => op.rowId === workoutId);
+      expect(create?.fields?.private).toBe(mine || undefined);
+      h.raw.close();
+    }
+  });
+
   it("throws SourceWorkoutNotFoundError or EmptySourceWorkoutError when source is invalid", async () => {
     const h = await openHarness();
     const missingId = h.friendNextId();

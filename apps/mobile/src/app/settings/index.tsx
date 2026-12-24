@@ -12,6 +12,7 @@ import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
 import { NotificationsSection } from "@/settings/notifications-section";
 import { seedSettingsPreview } from "@/settings/preview";
+import { PrivacySection } from "@/settings/privacy-section";
 import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
@@ -69,6 +70,10 @@ export default function SettingsScreen() {
         <>
           <ProfileSection
             savedName={diag.profile?.displayName ?? null}
+            onSaved={refresh}
+          />
+          <PrivacySection
+            saved={diag.profile?.privateByDefault ?? false}
             onSaved={refresh}
           />
           <RestSection />
