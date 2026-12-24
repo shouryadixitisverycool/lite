@@ -71,7 +71,7 @@ async function setup() {
   const run = <T>(fn: Parameters<typeof store.transaction<T>>[0]) =>
     store.transaction(fn);
   const read = () => store.read((d) => readActiveWorkout(d, ME));
-  const { patchSet, createCustomExercise } = writer;
+  const { patchSet, patchProfile, createCustomExercise } = writer;
   return {
     workout,
     getSet,
@@ -80,6 +80,7 @@ async function setup() {
     edits: workoutEdits({ writer, db, ownerId: ME }),
     read,
     patchSet,
+    patchProfile,
     createCustomExercise,
   };
 }
@@ -681,6 +682,32 @@ describe("startWorkout", () => {
     await t.run((tx) => t.actions.finishWorkout(tx, first, NOW));
     await t.run((tx) => t.actions.startWorkout(tx, ME, nextId(), NOW));
     expect(await t.run((tx) => tx.listWorkouts(ME))).toHaveLength(2);
+  });
+
+  it("starts as Settings says, and a later change leaves it alone", async () => {
+    const t = await setup();
+    const start = async () => {
+      const id = nextId();
+      await t.run((tx) => t.actions.startWorkout(tx, ME, id, NOW));
+      return id;
+    };
+    const isPrivate = async (id: Uuid) =>
+      (await t.run((tx) => tx.getWorkout(id)))?.private;
+    const setDefault = (privateByDefault: boolean) =>
+      t.run((tx) => t.patchProfile(tx, { privateByDefault }));
+
+    await setDefault(true);
+    const hidden = await start();
+    expect(await isPrivate(hidden)).toBe(true);
+    const create = (await t.run((tx) => tx.listOutbox())).find(
+      (op) => op.rowId === hidden,
+    );
+    expect(create?.fields).toMatchObject({ private: true });
+
+    await setDefault(false);
+    expect(await isPrivate(hidden)).toBe(true);
+    await t.run((tx) => t.actions.finishWorkout(tx, hidden, NOW));
+    expect(await isPrivate(await start())).toBe(false);
   });
 });
 

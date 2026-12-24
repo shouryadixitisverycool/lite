@@ -10,6 +10,7 @@ import {
   SQLITE_MIGRATIONS,
   SQLITE_SCHEMA_VERSION,
   SqliteSyncStore,
+  type StoredProfile,
   type StoredWorkout,
   type StoredWorkoutSet,
   selectFriendActivity,
@@ -20,6 +21,7 @@ import {
   type EngineSuiteHarness,
   type EngineSuiteStore,
 } from "../sync/engine.suite.ts";
+import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
 import { inspectSqliteStore } from "./testing.ts";
 
@@ -66,6 +68,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   };
   defineEngineSuite(harness);
   defineWeekdaysSuite(harness);
+  definePrivateDefaultSuite(harness);
 });
 
 describe("SqliteSyncStore on disk", () => {
@@ -234,6 +237,37 @@ describe("SqliteSyncStore on disk", () => {
     db.close();
   });
 
+  it("keeps the profile from schema 7, with new workouts for friends", async () => {
+    const path = nextPath();
+    const old = new DatabaseSync(path);
+    await migrateSqliteSchema(
+      createNodeSqliteDriver(old),
+      SQLITE_MIGRATIONS.slice(0, 7),
+    );
+    old
+      .prepare(
+        "INSERT INTO profiles (id, display_name, weight_unit) VALUES (?, 'Sam', 'lb')",
+      )
+      .run(SAM);
+    old.close();
+
+    const { db, store } = await openAt(path);
+    const read = () => store.transaction((tx) => tx.getProfile(SAM));
+    const before = await read();
+    expect(before).toMatchObject({
+      displayName: "Sam",
+      weightUnit: "lb",
+      privateByDefault: false,
+    });
+    for (const privateByDefault of [true, false]) {
+      await store.transaction((tx) =>
+        tx.upsertProfile({ ...(before as StoredProfile), privateByDefault }),
+      );
+      expect((await read())?.privateByDefault).toBe(privateByDefault);
+    }
+    db.close();
+  });
+
   it("prunes every row of a removed friend and keeps everyone else's", async () => {
     const { store, inspected, db } = await openAt(nextPath());
     const workout = (id: Uuid, ownerId: Uuid) => ({
@@ -254,6 +288,7 @@ describe("SqliteSyncStore on disk", () => {
         id: RIA,
         displayName: "Ria",
         weightUnit: "kg",
+        privateByDefault: true,
         updatedAt: null,
         syncError: false,
       });

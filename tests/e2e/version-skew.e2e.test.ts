@@ -1,10 +1,12 @@
-// Routine weekdays (protocol 4) when the app and the server are different
-// ages. The second half starts on a real protocol 3 server and then deploys
+// Routine weekdays (protocol 4) and the default for who can see new workouts
+// (protocol 5) when the app and the server are different ages. The second half starts on a real protocol 3 server and then deploys
 // this checkout over it, on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import {
+  newWorkoutPrivacy,
+  PROTOCOL_VERSION,
   type PullResponse,
   type PushResponse,
   type Uuid,
@@ -55,6 +57,11 @@ function addRoutine(
     }),
   );
 }
+
+const defaultOn = (d: Device) =>
+  d.store.transaction(
+    async (tx) => (await tx.getProfile(d.userId))?.privateByDefault ?? false,
+  );
 
 const daysOn = (d: Device, id: Uuid) =>
   d.store.listRoutines().find((r) => r.id === id)?.weekdays;
@@ -164,12 +171,23 @@ describe("this app on an older server", {
         routineId: id,
       }),
     );
+    // The default waits too, and hides new workouts all the same.
+    const hiddenId = uuidv7();
+    await phone.write(async (tx, w) => {
+      await w.patchProfile(tx, { privateByDefault: true });
+      await w.createWorkout(tx, hiddenId, {
+        title: "Arms",
+        startedAt: new Date().toISOString(),
+        ...(await newWorkoutPrivacy(tx, phone.userId)),
+      });
+    });
     await phone.sync();
     assert.equal(phone.engine.getState().negotiatedVersion, OLD);
     assert.deepEqual(
       phone.store.getOutbox().map((op) => op.fields),
-      [{ weekdays: [2, 6] }],
+      [{ weekdays: [2, 6] }, { privateByDefault: true }],
     );
+    assert.equal(await defaultOn(phone), true);
     assert.deepEqual(phone.store.getSyncErrors(), []);
     assert.deepEqual(daysOn(phone, id), [2, 6]);
 
@@ -177,9 +195,13 @@ describe("this app on an older server", {
     await tablet.sync();
     assert.deepEqual(daysOn(tablet, id), []);
     assert.deepEqual(
-      tablet.store.listWorkouts().map((w) => w.id),
-      [workoutId],
+      new Map(tablet.store.listWorkouts().map((w) => [w.id, w.private])),
+      new Map([
+        [workoutId, false],
+        [hiddenId, true],
+      ]),
     );
+    assert.equal(await defaultOn(tablet), false);
 
     // Later edits go out past the waiting op, and pulls leave the days alone.
     await phone.write((tx, w) => w.patchRoutine(tx, id, { name: "Pull" }));
@@ -204,10 +226,8 @@ describe("this app on an older server", {
       15_000,
     );
     assert.deepEqual(phone.store.getOutbox(), []);
-    assert.equal(
-      phone.engine.getState().negotiatedVersion,
-      WEEKDAYS_PROTOCOL_VERSION,
-    );
+    await waitFor("the default on the tablet", () => defaultOn(tablet), 15_000);
+    assert.equal(phone.engine.getState().negotiatedVersion, PROTOCOL_VERSION);
     assert.deepEqual(phone.terminal, []);
     assert.deepEqual(phone.store.getSyncErrors(), []);
     assert.deepEqual(daysOn(phone, id), [2, 6]);

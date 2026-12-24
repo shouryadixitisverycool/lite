@@ -70,11 +70,19 @@ export interface TableCodec<T> {
 
 export const profileCodec: TableCodec<StoredProfile> = {
   table: "profiles",
-  columns: ["id", "display_name", "weight_unit", "updated_at", "sync_error"],
+  columns: [
+    "id",
+    "display_name",
+    "weight_unit",
+    "private_by_default",
+    "updated_at",
+    "sync_error",
+  ],
   encode: (r) => [
     r.id,
     r.displayName,
     r.weightUnit,
+    flag(r.privateByDefault),
     r.updatedAt,
     flag(r.syncError),
   ],
@@ -82,6 +90,7 @@ export const profileCodec: TableCodec<StoredProfile> = {
     id: text(r, "id"),
     displayName: text(r, "display_name"),
     weightUnit: text(r, "weight_unit"),
+    privateByDefault: bool(r, "private_by_default"),
     updatedAt: textOrNull(r, "updated_at"),
     syncError: bool(r, "sync_error"),
   }),

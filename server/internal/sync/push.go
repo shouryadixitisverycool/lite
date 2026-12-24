@@ -96,18 +96,20 @@ type commentState struct {
 }
 
 type pushState struct {
-	applied         map[uuid.UUID]appliedRecord
-	friends         map[uuid.UUID]struct{}
-	profileExists   bool
-	workouts        map[uuid.UUID]*workoutState
-	entries         map[uuid.UUID]*entryState
-	sets            map[uuid.UUID]*setState
-	customExercises map[uuid.UUID]*customExerciseState
-	routines        map[uuid.UUID]*simpleRowState
-	routineFolders  map[uuid.UUID]*simpleRowState
-	bodyWeights     map[uuid.UUID]*simpleRowState
-	reactions       map[uuid.UUID]*reactionState
-	comments        map[uuid.UUID]*commentState
+	applied       map[uuid.UUID]appliedRecord
+	friends       map[uuid.UUID]struct{}
+	profileExists bool
+	// privateByDefault is the caller's default for new workouts.
+	privateByDefault bool
+	workouts         map[uuid.UUID]*workoutState
+	entries          map[uuid.UUID]*entryState
+	sets             map[uuid.UUID]*setState
+	customExercises  map[uuid.UUID]*customExerciseState
+	routines         map[uuid.UUID]*simpleRowState
+	routineFolders   map[uuid.UUID]*simpleRowState
+	bodyWeights      map[uuid.UUID]*simpleRowState
+	reactions        map[uuid.UUID]*reactionState
+	comments         map[uuid.UUID]*commentState
 
 	// counters holds the sync_state rows this push has locked: the caller's,
 	// and those of friends whose workouts it reacts to or comments on.
@@ -470,6 +472,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		case EntityProfile:
 			needProfile = true
 		case EntityWorkout:
+			needProfile = true
 			workoutIDSet[op.id] = struct{}{}
 		case EntityExerciseEntry:
 			entryIDSet[op.id] = struct{}{}
@@ -544,7 +547,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepFriends)
 	}
 	if needProfile {
-		b.Queue(`SELECT 1 FROM profiles WHERE user_id = $1`, userID)
+		b.Queue(`SELECT private_by_default FROM profiles WHERE user_id = $1`, userID)
 		steps = append(steps, stepProfile)
 	}
 	if len(workoutIDSet) > 0 {
@@ -673,8 +676,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 				return nil, err
 			}
 		case stepProfile:
-			var one int
-			err := br.QueryRow().Scan(&one)
+			err := br.QueryRow().Scan(&state.privateByDefault)
 			if err == nil {
 				state.profileExists = true
 			} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -1126,6 +1128,7 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	// Order 6: validate fields.
 	var sets []string
 	var args []any
+	privateByDefault := state.privateByDefault
 	add := func(col string, val any) {
 		args = append(args, val)
 		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
@@ -1144,6 +1147,13 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "weightUnit must be \"kg\" or \"lb\"")
 			}
 			add("weight_unit", s)
+		case "privateByDefault":
+			b, ok := parseBool(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "privateByDefault must be a boolean")
+			}
+			privateByDefault = b
+			add("private_by_default", b)
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1155,6 +1165,7 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	if _, ok := op.fields["displayName"]; ok {
 		state.displayNameSet = true
 	}
+	state.privateByDefault = privateByDefault
 	batch.Queue(fmt.Sprintf("UPDATE profiles SET %s WHERE user_id = $%d", strings.Join(sets, ", "), len(args)), args...)
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -1255,6 +1266,11 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
+	}
+	// An older app, or a phone that hasn't heard of a new default, doesn't say
+	// who can see its workout. Imports are always as shared as they were.
+	if _, says := op.fields["private"]; !exists && !says && source == "app" {
+		private = state.privateByDefault
 	}
 
 	rev := takeRev()
@@ -2234,8 +2250,8 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		var p Profile
 		var updatedAt time.Time
 		err := tx.QueryRow(ctx,
-			`SELECT user_id, display_name, weight_unit, updated_at FROM profiles WHERE user_id = $1`,
-			userID).Scan(&p.ID, &p.DisplayName, &p.WeightUnit, &updatedAt)
+			`SELECT user_id, display_name, weight_unit, private_by_default, updated_at FROM profiles WHERE user_id = $1`,
+			userID).Scan(&p.ID, &p.DisplayName, &p.WeightUnit, &p.PrivateByDefault, &updatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			cache.rows[key] = nil
 			return nil, nil

@@ -89,6 +89,7 @@ describe("sqljsDriver", () => {
             id: SELF,
             displayName: "Rolled Back",
             weightUnit: "kg",
+            privateByDefault: false,
             updatedAt: "2026-06-15T12:00:00.000Z",
             syncError: false,
           });

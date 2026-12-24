@@ -19,10 +19,11 @@ import { utf8ByteLength } from "../protocol/utf8.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import { readLastEntrySides } from "../sqlite/volume.ts";
-import type {
-  LocalWriter,
-  StoredRoutineFolder,
-  SyncStoreTx,
+import {
+  type LocalWriter,
+  newWorkoutPrivacy,
+  type StoredRoutineFolder,
+  type SyncStoreTx,
 } from "../sync/store.ts";
 import { ActiveWorkoutExistsError } from "./copy-workout.ts";
 import { compareByPosition } from "./order.ts";
@@ -228,7 +229,7 @@ export interface StartWorkoutFromRoutineOptions {
   startedAt: Timestamp;
   /** RN-safe ID generator for created exercise entries and planned sets. */
   nextId: () => Uuid;
-  /** Hide the workout from friends from the start. Defaults to false. */
+  /** Hide the workout from friends from the start. Defaults to the owner's setting. */
   private?: boolean | undefined;
 }
 
@@ -986,7 +987,9 @@ export async function startWorkoutFromRoutine(
     finishedAt: null,
     routineId: routine.id,
     source: "app",
-    ...(options.private ? { private: true } : {}),
+    ...(options.private === undefined
+      ? await newWorkoutPrivacy(tx, ownerId)
+      : { private: options.private }),
   });
   const createdWorkout = await tx.getWorkout(workoutId);
   if (createdWorkout && createdWorkout.ownerId !== ownerId) {

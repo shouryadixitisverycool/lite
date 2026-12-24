@@ -12,6 +12,7 @@ import { useSyncDiagnostics } from "@/settings/hooks";
 import { plural, serverHost } from "@/settings/logic";
 import { NotificationsSection } from "@/settings/notifications-section";
 import { seedSettingsPreview } from "@/settings/preview";
+import { PrivacySection } from "@/settings/privacy-section";
 import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
@@ -34,7 +35,9 @@ export default function SettingsScreen() {
     });
   }, [app, refresh]);
 
-  const name = diag?.profile?.displayName ?? app.session.user.username;
+  // Empty when a setting was changed before the first sync brought the name.
+  const savedName = diag?.profile?.displayName || null;
+  const name = savedName ?? app.session.user.username;
 
   return (
     <ScrollView
@@ -67,8 +70,9 @@ export default function SettingsScreen() {
         <ActivityIndicator color={c.primary} style={styles.loading} />
       ) : (
         <>
-          <ProfileSection
-            savedName={diag.profile?.displayName ?? null}
+          <ProfileSection savedName={savedName} onSaved={refresh} />
+          <PrivacySection
+            saved={diag.profile?.privateByDefault ?? false}
             onSaved={refresh}
           />
           <RestSection />

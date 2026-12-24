@@ -648,7 +648,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 			 FROM custom_exercises WHERE owner_id = $1 AND NOT deleted AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 			owner, bound, entityLimit)
 		b.Queue(
-			`SELECT user_id, display_name, weight_unit, rev, updated_at
+			`SELECT user_id, display_name, weight_unit, private_by_default, rev, updated_at
 			 FROM profiles WHERE user_id = $1 AND rev `+cmp+` $2`,
 			owner, bound)
 		b.Queue(
@@ -705,7 +705,7 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 		var p Profile
 		var rev int64
 		var updatedAt time.Time
-		err := br.QueryRow().Scan(&p.ID, &p.DisplayName, &p.WeightUnit, &rev, &updatedAt)
+		err := br.QueryRow().Scan(&p.ID, &p.DisplayName, &p.WeightUnit, &p.PrivateByDefault, &rev, &updatedAt)
 		if err == nil {
 			p.UpdatedAt = Timestamp(updatedAt)
 			chunk.profile = &revProfile{rev: rev, row: p}

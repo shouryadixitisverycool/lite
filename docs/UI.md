@@ -242,8 +242,9 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## Private workouts
 
-- A new workout is visible to friends, also while it runs. There is no setting for it.
-- Finish asks "Who can see it": Friends, or Only me. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it.
+- Settings has "Who can see your workouts": Friends (the default) or Only me. A new workout has it from the moment it starts, whether it's empty, from a routine or copied. Changing it leaves running and past workouts alone.
+- Tapping Finish doesn't ask who can see the workout. The sheet says "Only you can see this" when it's private.
+- Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
 - The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
 - While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Recent it has a lock.
@@ -353,6 +354,7 @@ ARCHITECTURE.md describes the screen. From the research:
 One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
+- **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.

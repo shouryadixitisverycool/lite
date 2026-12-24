@@ -5103,12 +5103,14 @@ describe("active workout", () => {
   const isPrivate = () =>
     row("SELECT private FROM workouts WHERE id = ?", ACTIVE);
 
-  it("finishes for friends by default, or for only you when picked", async () => {
+  it("asks who can see it when Finish is held, for this workout only", async () => {
     await open();
     const sheet = () => within(screen.getByTestId("finish-sheet"));
     const selected = (name: string) =>
       sheet().getByRole("tab", { name }).props.accessibilityState.selected;
-    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const hold = () =>
+      fireEvent(screen.getByRole("button", { name: "Finish" }), "longPress");
+    await hold();
     expect(selected("Friends")).toBe(true);
     await fireEvent.press(sheet().getByRole("tab", { name: "Only me" }));
     expect(selected("Only me")).toBe(true);
@@ -5117,7 +5119,7 @@ describe("active workout", () => {
     await fireEvent.press(
       sheet().getAllByRole("button", { name: "Keep going" }).at(-1) as never,
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    await hold();
     expect(selected("Friends")).toBe(true);
     expect(isPrivate()).toEqual({ private: 0 });
 
@@ -5125,6 +5127,10 @@ describe("active workout", () => {
     await fireEvent.press(sheet().getByRole("button", { name: "Finish" }));
     expect(await screen.findByText("Only you can see this")).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
+    // The default isn't touched.
+    expect(
+      row("SELECT count(*) AS n FROM outbox WHERE entity = ?", "profile"),
+    ).toEqual({ n: 0 });
     expect(screen.queryByText("Your friends see this workout.")).toBeNull();
 
     // Right after Finish there's no header, so the menu sits by the title.
@@ -5143,6 +5149,73 @@ describe("active workout", () => {
     expect(isPrivate()).toEqual({ private: 0 });
   });
 
+  // Another phone may have changed it, so the choice has to be said.
+  it.each([
+    { how: "hold", hidden: 0, sent: [0] },
+    { how: "hold", hidden: 1, sent: [1] },
+    { how: "tap", hidden: 0, sent: [] },
+    { how: "tap", hidden: 1, sent: [] },
+  ])(
+    "finishing a workout (private $hidden) with a $how sends $sent",
+    async (c) => {
+      // Keeps the ops in the outbox.
+      net.server.pushFails = "network";
+      await open();
+      // As a pull leaves it, with nothing in the outbox.
+      db()
+        .prepare("UPDATE workouts SET private = ? WHERE id = ?")
+        .run(c.hidden, ACTIVE);
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Leave workout" }),
+      );
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      const finish = await screen.findByRole("button", { name: "Finish" });
+      if (c.how === "hold") await fireEvent(finish, "longPress");
+      else await fireEvent.press(finish);
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await screen.findByRole("button", { name: "Done" });
+      expect(
+        db()
+          .prepare(
+            `SELECT json_extract(fields_json, '$.private') AS private FROM outbox
+           WHERE entity = 'workout' AND private IS NOT NULL`,
+          )
+          .all()
+          .map((op) => op.private),
+      ).toEqual(c.sent);
+    },
+  );
+
+  it("finishes on a tap without asking who can see it", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    expect(sheet.queryByRole("tab", { name: "Friends" })).toBeNull();
+    expect(sheet.queryByText("Only you can see this")).toBeNull();
+    expect(
+      sheet.getByText("3 planned sets weren't done and will be dropped."),
+    ).toBeTruthy();
+  });
+
+  it("offers the choice as a screen reader action on Finish", async () => {
+    await open();
+    const finish = screen.getByRole("button", { name: "Finish" });
+    expect(finish.props.accessibilityActions).toEqual([
+      { name: "longpress", label: "Finish and choose who can see it" },
+    ]);
+    // A hold without a label would be an action with no name.
+    expect(
+      screen.getByRole("button", { name: "Add set" }).props
+        .accessibilityActions,
+    ).toBeUndefined();
+    await fireEvent(finish, "accessibilityAction", {
+      nativeEvent: { actionName: "longpress" },
+    });
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    expect(sheet.getByRole("tab", { name: "Friends" })).toBeTruthy();
+  });
+
   it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
     await open();
     await fireEvent.press(
@@ -5154,8 +5227,14 @@ describe("active workout", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
+    expect(sheet.getByText("Only you can see this")).toBeTruthy();
+    expect(sheet.queryByRole("tab", { name: "Only me" })).toBeNull();
     await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
-    expect(await screen.findByText("Only you can see this")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "It isn't on leaderboards. It still counts in your own stats.",
+      ),
+    ).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
   });
 

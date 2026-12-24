@@ -14,6 +14,7 @@ export function Button({
   disabled = false,
   haptic = "tap",
   accessibilityLabel,
+  longPressLabel,
   maxFontSizeMultiplier,
 }: {
   label: string;
@@ -26,6 +27,8 @@ export function Button({
   /** `none` when it only opens a screen, or when its result has its own haptic. */
   haptic?: PressHaptic;
   accessibilityLabel?: string;
+  /** What holding does. Screen readers offer it as an action only with this. */
+  longPressLabel?: string;
   /** Only where a longer label would push something more important away. */
   maxFontSizeMultiplier?: number;
 }) {
@@ -37,6 +40,19 @@ export function Button({
       haptic={haptic}
       onPress={onPress}
       onLongPress={onLongPress}
+      accessibilityActions={
+        onLongPress && longPressLabel
+          ? [{ name: "longpress", label: longPressLabel }]
+          : undefined
+      }
+      onAccessibilityAction={
+        onLongPress && longPressLabel
+          ? (e) => {
+              if (!off && e.nativeEvent.actionName === "longpress")
+                onLongPress();
+            }
+          : undefined
+      }
       disabled={off}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

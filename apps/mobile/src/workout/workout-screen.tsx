@@ -251,6 +251,8 @@ export function WorkoutScreen({
   const [padPhase, setPadPhase] = useState<PadPhase>("closed");
   const padOpen = padPhase === "open";
   const [confirming, setConfirming] = useState(false);
+  // Holding Finish asks who can see this workout. A tap doesn't.
+  const [askingPrivacy, setAskingPrivacy] = useState(false);
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -475,8 +477,9 @@ export function WorkoutScreen({
     onEnding(true);
     void write(async (tx) => {
       // Before the finish, so hiding it also stops the "finished" alert to friends.
-      if (pickedPrivate !== null)
-        await edits.setPrivate(tx, workoutId, pickedPrivate);
+      // Holding Finish saves what the sheet showed, tapped or not.
+      const choice = pickedPrivate ?? (askingPrivacy ? view.private : null);
+      if (choice !== null) await edits.setPrivate(tx, workoutId, choice);
       await app.actions.finishWorkout(tx, workoutId, now());
     }).then((saved) => {
       if (!saved) {
@@ -498,7 +501,7 @@ export function WorkoutScreen({
       } else onEnding(false);
     });
   };
-  const finish = async () => {
+  const finish = async (askPrivacy: boolean) => {
     if (!(await stopTiming())) return;
     if (p.done === 0) {
       Haptic.tap();
@@ -515,6 +518,7 @@ export function WorkoutScreen({
     if (!(await savePad())) return;
     Haptic.tap();
     setPickedPrivate(null);
+    setAskingPrivacy(askPrivacy);
     setConfirming(true);
   };
 
@@ -973,7 +977,13 @@ export function WorkoutScreen({
             </Pressable>
           )}
         </View>
-        <Button label="Finish" haptic="none" onPress={() => void finish()} />
+        <Button
+          label="Finish"
+          haptic="none"
+          onPress={() => void finish(false)}
+          onLongPress={() => void finish(true)}
+          longPressLabel="Finish and choose who can see it"
+        />
         <Pressable
           haptic="tap"
           onPress={() => setSheet({ kind: "workout" })}
@@ -1223,6 +1233,7 @@ export function WorkoutScreen({
         title={view.title.trim() || "workout"}
         toDrop={p.toDrop}
         isPrivate={pickedPrivate ?? view.private}
+        askPrivacy={askingPrivacy}
         onPrivate={setPickedPrivate}
         onFinish={finishNow}
         onCancel={() => setConfirming(false)}
@@ -1314,12 +1325,17 @@ function useMinuteTick() {
   }, []);
 }
 
-/** The bottom sheet Finish opens, with how many planned sets it drops and who can see the workout. Tapping outside keeps going. */
+/**
+ * The bottom sheet Finish opens, with how many planned sets it drops and
+ * whether the workout is private. Holding Finish adds the choice of who can
+ * see it. Tapping outside keeps going.
+ */
 function FinishSheet(props: {
   visible: boolean;
   title: string;
   toDrop: number;
   isPrivate: boolean;
+  askPrivacy: boolean;
   onPrivate(isPrivate: boolean): void;
   onFinish(): void;
   onCancel(): void;
@@ -1354,18 +1370,27 @@ function FinishSheet(props: {
                 : `${n} planned sets weren't done and will be dropped.`}
             </Text>
           )}
-          <View style={styles.sheetPrivacy}>
-            <Text role="small">Who can see it</Text>
-            <Segmented
-              label="Who can see it"
-              value={props.isPrivate ? "me" : "friends"}
-              onChange={(v) => props.onPrivate(v === "me")}
-              options={[
-                { value: "friends", label: "Friends" },
-                { value: "me", label: "Only me", icon: "lock" },
-              ]}
-            />
-          </View>
+          {props.askPrivacy ? (
+            <View style={styles.sheetPrivacy}>
+              <Text role="small">Who can see it</Text>
+              <Segmented
+                label="Who can see it"
+                value={props.isPrivate ? "me" : "friends"}
+                onChange={(v) => props.onPrivate(v === "me")}
+                options={[
+                  { value: "friends", label: "Friends" },
+                  { value: "me", label: "Only me", icon: "lock" },
+                ]}
+              />
+            </View>
+          ) : (
+            props.isPrivate && (
+              <View style={styles.sheetPrivate}>
+                <Icon name="lock" size="small" color="muted" />
+                <Text role="small">Only you can see this</Text>
+              </View>
+            )
+          )}
           <View style={styles.sheetButtons}>
             <Button
               label="Finish"
@@ -2831,6 +2856,12 @@ const useStyles = themedStyles((c, dark) => ({
   },
   sheetLine: { marginTop: 8 },
   sheetPrivacy: { marginTop: 18, gap: 8 },
+  sheetPrivate: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+  },
   sheetButtons: { marginTop: 24, gap: 4 },
   deck: dark
     ? { backgroundColor: c.surface }

@@ -24,6 +24,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import {
   AccessibilityInfo,
@@ -582,6 +583,62 @@ describe("settings and Hevy import", () => {
         ).toBe(true),
       );
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
+    });
+
+    it("sets who can see new workouts, and syncs it", async () => {
+      await open("/settings");
+      // The tab bar has a Friends too.
+      await screen.findByLabelText("Who can see your workouts");
+      const tab = (name: string) =>
+        within(screen.getByLabelText("Who can see your workouts")).getByRole(
+          "tab",
+          { name },
+        );
+      expect(tab("Friends").props.accessibilityState.selected).toBe(true);
+      expect(screen.getByText("Who can see your workouts")).toBeTruthy();
+      for (const [name, saved] of [
+        ["Only me", 1],
+        ["Friends", 0],
+      ] as const) {
+        await fireEvent.press(tab(name));
+        await waitFor(() =>
+          expect(
+            sql(
+              "SELECT private_by_default FROM profiles WHERE id = ?",
+              USER_ID,
+            ),
+          ).toEqual([{ private_by_default: saved }]),
+        );
+        await waitFor(() =>
+          expect(tab(name).props.accessibilityState.selected).toBe(true),
+        );
+      }
+      await waitFor(() => expect(net.pushedEntities).toContain("profile"));
+    });
+
+    it("keeps the username as the name when a choice comes before the first sync", async () => {
+      net.server.offline = true;
+      await open("/settings");
+      const choice = await screen.findByLabelText("Who can see your workouts");
+      expect(sql("SELECT id FROM profiles")).toEqual([]);
+      await fireEvent.press(
+        within(choice).getByRole("tab", { name: "Only me" }),
+      );
+      await waitFor(() =>
+        expect(
+          sql("SELECT display_name, private_by_default FROM profiles"),
+        ).toEqual([{ display_name: "", private_by_default: 1 }]),
+      );
+      await waitFor(() =>
+        expect(
+          within(screen.getByLabelText("Who can see your workouts")).getByRole(
+            "tab",
+            { name: "Only me" },
+          ).props.accessibilityState.selected,
+        ).toBe(true),
+      );
+      expect(screen.getByText("alex")).toBeTruthy();
+      expect(screen.getByDisplayValue("alex")).toBeTruthy();
     });
 
     it("shows sync status, and dismisses and clears sync errors", async () => {

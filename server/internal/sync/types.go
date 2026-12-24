@@ -105,12 +105,14 @@ type Owner struct {
 	FriendsSince *Timestamp `json:"friendsSince"`
 }
 
-// Profile is the caller's profile on the wire.
+// Profile is the caller's own profile on the wire. A friend's is never sent:
+// they get only the name, in Owner.
 type Profile struct {
-	ID          uuid.UUID `json:"id"`
-	DisplayName string    `json:"displayName"`
-	WeightUnit  string    `json:"weightUnit"`
-	UpdatedAt   Timestamp `json:"updatedAt"`
+	ID               uuid.UUID `json:"id"`
+	DisplayName      string    `json:"displayName"`
+	WeightUnit       string    `json:"weightUnit"`
+	PrivateByDefault bool      `json:"privateByDefault"`
+	UpdatedAt        Timestamp `json:"updatedAt"`
 }
 
 // Workout is a workout with nested live entries and sets on the wire.

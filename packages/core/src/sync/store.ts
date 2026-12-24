@@ -6,6 +6,7 @@ import {
   MAX_ROUTINE_EXERCISES,
   MAX_ROUTINE_SETS_PER_EXERCISE,
   MAX_TITLE_LENGTH,
+  PRIVATE_DEFAULT_PROTOCOL_VERSION,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
 import {
@@ -53,6 +54,8 @@ export interface StoredProfile {
   id: Uuid;
   displayName: string;
   weightUnit: OpenString<WeightUnit>;
+  /** New workouts start as "Only me". False until this phone hears otherwise. */
+  privateByDefault: boolean;
   updatedAt: Timestamp | null;
   syncError: boolean;
 }
@@ -658,7 +661,11 @@ const SET_FIELDS = [
   "completedAt",
   "prKinds",
 ] as const;
-const PROFILE_FIELDS = ["displayName", "weightUnit"] as const;
+const PROFILE_FIELDS = [
+  "displayName",
+  "weightUnit",
+  "privateByDefault",
+] as const;
 const CUSTOM_EXERCISE_FIELDS = [
   "name",
   "kind",
@@ -691,6 +698,51 @@ function readWeekdays(value: unknown): Weekday[] {
   return days;
 }
 
+/**
+ * Fields that came after protocol 1, by entity, with the version that added
+ * them. Older servers reject such a field, so it goes in an op of its own that
+ * can wait while the rest syncs. To add one, add it here and patch it on its
+ * own, also right after a create (see `createRoutine`). If its entity can be
+ * deleted, `deleteRow` has to drop the waiting op too.
+ */
+const FIELD_PROTOCOLS: Partial<
+  Record<SyncEntity, Readonly<Record<string, number>>>
+> = {
+  routine: { weekdays: WEEKDAYS_PROTOCOL_VERSION },
+  profile: { privateByDefault: PRIVATE_DEFAULT_PROTOCOL_VERSION },
+};
+
+/** The oldest server version that takes an upsert with these fields, or undefined for any. */
+function minProtocolOf(
+  entity: SyncEntity,
+  fields: Record<string, unknown>,
+): number | undefined {
+  const versions = FIELD_PROTOCOLS[entity] ?? {};
+  const names = Object.keys(fields);
+  const late = names.find((name) => versions[name] !== undefined);
+  if (late === undefined) return undefined;
+  if (names.length > 1) {
+    throw new Error(`${entity}.${late} must be patched on its own`);
+  }
+  return versions[late];
+}
+
+/**
+ * What a new workout's create says about who can see it. Every way to start a
+ * workout spreads this into the create, so it's never visible first and hidden
+ * after.
+ *
+ * It says nothing when this phone has the default as Friends. The server then
+ * uses the owner's latest one, which another phone may have changed.
+ */
+export async function newWorkoutPrivacy(
+  tx: SyncStoreTx,
+  ownerId: Uuid,
+): Promise<{ private?: true }> {
+  const profile = await tx.getProfile(ownerId);
+  return profile?.privateByDefault ? { private: true } : {};
+}
+
 export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
   const ownerId = options.ownerId;
   const now = options.now ?? (() => Date.now());
@@ -713,6 +765,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
     ancestry?: { parentWorkoutId?: Uuid | null; parentEntryId?: Uuid | null },
   ): Promise<OutboxEntry> {
     assertFieldsSize(fields);
+    const minProtocol = minProtocolOf(entity, fields);
     return tx.appendOutbox({
       opId: generateId(),
       entity,
@@ -720,9 +773,7 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
       kind: "upsert",
       fields,
       createdAt: now(),
-      ...(entity === "routine" && "weekdays" in fields
-        ? { minProtocol: WEEKDAYS_PROTOCOL_VERSION }
-        : {}),
+      ...(minProtocol !== undefined ? { minProtocol } : {}),
       ...(ancestry?.parentWorkoutId !== undefined
         ? { parentWorkoutId: ancestry.parentWorkoutId }
         : {}),
@@ -1041,6 +1092,8 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         id: ownerId,
         displayName: fields.displayName ?? existing?.displayName ?? "",
         weightUnit: fields.weightUnit ?? existing?.weightUnit ?? "kg",
+        privateByDefault:
+          fields.privateByDefault ?? existing?.privateByDefault ?? false,
         updatedAt: existing?.updatedAt ?? null,
         syncError: existing?.syncError ?? false,
       });
@@ -1218,9 +1271,6 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
           ? readWeekdays(fields.weekdays)
           : undefined;
       if (weekdays !== undefined) {
-        if (Object.keys(sanitized).length > 1) {
-          throw new Error("routine.weekdays must be patched on its own");
-        }
         sanitized.weekdays = weekdays;
       }
       await tx.upsertRoutine({

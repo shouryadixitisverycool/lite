@@ -245,6 +245,15 @@ export async function applyProfileRow(
       "displayName",
     ),
     weightUnit: pickField(existing, profile.weightUnit, fields, "weightUnit"),
+    privateByDefault: pickField(
+      existing,
+      // Missing from an older server, which doesn't mean it was turned off.
+      typeof profile.privateByDefault === "boolean"
+        ? profile.privateByDefault
+        : (existing?.privateByDefault ?? false),
+      fields,
+      "privateByDefault",
+    ),
     updatedAt: profile.updatedAt,
     syncError: existing?.syncError ?? false,
   };
@@ -724,8 +733,13 @@ export async function applyPullPageInTx(
 
   // 1. If reset is true, delete every synced row except rows with pending ops or sync_error,
   //    plus the workouts and entries those rows belong to.
+  //    Your own profile stays until the server's replaces it in step 4. An older server
+  //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
   if (page.reset) {
+    const selfId = page.owners.find((o) => o.self)?.userId;
+    const own = selfId === undefined ? null : await tx.getProfile(selfId);
     await tx.resetSyncedRows(pending.upsertIds);
+    if (own) await tx.upsertProfile(own);
   }
 
   // 2. Delete every local row whose owner isn't in `owners` (unfriending wipe).

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 4 as const;
+export const PROTOCOL_VERSION = 5 as const;
 /**
  * The oldest server this app syncs with. It speaks that server's version and
  * holds back ops the server doesn't know (docs/sync-protocol.md, "A server
@@ -8,6 +8,8 @@ export const PROTOCOL_VERSION = 4 as const;
 export const MIN_SERVER_PROTOCOL_VERSION = 3 as const;
 /** The version that added `routine.weekdays`. Older servers reject the field. */
 export const WEEKDAYS_PROTOCOL_VERSION = 4 as const;
+/** The version that added `profile.privateByDefault`. */
+export const PRIVATE_DEFAULT_PROTOCOL_VERSION = 5 as const;
 export const WATCH_PROTOCOL_VERSION = 1 as const;
 export const PROTOCOL_HEADER = "X-Lite-Protocol" as const;
 

@@ -2,7 +2,12 @@ import { MAX_DISPLAY_NAME_LENGTH, type WeightUnit } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 
-export type ProfileFields = { displayName?: string; weightUnit?: WeightUnit };
+export type ProfileFields = {
+  displayName?: string;
+  weightUnit?: WeightUnit;
+  /** Saves on its own: an older server can't take it with the others. */
+  privateByDefault?: boolean;
+};
 
 export type SaveProfileResult = { ok: true } | { ok: false; message: string };
 
@@ -26,6 +31,8 @@ export async function saveProfile(
     patch.displayName = name;
   }
   if (fields.weightUnit !== undefined) patch.weightUnit = fields.weightUnit;
+  if (fields.privateByDefault !== undefined)
+    patch.privateByDefault = fields.privateByDefault;
   if (Object.keys(patch).length === 0) return { ok: true };
   try {
     await writeLocal(app, (tx) => app.writer.patchProfile(tx, patch));

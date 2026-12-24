@@ -78,6 +78,8 @@ export interface PullProfile {
   ownerId?: Uuid;
   displayName: string;
   weightUnit: OpenString<WeightUnit>;
+  /** New workouts start as "Only me". Missing on servers older than PRIVATE_DEFAULT_PROTOCOL_VERSION. */
+  privateByDefault?: boolean;
   updatedAt: Timestamp;
 }
 
@@ -220,6 +222,7 @@ export interface PullPerson {
 export interface ProfilePatch {
   displayName?: string;
   weightUnit?: WeightUnit;
+  privateByDefault?: boolean;
 }
 
 export interface WorkoutCreateFields {
