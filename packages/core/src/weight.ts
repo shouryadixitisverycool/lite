@@ -58,18 +58,6 @@ export function stepSizes(
 export const BAR_WEIGHT: Record<WeightUnit, number> = { kg: 20, lb: 45 };
 
 /**
- * Plate weight on each side of a barbell loaded to `total` (in `unit`), for
- * the "37.5 / side" line. Worked out in whole grams, so 22.56 kg shows
- * 1.28 / side, not 1.2799999999999994.
- */
-export function platesPerSide(total: number, unit: WeightUnit = "kg"): number {
-  const sideG = Math.round(
-    (unitToGrams(total, unit) - unitToGrams(BAR_WEIGHT[unit], unit)) / 2,
-  );
-  return Math.max(0, gramsToUnit(sideG, unit));
-}
-
-/**
  * The number and unit a stored weight was most likely loaded in. The store
  * keeps grams only, and friends never see each other's `weightUnit`, so this
  * reads it off the weight. Multiples of 0.25 kg are kilograms. Otherwise a

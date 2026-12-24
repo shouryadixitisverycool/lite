@@ -41,7 +41,7 @@ async function pushDay(h: RelayHarness): Promise<WorkoutFixture> {
     entries: [
       { name: "Bench Press (Barbell)", sets: 4, weightG: 100_000 },
       { name: "Bent Over Row", sets: 3, restSeconds: 90 },
-      { name: "Curl", sets: 2, restSeconds: null },
+      { name: "Curl", sets: 2, restSeconds: 0 },
     ],
   });
 }
@@ -399,6 +399,313 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(() => encodeWatchState(state, 50)).toThrow(
         /over the 50-byte limit/,
       );
+    });
+
+    it("resolves routine rest, picked rest, default rest, and Off in phone priority order", async () => {
+      const benchEx = id(0xe0, 1);
+      const rowEx = id(0xe0, 2);
+      const raiseEx = id(0xe0, 4);
+      const shrugEx = id(0xe0, 5);
+      const h = await harness({
+        restPreferences: {
+          on: true,
+          defaultSeconds: 150,
+          exercises: {
+            [benchEx]: 180,
+            [rowEx]: 180,
+            [raiseEx]: 0,
+            [shrugEx]: 180,
+          },
+        },
+      });
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [
+          { name: "Bench", sets: 2, restSeconds: 120 }, // routine wins over pick & default
+          { name: "Row", sets: 2, restSeconds: null }, // pick wins over default
+          { name: "Curl", sets: 2, restSeconds: null }, // Settings default
+          { name: "Raise", sets: 2, restSeconds: null }, // picked Off
+          { name: "Shrug", sets: 2, restSeconds: 0 }, // routine Off wins over pick
+        ],
+      });
+      await h.relay.start();
+
+      const restByEntry = (entryIndex: number) =>
+        h.transport.lastState.upcoming.find(
+          (u) => u.entryId === fx.entryIds[entryIndex],
+        )?.restSeconds;
+      expect(restByEntry(0)).toBe(120);
+      expect(restByEntry(1)).toBe(180);
+      expect(restByEntry(2)).toBe(150);
+      expect(restByEntry(3)).toBeNull();
+      expect(restByEntry(4)).toBeNull();
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(10)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBe(T(12, 0));
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 1, 0), T(13)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBe(T(16, 0));
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 2, 0), T(17)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBe(T(19, 30));
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 3, 0), T(20)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 4, 0), T(21)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+    });
+
+    it("falls back to the 90 s default when no rest preferences are passed", async () => {
+      const h = await harness();
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "Curl", sets: 2, restSeconds: null }],
+      });
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(10)),
+      );
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(90);
+      expect(h.transport.lastState.restEndsAt).toBe(T(11, 30));
+    });
+
+    it("respects Start after each set off and restores rest when turned back on", async () => {
+      const ex = id(0xe0, 1);
+      const h = await harness({
+        restPreferences: {
+          on: false,
+          defaultSeconds: 150,
+          exercises: { [ex]: 180 },
+        },
+      });
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [
+          { name: "Bench", sets: 2, restSeconds: 120 },
+          { name: "Curl", sets: 2, restSeconds: null },
+        ],
+      });
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(10)),
+      );
+      await h.relay.start();
+      expect(h.transport.lastState.upcoming.map((u) => u.restSeconds)).toEqual([
+        null,
+        null,
+        null,
+      ]);
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 150,
+        exercises: { [ex]: 180 },
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.lastState.upcoming.map((u) => u.restSeconds)).toEqual([
+        120, 150, 150,
+      ]);
+      expect(h.transport.lastState.restEndsAt).toBe(T(12, 0));
+
+      // Turning Start after each set off mid-workout clears rest on the watch.
+      h.relay.setRestPreferences({
+        on: false,
+        defaultSeconds: 150,
+        exercises: { [ex]: 180 },
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.lastState.upcoming.map((u) => u.restSeconds)).toEqual([
+        null,
+        null,
+        null,
+      ]);
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+    });
+
+    it("rests after drop groups in any order and never after a warm-up group, matching the phone", async () => {
+      const ex = id(0xe0, 1);
+      const h = await harness({
+        restPreferences: {
+          on: true,
+          defaultSeconds: 90,
+          exercises: { [ex]: 180 },
+        },
+      });
+      // [warmup, drop, normal, drop, normal, drop, normal]
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "Curl", sets: 7, restSeconds: null }],
+      });
+      await h.store.transaction(async (tx) => {
+        await h.writer.patchSet(tx, S(fx, 0, 0), { type: "warmup" });
+        await h.writer.patchSet(tx, S(fx, 0, 1), { type: "drop" });
+        await h.writer.patchSet(tx, S(fx, 0, 3), { type: "drop" });
+        await h.writer.patchSet(tx, S(fx, 0, 5), { type: "drop" });
+      });
+      await h.relay.start();
+      // Lookahead assumes earlier sets in upcoming are completed in order: the last drop in an
+      // open group carries the rest so offline watch taps still rest; warm-up groups never rest.
+      expect(h.transport.lastState.upcoming.map((u) => u.restSeconds)).toEqual([
+        null,
+        null,
+        null,
+        180,
+        null,
+        180,
+        180,
+      ]);
+
+      // Warm-up group: neither the warm-up nor its drop rests.
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(5)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 1), T(6)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+
+      // [normal, drop] logged in order: normal waits for its drop, then drop rests.
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 2), T(8)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(180);
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 3), T(10)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBe(T(13, 0));
+
+      // [normal, drop] logged drop-first: drop waits for normal, then normal rests.
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 5), T(14)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(180);
+
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 4), T(15)),
+      );
+      await h.relay.publishNow();
+      expect(h.transport.lastState.restEndsAt).toBe(T(18, 0));
+    });
+
+    it("sends a new state when a pick or the default changes after a set is logged", async () => {
+      const ex = id(0xe0, 1);
+      const otherEx = id(0xe0, 9);
+      const h = await harness({
+        restPreferences: { on: true, defaultSeconds: 90, exercises: {} },
+      });
+      const fx = await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "Curl", sets: 2, restSeconds: null }],
+      });
+      await h.store.transaction((tx) =>
+        h.actions.completeSet(tx, S(fx, 0, 0), T(10)),
+      );
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(90);
+      expect(h.transport.lastState.restEndsAt).toBe(T(11, 30));
+      const putsAfterStart = h.transport.states.length;
+
+      // Pick 3:00 during the workout after set 1 is already logged.
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 90,
+        exercises: { [ex]: 180 },
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(putsAfterStart + 1);
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(180);
+      expect(h.transport.lastState.restEndsAt).toBe(T(13, 0));
+
+      // Pick Off.
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 90,
+        exercises: { [ex]: 0 },
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(putsAfterStart + 2);
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+
+      // Drop the pick and change the Settings default to 2:30.
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 150,
+        exercises: {},
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(putsAfterStart + 3);
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(150);
+      expect(h.transport.lastState.restEndsAt).toBe(T(12, 30));
+
+      // Changing an unrelated exercise leaves the state bytes identical, so nothing is written.
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 150,
+        exercises: { [otherEx]: 60 },
+      });
+      await h.scheduler.advanceBy(16);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(putsAfterStart + 3);
+    });
+
+    it("setRestPreferences before start takes effect on start without publishing early", async () => {
+      const ex = id(0xe0, 1);
+      const h = await harness();
+      await seedWorkout(h.store, h.writer, {
+        entries: [{ name: "Curl", sets: 2, restSeconds: null }],
+      });
+      const exercises: Record<string, number> = { [ex]: 180 };
+      h.relay.setRestPreferences({ on: true, defaultSeconds: 90, exercises });
+      exercises[ex] = 30;
+      await h.scheduler.advanceBy(100);
+      await h.relay.idle();
+      expect(h.transport.states).toHaveLength(0);
+
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(180);
+
+      // After stop, updates are kept but do not publish until start is called again.
+      const putsBeforeStop = h.transport.states.length;
+      h.relay.stop();
+      h.relay.setRestPreferences({
+        on: true,
+        defaultSeconds: 90,
+        exercises: { [ex]: 240 },
+      });
+      await h.scheduler.advanceBy(100);
+      await h.relay.idle();
+      expect(h.transport.states.length).toBe(putsBeforeStop);
+
+      await h.relay.start();
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(240);
     });
   });
 
@@ -1108,6 +1415,48 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         restEndsAt: T(11, 30),
         otherRestEndsAt: T(12, 30),
       });
+    });
+
+    it("rests between the sides of a set with a drop, and not before the drop", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [first, drop] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      h.relay.notifyChanged();
+      await settle(h);
+      // A tap logs the left. The right comes before the drop, so the left rests.
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBe(90);
+
+      await send(h.watch.done(fx.workoutId, first, T(10), "left"));
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(11, 30),
+      });
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+
+      await send(h.watch.done(fx.workoutId, drop, T(12)));
+      expect(h.transport.lastState.restEndsAt).toBe(T(13, 30));
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("ends both rests before a drop, also when an earlier set is still open", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [second, drop] = [nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      expect(nth(h.transport.lastState.upcoming, 0).side).toBe("left");
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
     });
 
     it("refuses a command without a side, and one for a side that's gone", async () => {

@@ -1,6 +1,7 @@
 import {
   assertSetLogged,
   dropOpenSets,
+  isAnySideLogged,
   isTimedExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
@@ -11,13 +12,26 @@ import {
   readExerciseWorkoutsFrom,
   readLastEntrySides,
   readPriorExercisePrBests,
+  type SetType,
   type SqlDatabase,
+  type StoredWorkoutSet,
   type SyncStoreTx,
+  setSetType,
   type Timestamp,
   type Uuid,
 } from "@lite/core";
 import { readLastTime } from "./last-time";
-import { fillFromHint, hintFor, MAX_REPS, timeHint } from "./logic";
+import {
+  addIndex,
+  dropIndex,
+  fillFromHint,
+  groupSets,
+  headType,
+  hintFor,
+  type Lighter,
+  MAX_REPS,
+  timeHint,
+} from "./logic";
 import { MAX_TIME_S } from "./stopwatch";
 
 /**
@@ -30,6 +44,12 @@ export class WorkoutFinishedError extends Error {
     super("The workout is already finished");
   }
 }
+
+/** An entry's sets as the screen shows them. */
+export const setsInOrder = async (tx: SyncStoreTx, entryId: Uuid) =>
+  (await tx.listSetsByEntry(entryId)).sort(
+    (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
+  );
 
 /** The same shape as `SetActions` in dixit's #14 (`packages/core/src/workout/set-actions.ts`). */
 export interface SetActions {
@@ -55,8 +75,21 @@ export interface SetActions {
     exerciseId: Uuid,
     ids: { entryId: Uuid; setId: Uuid },
   ): Promise<boolean>;
-  /** Adds an empty set at the end of an entry. Does nothing once its workout is finished. */
-  addSet(tx: SyncStoreTx, entryId: Uuid, setId: Uuid): Promise<void>;
+  /**
+   * Adds an empty set to an entry, a normal one unless `type` says otherwise, at the end or where
+   * `addIndex` puts its type. Does nothing once its workout is finished.
+   */
+  addSet(
+    tx: SyncStoreTx,
+    entryId: Uuid,
+    setId: Uuid,
+    type?: SetType,
+  ): Promise<void>;
+  /**
+   * Adds an empty drop to a set, after the drops it has. `setId` can be one of
+   * those. Throws `WorkoutFinishedError` once the workout is finished.
+   */
+  addDrop(tx: SyncStoreTx, setId: Uuid, dropId: Uuid): Promise<void>;
   /**
    * Logs a set. Empty weight and reps take the hint's values first (`hintFor`, docs/UI.md "The set row").
    * Throws `RepsMissingError` and writes nothing when reps are still empty for a reps exercise.
@@ -65,11 +98,13 @@ export interface SetActions {
    * Resolves the PR kinds this completion earned, so the screen can show the PR moment. Only a
    * live tap calls this, so a pull or recompute never celebrates. Resolves null and writes
    * nothing when the set was already done, e.g. a second tap before the screen re-read.
+   * `lighter` is the exercise's next weight down, for a drop's hint.
    */
   completeSet(
     tx: SyncStoreTx,
     setId: Uuid,
     completedAt: Timestamp,
+    lighter?: Lighter,
   ): Promise<PrKind[] | null>;
   uncompleteSet(tx: SyncStoreTx, setId: Uuid): Promise<void>;
   setWeight(tx: SyncStoreTx, setId: Uuid, weightG: number): Promise<void>;
@@ -77,7 +112,11 @@ export interface SetActions {
   setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Saves a timed set's seconds, from 1 to `MAX_TIME_S`. */
   setTime(tx: SyncStoreTx, setId: Uuid, durationS: number): Promise<void>;
-  /** Deletes every set with nothing logged and drops the open side of a split one, then writes `finishedAt` (decision 11). */
+  /**
+   * Deletes every set with nothing logged and drops the open side of a split one, then writes
+   * `finishedAt` (decision 11). When a set goes but its drops were logged, the first of them takes
+   * its place.
+   */
   finishWorkout(
     tx: SyncStoreTx,
     workoutId: Uuid,
@@ -101,6 +140,22 @@ export function createSetActions(options: {
   const isOpen = async (tx: SyncStoreTx, workoutId: Uuid) => {
     const workout = await tx.getWorkout(workoutId);
     return workout !== null && workout.finishedAt === null;
+  };
+
+  /** The position for a new set at `index`. The sets after it move only as far as they must. */
+  const makeRoom = async (
+    tx: SyncStoreTx,
+    sets: readonly { id: Uuid; position: number }[],
+    index: number,
+  ) => {
+    const position = nextPosition(sets.slice(0, index));
+    let next = position + 1;
+    for (const set of sets.slice(index)) {
+      if (set.position >= next) break;
+      await writer.patchSet(tx, set.id, { position: next });
+      next += 1;
+    }
+    return position;
   };
 
   // Set edits throw once the workout is finished, so the screen skips the
@@ -149,17 +204,31 @@ export function createSetActions(options: {
       return true;
     },
 
-    async addSet(tx, entryId, setId) {
+    async addSet(tx, entryId, setId, type = "normal") {
       const entry = await tx.getEntry(entryId);
       if (!entry || !(await isOpen(tx, entry.workoutId))) return;
+      const sets = await setsInOrder(tx, entryId);
       await writer.createSet(tx, setId, {
         workoutId: entry.workoutId,
         entryId,
-        position: nextPosition(await tx.listSetsByEntry(entryId)),
+        position: await makeRoom(tx, sets, addIndex(sets, type)),
+        type,
       });
     },
 
-    async completeSet(tx, setId, completedAt) {
+    async addDrop(tx, setId, dropId) {
+      const { workoutId, entryId } = await openSet(tx, setId);
+      const sets = await setsInOrder(tx, entryId);
+      const index = sets.findIndex((s) => s.id === setId);
+      await writer.createSet(tx, dropId, {
+        workoutId,
+        entryId,
+        position: await makeRoom(tx, sets, dropIndex(sets, index)),
+        type: "drop",
+      });
+    },
+
+    async completeSet(tx, setId, completedAt, lighter) {
       const set = await openSet(tx, setId);
       // A completed set stays as it is, so a double tap keeps its time and
       // earns nothing twice.
@@ -173,9 +242,7 @@ export function createSetActions(options: {
         ? !set.durationS
         : set.weightG === null || set.reps === null;
       if (missing && entry) {
-        const siblings = (await tx.listSetsByEntry(set.entryId)).sort(
-          (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1),
-        );
+        const siblings = await setsInOrder(tx, set.entryId);
         const index = siblings.findIndex((s) => s.id === setId);
         const lastTime = await readLastTime(
           db,
@@ -186,7 +253,8 @@ export function createSetActions(options: {
         if (timed) {
           const durationS = timeHint(index, lastTime, siblings);
           if (durationS !== null) fill = { durationS };
-        } else fill = fillFromHint(set, hintFor(index, lastTime, siblings));
+        } else
+          fill = fillFromHint(set, hintFor(index, lastTime, siblings, lighter));
       }
       await assertSetLogged(tx, set.entryId, { ...set, ...fill });
       return patchSetAndRecomputeExercisePrs(tx, writer, set, {
@@ -242,7 +310,23 @@ export function createSetActions(options: {
     async finishWorkout(tx, workoutId, finishedAt) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt) return; // a double tap finishes once
+      // A drop logged without its set takes its place, or it would join the set above.
+      const promoted: { drop: StoredWorkoutSet; type: SetType }[] = [];
+      for (const entry of await tx.listEntriesByWorkout(workoutId)) {
+        for (const group of groupSets(await setsInOrder(tx, entry.id))) {
+          const [head] = group;
+          const kept = group.find(isAnySideLogged);
+          if (head && kept?.type === "drop" && kept !== head)
+            promoted.push({ drop: kept, type: headType(head.type) });
+        }
+      }
       await dropOpenSets(tx, writer, workoutId, db);
+      for (const { drop, type } of promoted)
+        await setSetType(tx, writer, db, {
+          ownerId: drop.ownerId,
+          setId: drop.id,
+          type,
+        });
       await writer.patchWorkout(tx, workoutId, { finishedAt });
     },
   };

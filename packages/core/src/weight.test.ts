@@ -3,7 +3,6 @@ import {
   formatWeight,
   gramsToUnit,
   kgToGrams,
-  platesPerSide,
   stepSizes,
   unitToGrams,
 } from "./index.ts";
@@ -59,28 +58,5 @@ describe("stepSizes", () => {
   it("steps in pounds for a pound user", () => {
     expect(stepSizes("barbell", "lb")).toEqual({ small: 5, big: 10 });
     expect(stepSizes("machine", "lb")).toEqual({ small: 10, big: 20 });
-  });
-});
-
-describe("platesPerSide", () => {
-  it("splits what's on top of a 20 kg bar between the two sides", () => {
-    expect(platesPerSide(95)).toBe(37.5);
-    expect(platesPerSide(60, "kg")).toBe(20);
-  });
-
-  it("uses a 45 lb bar in pounds", () => {
-    expect(platesPerSide(135, "lb")).toBe(45);
-    expect(platesPerSide(225, "lb")).toBe(90);
-  });
-
-  it("is 0 for the empty bar or less", () => {
-    expect(platesPerSide(20)).toBe(0);
-    expect(platesPerSide(10)).toBe(0);
-    expect(platesPerSide(45, "lb")).toBe(0);
-  });
-
-  it("prints whole grams, never float noise, for a weight off the plate grid", () => {
-    expect(platesPerSide(22.56)).toBe(1.28);
-    expect(platesPerSide(100.01)).toBe(40.005);
   });
 });

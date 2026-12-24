@@ -1,5 +1,5 @@
 /** Browsers copy rather than share: desktop ones mostly have no share sheet. */
-export const shareLabel = "Copy code";
+export const shareLabel = "Copy invite";
 
 /** Copies `message` to the clipboard. */
 export async function shareText(

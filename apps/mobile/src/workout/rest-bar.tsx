@@ -10,6 +10,8 @@ import { Button } from "@/ui/button";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
+/** The labels beside the time don't grow with the system font, or they'd cut the time off. */
+const BESIDE_TIME = 1;
 const PRESETS = [60, 120, 180];
 
 const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
@@ -118,18 +120,21 @@ export function RestBar(props: {
         </Pressable>
         <Button
           label="−15"
+          maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="15 seconds less"
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, -15))}
         />
         <Button
           label="+15"
+          maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="15 seconds more"
           haptic="tick"
           onPress={() => onChange(shiftRest(timer, 15))}
         />
         <Button
           label="Skip"
+          maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="Skip rest"
           onPress={() => onChange(null)}
         />

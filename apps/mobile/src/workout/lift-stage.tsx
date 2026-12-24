@@ -1,7 +1,7 @@
 // The 3D area of the deck: the weight you load for the next set, or you doing
-// the exercise. You come while you rest, when you ask, or when it takes no
-// equipment. It stays mounted from set to set, so there's one GL view for the
-// whole workout and the bar isn't rebuilt between sets.
+// the exercise. You come when you ask, or when it takes no equipment. It stays
+// mounted from set to set, so the bar isn't rebuilt between sets. While the deck
+// is closed for a rest there's no GL view, and opening it makes a new one.
 import type { Uuid, WeightUnit } from "@lite/core";
 import { useIsFocused } from "expo-router";
 import {
@@ -142,7 +142,7 @@ export function LiftStage({
     () => rigFor(on.equipment, unit, on.kind),
     [on.equipment, unit, on.kind],
   );
-  const figure = rig.kind === "body" || (view.figure && !parting);
+  const figure = rig.kind === "body" || (view.show === "figure" && !parting);
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
@@ -167,6 +167,7 @@ export function LiftStage({
       if (!saved) setTries((n) => n + 1);
       return saved;
     },
+    onSlide: view.drag,
   });
 
   const scene = useLiftScene({

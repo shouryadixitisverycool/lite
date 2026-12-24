@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  addIndex,
   deckTarget,
+  dropIndex,
+  dropTarget,
   fillFromHint,
+  groupSets,
   hintFor,
+  lastFor,
+  lastGroupFor,
   lastTimeLabel,
-  platesFor,
   progress,
-  repWindow,
+  repStart,
   setLabels,
+  setNumber,
   shownWeightG,
   timeHint,
 } from "./logic";
@@ -41,6 +47,71 @@ describe("hintFor", () => {
       reps: 8,
     });
     expect(hintFor(1, [], [empty, empty])).toBeNull();
+  });
+});
+
+describe("hintFor with warm-ups", () => {
+  const w = (weightG: number | null, reps: number | null = 10) => ({
+    ...done(weightG, reps),
+    type: "warmup",
+  });
+  const n = (weightG: number | null, reps: number | null = 5) => ({
+    ...done(weightG, reps),
+    type: "normal",
+  });
+  const last = [w(40_000), w(60_000), n(100_000), n(105_000)];
+
+  it("gives the first working set last time's first working set, not the warm-up above", () => {
+    expect(hintFor(1, last, [w(45_000), n(null, null)])).toEqual({
+      weightG: 100_000,
+      reps: 5,
+    });
+    expect(hintFor(0, last, [n(null, null)])?.weightG).toBe(100_000);
+  });
+
+  it("gives a warm-up last time's first warm-up, then the warm-up above", () => {
+    expect(hintFor(0, last, [w(null, null)])?.weightG).toBe(40_000);
+    expect(hintFor(1, last, [w(45_000), w(null, null)])?.weightG).toBe(45_000);
+  });
+
+  it("lets a working set fall back on a warm-up", () => {
+    expect(hintFor(1, [], [w(40_000), n(null, null)])?.weightG).toBe(40_000);
+    expect(hintFor(0, [w(40_000)], [n(null, null)])?.weightG).toBe(40_000);
+  });
+
+  it("never gives a warm-up a working set's weight", () => {
+    expect(hintFor(1, [n(90_000)], [n(80_000), w(null, null)])).toBeNull();
+    expect(hintFor(0, [n(90_000)], [w(null, null)])).toBeNull();
+  });
+
+  it("compares each set with last time's set of its kind", () => {
+    const sets = [w(null), n(null), n(null), n(null)];
+    expect(sets.map((_, i) => lastFor(i, last, sets)?.weightG ?? null)).toEqual(
+      [40_000, 100_000, 105_000, null],
+    );
+  });
+});
+
+describe("adding a set of a type", () => {
+  const s = (type: string, isDone = false) => ({
+    type,
+    completedAt: isDone ? "2026-12-16T09:00:00.000Z" : null,
+  });
+
+  it("puts a warm-up before the first working set that isn't done", () => {
+    const sets = [s("warmup"), s("normal", true), s("normal"), s("normal")];
+    expect(addIndex(sets, "warmup")).toBe(2);
+    expect(addIndex(sets, "normal")).toBe(4);
+    expect(addIndex([s("normal", true)], "warmup")).toBe(1);
+    expect(addIndex([], "warmup")).toBe(0);
+    // A drop belongs to the set above it, so a warm-up goes after an open one.
+    const dropping = [s("normal", true), s("drop"), s("normal")];
+    expect(addIndex(dropping, "warmup")).toBe(2);
+  });
+
+  it("numbers a set as if it were normal", () => {
+    expect(setNumber(["warmup", "normal", "failure"], 2)).toBe("2");
+    expect(setNumber([], 0)).toBe("1");
   });
 });
 
@@ -87,6 +158,14 @@ describe("timeHint", () => {
     expect(timeHint(2, [t(60)], [t(null), t(null), t(null)])).toBe(60);
   });
 
+  it("keeps a warm-up's time off the working sets", () => {
+    const w = (durationS: number | null) => ({ durationS, type: "warmup" });
+    expect(timeHint(1, [w(30), t(90)], [w(30), t(null)])).toBe(90);
+    expect(timeHint(0, [w(30), t(90)], [t(null)])).toBe(90);
+    expect(timeHint(1, [t(90)], [t(80), w(null)])).toBeNull();
+    expect(timeHint(1, [], [w(30), t(null)])).toBe(30);
+  });
+
   it("never hints zero, which isn't a time that can be logged", () => {
     expect(timeHint(1, [t(60)], [t(0), t(null)])).toBe(60);
     expect(timeHint(0, [t(0)], [t(null)])).toBeNull();
@@ -117,24 +196,6 @@ const row = (id: string, completed: boolean) => ({
 });
 
 describe("progress", () => {
-  it("makes the first incomplete set, in entry then set order, the current row", () => {
-    const entries = [
-      { sets: [row("a1", true), row("a2", true)] },
-      { sets: [row("b1", true), row("b2", false), row("b3", false)] },
-    ];
-    expect(progress(entries).currentSetId).toBe("b2");
-  });
-
-  it("skips a set left incomplete earlier, so the current row is the first one still open", () => {
-    const entries = [{ sets: [row("a1", false), row("a2", true)] }];
-    expect(progress(entries).currentSetId).toBe("a1");
-  });
-
-  it("has no current row when every set is done or there are none", () => {
-    expect(progress([{ sets: [row("a1", true)] }]).currentSetId).toBeNull();
-    expect(progress([]).currentSetId).toBeNull();
-  });
-
   it("counts done sets, all sets, and the incomplete sets finishing drops", () => {
     const entries = [
       { sets: [row("a1", true), row("a2", false)] },
@@ -142,6 +203,111 @@ describe("progress", () => {
       { sets: [row("b1", true), row("b2", false), row("b3", false)] },
     ];
     expect(progress(entries)).toMatchObject({ done: 2, total: 5, toDrop: 3 });
+  });
+});
+
+describe("a set and its drops", () => {
+  const n = (weightG: number | null, reps: number | null, type = "normal") => ({
+    weightG,
+    reps,
+    type,
+  });
+  const d = (weightG: number | null = null, reps: number | null = null) =>
+    n(weightG, reps, "drop");
+  const tenLess = (g: number) => g - 10_000;
+  const monday = [n(80_000, 5), d(60_000, 6), d(50_000, 7), n(80_000, 4)];
+
+  it("keeps the drops after a set with it, and a first drop on its own", () => {
+    const sets = [d(), d(), n(1, 1), d(), n(2, 2)];
+    expect(groupSets(sets).map((g) => g.length)).toEqual([2, 2, 1]);
+  });
+
+  it("compares drops with the same set's drops last time", () => {
+    const sets = [n(80_000, 5), d(), n(80_000, 5), d()];
+    expect(lastFor(1, monday, sets)).toBe(monday[1]);
+    expect(lastFor(2, monday, sets)).toBe(monday[3]);
+    expect(lastFor(3, monday, sets)).toBeNull();
+    expect(lastGroupFor(0, monday, sets)).toEqual(monday.slice(0, 3));
+  });
+
+  it("starts the next set from the last set's own weight, not its drop's", () => {
+    const sets = [n(82_500, 5), d(60_000, 6), n(null, null)];
+    expect(hintFor(2, monday, sets, tenLess)).toEqual({
+      weightG: 82_500,
+      reps: 5,
+    });
+  });
+
+  it("hints last time's drop, or else the next weight down", () => {
+    const sets = [n(80_000, 5), d(), d(), d()];
+    const hint = (i: number) => hintFor(i, monday, sets, tenLess);
+    expect(hint(1)).toEqual({ weightG: 60_000, reps: 6 });
+    expect(hint(2)).toEqual({ weightG: 50_000, reps: 7 });
+    expect(hint(3)).toEqual({ weightG: 40_000, reps: 7 });
+  });
+
+  it("goes down from today's weight when last time's drop was no lighter", () => {
+    const sets = [n(55_000, 5), d()];
+    expect(hintFor(1, monday, sets, tenLess)).toEqual({
+      weightG: 45_000,
+      reps: 6,
+    });
+  });
+
+  it("takes more help as the next one down on an assisted machine", () => {
+    const more = (g: number) => g - 5000;
+    const last = [n(0, 6), d(-20_000, 6)];
+    expect(hintFor(1, last, [n(0, 6), d()], more)?.weightG).toBe(-20_000);
+    expect(hintFor(1, last, [n(-30_000, 6), d()], more)?.weightG).toBe(-35_000);
+    // Help typed without the minus: last time's drop only after the same weight, else no change.
+    const plus = [n(20_000, 6), d(30_000, 6)];
+    const hint = (grams: number) =>
+      hintFor(1, plus, [n(grams, 6), d()], () => null)?.weightG;
+    expect(hint(20_000)).toBe(30_000);
+    expect(hint(35_000)).toBe(35_000);
+    const zero = [n(0, 6), d(20_000, 6)];
+    expect(hintFor(1, zero, [n(0, 6), d()], more)?.weightG).toBe(20_000);
+  });
+
+  it("times a set by the one before its drops", () => {
+    const t = (durationS: number | null, type = "normal") => ({
+      durationS,
+      type,
+    });
+    const sets = [t(60), t(20, "drop"), t(null, "drop"), t(null)];
+    expect(timeHint(3, [], sets)).toBe(60);
+    expect(timeHint(2, [], sets)).toBe(20);
+  });
+
+  it("counts as one set, done once any of it is", () => {
+    const at = (id: string, done: boolean, type = "normal") => ({
+      ...row(id, done),
+      type,
+    });
+    const sets = [at("a", true), at("b", false, "drop"), at("c", false)];
+    expect(progress([{ sets }])).toEqual({
+      done: 1,
+      total: 2,
+      toDrop: 1,
+    });
+  });
+
+  it("puts a new drop after a set's drops, on the working set logged last", () => {
+    const at = (type: string, completedAt: string | null) => ({
+      type,
+      completedAt,
+    });
+    const sets = [
+      at("warmup", "t9"),
+      at("normal", "t1"),
+      at("drop", "t2"),
+      at("normal", null),
+    ];
+    expect(dropIndex(sets, 1)).toBe(3);
+    expect(dropIndex(sets, 2)).toBe(3);
+    expect(dropTarget(sets)).toBe(sets[2]);
+    expect(dropTarget(sets.slice(0, 1))).toBeNull();
+    expect(dropTarget([at("normal", null)])).not.toBeNull();
   });
 });
 
@@ -169,36 +335,27 @@ describe("setLabels", () => {
   });
 });
 
-describe("platesFor", () => {
-  it("loads heaviest first", () => {
-    expect(platesFor(30, "kg")).toEqual({ plates: [25, 5], rest: 0 });
-    expect(platesFor(41.25, "kg")).toEqual({
-      plates: [25, 15, 1.25],
-      rest: 0,
-    });
-    expect(platesFor(92.5, "lb")).toEqual({ plates: [45, 45, 2.5], rest: 0 });
+describe("repStart", () => {
+  it("stays put while the count is in view", () => {
+    expect(repStart(6, null)).toBe(6);
+    expect(repStart(6, 6)).toBe(6);
+    expect(repStart(6, 10)).toBe(6);
+    // Stopped halfway between two counts.
+    expect(repStart(6.5, 8)).toBe(6.5);
   });
 
-  it("returns what the plates can't make", () => {
-    expect(platesFor(30.5, "kg")).toEqual({ plates: [25, 5], rest: 0.5 });
-    expect(platesFor(0, "kg")).toEqual({ plates: [], rest: 0 });
-  });
-});
-
-describe("repWindow", () => {
-  it("centres on the hint and never goes below 1", () => {
-    expect(repWindow(8, null)).toEqual([6, 7, 8, 9, 10]);
-    expect(repWindow(1, null)).toEqual([1, 2, 3, 4, 5]);
+  it("puts a count out of view in the middle", () => {
+    expect(repStart(6, 11)).toBe(9);
+    expect(repStart(6, 5)).toBe(3);
+    expect(repStart(6.5, 6)).toBe(4);
   });
 
-  it("stops at the most reps a set can have", () => {
-    expect(repWindow(1000, null)).toEqual([996, 997, 998, 999, 1000]);
-    expect(repWindow(8, 999)).toEqual([996, 997, 998, 999, 1000]);
-  });
-
-  it("stays put while the value is inside, and follows it outside", () => {
-    expect(repWindow(8, 10)).toEqual([6, 7, 8, 9, 10]);
-    expect(repWindow(8, 12)).toEqual([10, 11, 12, 13, 14]);
+  it("stops at 1 and the most reps", () => {
+    expect(repStart(-1, null)).toBe(1);
+    expect(repStart(6, 0)).toBe(1);
+    expect(repStart(6, 2)).toBe(1);
+    expect(repStart(6, 999)).toBe(996);
+    expect(repStart(998, 1000)).toBe(996);
   });
 });
 
@@ -217,54 +374,105 @@ describe("lastTimeLabel", () => {
 });
 
 describe("deckTarget", () => {
-  const set = (id: string, logged: boolean) => ({
+  /** An exercise with a set per time, null for an unlogged one. */
+  const entry = (id: string, ...times: (string | null)[]) => ({
     id,
-    completedAt: logged ? "t" : null,
+    sets: times.map((completedAt, i) => ({
+      id: `${id}${i + 1}`,
+      completedAt,
+    })),
   });
-  const entries = [
-    { id: "a", sets: [set("a1", true), set("a2", false)] },
-    { id: "b", sets: [set("b1", true)] },
-    { id: "c", sets: [] },
-  ];
 
-  it("follows the current set with nothing picked", () => {
-    expect(deckTarget(entries, null, "a2")).toEqual({
-      entryId: "a",
-      setId: "a2",
-    });
+  it("starts at the first set", () => {
+    const entries = [entry("a", null, null), entry("b", null)];
+    expect(deckTarget(entries, null)).toEqual({ entryId: "a", setId: "a1" });
   });
 
   it("keeps a picked set, even a logged one", () => {
-    expect(deckTarget(entries, { entryId: "b", setId: "b1" }, "a2")).toEqual({
+    const entries = [entry("a", "1", null), entry("b", "2")];
+    expect(deckTarget(entries, { entryId: "b", setId: "b1" })).toEqual({
       entryId: "b",
       setId: "b1",
     });
   });
 
-  it("moves on to the current set once a picked exercise is all logged", () => {
-    expect(deckTarget(entries, { entryId: "b", setId: null }, "a2")).toEqual({
-      entryId: "a",
-      setId: "a2",
+  it("opens the first unlogged set of a picked exercise", () => {
+    const entries = [entry("a", "1", null), entry("b", "2", null, null)];
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
+      entryId: "b",
+      setId: "b2",
+    });
+  });
+
+  it("goes on below a finished exercise, not back to a skipped one", () => {
+    const entries = [
+      entry("a", null, null),
+      entry("b", "1", "2"),
+      entry("c", null),
+    ];
+    const c1 = { entryId: "c", setId: "c1" };
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual(c1);
+    // The same after reopening the workout, when nothing is picked.
+    expect(deckTarget(entries, null)).toEqual(c1);
+  });
+
+  it("passes finished and empty exercises on the way down", () => {
+    const entries = [
+      entry("a", null),
+      entry("b", "2"),
+      entry("c", "1"),
+      entry("d"),
+      entry("e", null),
+    ];
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
+      entryId: "e",
+      setId: "e1",
+    });
+  });
+
+  it("goes back to the first skipped exercise when nothing is left below", () => {
+    const entries = [
+      entry("a", "1"),
+      entry("b", "2", null),
+      entry("c", null),
+      entry("d", "3"),
+    ];
+    const b2 = { entryId: "b", setId: "b2" };
+    expect(deckTarget(entries, { entryId: "d", setId: null })).toEqual(b2);
+    expect(deckTarget(entries, null)).toEqual(b2);
+  });
+
+  it("stays in a half-done exercise after reopening, with one skipped above", () => {
+    const entries = [entry("a", null), entry("b", "1", null), entry("c", null)];
+    expect(deckTarget(entries, null)).toEqual({ entryId: "b", setId: "b2" });
+  });
+
+  it("goes on from the last logged set when the picked exercise is gone", () => {
+    const entries = [entry("a", null), entry("b", "1"), entry("c", null)];
+    expect(deckTarget(entries, { entryId: "x", setId: null })).toEqual({
+      entryId: "c",
+      setId: "c1",
     });
   });
 
   it("stays on the exercise you logged last once every set is done", () => {
-    const at = (id: string, completedAt: string) => ({ id, completedAt });
-    const done = [
-      { id: "a", sets: [at("a1", "1"), at("a2", "4")] },
-      { id: "b", sets: [at("b1", "2"), at("b2", "3")] },
-    ];
-    expect(deckTarget(done, null, null)).toEqual({ entryId: "a", setId: null });
-    expect(deckTarget(done, { entryId: "b", setId: null }, null)).toEqual({
+    const done = [entry("a", "1", "4"), entry("b", "2", "3")];
+    expect(deckTarget(done, null)).toEqual({ entryId: "a", setId: null });
+    expect(deckTarget(done, { entryId: "b", setId: null })).toEqual({
       entryId: "b",
       setId: null,
     });
   });
 
   it("opens a picked exercise with no sets", () => {
-    expect(deckTarget(entries, { entryId: "c", setId: null }, "a2")).toEqual({
+    const entries = [entry("a", "1", null), entry("c")];
+    expect(deckTarget(entries, { entryId: "c", setId: null })).toEqual({
       entryId: "c",
       setId: null,
     });
+  });
+
+  it("has nothing to open in an empty workout", () => {
+    expect(deckTarget([], null)).toEqual({ entryId: null, setId: null });
   });
 });

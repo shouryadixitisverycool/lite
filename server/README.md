@@ -23,10 +23,13 @@ Sign-up needs a server invite code, so strangers who find your server can't make
 ```sh
 docker compose exec server /lite-server admin invite
 # RTBBE-B2JH4-7ENXH-7EBW8
+# https://lite.example.com/join/RTBBE-B2JH4-7ENXH-7EBW8
 # valid until 2026-12-22T12:24:55Z, single use
 ```
 
-Sign up in the app with that code. After that, anyone with an account can make codes for friends in the app (`POST /v1/server-invites`). Run `admin invite` again whenever you need another code yourself; it doesn't need an account.
+The first line is the code. With `LITE_PUBLIC_URL` set, the second is a link, `https://lite.example.com/join/<code>`, that opens the app with the server and the code filled in. Without it, type the server and the code into the app.
+
+After that, anyone with an account can make invites for friends in the app (`POST /v1/server-invites`). Run `admin invite` again whenever you need another code yourself; it doesn't need an account.
 
 The CLI prints a code rather than creating a user so there's one way to make an account, and your password never goes through a shell or its history.
 
@@ -65,7 +68,7 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 | `GET /v1/me` | token | | `{"id", "username", "createdAt", "deviceId"}` |
 | `GET /v1/devices` | token | | `{"devices": [{"id", "name", "platform", "createdAt", "lastSeenAt", "current"}]}`, newest first |
 | `DELETE /v1/devices/{id}` | token | | `204`. That device's token stops working at once. `404` if it isn't yours. |
-| `POST /v1/server-invites` | token | | `201 {"code", "expiresAt"}` |
+| `POST /v1/server-invites` | token | | `201 {"code", "url", "expiresAt"}`. `url` is the `/join/<code>` link. Servers up to 0.3.0 don't send it. |
 
 ### Sync, friends and live updates
 
@@ -80,6 +83,7 @@ Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-proto
 | `GET /v1/invites/{token}` | token | See who made a friend invite before accepting it (`200 {"inviter": {"userId", "displayName"}}`). `404` unknown, `410` expired or used by someone else. |
 | `POST /v1/invites/{token}/accept` | token | Accept a friend invite (`200 {"friend": {"userId", "displayName"}}`). Concurrent retries from the same user return `200`. |
 | `DELETE /v1/friends/{userId}` | token | Remove a mutual friendship and every reaction and comment either person left on the other's workouts (`204`). |
+| `GET /join/{code}` | none | A page that opens the app at `lite://join?server=<origin>&code=<code>` and links to the app download. It never looks the code up, so opening or previewing it doesn't use the code. `404` if it isn't shaped like a code. |
 | `GET /i/{token}` | none | Redirects `302` to `lite://invite?server=<origin>&token=<token>`. |
 
 ### Push notifications
@@ -119,6 +123,8 @@ Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps swi
 
 Every response carries an `X-Request-ID` header. The server reuses the incoming one if it's up to 64 characters of `[A-Za-z0-9._-]`, so IDs from a reverse proxy show up in the logs.
 
+The server logs `/join/<code>` as `/join/REDACTED`, since the code is a secret until someone uses it. The bundled Caddy does the same. Another proxy in front may write the full path to its own access log.
+
 ## Configuration
 
 | Variable | Default | Notes |
@@ -131,7 +137,7 @@ Every response carries an `X-Request-ID` header. The server reuses the incoming 
 | `LITE_SHUTDOWN_TIMEOUT` | `15s` | How long in-flight requests get after SIGTERM. Keep it below compose's `stop_grace_period` (20s). |
 | `LITE_TRUSTED_PROXIES` | (none) | Comma-separated IPs or CIDRs of your reverse proxy. For requests from them, the client IP for rate limits is the last `X-Forwarded-For` entry. Anyone who can connect from one of these addresses can fake their IP, so list only the proxy. In Docker, a host proxy reaches the container from the compose network's gateway (usually in `172.16.0.0/12`), and so does every connection to a published port, so also publish the port on `127.0.0.1` only. |
 | `LITE_LIVE_PING_INTERVAL` | `30s` | How often `/v1/live` pings each socket, at most `30s`. Leave it alone in production; the chaos tests shorten it. |
-| `LITE_PUBLIC_URL` | (derived) | External origin (`https://lite.example.com`) used in friend invite URLs and deep links. When unset, the server derives the origin from the request (`X-Forwarded-Proto` is respected from `LITE_TRUSTED_PROXIES`, or from loopback/private proxy peers when `LITE_TRUSTED_PROXIES` is empty). |
+| `LITE_PUBLIC_URL` | (derived) | External origin (`https://lite.example.com`) used in sign-up and friend invite links. `admin invite` prints a link only when it's set. When unset, the server derives the origin from the request (`X-Forwarded-Proto` is respected from `LITE_TRUSTED_PROXIES`, or from loopback/private proxy peers when `LITE_TRUSTED_PROXIES` is empty). |
 | `LITE_FIREBASE_DIR` | (off) | Folder with `service-account.json` and `google-services.json`, which turn on push notifications. The compose files set it to `/firebase`. Without the files, push is off and the log says so once. With broken files, push is off, the log says why, and the rest of the server runs. Setup is in [deploy/README.md](../deploy/README.md#notifications). |
 
 The server checks all of them at startup and prints every problem at once.

@@ -389,6 +389,7 @@ describe("createServerInvite", () => {
         status: 201,
         body: {
           code: "ABCD-EFGH-IJKL-MNOP",
+          url: "https://lite.example.test/join/ABCD-EFGH-IJKL-MNOP",
           expiresAt: "2026-12-27T09:00:00.000Z",
         },
       },
@@ -402,6 +403,7 @@ describe("createServerInvite", () => {
     expect(result).toEqual({
       ok: true,
       code: "ABCD-EFGH-IJKL-MNOP",
+      url: "https://lite.example.test/join/ABCD-EFGH-IJKL-MNOP",
       expiresAt: "2026-12-27T09:00:00.000Z",
     });
     expect(server.calls[0]).toMatchObject({

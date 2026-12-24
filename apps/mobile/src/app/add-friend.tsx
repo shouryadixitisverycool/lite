@@ -18,7 +18,10 @@ import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
 import { Segmented } from "@/friends/components";
-import { parseFriendInviteInput } from "@/friends/invite-link";
+import {
+  parseFriendInviteInput,
+  signupInviteMessage,
+} from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
 import { PairStage } from "@/friends/pair-stage";
 import { Button } from "@/ui/button";
@@ -246,8 +249,8 @@ function ServerInviteCard({
     <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
-        A sign-up code for {host}. Whoever creates an account with it becomes
-        your friend automatically.
+        For someone without an account on {host}. It works once, and you'll be
+        friends.
       </Text>
       {state.kind === "ready" ? (
         <>
@@ -265,11 +268,15 @@ function ServerInviteCard({
           <Text role="small">{expiresLabel(state.expiresAt, Date.now())}</Text>
           <View style={styles.actions}>
             <Button
-              label="Share code"
+              label="Share invite"
               kind="primary"
               onPress={() =>
                 void Share.share({
-                  message: `Join me on lite. Sign up on ${app.session.serverUrl} with the invite code ${state.code} and we'll be friends.`,
+                  message: signupInviteMessage({
+                    serverUrl: app.session.serverUrl,
+                    code: state.code,
+                    url: state.url,
+                  }),
                 }).catch(() => {})
               }
             />
@@ -278,7 +285,7 @@ function ServerInviteCard({
       ) : (
         <View style={styles.actions}>
           <Button
-            label="Create sign-up code"
+            label="Create sign-up invite"
             kind="secondary"
             busy={state.kind === "busy"}
             onPress={create}

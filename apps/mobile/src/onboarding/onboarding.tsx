@@ -22,11 +22,13 @@ import {
 import {
   clearProfilePending,
   localDataOwner,
+  markInviteUsed,
   markProfilePending,
   markSplashSeen,
   saveSession,
   setLocalDataOwner,
   splashSeen,
+  usedInvite,
 } from "@/account/session-store";
 import {
   countPendingChanges,
@@ -36,6 +38,13 @@ import {
   wipeLocalData,
 } from "@/data/account-switch";
 import type { LocalDb } from "@/data/app-store";
+import {
+  type ParsedSignupInvite,
+  parseSignupInvite,
+  serverLabel,
+  signupCode,
+} from "@/friends/invite-link";
+import { forgetBars } from "@/iron/gym";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { askNotificationPermission } from "@/ui/rest-notification";
@@ -43,6 +52,7 @@ import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
 import { createAccountSubmit } from "./account-submit";
+import { useOpenedInvite } from "./opened-invite";
 import { Splash } from "./splash";
 
 const device: DeviceInfo = {
@@ -113,7 +123,10 @@ export function Onboarding({
   return <Profile local={local} session={step.profileFor} onDone={onDone} />;
 }
 
-// shortcut: joining takes a server invite code only. The friend invite deep link (lite://invite) comes later, once UI.md open question 1 is settled.
+/**
+ * Making an account takes one invite, which names the server. Only a code on
+ * its own needs the server typed in, and so does signing in.
+ */
 function Account({
   local,
   signInAgain,
@@ -123,12 +136,13 @@ function Account({
   signInAgain: boolean;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
+  const styles = useStyles();
   const [creating, setCreating] = useState(!signInAgain);
   const [serverUrl, setServerUrl] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteText, setInviteText] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const inviteInput = useRef<TextInputInstance>(null);
+  const serverInput = useRef<TextInputInstance>(null);
   const usernameInput = useRef<TextInputInstance>(null);
   const passwordInput = useRef<TextInputInstance>(null);
   const [busy, setBusy] = useState(false);
@@ -158,6 +172,7 @@ function Account({
             return { ok: false, message: null };
           await wipeLocalData(local.store, local.db);
           await forgetExerciseRests();
+          await forgetBars();
         }
         await setLocalDataOwner(owner);
       } catch {
@@ -179,11 +194,62 @@ function Account({
     }),
   );
 
+  const invite = parseSignupInvite(inviteText);
+  const joining = creating && invite.kind === "invite" ? invite : null;
+  // Asked for once there's a code without one. A server you typed stays in view.
+  const asksServer =
+    !creating ||
+    (invite.kind === "code" && (inviteText.trim() !== "" || serverUrl !== ""));
+
+  const linksOpened = useRef(0);
+  const newestInvite = useRef(0);
+  useOpenedInvite(!busy, async (opened) => {
+    const link = ++linksOpened.current;
+    if (opened.kind !== "invite") {
+      if (opened.kind === "wrong") setError(opened.message);
+      return;
+    }
+    // Android can hand over the link you signed up with again after you sign out.
+    if ((await usedInvite().catch(() => null)) === opened.code) {
+      if (link === linksOpened.current)
+        setError("You already used this invite. Sign in instead.");
+      return;
+    }
+    // Only a usable link takes the place of an open question.
+    if (link < newestInvite.current) return;
+    newestInvite.current = link;
+    const use = () => {
+      // Two links can leave two questions open. The newest link wins.
+      if (link !== newestInvite.current) return;
+      setInviteText(`${opened.serverOrigin}/join/${opened.code}`);
+      setCreating(true);
+      setError(null);
+    };
+    const same =
+      invite.kind === "invite" &&
+      invite.code === opened.code &&
+      invite.serverOrigin === opened.serverOrigin;
+    const started = inviteText.trim() || serverUrl.trim() || password;
+    if (same || !(started || signInAgain)) return use();
+    askToUseInvite(opened, signInAgain).then((yes) => yes && use());
+  });
+
   const submit = async () => {
+    if (creating && invite.kind === "wrong") return setError(invite.message);
+    if (creating && !inviteText.trim())
+      return setError("Paste your invite link or code.");
     setBusy(true);
     setError(null);
-    const params = { serverUrl, username: username.trim(), password, device };
-    const details = `${serverKey(serverUrl)} ${params.username}`;
+    // The server on screen, and only that one, gets the code and password.
+    const server = joining?.serverOrigin ?? serverUrl;
+    const inviteCode = joining?.code ?? inviteText;
+    const params = {
+      serverUrl: server,
+      username: username.trim(),
+      password,
+      device,
+    };
+    const details = `${serverKey(server)} ${params.username}`;
     const result = await submitter(creating, details, () =>
       creating ? signUp({ ...params, inviteCode }) : signIn(params),
     );
@@ -192,6 +258,9 @@ function Account({
       setError(result.message);
       return;
     }
+    // A code typed on its own can also be in a link opened before.
+    const used = creating ? signupCode(inviteCode) : null;
+    if (used) await markInviteUsed(used).catch(() => {});
     onSignedIn(result.session, result.created);
   };
 
@@ -219,20 +288,44 @@ function Account({
         </>
       }
     >
-      <Field
-        label="Server URL"
-        value={serverUrl}
-        onChangeText={setServerUrl}
-        placeholder="https://lite.example.com"
-        keyboardType="url"
-        next={creating ? inviteInput : usernameInput}
-      />
-      {creating && (
+      {joining ? (
+        <View style={styles.joining}>
+          <View style={styles.server}>
+            <Text role="small">Joining</Text>
+            <Text role="heading">{serverLabel(joining.serverOrigin)}</Text>
+          </View>
+          <Button
+            label="Change"
+            kind="plain"
+            disabled={busy}
+            accessibilityLabel="Change invite"
+            onPress={() => {
+              setInviteText("");
+              setError(null);
+            }}
+          />
+        </View>
+      ) : (
+        creating && (
+          <Field
+            label="Invite link or code"
+            value={inviteText}
+            onChangeText={(text) => {
+              setInviteText(text);
+              setError(null);
+            }}
+            next={asksServer ? serverInput : usernameInput}
+          />
+        )
+      )}
+      {asksServer && (
         <Field
-          ref={inviteInput}
-          label="Invite code"
-          value={inviteCode}
-          onChangeText={setInviteCode}
+          ref={serverInput}
+          label="Server URL"
+          value={serverUrl}
+          onChangeText={setServerUrl}
+          placeholder="https://lite.example.com"
+          keyboardType="url"
           next={usernameInput}
         />
       )}
@@ -253,6 +346,27 @@ function Account({
         autoComplete={creating ? "new-password" : "current-password"}
       />
     </StepScreen>
+  );
+}
+
+/** Asks before a link you opened replaces what you've entered, or an expired sign-in. */
+function askToUseInvite(
+  invite: Extract<ParsedSignupInvite, { kind: "invite" }>,
+  signInAgain: boolean,
+): Promise<boolean> {
+  const host = serverLabel(invite.serverOrigin);
+  return new Promise((resolve) =>
+    Alert.alert(
+      `Create an account on ${host}?`,
+      signInAgain
+        ? "To get back to your workouts, sign in to the account you had."
+        : "The link you opened replaces the server and invite you entered.",
+      [
+        { text: "Not now", style: "cancel", onPress: () => resolve(false) },
+        { text: "Use link", onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
   );
 }
 
@@ -424,6 +538,8 @@ const useStyles = themedStyles((c) => ({
   screen: { flex: 1 },
   form: { padding: 16, paddingTop: 32, gap: 16 },
   field: { gap: 8 },
+  joining: { flexDirection: "row", alignItems: "center", gap: 8 },
+  server: { flex: 1, minWidth: 0 },
   chips: { flexDirection: "row", gap: 8 },
   error: { color: c.error, paddingBottom: 4 },
   footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 4 },
