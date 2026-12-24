@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MATERIAL_ROLES, type MaterialColors } from "./material-you";
 
 let saved: string | null = null;
@@ -50,6 +50,11 @@ beforeEach(() => {
   broken = false;
   wallpaper = null;
   applyMode.mockClear();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("the appearance", () => {
@@ -112,6 +117,11 @@ describe("the appearance", () => {
     onAppState("background");
     expect(useAppearance().system).toBe(before);
     onAppState("active");
-    expect(useAppearance().system).not.toBe(before);
+    const next = useAppearance().system;
+    expect(next).not.toBe(before);
+    // Android can be late with the new colours.
+    wallpaper = "#557733";
+    vi.advanceTimersByTime(2000);
+    expect(useAppearance().system).not.toBe(next);
   });
 });

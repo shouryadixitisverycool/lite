@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { changeAppearance, useAppearance } from "@/ui/appearance";
 import { Icon } from "@/ui/icon";
 import type { Palette, Scheme } from "@/ui/palettes";
@@ -277,15 +277,20 @@ const useStyles = themedStyles((c) => ({
   miniShort: { width: "60%" },
   miniButton: { height: 14, borderRadius: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  theme: { flexGrow: 1, flexBasis: "45%", minHeight: 124 },
+  theme: { flexGrow: 1, flexBasis: "45%" },
+  // In the layout, so the card grows with large text. The circles lie over its top.
   whole: {
-    ...StyleSheet.absoluteFill,
+    flexGrow: 1,
     alignItems: "center",
-    justifyContent: "flex-end",
     paddingHorizontal: 8,
+    paddingTop: 14 + ORB + 10 + 10,
     paddingBottom: 12,
   },
   orbs: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: "row",
     justifyContent: "center",
     gap: 10,

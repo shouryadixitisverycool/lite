@@ -27,7 +27,12 @@ import {
   useOpenWorkout,
   useStopwatchState,
 } from "./active-workout";
-import { FloatingBar, floatingRoom, useKeyboardUp } from "./floating-bar";
+import {
+  FLOATING_MAX,
+  FloatingBar,
+  floatingRoom,
+  useKeyboardUp,
+} from "./floating-bar";
 import { spokenTime, timeLabel } from "./stopwatch";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
@@ -95,8 +100,8 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
       {show && !floats && (
         <WorkoutBar
           workout={workout}
-          // On a tab screen the tab bar sits under the bar and carries the inset.
-          bottomInset={tab === null ? insets.bottom : 0}
+          // On a tab screen the tab bar sits under the bar and carries the inset, and elsewhere the sync banner does while it shows.
+          bottomInset={tab === null ? under : 0}
         />
       )}
     </WindowBottomInset.Provider>
@@ -211,6 +216,9 @@ const useStyles = themedStyles((c, dark) => ({
     ...(dark ? {} : { borderTopWidth: 1, borderColor: c.line }),
   },
   floating: {
+    width: "100%",
+    maxWidth: FLOATING_MAX,
+    alignSelf: "center",
     borderRadius: 18,
     borderWidth: 1,
     borderColor: c.line,

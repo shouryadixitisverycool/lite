@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Keyboard, View } from "react-native";
+import { Keyboard, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { openTab, TAB_ICONS } from "@/ui/app-tab-bar";
 import { Icon } from "@/ui/icon";
@@ -15,6 +15,10 @@ const BELOW = 8;
 const ABOVE = 12;
 const HEIGHT = 56;
 const GAP = 8;
+const PILL_MAX = 360;
+
+/** As wide as the pill and its button, for the in-progress card above them. */
+export const FLOATING_MAX = PILL_MAX + 12 + HEIGHT;
 
 /** The in-progress card, with its border. */
 const CARD = 58;
@@ -105,11 +109,13 @@ export function FloatingBar({
 }
 
 export function useKeyboardUp(): boolean {
-  const [up, setUp] = useState(false);
+  const [up, setUp] = useState(() => Keyboard.isVisible());
   useEffect(() => {
+    // iOS says so before the keyboard moves. Android says so only after.
+    const when = Platform.OS === "ios" ? "Will" : "Did";
     const subs = [
-      Keyboard.addListener("keyboardDidShow", () => setUp(true)),
-      Keyboard.addListener("keyboardDidHide", () => setUp(false)),
+      Keyboard.addListener(`keyboard${when}Show`, () => setUp(true)),
+      Keyboard.addListener(`keyboard${when}Hide`, () => setUp(false)),
     ];
     return () => {
       for (const sub of subs) sub.remove();
@@ -127,7 +133,7 @@ const useStyles = themedStyles((c, dark) => {
     row: { flexDirection: "row", justifyContent: "center", gap: 12 },
     pill: {
       flex: 1,
-      maxWidth: 360,
+      maxWidth: PILL_MAX,
       height: HEIGHT,
       flexDirection: "row",
       paddingHorizontal: 6,
