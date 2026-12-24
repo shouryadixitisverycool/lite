@@ -5,7 +5,7 @@ import {
   type SqlDatabase,
 } from "@lite/core";
 import { type Href, Stack, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -83,15 +83,6 @@ export function HomeScreen({
     await refreshWorkout();
     router.push("/workout");
   });
-  // One guard for every Start here: a second tap, on any of them, must not start or open another workout.
-  const starting = useRef(false);
-  const startOnce = (start: () => Promise<void>) => {
-    if (starting.current) return;
-    starting.current = true;
-    void start().finally(() => {
-      starting.current = false;
-    });
-  };
   // A plan follows the phone's own day, unlike the streak below.
   const today = useToday();
   // Server time, the same clock core used for the streak and trained days.
@@ -148,7 +139,7 @@ export function HomeScreen({
                   label="Start"
                   accessibilityLabel={`Start ${r.name}`}
                   busy={actions.busy?.id === r.id}
-                  onPress={() => startOnce(() => actions.start(r))}
+                  onPress={() => void actions.start(r)}
                 />
               </View>
             ))}
@@ -285,7 +276,7 @@ export function HomeScreen({
           <Button
             label="Start empty workout"
             kind="primary"
-            onPress={() => startOnce(onStart)}
+            onPress={() => void onStart()}
           />
         </View>
       ) : (

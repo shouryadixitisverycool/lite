@@ -148,7 +148,7 @@ function ThemeCard({ theme }: { theme: Theme }) {
         accessibilityState={{ selected: both }}
         style={styles.whole}
       >
-        <Text style={styles.label} numberOfLines={1}>
+        <Text style={styles.label} numberOfLines={2}>
           {name}
         </Text>
       </Pressable>

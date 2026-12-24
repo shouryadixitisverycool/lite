@@ -36,8 +36,8 @@ const numberSize = (text: string): number =>
 const UNIT_FROM = 90;
 
 /**
- * A weight plate. `reached` is orange, `ahead` is grey and fills up around
- * the rim, and `moment` is the dark one on the orange screen. Screen readers
+ * A weight plate. `reached` is accent, `ahead` is grey and fills up around
+ * the rim, and `moment` is the dark one on the accent screen. Screen readers
  * skip it, so what is around it says the name and the progress.
  */
 export function Plate({
@@ -105,7 +105,7 @@ export function Plate({
 }
 
 /**
- * The orange part of a rim, clockwise from the top. Each half of the circle is
+ * The accent part of a rim, clockwise from the top. Each half of the circle is
  * a window, and half a ring turns into view behind it, so this needs no
  * drawing library.
  */

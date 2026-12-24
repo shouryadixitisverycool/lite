@@ -70,11 +70,11 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const keyboardUp = useKeyboardUp();
   const floats = oneUi && tab !== null && !keyboardUp;
   const under = useBannerShown() ? 0 : insets.bottom;
-  // The in-progress card makes it taller, so a height from before it came or went doesn't count.
+  // The in-progress card and the inset change its height, so one measured with others doesn't count.
   const card = !!workout;
-  const [measured, setMeasured] = useState({ card, room: 0 });
+  const [measured, setMeasured] = useState({ card, under, room: 0 });
   const room =
-    measured.room > 0 && measured.card === card
+    measured.room > 0 && measured.card === card && measured.under === under
       ? measured.room
       : floatingRoom(under, card);
   return (
@@ -92,7 +92,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
           <FloatingBar
             active={tab}
             bottomInset={under}
-            onRoom={(room) => setMeasured({ card, room })}
+            onRoom={(room) => setMeasured({ card, under, room })}
           >
             {show && <WorkoutBar workout={workout} bottomInset={0} floating />}
           </FloatingBar>
