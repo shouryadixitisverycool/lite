@@ -41,6 +41,11 @@ export function planFromLogged(set: SplitFields): SplitFields {
   return { ...EVEN_SET, weightG, reps, completedAt: null, side };
 }
 
+/** The same for a set that has to start even. It takes the left side's numbers. */
+export function planEven(set: SplitFields): SplitFields {
+  return { ...EVEN_SET, ...routineLeftLift(set), completedAt: null };
+}
+
 /** The right side to plan for a logged set in a routine, or null for an even set. */
 export function routineRightLift(set: SplitFields): SideLift | null {
   return isSplit(set) ? previousLift(set, "right") : null;

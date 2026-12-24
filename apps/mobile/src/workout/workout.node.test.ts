@@ -892,6 +892,7 @@ describe("readActiveWorkout", () => {
       {
         id: today.setIds[0]![0],
         type: "normal",
+        side: null,
         weightG: null,
         durationS: null,
         reps: null,
@@ -901,6 +902,7 @@ describe("readActiveWorkout", () => {
       {
         id: today.setIds[0]![1],
         type: "normal",
+        side: null,
         weightG: 70_000,
         durationS: null,
         reps: 5,
@@ -916,8 +918,20 @@ describe("readActiveWorkout", () => {
     expect(view?.entries[0]?.notes).toBeNull();
     const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
-      { weightG: 60_000, reps: 8, durationS: null, startedAtMs: lastAt },
-      { weightG: 62_500, reps: 6, durationS: null, startedAtMs: lastAt },
+      {
+        side: null,
+        weightG: 60_000,
+        reps: 8,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
+      {
+        side: null,
+        weightG: 62_500,
+        reps: 6,
+        durationS: null,
+        startedAtMs: lastAt,
+      },
     ]);
     expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);

@@ -32,7 +32,7 @@ const volumeG = ({ weightG, reps }: WeightReps, sides: Sides) =>
  * first. Skips split sets, because `sides` doesn't change their volume.
  */
 export function exampleSet(
-  sets: readonly (WeightReps & Partial<Pick<SplitFields, "side">>)[],
+  sets: readonly (WeightReps & Pick<SplitFields, "side">)[],
 ): WeightReps | null {
   return sets.findLast((s) => s.side == null && volumeG(s, 1) > 0) ?? null;
 }

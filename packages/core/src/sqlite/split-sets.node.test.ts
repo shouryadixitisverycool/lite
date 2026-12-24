@@ -7,6 +7,7 @@ import {
   createLocalWriter,
   createNodeSqliteDriver,
   createRoutine,
+  deleteSet,
   dropOpenSets,
   type LocalWriter,
   libraryExerciseId,
@@ -21,6 +22,7 @@ import {
   readSelfHome,
   readSelfWorkoutDetail,
   recomputeAllPrs,
+  removeExerciseEntry,
   SetStaysEvenError,
   SideLoggedError,
   SideMissingError,
@@ -630,6 +632,12 @@ describe("sets that stay even", () => {
       for (const join of [
         (id: Uuid | undefined) => choose(store, db, id, "even"),
         (id: Uuid | undefined) => toDrop(store, db, id),
+        (id: Uuid | undefined) =>
+          store.transaction((tx) =>
+            deleteSet(tx, sam, db, { ownerId: SAM, setId: id as Uuid }),
+          ),
+        (_: Uuid | undefined, workoutId: Uuid) =>
+          store.transaction((tx) => dropOpenSets(tx, sam, workoutId, db)),
       ]) {
         // An exercise of its own, so the two rounds don't share a history.
         const exerciseId = nextId();
@@ -643,10 +651,44 @@ describe("sets that stay even", () => {
           (await setsOf(store, w.workoutId))[0]?.prKinds;
         await store.transaction((tx) => recomputeAllPrs(tx, sam, SAM));
         expect(await kinds()).toEqual(["oneRm", "volume", "reps"]);
-        await join(w.setIds[1]);
+        await join(w.setIds[1], w.workoutId);
         // 180 kg at x1 against 320 at x2.
         expect(await kinds()).toEqual(["oneRm", "reps"]);
       }
+    });
+  });
+
+  it("recounts volume as entered when the x1 exercise's other entry goes with its split set", async () => {
+    await onBothStores(async (store, db) => {
+      const exerciseId = nextId();
+      await log(store, sam, 1, exerciseId, [[[20_000, 8]]], { sides: 2 });
+      const w = await log(store, sam, 2, exerciseId, [[[20_000, 9]]], {
+        open: true,
+        sides: 1,
+      });
+      const entryId = nextId();
+      await store.transaction(async (tx) => {
+        await sam.createEntry(tx, entryId, {
+          workoutId: w.workoutId,
+          exerciseId,
+          position: 1,
+          sides: 1,
+        });
+        await sam.createSet(tx, nextId(), {
+          ...PLANNED,
+          workoutId: w.workoutId,
+          entryId,
+          position: 0,
+          side: "left",
+        });
+        await recomputeAllPrs(tx, sam, SAM);
+      });
+      const kinds = async () => (await setsOf(store, w.workoutId))[0]?.prKinds;
+      expect(await kinds()).toContain("volume");
+      await store.transaction((tx) =>
+        removeExerciseEntry(tx, sam, db, { ownerId: SAM, entryId }),
+      );
+      expect(await kinds()).toEqual(["oneRm", "reps"]);
     });
   });
 
@@ -831,6 +873,39 @@ describe("starting split again", () => {
     expect(sets[2]).toMatchObject({ side: "rightOnly", completedAt: null });
   });
 
+  it("copies a friend's drop and timed sets even, with the left side's numbers", async () => {
+    const { db, store } = await openSqlite();
+    const swapped = { ...fieldsOf(LEFT_RIGHT, 18, 1), side: "right" as const };
+    const curls = await log(store, ria, 18, CURL, [LEFT_RIGHT, swapped]);
+    await store.transaction((tx) =>
+      ria.patchSet(tx, curls.setIds[1] as Uuid, { type: "drop" }),
+    );
+    const planks = await log(store, ria, 17, libraryExerciseId("Plank"), [
+      LEFT_RIGHT,
+    ]);
+    const copy = async (sourceWorkoutId: Uuid) => {
+      const workoutId = nextId();
+      await store.transaction((tx) =>
+        copyFriendWorkoutToActiveWorkout(tx, sam, db, {
+          ownerId: SAM,
+          sourceWorkoutId,
+          workoutId,
+          startedAt: at(19, 0),
+          nextId,
+        }),
+      );
+      const sets = await setsOf(store, workoutId);
+      // Another copy can't start while one is open.
+      await store.transaction((tx) => sam.deleteRow(tx, "workout", workoutId));
+      return sets;
+    };
+    expect(await copy(curls.workoutId)).toMatchObject([
+      planned([20_000, 8], [17_500, 6]),
+      { ...PLANNED, type: "drop", weightG: 17_500, reps: 6 },
+    ]);
+    expect(await copy(planks.workoutId)).toMatchObject([PLANNED]);
+  });
+
   it("goes through a routine and back into a workout", async () => {
     const { db, store } = await openSqlite();
     const source = await log(store, ria, 18, CURL, [
@@ -936,6 +1011,49 @@ describe("starting split again", () => {
     expect(await wasSplit()).toBe(true);
     await log(store, sam, 20, CURL, [[[15_000, 12]]]);
     expect(await wasSplit()).toBe(false);
+  });
+
+  it("starts a timed exercise even when its last set was split", async () => {
+    const { db, store } = await openSqlite();
+    const exerciseId = libraryExerciseId("Plank");
+    await log(store, sam, 17, exerciseId, [LEFT_RIGHT]);
+    expect(await readLastSetWasSplit(db, { ownerId: SAM, exerciseId })).toBe(
+      true,
+    );
+    const routineId = nextId();
+    const workoutId = nextId();
+    await store.transaction(async (tx) => {
+      await createRoutine(tx, sam, db, {
+        ownerId: SAM,
+        routineId,
+        name: "Core",
+        exercises: [
+          {
+            exerciseId,
+            supersetGroup: null,
+            restSeconds: null,
+            notes: null,
+            sets: [
+              {
+                type: "normal",
+                weightG: 20_000,
+                reps: 8,
+                durationS: 30,
+                distanceM: null,
+              },
+            ],
+          },
+        ],
+      });
+      await startWorkoutFromRoutine(tx, sam, db, {
+        ownerId: SAM,
+        routineId,
+        workoutId,
+        startedAt: at(19, 0),
+        nextId,
+      });
+    });
+    expect(await setsOf(store, workoutId)).toMatchObject([PLANNED]);
   });
 
   it("goes by the set logged last, not the one lowest in the list", async () => {
