@@ -226,9 +226,10 @@ export function progress(
   };
 }
 
-/** How many sets are done, each with its drops as one. With drops, one that's done is enough, unless a side is still open. */
+/** How many sets are done, each with its drops as one. With drops, one that's done is enough, but a split set needs its own sides too. */
 export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
-  groups.filter((g) => g.some(isDone) && !g.some(isHalfDone)).length;
+  groups.filter((g) => g.some(isDone) && !g.some((s) => s.side && !isDone(s)))
+    .length;
 
 /** How many have something logged, also just one side. */
 export const countLogged = (
@@ -351,7 +352,7 @@ export function lastLogged<
 export function deckTarget(
   entries: readonly {
     id: string;
-    sets: readonly (Checkable & { id: string })[];
+    sets: readonly (Checkable & { id: string; type?: string })[];
   }[],
   focus: Focus,
 ):

@@ -116,6 +116,24 @@ describe("nextPart", () => {
     });
   });
 
+  it("goes to a drop once its set is done, also with an earlier set open", () => {
+    const drop = { ...even("d"), type: "drop" };
+    expect(nextPart([split("a"), split("b", "1", "2"), drop])).toEqual({
+      setId: "d",
+      side: null,
+    });
+    expect(nextPart([split("a"), split("b", "1"), drop])).toEqual({
+      setId: "a",
+      side: "right",
+    });
+    // The drop went first, so its set is what's left of the two.
+    const done = { ...even("d", "1"), type: "drop" };
+    expect(nextPart([even("a"), split("b"), done])).toEqual({
+      setId: "b",
+      side: "left",
+    });
+  });
+
   it("takes even sets in order and ends with nothing", () => {
     expect(nextPart([even("a", "1"), even("b"), split("c")])).toEqual({
       setId: "b",

@@ -58,7 +58,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns orange once both sides are done, and then unticks the one you logged last.
 - Tapping a side opens it in the deck. A screen reader has "Log the left side" or "Untick the left side" as an action on each.
 - A side's hint is the same side of the set above it or of last time (`hintOn`). After an even set, both sides take its numbers.
-- After one side, the deck goes to the other side's first open set (`nextPart` in `src/workout/parts.ts`). So you alternate, and the side you started with goes first in every set.
+- After one side, the deck goes to the other side's first open set (`nextPart` in `src/workout/parts.ts`). Once both sides are done, a drop under the set comes first, also after you leave the workout and come back. So you alternate, and the side you started with goes first in every set.
 - A set counts as done once both sides are. Finish keeps a set with one side done as a one-sided set, and its sheet says so first.
 - A record shows on the side with the better lift.
 - "Rest timer" has how two rests work.

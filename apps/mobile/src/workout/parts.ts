@@ -102,9 +102,11 @@ export function sideToShow(
 
 /** What comes next in an exercise, by core's rule. Null once everything is done. */
 export function nextPart(
-  sets: readonly (Checkable & { id: string })[],
+  sets: readonly (Checkable & { id: string; type?: string })[],
 ): Part | null {
-  const next = corePart(sets.map((s) => ({ ...asSplit(s), id: s.id })));
+  const next = corePart(
+    sets.map((s) => ({ ...asSplit(s), id: s.id, type: s.type })),
+  );
   return next && { setId: next.set.id, side: next.side };
 }
 

@@ -391,8 +391,8 @@ export function applySidePatch<T extends SplitFields>(
 }
 
 /** The set logged last, by its later side. Null when none is. */
-function lastLoggedOf(sets: readonly SplitFields[]): SplitFields | null {
-  let last: SplitFields | null = null;
+function lastLoggedOf<S extends SplitFields>(sets: readonly S[]): S | null {
+  let last: S | null = null;
   for (const set of sets) {
     if (!isAnySideLogged(set)) continue;
     if (
@@ -438,20 +438,30 @@ export function sidesToShow(
 }
 
 /**
- * What comes next in an exercise. After a side, that's the other side, on its
- * first set that isn't done. Otherwise it's the first set that isn't, with
+ * What comes next in an exercise. After a set that's done, that's what is still
+ * open in it and its drops. After a side, it's the other side, on its first set
+ * that isn't done. Otherwise it's the first set that isn't, with
  * `side` null for an even one. Null once everything is done. `sets` are the
  * exercise's sets in order.
  */
-export function nextPart<S extends SplitFields>(
+export function nextPart<S extends SplitFields & { type?: string | undefined }>(
   sets: readonly S[],
 ): { set: S; side: SideName | null } | null {
+  const last = lastLoggedOf(sets);
+  if (last !== null && isSetDone(last)) {
+    let start = sets.indexOf(last);
+    while (start > 0 && sets[start]?.type === "drop") start--;
+    for (let i = start; i === start || sets[i]?.type === "drop"; i++) {
+      const set = sets[i];
+      if (set && !isSetDone(set))
+        return { set, side: sidesToShow(sets)[i] ?? null };
+    }
+  }
   const even = sets.findIndex((s) => !isSplit(s) && !isSetDone(s));
   const side = sideUpNext(sets);
   const sided =
     side === null ? -1 : sets.findIndex((s) => openSides(s).includes(side));
   // A warm-up you skipped doesn't come between the two sides of a set.
-  const last = lastLoggedOf(sets);
   const between = last !== null && openSides(last).length > 0;
   const useSide = sided >= 0 && (even < 0 || sided < even || between);
   const set = sets[useSide ? sided : even];
