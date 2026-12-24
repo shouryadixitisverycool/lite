@@ -98,7 +98,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 
 - Five counts are in view, from the hint's reps. The strip scrolls sideways to the rest, from 1 to 1000, and always stops on whole counts. The next ones peek in at the screen's edges.
 - A tap picks a count and never moves the strip, so no number shifts under a finger. Scrolling picks nothing.
-- The strip scrolls by itself only when the reps change to a count out of view, for example from the pad. It puts that one in the middle, and jumps there with "Remove animations" on.
+- The strip scrolls by itself only when the reps change to a count out of view, for example from the pad. It puts that one in the middle, and jumps there with "Remove animations" on. With a finger on the strip it stays where you scroll it, also when another phone changes the reps.
 
 ### Without 3D: `NumberStepper`
 

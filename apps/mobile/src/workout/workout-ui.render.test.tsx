@@ -783,6 +783,17 @@ describe("active workout", () => {
       for (const key of keys) await press(key);
     };
 
+    /** Another phone sets the reps. */
+    const pull = async (n: number) => {
+      const more = active();
+      more.updatedAt = ago(0);
+      const changed = more.entries[1]?.sets[0];
+      if (changed) changed.reps = n;
+      net.server.next = [more];
+      await net.changed();
+      await screen.findByRole("button", { name: `Reps ${n}` });
+    };
+
     /** The rows have no last time and no reps, so the strip opens on 6 to 10. */
     const openRows = async () => {
       await open();
@@ -849,17 +860,36 @@ describe("active workout", () => {
       expect(reps(27)).toBeTruthy();
     });
 
+    it("comes back on whole counts when the pad opens while it moves", async () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+      await openRows();
+      // A flick, not at a stop yet.
+      await scrollToCount(24.6);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
+      await laidOut();
+      // On its way to a count another phone set.
+      await pull(60);
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: 57 * step,
+        animated: true,
+      });
+      await scrollToCount(40);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 57 * step, y: 0 });
+    });
+
     it("never moves under a finger when another phone changes the reps", async () => {
       await openRows();
-      const pull = async (n: number) => {
-        const more = active();
-        more.updatedAt = ago(0);
-        const changed = more.entries[1]?.sets[0];
-        if (changed) changed.reps = n;
-        net.server.next = [more];
-        await net.changed();
-        await screen.findByRole("button", { name: `Reps ${n}` });
-      };
+      const fingers = (event: string, touches: unknown[]) =>
+        fireEvent(strip(), event, { nativeEvent: { touches } });
+      await fingers("touchStart", [{}]);
+      await pull(30);
+      await fingers("touchCancel", []);
       await fireEvent(strip(), "scrollBeginDrag");
       await pull(40);
       expect(scrollTo).not.toHaveBeenCalled();
