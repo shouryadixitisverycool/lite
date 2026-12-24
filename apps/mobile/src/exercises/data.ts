@@ -6,7 +6,9 @@ import {
   type StoredCustomExercise,
   type SyncStoreTx,
   type Uuid,
+  updateCustomExercise as updateInCore,
 } from "@lite/core";
+import type { AppStore } from "@/data/app-store";
 import { type CustomExerciseDraft, createFields, patchFields } from "./logic";
 
 /** How many recently logged exercises to read. The picker shows fewer, but search uses them all to rank. */
@@ -41,9 +43,13 @@ export function createCustomExercise(
   return writer.createCustomExercise(tx, id, createFields(draft, name));
 }
 
-/** Saves the changed fields. Does nothing, and queues no op, when nothing changed. */
+/**
+ * Saves the changed fields. Does nothing, and queues no op, when nothing
+ * changed. New `sides` recompute the exercise's PRs in every workout. `db` is
+ * the store's own connection.
+ */
 export async function updateCustomExercise(
-  writer: LocalWriter,
+  { writer, db, ownerId }: Pick<AppStore, "writer" | "db" | "ownerId">,
   tx: SyncStoreTx,
   id: Uuid,
   baseline: CustomExerciseDraft,
@@ -52,7 +58,7 @@ export async function updateCustomExercise(
 ): Promise<void> {
   const patch = patchFields(baseline, draft, name);
   if (Object.keys(patch).length === 0) return;
-  await writer.patchCustomExercise(tx, id, patch);
+  await updateInCore(tx, writer, db, { ownerId, exerciseId: id, patch });
 }
 
 /** Custom exercises are never deleted, only archived (docs/sync/data-model.md). */

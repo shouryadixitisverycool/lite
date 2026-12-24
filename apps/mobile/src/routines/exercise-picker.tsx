@@ -184,6 +184,8 @@ export function RoutineExercisePicker({
       </View>
       {catalog.ready && (
         <SectionList<ExerciseItem, PickerSection>
+          // A new list per search, for the same reason as in app/exercises/index.tsx.
+          key={query.trim()}
           sections={sections}
           keyExtractor={(item) => item.id}
           extraData={picked}

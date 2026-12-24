@@ -41,6 +41,8 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import { SidesPicker } from "@/workout/sides";
+import { countsSides } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
@@ -216,6 +218,19 @@ function Form({
           ))}
         </ChipGroup>
 
+        {countsSides(draft.kind) && (
+          <View>
+            <Text role="small" accessibilityRole="header">
+              Volume counts
+            </Text>
+            <SidesPicker
+              value={draft.sides}
+              unit={app.weightUnit}
+              onChange={(sides) => setDraft((d) => ({ ...d, sides }))}
+            />
+          </View>
+        )}
+
         <ChipGroup label="Equipment">
           <Chip
             label="None"
@@ -315,14 +330,7 @@ async function saveDraft(
   const { edit, draft, name, addTo } = args;
   return writeLocal(app, async (tx) => {
     if (edit) {
-      await updateCustomExercise(
-        app.writer,
-        tx,
-        edit.id,
-        edit.baseline,
-        draft,
-        name,
-      );
+      await updateCustomExercise(app, tx, edit.id, edit.baseline, draft, name);
       return true;
     }
     const id = app.newId();

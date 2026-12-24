@@ -59,6 +59,9 @@ export function useRevealAdded() {
       requestAnimationFrame(scrollToShown);
   };
   return {
+    /** You just added this exercise, or a set to it, on this phone. */
+    isNew: (entry: { sets: readonly { id: Uuid }[] }) =>
+      entry.sets.some((s) => s.id === wanted),
     /** Brings a set into view. Returns its cancel. */
     showSet,
     onRowLayout: (id: Uuid, e: LayoutChangeEvent) => {

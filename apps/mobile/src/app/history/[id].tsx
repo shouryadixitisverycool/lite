@@ -1,10 +1,13 @@
 import {
   type ExercisePrBests,
   gramsToUnit,
+  readCustomExercises,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
   readWorkoutSocial,
+  resolveExercise,
   type SelfWorkoutDetailEntry,
+  type Sides,
   type SqlDatabase,
   type Uuid,
   type WeightUnit,
@@ -70,6 +73,8 @@ import {
 } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
+import { SidesPill, SidesSheet } from "@/workout/sides";
+import { countsSides, exampleSet } from "@/workout/sides-logic";
 import {
   bestsOf,
   dialCentre,
@@ -129,7 +134,24 @@ export default function SelfWorkoutScreen() {
         "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
       );
       const serverClockOffsetMs = Number(clock?.server_clock_offset_ms ?? 0);
-      return { ...detail, before, reactions, social, serverClockOffsetMs };
+      const custom = await readCustomExercises(db, app.ownerId, {
+        includeArchived: true,
+      });
+      const countsSidesIds = new Set(
+        detail.entries.flatMap((e) =>
+          countsSides(resolveExercise(e.exerciseId, custom)?.kind)
+            ? [e.id]
+            : [],
+        ),
+      );
+      return {
+        ...detail,
+        before,
+        reactions,
+        social,
+        serverClockOffsetMs,
+        countsSidesIds,
+      };
     },
     [app.ownerId, id],
   );
@@ -140,6 +162,8 @@ export default function SelfWorkoutScreen() {
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The entry whose sides sheet is open.
+  const [sidesFor, setSidesFor] = useState<Uuid | null>(null);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
   const left = useRef(false);
   const unposted = useUnposted().filter((c) => c.workoutId === id);
@@ -237,6 +261,9 @@ export default function SelfWorkoutScreen() {
       );
   const setPrivate = (isPrivate: boolean) =>
     void write((tx) => edits.setPrivate(tx, workout.id, isPrivate));
+  const setSides = (entryId: Uuid, sides: Sides) =>
+    write((tx) => edits.setSides(tx, entryId, sides));
+  const sidesEntry = data.entries.find((e) => e.id === sidesFor);
   const title = workout.title.trim() || "Workout";
   const saveAsRoutine = () => {
     // A title typed with the keyboard still up saves first, and names the routine.
@@ -492,6 +519,15 @@ export default function SelfWorkoutScreen() {
                 entry={entry}
                 name={nameOf(entry)}
                 unit={unit}
+                sides={
+                  data.countsSidesIds.has(entry.id)
+                    ? entry.effectiveSides
+                    : null
+                }
+                onSides={() => setSidesFor(entry.id)}
+                onSwitchSides={() =>
+                  setSides(entry.id, entry.effectiveSides === 2 ? 1 : 2)
+                }
                 onOpen={() =>
                   router.push({
                     pathname: "/exercises/[id]",
@@ -550,6 +586,24 @@ export default function SelfWorkoutScreen() {
           },
         ]}
         onClose={() => setMenuOpen(false)}
+      />
+      <SidesSheet
+        open={
+          sidesEntry
+            ? {
+                name: nameOf(sidesEntry),
+                sides: sidesEntry.effectiveSides,
+                example: exampleSet(
+                  sidesEntry.sets.filter((s) => s.completedAt !== null),
+                ),
+              }
+            : null
+        }
+        unit={unit}
+        onChange={(sides) => {
+          if (sidesFor) void setSides(sidesFor, sides);
+        }}
+        onClose={() => setSidesFor(null)}
       />
     </View>
   );
@@ -643,11 +697,18 @@ function ExerciseBlock({
   entry,
   name,
   unit,
+  sides,
+  onSides,
+  onSwitchSides,
   onOpen,
 }: {
   entry: SelfWorkoutDetailEntry;
   name: string;
   unit: WeightUnit;
+  /** How many times its sets count toward volume. Null for an exercise without volume. */
+  sides: Sides | null;
+  onSides: () => void;
+  onSwitchSides: () => Promise<boolean>;
   onOpen: () => void;
 }) {
   const styles = useStyles();
@@ -655,15 +716,26 @@ function ExerciseBlock({
   const notes = noteText(entry.notes);
   return (
     <View style={styles.block}>
-      <Pressable
-        feedback="dim"
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={name}
-        accessibilityHint="Shows this exercise's progress"
-      >
-        <Text style={styles.strong}>{name}</Text>
-      </Pressable>
+      <View style={styles.blockHead}>
+        <Pressable
+          feedback="dim"
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={name}
+          accessibilityHint="Shows this exercise's progress"
+          style={styles.grow}
+        >
+          <Text style={styles.strong}>{name}</Text>
+        </Pressable>
+        {sides !== null && (
+          <SidesPill
+            name={name}
+            sides={sides}
+            onPress={onSides}
+            onSwitch={onSwitchSides}
+          />
+        )}
+      </View>
       {notes && <Text role="small">{notes}</Text>}
       {entry.sets.map((set, i) => {
         const value = setValueLabel(set, unit);
@@ -763,6 +835,7 @@ const useStyles = themedStyles((c) => ({
     borderTopWidth: 1,
     borderColor: c.line,
   },
+  blockHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   recordGroup: { marginTop: 6 },
   record: {
     flexDirection: "row",

@@ -91,3 +91,6 @@ jobs:
       - uses: ./.github/actions/pnpm-install
       - name: Render tests
         run: pnpm test:render
+        env:
+          # The workout screen's tests need more than Node's default 4 GB heap.
+          NODE_OPTIONS: --max-old-space-size=8192
