@@ -129,6 +129,28 @@ describe("records", () => {
     ]);
   });
 
+  it("compares both sides in a volume row once a split set is involved", () => {
+    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1);
+    const split = (weightG: number) =>
+      bestsOf(
+        [
+          {
+            ...lift(weightG, 8),
+            side: "left" as const,
+            otherWeightG: weightG,
+            otherReps: 8,
+            otherCompletedAt: "2026-12-20T10:01:00.000Z",
+          },
+        ],
+        1,
+      );
+    const row = (before: typeof even, after: typeof even) =>
+      recordRows(["volume"], before(20_000), after(22_000), "kg")[0];
+    expect(row(even, split)).toMatchObject({ before: "320", after: "352" });
+    expect(row(split, even)).toMatchObject({ before: "320", after: "352" });
+    expect(row(even, even)).toMatchObject({ before: "160", after: "176" });
+  });
+
   it("shows a time record as clock times with no unit", () => {
     const before = { ...emptyExercisePrBests(), duration: 45 };
     const after = bestsOf([time(72)], 1);

@@ -88,7 +88,11 @@ export interface RecordRow {
   unit: string;
 }
 
-/** One before/after row per record kind the workout's sets set (spec call 19). */
+/**
+ * One before/after row per record kind the workout's sets set (spec call 19).
+ * Volume uses the measure core's detector compared, or a split set after an even
+ * one on a x1 exercise would show twice the gain.
+ */
 export function recordRows(
   kinds: readonly string[],
   before: ExercisePrBests,
@@ -103,14 +107,17 @@ export function recordRows(
     if (kind === "volume") return thousands(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
+  const bothSides = before.hasSplitSet || after.hasSplitSet;
+  const bestFor = (best: ExercisePrBests, kind: PrKind) =>
+    kind === "volume" && bothSides ? best.bothSidesVolume : best[kind];
   return SHOWN.flatMap((kind) => {
-    const now = show(kind, after[kind]);
+    const now = show(kind, bestFor(after, kind));
     if (!kinds.includes(kind) || now === null) return [];
     return [
       {
         kind,
         label: LABELS[kind] ?? kind,
-        before: show(kind, before[kind]),
+        before: show(kind, bestFor(before, kind)),
         after: now,
         unit: kind === "reps" ? "reps" : kind === "duration" ? "" : unit,
       },
