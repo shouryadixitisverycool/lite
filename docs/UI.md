@@ -234,7 +234,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - Android fixes a channel's sound and vibration when the app makes it, so each mix has its own "Rest timer" category. The app makes one when it's first needed. The first one takes over what someone turned off for the old category: silenced, blocked, or only its vibration. Another sound can be picked in Android's own settings for the category.
 - "Keep screen on" (off) holds the screen while resting and ready, on any screen of the app. Once over, it may turn off.
 - Android 12 and 12L let people turn exact alarms off, and then alerts can be late. Only then, Settings shows "Alerts can be late" with Allow.
-- The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category.
+- The alert follows the phone's silent mode and Do Not Disturb, and its "Rest timer" notification category. With the app in front and "Vibration" on, the end of a rest always buzzes: when Do Not Disturb mutes the notification, the app plays its haptic.
 - The notification names the exercise and set ("Bench press, set 2") and has Stop and "+1 min", in all three phases. A tap opens the workout. "+1 min" after the end starts a minute from now. The buttons work with the app closed: the phone's native side keeps the rest, moves the alarm and hands the change to the app when it next runs.
 - No progress bar on the notification. Without a foreground service nothing could move it between alarms. The system's own timer does run.
 - Without notification permission nothing alerts in the background. The timer in the app works the same.
@@ -344,7 +344,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 ## Comments
 
-- Comments sit under a workout's sets, yours or a friend's, oldest first. The comment box stays at the bottom. [sync/social.md](sync/social.md#comments) has the rules.
+- Comments sit under a workout's sets, yours or a friend's, oldest first. The comment box stays at the bottom. A comment you post scrolls into view above the keyboard. [sync/social.md](sync/social.md#comments) has the rules.
 - They work offline. Yours shows at once and says "Sending" until the server has it.
 - Tapping a comment offers Copy text, and Delete comment if you wrote it or it's on your workout. There is no confirm after that and no undo.
 - A private workout keeps the comments it had and has no comment box.
