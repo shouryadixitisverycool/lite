@@ -6,6 +6,7 @@ import {
   formatWeight,
   gramsToUnit,
   hasTwoSides,
+  lastLoggedSide,
   logSide,
   openSides,
   type PrKind,
@@ -123,6 +124,7 @@ import {
   type WeightReps,
 } from "./logic";
 import {
+  asSplit,
   bestSide,
   isDone,
   isHalfDone,
@@ -160,6 +162,10 @@ import {
   timeLabel,
 } from "./stopwatch";
 import { revealSet, useRevealAdded } from "./use-reveal-added";
+import { openFocus } from "./zen-logic";
+import { ZenScreen } from "./zen-screen";
+import { ZenSheet } from "./zen-sheet";
+import { setZen, useZen, useZenOn } from "./zen-store";
 
 const now = () => new Date().toISOString();
 
@@ -350,12 +356,16 @@ export function WorkoutScreen({
   const [justTicked, setJustTicked] = useState<string | null>(null);
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
   useMinuteTick();
+  const zen = useZenOn(view.id, view.entries);
+  const zenStarted = useZen().started;
+  const [zenSheet, setZenSheet] = useState(false);
 
   useEffect(() => {
-    if (!pr) return;
+    // Zen has no banner. It waits until you leave.
+    if (!pr || zen) return;
     const t = setTimeout(() => setPr(null), PR_BANNER_MS);
     return () => clearTimeout(t);
-  }, [pr]);
+  }, [pr, zen]);
   // The moment ends for good once its set is unticked, deleted or loses the
   // PR, so a pull that re-completes it never brings the banner back.
   useEffect(() => {
@@ -445,7 +455,9 @@ export function WorkoutScreen({
     view.entries,
     timing && timingEntry
       ? { entryId: timingEntry.id, setId: timing.setId }
-      : focus,
+      : zen
+        ? openFocus(view.entries, focus)
+        : focus,
   );
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
   if (target.entryId !== null && target.entryId !== focus?.entryId)
@@ -551,6 +563,15 @@ export function WorkoutScreen({
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
     if ((await savePad()) && navigation.isFocused()) onLeave();
+  };
+
+  const openZen = async () => {
+    // What you typed or loaded on this screen saves first. A running stopwatch runs on.
+    if (!(await savePad())) return;
+    drafts.flush();
+    lastingDrafts.flush();
+    if (zenStarted) setZen({ picked: { workoutId, on: true } });
+    else setZenSheet(true);
   };
 
   // Finish deletes the planned sets, then shows the summary (spec, "Finish").
@@ -1085,6 +1106,89 @@ export function WorkoutScreen({
     return null;
   })();
 
+  const finishSheet = (
+    <FinishSheet
+      visible={confirming}
+      title={view.title.trim() || "workout"}
+      toDrop={p.toDrop}
+      halfDone={p.halfDone}
+      isPrivate={pickedPrivate ?? view.private}
+      askPrivacy={askingPrivacy}
+      onPrivate={setPickedPrivate}
+      onFinish={finishNow}
+      onCancel={() => setConfirming(false)}
+    />
+  );
+
+  if (zen) {
+    const undo = async () => {
+      const last = lastLogged(view.entries);
+      if (!last) return;
+      const side = lastLoggedSide(asSplit(last.set));
+      await toggle(last.entry, last.set, side);
+      // Back to that set and side, also when the deck had moved on to its drop.
+      setFocus({ entryId: last.entry.id, setId: last.set.id, side });
+    };
+    return (
+      <>
+        {/* A swipe back would leave the workout, not Zen. */}
+        <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
+        <ZenScreen
+          view={view}
+          next={
+            deckEntry && deckSet
+              ? {
+                  entry: deckEntry,
+                  set: onSide(deckSet, target.side),
+                  side: target.side,
+                }
+              : null
+          }
+          exercise={liftExercise}
+          hint={deckHint}
+          hintS={
+            deckEntry
+              ? timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)
+              : null
+          }
+          timedBefore={deckSet !== undefined && wasTimed(deckSet)}
+          rest={rest}
+          restDirection={restDirection}
+          keepRinging={
+            restSettings.keepRinging &&
+            (restSettings.sound || restSettings.vibration)
+          }
+          stopwatch={timing}
+          unit={app.weightUnit}
+          kit={kit}
+          onLog={() => {
+            if (deckEntry && deckSet)
+              void toggle(deckEntry, deckSet, target.side);
+          }}
+          onUndo={() => void undo()}
+          onRest={(timer) => changeRest(workoutId, timer)}
+          onStart={() => deckSet && startTiming(deckSet)}
+          onCancel={() => void stopTiming()}
+          onWeight={async (grams) =>
+            deckSet !== undefined &&
+            write((tx) =>
+              app.actions.setWeight(tx, deckSet.id, grams, target.side),
+            )
+          }
+          onReps={async (reps) =>
+            deckSet !== undefined &&
+            write((tx) =>
+              app.actions.setReps(tx, deckSet.id, reps, target.side),
+            )
+          }
+          onFinish={() => void finish(false)}
+          onLeave={() => setZen({ picked: { workoutId, on: false } })}
+        />
+        {finishSheet}
+      </>
+    );
+  }
+
   return (
     <View
       style={[styles.workout, { paddingTop: insets.top }]}
@@ -1094,7 +1198,7 @@ export function WorkoutScreen({
       onTouchEnd={touchScreen}
       onTouchCancel={touchScreen}
     >
-      <Stack.Screen options={{ headerShown: false }} />
+      <Stack.Screen options={{ headerShown: false, gestureEnabled: true }} />
       <View style={styles.header}>
         <Pressable
           onPress={() => void leave()}
@@ -1144,6 +1248,14 @@ export function WorkoutScreen({
             </Pressable>
           )}
         </View>
+        {p.total > 0 && (
+          <Button
+            label="Zen"
+            kind="plain"
+            accessibilityLabel="Zen mode"
+            onPress={() => void openZen()}
+          />
+        )}
         <Button
           label="Finish"
           haptic="none"
@@ -1424,17 +1536,10 @@ export function WorkoutScreen({
         </View>
       )}
 
-      <FinishSheet
-        visible={confirming}
-        title={view.title.trim() || "workout"}
-        toDrop={p.toDrop}
-        halfDone={p.halfDone}
-        isPrivate={pickedPrivate ?? view.private}
-        askPrivacy={askingPrivacy}
-        onPrivate={setPickedPrivate}
-        onFinish={finishNow}
-        onCancel={() => setConfirming(false)}
-      />
+      {finishSheet}
+      {zenSheet && (
+        <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />
+      )}
       {/* One sheet for every menu, so going from the exercise menu to its
           rest picker swaps content instead of stacking a second Modal, which
           iOS refuses mid-dismissal. */}

@@ -249,7 +249,10 @@ export function RestBar(props: {
 }
 
 const SIDE_LETTERS: Record<SideName, string> = { left: "L", right: "R" };
-const SIDE_NAMES: Record<SideName, string> = { left: "Left", right: "Right" };
+export const SIDE_NAMES: Record<SideName, string> = {
+  left: "Left",
+  right: "Right",
+};
 
 /** The rest of the side you don't do next. Tapping it makes that side the next one. */
 function SmallRest(props: {
