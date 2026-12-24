@@ -41,6 +41,7 @@
       "expo-secure-store",
       "./plugins/withReleaseSigning",
       "./plugins/withGlKeepRules",
+      "./plugins/withApkSizeOptimizations",
       [
         "expo-font",
         {

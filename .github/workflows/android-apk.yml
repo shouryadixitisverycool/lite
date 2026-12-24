@@ -3,6 +3,7 @@ name: android-apk
 # Builds an arm64-v8a Android release APK on ubuntu-latest (x64), since the NDK
 # and Hermes have no linux-arm64 build.
 #
+#   pull_request (mobile/core/patches)  -> build debug-signed release APK and check size limit
 #   push to main (mobile/core/lockfile) -> build APK, upload 14-day artifact
 #   workflow_dispatch                   -> build APK, upload 14-day artifact
 #   tag app-vX.Y.Z[-pre]                -> build APK, upload artifact, publish
@@ -16,11 +17,15 @@ on:
     tags: ["app-v*"]
     branches: [main]
     # GitHub ignores paths for tag pushes, so every app-v* tag runs.
-    paths:
+    paths: &paths
       - "apps/mobile/**"
       - "packages/core/**"
+      - "patches/**"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/android-apk.yml"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -207,7 +212,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: false
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
           cache-cleanup: on-success
 
       - name: Expo prebuild (Android)
@@ -220,12 +225,20 @@ jobs:
       - name: Prepare signing keystore
         id: signing
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          ANDROID_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "Pull request build: signing release APK with debug keystore."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           count=0
           [ -n "$ANDROID_KEYSTORE_BASE64" ] && count=$((count + 1))
           [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && count=$((count + 1))
@@ -319,6 +332,28 @@ jobs:
             exit 1
           fi
 
+          manifest_xml=$("$bt_dir/aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
+          if ! grep -qE 'android:extractNativeLibs\([^)]*\)=false' <<<"$manifest_xml"; then
+            echo "::error::Expected android:extractNativeLibs=false in AndroidManifest.xml."
+            exit 1
+          fi
+
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+            bundle = z.getinfo("assets/index.android.bundle")
+            if bundle.compress_type != zipfile.ZIP_STORED:
+              sys.exit(f"Expected assets/index.android.bundle to be stored uncompressed, got compress_type={bundle.compress_type}")
+            bad_libs = [
+              i.filename
+              for i in z.infolist()
+              if i.filename.startswith("lib/") and i.filename.endswith(".so") and i.compress_type != zipfile.ZIP_STORED
+            ]
+            if bad_libs:
+              sys.exit(f"Expected native libraries to be stored uncompressed, found compressed: {bad_libs}")
+          PY
+
           certs=$("$bt_dir/apksigner" verify --print-certs "$apk")
           echo "$certs"
           if [ "$SIGNING_MODE" = "release" ] && grep -q 'CN=Android Debug' <<<"$certs"; then
@@ -327,13 +362,20 @@ jobs:
           fi
 
           apk_sha256=$(awk '{print $1}' "$dist/${APK_FILENAME}.sha256")
+          apk_bytes=$(stat -c %s "$apk")
           apk_size=$(du -h "$apk" | awk '{print $1}')
+          max_apk_bytes=34500000
+          echo "APK size: $apk_bytes bytes ($apk_size), limit: $max_apk_bytes bytes"
+          if [ "$apk_bytes" -gt "$max_apk_bytes" ]; then
+            echo "::error::Release APK is $apk_bytes bytes, over the $max_apk_bytes byte limit."
+            exit 1
+          fi
           echo "sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
 
           {
             echo "### Android APK"
             echo ""
-            echo "- File: \`$APK_FILENAME\` ($apk_size)"
+            echo "- File: \`$APK_FILENAME\` ($apk_size, $apk_bytes bytes; limit $max_apk_bytes bytes)"
             echo "- Package: \`app.lite\`"
             echo "- ABI: \`arm64-v8a\`"
             echo "- Signing: \`$SIGNING_MODE\`"

@@ -1,5 +1,4 @@
 import { getDocumentAsync } from "expo-document-picker";
-import { File } from "expo-file-system";
 import type { PickedCsv } from "./picked-csv";
 
 export type { PickedCsv } from "./picked-csv";
@@ -35,7 +34,11 @@ export async function pickCsv(): Promise<PickedCsv> {
   const asset = result.canceled ? undefined : result.assets[0];
   if (!asset) return { kind: "canceled" };
   try {
-    const text = await new File(asset.uri).text();
+    const response = await fetch(asset.uri);
+    if (!response.ok) {
+      return { kind: "error", message: `Couldn't read ${asset.name}.` };
+    }
+    const text = await response.text();
     return { kind: "picked", name: asset.name, text };
   } catch {
     return { kind: "error", message: `Couldn't read ${asset.name}.` };
