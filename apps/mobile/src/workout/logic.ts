@@ -1,5 +1,9 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
 
+import { countLogged, groupSets, isDrop } from "@lite/core";
+
+export { countLogged, groupSets, isDrop };
+
 export type WeightReps = {
   weightG: number | null;
   reps: number | null;
@@ -9,20 +13,6 @@ export type WeightReps = {
 type Typed = { type?: string };
 
 export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
-
-/** A drop belongs to the set above it. With none above, it's a set of its own. */
-export const isDrop = (sets: readonly Typed[], index: number) =>
-  index > 0 && sets[index]?.type === "drop";
-
-/** An entry's sets, each with the drops after it. They count as one set and share its number. */
-export function groupSets<S extends Typed>(sets: readonly S[]): S[][] {
-  const groups: S[][] = [];
-  sets.forEach((set, i) => {
-    if (isDrop(sets, i)) groups.at(-1)?.push(set);
-    else groups.push([set]);
-  });
-  return groups;
-}
 
 /**
  * Last time's set to compare the one at `index` with, and its drops: warm-ups
@@ -192,11 +182,6 @@ export function progress(
     toDrop: groups.length - done,
   };
 }
-
-/** How many sets have something logged, each with its drops as one. */
-export const countLogged = (
-  groups: readonly (readonly { completedAt: string | null }[])[],
-): number => groups.filter((g) => g.some((s) => s.completedAt !== null)).length;
 
 const LETTERS: Record<string, string> = {
   warmup: "W",

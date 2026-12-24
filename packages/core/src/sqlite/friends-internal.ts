@@ -13,6 +13,7 @@ import type {
   StoredWorkout,
   StoredWorkoutSet,
 } from "../sync/store.ts";
+import { countLoggedByEntry, countLoggedSets } from "../workout/drops.ts";
 import type { SqlDatabase } from "./driver.ts";
 import type { FriendPrSet, FriendWorkoutSummary } from "./friends.ts";
 import {
@@ -468,13 +469,7 @@ export function buildSummaryFromParts(
   const { workout, entries, sets } = details;
   const exerciseByEntry = new Map(entries.map((e) => [e.id, e.exerciseId]));
   const completed = sets.filter((s) => s.completedAt !== null);
-  const completedCountByEntry = new Map<Uuid, number>();
-  for (const set of completed) {
-    completedCountByEntry.set(
-      set.entryId,
-      (completedCountByEntry.get(set.entryId) ?? 0) + 1,
-    );
-  }
+  const completedCountByEntry = countLoggedByEntry(sets);
 
   const exercises = entries
     .map((e) => ({
@@ -505,7 +500,7 @@ export function buildSummaryFromParts(
     durationMs: Number.isNaN(durationMs) ? null : durationMs,
     exerciseIds: entries.map((e) => e.exerciseId),
     exercises,
-    completedSetCount: completed.length,
+    completedSetCount: countLoggedSets(sets),
     totalVolumeG: computeTotalVolumeG(entries, completed, customInfo),
     primaryMuscles: computePrimaryMuscles(
       exercises.map((e) => e.exerciseId),
