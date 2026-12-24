@@ -267,7 +267,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
-- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph).
+- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
 
