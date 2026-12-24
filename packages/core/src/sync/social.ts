@@ -43,6 +43,9 @@ export async function deleteComment(
  * Hides one of your workouts from friends, or shows it again. Hiding is sent
  * before anything else waiting to sync. To start a workout hidden, pass
  * `private: true` when creating it instead.
+ *
+ * Sharing is sent even if this phone already shows the workout as shared. The
+ * server may have hidden it because of a default this phone hasn't heard of.
  */
 export async function setWorkoutPrivate(
   tx: SyncStoreTx,
@@ -51,7 +54,7 @@ export async function setWorkoutPrivate(
   isPrivate: boolean,
 ): Promise<void> {
   const workout = await tx.getWorkout(workoutId);
-  if (workout?.private === isPrivate) return;
+  if (isPrivate && workout?.private) return;
   await writer.patchWorkout(tx, workoutId, { private: isPrivate });
 }
 

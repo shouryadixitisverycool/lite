@@ -3903,6 +3903,28 @@ describe("active workout", () => {
     expect(isPrivate()).toEqual({ private: 0 });
   });
 
+  // Another phone may have changed the default, so Friends has to be said.
+  it.each([
+    { how: "hold", sent: 1 },
+    { how: "tap", sent: 0 },
+  ])("finishing with a $how sends who can see it $sent times", async (c) => {
+    // Keeps the ops in the outbox.
+    net.server.pushFails = "network";
+    await open();
+    const finish = screen.getByRole("button", { name: "Finish" });
+    if (c.how === "hold") await fireEvent(finish, "longPress");
+    else await fireEvent.press(finish);
+    const sheet = within(screen.getByTestId("finish-sheet"));
+    await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+    await screen.findByRole("button", { name: "Done" });
+    expect(
+      row(
+        `SELECT count(*) AS n FROM outbox
+         WHERE entity = 'workout' AND json_extract(fields_json, '$.private') = 0`,
+      ),
+    ).toEqual({ n: c.sent });
+  });
+
   it("finishes on a tap without asking who can see it", async () => {
     await open();
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));

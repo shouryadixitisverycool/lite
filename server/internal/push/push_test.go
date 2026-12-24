@@ -532,6 +532,15 @@ func TestPrivateWorkouts(t *testing.T) {
 	finish(x)
 	w.want("private to the end", w.after(10*time.Minute))
 
+	// Hidden by the owner's default, by a phone that doesn't say so.
+	w.do(w.alice, op("profile", w.alice.id, fields{"privateByDefault": true}))
+	x = begin(nil)
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.want("private by default", w.after(6*time.Minute))
+	finish(x)
+	w.want("private by default to the end", w.after(10*time.Minute))
+	w.do(w.alice, op("profile", w.alice.id, fields{"privateByDefault": false}))
+
 	// A reaction goes to the owner, who still sees it.
 	x = begin(nil)
 	set := uuid.New()

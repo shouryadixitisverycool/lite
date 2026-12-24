@@ -701,7 +701,9 @@ function readWeekdays(value: unknown): Weekday[] {
 /**
  * Fields that came after protocol 1, by entity, with the version that added
  * them. Older servers reject such a field, so it goes in an op of its own that
- * can wait while the rest syncs. A new field only needs a line here.
+ * can wait while the rest syncs. To add one, add it here and patch it on its
+ * own, also right after a create (see `createRoutine`). If its entity can be
+ * deleted, `deleteRow` has to drop the waiting op too.
  */
 const FIELD_PROTOCOLS: Partial<
   Record<SyncEntity, Readonly<Record<string, number>>>

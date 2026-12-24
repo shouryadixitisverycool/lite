@@ -8,6 +8,7 @@ import {
   SyncEngine,
   type SyncOp,
   type SyncTransport,
+  setWorkoutPrivate,
   type Uuid,
 } from "../index.ts";
 import type { EngineSuiteHarness, EngineSuiteStore } from "./engine.suite.ts";
@@ -26,6 +27,12 @@ const writer = createLocalWriter({ ownerId: SAM, generateId: newId });
 class FakeServer {
   privateByDefault = false;
   offline = false;
+  /** Pulls work, pushes don't. */
+  pushFails = false;
+  /** How often it told a phone what the default is. */
+  toldDefault = 0;
+  /** The next pull answers with a reset, as after a restore from a backup. */
+  resetNext = false;
   seenByFriends = new Set<Uuid>();
   private hidden = new Map<Uuid, boolean>();
   private done = new Set<Uuid>();
@@ -71,6 +78,7 @@ class FakeServer {
   }
 
   private pull(cursor: string | null): PullResponse {
+    if (this.version >= N) this.toldDefault++;
     const profile: PullProfile = {
       id: SAM,
       displayName: "Sam",
@@ -78,6 +86,8 @@ class FakeServer {
       updatedAt: AT,
       ...(this.version >= N ? { privateByDefault: this.privateByDefault } : {}),
     };
+    const reset = this.resetNext;
+    this.resetNext = false;
     return {
       serverTime: AT,
       owners: [
@@ -93,7 +103,7 @@ class FakeServer {
       deleted: [],
       cursor: cursor ?? "c",
       hasMore: false,
-      reset: false,
+      reset,
     };
   }
 
@@ -118,7 +128,7 @@ class FakeServer {
             },
           },
     push: async ({ ops }) => {
-      if (this.offline) return this.down;
+      if (this.offline || this.pushFails) return this.down;
       const results = ops.map((op) => this.apply(op));
       return { ok: true, status: 200, data: { rev: 1, results } };
     },
@@ -262,13 +272,36 @@ export function definePrivateDefaultSuite(harness: EngineSuiteHarness): void {
       }
     });
 
+    it("shares a workout you chose to share on a phone that hasn't heard yet", async () => {
+      const { store, server, sync } = await setup(N);
+      server.privateByDefault = true;
+      const id = await start(store);
+      await store.transaction((tx) => setWorkoutPrivate(tx, writer, id, false));
+      await sync();
+      expect(store.getOutbox()).toEqual([]);
+      expect(server.isPrivate(id)).toBe(false);
+    });
+
     it("keeps a waiting change over what a pull says", async () => {
-      const { store, server, engine } = await setup(N);
-      await engine.runCycle();
+      // Set while the server was too old to take it. Once updated, the server
+      // says Friends in a full pull that comes before the push.
+      const { store, server, engine, sync } = await setup(N - 1);
       await setDefault(store, true);
-      server.offline = true;
-      await engine.runCycle();
+      await sync();
+      server.version = N;
+      server.pushFails = true;
+      engine.noteServerVersion(N);
+      await sync();
+      expect(server.toldDefault).toBeGreaterThan(0);
+      expect(server.privateByDefault).toBe(false);
       expect(await defaultOf(store)).toBe(true);
+
+      const id = await start(store);
+      server.pushFails = false;
+      await sync();
+      expect(server.privateByDefault).toBe(true);
+      expect(server.isPrivate(id)).toBe(true);
+      expect(server.seenByFriends.size).toBe(0);
     });
 
     it("refuses a patch that mixes it with older fields", async () => {
@@ -314,6 +347,15 @@ export function definePrivateDefaultSuite(harness: EngineSuiteHarness): void {
       server.version = N - 1;
       await sync();
       expect(await defaultOf(store)).toBe(true);
+      // Also when it was restored from a backup, which replaces the phone's rows.
+      server.resetNext = true;
+      await sync();
+      expect(server.resetNext).toBe(false);
+      expect(await defaultOf(store)).toBe(true);
+      const id = await start(store);
+      await sync();
+      expect(server.isPrivate(id)).toBe(true);
+      expect(server.seenByFriends.size).toBe(0);
     });
   });
 }

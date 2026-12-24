@@ -414,8 +414,9 @@ export function WorkoutScreen({
     onEnding(true);
     void write(async (tx) => {
       // Before the finish, so hiding it also stops the "finished" alert to friends.
-      if (pickedPrivate !== null)
-        await edits.setPrivate(tx, workoutId, pickedPrivate);
+      // Holding Finish saves what the sheet showed, tapped or not.
+      const choice = pickedPrivate ?? (askingPrivacy ? view.private : null);
+      if (choice !== null) await edits.setPrivate(tx, workoutId, choice);
       await app.actions.finishWorkout(tx, workoutId, now());
     }).then((saved) => {
       if (!saved) {
