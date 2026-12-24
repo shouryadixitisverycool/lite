@@ -332,7 +332,6 @@ ARCHITECTURE.md describes the screen. From the research:
 - One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Recent. It shows three until you tap "Show all".
 - A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
 - A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
-- There is no phone alert for comments.
 
 ## Settings
 
