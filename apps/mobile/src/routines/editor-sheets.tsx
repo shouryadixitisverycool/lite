@@ -120,7 +120,7 @@ export function SetTypeActions({
       title={`${name} · ${which}`}
       onClose={onClose}
       actions={[
-        ...typeActions(number, onPick, set.type),
+        ...typeActions(number, onPick, { current: set.type }),
         { label: "Remove set", destructive: true, onPress: onRemove },
       ]}
     />

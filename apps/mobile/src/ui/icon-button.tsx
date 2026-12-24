@@ -10,6 +10,7 @@ export function IconButton({
   disabled = false,
   color = "muted",
   small = false,
+  haptic = "tap",
   accessibilityHint,
 }: {
   icon: IconName;
@@ -19,12 +20,14 @@ export function IconButton({
   color?: keyof Colors;
   /** 36 wide and tall, with hit slop that keeps the touch target at 48. Leave 12 between two of them. */
   small?: boolean;
+  /** "none" when `onPress` plays its own. */
+  haptic?: "tap" | "none";
   accessibilityHint?: string;
 }) {
   const styles = useStyles();
   return (
     <Pressable
-      haptic="tap"
+      haptic={haptic}
       onPress={onPress}
       disabled={disabled}
       hitSlop={small ? 6 : 0}
