@@ -43,6 +43,7 @@ export const PUSH_CATEGORIES = [
   "friendFinished",
   "friendPr",
   "reaction",
+  "comment",
 ] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 

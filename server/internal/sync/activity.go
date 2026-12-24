@@ -19,14 +19,18 @@ const (
 	ActivityFinished ActivityKind = "friendFinished"
 	ActivityPR       ActivityKind = "friendPr"
 	ActivityReaction ActivityKind = "reaction"
+	ActivityComment  ActivityKind = "comment"
 )
 
 // Activity is one thing that happened, taken from an applied operation.
 type Activity struct {
-	Kind       ActivityKind
-	ActorID    uuid.UUID
-	WorkoutID  uuid.UUID
-	OccurredAt time.Time // the phone's clock
+	Kind      ActivityKind
+	ActorID   uuid.UUID
+	WorkoutID uuid.UUID
+	// SubjectID is what can alert only once: the comment, or the workout for
+	// every other kind.
+	SubjectID  uuid.UUID
+	OccurredAt time.Time // the phone's clock, or the server's for a comment
 }
 
 // ActivitySink receives what a push did, after its transaction commits. It
@@ -41,13 +45,16 @@ type ActivitySink interface {
 // set sends completedAt and prKinds together, correcting one sends the new
 // numbers with prKinds, and a recompute sends prKinds alone.
 type activityLog struct {
-	known map[uuid.UUID]struct{} // workouts that existed before this push
+	known map[uuid.UUID]struct{} // workouts and comments that existed before this push
 	list  []Activity
 }
 
 func newActivityLog(state *pushState) *activityLog {
-	l := &activityLog{known: make(map[uuid.UUID]struct{}, len(state.workouts))}
+	l := &activityLog{known: make(map[uuid.UUID]struct{}, len(state.workouts)+len(state.comments))}
 	for id := range state.workouts {
+		l.known[id] = struct{}{}
+	}
+	for id := range state.comments {
 		l.known[id] = struct{}{}
 	}
 	return l
@@ -59,7 +66,7 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 		return
 	}
 	record := func(kind ActivityKind, workoutID uuid.UUID, at time.Time) {
-		l.list = append(l.list, Activity{Kind: kind, ActorID: userID, WorkoutID: workoutID, OccurredAt: at})
+		l.list = append(l.list, Activity{Kind: kind, ActorID: userID, WorkoutID: workoutID, SubjectID: workoutID, OccurredAt: at})
 	}
 	switch op.entity {
 	case EntityWorkout:
@@ -109,6 +116,16 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 			at = time.Unix(sec, nsec)
 		}
 		record(ActivityReaction, r.workoutID, at)
+	case EntityComment:
+		c := state.comments[op.id]
+		if c == nil || c.targetOwnerID == userID {
+			return
+		}
+		if _, existed := l.known[op.id]; existed {
+			return // the same comment sent again
+		}
+		// The server's time, like the comment's own createdAt.
+		l.list = append(l.list, Activity{Kind: ActivityComment, ActorID: userID, WorkoutID: c.workoutID, SubjectID: c.id, OccurredAt: now})
 	}
 }
 
