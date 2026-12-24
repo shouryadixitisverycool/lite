@@ -58,10 +58,15 @@ beforeEach(async () => {
   mockKvStore.clear();
 });
 
+function Probe() {
+  return <Text>{`background ${useColors().background}`}</Text>;
+}
+
+function Tab() {
+  return <Text>{`room ${useTabBottom()}`}</Text>;
+}
+
 describe("the Appearance screen", () => {
-  function Probe() {
-    return <Text>{`background ${useColors().background}`}</Text>;
-  }
   const open = () =>
     renderRouter(
       {
@@ -123,9 +128,6 @@ describe("the Appearance screen", () => {
 });
 
 describe("the two bottom bars", () => {
-  function Tab() {
-    return <Text>{`room ${useTabBottom()}`}</Text>;
-  }
   const open = (initialUrl = "/") =>
     renderRouter(
       {
