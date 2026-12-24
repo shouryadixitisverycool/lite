@@ -278,12 +278,17 @@ export function WorkoutScreen({
   const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const edits = workoutEdits(app);
   // The open exercise, and the set in it the user picked. Null until the first render.
-  const [focus, setFocus] = useState<Focus>(null);
-  // For a save that ends after you picked something else.
+  const [focus, renderFocus] = useState<Focus>(null);
+  // The same, before the next render: a save can end right after you picked something else.
   const latestFocus = useRef(focus);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestFocus.current = focus;
   }, [focus]);
+  const setFocus = (next: Focus | ((now: Focus) => Focus)) => {
+    latestFocus.current =
+      typeof next === "function" ? next(latestFocus.current) : next;
+    renderFocus(latestFocus.current);
+  };
   // The exercise you added last, once it had its chance to open.
   const [seenNew, setSeenNew] = useState<string | null>(null);
   // Without working 3D, the deck has its flat stepper and bar.
@@ -444,7 +449,7 @@ export function WorkoutScreen({
   );
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
   if (target.entryId !== null && target.entryId !== focus?.entryId)
-    setFocus({ entryId: target.entryId, setId: null });
+    renderFocus({ entryId: target.entryId, setId: null });
   // The side in the deck is the one whose rest you wait for.
   const { entryId: targetEntryId, side: targetSide } = target;
   useEffect(() => {
@@ -455,7 +460,7 @@ export function WorkoutScreen({
   if (newEntry && newEntry.id !== seenNew) {
     setSeenNew(newEntry.id);
     if (target.entryId && isEmpty(target.entryId))
-      setFocus({ entryId: newEntry.id, setId: null });
+      renderFocus({ entryId: newEntry.id, setId: null });
   }
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
@@ -700,8 +705,8 @@ export function WorkoutScreen({
       // and so does the one of its other side.
       if (!saved) return;
       Haptic.tick();
-      for (const s of groupOf(entry, set.id).group)
-        endRestOf(s.id, s.id === set.id ? side : null);
+      endGroupRest(groupOf(entry, set.id).group.filter((s) => s.id !== set.id));
+      endRestOf(set.id, side);
       // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
       setFocus((f) =>
         f && (f.setId || isEmpty(f.entryId))
@@ -1866,7 +1871,7 @@ function ClosedEntry(props: {
             const set = group.find(isLogged) ?? group[0];
             if (!set) return null;
             const i = entry.sets.indexOf(set);
-            const done = group.some(isDone);
+            const done = countDone([group]) > 0;
             return (
               <View
                 key={group[0]?.id}

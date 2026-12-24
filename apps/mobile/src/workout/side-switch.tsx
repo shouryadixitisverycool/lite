@@ -87,20 +87,22 @@ export function SideSwitch(props: {
     );
 
   return (
-    <View style={styles.row} accessibilityRole="radiogroup">
-      {(["left", "right"] as const).map((s) => (
-        <Pressable
-          key={s}
-          onPress={s === side ? undefined : () => props.onPick(s)}
-          hitSlop={SLOP}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: s === side }}
-          accessibilityLabel={spoken(s)}
-          style={[styles.box, s === side && styles.on]}
-        >
-          {letter(s, s === side)}
-        </Pressable>
-      ))}
+    <View style={styles.row}>
+      <View style={styles.row} accessibilityRole="radiogroup">
+        {(["left", "right"] as const).map((s) => (
+          <Pressable
+            key={s}
+            onPress={s === side ? undefined : () => props.onPick(s)}
+            hitSlop={SLOP}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: s === side }}
+            accessibilityLabel={spoken(s)}
+            style={[styles.box, s === side && styles.on]}
+          >
+            {letter(s, s === side)}
+          </Pressable>
+        ))}
+      </View>
       {!isLogged(set) && (
         <Pressable
           onPress={() => props.onChoose("even")}

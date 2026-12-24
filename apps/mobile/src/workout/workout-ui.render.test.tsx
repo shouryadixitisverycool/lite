@@ -95,6 +95,9 @@ let mockSqliteDb: DatabaseSync | null = null;
 // Holds back the read of what a finish reached. A rejected one makes it fail.
 let mockReachedGate: Promise<void> | null = null;
 
+// Holds back the end of a save.
+let mockCommitGate: Promise<void> | null = null;
+
 jest.mock("@lite/core", () => {
   const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
   return {
@@ -112,7 +115,14 @@ jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
     const { fakeExpoDatabase } = require("@/data/fake-expo-database");
-    return fakeExpoDatabase(mockSqliteDb);
+    const fake = fakeExpoDatabase(mockSqliteDb);
+    return {
+      ...fake,
+      execAsync: async (sql: string) => {
+        if (mockCommitGate && /^COMMIT/i.test(sql)) await mockCommitGate;
+        return fake.execAsync(sql);
+      },
+    };
   }),
 }));
 
@@ -4282,6 +4292,109 @@ describe("active workout", () => {
         ).toEqual({ n: 1 }),
       );
       expect(await screen.findByText(/ 0 of 3 sets/)).toBeTruthy();
+    });
+
+    it("rests on when you make the next set a drop with one side still to do", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await waitFor(() =>
+        expect(row("SELECT type FROM sets WHERE id = ?", CURL_2)).toEqual({
+          type: "drop",
+        }),
+      );
+      expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+    });
+
+    it("keeps a side's rest when you untick a drop of its set", async () => {
+      await start();
+      await split();
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await screen.findByText(/ 0 of 2 sets/);
+      const tick = async (name: RegExp, id: Uuid, done: 0 | 1) => {
+        await fireEvent.press(await screen.findByRole("button", { name }));
+        await wait(100);
+        await logDeck();
+        await waitFor(() => expect(stored(id)).toMatchObject({ done }));
+      };
+      const drop = /^Set 1, drop 1, /;
+      await tick(drop, CURL_2, 1);
+      await tick(/^Set 1, right,/, CURL_1, 1);
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+      await tick(drop, CURL_2, 0);
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+    });
+
+    it("leaves a closed exercise's cell empty while a side is still to do", async () => {
+      const today = active();
+      const [entry, next] = today.entries;
+      if (!entry || !next) throw new Error("no entries");
+      entry.exerciseId = CURL;
+      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
+        set(id, i, 20, 8, null),
+      );
+      net.server.workouts = [today];
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(/ 0 of 4 sets/);
+      await split();
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Set 1, drop 1, / }),
+      );
+      await wait(100);
+      await logDeck();
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ done: 1 }));
+      await press(/^Set 1, left,/);
+      await wait(100);
+      await logDeck();
+      await waitFor(() => expect(stored(CURL_1)).toMatchObject({ done: 1 }));
+      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      const closed = await screen.findByRole("button", {
+        name: "Dumbbell Bicep Curl, 0 of 2 sets logged",
+      });
+      const [first, second] = within(closed)
+        .getAllByText("8")
+        .map((t) => StyleSheet.flatten(t.props.style).color);
+      expect(second).toBeDefined();
+      expect(first).toBe(second);
+    });
+
+    it("rests for the side you pick while the last one still saves", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      let land = () => {};
+      mockCommitGate = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      try {
+        await logDeck();
+        const other = screen.getByRole("button", { name: /^Set 2, right,/ });
+        // The save ends before the pick is on screen.
+        await act(async () => {
+          other.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+          land();
+        });
+      } finally {
+        mockCommitGate = null;
+        land();
+      }
+      await screen.findByLabelText("Set 2 of 3, right");
+      expect(alerting()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ side: "left", upNext: false }),
+          expect.objectContaining({ side: "right", upNext: true }),
+        ]),
+      );
     });
 
     it("says in the deck which side it's about", async () => {
