@@ -499,6 +499,31 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       expect(store.getOutbox()).toEqual([]);
     });
 
+    it.each([
+      ["keeps", "without its workout", true],
+      ["drops", "with its workout but not the set", false],
+    ])(
+      "%s a set with waiting ops when a reset comes %s",
+      async (_, __, kept) => {
+        const { server, store, sync, id, logBoth } = await setup(N - 1);
+        await logBoth();
+        await sync();
+        if (kept) server.workout = null;
+        server.sets.delete(id);
+        const { pull } = server.transport;
+        server.transport.pull = async (request, options) => {
+          const page = await pull(request, options);
+          return page.ok
+            ? { ...page, data: { ...page.data, reset: true } }
+            : page;
+        };
+        await sync();
+        if (kept) expect(await setOf(store, id)).toMatchObject(both);
+        else expect(await setOf(store, id)).toBeNull();
+        expect(store.getOutbox().some((op) => op.rowId === id)).toBe(kept);
+      },
+    );
+
     it("lets a rejected op's snapshot delete such a set too", async () => {
       const { server, store, sync, workoutId, entryId, id, logBoth } =
         await setup(N - 1);
