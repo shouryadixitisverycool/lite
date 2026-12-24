@@ -1,8 +1,10 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { AppTabBar } from "@/ui/app-tab-bar";
+import { rereadSystemColors } from "@/ui/appearance";
 import { backIcon } from "@/ui/back-icon";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
@@ -19,6 +21,7 @@ export default function RootLayout() {
   const fontsReady = useAppFonts();
   const scheme = useColorScheme();
   useDocumentColorScheme(scheme, c.background);
+  useEffect(rereadSystemColors, []);
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,

@@ -108,8 +108,9 @@ describe("the appearance", () => {
   });
 
   it("reads the wallpaper again soon after launch when the first read has nothing", async () => {
-    const { useAppearance } = await launch();
+    const { useAppearance, rereadSystemColors } = await launch();
     expect(useAppearance().system).toBeNull();
+    rereadSystemColors();
     wallpaper = "#335577";
     vi.advanceTimersByTime(2000);
     expect(useAppearance().system).not.toBeNull();

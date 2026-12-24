@@ -47,10 +47,7 @@ function refreshSystem(): void {
 refreshSystem();
 // An app that never changed the mode tells the system nothing.
 if (state.mode !== "system") applyMode(state.mode);
-// Android can miss the first read, and says nothing when it has the colours.
-let again: ReturnType<typeof setTimeout> | undefined = state.system
-  ? undefined
-  : setTimeout(refreshSystem, 1500);
+let again: ReturnType<typeof setTimeout> | undefined;
 AppState.addEventListener("change", (s) => {
   if (s !== "active") return;
   // Android forgets it when it makes the activity again, after a new font size for one.
@@ -60,6 +57,13 @@ AppState.addEventListener("change", (s) => {
   clearTimeout(again);
   again = setTimeout(refreshSystem, 1500);
 });
+
+/** For the root layout's effect. Android can miss the first read, and says nothing when it has the colours. */
+export function rereadSystemColors(): (() => void) | undefined {
+  if (state.system) return;
+  const timer = setTimeout(refreshSystem, 1500);
+  return () => clearTimeout(timer);
+}
 
 /** Shows the choice at once, then saves it. Throws when it couldn't be saved, and the choice then lasts until a restart. */
 export function changeAppearance(change: Partial<AppearanceChoice>): void {
