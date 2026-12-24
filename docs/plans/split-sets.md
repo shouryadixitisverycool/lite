@@ -33,7 +33,8 @@ A small "L | R" button splits the set. It becomes two buttons, and the lit one i
 - Next time, the exercise starts split if its last workout ended on a split set. There is no setting to find. The link button joins the set and the later ones again.
 - After you log a side, the deck moves to the other side, on its first set that isn't logged. If that side has none left, it stays on the same side.
 - Tapping L or R picks a side. You can log set 3's left before set 2's right.
-- For an extra set on one side, tap "Add set" and log that side only.
+- For an extra set on one side, add a set and pick "Left only" or "Right only" in its sheet. It's done once that side is. The same choice skips a side you don't want to do.
+- "Last logged" means the later of a set's two times, everywhere the app asks for it.
 - You can't join a set with one side logged. Untick it first.
 
 The row in the list shows both sides with a check for each: "L 20 × 8 ✓  R 18 × 7". A side not logged yet has its hint in grey, from the same side last time.
@@ -48,6 +49,8 @@ The deck closes for a rest only while the side that's up next is resting. After 
 
 - Logging a side replaces that side's own rest and leaves the other's running.
 - Logging an even set, or any set of another exercise, ends both and starts its own, as now.
+- A drop set after a split set holds back the rest only once both sides are done. The first side always starts its rest.
+- Logging any set silences an alert that still rings, as now.
 - Unticking a side ends the rest it started.
 - Finishing the workout ends both.
 
@@ -64,7 +67,9 @@ Each rest gets its own notification: "Left resting" or "Left ready", with the ex
 - Stop and "+1 min" change their own side only.
 - An even set has the one notification it has today.
 
-On the phone's native side, the store and the alarm get a second slot. The phases and the button rules stay as they are. A rest saved by the version before the update stays in the first slot.
+A rest is known by its set and its side. Today the phone's native side has one store, one alarm, one notification and one slot for a button press the app hasn't saved yet. Each of those needs one per side, and so do the Stop and "+1 min" intents, or Stop on the left could stop the right while the app is closed. The phases stay as they are.
+
+A rest that runs during the app update has no side saved. It reads as an even set's rest and still alerts.
 
 ## Storage
 
@@ -72,12 +77,14 @@ On the phone's native side, the store and the alarm get a second slot. The phase
 
 | Field | What it holds |
 |---|---|
-| `side` | `"left"` or `"right"`: which side `weightG`, `reps` and `completedAt` belong to. Null for an even set |
+| `side` | Which side `weightG`, `reps` and `completedAt` belong to: `"left"` or `"right"`, or `"leftOnly"` or `"rightOnly"` for a set with no other side. Null for an even set |
 | `otherWeightG` | The other side's weight |
 | `otherReps` | The other side's reps |
 | `otherCompletedAt` | When you logged the other side. Null when you haven't |
 
-Logging the right first on a set that was planned left first swaps the two. Unticking the first side while the other is done swaps them too. So `completedAt` has a value whenever a side is done.
+Logging the right first on a set that was planned left first swaps the two. Unticking the first side while the other is done swaps them too. So `completedAt` has a value whenever a side is done. It no longer means that the whole set is. Logging, the next set and the watch ask whether a side is still open instead.
+
+One case breaks the rule. An old app's untick clears only `completedAt`, and so can an untick on one phone while another logs the second side. The set then has `otherCompletedAt` alone. One function reads every set, and it reads this one as "the other side is done". The next write to the set and Finish both store it swapped, so an updated app never drops that side. Until then friends don't see the set.
 
 That rule is why I moved away from the earlier `rightWeightG` and `rightReps`. With fixed sides, a set with only its right done would have no `completedAt`. An old app would call it not done, and its Finish would delete it.
 
@@ -95,18 +102,20 @@ I looked at two marked rows again, since each side is now logged on its own:
 
 Two rows are simpler for the rests. One row is simpler for all the places that count sets and add up volume, and there are more of those. An old app's double volume would also show up in friends' totals and records. So I'd keep one row.
 
+A swap is two operations, because the new fields need a newer server. They go out in one push where they fit. A phone that pulls between them shows the wrong numbers on a side until its next pull.
+
 Swapping writes all seven fields. If two phones log different sides of one set while both are offline, the later one can overwrite the earlier. One row can't avoid that without fixed sides, and logging one set on two phones offline should be rare.
 
 ## When a half-done set counts
 
 | Where | A set with one side done |
 |---|---|
-| Progress in the workout | Not done until both sides are |
+| Progress in the workout | Not done until both sides are. A set with only one side is done with that side |
 | Next set, and moving to the next exercise | The open side is still to do |
 | Set counts in history, recaps and achievements | One set, from the first side |
 | Volume | The done side's weight × reps, once |
 | Records | Weight, reps and estimated 1RM from the done side. Checked again when you log the other |
-| What friends see | The done side at once, the other when you log it |
+| What friends see | The done side at once, the other when you log it. The server leaves out the open side's planned weight and reps, as it leaves out planned sets today |
 | Reactions | One target for the set, from the first side |
 
 For a set with both sides done:
@@ -115,11 +124,13 @@ For a set with both sides done:
 - The weight, reps and estimated 1RM records each use the better side. The volume record uses left plus right.
 - Total reps count the higher side, because an even 8 on both sides counts as 8 today.
 
-If the second side brings a record, friends can get the usual alert for it.
+If the second side brings a record, friends can get the usual alert for it. The server has to count the new fields as a change to the set for that. It ignores records that come without one.
 
 ## Finishing with one side done
 
-The set stays, with the side you did. Finish clears the other side's planned numbers. It drops only sets with nothing logged, as now, and its count of dropped sets leaves half-done ones out.
+The set stays, with the side you did, and becomes left only or right only. Finish drops only sets with nothing logged, as now, and its count of dropped sets leaves half-done ones out. When there are half-done sets, it says their open sides are dropped too.
+
+Finish asks whether any side is logged. Today it asks whether any set is done, so a workout of left sets alone would say "Nothing logged yet" and offer only Discard.
 
 A finished set shows one side: "L 20 kg × 8". You can add the other in the set's sheet.
 
@@ -127,14 +138,13 @@ An old app's Finish keeps the set too, because `completedAt` has a value. It lea
 
 ## Watch
 
-There is no watch app in the repo yet, only the phone's side of the protocol. A watch that knows nothing of sides still works:
+There is no watch app in the repo yet, only the phone's side of the protocol. So the first one can be built with sides, and the protocol stays at version 1.
 
-- A half-done set stays in `upcoming`. Its weight and reps are those of the side that's up next.
-- `setDone` logs that side. A command sent twice has the same `msgId`, so it can't log both.
-- `setUndone` undoes the side logged last.
-- `restEndsAt` is the rest of the side that's up next.
-
-New optional fields name the side in `upcoming` and `setDone`, and give the other side's rest end. The watch protocol stays at version 1.
+- A split set stays in `upcoming` while a side is open. Its `side`, weight and reps are those of the side that's up next.
+- `setDone` and `setUndone` name the side for a split set. Without it the phone answers `side_missing` and changes nothing. Otherwise a late tap for the left could log the right with numbers nobody lifted.
+- A tap for a side that's already logged only updates its time, as for a set today.
+- The phone skips a command when it has already applied a newer one for the same set. That check becomes per set and side. Otherwise a right tap that arrives before the left one would lose the left.
+- `restEndsAt` is the rest of the side that's up next. A new optional field has the other side's.
 
 ## Routines
 
@@ -142,20 +152,23 @@ Routines keep their sets inside one `exercises` array. An old app that saves a r
 
 A routine has no first side, because nothing is logged in it. Its sets hold the left.
 
+When you start a routine, its own numbers win, as they do now. If its sets are even and last time ended split, the exercise starts split with the routine's numbers on both sides.
+
 ## Old apps and old servers
 
 | Who is behind | What happens |
 |---|---|
-| Your other phone has an old app | It shows the side you logged first. Editing the set changes that side. Unticking it unticks the whole set. Deleting it deletes both |
+| Your other phone has an old app | It shows the side you logged first. Editing the set changes that side. Unticking it leaves the other side done. If it then finishes the workout, it deletes that set with both sides |
+| Your other phone deletes the set | Both sides go |
 | A friend has an old app | They see the side you logged first, and that side's volume times ×1 or ×2 |
-| An old app copies a split workout | The copy is even, with the first side's numbers. The original is untouched |
+| An old app copies a split workout | The copy is even, with the first side's numbers. The original is untouched. An updated app's copy keeps both sides |
 | An old app recomputes records | It can add or miss a badge on a split set, until an updated app recomputes it |
-| The server is old | The first side syncs. The new fields wait on the phone and go out after the server updates |
+| The server is old | The first side syncs. The new fields wait on the phone and go out after the server updates. A pull without them leaves the phone's own values alone |
 
 - **Server release.** Needed, and it should go first. Nothing is lost if it doesn't.
-- **Protocol.** The fields join `protocolVersion` 5 with #149 and #140, so there is one server release. An older server rejects fields it doesn't know, so they go in an operation of their own that needs version 5. When you log the second side, `prKinds` goes in that operation, or friends would get no alert for its record.
+- **Protocol.** The fields join `protocolVersion` 5 with #149 and #140, so there is one server release. An older server rejects fields it doesn't know, so they go in an operation of their own that needs version 5. When you log the second side, `prKinds` goes in that operation, or friends would get no alert for its record. A later change to `prKinds` takes it out of an operation that still waits, or the old badge would come back when the server updates.
 - **Migration.** 0010 on the server and one on the phone. Both only add nullable or defaulted columns.
-- **Everyone updating first.** Not needed. By the letter of the protocol rules this is a breaking change, because an old app shows a wrong volume without knowing. I'd make the same exception as version 2 did for ×2 and keep `minProtocolVersion` at 1. Raising it would stop sync for everyone who hasn't updated.
+- **Everyone updating first.** Not needed. By the letter of the protocol rules this is a breaking change, because an old app shows a wrong volume without knowing. I'd make the same exception as version 2 did for ×2 and keep `minProtocolVersion` at 1. Raising it would stop sync for everyone who hasn't updated. The one way to lose a logged side is to untick a split set on an old app and finish the workout there.
 
 After updating, an app pulls everything again, so it picks up the sides its old version ignored.
 
