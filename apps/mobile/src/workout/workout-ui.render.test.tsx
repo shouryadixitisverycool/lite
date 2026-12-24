@@ -39,6 +39,7 @@ import {
   DeviceEventEmitter,
   Dimensions,
   ScrollView,
+  StyleSheet,
   Vibration,
 } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
@@ -1286,58 +1287,123 @@ describe("active workout", () => {
     set.mockRestore();
   });
 
-  it("opens the exercise below a finished one, not the one you skipped, also after coming back", async () => {
-    const extra = (n: number, name: string, ...sets: PullSet[]) => ({
-      id: `0193c8a1-0000-7000-8000-0000000000c${n}`,
-      exerciseId: exerciseId(name),
-      position: n,
-      supersetGroup: null,
-      restSeconds: null,
-      notes: null,
-      sets,
-    });
-    net.server.workouts[1]?.entries.push(
-      extra(
-        2,
-        "Dumbbell Shoulder Press",
-        set("0193c8a1-0000-7000-8000-0000000000c5", 0, 20, 10, null),
-      ),
-      extra(
-        3,
-        "EZ-Bar Curl",
-        set("0193c8a1-0000-7000-8000-0000000000c6", 0, 30, 10, null),
-        set("0193c8a1-0000-7000-8000-0000000000c7", 1, 30, 10, null),
-      ),
-    );
-    jest.useFakeTimers({ now: NOW });
-    await renderRouter("./src/app", { initialUrl: "/" });
-    await screen.findByText(/ 1 of 7 sets/);
-    // The bench and the row stay unlogged above it.
-    await press(/^Dumbbell Shoulder Press, 0 of 1/);
-    await screen.findByRole("button", { name: "Weight 20 kg" });
-    await fireEvent.press(
-      screen.getByRole("checkbox", { name: "This set done" }),
-    );
-    expect(
-      await screen.findByRole("button", { name: "EZ-Bar Curl" }),
-    ).toBeTruthy();
-    // Coming back forgets what you tapped, and goes on from the last logged set.
-    await press("Leave workout");
-    await fireEvent.press(await screen.findByTestId("workout-bar"));
-    expect(
-      await screen.findByRole("button", { name: "EZ-Bar Curl" }),
-    ).toBeTruthy();
-    // Nothing is left below, so it's back to the first one with sets to log.
-    for (const label of ["Set 1 of 2", "Set 2 of 2"]) {
-      await screen.findByLabelText(label);
-      await fireEvent.press(
-        screen.getByRole("checkbox", { name: "This set done" }),
+  describe("with more exercises", () => {
+    const PRESS_NAME = "Dumbbell Shoulder Press";
+    const CURL_NAME = "EZ-Bar Curl";
+    const PRESS_1: Uuid = "0193c8a1-0000-7000-8000-0000000000c5";
+    const PRESS_2: Uuid = "0193c8a1-0000-7000-8000-0000000000c6";
+
+    /** The bench and the rows, then two sets each of shoulder press and curls. */
+    const openMore = async () => {
+      const extra = (position: number, name: string, ...ids: Uuid[]) => ({
+        id: `0193c8a1-0000-7000-8000-0000000000c${position}`,
+        exerciseId: exerciseId(name),
+        position,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: ids.map((id, i) => set(id, i, 20, 10, null)),
+      });
+      net.server.workouts[1]?.entries.push(
+        extra(2, PRESS_NAME, PRESS_1, PRESS_2),
+        extra(
+          3,
+          CURL_NAME,
+          "0193c8a1-0000-7000-8000-0000000000c7",
+          "0193c8a1-0000-7000-8000-0000000000c8",
+        ),
       );
-    }
-    expect(
-      await screen.findByRole("button", { name: BENCH_NAME }),
-    ).toBeTruthy();
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(/ 1 of 8 sets/);
+      // The bench and the rows stay unlogged above it.
+      await press(`${PRESS_NAME}, 0 of 2 sets logged`);
+      await screen.findByRole("button", { name: PRESS_NAME });
+    };
+    const tick = (name: string) =>
+      fireEvent.press(screen.getByRole("checkbox", { name }));
+    /** The open exercise's name is a button of its own. */
+    const isOpen = async (name: string, deck: string) => {
+      expect(await screen.findByRole("button", { name })).toBeTruthy();
+      expect(await screen.findByLabelText(deck)).toBeTruthy();
+    };
+
+    it("opens the exercise below a finished one, not the one you skipped, also after coming back", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      // Coming back forgets what you tapped, and goes on from the last logged set.
+      await press("Leave workout");
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      // Nothing is left below, so it's back to the first one with sets to log.
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(BENCH_NAME, "Set 2 of 3");
+    });
+
+    it("moves on after a tick in the list too, but not off a set you still have to log", async () => {
+      await openMore();
+      await press(/^Set 2, 20 × 10/);
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 1 done");
+      await screen.findByText(/ 2 of 8 sets/);
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 2 done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("moves on from a logged set you were looking at", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await press(/^Set 1, 20 × 10/);
+      await isOpen(PRESS_NAME, "Set 1 of 2");
+      await tick("Set 2 done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("keeps an exercise open that you move up", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      await press(`${CURL_NAME} options`);
+      await press(`Move ${CURL_NAME} up`);
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("keeps an exercise open when you untick its only logged set after coming back", async () => {
+      await openMore();
+      db().exec(`UPDATE sets SET completed_at = NULL WHERE id = '${SET_DONE}'`);
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await press("Leave workout");
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 1 done");
+      await screen.findByText(/ 0 of 8 sets/);
+      await isOpen(PRESS_NAME, "Set 1 of 2");
+    });
+  });
+
+  it("keeps each set's check in place and 48 by 48 to the touch when you select it", async () => {
+    await open();
+    const check = () =>
+      StyleSheet.flatten(
+        screen.getByRole("checkbox", { name: "Set 1 done" }).props.style,
+      );
     expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+    const before = check();
+    expect(before).toMatchObject({ width: 48, height: 48 });
+    await press(/^Set 1, .* × /);
+    await screen.findByLabelText("Set 1 of 3");
+    expect(check()).toEqual(before);
   });
 
   it("stays on the exercise you opened while a tick was still saving", async () => {

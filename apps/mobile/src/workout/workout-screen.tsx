@@ -188,7 +188,7 @@ export function WorkoutScreen({
   // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
   const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const edits = workoutEdits(app);
-  // The exercise or set the user picked. Null follows the set logged last.
+  // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, setFocus] = useState<Focus>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
@@ -319,6 +319,9 @@ export function WorkoutScreen({
       ? { entryId: timingEntry.id, setId: timing.setId }
       : focus,
   );
+  // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
+  if (target.entryId !== null && target.entryId !== focus?.entryId)
+    setFocus({ entryId: target.entryId, setId: null });
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
     trouble === "stopped" && view.unsynced > 0
@@ -478,8 +481,8 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
-  // Logs or unlogs a set. Logging starts its rest and may land a PR; from the deck it also moves the deck on.
-  async function toggle(entry: EntryView, set: SetRow, fromDeck: boolean) {
+  // Logs or unlogs a set. Logging starts its rest, may land a PR and moves the deck on.
+  async function toggle(entry: EntryView, set: SetRow) {
     // One write per set at a time, so a quick second tap neither undoes the
     // set nor restarts the rest timer.
     if (toggling.current.has(set.id)) return;
@@ -488,24 +491,29 @@ export function WorkoutScreen({
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
       if (stage.current && !(await stage.current.save())) return;
       if (pad.current?.setId === set.id && !(await pad.current.save())) return;
-      const wasTiming = timing?.setId === set.id;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
-      if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
+      if (
+        timing?.setId === set.id &&
+        stopwatchState(timing, Date.now()).seconds === 0
+      )
+        return;
       // Logging another set moves on too, and starts its rest. Unticking one doesn't.
       if (set.completedAt === null && !(await stopTiming())) return;
-      await toggleNow(entry, set, fromDeck || wasTiming);
+      await toggleNow(entry, set);
     } finally {
       toggling.current.delete(set.id);
     }
   }
 
-  async function toggleNow(entry: EntryView, set: SetRow, fromDeck: boolean) {
+  async function toggleNow(entry: EntryView, set: SetRow) {
     if (set.completedAt !== null) {
       const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
       // Its rest goes with it. The rest after a later set stays.
       if (!saved) return;
       Haptic.tick();
       endRestOf(set.id);
+      // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
+      setFocus((f) => (f?.setId ? f : { entryId: entry.id, setId: null }));
       return;
     }
     const out: { earned: PrKind[] | null } = { earned: null };
@@ -541,12 +549,13 @@ export function WorkoutScreen({
         seq: prSeq.current,
       });
     }
-    // Once the deck has moved on, it doesn't go back to what you picked before.
-    // What you picked while this saved stays.
+    // The deck moves on. What you picked while this saved stays, and so does
+    // another set of this exercise that you still have to log.
+    const waiting = entry.sets.some(
+      (s) => s.id === focus?.setId && s.id !== set.id && s.completedAt === null,
+    );
     setFocus((f) =>
-      f &&
-      (f === focus || f.setId === set.id) &&
-      (fromDeck || f.entryId !== entry.id)
+      f && (f === focus || f.setId === set.id) && !waiting
         ? { entryId: entry.id, setId: null }
         : f,
     );
@@ -856,7 +865,7 @@ export function WorkoutScreen({
                     setNoteFor((f) => (f?.entryId === entry.id ? null : f));
                 }}
                 onPick={(setId) => void pick({ entryId: entry.id, setId })}
-                onToggle={(set) => void toggle(entry, set, false)}
+                onToggle={(set) => void toggle(entry, set)}
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
                   Haptic.tap();
@@ -916,7 +925,7 @@ export function WorkoutScreen({
             write={write}
             onStart={() => startTiming(deckSet.id)}
             onStop={() => void stopTiming()}
-            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onToggle={() => void toggle(deckEntry, deckSet)}
             onPadPhase={setPadPhase}
           />
         )}
@@ -960,7 +969,7 @@ export function WorkoutScreen({
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
-            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onToggle={() => void toggle(deckEntry, deckSet)}
             onPadPhase={setPadPhase}
           />
         )}
