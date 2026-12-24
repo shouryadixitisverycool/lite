@@ -1055,13 +1055,14 @@ export async function startWorkoutFromRoutine(
       exerciseId: exercise.exerciseId,
     });
     const rights = rightsByEntry[entryPos] ?? [];
+    const splittable = await canHaveSides(tx, exercise.exerciseId);
     const splitLastTime =
+      splittable &&
       !plannedSplits.has(exercise.exerciseId) &&
       (await readLastSetWasSplit(db, {
         ownerId,
         exerciseId: exercise.exerciseId,
-      })) &&
-      (await canHaveSides(tx, exercise.exerciseId));
+      }));
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -1076,9 +1077,9 @@ export async function startWorkoutFromRoutine(
     for (let setPos = 0; setPos < exercise.sets.length; setPos++) {
       const plannedSet = exercise.sets[setPos];
       if (!plannedSet) continue;
-      // A drop starts even, whatever the set before it is.
+      // Drops, timed and distance sets start even, whatever the routine or the last workout has.
       const right =
-        plannedSet.type === "drop"
+        !splittable || plannedSet.type === "drop"
           ? null
           : (rights[setPos] ?? (splitLastTime ? plannedSet : null));
       await writer.createSet(tx, nextId(), {

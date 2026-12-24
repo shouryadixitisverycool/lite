@@ -687,18 +687,72 @@ describe("sets that stay even", () => {
     expect(await wasSplit()).toBe(true);
   });
 
+  const createSledPush = async (store: SyncStore) => {
+    const id = nextId();
+    await store.transaction((tx) =>
+      sam.createCustomExercise(tx, id, {
+        name: "Sled push",
+        kind: "distanceDuration",
+        equipment: "other",
+        primaryMuscles: ["quadriceps"],
+        secondaryMuscles: [],
+      } as never),
+    );
+    return id;
+  };
+
+  it("starts timed and distance sets even though the routine has a right side for them", async () => {
+    const { db, store } = await openSqlite();
+    const exerciseIds = [
+      libraryExerciseId("Plank"),
+      await createSledPush(store),
+      CURL,
+    ];
+    const routineId = nextId();
+    const workoutId = nextId();
+    const set = { weightG: 20_000, reps: 8 };
+    await store.transaction(async (tx) => {
+      await createRoutine(tx, sam, db, {
+        ownerId: SAM,
+        routineId,
+        name: "Mixed",
+        exercises: exerciseIds.map((exerciseId) => ({
+          exerciseId,
+          supersetGroup: null,
+          restSeconds: null,
+          notes: null,
+          sets: [{ ...set, type: "normal", durationS: 30, distanceM: null }],
+        })),
+        rightSides: exerciseIds.map((exerciseId) => ({
+          ...set,
+          exerciseId,
+          setNumber: 1,
+          rightWeightG: 17_500,
+          rightReps: 6,
+        })),
+      });
+      await startWorkoutFromRoutine(tx, sam, db, {
+        ownerId: SAM,
+        routineId,
+        workoutId,
+        startedAt: at(19, 0),
+        nextId,
+      });
+    });
+    const entries = await store.transaction((tx) =>
+      tx.listEntriesByWorkout(workoutId),
+    );
+    const sets = await setsOf(store, workoutId);
+    const sideOf = (exerciseId: Uuid) => {
+      const entry = entries.find((e) => e.exerciseId === exerciseId);
+      return sets.find((s) => s.entryId === entry?.id)?.side;
+    };
+    expect(exerciseIds.map(sideOf)).toEqual([null, null, "left"]);
+  });
+
   it("refuses to split a timed or distance set", async () => {
     await onBothStores(async (store, db) => {
-      const custom = nextId();
-      await store.transaction((tx) =>
-        sam.createCustomExercise(tx, custom, {
-          name: "Sled push",
-          kind: "distanceDuration",
-          equipment: "other",
-          primaryMuscles: ["quadriceps"],
-          secondaryMuscles: [],
-        } as never),
-      );
+      const custom = await createSledPush(store);
       for (const exerciseId of [libraryExerciseId("Plank"), custom]) {
         const w = await log(store, sam, 5, exerciseId, [PLANNED], {
           open: true,
