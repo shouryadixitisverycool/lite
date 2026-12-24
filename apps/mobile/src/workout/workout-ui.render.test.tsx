@@ -6033,6 +6033,12 @@ describe("active workout", () => {
       // Heavier than the set before it, so there's something to load.
       bench().sets[2] = set(SET_EMPTY, 2, 95, 5, null);
     });
+    // React Native's own mock, which restoreAllMocks leaves as the test set it.
+    afterEach(() => {
+      jest
+        .mocked(AccessibilityInfo.isScreenReaderEnabled)
+        .mockResolvedValue(false);
+    });
 
     it("opens from its sheet the first time, and in one tap after that", async () => {
       await open();
@@ -6505,10 +6511,15 @@ describe("active workout", () => {
         [
           "not before Ready with a screen reader, which gets no accent",
           "light-content",
-          () =>
+          () => {
+            // With Remove animations on as well, the icons would wait anyway.
             jest
-              .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
-              .mockResolvedValue(true),
+              .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+              .mockResolvedValue(false);
+            jest
+              .mocked(AccessibilityInfo.isScreenReaderEnabled)
+              .mockResolvedValue(true);
+          },
         ],
       ])("change in a rest %s", async (_, near, setUp) => {
         setUp();
