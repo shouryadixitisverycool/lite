@@ -117,24 +117,6 @@ const row = (id: string, completed: boolean) => ({
 });
 
 describe("progress", () => {
-  it("makes the first incomplete set, in entry then set order, the current row", () => {
-    const entries = [
-      { sets: [row("a1", true), row("a2", true)] },
-      { sets: [row("b1", true), row("b2", false), row("b3", false)] },
-    ];
-    expect(progress(entries).currentSetId).toBe("b2");
-  });
-
-  it("skips a set left incomplete earlier, so the current row is the first one still open", () => {
-    const entries = [{ sets: [row("a1", false), row("a2", true)] }];
-    expect(progress(entries).currentSetId).toBe("a1");
-  });
-
-  it("has no current row when every set is done or there are none", () => {
-    expect(progress([{ sets: [row("a1", true)] }]).currentSetId).toBeNull();
-    expect(progress([]).currentSetId).toBeNull();
-  });
-
   it("counts done sets, all sets, and the incomplete sets finishing drops", () => {
     const entries = [
       { sets: [row("a1", true), row("a2", false)] },
@@ -217,54 +199,105 @@ describe("lastTimeLabel", () => {
 });
 
 describe("deckTarget", () => {
-  const set = (id: string, logged: boolean) => ({
+  /** An exercise with a set per time, null for an unlogged one. */
+  const entry = (id: string, ...times: (string | null)[]) => ({
     id,
-    completedAt: logged ? "t" : null,
+    sets: times.map((completedAt, i) => ({
+      id: `${id}${i + 1}`,
+      completedAt,
+    })),
   });
-  const entries = [
-    { id: "a", sets: [set("a1", true), set("a2", false)] },
-    { id: "b", sets: [set("b1", true)] },
-    { id: "c", sets: [] },
-  ];
 
-  it("follows the current set with nothing picked", () => {
-    expect(deckTarget(entries, null, "a2")).toEqual({
-      entryId: "a",
-      setId: "a2",
-    });
+  it("starts at the first set", () => {
+    const entries = [entry("a", null, null), entry("b", null)];
+    expect(deckTarget(entries, null)).toEqual({ entryId: "a", setId: "a1" });
   });
 
   it("keeps a picked set, even a logged one", () => {
-    expect(deckTarget(entries, { entryId: "b", setId: "b1" }, "a2")).toEqual({
+    const entries = [entry("a", "1", null), entry("b", "2")];
+    expect(deckTarget(entries, { entryId: "b", setId: "b1" })).toEqual({
       entryId: "b",
       setId: "b1",
     });
   });
 
-  it("moves on to the current set once a picked exercise is all logged", () => {
-    expect(deckTarget(entries, { entryId: "b", setId: null }, "a2")).toEqual({
-      entryId: "a",
-      setId: "a2",
+  it("opens the first unlogged set of a picked exercise", () => {
+    const entries = [entry("a", "1", null), entry("b", "2", null, null)];
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
+      entryId: "b",
+      setId: "b2",
+    });
+  });
+
+  it("goes on below a finished exercise, not back to a skipped one", () => {
+    const entries = [
+      entry("a", null, null),
+      entry("b", "1", "2"),
+      entry("c", null),
+    ];
+    const c1 = { entryId: "c", setId: "c1" };
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual(c1);
+    // The same after reopening the workout, when nothing is picked.
+    expect(deckTarget(entries, null)).toEqual(c1);
+  });
+
+  it("passes finished and empty exercises on the way down", () => {
+    const entries = [
+      entry("a", null),
+      entry("b", "2"),
+      entry("c", "1"),
+      entry("d"),
+      entry("e", null),
+    ];
+    expect(deckTarget(entries, { entryId: "b", setId: null })).toEqual({
+      entryId: "e",
+      setId: "e1",
+    });
+  });
+
+  it("goes back to the first skipped exercise when nothing is left below", () => {
+    const entries = [
+      entry("a", "1"),
+      entry("b", "2", null),
+      entry("c", null),
+      entry("d", "3"),
+    ];
+    const b2 = { entryId: "b", setId: "b2" };
+    expect(deckTarget(entries, { entryId: "d", setId: null })).toEqual(b2);
+    expect(deckTarget(entries, null)).toEqual(b2);
+  });
+
+  it("stays in a half-done exercise after reopening, with one skipped above", () => {
+    const entries = [entry("a", null), entry("b", "1", null), entry("c", null)];
+    expect(deckTarget(entries, null)).toEqual({ entryId: "b", setId: "b2" });
+  });
+
+  it("goes on from the last logged set when the picked exercise is gone", () => {
+    const entries = [entry("a", null), entry("b", "1"), entry("c", null)];
+    expect(deckTarget(entries, { entryId: "x", setId: null })).toEqual({
+      entryId: "c",
+      setId: "c1",
     });
   });
 
   it("stays on the exercise you logged last once every set is done", () => {
-    const at = (id: string, completedAt: string) => ({ id, completedAt });
-    const done = [
-      { id: "a", sets: [at("a1", "1"), at("a2", "4")] },
-      { id: "b", sets: [at("b1", "2"), at("b2", "3")] },
-    ];
-    expect(deckTarget(done, null, null)).toEqual({ entryId: "a", setId: null });
-    expect(deckTarget(done, { entryId: "b", setId: null }, null)).toEqual({
+    const done = [entry("a", "1", "4"), entry("b", "2", "3")];
+    expect(deckTarget(done, null)).toEqual({ entryId: "a", setId: null });
+    expect(deckTarget(done, { entryId: "b", setId: null })).toEqual({
       entryId: "b",
       setId: null,
     });
   });
 
   it("opens a picked exercise with no sets", () => {
-    expect(deckTarget(entries, { entryId: "c", setId: null }, "a2")).toEqual({
+    const entries = [entry("a", "1", null), entry("c")];
+    expect(deckTarget(entries, { entryId: "c", setId: null })).toEqual({
       entryId: "c",
       setId: null,
     });
+  });
+
+  it("has nothing to open in an empty workout", () => {
+    expect(deckTarget([], null)).toEqual({ entryId: null, setId: null });
   });
 });

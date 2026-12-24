@@ -583,7 +583,10 @@ describe("active workout", () => {
       ).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
 
-    // A rest from the exercise's menu, remembered on the phone.
+    // The bench stays open where it went. A rest from the exercise's menu, remembered on the phone.
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
@@ -1281,6 +1284,60 @@ describe("active workout", () => {
     await waitFor(() => expect(drawn()).toContain("bar"));
     expect(drawn()).not.toContain("dumbbell");
     set.mockRestore();
+  });
+
+  it("opens the exercise below a finished one, not the one you skipped, also after coming back", async () => {
+    const extra = (n: number, name: string, ...sets: PullSet[]) => ({
+      id: `0193c8a1-0000-7000-8000-0000000000c${n}`,
+      exerciseId: exerciseId(name),
+      position: n,
+      supersetGroup: null,
+      restSeconds: null,
+      notes: null,
+      sets,
+    });
+    net.server.workouts[1]?.entries.push(
+      extra(
+        2,
+        "Dumbbell Shoulder Press",
+        set("0193c8a1-0000-7000-8000-0000000000c5", 0, 20, 10, null),
+      ),
+      extra(
+        3,
+        "EZ-Bar Curl",
+        set("0193c8a1-0000-7000-8000-0000000000c6", 0, 30, 10, null),
+        set("0193c8a1-0000-7000-8000-0000000000c7", 1, 30, 10, null),
+      ),
+    );
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    await screen.findByText(/ 1 of 7 sets/);
+    // The bench and the row stay unlogged above it.
+    await press(/^Dumbbell Shoulder Press, 0 of 1/);
+    await screen.findByRole("button", { name: "Weight 20 kg" });
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "EZ-Bar Curl" }),
+    ).toBeTruthy();
+    // Coming back forgets what you tapped, and goes on from the last logged set.
+    await press("Leave workout");
+    await fireEvent.press(await screen.findByTestId("workout-bar"));
+    expect(
+      await screen.findByRole("button", { name: "EZ-Bar Curl" }),
+    ).toBeTruthy();
+    // Nothing is left below, so it's back to the first one with sets to log.
+    for (const label of ["Set 1 of 2", "Set 2 of 2"]) {
+      await screen.findByLabelText(label);
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "This set done" }),
+      );
+    }
+    expect(
+      await screen.findByRole("button", { name: BENCH_NAME }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
   });
 
   it("stays on the exercise you opened while a tick was still saving", async () => {
@@ -2851,6 +2908,8 @@ describe("active workout", () => {
         set("0193c8a1-0000-7000-8000-0000000000f6", 2, null, null, null),
       ];
       await open();
+      // The last logged set is in the rows, so that's what's open.
+      await press("Side Bridge, 0 of 1 sets logged");
       expect(
         await screen.findByRole("button", { name: "Time 0 seconds" }),
       ).toBeTruthy();

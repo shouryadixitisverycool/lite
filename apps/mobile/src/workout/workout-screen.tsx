@@ -188,7 +188,7 @@ export function WorkoutScreen({
   // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
   const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const edits = workoutEdits(app);
-  // The exercise or set the user picked. Null follows the current set.
+  // The exercise or set the user picked. Null follows the set logged last.
   const [focus, setFocus] = useState<Focus>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
@@ -318,7 +318,6 @@ export function WorkoutScreen({
     timing && timingEntry
       ? { entryId: timingEntry.id, setId: timing.setId }
       : focus,
-    p.currentSetId,
   );
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
@@ -1504,10 +1503,9 @@ function SetRowView(props: {
   const pr = done && set.prKinds.length > 0;
   const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View
-      style={[styles.setRow, props.inDeck && styles.inDeck]}
-      onLayout={props.onLayout}
-    >
+    <View style={styles.setRow} onLayout={props.onLayout}>
+      {/* Over the row, so selecting a set moves nothing in it. */}
+      {props.inDeck && <View pointerEvents="none" style={styles.inDeck} />}
       <Pressable
         haptic="tap"
         onPress={props.onMenu}
@@ -1544,13 +1542,20 @@ function SetRowView(props: {
       </Pressable>
       <Pop when={done && props.justTicked}>
         <Pressable
-          style={[styles.check, done ? styles.checkDone : styles.checkTodo]}
+          style={styles.check}
           onPress={props.onToggle}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Icon name="check" color={done ? "onAccent" : "faint"} />
+          <View
+            style={[
+              styles.checkBox,
+              done ? styles.checkDone : styles.checkTodo,
+            ]}
+          >
+            <Icon name="check" color={done ? "onAccent" : "faint"} />
+          </View>
         </Pressable>
       </Pop>
     </View>
@@ -2212,17 +2217,22 @@ const useStyles = themedStyles((c, dark) => ({
     height: 52,
     flexDirection: "row",
     alignItems: "center",
-    paddingRight: 16,
+    // The box ends 16 from the edge, like the rest of the list.
+    paddingRight: 12,
   },
+  // 4 clear of the check box at the top, bottom and right, with corners that follow the box's.
   inDeck: {
-    marginHorizontal: 4,
-    paddingRight: 10,
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 10,
+    right: 10,
     borderWidth: 2,
     borderColor: c.primary,
-    borderRadius: 8,
+    borderRadius: 14,
   },
   setLabel: {
-    width: 40,
+    width: 48,
     alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",
@@ -2237,9 +2247,16 @@ const useStyles = themedStyles((c, dark) => ({
   },
   value: { minWidth: 92 },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
+  // What a finger can hit. The box inside is what you see.
   check: {
     width: 48,
     height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkBox: {
+    width: 40,
+    height: 40,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
