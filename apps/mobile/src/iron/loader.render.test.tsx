@@ -326,6 +326,42 @@ describe("loading a bar", () => {
       Math.floor((298 - 16) / step + 4)
     ] as number;
     expect(onLive.mock.lastCall).toEqual([20_000 + plate * 2000]);
+    // Other plates start at the left again, in 3D and under the finger.
+    await act(async () => {
+      setSize("kg", "plates", 50, false);
+    });
+    tray = button("Add 25 kg each side").parent;
+    while (tray && !tray.props.onMoveShouldSetResponder) tray = tray.parent;
+    const now = tray?.props as typeof drag;
+    now.onStartShouldSetResponderCapture?.(touch(300, 270));
+    onLive.mockClear();
+    await act(async () => {
+      now.onResponderGrant?.(touch(298, 230));
+      now.onResponderMove?.(touch(290, 120));
+      now.onResponderRelease?.(touch(290, 120));
+    });
+    const next = [25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5][
+      Math.floor((298 - 16) / trayFit(10, BOX).step)
+    ] as number;
+    expect(onLive.mock.lastCall).toEqual([20_000 + (plate + next) * 2000]);
+  });
+
+  it("remembers the bar when the plates come back to the saved weight", async () => {
+    const onWeight = jest.fn(async () => true);
+    const view = await render(<Bar grams={22_500} onWeight={onWeight} />);
+    const lighter = () =>
+      fireEvent(screen.getByLabelText("Weight"), "accessibilityAction", {
+        nativeEvent: { actionName: "decrement" },
+      });
+    await lighter();
+    await lighter();
+    await press("Add 2.5 kg each side");
+    expect(button("15 kg bar")).toBeTruthy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(onWeight).not.toHaveBeenCalled();
+    await view.rerender(<Bar grams={60_000} id="next" />);
+    await view.rerender(<Bar grams={22_500} id="set" />);
+    expect(button("15 kg bar")).toBeTruthy();
   });
 
   it("keeps the last of each", () => {

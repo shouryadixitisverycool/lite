@@ -235,8 +235,10 @@ export function useLoader(p: LoaderProps) {
     [shape, unit, p.ownGrams, typed],
   );
   const shelf = useShelf(shape, unit, sizes, total);
-  /** How far a tray with too many plates to fit has slid. */
-  const [tray] = useState(() => new Slider(0));
+  const trayPlates = rig.kind === "bar" ? rig.plates.join(" ") : "";
+  /** How far a tray with too many plates to fit has slid. Other plates start it over. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tray for new plates
+  const tray = useMemo(() => new Slider(0), [trayPlates]);
 
   // A plate you put on clicks when it lands. The ones already there when a
   // set opens, or that a sync brought, land silently.
