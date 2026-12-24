@@ -13,6 +13,7 @@ export function Button({
   disabled = false,
   haptic = "tap",
   accessibilityLabel,
+  maxFontSizeMultiplier,
 }: {
   label: string;
   onPress: () => void;
@@ -22,6 +23,8 @@ export function Button({
   /** `none` when it only opens a screen, or when its result has its own haptic. */
   haptic?: PressHaptic;
   accessibilityLabel?: string;
+  /** Only where a longer label would push something more important away. */
+  maxFontSizeMultiplier?: number;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -46,6 +49,7 @@ export function Button({
         <ActivityIndicator color={kind === "primary" ? c.onAccent : c.text} />
       ) : (
         <Text
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
           style={[
             styles.text,
             kind === "primary" && styles.primaryText,

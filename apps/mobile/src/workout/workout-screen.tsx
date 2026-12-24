@@ -21,11 +21,13 @@ import {
   type Ref,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
 } from "react";
 import {
+  type GestureResponderEvent,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   Modal,
@@ -52,7 +54,7 @@ import {
   SET_TYPE_LABELS,
   SET_TYPES,
 } from "@/history/logic";
-import { rigFor, usesRack } from "@/iron/load";
+import { rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
@@ -651,12 +653,20 @@ export function WorkoutScreen({
     rigFor(lift.equipment, app.weightUnit, lift.kind).kind !== "body";
   const stageView = useStageView({
     entryId: lift?.entryId ?? null,
-    swaps,
-    restSetId: restingEntryId === lift?.entryId ? restSetId : null,
-    endsAt: rest?.endsAt ?? null,
-    racks: lift !== null && usesRack(lift.name, lift.equipment),
+    swaps: in3D && swaps,
+    closes: deckSet !== undefined && !deckTimed,
+    rest,
+    restingHere: restingEntryId !== null && restingEntryId === lift?.entryId,
     busy: padPhase !== "closed",
   });
+  const deckClosed = stageView.show === "closed";
+  const { deckGrows } = added;
+  // A closing deck gives the list room, so nothing goes out of view.
+  useLayoutEffect(() => {
+    if (!deckClosed || padPhase !== "closed") deckGrows();
+  }, [deckClosed, padPhase, deckGrows]);
+  const touchScreen = (e: GestureResponderEvent) =>
+    stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
   const deleteSet = (set: SetRow) => {
     const others = (
@@ -758,7 +768,14 @@ export function WorkoutScreen({
   })();
 
   return (
-    <View style={[styles.workout, { paddingTop: insets.top }]}>
+    <View
+      style={[styles.workout, { paddingTop: insets.top }]}
+      onTouchStart={(e) =>
+        stageView.touchScreen(true, e.nativeEvent.touches.length === 1)
+      }
+      onTouchEnd={touchScreen}
+      onTouchCancel={touchScreen}
+    >
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
         <Pressable
@@ -825,6 +842,8 @@ export function WorkoutScreen({
       <KeyboardAvoidingView style={styles.grow} behavior="padding">
         <ScrollView
           {...added.list}
+          onScrollBeginDrag={() => stageView.dragScreen(true)}
+          onScrollEndDrag={() => stageView.dragScreen(false)}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
@@ -987,7 +1006,7 @@ export function WorkoutScreen({
                 e.sets.some((s) => s.id === id && s.completedAt !== null),
               )
             }
-            hidden={padOpen && !roomForBoth}
+            hidden={deckClosed || (padOpen && !roomForBoth)}
             padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
             onLive={showLiveWeight}
@@ -1010,7 +1029,8 @@ export function WorkoutScreen({
             set={deckSet}
             hint={deckHint}
             in3D={in3D}
-            view={in3D && swaps ? stageView : null}
+            view={stageView}
+            swaps={in3D && swaps}
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
@@ -1772,6 +1792,7 @@ function SetMarks({ entry, setId }: { entry: EntryView; setId: Uuid }) {
 }
 
 function BigCheck(props: {
+  small?: boolean;
   done: boolean;
   justTicked: boolean;
   disabled: boolean;
@@ -1784,6 +1805,7 @@ function BigCheck(props: {
       <Pressable
         style={[
           styles.bigCheck,
+          props.small && styles.smallCheck,
           done && styles.checkDone,
           disabled && styles.disabled,
         ]}
@@ -1818,8 +1840,9 @@ function Deck(props: {
   set: SetRow;
   hint: WeightReps | null;
   in3D: boolean;
-  /** Set when the 3D area has both a weight and you to show. */
-  view: StageView | null;
+  view: StageView;
+  /** The 3D area has both a weight and you to show. */
+  swaps: boolean;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
@@ -1828,7 +1851,14 @@ function Deck(props: {
   onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, hint, write, in3D } = props;
+  const { app, set, hint, write, in3D, view } = props;
+  const { letGo } = view;
+  // The next set gets a deck of its own.
+  useEffect(() => letGo, [letGo]);
+  // One row: the numbers, a button for the rest of the deck, and the check.
+  const small = view.show === "closed";
+  // Without the stepper and the rep counts, a number only has the pad.
+  const direct = in3D || small;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
   // The stepper's weight while dragging, before it commits.
@@ -1859,8 +1889,8 @@ function Deck(props: {
       closePad();
       setField(f);
       // In 3D the pad moves on to the other number.
-      if (in3D && f !== field) setPad(open);
-    } else if (in3D || f === field) {
+      if (direct && f !== field) setPad(open);
+    } else if (direct || f === field) {
       Haptic.tap();
       setField(f);
       setPad(open);
@@ -1926,54 +1956,76 @@ function Deck(props: {
         ? "–"
         : String(value);
 
-  // In 3D both are always editable, so a number stands out only while you type it.
-  const selected = in3D && !pad ? null : field;
+  // With both always editable, a number stands out only while you type it.
+  const selected = direct && !pad ? null : field;
+  const opener = (
+    <Pressable
+      haptic="tick"
+      onPress={view.swap}
+      accessibilityRole="button"
+      accessibilityLabel={small ? "Show more controls" : "Show fewer controls"}
+      hitSlop={small ? undefined : { top: 10, bottom: 6, left: 4, right: 16 }}
+      style={small ? styles.opener : [styles.swap, styles.closer]}
+    >
+      <Icon
+        name={small ? "keyboard_arrow_up" : "keyboard_arrow_down"}
+        color="muted"
+      />
+    </Pressable>
+  );
 
   return (
     <View>
-      <View style={props.view && styles.marksBesideSwap}>
-        <SetMarks entry={props.entry} setId={set.id} />
-      </View>
-      {props.view && !pad && (
+      {!small && (
+        <View style={(view.canClose || props.swaps) && styles.marksBesideSwap}>
+          <SetMarks entry={props.entry} setId={set.id} />
+        </View>
+      )}
+      {!small && !pad && view.canClose && opener}
+      {!small && !pad && !view.canClose && props.swaps && (
         <Pressable
           haptic="tick"
-          onPress={props.view.swap}
+          onPress={view.swap}
           hitSlop={{ top: 10, bottom: 6, left: 12, right: 16 }}
           accessibilityRole="button"
           accessibilityLabel={
-            props.view.figure ? "Show the weight" : "Show the muscles"
+            view.show === "figure" ? "Show the weight" : "Show the muscles"
           }
           style={styles.swap}
         >
           <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
-            {props.view.figure ? "Weight" : "Muscles"}
+            {view.show === "figure" ? "Weight" : "Muscles"}
           </Text>
         </Pressable>
       )}
-      <View style={styles.readout}>
+      <View style={[styles.readout, small && styles.readoutSmall]}>
         <Pressable
           feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
           accessibilityLabel={`Weight ${shown("weight", shownWeight)} ${unit}`}
           accessibilityHint={
-            in3D || field === "weight"
+            direct || field === "weight"
               ? "Opens the number pad"
               : "Edits the weight"
           }
-          style={[styles.field, selected === "weight" && styles.fieldOn]}
+          style={[
+            styles.field,
+            small && styles.fieldSmall,
+            selected === "weight" && styles.fieldOn,
+          ]}
         >
           <Text
             role="readout"
-            style={styles.readoutText}
+            style={[styles.readoutText, small && styles.readoutTextSmall]}
             numberOfLines={1}
             adjustsFontSizeToFit
           >
             {shown("weight", shownWeight)}
           </Text>
         </Pressable>
-        <Text style={styles.unit}>{unit}</Text>
-        <Text style={styles.times}>×</Text>
+        <Text style={[styles.unit, small && styles.unitSmall]}>{unit}</Text>
+        <Text style={[styles.times, small && styles.timesSmall]}>×</Text>
         <Pressable
           feedback="dim"
           onPress={() => press("reps")}
@@ -1983,13 +2035,19 @@ function Deck(props: {
             in3D ? `Reps ${shown("reps", reps)}` : `${shown("reps", reps)} reps`
           }
           accessibilityHint={
-            in3D || field === "reps" ? "Opens the number pad" : "Edits the reps"
+            direct || field === "reps"
+              ? "Opens the number pad"
+              : "Edits the reps"
           }
-          style={[styles.field, selected === "reps" && styles.fieldOn]}
+          style={[
+            styles.field,
+            small && styles.fieldSmall,
+            selected === "reps" && styles.fieldOn,
+          ]}
         >
           <Text
             role="readout"
-            style={styles.readoutText}
+            style={[styles.readoutText, small && styles.readoutTextSmall]}
             numberOfLines={1}
             adjustsFontSizeToFit
           >
@@ -1997,14 +2055,16 @@ function Deck(props: {
           </Text>
         </Pressable>
         <View style={styles.grow} />
+        {small && !pad && opener}
         <BigCheck
+          small={small}
           done={done}
           justTicked={props.justTicked}
           disabled={checkOff}
           onToggle={props.onToggle}
         />
       </View>
-      {!in3D && props.equipment === "barbell" && (
+      {!in3D && !small && props.equipment === "barbell" && (
         <Barbell weight={shownWeight ?? 0} unit={unit} />
       )}
       {pad ? (
@@ -2016,8 +2076,13 @@ function Deck(props: {
             onDone={donePad}
           />
         </View>
-      ) : (
-        <View style={styles.editor}>
+      ) : small ? null : (
+        <View
+          style={styles.editor}
+          onTouchStart={() => view.touch(true)}
+          onTouchEnd={() => view.touch(false)}
+          onTouchCancel={() => view.touch(false)}
+        >
           {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
@@ -2030,7 +2095,12 @@ function Deck(props: {
               onCommit={(g) => void setWeight(g)}
             />
           ) : (
-            <RepStrip place={strip} reps={reps} onPick={setReps} />
+            <RepStrip
+              place={strip}
+              reps={reps}
+              onPick={setReps}
+              onDrag={view.drag}
+            />
           )}
         </View>
       )}
@@ -2410,6 +2480,24 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  readoutSmall: { alignItems: "center", paddingVertical: 8 },
+  fieldSmall: {
+    minWidth: 40,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingBottom: 0,
+  },
+  readoutTextSmall: { fontSize: 44, lineHeight: 48 },
+  unitSmall: { paddingBottom: 0 },
+  timesSmall: { fontSize: 20, paddingBottom: 0 },
+  smallCheck: { width: 48, height: 48, marginBottom: 0 },
+  opener: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closer: { width: 48, alignItems: "center" },
   // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
   timedButton: { minHeight: 80, justifyContent: "center" },
   lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },
