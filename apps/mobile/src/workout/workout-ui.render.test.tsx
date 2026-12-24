@@ -358,6 +358,8 @@ function installFakeServer() {
         });
       if (url.pathname === "/v1/devices" && method === "GET")
         return json(200, { devices: [] });
+      if (url.pathname === "/v1/logout" && method === "POST")
+        return json(200, {});
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         if (server.pushFails === "network")
           throw new TypeError("Network request failed");
@@ -738,6 +740,25 @@ describe("active workout", () => {
       expect(row("SELECT id FROM sets WHERE type = 'drop'")).toBeUndefined(),
     );
     expect(row("SELECT id FROM sets WHERE id = ?", SET_HEAVY)).toBeTruthy();
+  });
+
+  it("starts a drop from a weight your own bars and plates make", async () => {
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({ kg: { barbell: [20], plates: [35, 25] } }),
+    );
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await press("Add a drop to set 2");
+    await fireEvent.press(
+      await screen.findByRole("checkbox", { name: "Set 2, drop 1 done" }),
+    );
+    // 90 kg less 10 is 80, and 25 a side is as close as these get.
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE type = 'drop'")).toEqual({
+        weight_g: 70_000,
+      }),
+    );
   });
 
   it("adds one drop for a quick double tap, and rests once every drop is done", async () => {
@@ -2355,6 +2376,31 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
   });
 
+  it("waits for a finger that slides a tray with many plates", async () => {
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({
+        // More than fit on the wide screen of a test.
+        kg: { plates: Array.from({ length: 20 }, (_, i) => 50 - i) },
+      }),
+    );
+    await open();
+    await press("Rest 2 minutes");
+    let tray = screen.getByRole("button", {
+      name: "Add 50 kg each side",
+    }).parent;
+    while (tray && tray.type !== "RCTScrollView") tray = tray.parent;
+    if (!tray) throw new Error("the tray doesn't slide");
+    await fireEvent(tray, "scrollBeginDrag");
+    await later(6000);
+    expect(inView()).toBe("the weight");
+    await fireEvent(tray, "scrollEndDrag");
+    await later(3000);
+    expect(inView()).toBe("the weight");
+    await later(2000);
+    expect(inView()).toBe("one row");
+  });
+
   it("closes for the next rest after the rep counts went away under a finger", async () => {
     await open();
     await press("Rest 2 minutes");
@@ -2760,6 +2806,47 @@ describe("active workout", () => {
         reps: 6,
       }),
     );
+    await act(async () => forgetGlFailure());
+  });
+
+  it("forgets the bars when you sign out before a plate is saved", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockKvStore.set("splashSeen", "1");
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "Done"]) await press(key);
+    await screen.findByRole("button", { name: "10 kg bar" });
+    await act(async () => expoRouter.push("/settings"));
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    await fireEvent.press(signOut);
+    // Still under Settings, and not saved yet when the workout goes.
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Add 5 kg each side",
+        includeHiddenElements: true,
+      }),
+    );
+    await pressAlert(alertSpy, "Sign out");
+    expect(await screen.findByText("Create your account")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(mockKvStore.get("exerciseBars")).toBeUndefined();
+  });
+
+  it("draws the flat bar with your own bars and plates, and leaves the weight alone", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({ kg: { barbell: [18], plates: [20, 10, 5] } }),
+    );
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    // 90 kg isn't something these make, so 2 kg goes uncovered.
+    expect(
+      screen.getByLabelText("20, 10, 5 a side, plus 1, 18 kg bar"),
+    ).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 90_000,
+    });
     await act(async () => forgetGlFailure());
   });
 

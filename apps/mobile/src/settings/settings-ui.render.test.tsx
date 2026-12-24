@@ -782,6 +782,56 @@ describe("settings and Hevy import", () => {
       }
     });
 
+    const gym = () => JSON.parse(mockKvStore.get("gym") ?? "{}");
+    const tap = async (name: string) =>
+      fireEvent.press(await screen.findByRole("button", { name }));
+
+    it("turns bars and plates on and off, and adds a size", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await tap("Bars and plates");
+      await tap("15 kg plate");
+      await waitFor(() =>
+        expect(gym().kg).toEqual({ plates: [25, 20, 10, 5, 2.5, 1.25] }),
+      );
+      expect(
+        screen.getByRole("button", { name: "15 kg plate", selected: false }),
+      ).toBeTruthy();
+
+      await tap("Add EZ bar");
+      expect(
+        screen.getByRole("button", { name: "Done", disabled: true }),
+      ).toBeTruthy();
+      for (const key of ["1", "2", "Done"]) await tap(key);
+      await waitFor(() => expect(gym().kg.ez).toEqual([12, 10, 7.5]));
+
+      // One bar has to stay.
+      for (const size of [12, 10, 7.5]) await tap(`${size} kg EZ bar`);
+      await waitFor(() => expect(gym().kg.ez).toEqual([7.5]));
+      expect(
+        screen.getByRole("button", { name: "7.5 kg EZ bar", selected: true }),
+      ).toBeTruthy();
+      // Pounds have their own.
+      expect(gym().lb).toEqual({});
+      expect(sql("SELECT * FROM outbox")).toEqual([]);
+    });
+
+    it("keeps the gym's bars and plates when you sign out, but not the bar of each exercise", async () => {
+      const kit = JSON.stringify({ kg: { ez: [12] }, lb: {} });
+      mockKvStore.set("gym", kit);
+      mockKvStore.set(
+        "exerciseBars",
+        JSON.stringify({ kg: { [LITE_WORKOUT]: 10 }, lb: {} }),
+      );
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answerAlert("Sign out?", "Sign out");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await waitFor(() => expect(mockKvStore.has("exerciseBars")).toBe(false));
+      expect(mockKvStore.get("gym")).toBe(kit);
+    });
+
     it("signs out on this phone anyway when the server can't be reached", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();

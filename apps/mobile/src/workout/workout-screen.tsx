@@ -52,7 +52,8 @@ import {
   restLabel,
   SET_TYPE_LABELS,
 } from "@/history/logic";
-import { nextLighter, rigFor } from "@/iron/load";
+import { useKit } from "@/iron/gym";
+import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
@@ -142,13 +143,18 @@ const isTimed = (exercise: ExerciseItem | null) =>
 
 /** The exercise's next weight down, for a drop's hint. */
 const lighterFor =
-  (exercise: ExerciseItem | null, app: Pick<AppStore, "weightUnit">): Lighter =>
+  (
+    exercise: ExerciseItem | null,
+    app: Pick<AppStore, "weightUnit">,
+    kit: Kit,
+  ): Lighter =>
   (grams) =>
     nextLighter(
       grams,
       exercise?.equipment ?? null,
       app.weightUnit,
       exercise?.kind ?? null,
+      kit,
     );
 
 /** What a set or one of its drops is called: "Set 1", "Set 1, drop 2". */
@@ -222,6 +228,7 @@ export function WorkoutScreen({
 }) {
   const styles = useStyles();
   const app = useAppStore();
+  const kit = useKit(app.weightUnit);
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -595,7 +602,7 @@ export function WorkoutScreen({
         tx,
         set.id,
         now(),
-        lighterFor(exerciseOf(entry.exerciseId), app),
+        lighterFor(exerciseOf(entry.exerciseId), app, kit),
       );
     });
     const { earned } = out;
@@ -665,7 +672,7 @@ export function WorkoutScreen({
         deckIndex,
         deckEntry.lastTime,
         deckEntry.sets,
-        lighterFor(exerciseOf(deckEntry.exerciseId), app),
+        lighterFor(exerciseOf(deckEntry.exerciseId), app, kit),
       )) ??
     null;
   const deckTimed =
@@ -681,7 +688,7 @@ export function WorkoutScreen({
           liftEntry.sets.indexOf(liftSet),
           liftEntry.lastTime,
           liftEntry.sets,
-          lighterFor(liftExercise, app),
+          lighterFor(liftExercise, app, kit),
         )
       : null;
   const lift: Lift | null =
@@ -1570,7 +1577,8 @@ function ClosedEntry(props: {
   const timed = isTimed(props.exercise);
   const weightG = timed ? null : shownWeightG(entry.lastTime, entry.sets);
   const groups = groupSets(entry.sets);
-  const lighter = lighterFor(props.exercise, app);
+  const kit = useKit(app.weightUnit);
+  const lighter = lighterFor(props.exercise, app, kit);
   return (
     <View style={styles.closed} onLayout={props.onLayout}>
       <Pressable
@@ -1682,7 +1690,8 @@ function OpenEntry(props: {
     () => (deckSetId ? showSet(deckSetId, above) : undefined),
     [deckSetId, above, showSet],
   );
-  const lighter = lighterFor(props.exercise, props.app);
+  const kit = useKit(props.app.weightUnit);
+  const lighter = lighterFor(props.exercise, props.app, kit);
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -2448,7 +2457,11 @@ function Deck(props: {
         />
       </View>
       {!in3D && !small && props.equipment === "barbell" && (
-        <Barbell weight={shownWeight ?? 0} unit={unit} />
+        <Barbell
+          exerciseId={props.entry.exerciseId}
+          weight={shownWeight ?? 0}
+          unit={unit}
+        />
       )}
       {pad ? (
         <View style={styles.padWrap}>
