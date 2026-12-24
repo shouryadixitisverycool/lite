@@ -21,6 +21,7 @@ import {
   type Ref,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -658,6 +659,10 @@ export function WorkoutScreen({
     restingHere: restingEntryId !== null && restingEntryId === lift?.entryId,
     busy: padPhase !== "closed",
   });
+  const deckClosed = stageView.show === "closed";
+  const { deckResized } = added;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes its height
+  useLayoutEffect(deckResized, [deckClosed, padPhase]);
   const touchScreen = (e: GestureResponderEvent) =>
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
@@ -833,9 +838,8 @@ export function WorkoutScreen({
       <KeyboardAvoidingView style={styles.grow} behavior="padding">
         <ScrollView
           {...added.list}
-          // A scroll takes the finger from the rows, so it counts on its own.
-          onScrollBeginDrag={() => stageView.touchScreen(true)}
-          onScrollEndDrag={() => stageView.touchScreen(false)}
+          onScrollBeginDrag={() => stageView.dragScreen(true)}
+          onScrollEndDrag={() => stageView.dragScreen(false)}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
         >
@@ -998,7 +1002,7 @@ export function WorkoutScreen({
                 e.sets.some((s) => s.id === id && s.completedAt !== null),
               )
             }
-            hidden={stageView.show === "closed" || (padOpen && !roomForBoth)}
+            hidden={deckClosed || (padOpen && !roomForBoth)}
             padBusy={padPhase !== "closed"}
             onClosePad={() => pad.current?.close()}
             onLive={showLiveWeight}
@@ -2088,7 +2092,7 @@ function Deck(props: {
               place={strip}
               reps={reps}
               onPick={setReps}
-              onDrag={view.touch}
+              onDrag={view.drag}
             />
           )}
         </View>

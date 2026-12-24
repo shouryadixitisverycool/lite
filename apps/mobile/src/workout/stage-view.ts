@@ -3,7 +3,7 @@
 // Nothing opens or closes under a finger.
 import type { RestTimer, Uuid } from "@lite/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform } from "react-native";
+import { AccessibilityInfo, AppState, Keyboard, Platform } from "react-native";
 import { useReduceMotion } from "@/ui/reduce-motion";
 
 /** Long enough to see the bar land in its rack first. */
@@ -14,8 +14,26 @@ const TICK_MS = 500;
 const LOADED_MS = 4000;
 /** This long without a touch on the screen, nothing is under a finger. */
 const TURNED_MS = 800;
+/** How often to look whether the finger is gone. */
+const FINGER_MS = 100;
 
 type Show = "weight" | "figure" | "closed";
+
+interface Asked {
+  moment: string;
+  show: Show;
+}
+
+// Kept outside the screen, so leaving the workout and coming back in the same
+// rest doesn't change the deck.
+let askedInRest: Asked | null = null;
+let readerOn = false;
+
+/** For tests, where one workout follows another at the same time of day. */
+export function forgetStageView(): void {
+  askedInRest = null;
+  readerOn = false;
+}
 
 export interface StageView {
   /** `closed` while you rest: no 3D, and the deck is one row. */
@@ -32,12 +50,25 @@ export interface StageView {
   moved(): void;
   /** The same as `touch`, for a finger anywhere on the screen. */
   touchScreen(down: boolean): void;
+  /** A finger started or stopped pulling the rep counts. */
+  drag(on: boolean): void;
+  /** The same as `drag`, for the list. */
+  dragScreen(on: boolean): void;
   /** Milliseconds since the last touch or change. 0 while a finger is down. */
   quietMs(): number;
 }
 
-const quietFor = (hand: { down: boolean; atMs: number }) =>
-  hand.down ? 0 : Date.now() - hand.atMs;
+/** A scroll cancels the touch it came from, before or after it starts, so it counts on its own. */
+interface Hand {
+  down: boolean;
+  dragging: boolean;
+  atMs: number;
+}
+
+const quietFor = (hand: Hand) =>
+  hand.down || hand.dragging ? 0 : Date.now() - hand.atMs;
+
+const noHand = (atMs: number): Hand => ({ down: false, dragging: false, atMs });
 
 /** True until `endsAt`, and not after. */
 function useBefore(endsAt: number | null): boolean {
@@ -53,15 +84,18 @@ function useBefore(endsAt: number | null): boolean {
 
 /** With a screen reader on, controls that go away by themselves take the focus with them. */
 function useScreenReader(): boolean {
-  // A browser can't tell, and react-native-web always says yes. A phone counts
-  // as yes until it answers.
-  const [on, setOn] = useState(Platform.OS !== "web");
+  const [on, setOn] = useState(readerOn);
   useEffect(() => {
+    // A browser can't tell, and react-native-web always says yes.
     if (Platform.OS === "web") return;
-    AccessibilityInfo.isScreenReaderEnabled().then(setOn, () => setOn(false));
+    const answer = (now: boolean) => {
+      readerOn = now;
+      setOn(now);
+    };
+    AccessibilityInfo.isScreenReaderEnabled().then(answer, () => answer(false));
     const sub = AccessibilityInfo.addEventListener(
       "screenReaderChanged",
-      setOn,
+      answer,
     );
     return () => sub.remove();
   }, []);
@@ -94,29 +128,29 @@ export function useStageView({
   const running = useBefore(rest?.endsAt ?? null);
   const canClose = closes && running;
   // What you asked for holds until a rest starts or ends. Outside a rest,
-  // another exercise ends it too. For a screen reader, a rest changes nothing.
-  const moment =
-    canClose && !reader ? `rest ${rest?.startedAt}` : `${entryId} ${swaps}`;
-  const [asked, setAsked] = useState<{ moment: string; show: Show } | null>(
-    null,
-  );
+  // another exercise ends it too.
+  const moment = running ? `rest ${rest?.startedAt}` : `${entryId} ${swaps}`;
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const fits = (s: Show) =>
+    s === "closed" ? canClose : s === "weight" || (swaps && !canClose);
   // Gone for good, or it would come back after the rest.
-  if (
-    asked &&
-    (asked.moment !== moment || (asked.show === "closed" && !canClose))
-  )
-    setAsked(null);
+  if (asked && (asked.moment !== moment || !fits(asked.show))) setAsked(null);
+  const held = asked ?? askedInRest;
   let want: Show = canClose && !reader ? "closed" : "weight";
-  if (asked?.moment === moment) want = asked.show;
-  if ((want === "figure" && !swaps) || (want === "closed" && !canClose))
-    want = "weight";
+  if (held?.moment === moment && fits(held.show)) want = held.show;
   const [shown, setShown] = useState({ entryId, show: want });
   // Your figure never waits, or you'd still do the last exercise. The bar just
-  // used goes back in its rack before the deck closes.
+  // used goes back in its rack before the deck closes. With no deck before, as
+  // when the workout opens, there's nothing to wait for.
   if (shown.entryId !== entryId)
     setShown({
       entryId,
-      show: shown.show === "figure" ? "weight" : shown.show,
+      show:
+        shown.entryId === null
+          ? want
+          : shown.show === "figure"
+            ? "weight"
+            : shown.show,
     });
   const show =
     shown.entryId !== entryId && shown.show === "figure"
@@ -124,18 +158,40 @@ export function useStageView({
       : shown.show;
 
   // Fingers on what the deck puts away, and on any part of the screen.
-  const loading = useRef({ down: false, atMs: 0 });
-  const screen = useRef({ down: false, atMs: 0 });
+  const loading = useRef(noHand(0));
+  const screen = useRef(noHand(0));
   const quietMs = useCallback(() => quietFor(loading.current), []);
+  // Android doesn't say when it takes a drag away, for example to switch apps.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") return;
+      for (const hand of [loading, screen])
+        if (quietFor(hand.current) === 0) hand.current = noHand(Date.now());
+    });
+    return () => sub.remove();
+  }, []);
+  // What goes away under a finger never says that the finger went. A number
+  // typed on the pad counts as loading, so the wait starts when the pad closes.
+  const away = busy || show === "closed" || entryId === null;
+  useEffect(() => {
+    if (away)
+      return () => {
+        loading.current = noHand(Date.now());
+      };
+  }, [away]);
   useEffect(() => {
     if (want === show || busy) return;
     const closing = want === "closed";
     const ready = Date.now() + (closing ? (still ? TICK_MS : RACK_MS) : 0);
     let t: ReturnType<typeof setTimeout>;
     const look = () => {
-      const quiet = closing
+      let quiet = closing
         ? LOADED_MS - quietMs()
         : TURNED_MS - quietFor(screen.current);
+      if (closing && quietFor(screen.current) === 0)
+        quiet = Math.max(quiet, FINGER_MS);
+      // You're typing a note, and the deck would push it away.
+      if (!closing && Keyboard.isVisible()) quiet = TURNED_MS;
       const left = Math.max(ready - Date.now(), quiet);
       if (left > 0) t = setTimeout(look, left);
       else setShown({ entryId, show: want });
@@ -158,17 +214,25 @@ export function useStageView({
             : show === "figure"
               ? "weight"
               : "figure";
-      setAsked({ moment, show: next });
+      const ask: Asked = { moment, show: next };
+      if (running) askedInRest = ask;
+      setAsked(ask);
       setShown({ entryId, show: next });
     },
     touch: (down) => {
-      loading.current = { down, atMs: Date.now() };
+      loading.current = { ...loading.current, down, atMs: Date.now() };
     },
     moved: () => {
       loading.current.atMs = Date.now();
     },
     touchScreen: (down) => {
-      screen.current = { down, atMs: Date.now() };
+      screen.current = { ...screen.current, down, atMs: Date.now() };
+    },
+    drag: (dragging) => {
+      loading.current = { ...loading.current, dragging, atMs: Date.now() };
+    },
+    dragScreen: (dragging) => {
+      screen.current = { ...screen.current, dragging, atMs: Date.now() };
     },
   };
 }
