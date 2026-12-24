@@ -90,13 +90,13 @@ The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/p
 
 Someone sets the floor by hand in each release. It isn't "one below the current version", because each step down needs a check of what the older server would get wrong. Version 2 servers are below it because they reject private workouts and comments.
 
-**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A new one needs a line there and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
+**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A whole entity can wait too: `ENTITY_PROTOCOLS` lists `exerciseNote`. A new field needs a line in `FIELD_PROTOCOLS` and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
 
 **When the version goes down**, because the server was rolled back or because `/v1/meta` and `/v1/sync` disagree during a deploy, the server answers `400 protocol_too_new`. The app reads `/v1/meta` again and repeats the cycle once on the lower version. It keeps its cursor.
 
 **When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check. Two raises are at least 5 minutes apart, because each is a full pull and servers can disagree in the middle of a deploy. It doesn't wait if the server no longer takes the lower version.
 
-One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them.
+One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. That covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
 
 ### What bumps which number
 
@@ -126,9 +126,9 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 2 | 1 | `sides` on `exerciseEntry` and `customExercise`, for [per-side lifts](sync/data-model.md#per-side-lifts) |
 | 3 | 1 | `private` on `workout`, `emoji` and whole-workout targets on `reaction`, the `comment` entity, reactions and comments nested in pulled workouts, and `people`. See [social.md](sync/social.md). |
 | 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
-| 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile). `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides). |
+| 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity. `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides). |
 
-**Why version 5 keeps `minProtocolVersion` at 1.** An older app doesn't show the default and never sends it. The server [applies it](sync/social.md#the-default) to the workouts that app starts, so they're hidden too.
+**Why version 5 keeps `minProtocolVersion` at 1.** An older app doesn't show the default and never sends it. The server [applies it](sync/social.md#the-default) to the workouts that app starts, so they're hidden too. It doesn't show exercise notes or get them, and it has nothing to wipe them with.
 
 Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 
@@ -278,7 +278,7 @@ ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1
 
 Each has a recommended answer, and the rest of the spec already assumes it. If nobody objects in review, it's decided. Changing one means editing the sections that depend on it.
 
-1. **Should friends see workout notes and exercise notes?** Recommend yes. It's a friends-only app and Hevy shows them too. Add a "private note" field later if someone asks.
+1. **Should friends see workout notes and exercise notes?** Recommend yes. It's a friends-only app and Hevy shows them too. The note that [stays with an exercise](sync/data-model.md#exercisenote) is private.
 2. **Should followers see planned sets during a live workout, or only completed ones?** Recommend completed only. It shows what happened and keeps routines private.
 3. **When a workout is deleted on one device while another device logs sets into it offline, who wins?** Recommend the delete. The offline sets are rejected and the user sees a one-line notice. Resurrecting a deleted workout from a stray set is more confusing.
 4. **How long does the server keep operation IDs for deduplication?** Recommend 90 days. Field patches are close to idempotent anyway, so a retry after that can at worst undo a newer edit to the same field. It can't duplicate a set.

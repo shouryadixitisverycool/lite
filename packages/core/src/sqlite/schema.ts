@@ -334,6 +334,22 @@ ALTER TABLE profiles ADD COLUMN private_by_default INTEGER NOT NULL DEFAULT 0;
   },
   {
     version: 9,
+    // Lasting notes on exercises (docs/sync/data-model.md, "exerciseNote").
+    // `text` is NULL once cleared.
+    sql: `
+CREATE TABLE exercise_notes (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  exercise_id TEXT NOT NULL,
+  text TEXT,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX exercise_notes_owner ON exercise_notes (owner_id, exercise_id);
+`,
+  },
+  {
+    version: 10,
     // The left and right side of a set (docs/sync/data-model.md, "Split sets").
     // Existing sets and routines stay even.
     sql: `

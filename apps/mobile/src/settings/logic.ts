@@ -131,6 +131,7 @@ const ENTITY_LABELS: Record<string, string> = {
   routine: "Routine",
   routineFolder: "Routine folder",
   bodyWeight: "Body weight",
+  exerciseNote: "Exercise note",
   profile: "Profile",
   reaction: "Reaction",
 };

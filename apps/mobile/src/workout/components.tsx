@@ -322,10 +322,15 @@ function useDraft({
   // The text last sent to `onCommit`. Until `value` catches up, a second save
   // of the same text (flush then unmount, Done then blur) is skipped.
   const committed = useRef<string | null>(null);
-  // Follow the saved text (another device changed it) unless mid-edit.
+  // Follow the saved text (another device or screen changed it) unless there's
+  // unsaved typing. A field can keep its focus while another screen is on top.
+  const followed = useRef(value);
   useEffect(() => {
+    const saved = committed.current ?? followed.current;
+    followed.current = value;
     committed.current = null;
-    if (!focused.current) setDraft(value);
+    if (!focused.current || latest.current.draft.trim() === saved.trim())
+      setDraft(value);
   }, [value]);
   const save = useCallback(() => {
     // Dropped edits stay unsaved on every path: blur, Done, flush and unmount.

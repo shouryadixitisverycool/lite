@@ -7,6 +7,7 @@ import { utf8Encode } from "./utf8.ts";
 export const NS_REACTION: Uuid = "4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c01";
 export const NS_HEVY: Uuid = "7d3e9a14-5c2b-4f86-a1d4-9b6c3e8f2a02";
 export const NS_LIBRARY: Uuid = "9f1b6e42-3a7d-4c98-b5e2-4d8a1c7f9e03";
+export const NS_EXERCISE_NOTE: Uuid = "4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c04";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,6 +167,18 @@ export function workoutReactionId(reactorUserId: Uuid, workoutId: Uuid): Uuid {
   return uuidv5(
     NS_REACTION,
     `${reactorUserId.toLowerCase()}:workout:${workoutId.toLowerCase()}`,
+  );
+}
+
+/**
+ * Row ID of a user's lasting note on an exercise:
+ * uuidv5(NS_EXERCISE_NOTE, "<userId>:<exerciseId>"). Two phones that write the
+ * first note offline therefore write the same row.
+ */
+export function exerciseNoteId(userId: Uuid, exerciseId: Uuid): Uuid {
+  return uuidv5(
+    NS_EXERCISE_NOTE,
+    `${userId.toLowerCase()}:${exerciseId.toLowerCase()}`,
   );
 }
 

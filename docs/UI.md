@@ -101,6 +101,14 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
+## Notes on an exercise
+
+- An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
+- The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
+- Neither takes any space until it has text. The exercise's menu in a workout has "Add exercise note" and "Add note for this workout", or "Edit" once there is one. Clearing the text removes it.
+- The exercise's page always has the field for the lasting note, under the name.
+- Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
+
 ## Timed sets
 
 An exercise of kind `duration` logs one time per set. The kinds with a distance, or with weight and time, still use weight and reps.

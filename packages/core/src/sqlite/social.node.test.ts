@@ -144,7 +144,12 @@ const said = (
 
 const applyPage = (store: SyncStore, p: PullResponse, wasNoCursor = false) =>
   store.transaction((tx) =>
-    applyPullPageInTx(tx, p, { wasNoCursor, serverClockOffsetMs: 0 }),
+    applyPullPageInTx(tx, p, {
+      wasNoCursor,
+      serverClockOffsetMs: 0,
+      nowMs: 0,
+      generateId: () => crypto.randomUUID(),
+    }),
   );
 
 async function openSqlite() {

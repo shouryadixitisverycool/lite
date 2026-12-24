@@ -537,7 +537,7 @@ describe("active workout", () => {
     return router;
   }
 
-  it("edits the title and notes, reorders exercises, overrides rest and adds an exercise note", async () => {
+  it("edits the title and notes, reorders exercises, overrides rest and adds a note for this workout", async () => {
     await open();
 
     const title = screen.getByLabelText("Workout title");
@@ -594,20 +594,129 @@ describe("active workout", () => {
       exercises: { [ROW]: 120 },
     });
 
-    // An exercise note.
+    // A note for this workout, which the exercise doesn't keep.
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Add exercise note" }),
+      screen.getByRole("button", { name: "Add note for this workout" }),
     );
-    const note = await screen.findByLabelText(`${ROW_NAME} note`);
+    const note = await screen.findByLabelText(
+      `${ROW_NAME} note for this workout`,
+    );
     await fireEvent.changeText(note, "Strap on");
     await fireEvent(note, "blur");
     await waitFor(() =>
       expect(
         row("SELECT notes FROM exercise_entries WHERE id = ?", ROW_ENTRY),
       ).toEqual({ notes: "Strap on" }),
+    );
+    expect(screen.getByText("This workout only")).toBeTruthy();
+    expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({ n: 0 });
+  });
+
+  describe("a note that stays with the exercise", () => {
+    const lasting = () =>
+      row("SELECT text FROM exercise_notes WHERE exercise_id = ?", BENCH);
+    const menu = async (item: string) => {
+      await fireEvent.press(
+        screen.getByRole("button", { name: `${BENCH_NAME} options` }),
+      );
+      await fireEvent.press(screen.getByRole("button", { name: item }));
+    };
+
+    it("is written in a workout, shows apart from this workout's note, and clears", async () => {
+      await open();
+      // Nothing there until there's a note.
+      expect(screen.queryByLabelText(`${BENCH_NAME} note`)).toBeNull();
+      expect(screen.queryByText("This workout only")).toBeNull();
+
+      await menu("Add exercise note");
+      const field = await screen.findByLabelText(`${BENCH_NAME} note`);
+      await fireEvent.changeText(field, " Seat 4 ");
+      await fireEvent(field, "blur");
+      await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
+      expect(
+        row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+      ).toEqual({ notes: null });
+      expect(screen.queryByText("This workout only")).toBeNull();
+
+      await menu("Add note for this workout");
+      const once = await screen.findByLabelText(
+        `${BENCH_NAME} note for this workout`,
+      );
+      expect(screen.getByText("This workout only")).toBeTruthy();
+      await fireEvent.changeText(once, "Left shoulder sore");
+      await fireEvent(once, "blur");
+      await waitFor(() =>
+        expect(
+          row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+        ).toEqual({ notes: "Left shoulder sore" }),
+      );
+      expect(lasting()).toEqual({ text: "Seat 4" });
+
+      await menu("Edit exercise note");
+      const again = screen.getByLabelText(`${BENCH_NAME} note`);
+      expect(again.props.value).toBe("Seat 4");
+      await fireEvent.changeText(again, "");
+      await fireEvent(again, "blur");
+      await waitFor(() => expect(lasting()).toEqual({ text: null }));
+      await waitFor(() =>
+        expect(screen.queryByLabelText(`${BENCH_NAME} note`)).toBeNull(),
+      );
+    });
+
+    it("is edited on the exercise's page, and the workout shows it on the way back", async () => {
+      await open();
+      await menu("Add exercise note");
+      // Still typing when the page opens, so nothing has blurred.
+      const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
+      await fireEvent(typing, "focus");
+      await fireEvent.changeText(typing, "Seat 4");
+      await fireEvent.press(screen.getByRole("button", { name: BENCH_NAME }));
+      const field = await screen.findByPlaceholderText(
+        "Add a note, like seat height",
+      );
+      expect(field.props.value).toBe("Seat 4");
+      await fireEvent.changeText(field, "Seat 5");
+      await act(async () => expoRouter.back());
+      await waitFor(() => expect(lasting()).toEqual({ text: "Seat 5" }));
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText("Shows every time, like seat height")
+            .props.value,
+        ).toBe("Seat 5"),
+      );
+      // The field never blurred. Now it does, and mustn't bring Seat 4 back.
+      await fireEvent(screen.getByLabelText(`${BENCH_NAME} note`), "blur");
+      await screen.unmount();
+      expect(lasting()).toEqual({ text: "Seat 5" });
+    });
+
+    it.each(["Finish", "Discard workout", "Remove exercise"])(
+      "is kept when %s comes with the keyboard still up",
+      async (way) => {
+        await open();
+        await menu("Add exercise note");
+        const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
+        await fireEvent(typing, "focus");
+        await fireEvent.changeText(typing, "Seat 4");
+        if (way === "Finish") {
+          await fireEvent.press(screen.getByRole("button", { name: way }));
+          const sheet = within(screen.getByTestId("finish-sheet"));
+          await fireEvent.press(sheet.getByRole("button", { name: way }));
+        } else if (way === "Remove exercise") {
+          await menu(`Remove ${BENCH_NAME}`);
+          await pressAlert(alertSpy, "Remove");
+        } else {
+          await fireEvent.press(
+            screen.getByRole("button", { name: "Workout options" }),
+          );
+          await fireEvent.press(screen.getByRole("button", { name: way }));
+          await pressAlert(alertSpy, "Discard");
+        }
+        await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
+      },
     );
   });
 
@@ -3358,10 +3467,10 @@ describe("active workout", () => {
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Add exercise note" }),
+      screen.getByRole("button", { name: "Add note for this workout" }),
     );
     await fireEvent.changeText(
-      await screen.findByLabelText(`${BENCH_NAME} note`),
+      await screen.findByLabelText(`${BENCH_NAME} note for this workout`),
       "Typed, then removed",
     );
     await fireEvent.press(

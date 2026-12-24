@@ -1,11 +1,13 @@
-// Routine weekdays (protocol 4), the default for who can see new workouts and
-// split sets (both protocol 5) when the app and the server are different ages.
-// The second half starts on a real protocol 3 server and then deploys this
-// checkout over it, on the same database.
+// Routine weekdays (protocol 4), and the default for who can see new workouts,
+// lasting exercise notes and split sets (all protocol 5), when the app and the
+// server are different ages. The second half starts on a real protocol 3 server
+// and then deploys this checkout over it, on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import {
+  exerciseNoteId,
+  libraryExerciseId,
   newWorkoutPrivacy,
   PROTOCOL_VERSION,
   type PullResponse,
@@ -62,6 +64,14 @@ function addRoutine(
 const defaultOn = (d: Device) =>
   d.store.transaction(
     async (tx) => (await tx.getProfile(d.userId))?.privateByDefault ?? false,
+  );
+
+const SQUAT = libraryExerciseId("Barbell_Squat");
+
+const noteOn = (d: Device) =>
+  d.store.transaction(
+    async (tx) =>
+      (await tx.getExerciseNote(exerciseNoteId(d.userId, SQUAT)))?.text,
   );
 
 const FIRST = "2026-12-15T09:05:00.000Z";
@@ -273,6 +283,8 @@ describe("this app on an older server", {
         startedAt: new Date().toISOString(),
         ...(await newWorkoutPrivacy(tx, phone.userId)),
       });
+      // And a note on an exercise.
+      await w.setExerciseNote(tx, SQUAT, "Rack at nine");
     });
     const split = await addSplitSet(phone);
     const bothSides = await splitSetOn(phone, split.id);
@@ -283,10 +295,12 @@ describe("this app on an older server", {
       [
         { weekdays: [2, 6] },
         { privateByDefault: true },
+        { exerciseId: SQUAT, text: "Rack at nine" },
         { side: "right", otherWeightG: 17_500, otherReps: 10 },
         { otherCompletedAt: SECOND, prKinds: ["reps"] },
       ],
     );
+    assert.equal(await noteOn(phone), "Rack at nine");
     assert.equal(await defaultOn(phone), true);
     assert.deepEqual(phone.store.getSyncErrors(), []);
     assert.deepEqual(daysOn(phone, id), [2, 6]);
@@ -303,6 +317,7 @@ describe("this app on an older server", {
       ]),
     );
     assert.equal(await defaultOn(tablet), false);
+    assert.equal(await noteOn(tablet), undefined);
     // It gets the side logged first, as an ordinary set.
     assert.deepEqual(await splitSetOn(tablet, split.id), [
       20_000,
@@ -339,6 +354,11 @@ describe("this app on an older server", {
     );
     assert.deepEqual(phone.store.getOutbox(), []);
     await waitFor("the default on the tablet", () => defaultOn(tablet), 15_000);
+    await waitFor(
+      "the note on the tablet",
+      async () => (await noteOn(tablet)) === "Rack at nine",
+      15_000,
+    );
     await waitFor(
       "both sides on the tablet",
       async () =>

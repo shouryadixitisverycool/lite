@@ -6,6 +6,7 @@ import {
   type StoredComment,
   type StoredCustomExercise,
   type StoredExerciseEntry,
+  type StoredExerciseNote,
   type StoredProfile,
   type StoredReaction,
   type StoredRoutine,
@@ -32,6 +33,8 @@ export interface MemoryStoreState {
   routineFolders: Map<Uuid, StoredRoutineFolder>;
   routines: Map<Uuid, StoredRoutine>;
   bodyWeights: Map<Uuid, StoredBodyWeight>;
+  /** Optional so older snapshots still load. */
+  exerciseNotes?: Map<Uuid, StoredExerciseNote>;
   reactions: Map<Uuid, StoredReaction>;
   comments: Map<Uuid, StoredComment>;
   /** Display names of reaction and comment authors, by user ID. */
@@ -66,6 +69,7 @@ function cloneState(state: MemoryStoreState): MemoryStoreState {
     routineFolders: cloneMap(state.routineFolders),
     routines: cloneMap(state.routines),
     bodyWeights: cloneMap(state.bodyWeights),
+    exerciseNotes: cloneMap(state.exerciseNotes ?? new Map()),
     reactions: cloneMap(state.reactions),
     comments: cloneMap(state.comments),
     people: new Map(state.people),
@@ -87,6 +91,7 @@ function createEmptyState(): MemoryStoreState {
     routineFolders: new Map(),
     routines: new Map(),
     bodyWeights: new Map(),
+    exerciseNotes: new Map(),
     reactions: new Map(),
     comments: new Map(),
     people: new Map(),
@@ -225,6 +230,7 @@ class TxState {
   readonly routineFolders: TxTable<StoredRoutineFolder>;
   readonly routines: TxTable<StoredRoutine>;
   readonly bodyWeights: TxTable<StoredBodyWeight>;
+  readonly exerciseNotes: TxTable<StoredExerciseNote>;
   readonly reactions: TxTable<StoredReaction>;
   readonly comments: TxTable<StoredComment>;
   people: ReadonlyMap<Uuid, string>;
@@ -245,6 +251,8 @@ class TxState {
     this.routineFolders = new TxTable(base.routineFolders);
     this.routines = new TxTable(base.routines);
     this.bodyWeights = new TxTable(base.bodyWeights);
+    base.exerciseNotes ??= new Map();
+    this.exerciseNotes = new TxTable(base.exerciseNotes);
     this.reactions = new TxTable(base.reactions);
     this.comments = new TxTable(base.comments);
     this.people = base.people;
@@ -324,6 +332,7 @@ class TxState {
     this.routineFolders.commit();
     this.routines.commit();
     this.bodyWeights.commit();
+    this.exerciseNotes.commit();
     this.reactions.commit();
     this.comments.commit();
     this.base.people = new Map(this.people);
@@ -447,6 +456,16 @@ export class MemorySyncStore implements SyncStore {
   listBodyWeights(ownerId?: Uuid): StoredBodyWeight[] {
     const out: StoredBodyWeight[] = [];
     for (const row of this.state.bodyWeights.values()) {
+      if (ownerId === undefined || row.ownerId === ownerId) {
+        out.push(cloneJson(row));
+      }
+    }
+    return out;
+  }
+
+  listExerciseNotes(ownerId?: Uuid): StoredExerciseNote[] {
+    const out: StoredExerciseNote[] = [];
+    for (const row of this.state.exerciseNotes?.values() ?? []) {
       if (ownerId === undefined || row.ownerId === ownerId) {
         out.push(cloneJson(row));
       }
@@ -679,6 +698,11 @@ export class MemorySyncStore implements SyncStore {
             if (row) working.comments.set(id, { ...row, syncError });
             break;
           }
+          case "exerciseNote": {
+            const row = working.exerciseNotes.get(id);
+            if (row) working.exerciseNotes.set(id, { ...row, syncError });
+            break;
+          }
         }
       },
 
@@ -840,6 +864,24 @@ export class MemorySyncStore implements SyncStore {
         working.bodyWeights.delete(id);
       },
 
+      async getExerciseNote(id) {
+        check();
+        const row = working.exerciseNotes.get(id);
+        return row ? cloneJson(row) : null;
+      },
+
+      async listExerciseNotes() {
+        check();
+        return [...working.exerciseNotes.entries()].map(([, row]) =>
+          cloneJson(row),
+        );
+      },
+
+      async upsertExerciseNote(row) {
+        check();
+        working.exerciseNotes.set(row.id, cloneJson(row));
+      },
+
       async getReaction(id) {
         check();
         const row = working.reactions.get(id);
@@ -967,6 +1009,11 @@ export class MemorySyncStore implements SyncStore {
             working.bodyWeights.delete(id);
           }
         }
+        for (const [id, row] of working.exerciseNotes.entries()) {
+          if (!ownerIds.has(row.ownerId)) {
+            working.exerciseNotes.delete(id);
+          }
+        }
         for (const [id, row] of working.reactions.entries()) {
           if (!ownerIds.has(row.targetOwnerId ?? row.ownerId)) {
             working.reactions.delete(id);
@@ -1031,6 +1078,7 @@ export class MemorySyncStore implements SyncStore {
         pruneSimple(working.routineFolders);
         pruneSimple(working.routines);
         pruneSimple(working.bodyWeights);
+        pruneSimple(working.exerciseNotes);
         pruneSimple(working.reactions);
         pruneSimple(working.comments);
       },

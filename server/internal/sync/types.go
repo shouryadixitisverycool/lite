@@ -272,6 +272,16 @@ type BodyWeight struct {
 	WeightG    int32     `json:"weightG"`
 }
 
+// ExerciseNote is a user's lasting note on an exercise on the wire. Private to
+// its owner. A cleared note has a null text.
+type ExerciseNote struct {
+	ID         uuid.UUID `json:"id"`
+	OwnerID    uuid.UUID `json:"ownerId"`
+	UpdatedAt  Timestamp `json:"updatedAt"`
+	ExerciseID uuid.UUID `json:"exerciseId"`
+	Text       *string   `json:"text"`
+}
+
 // Reaction is a set reaction in the top-level list that clients before
 // ProtocolSocial read.
 type Reaction struct {
@@ -301,12 +311,14 @@ type PullResponse struct {
 	Routines        []Routine        `json:"routines"`
 	RoutineFolders  []RoutineFolder  `json:"routineFolders"`
 	BodyWeights     []BodyWeight     `json:"bodyWeights"`
-	Reactions       []Reaction       `json:"reactions"`
-	Deleted         []Tombstone      `json:"deleted"`
-	People          []Person         `json:"people,omitzero"`
-	Cursor          string           `json:"cursor"`
-	HasMore         bool             `json:"hasMore"`
-	Reset           bool             `json:"reset"`
+	// Left out for clients before ProtocolNotes.
+	ExerciseNotes []ExerciseNote `json:"exerciseNotes,omitzero"`
+	Reactions     []Reaction     `json:"reactions"`
+	Deleted       []Tombstone    `json:"deleted"`
+	People        []Person       `json:"people,omitzero"`
+	Cursor        string         `json:"cursor"`
+	HasMore       bool           `json:"hasMore"`
+	Reset         bool           `json:"reset"`
 }
 
 // FriendInvite is returned by POST /v1/invites.
