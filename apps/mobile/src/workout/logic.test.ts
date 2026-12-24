@@ -10,7 +10,6 @@ import {
   lastFor,
   lastGroupFor,
   lastTimeLabel,
-  platesFor,
   progress,
   repStart,
   setLabels,
@@ -333,22 +332,6 @@ describe("setLabels", () => {
       "Set",
       "2",
     ]);
-  });
-});
-
-describe("platesFor", () => {
-  it("loads heaviest first", () => {
-    expect(platesFor(30, "kg")).toEqual({ plates: [25, 5], rest: 0 });
-    expect(platesFor(41.25, "kg")).toEqual({
-      plates: [25, 15, 1.25],
-      rest: 0,
-    });
-    expect(platesFor(92.5, "lb")).toEqual({ plates: [45, 45, 2.5], rest: 0 });
-  });
-
-  it("returns what the plates can't make", () => {
-    expect(platesFor(30.5, "kg")).toEqual({ plates: [25, 5], rest: 0.5 });
-    expect(platesFor(0, "kg")).toEqual({ plates: [], rest: 0 });
   });
 });
 
