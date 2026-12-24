@@ -22,6 +22,7 @@ const SHARED_WORKOUT_MAX_SPAN_MS = 6 * HOUR_MS;
 /** One exercise in one finished workout, over its completed sets. */
 export interface TrainingExercise {
   exerciseId: Uuid;
+  /** Warm-ups included, each set with its drops as one. */
   sets: number;
   /** Completed sets that aren't warm-ups. */
   workingSets: number;

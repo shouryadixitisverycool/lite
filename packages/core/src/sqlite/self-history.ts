@@ -17,6 +17,12 @@ import type {
   StoredWorkout,
   StoredWorkoutSet,
 } from "../sync/store.ts";
+import {
+  countLogged,
+  countLoggedByEntry,
+  countLoggedSets,
+  groupSets,
+} from "../workout/drops.ts";
 import { compareByPosition } from "../workout/order.ts";
 import { liftsOf, type SplitFields, setReps } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
@@ -54,6 +60,7 @@ import {
   readFinishedSetTotals,
   readWorkoutSetTotals,
   SET_DONE_SQL,
+  SET_GROUP_SQL,
 } from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -92,7 +99,7 @@ export interface SelfHomeStats {
   workoutsLast30Days: number;
   /** Sum of `weightG * reps * sides` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
-  /** Count of completed sets across finished workouts. */
+  /** Count of completed sets across finished workouts, each with its drops as one. */
   totalCompletedSets: number;
 }
 
@@ -112,7 +119,7 @@ export interface SelfWorkoutSummary {
   /** `finishedAt - startedAt` in ms, or `null` when either timestamp does not parse. */
   durationMs: number | null;
   routineId: Uuid | null;
-  /** Count of completed sets in this workout. */
+  /** Count of completed sets in this workout, each with its drops as one. */
   totalSets: number;
   /** Sum of `weightG * reps * sides` across completed sets where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
@@ -483,15 +490,11 @@ async function summarizeSelfWorkoutsBatch(
     const sets = (setsByWorkout.get(workout.id) ?? []).sort(compareByPosition);
     const completed = sets.filter((s) => s.completedAt !== null);
     const completedSetIds = new Set<Uuid>();
-    const completedCountByEntry = new Map<Uuid, number>();
+    const completedCountByEntry = countLoggedByEntry(sets);
     let prCount = 0;
 
     for (const set of completed) {
       completedSetIds.add(set.id);
-      completedCountByEntry.set(
-        set.entryId,
-        (completedCountByEntry.get(set.entryId) ?? 0) + 1,
-      );
       if (set.prKinds.length > 0) prCount++;
     }
 
@@ -523,6 +526,7 @@ async function summarizeSelfWorkoutsBatch(
     return {
       workout,
       entries,
+      totalSets: countLoggedSets(sets),
       completed,
       completedEntries,
       prCount,
@@ -535,6 +539,7 @@ async function summarizeSelfWorkoutsBatch(
     ({
       workout,
       entries,
+      totalSets,
       completed,
       completedEntries,
       prCount,
@@ -547,7 +552,7 @@ async function summarizeSelfWorkoutsBatch(
       finishedAt: workout.finishedAt as Timestamp,
       durationMs: computeDurationMs(workout.startedAt, workout.finishedAt),
       routineId: workout.routineId,
-      totalSets: completed.length,
+      totalSets,
       totalVolumeG: computeTotalVolumeG(entries, completed, customInfo),
       prCount,
       primaryMuscles: computePrimaryMuscles(
@@ -688,8 +693,8 @@ export async function readSelfHome(
       ),
       db.get<ActiveSetCountRow>(
         `SELECT
-           COUNT(*) AS total_sets,
-           COALESCE(SUM(${SET_DONE_SQL}), 0) AS done_sets
+           COUNT(DISTINCT ${SET_GROUP_SQL}) AS total_sets,
+           COUNT(DISTINCT CASE WHEN ${SET_DONE_SQL} THEN ${SET_GROUP_SQL} END) AS done_sets
          FROM sets s INDEXED BY sets_workout
          WHERE s.workout_id = ?
            AND +s.owner_id = ?`,
@@ -873,14 +878,12 @@ export async function readSelfWorkoutDetail(
 
   const setsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
   const allCompletedSets: StoredWorkoutSet[] = [];
-  let totalSetCount = 0;
   let totalCompletedReps = 0;
   let prCount = 0;
 
   for (const row of setRows) {
     const set = setCodec.decode(row);
     if (set.ownerId !== ownerId) continue;
-    totalSetCount++;
     const list = setsByEntry.get(set.entryId) ?? [];
     list.push(set);
     setsByEntry.set(set.entryId, list);
@@ -892,6 +895,10 @@ export async function readSelfWorkoutDetail(
       }
     }
   }
+  const groups = Array.from(setsByEntry.values()).flatMap((sets) =>
+    groupSets(sets.sort(compareByPosition)),
+  );
+  const completedSetCount = countLogged(groups);
 
   const customInfo = await readCustomExerciseInfo(
     db,
@@ -974,7 +981,7 @@ export async function readSelfWorkoutDetail(
     db,
     ownerId,
     workout,
-    allCompletedSets.length,
+    completedSetCount,
     totalCompletedReps,
     totalVolumeG,
   );
@@ -982,8 +989,8 @@ export async function readSelfWorkoutDetail(
   return {
     workout,
     durationMs: computeDurationMs(workout.startedAt, workout.finishedAt),
-    completedSetCount: allCompletedSets.length,
-    totalSetCount,
+    completedSetCount,
+    totalSetCount: groups.length,
     totalCompletedReps,
     totalVolumeG,
     prCount,

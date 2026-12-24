@@ -26,6 +26,7 @@ import {
   type StoredWorkoutSet,
   type SyncStoreTx,
 } from "../sync/store.ts";
+import { groupSets } from "./drops.ts";
 import { compareByPosition } from "./order.ts";
 import {
   buildRightSides,
@@ -657,7 +658,7 @@ export async function saveFriendWorkoutAsRoutine(
   const withRights: Parameters<typeof buildRightSides>[0][number][] = [];
   for (const [i, draft] of draftExercises.entries()) {
     const exerciseId = await resolver.resolve(draft.exerciseId);
-    setCount += draft.sets.length;
+    setCount += groupSets(draft.sets).length;
     withRights.push({
       exerciseId,
       sets: draft.sets,

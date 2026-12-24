@@ -12,6 +12,7 @@ import type {
   StoredWorkout,
   StoredWorkoutSet,
 } from "../sync/store.ts";
+import { countLoggedSets } from "../workout/drops.ts";
 import type { SqlDatabase } from "./driver.ts";
 import {
   addAuthorNames,
@@ -454,10 +455,8 @@ export async function readFriendWorkoutDetail(
   );
   const customExerciseNames = customInfo.names;
 
-  let completedSetCount = 0;
   const entries: FriendWorkoutDetailEntry[] = visibleEntries.map((entry) => {
     const entrySets = setsByEntry.get(entry.id) ?? [];
-    completedSetCount += entrySets.length;
     return {
       entry,
       ...entrySides(entry, customInfo),
@@ -495,7 +494,9 @@ export async function readFriendWorkoutDetail(
     isTrainingNow: isTrainingNow(workout, nowMs, serverClockOffsetMs, windowMs),
     serverClockOffsetMs,
     durationMs: Number.isNaN(rawDurationMs) ? null : rawDurationMs,
-    completedSetCount,
+    completedSetCount: countLoggedSets(
+      visibleEntries.flatMap((entry) => setsByEntry.get(entry.id) ?? []),
+    ),
     totalVolumeG,
     primaryMuscles,
     entries,

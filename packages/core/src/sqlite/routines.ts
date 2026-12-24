@@ -5,6 +5,7 @@ import type {
   Uuid,
   Weekday,
 } from "../protocol/types.ts";
+import { groupSets } from "../workout/drops.ts";
 import { compareByPosition } from "../workout/order.ts";
 import type { SqlDatabase } from "./driver.ts";
 import { routineCodec, routineFolderCodec, selectSql } from "./rows.ts";
@@ -82,7 +83,7 @@ function summarizeExercises(exercises: readonly RoutineExerciseTemplate[]): {
   const seen = new Set<Uuid>();
   const exerciseIds: Uuid[] = [];
   for (const exercise of exercises) {
-    setCount += exercise.sets.length;
+    setCount += groupSets(exercise.sets).length;
     if (!seen.has(exercise.exerciseId)) {
       seen.add(exercise.exerciseId);
       exerciseIds.push(exercise.exerciseId);

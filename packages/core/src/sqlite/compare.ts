@@ -16,6 +16,7 @@ import {
   LAST_LOGGED_MS_SQL,
   readDefaultSides,
   readFinishedSetTotals,
+  SET_GROUP_SQL,
   scaledOneRmSql,
   VOLUME_COLUMNS_SQL,
   type VolumeColumns,
@@ -70,7 +71,7 @@ export interface FriendCompareSide {
    * positive weight and reps, including warmups), in grams.
    */
   totalVolumeG: number;
-  /** Total completed sets across finished workouts in range (including warmups). */
+  /** Total completed sets across finished workouts in range (including warmups, each set with its drops as one). */
   totalCompletedSets: number;
   /** Completed set count per primary muscle (via library + custom exercises, including warmups). */
   muscleDistribution: Record<string, number>;
@@ -83,7 +84,7 @@ export interface SharedExerciseLifterStats {
   bestOneRmG: number | null;
   /** Working set achieving the highest estimated 1RM (falling back to weight/reps/duration/distance), or `null` if only warmups exist. */
   bestSet: ExerciseBestSet | null;
-  /** Total completed sets for this exercise in range (including warmups). */
+  /** Total completed sets for this exercise in range (including warmups, each set with its drops as one). */
   completedSetCount: number;
   /** Timestamp of the most recent completed set (or workout start) in range. */
   lastPerformedAt: Timestamp;
@@ -130,7 +131,7 @@ export interface GroupExerciseLeaderboardEntry {
   bestWeightG: number | null;
   /** Working set producing `bestOneRmG` (or best non-warmup set), or `null` if only warmups exist. */
   bestSet: ExerciseBestSet | null;
-  /** Total completed sets for this exercise in finished workouts in range (including warmups). */
+  /** Total completed sets for this exercise in finished workouts in range (including warmups, each set with its drops as one). */
   completedSetCount: number;
   /** Timestamp of the most recent completed set (or workout start) in range. */
   lastPerformedAt: Timestamp;
@@ -156,7 +157,7 @@ export interface GroupActivityLeaderboardEntry {
   rank: number;
   owner: PullOwner;
   workoutCount: number;
-  /** Total completed sets across finished workouts in range (including warmups). */
+  /** Total completed sets across finished workouts in range (including warmups, each set with its drops as one). */
   totalSets: number;
   /** Total completed volume (`sum(weightG * reps * sides)` for sets with positive weight and reps, including warmups), in grams. */
   totalVolumeG: number;
@@ -505,7 +506,7 @@ const COMPARE_WORKOUTS_BOUNDED_SQL = `${COMPARE_WORKOUTS_ALL_SQL}
 const COMPARE_EXERCISE_AGG_SELECT = `
 SELECT
   e.exercise_id,
-  COUNT(*) AS completed_set_count,
+  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_set_count,
   ${VOLUME_COLUMNS_SQL},
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
@@ -785,7 +786,7 @@ export async function readFriendCompare(
 
 const EXERCISE_LEADERBOARD_BASE_SQL = `
 SELECT
-  COUNT(*) AS completed_set_count,
+  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_set_count,
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
