@@ -96,7 +96,7 @@ Someone sets the floor by hand in each release. It isn't "one below the current 
 
 **When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check. Two raises are at least 5 minutes apart, because each is a full pull and servers can disagree in the middle of a deploy. It doesn't wait if the server no longer takes the lower version.
 
-One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. That covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
+One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. If two phones have different texts for a lost note, the first to sync after the update wins, even with the older one. This covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
 
 ### What bumps which number
 

@@ -33,6 +33,8 @@ class FakeServer {
   resetNext = false;
   /** Pages without notes, and more to come, before the real one. */
   emptyPages = 0;
+  /** Pulls that fail once this many more have worked. */
+  pullsLeft = Number.POSITIVE_INFINITY;
   pulls = 0;
   version: number;
 
@@ -119,7 +121,7 @@ class FakeServer {
             data: { rev: 1, results: ops.map((op) => this.apply(op)) },
           },
     pull: async ({ cursor }) =>
-      this.offline
+      this.offline || this.pullsLeft-- <= 0
         ? this.down
         : { ok: true, status: 200, data: this.pull(cursor) },
   };
@@ -357,6 +359,31 @@ export function defineExerciseNotesSuite(harness: EngineSuiteHarness): void {
       await sync();
       expect(await read(store, PRESS)).toBe("Seat 5");
       expect(server.text(PRESS)).toBe("Seat 5");
+    });
+
+    it("queues nothing from a pull that stopped halfway", async () => {
+      const { store, server, engine, sync } = await setup(N);
+      await write(store, PRESS, "Seat 4");
+      await sync();
+      server.version = N - 1;
+      server.resetNext = true;
+      await sync();
+      server.notes.clear();
+      server.version = N;
+      server.resetNext = true;
+      server.emptyPages = 1;
+      server.pullsLeft = 1;
+      engine.noteServerVersion(N);
+      await sync();
+      expect(server.emptyPages).toBe(0);
+      expect(store.getOutbox()).toEqual([]);
+      expect(await read(store, PRESS)).toBe("Seat 4");
+      // Another phone writes it before this one gets the rest.
+      server.write(PRESS, "Seat 6");
+      server.pullsLeft = Number.POSITIVE_INFINITY;
+      await sync();
+      expect(await read(store, PRESS)).toBe("Seat 6");
+      expect(server.text(PRESS)).toBe("Seat 6");
     });
 
     it("waits for the last page before it calls a note lost", async () => {
