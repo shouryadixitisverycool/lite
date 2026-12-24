@@ -255,6 +255,8 @@ function installFakeServer() {
     workouts: [liteWorkout()],
     /** Pulls answer 503 while set, so the first sync never finishes. */
     failPulls: false,
+    /** Off is a server from before the /join page, which sends no link. */
+    joinPage: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
     /** What logout answers with: 204, or 401 when the token is already gone. */
@@ -273,6 +275,7 @@ function installFakeServer() {
         friendFinished: true,
         friendPr: true,
         reaction: true,
+        comment: true,
         fromTheFuture: true,
       } as Record<string, boolean>,
     },
@@ -372,7 +375,10 @@ function installFakeServer() {
       }
       if (url.pathname === "/v1/server-invites" && method === "POST")
         return json(201, {
-          code: "LIFT-2026",
+          code: "7KQ2M-XW9PD-0F3RT-HB8NC",
+          ...(server.joinPage && {
+            url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
+          }),
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
       if (url.pathname === "/v1/push" && method === "GET")
@@ -697,19 +703,35 @@ describe("settings and Hevy import", () => {
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
 
-    it("generates a server invite code and shares it", async () => {
+    it("shares the sign-up link", async () => {
+      net.server.joinPage = true;
+      await open("/settings");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Create sign-up invite" }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Share invite" }),
+      );
+      expect(shareSpy).toHaveBeenCalledWith({
+        message: `Join me on lite and we'll be friends: ${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
+      });
+    });
+
+    it("makes a sign-up invite, and shares it as text on a server without links", async () => {
       await open("/settings");
       expect(await screen.findByText(SERVER_URL)).toBeTruthy();
       expect(screen.getByText("@alex")).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole("button", { name: "Generate server invite code" }),
+        screen.getByRole("button", { name: "Create sign-up invite" }),
       );
-      expect(await screen.findByText("LIFT-2026")).toBeTruthy();
+      expect(await screen.findByText("7KQ2M-XW9PD-0F3RT-HB8NC")).toBeTruthy();
       expect(screen.getByText("Expires in 7 days · Works once")).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Share code" }));
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Share invite" }),
+      );
       expect(shareSpy).toHaveBeenCalledTimes(1);
       const message = shareSpy.mock.calls[0]?.[0].message ?? "";
-      expect(message).toContain("LIFT-2026");
+      expect(message).toContain("7KQ2M-XW9PD-0F3RT-HB8NC");
       expect(message).toContain(SERVER_URL);
     });
 
@@ -815,6 +837,56 @@ describe("settings and Hevy import", () => {
         land();
         storage.setItem.mockImplementation(save);
       }
+    });
+
+    const gym = () => JSON.parse(mockKvStore.get("gym") ?? "{}");
+    const tap = async (name: string) =>
+      fireEvent.press(await screen.findByRole("button", { name }));
+
+    it("turns bars and plates on and off, and adds a size", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await tap("Bars and plates");
+      await tap("15 kg plate");
+      await waitFor(() =>
+        expect(gym().kg).toEqual({ plates: [25, 20, 10, 5, 2.5, 1.25] }),
+      );
+      expect(
+        screen.getByRole("button", { name: "15 kg plate", selected: false }),
+      ).toBeTruthy();
+
+      await tap("Add EZ bar");
+      expect(
+        screen.getByRole("button", { name: "Done", disabled: true }),
+      ).toBeTruthy();
+      for (const key of ["1", "2", "Done"]) await tap(key);
+      await waitFor(() => expect(gym().kg.ez).toEqual([12, 10, 7.5]));
+
+      // One bar has to stay.
+      for (const size of [12, 10, 7.5]) await tap(`${size} kg EZ bar`);
+      await waitFor(() => expect(gym().kg.ez).toEqual([7.5]));
+      expect(
+        screen.getByRole("button", { name: "7.5 kg EZ bar", selected: true }),
+      ).toBeTruthy();
+      // Pounds have their own.
+      expect(gym().lb).toEqual({});
+      expect(sql("SELECT * FROM outbox")).toEqual([]);
+    });
+
+    it("keeps the gym's bars and plates when you sign out, but not the bar of each exercise", async () => {
+      const kit = JSON.stringify({ kg: { ez: [12] }, lb: {} });
+      mockKvStore.set("gym", kit);
+      mockKvStore.set(
+        "exerciseBars",
+        JSON.stringify({ kg: { [LITE_WORKOUT]: 10 }, lb: {} }),
+      );
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answerAlert("Sign out?", "Sign out");
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await waitFor(() => expect(mockKvStore.has("exerciseBars")).toBe(false));
+      expect(mockKvStore.get("gym")).toBe(kit);
     });
 
     it("signs out on this phone anyway when the server can't be reached", async () => {
@@ -987,6 +1059,26 @@ describe("settings and Hevy import", () => {
         ),
       );
       expect(toggle("A friend starts training")).toBeChecked();
+    });
+
+    it("switches comment alerts, and hides them on a server without them", async () => {
+      await open("/settings");
+      expect(
+        await screen.findByText("Someone comments on your workout"),
+      ).toBeTruthy();
+      await fireEvent.press(toggle("Someone comments on your workout"));
+      await waitFor(() =>
+        expect(net.server.push.categories.comment).toBe(false),
+      );
+      expect(toggle("Someone comments on your workout")).not.toBeChecked();
+      await cleanup();
+
+      delete net.server.push.categories.comment;
+      await open("/settings");
+      expect(
+        await screen.findByText("Someone reacts to your workout"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Someone comments on your workout")).toBeNull();
     });
 
     it("asks for the permission from settings, and gets no token before", async () => {

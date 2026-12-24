@@ -1,5 +1,5 @@
 // Package push tells friends' phones what happened: someone started training,
-// finished, hit a PR or reacted. docs/push-notifications.md has the rules.
+// finished, hit a PR, reacted or commented. docs/push-notifications.md has the rules.
 //
 // Sync hands over activities after its transaction commits and never waits.
 // One worker writes them to push_events, holds each for a moment so it can be
@@ -69,6 +69,7 @@ var rules = map[syncsvc.ActivityKind]rule{
 	syncsvc.ActivityPR:       {hold: 5 * time.Minute, fresh: time.Hour, ttl: 12 * time.Hour},
 	syncsvc.ActivityFinished: {hold: 0, fresh: time.Hour, ttl: 12 * time.Hour},
 	syncsvc.ActivityReaction: {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
+	syncsvc.ActivityComment:  {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
 }
 
 // Categories are the alerts a user can turn off, in the order the app lists them.
@@ -77,6 +78,7 @@ var Categories = []syncsvc.ActivityKind{
 	syncsvc.ActivityFinished,
 	syncsvc.ActivityPR,
 	syncsvc.ActivityReaction,
+	syncsvc.ActivityComment,
 }
 
 const (
@@ -280,7 +282,7 @@ func (s *Service) saveInbox() {
 }
 
 // save writes fresh activities to push_events. The unique key drops the ones
-// this workout already alerted for. A newer PR keeps a held PR alert fresh.
+// this workout or comment already alerted for. A newer PR keeps a held PR alert fresh.
 func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 	// Shutdown must not cut this short: the alerts exist nowhere else yet.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
@@ -301,10 +303,10 @@ func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 		}
 		_, err := s.pool.Exec(ctx,
 			`INSERT INTO push_events (kind, actor_id, workout_id, subject_id, due_at, expires_at)
-			 VALUES ($1, $2, $3, $3, $4, $5)
+			 VALUES ($1, $2, $3, $4, $5, $6)
 			 ON CONFLICT (kind, actor_id, subject_id) DO UPDATE SET expires_at = EXCLUDED.expires_at
 			 WHERE push_events.done_at IS NULL AND EXCLUDED.expires_at > push_events.expires_at`,
-			string(a.Kind), a.ActorID, a.WorkoutID, now.Add(r.hold), expires)
+			string(a.Kind), a.ActorID, a.WorkoutID, a.SubjectID, now.Add(r.hold), expires)
 		if err != nil {
 			s.log.Warn("push: could not save an alert", "kind", a.Kind, "err", err)
 		}
@@ -316,6 +318,7 @@ type event struct {
 	Kind      syncsvc.ActivityKind
 	ActorID   uuid.UUID
 	WorkoutID uuid.UUID
+	SubjectID uuid.UUID
 	Expires   time.Time
 	WithPR    bool
 	Attempts  int
@@ -365,7 +368,7 @@ func (s *Service) nextDue(ctx context.Context) (event, error) {
 	defer cancel()
 	// Finished first: it takes over the workout's pending PR alert.
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, kind, actor_id, workout_id, expires_at, with_pr, attempts
+		`SELECT id, kind, actor_id, workout_id, subject_id, expires_at, with_pr, attempts
 		 FROM push_events WHERE done_at IS NULL AND due_at <= $1
 		 ORDER BY kind = 'friendFinished' DESC, due_at LIMIT 1`, s.now())
 	if err != nil {
@@ -376,7 +379,7 @@ func (s *Service) nextDue(ctx context.Context) (event, error) {
 
 // stillTrue checks that what an alert says is still so, because the workout may
 // have been finished, reopened or corrected since. Who may hear about it is
-// recipients' job.
+// recipients' job. $1 is the alert's subject: the comment, or else the workout.
 var stillTrue = map[syncsvc.ActivityKind]string{
 	syncsvc.ActivityStarted: `SELECT EXISTS (
 		SELECT 1 FROM workouts w
@@ -403,6 +406,8 @@ var stillTrue = map[syncsvc.ActivityKind]string{
 	) OR EXISTS (
 		SELECT 1 FROM workout_reactions r
 		WHERE r.workout_id = $1 AND r.owner_id = $2 AND NOT r.removed))`,
+	syncsvc.ActivityComment: `SELECT $3::timestamptz IS NOT NULL AND EXISTS (
+		SELECT 1 FROM comments c WHERE c.id = $1 AND c.owner_id = $2 AND NOT c.deleted)`,
 }
 
 func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e event) (bool, error) {
@@ -415,7 +420,7 @@ func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e 
 		since = time.Unix(0, 0) // a PR folded into a finish: any PR of the session counts
 	}
 	var yes bool
-	err := s.pool.QueryRow(ctx, sql, e.WorkoutID, e.ActorID, since).Scan(&yes)
+	err := s.pool.QueryRow(ctx, sql, e.SubjectID, e.ActorID, since).Scan(&yes)
 	return yes, err
 }
 
@@ -430,14 +435,17 @@ type device struct {
 func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
 
 // recipients returns the devices that may hear about e and haven't yet.
-// Friend alerts go to every friend, unless the workout is private. A reaction
-// goes to the workout's owner, who can always see it.
+// Friend alerts go to every friend. A reaction or comment goes to the workout's
+// owner, if its author is still their friend. A private workout alerts nobody,
+// except its owner about a reaction.
 // Nobody hears about their own actions, on any of their devices.
 //
 // This is the one place that decides whether a friend may still see the
 // workout. It runs right before every attempt, so whatever changed while the
 // alert was held or waiting for a retry counts. New visibility rules go here.
 func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
+	toFriends := e.Kind != syncsvc.ActivityReaction && e.Kind != syncsvc.ActivityComment
+	evenIfPrivate := e.Kind == syncsvc.ActivityReaction
 	rows, err := s.pool.Query(ctx,
 		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id),
 		        EXISTS (SELECT 1 FROM push_sent x JOIN push_events p ON p.id = x.event_id
@@ -446,9 +454,9 @@ func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 		 JOIN friendships f ON f.user_id = $1 AND ($2 OR f.friend_id = w.owner_id)
 		 JOIN devices d ON d.user_id = f.friend_id
 		 JOIN push_tokens t ON t.device_id = d.id
-		 WHERE w.id = $3 AND NOT w.deleted AND NOT ($2 AND w.private)
+		 WHERE w.id = $3 AND NOT w.deleted AND ($5 OR NOT w.private)
 		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $4 AND x.device_id = d.id)`,
-		e.ActorID, e.Kind != syncsvc.ActivityReaction, e.WorkoutID, e.ID)
+		e.ActorID, toFriends, e.WorkoutID, e.ID, evenIfPrivate)
 	if err != nil {
 		return nil, err
 	}

@@ -65,6 +65,22 @@ func newInviteCode() string {
 	return sb.String()
 }
 
+// FormatInviteCode returns s the way newInviteCode writes codes, or "" if s
+// can't be an invite code. It never says whether the code exists.
+func FormatInviteCode(s string) string {
+	c := normalizeInviteCode(s)
+	if c == "" {
+		return ""
+	}
+	return c[:5] + "-" + c[5:10] + "-" + c[10:15] + "-" + c[15:]
+}
+
+// JoinURL is the link that carries both the server and a sign-up code. origin
+// is scheme and host, with no trailing slash.
+func JoinURL(origin, code string) string {
+	return origin + "/join/" + code
+}
+
 // normalizeInviteCode returns the canonical 20-character form, or "" if s
 // can't be an invite code.
 func normalizeInviteCode(s string) string {

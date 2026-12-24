@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { restSecondsAfter, restState, startRest } from "./index.ts";
+import {
+  DEFAULT_REST_PREFERENCES,
+  effectiveRestSecondsAfter,
+  restForEntry,
+  restSecondsAfter,
+  restState,
+  startRest,
+} from "./index.ts";
 
 const t0 = Date.UTC(2026, 11, 16, 20, 0, 0);
 const at = (s: number) => t0 + s * 1000;
@@ -93,5 +100,233 @@ describe("restSecondsAfter", () => {
     expect(restSecondsAfter(["normal", "drop", "drop"], 0, 120)).toBeNull();
     expect(restSecondsAfter(["normal", "drop", "drop"], 1, 120)).toBeNull();
     expect(restSecondsAfter(["normal", "drop", "drop"], 2, 120)).toBe(120);
+  });
+});
+
+describe("restForEntry", () => {
+  const ex = "0193c8a1-00e0-7000-8000-000000000001";
+
+  it("prefers the entry's own rest over a remembered pick", () => {
+    expect(
+      restForEntry({ exerciseId: ex, restSeconds: 120 }, { [ex]: 180 }),
+    ).toBe(120);
+    expect(
+      restForEntry({ exerciseId: ex, restSeconds: 0 }, { [ex]: 180 }),
+    ).toBe(0);
+  });
+
+  it("falls back to the remembered pick, then null for default", () => {
+    expect(
+      restForEntry({ exerciseId: ex, restSeconds: null }, { [ex]: 180 }),
+    ).toBe(180);
+    expect(
+      restForEntry({ exerciseId: ex, restSeconds: null }, { [ex]: 0 }),
+    ).toBe(0);
+    expect(restForEntry({ exerciseId: ex, restSeconds: null }, {})).toBeNull();
+  });
+
+  it("ignores inherited prototype keys", () => {
+    expect(
+      restForEntry({ exerciseId: "toString", restSeconds: null }, {}),
+    ).toBeNull();
+  });
+});
+
+describe("effectiveRestSecondsAfter", () => {
+  const ex = "0193c8a1-00e0-7000-8000-000000000001";
+  const open = (type = "normal") => ({ type, completedAt: null });
+  const done = (type = "normal") => ({
+    type,
+    completedAt: "2026-12-15T09:10:00.000Z",
+  });
+
+  it("follows routine rest, then remembered pick, then default", () => {
+    const prefs = { on: true, defaultSeconds: 150, exercises: { [ex]: 180 } };
+    const sets = [open(), open()];
+    expect(
+      effectiveRestSecondsAfter(
+        { exerciseId: ex, restSeconds: 120 },
+        sets,
+        0,
+        prefs,
+      ),
+    ).toBe(120);
+    expect(
+      effectiveRestSecondsAfter(
+        { exerciseId: ex, restSeconds: null },
+        sets,
+        0,
+        prefs,
+      ),
+    ).toBe(180);
+    expect(
+      effectiveRestSecondsAfter(
+        { exerciseId: ex, restSeconds: null },
+        sets,
+        0,
+        { ...prefs, exercises: {} },
+      ),
+    ).toBe(150);
+    expect(
+      effectiveRestSecondsAfter({ exerciseId: ex, restSeconds: null }, sets, 0),
+    ).toBe(90);
+  });
+
+  it("returns null for Off on the entry or in remembered rests", () => {
+    const sets = [open(), open()];
+    expect(
+      effectiveRestSecondsAfter({ exerciseId: ex, restSeconds: 0 }, sets, 0, {
+        on: true,
+        defaultSeconds: 150,
+        exercises: { [ex]: 180 },
+      }),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        { exerciseId: ex, restSeconds: null },
+        sets,
+        0,
+        { on: true, defaultSeconds: 150, exercises: { [ex]: 0 } },
+      ),
+    ).toBeNull();
+  });
+
+  it("returns null when Start after each set is off", () => {
+    expect(
+      effectiveRestSecondsAfter(
+        { exerciseId: ex, restSeconds: 120 },
+        [open(), open()],
+        0,
+        { on: false, defaultSeconds: 150, exercises: { [ex]: 180 } },
+      ),
+    ).toBeNull();
+  });
+
+  it("rests once a set and all its drops are done in any order, and never after a warm-up group", () => {
+    const entry = { exerciseId: ex, restSeconds: null };
+    const prefs = { ...DEFAULT_REST_PREFERENCES, exercises: { [ex]: 180 } };
+    // Neither side of an open [normal, drop] group rests yet.
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), open("drop")],
+        0,
+        prefs,
+      ),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), open("drop")],
+        1,
+        prefs,
+      ),
+    ).toBeNull();
+    // Normal logged first, then drop finishes the group.
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [done("normal"), open("drop")],
+        1,
+        prefs,
+      ),
+    ).toBe(180);
+    // Drop logged first while normal is still open: no rest yet; logging normal finishes the group.
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), done("drop")],
+        1,
+        prefs,
+      ),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), done("drop")],
+        0,
+        prefs,
+      ),
+    ).toBe(180);
+    // Lookahead mode assumes earlier sets in the group are completed in order (watch upcoming).
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), open("drop")],
+        0,
+        prefs,
+        { assumePriorDone: true },
+      ),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), open("drop")],
+        1,
+        prefs,
+        { assumePriorDone: true },
+      ),
+    ).toBe(180);
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("normal"), done("drop")],
+        0,
+        prefs,
+        { assumePriorDone: true },
+      ),
+    ).toBe(180);
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("warmup"), open("drop")],
+        1,
+        prefs,
+        { assumePriorDone: true },
+      ),
+    ).toBeNull();
+    // Warm-up and drops under a warm-up never rest.
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [open("warmup"), open("normal")],
+        0,
+        prefs,
+      ),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [done("warmup"), open("drop")],
+        1,
+        prefs,
+      ),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(
+        entry,
+        [done("warmup"), done("drop")],
+        1,
+        prefs,
+      ),
+    ).toBeNull();
+    // Treats non-positive or non-finite defaults and out-of-bounds indices as null.
+    expect(
+      effectiveRestSecondsAfter(entry, [open(), open()], -1, prefs),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(entry, [open(), open()], 0, {
+        on: true,
+        defaultSeconds: 0,
+        exercises: {},
+      }),
+    ).toBeNull();
+    expect(
+      effectiveRestSecondsAfter(entry, [open(), open()], 0, {
+        on: true,
+        defaultSeconds: Number.NaN,
+        exercises: {},
+      }),
+    ).toBeNull();
   });
 });

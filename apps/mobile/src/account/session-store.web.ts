@@ -6,6 +6,7 @@ const SESSION_KEY = "session";
 const SPLASH_SEEN_KEY = "splashSeen";
 const PROFILE_PENDING_KEY = "profilePending";
 const LOCAL_DATA_OWNER_KEY = "localDataOwner";
+const USED_INVITE_KEY = "usedInvite";
 
 // Tracks writes and removals (as null) in this page session so reads stay
 // consistent even if localStorage allows reads but throws on writes/removals.
@@ -93,4 +94,12 @@ export async function localDataOwner(): Promise<LocalDataOwner | null> {
 
 export async function setLocalDataOwner(owner: LocalDataOwner): Promise<void> {
   writeItem(LOCAL_DATA_OWNER_KEY, JSON.stringify(owner));
+}
+
+export async function usedInvite(): Promise<string | null> {
+  return readItem(USED_INVITE_KEY);
+}
+
+export async function markInviteUsed(code: string): Promise<void> {
+  writeItem(USED_INVITE_KEY, code);
 }

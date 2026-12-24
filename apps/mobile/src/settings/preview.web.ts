@@ -56,6 +56,7 @@ export function previewAccountApi(session: Session): AccountApi | null {
       friendFinished: true,
       friendPr: true,
       reaction: false,
+      comment: true,
     },
   };
   return {
@@ -80,7 +81,8 @@ export function previewAccountApi(session: Session): AccountApi | null {
       await wait(300);
       return {
         ok: true,
-        code: "K7QM-2WXP",
+        code: "7KQ2M-XW9PD-0F3RT-HB8NC",
+        url: "https://lite.example.com/join/7KQ2M-XW9PD-0F3RT-HB8NC",
         expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       };
     },

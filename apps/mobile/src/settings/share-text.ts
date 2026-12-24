@@ -1,7 +1,7 @@
 import { Share } from "react-native";
 
 /** The button label for handing text to another app. */
-export const shareLabel = "Share code";
+export const shareLabel = "Share invite";
 
 /**
  * Opens the system share sheet with `message`. Resolves to what happened, so

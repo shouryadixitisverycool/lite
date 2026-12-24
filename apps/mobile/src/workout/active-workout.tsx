@@ -77,10 +77,12 @@ interface ActiveWorkoutState {
   setRest(
     workoutId: Uuid,
     timer: RestTimer | null,
-    set?: { id: Uuid; label: string },
+    set?: { id: Uuid; label?: string },
   ): void;
   /** Ends the rest if this set started it. */
   endRestOf(setId: Uuid): void;
+  /** The rest this set started now belongs to another one, for when it's deleted. */
+  passRestOn(setId: Uuid, to: Uuid): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
   stopwatch: Stopwatch | null;
   /** Starts the stopwatch, or ends it (null). The one that ran before it ends without saving its time. */
@@ -181,7 +183,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     (
       workoutId: Uuid,
       timer: RestTimer | null,
-      set?: { id: Uuid; label: string },
+      set?: { id: Uuid; label?: string },
     ) => {
       // A rest of a workout that ended on another device can still be here.
       const last =
@@ -226,6 +228,14 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     (setId: Uuid) => {
       const current = latestRest.current;
       if (current?.setId === setId) setRest(current.workoutId, null);
+    },
+    [setRest],
+  );
+  const passRestOn = useCallback(
+    (setId: Uuid, to: Uuid) => {
+      const current = latestRest.current;
+      if (current?.setId === setId)
+        setRest(current.workoutId, current.timer, { id: to });
     },
     [setRest],
   );
@@ -349,6 +359,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       restSetId,
       setRest,
       endRestOf,
+      passRestOn,
       stopwatch,
       setStopwatch,
       restDirection,
@@ -364,6 +375,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       restSetId,
       setRest,
       endRestOf,
+      passRestOn,
       stopwatch,
       setStopwatch,
       restDirection,

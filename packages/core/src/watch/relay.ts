@@ -12,6 +12,10 @@ import type {
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import {
+  DEFAULT_REST_PREFERENCES,
+  type RestPreferences,
+} from "../rest-timer.ts";
+import {
   createDefaultScheduler,
   type SyncScheduler,
   type TimerHandle,
@@ -56,6 +60,15 @@ export const WATCH_RETRY_MAX_MS = 30_000;
 const FINISH_ATTEMPTS = 5;
 
 class FinishInterrupted extends Error {}
+
+/** Clones phone-local rest preferences so caller mutations never alias relay state. */
+function cloneRestPreferences(preferences: RestPreferences): RestPreferences {
+  return {
+    on: preferences.on,
+    defaultSeconds: preferences.defaultSeconds,
+    exercises: { ...preferences.exercises },
+  };
+}
 
 /** `acks` with `entry` moved to the end, keeping the newest `WATCH_HANDLED_LIMIT`. */
 function withAck(
@@ -131,6 +144,11 @@ export interface WatchRelayOptions {
   /** Defaults to custom exercises only. The app passes one that knows the library. */
   resolveExerciseName?: ExerciseNameResolver;
   /**
+   * Phone-local rest preferences (Settings -> Rest timer and per-exercise picks).
+   * Call `setRestPreferences()` when a pick, the default, or "Start after each set" changes.
+   */
+  restPreferences?: RestPreferences;
+  /**
    * Finds the running workout. The default scans the user's workouts for `finishedAt: null`.
    * It remembers the ID for command writes, and scans again after `notifyChanged()`,
    * `publishNow()` and `resync()`, because those can follow a new workout. That scan is off the
@@ -150,7 +168,8 @@ export interface WatchRelayOptions {
  *
  * All work runs one job at a time: command batches, state writes and `finishWorkout` never
  * interleave. Call `notifyChanged()` after every write that can change the workout: phone taps,
- * edits, and pulls that touched the active workout or the user's finished workouts.
+ * edits, and pulls that touched the active workout or the user's finished workouts. Call
+ * `setRestPreferences()` when the phone's rest settings change.
  */
 export class WatchRelay {
   private readonly store: SyncStore;
@@ -158,6 +177,7 @@ export class WatchRelay {
   private readonly selfUserId: Uuid;
   private readonly actions: SetActions;
   private readonly resolveExerciseName: ExerciseNameResolver;
+  private restPreferences: RestPreferences;
   private readonly planCompletions: PlanCompletionsFn;
   private readonly findActiveWorkoutOverride:
     | ((tx: SyncStoreTx) => Promise<StoredWorkout | null>)
@@ -211,6 +231,9 @@ export class WatchRelay {
       this.actions.planCompletions(tx, workoutId, targets);
     this.resolveExerciseName =
       options.resolveExerciseName ?? defaultExerciseNameResolver;
+    this.restPreferences = cloneRestPreferences(
+      options.restPreferences ?? DEFAULT_REST_PREFERENCES,
+    );
     this.findActiveWorkoutOverride = options.findActiveWorkout ?? null;
     this.scheduler = options.scheduler ?? createDefaultScheduler();
     this.now = options.now ?? (() => Date.now());
@@ -294,6 +317,16 @@ export class WatchRelay {
     this.unsubscribe = null;
     this.cancelPublishTimer();
     this.cancelFollowUp();
+  }
+
+  /**
+   * Updates the phone-local rest preferences (a pick during a workout, the default rest, or
+   * "Start after each set") and sends the watch a new state once started. Unchanged bytes skip
+   * the Data Layer write as usual.
+   */
+  setRestPreferences(preferences: RestPreferences): void {
+    this.restPreferences = cloneRestPreferences(preferences);
+    if (this.unsubscribe !== null) this.notifyChanged();
   }
 
   /**
@@ -873,6 +906,7 @@ export class WatchRelay {
         workout: await this.findActiveWorkout(tx),
         resolveExerciseName: this.resolveExerciseName,
         planCompletions: this.planCompletions,
+        restPreferences: this.restPreferences,
         sessionAcks: acks,
         unsent: new Set(
           this.unsentCommitted()

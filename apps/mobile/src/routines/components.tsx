@@ -238,6 +238,10 @@ export interface SheetAction {
   /** Defaults to the label. Folders can share a name, so they pass their id. */
   key?: string;
   label: string;
+  /** A second line. */
+  hint?: string;
+  /** Before the label, in a column of its own. */
+  mark?: ReactNode;
   onPress: () => void;
   destructive?: boolean;
   selected?: boolean;
@@ -343,6 +347,7 @@ export function SheetActions({
           disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={a.label}
+          accessibilityHint={a.hint}
           accessibilityState={
             a.selected === undefined
               ? { disabled }
@@ -350,9 +355,13 @@ export function SheetActions({
           }
           style={[styles.sheetRow, disabled && styles.disabled]}
         >
-          <Text style={[styles.sheetText, a.destructive && styles.danger]}>
-            {a.label}
-          </Text>
+          {a.mark && <View style={styles.sheetMark}>{a.mark}</View>}
+          <View style={styles.sheetLabel}>
+            <Text style={[styles.sheetText, a.destructive && styles.danger]}>
+              {a.label}
+            </Text>
+            {a.hint !== undefined && <Text role="small">{a.hint}</Text>}
+          </View>
           {a.selected && <Icon name="check" />}
         </Pressable>
       ))}
@@ -645,7 +654,9 @@ const useStyles = themedStyles((c) => ({
   },
   sheetContent: { flexGrow: 0 },
   sheetFixed: { flexShrink: 1 },
-  sheetText: { flex: 1, fontSize: 16, fontWeight: "500" },
+  sheetMark: { minWidth: 28, marginRight: 12, alignItems: "center" },
+  sheetLabel: { flex: 1, paddingVertical: 6 },
+  sheetText: { fontSize: 16, fontWeight: "500" },
   cancelRow: { justifyContent: "center", marginTop: 4 },
   cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
   sheetButtons: {

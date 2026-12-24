@@ -479,8 +479,76 @@ func TestReactions(t *testing.T) {
 	w.want("whole workout, tapped by mistake", w.after(time.Minute))
 	w.do(w.bob, whole(false), reactionOp(w.bob, x, s3, false))
 	w.want("whole workout and a set", w.after(time.Minute), "alice reaction")
-	w.do(w.carol, op("comment", uuid.New(), fields{"workoutId": x.id, "text": "Nice one"}))
-	w.want("comments don't alert yet", w.after(time.Hour))
+}
+
+func TestComments(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.after(2 * time.Minute)
+	comment := func(id uuid.UUID) syncsvc.RawOp {
+		return op("comment", id, fields{"workoutId": x.id, "text": "Nice one"})
+	}
+
+	first := uuid.New()
+	w.do(w.bob, comment(first))
+	w.want("held", w.after(29*time.Second))
+	w.now = w.now.Add(time.Second)
+	w.push.sendDue(ctx)
+	if len(w.sender.sent) != 1 {
+		t.Fatalf("sent %d messages, want one to alice", len(w.sender.sent))
+	}
+	// Everything Google sees: never the comment's text.
+	want := map[string]string{"k": "comment", "a": w.bob.id.String(), "w": x.id.String(), "d": w.alice.device.String()}
+	if m := w.sender.sent[0]; m.Token != w.alice.token || !maps.Equal(m.Data, want) || m.TTL != 24*time.Hour {
+		t.Errorf("message %+v, want %v to alice", m, want)
+	}
+	w.sender.sent = nil
+	w.do(w.bob, comment(first))
+	w.want("the same comment sent again", w.after(time.Minute))
+
+	w.do(w.bob, comment(uuid.New()))
+	w.want("a later comment", w.after(time.Minute), "alice comment")
+	w.do(w.bob, comment(uuid.New()), comment(uuid.New()))
+	w.do(w.carol, comment(uuid.New()))
+	w.want("each comment is its own alert", w.after(time.Minute), "alice comment", "alice comment", "alice comment")
+
+	w.do(w.alice, comment(uuid.New()))
+	w.want("the owner's own comment", w.after(time.Minute))
+
+	// The author and the workout's owner can both delete one.
+	for _, by := range []user{w.bob, w.alice} {
+		gone := uuid.New()
+		w.do(w.bob, comment(gone), comment(uuid.New()))
+		w.push.saveInbox()
+		w.do(by, op("comment", gone, nil))
+		w.want("one of two deleted while held", w.after(time.Minute), "alice comment")
+	}
+
+	w.sender.fail[w.alice.token] = &RetryError{Err: errors.New("503")}
+	gone := uuid.New()
+	w.do(w.bob, comment(gone))
+	w.want("alice's send fails", w.after(time.Minute))
+	clear(w.sender.fail)
+	w.do(w.bob, op("comment", gone, nil))
+	w.want("deleted before the retry", w.after(time.Minute))
+
+	w.check(w.push.SetCategories(ctx, w.alice.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityComment: false}))
+	w.do(w.bob, comment(uuid.New()))
+	w.want("switched off", w.after(time.Minute))
+	w.check(w.push.SetCategories(ctx, w.alice.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityComment: true}))
+	w.want("switched on again", w.after(time.Minute))
+
+	w.do(w.bob, comment(uuid.New()))
+	w.push.saveInbox()
+	w.check(w.sync.Unfriend(ctx, w.bob.id, w.alice.id))
+	w.want("unfriended while held", w.after(time.Minute))
+
+	w.do(w.carol, comment(uuid.New()))
+	w.push.saveInbox()
+	w.do(w.alice, op("workout", x.id, nil))
+	w.want("workout deleted while held", w.after(time.Minute))
 }
 
 func TestVisibilityAndSessions(t *testing.T) {
@@ -601,6 +669,15 @@ func TestPrivateWorkouts(t *testing.T) {
 	w.do(w.bob, reactionOp(w.bob, x, set, false))
 	private(x, true)
 	w.want("reaction", w.after(time.Minute), "alice reaction")
+
+	// A comment stays quiet: its author can no longer see the workout.
+	x = begin(nil)
+	w.after(time.Minute)
+	w.do(w.bob, op("comment", uuid.New(), fields{"workoutId": x.id, "text": "Nice one"}))
+	private(x, true)
+	w.want("comment", w.after(time.Minute))
+	private(x, false)
+	w.want("shared after the comment's alert was dropped", w.after(time.Minute))
 }
 
 func TestRetriesAndDeadTokens(t *testing.T) {
