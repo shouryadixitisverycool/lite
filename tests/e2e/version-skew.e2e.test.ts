@@ -367,7 +367,11 @@ describe("this app on an older server", {
       () => daysOn(tablet, id)?.join() === "2,6",
       15_000,
     );
-    assert.deepEqual(phone.store.getOutbox(), []);
+    // The other device can hear of a push before its answer reaches the phone.
+    await waitFor(
+      "an empty outbox",
+      () => phone.store.getOutbox().length === 0,
+    );
     await waitFor("the default on the tablet", () => defaultOn(tablet), 15_000);
     await waitFor(
       "the note on the tablet",
@@ -494,7 +498,11 @@ describe("this app on a protocol 5 server", {
       () => JSON.stringify(rightSidesOn(tablet)) === JSON.stringify(rightSides),
       15_000,
     );
-    assert.deepEqual(phone.store.getOutbox(), []);
+    // The other device can hear of a push before its answer reaches the phone.
+    await waitFor(
+      "an empty outbox",
+      () => phone.store.getOutbox().length === 0,
+    );
     assert.deepEqual(await splitSetOn(phone, split.id), bothSides);
     assert.deepEqual(rightSidesOn(phone), rightSides);
     assert.equal(phone.engine.getState().negotiatedVersion, PROTOCOL_VERSION);

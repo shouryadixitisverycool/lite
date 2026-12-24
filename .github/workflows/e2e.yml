@@ -74,6 +74,7 @@ jobs:
       OLD_SERVER_SHA: 6380647aabacb1fd9b4ad5296962a3a10c0bc52c
       LITE_E2E_OLD_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server-old
       # server-v0.4.0, the last release at protocol 5, before split sets.
+      # Drop it when MIN_SERVER_PROTOCOL_VERSION reaches 6.
       V5_SERVER_SHA: 926b3e873cf2972021f613e03e4fe03a8165854d
       LITE_E2E_V5_SERVER_BIN: ${{ github.workspace }}/server/bin/lite-server-v5
       LITE_E2E_SERVER_LOG: ${{ github.workspace }}/tests/e2e/server.log
