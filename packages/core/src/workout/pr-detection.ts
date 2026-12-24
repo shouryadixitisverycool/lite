@@ -108,10 +108,12 @@ export interface RecomputeWorkoutExercisePrsOptions {
    * caller already fetched it in the same transaction.
    */
   priorBest?: ExercisePrBests;
+  /** Leaves sets at x2 without a volume record they don't already have. */
+  noNewVolumeAtBothSides?: boolean;
 }
 
 export interface RecomputeExercisePrsFromWorkoutOptions
-  extends RecomputeWorkoutExercisePrsOptions {
+  extends Omit<RecomputeWorkoutExercisePrsOptions, "noNewVolumeAtBothSides"> {
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
 }
 
@@ -680,12 +682,15 @@ export async function recomputeWorkoutExercisePrs(
   );
 
   for (const { set, entry } of eligible) {
-    const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
-    const expected = computePrKindsFromMetrics(
-      metrics,
-      priorBest,
-      splitWorkout,
-    );
+    const sides = entry.sides ?? defaultSides;
+    const metrics = setPrMetrics(set, sides);
+    let expected = computePrKindsFromMetrics(metrics, priorBest, splitWorkout);
+    if (
+      options.noNewVolumeAtBothSides &&
+      sides === 2 &&
+      !set.prKinds.includes("volume")
+    )
+      expected = expected.filter((kind) => kind !== "volume");
     mergeMetricsIntoBest(priorBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
       await writer.patchSet(tx, set.id, { prKinds: expected });
