@@ -437,6 +437,8 @@ describe("parseSignupInvite with links as other apps copy them", () => {
     `(${url.replace("https://", "")})`,
     `**${url.replace("https://", "")}**`,
     `[${url.replace("https://", "")}]`,
+    `_${url.replace("https://", "")}_`,
+    `Join me: __${url.replace("https://", "")}__`,
     `“${url.replace("https://", "")}”`,
   ])("reads %s", (text) => {
     expect(parseSignupInvite(text)).toEqual({
