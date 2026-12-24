@@ -434,11 +434,30 @@ describe("parseSignupInvite with links as other apps copy them", () => {
     `Join me: ${url.replace("https://", "")}`,
     `[${url}](${url})`,
     `Join me: “${url}”`,
+    `(${url.replace("https://", "")})`,
+    `**${url.replace("https://", "")}**`,
+    `“${url.replace("https://", "")}”`,
   ])("reads %s", (text) => {
     expect(parseSignupInvite(text)).toEqual({
       kind: "invite",
       serverOrigin: "https://lite.example.com",
       code: "7KQ2M-XW9PD-0F3RT-HB8NC",
+    });
+  });
+
+  it("reads a bare IP address as plain HTTP", () => {
+    expect(
+      parseSignupInvite("192.168.1.20:8080/join/7KQ2M-XW9PD-0F3RT-HB8NC"),
+    ).toMatchObject({ serverOrigin: "http://192.168.1.20:8080" });
+  });
+
+  it.each([
+    [`lite.example.com/i/${"a".repeat(43)}`, /friend invite/],
+    ["lite://join/7KQ2M-XW9PD-0F3RT-HB8NC", /doesn't look right/],
+  ])("refuses %s", (text, message) => {
+    expect(parseSignupInvite(text)).toEqual({
+      kind: "wrong",
+      message: expect.stringMatching(message),
     });
   });
 

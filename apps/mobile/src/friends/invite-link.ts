@@ -200,7 +200,7 @@ export type ParsedSignupInvite =
 
 const FRIEND_INVITE_MESSAGE =
   "That's a friend invite. You need an account first. Ask for a sign-up invite.";
-export const BROKEN_SIGNUP_MESSAGE =
+const BROKEN_SIGNUP_MESSAGE =
   "That sign-up invite doesn't look right. Copy the whole link again, or ask for a new one.";
 
 const JOIN_DEEP_LINK_RE = /^lite:\/\/join\/?(?:\?([^#]*))?(?:#.*)?$/i;
@@ -208,9 +208,10 @@ const JOIN_WEB_RE =
   /^(https?:\/\/[^/\s?#]+)\/join(?:\/([^/\s?#]*))?\/?(?:[?#].*)?$/i;
 const FRIEND_DEEP_LINK_RE = /(?:^|\s)lite:\/\/invite(?:[/?#\s]|$)/i;
 const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"“”‘’]+/gi;
-// Browsers copy an address without its https://.
-const BARE_JOIN_RE =
-  /(^|\s)(?=[a-z0-9.-]+(?::\d+)?\/join\/[0-9a-z]{5}(?:-?[0-9a-z]{5}){3}\b)/gi;
+// Browsers copy an address without its scheme. A bare IP address is a home
+// server, and those are on plain HTTP.
+const BARE_LINK_RE =
+  /(^|[\s(*_"'“‘<])((?:\d+(?:\.\d+){3}(?=[:/]))?)(?=[a-z0-9.-]*(?::\d+)?\/(?:join\/[0-9a-z]{5}(?:-?[0-9a-z]{5}){3}|i\/[a-z0-9_-]{43})(?![a-z0-9-]))/gi;
 // Only with dashes, because four ordinary words can look like a spaced code.
 const CODE_IN_TEXT_RE = /\b[0-9a-z]{5}(?:-[0-9a-z]{5}){3}\b/gi;
 const FRIEND_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -262,8 +263,17 @@ export function parseSignupInvite(raw: string): ParsedSignupInvite {
     );
   }
 
+  if (/^lite:\/\/join(?:[/?#]|$)/i.test(input))
+    return { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
+
   // Some apps copy a link as Markdown, [link](link).
-  const text = input.replaceAll("](", " ").replace(BARE_JOIN_RE, "$1https://");
+  const text = input
+    .replaceAll("](", " ")
+    .replace(
+      BARE_LINK_RE,
+      (_, before: string, ip: string) =>
+        `${before}${ip ? "http" : "https"}://${ip}`,
+    );
   // A link at the end of a sentence brings the full stop along.
   const urls = (text.match(URL_IN_TEXT_RE) ?? []).map((u) =>
     u.replace(/[.,;:!?)\]}'*_]+$/, ""),

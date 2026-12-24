@@ -584,6 +584,7 @@ describe("navigation render smoke test", () => {
       await renderRouter("./src/app");
       await screen.findByText("Create your account");
       expect(screen.queryByText("Joining")).toBeNull();
+      expect(screen.getByText(/already used this invite/)).toBeTruthy();
 
       await openLink(`lite://join/${CODE}`);
       expect(screen.getByText(/doesn't look right/)).toBeTruthy();
@@ -593,6 +594,11 @@ describe("navigation render smoke test", () => {
       await openLink(fresh("https://first.example"));
       const first = alertSpy?.mock.calls.at(-1)?.[2];
       await openLink(fresh("https://second.example"));
+      // Neither of these takes the question's place.
+      const second = alertSpy?.mock.calls.length;
+      await openLink(link(SERVER_URL));
+      await openLink("lite://join?code=nope");
+      expect(alertSpy?.mock.calls.length).toBe(second);
       await answer("Use link");
       await act(async () =>
         first?.find((b) => b.text === "Use link")?.onPress?.(),
