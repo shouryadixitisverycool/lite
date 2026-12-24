@@ -1454,7 +1454,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       );
       await send(h.watch.done(fx.workoutId, second, T(10), "left"));
       await send(h.watch.done(fx.workoutId, second, T(11), "right"));
-      expect(nth(h.transport.lastState.upcoming, 0).side).toBe("left");
+      expect(nth(h.transport.lastState.upcoming, 0).setNumber).toBe(3);
       expect(h.transport.lastState.restEndsAt).toBeNull();
       expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
     });
@@ -1509,6 +1509,40 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         restEndsAt: T(11, 30),
         otherRestEndsAt: T(12, 30),
       });
+    });
+
+    it("offers a drop right after its set, also when an earlier set is still open", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [second, drop] = [nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      expect(upcoming()[0]?.[0]).toBe(3);
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+    });
+
+    it("stays on the exercise after a split set when an even one follows", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, nth(rows, 1), EVEN_SET),
+      );
+      // Other exercises with open sets come before this one.
+      await h.store.transaction((tx) =>
+        h.writer.patchEntry(tx, nth(fx.entryIds, 1), { position: 99 }),
+      );
+      h.relay.notifyChanged();
+      await settle(h);
+      expect(h.transport.lastState.upcoming[0]?.entryId).not.toBe(
+        fx.entryIds[1],
+      );
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "left"));
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(11), "right"));
+      expect(upcoming()[0]).toEqual([2, undefined]);
+      expect(h.transport.lastState.upcoming[0]?.setId).toBe(nth(rows, 1));
     });
 
     it("keeps the rest of a side when the other one does a late warm-up", async () => {
