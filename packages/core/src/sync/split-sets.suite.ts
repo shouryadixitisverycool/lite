@@ -627,6 +627,64 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       expect(server.applied).toHaveLength(sent);
     });
 
+    /** The server refuses the ops `refuses` picks and sends its copy along. The pull is offline. */
+    function refuse(server: FakeServer, refuses: (op: SyncOp) => boolean) {
+      const { push, pull } = server.transport;
+      const refused: SyncOp[] = [];
+      server.transport.push = async (request, options) => {
+        const ops = request.ops.filter((op) => !refuses(op));
+        const answer = await push({ ...request, ops }, options);
+        const page = await pull({ cursor: "c", limit: 100 }, N);
+        if (!answer.ok || !page.ok) throw new Error("expected answers");
+        const current = page.data.workouts[0] ?? null;
+        for (const op of request.ops.filter(refuses)) {
+          refused.push(op);
+          if (refused.length > 10) throw new Error("refused forever");
+          answer.data.results.push({
+            opId: op.opId,
+            status: "rejected",
+            code: "invalid",
+            message: "no",
+            current,
+          } as (typeof answer.data.results)[number]);
+        }
+        return answer;
+      };
+      server.transport.pull = async () =>
+        ({ ok: false, status: 0, error: "network" }) as never;
+      return refused;
+    }
+
+    it("is repaired from the copy that comes with a refused push", async () => {
+      const { server, store, sync, workoutId, id } = await unticked();
+      refuse(server, (op) => op.entity === "workout");
+      await store.transaction((tx) =>
+        writer.patchWorkout(tx, workoutId, { title: "Legs" }),
+      );
+      await sync().catch(() => {});
+      expect(await setOf(store, id)).toMatchObject(settled);
+      await sync().catch(() => {});
+      expect(server.sets.get(id)).toMatchObject(settled);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
+    it("isn't repaired over and over when the server refuses that too", async () => {
+      const { server, store, sync, workoutId, id } = await unticked();
+      const refused = refuse(server, () => true);
+      await store.transaction((tx) =>
+        writer.patchWorkout(tx, workoutId, { title: "Legs" }),
+      );
+      for (let i = 0; i < 3; i++) await sync().catch(() => {});
+      expect(refused.map((op) => op.id)).toEqual([
+        workoutId,
+        ...refused.slice(1).map(() => id),
+      ]);
+      // The swap can take two ops, one for the fields older servers know.
+      expect(refused.length).toBeGreaterThan(1);
+      expect(refused.length).toBeLessThanOrEqual(3);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
     it("swaps a friend's on this phone only", async () => {
       const { server, id } = await unticked();
       const friend: Uuid = "0193c8a1-0000-7000-8000-000000000002";

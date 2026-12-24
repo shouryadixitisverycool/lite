@@ -270,8 +270,12 @@ export async function applyProfileRow(
   await tx.upsertProfile(next);
 }
 
-/** "local" swaps the sides on this phone only, which is right for a friend's set. */
-type SetRepair = LocalWriter | "local";
+/**
+ * Who swaps a set's sides. "local" does it on this phone only, which is right
+ * for a friend's set. With `skipRefused`, a set the server has refused a change
+ * to stays as it is.
+ */
+type SetRepair = { writer: LocalWriter; skipRefused: boolean } | "local";
 
 /**
  * Stores a pulled set. An app from before split sets can untick the first side
@@ -291,10 +295,11 @@ async function storePulledSet(
     return;
   }
   await tx.upsertSet(set);
-  if (settled !== set && repair !== undefined) {
+  if (repair === undefined || (repair.skipRefused && set.syncError)) return;
+  if (settled !== set) {
     const { weightG, reps, completedAt, side } = settled;
     const { otherWeightG, otherReps, otherCompletedAt } = settled;
-    await repair.patchSet(tx, set.id, {
+    await repair.writer.patchSet(tx, set.id, {
       weightG,
       reps,
       completedAt,
@@ -304,6 +309,17 @@ async function storePulledSet(
       otherCompletedAt,
     });
   }
+}
+
+function repairWriter(
+  ownerId: Uuid,
+  options: { nowMs: number; generateId: () => Uuid },
+): LocalWriter {
+  return createLocalWriter({
+    ownerId,
+    now: () => options.nowMs,
+    generateId: options.generateId,
+  });
 }
 
 export async function applyWorkoutReplacement(
@@ -892,20 +908,16 @@ export async function applyPullPageInTx(
     await applyProfileRow(tx, page.profile, pending);
   }
   const self = page.owners.find((o) => o.self)?.userId;
-  const ownWriter =
+  const ownRepair: SetRepair | undefined =
     self === undefined
       ? undefined
-      : createLocalWriter({
-          ownerId: self,
-          now: () => options.nowMs,
-          generateId: options.generateId,
-        });
+      : { writer: repairWriter(self, options), skipRefused: false };
   for (const workout of page.workouts ?? []) {
     await applyWorkoutReplacement(
       tx,
       workout,
       pending,
-      workout.ownerId === self ? ownWriter : "local",
+      workout.ownerId === self ? ownRepair : "local",
     );
   }
   for (const customExercise of page.customExercises ?? []) {
@@ -978,6 +990,7 @@ async function applyCurrentSnapshot(
   entity: OutboxEntry["entity"],
   current: PushCurrentSnapshot,
   pending: PendingOpSummary,
+  repair: SetRepair | undefined,
 ): Promise<void> {
   switch (entity) {
     case "profile":
@@ -987,7 +1000,12 @@ async function applyCurrentSnapshot(
     case "exerciseEntry":
     case "set":
       // Spec: for set or exerciseEntry, `current` is the whole parent workout.
-      await applyWorkoutReplacement(tx, current as PullWorkout, pending);
+      await applyWorkoutReplacement(
+        tx,
+        current as PullWorkout,
+        pending,
+        repair,
+      );
       break;
     case "customExercise":
       await applyCustomExerciseRow(tx, current as PullCustomExercise, pending);
@@ -1527,6 +1545,12 @@ export async function applyPushResponseInTx(
       await tx.listOutbox(),
       options.protocolVersion,
     );
+    // The next push sends the repair at once. If the server refuses that too, the
+    // set is marked by now, and repairing it again would go on forever.
+    const repair: SetRepair | undefined =
+      selfUserId === null
+        ? undefined
+        : { writer: repairWriter(selfUserId, options), skipRefused: true };
     for (const { sentOp, result } of ordinaryRejections) {
       if (result.current !== null) {
         await applyCurrentSnapshot(
@@ -1534,6 +1558,7 @@ export async function applyPushResponseInTx(
           sentOp.entity,
           result.current,
           currentPending,
+          repair,
         );
       }
     }
