@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { blend, contrast } from "./color-math";
-import { type MaterialColors, materialPalette } from "./material-you";
+import { apart, blend, channels, contrast } from "./color-math";
+import {
+  type MaterialColors,
+  materialPalette,
+  SIDES_APART,
+} from "./material-you";
 import { PALETTES, type Palette, type Scheme } from "./palettes";
 import {
   DEFAULT_APPEARANCE,
@@ -45,6 +49,9 @@ const tooLow = (p: Palette) =>
     .filter(([, ratio, least]) => ratio < least)
     .map(([name, ratio]) => `${name} ${ratio.toFixed(2)}`);
 
+/** Your bars in Compare and your friend's. */
+const sides = (p: Palette) => apart(channels(p.accent), channels(p.muted));
+
 describe("the fixed themes", () => {
   for (const [id, palettes] of Object.entries(PALETTES))
     for (const scheme of SCHEMES)
@@ -61,6 +68,12 @@ describe("the fixed themes", () => {
         const low = tooLow(palettes[scheme]);
         expect(low.map((l) => l.replace(/ [\d.]+$/, ""))).toEqual(known);
       });
+
+  it("tells your side from a friend's in Compare", () => {
+    for (const theme of Object.values(PALETTES))
+      for (const scheme of SCHEMES)
+        expect(sides(theme[scheme])).toBeGreaterThanOrEqual(SIDES_APART);
+  });
 
   it("keeps the look lite had before themes", () => {
     expect(PALETTES.lite.light).toMatchObject({
@@ -164,9 +177,9 @@ describe("Material You", () => {
   for (const [name, [hue, chroma]] of Object.entries(seeds))
     for (const scheme of SCHEMES)
       it(`reads with a ${name} wallpaper, ${scheme}`, () => {
-        expect(
-          tooLow(materialPalette(material(hue, chroma, scheme), scheme)),
-        ).toEqual([]);
+        const p = materialPalette(material(hue, chroma, scheme), scheme);
+        expect(tooLow(p)).toEqual([]);
+        expect(sides(p)).toBeGreaterThanOrEqual(SIDES_APART);
       });
 
   it("mends colours a phone maker washed out", () => {

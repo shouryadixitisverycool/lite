@@ -55,8 +55,9 @@ export function useWindowBottomInset(): number {
  *
  * With the One UI choice, a tab screen fills the whole height instead. The
  * tabs and the in-progress bar float over it, and `TabRoom` tells it how much
- * they cover. With the keyboard up they'd cover the field you type in, so the
- * tabs hide and the in-progress bar docks above the keyboard.
+ * they cover. With the keyboard up they'd take room from the field you type in,
+ * so the tabs hide and the in-progress bar docks at the bottom of the window,
+ * where it is with the Material choice.
  */
 export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const styles = useStyles();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { apart } from "../ui/color-math";
 import { PALETTES } from "../ui/palettes";
-import { apart, ENOUGH, heatOn } from "./heat-color";
+import { ENOUGH, heatOn } from "./heat-color";
 import { hex, mix } from "./math";
 import { castCrew } from "./people";
 

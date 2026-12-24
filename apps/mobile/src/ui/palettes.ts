@@ -140,7 +140,7 @@ const oceanDark: Palette = {
   muted: "#AAB6C0",
   faint: "#687782",
   line: "#334552",
-  accent: "#70B9EE",
+  accent: "#5CB0F0",
   onAccent: "#061824",
   glow: "#7AF4FB",
   error: "#FFA198",

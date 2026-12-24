@@ -62,7 +62,7 @@ export default function RoutinesScreen() {
   const catalog = useExerciseCatalog();
   const today = useToday();
   const actions = useRoutineActions(refresh);
-  const drag = useRoutineDrag(data, actions.move);
+  const drag = useRoutineDrag(data, actions.move, room);
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
 

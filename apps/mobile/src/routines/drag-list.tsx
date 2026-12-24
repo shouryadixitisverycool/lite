@@ -109,6 +109,8 @@ export function useRoutineDrag(
       }
     | undefined,
   move: (routineId: Uuid, folderId: Uuid | null) => Promise<boolean>,
+  /** How much of the list's bottom the floating bar covers. */
+  covered = 0,
 ): RoutineDrag {
   const reduce = useReduceMotion() !== false;
   const ref = useAnimatedRef<Animated.ScrollView>();
@@ -118,6 +120,10 @@ export function useRoutineDrag(
   });
   const boxes = useSharedValue<Record<SectionKey, SectionBox>>({});
   const viewportHeight = useSharedValue(0);
+  /** Down to the floating bar. The card scrolls the list there, and can't drop on what's behind the bar. */
+  const visibleHeight = useDerivedValue(() =>
+    Math.max(0, viewportHeight.value - covered),
+  );
   const contentHeight = useSharedValue(0);
   const held = useSharedValue<Held | null>(null);
   const following = useSharedValue(false);
@@ -154,7 +160,7 @@ export function useRoutineDrag(
       boxes.value,
       fingerInView.value,
       offset.value,
-      viewportHeight.value,
+      visibleHeight.value,
     );
     // Its own section isn't somewhere to go.
     return key === h.section ? null : key;
@@ -172,7 +178,7 @@ export function useRoutineDrag(
     (frame: FrameInfo) => {
       "worklet";
       if (!following.value) return;
-      const speed = edgeScrollSpeed(fingerInView.value, viewportHeight.value);
+      const speed = edgeScrollSpeed(fingerInView.value, visibleHeight.value);
       if (speed === 0) {
         if (scrollingTo.value === null) return;
         // Keep the offset until the scroll events catch up with it, or the
@@ -199,6 +205,7 @@ export function useRoutineDrag(
       following,
       fingerInView,
       viewportHeight,
+      visibleHeight,
       contentHeight,
       scrollingTo,
       scrollY,

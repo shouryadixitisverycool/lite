@@ -217,7 +217,7 @@ describe("the two bottom bars", () => {
     screen.getByText("room 142");
   });
 
-  it("keeps the rest time on screen while you type, docked above the keyboard", async () => {
+  it("docks the in-progress bar while the keyboard is up, as Material does", async () => {
     const heard = new Map<string, () => void>();
     const listen = jest
       .spyOn(Keyboard, "addListener")

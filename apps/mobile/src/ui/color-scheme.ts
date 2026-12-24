@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useColorScheme as useSystemScheme } from "react-native";
+import { AppState, useColorScheme as useSystemScheme } from "react-native";
 import { useAppearance } from "./appearance";
 import { applyBackground } from "./appearance-device";
 import type { Scheme } from "./palettes";
@@ -16,5 +16,12 @@ export function useDocumentColorScheme(
   _scheme: Scheme,
   background: string,
 ): void {
-  useEffect(() => applyBackground(background), [background]);
+  useEffect(() => {
+    applyBackground(background);
+    // Android makes a new window with the activity, and that one starts without it.
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") applyBackground(background);
+    });
+    return () => sub.remove();
+  }, [background]);
 }
