@@ -1,4 +1,4 @@
-// Renders the app icon, splash and favicon PNGs from the SVG marks in assets/icon,
+// Renders the app icon, splash, favicon and README icon PNGs from the SVG marks in assets/icon,
 // and the header's back arrow from the icon font.
 // Run from apps/mobile: pnpm icons
 import { readFileSync, writeFileSync } from "node:fs";
@@ -56,6 +56,15 @@ write(
   512,
 );
 write("images/favicon.png", svg(mark, VISIBLE, BG), 48);
+// The README's icon, with the corners rounded because GitHub shows it as is.
+write(
+  "../../../assets/icon.png",
+  svg(
+    `<clipPath id="r"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath><g clip-path="url(#r)"><rect width="108" height="108" fill="${BG}"/>${mark}</g>`,
+    VISIBLE,
+  ),
+  512,
+);
 
 // Native headers take an image, not a component. Android doesn't tint it on the first draw, so dark mode has its own.
 const back = (ink) =>
