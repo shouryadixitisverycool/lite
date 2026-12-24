@@ -5,9 +5,11 @@ import {
   gramsToUnit,
   type PrKind,
   RepsMissingError,
+  resolveEffectiveSides,
   resolveExercise,
   restSecondsAfter,
   type SetType,
+  type Sides,
   type SyncStoreTx,
   startRest,
   TimeMissingError,
@@ -99,6 +101,8 @@ import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RestBar } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
+import { SidesPill, SidesSheet } from "./sides";
+import { countsSides, exampleSet } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
 import {
   digitsLabel,
@@ -147,6 +151,7 @@ type SheetState =
   | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
   | { kind: "rest"; entryId: Uuid }
+  | { kind: "sides"; entryId: Uuid }
   | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | null;
@@ -466,6 +471,15 @@ export function WorkoutScreen({
       direction,
     );
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
+  };
+
+  const sidesOf = (entry: EntryView) =>
+    resolveEffectiveSides(entry, catalog.customById);
+  const setSides = (entry: EntryView, sides: Sides) => {
+    // The banner names records that this may take away.
+    if (pr?.exerciseId === entry.exerciseId && sides !== sidesOf(entry))
+      setPr(null);
+    return write((tx) => edits.setSides(tx, entry.id, sides));
   };
 
   const addExercise = () =>
@@ -831,6 +845,11 @@ export function WorkoutScreen({
                 showSet={added.showSet}
                 exercise={exercise}
                 rest={restOf(entry)}
+                sides={sidesOf(entry)}
+                onSides={() => setSheet({ kind: "sides", entryId: entry.id })}
+                onSwitchSides={() =>
+                  setSides(entry, sidesOf(entry) === 2 ? 1 : 2)
+                }
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
@@ -1019,6 +1038,25 @@ export function WorkoutScreen({
         title={content?.title ?? ""}
         subtitle={content?.subtitle ?? null}
         actions={content?.actions ?? []}
+        onClose={() => setSheet(null)}
+      />
+      <SidesSheet
+        open={
+          sheet?.kind === "sides" && sheetEntry
+            ? {
+                name: nameOf(sheetEntry.exerciseId),
+                sides: sidesOf(sheetEntry),
+                example: exampleSet([
+                  ...sheetEntry.lastTime,
+                  ...sheetEntry.sets.filter((s) => s.completedAt !== null),
+                ]),
+              }
+            : null
+        }
+        unit={app.weightUnit}
+        onChange={(sides) => {
+          if (sheetEntry) void setSides(sheetEntry, sides);
+        }}
         onClose={() => setSheet(null)}
       />
       {sheet?.kind === "restTime" && sheetEntry && (
@@ -1361,6 +1399,10 @@ function OpenEntry(props: {
   exercise: ExerciseItem | null;
   /** Its own rest, or null for the default. */
   rest: number | null;
+  /** How many times its sets count toward volume. */
+  sides: Sides;
+  onSides(): void;
+  onSwitchSides(): Promise<boolean>;
   onLayout(e: LayoutChangeEvent): void;
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
   showSet: (id: Uuid) => () => void;
@@ -1416,6 +1458,14 @@ function OpenEntry(props: {
           <Text role="heading">{name}</Text>
           {subtitle.length > 0 && <Text role="small">{subtitle}</Text>}
         </Pressable>
+        {countsSides(props.exercise?.kind) && (
+          <SidesPill
+            name={name}
+            sides={props.sides}
+            onPress={props.onSides}
+            onSwitch={props.onSwitchSides}
+          />
+        )}
         <Pressable
           haptic="tap"
           onPress={props.onMenu}

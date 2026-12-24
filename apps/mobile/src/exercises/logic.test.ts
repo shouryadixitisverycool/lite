@@ -284,7 +284,26 @@ describe("custom exercise drafts", () => {
       equipment: "bands",
       primaryMuscles: ["calves"],
       secondaryMuscles: [],
+      sides: 1,
     });
+  });
+
+  it("counts once unless both sides are picked, and only for a kind with volume", () => {
+    const both = { ...emptyDraft(), sides: 2 as const };
+    expect(createFields(emptyDraft(), "Curl").sides).toBe(1);
+    expect(createFields(both, "Curl").sides).toBe(2);
+    expect(
+      createFields({ ...both, kind: "duration" }, "Side plank").sides,
+    ).toBe(1);
+  });
+
+  it("patches sides only when they were changed", () => {
+    const baseline = draftFrom(custom(ZERCHER.id, ZERCHER.name, { sides: 2 }));
+    expect(baseline.sides).toBe(2);
+    expect(patchFields(baseline, baseline, ZERCHER.name)).toEqual({});
+    expect(
+      patchFields(baseline, { ...baseline, sides: 1 }, ZERCHER.name),
+    ).toEqual({ sides: 1 });
   });
 
   it("patches only what changed, and never kind", () => {
