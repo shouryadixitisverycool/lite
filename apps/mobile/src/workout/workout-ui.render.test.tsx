@@ -5578,6 +5578,22 @@ describe("active workout", () => {
       await waitFor(() => expect(stored(SET_EMPTY)).toMatchObject({ done: 1 }));
     });
 
+    it("stops an alert that keeps ringing without logging the set", async () => {
+      mockKvStore.set("restSettings", JSON.stringify({ keepRinging: true }));
+      await openZen();
+      const stop = () => screen.queryByRole("button", { name: "Stop ringing" });
+      await press("Done");
+      await button("Show the rest buttons");
+      expect(stop()).toBeNull();
+      const { endsAt } = JSON.parse(mockKvStore.get("rest") ?? "").timer;
+      await tick(endsAt - Date.now() + 500);
+      expect(await button("Done")).toBeTruthy();
+      await press("Stop ringing");
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+      expect(stop()).toBeNull();
+      expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+    });
+
     it("undoes the last set, and logs it again", async () => {
       await openZen();
       await press("Done");

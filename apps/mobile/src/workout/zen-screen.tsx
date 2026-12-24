@@ -84,6 +84,8 @@ export interface ZenProps {
   timedBefore: boolean;
   rest: RestTimer | null;
   restDirection: RestDirection;
+  /** Its alert repeats until you stop it. */
+  keepRinging: boolean;
   stopwatch: Stopwatch | null;
   unit: WeightUnit;
   kit: Kit;
@@ -121,6 +123,11 @@ export function ZenScreen(props: ZenProps) {
     rest && next && !stopwatch && restState(rest, now).phase === "resting"
       ? rest
       : null;
+  // Without this only Done or leaving would end it, and Done logs a set you haven't done yet.
+  const ringing =
+    props.keepRinging &&
+    rest !== null &&
+    restState(rest, now).phase !== "resting";
   const level = stopwatch
     ? holdLevel(stopwatch)
     : resting && restLevel(resting);
@@ -154,6 +161,7 @@ export function ZenScreen(props: ZenProps) {
       if (Date.now() - turnAt.current.at >= SETTLE_MS) props.onLog();
     },
     resting,
+    ringing,
     tools,
     onTools: () => (tools ? setTools(false) : showTools()),
     onRest: (timer: RestTimer | null) => {
@@ -261,6 +269,8 @@ interface FaceProps extends ZenProps {
   filled: boolean;
   /** The rest while you wait for it, not once it's ready. */
   resting: RestTimer | null;
+  /** The rest is over and its alert repeats. */
+  ringing: boolean;
   tools: boolean;
   onTools(): void;
   editing: string | null;
@@ -340,6 +350,31 @@ function Face(props: FaceProps) {
         </Pressable>
       </View>
       {next && <Marks {...next} filled={filled} />}
+      {props.ringing && (
+        <Pressable
+          haptic="tap"
+          onPress={() => props.onRest(null)}
+          accessibilityRole="button"
+          style={[
+            styles.button,
+            styles.stop,
+            filled ? styles.outlineOnAccent : styles.outline,
+            {
+              height: 14 * u,
+              borderRadius: 2.4 * u,
+              paddingHorizontal: 5 * u,
+              marginTop: 4 * u,
+            },
+          ]}
+        >
+          <Text
+            maxFontSizeMultiplier={GROWS}
+            style={[styles.strong, { fontSize: 5.4 * u }, ink]}
+          >
+            Stop ringing
+          </Text>
+        </Pressable>
+      )}
       {!next ? (
         <AllDone {...props} />
       ) : resting ? (
@@ -916,6 +951,7 @@ const useStyles = themedStyles((c) => ({
   // Keeps its own height when there's less room, so it can be measured.
   content: { flexShrink: 0, transformOrigin: "left center" },
   button: { alignItems: "center", justifyContent: "center" },
+  stop: { alignSelf: "flex-start" },
   tools: { flexDirection: "row" },
   tool: { flex: 1 },
   outline: { borderWidth: 1.5, borderColor: c.line },

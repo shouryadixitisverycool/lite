@@ -993,6 +993,10 @@ export function WorkoutScreen({
           timedBefore={deckSet !== undefined && wasTimed(deckSet)}
           rest={rest}
           restDirection={restDirection}
+          keepRinging={
+            restSettings.keepRinging &&
+            (restSettings.sound || restSettings.vibration)
+          }
           stopwatch={timing}
           unit={app.weightUnit}
           kit={kit}
