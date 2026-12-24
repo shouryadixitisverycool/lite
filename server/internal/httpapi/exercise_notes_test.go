@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,14 +87,30 @@ func TestExerciseNotes(t *testing.T) {
 		del("exerciseNote", id),
 	), []string{"invalid", "invalid", "invalid", "invalid", "not_found", "invalid", "invalid"})
 
-	// Ana can work out the ID of Ben's note. That gets her nothing.
-	taken := op("exerciseNote", noteID(ben.id, other), map[string]any{"exerciseId": other, "text": "Mine now"})
-	r := ana.call("POST", "/v1/sync/push", map[string]any{"ops": []any{op("exerciseNote", id, map[string]any{"text": "Hi"}), taken}})
-	wantStatus(t, r, http.StatusOK, "")
-	for i, code := range []string{"forbidden", "invalid"} {
-		if res := r.body["results"].([]any)[i].(map[string]any); res["code"] != code || res["current"] != nil {
-			t.Fatalf("ana's op %d = %v, want %s", i, res, code)
+	// Ana can work out the IDs of Ben's notes. That gets her nothing, and the
+	// answers don't tell her which ones exist.
+	probe := func(exercise string) []any {
+		id := noteID(ben.id, exercise)
+		r := ana.call("POST", "/v1/sync/push", map[string]any{"ops": []any{
+			op("exerciseNote", id, map[string]any{"text": "Hi"}),
+			op("exerciseNote", id, map[string]any{"exerciseId": exercise, "text": "Mine now"}),
+			op("exerciseNote", id, map[string]any{"exerciseId": newUUID(), "text": "Mine now"}),
+			op("exerciseNote", id, map[string]any{"text": 1}),
+			del("exerciseNote", id),
+		}})
+		wantStatus(t, r, http.StatusOK, "")
+		results := r.body["results"].([]any)
+		for _, res := range results {
+			res := res.(map[string]any)
+			if res["status"] != "rejected" || res["current"] != nil {
+				t.Fatalf("ana's op = %v, want a bare rejection", res)
+			}
+			delete(res, "opId")
 		}
+		return results
+	}
+	if there, missing := probe(press), probe(other); !reflect.DeepEqual(there, missing) {
+		t.Fatalf("ana can tell a note exists:\n%v\n%v", there, missing)
 	}
 	ben.push(ben.note(other, "Still mine"))
 	if got := ben.notes(); got[press] != long || got[other] != "Still mine" {

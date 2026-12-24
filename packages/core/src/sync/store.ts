@@ -270,11 +270,6 @@ export function createInitialSyncMetadata(): SyncMetadata {
  * Transactional storage handle. Every method runs inside one atomic transaction.
  * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
  */
-export interface ResetSyncedRowsOptions {
-  /** The server is too old to send exercise notes back, so leave them. */
-  keepExerciseNotes?: boolean;
-}
-
 export interface SyncStoreTx {
   // Sync metadata
   getMetadata(): Promise<SyncMetadata>;
@@ -387,10 +382,7 @@ export interface SyncStoreTx {
    * comment belongs with its workout, so it goes by the workout's owner.
    */
   deleteRowsNotOwnedBy(ownerIds: ReadonlySet<Uuid>): Promise<void>;
-  resetSyncedRows(
-    pendingRowIds: ReadonlySet<Uuid>,
-    options?: ResetSyncedRowsOptions,
-  ): Promise<void>;
+  resetSyncedRows(pendingRowIds: ReadonlySet<Uuid>): Promise<void>;
 
   // Watch inbox (live-and-watch.md, "How a watch tap reaches the outbox").
   // Untouched by pull, resets and owner cleanup.

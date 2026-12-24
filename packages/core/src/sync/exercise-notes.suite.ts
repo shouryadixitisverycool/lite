@@ -31,6 +31,8 @@ class FakeServer {
   /** Pulls work, pushes don't. */
   pushFails = false;
   resetNext = false;
+  /** Pages without notes, and more to come, before the real one. */
+  emptyPages = 0;
   pulls = 0;
   version: number;
 
@@ -68,6 +70,8 @@ class FakeServer {
     this.pulls++;
     const reset = this.resetNext;
     this.resetNext = false;
+    const early = this.emptyPages > 0;
+    if (early) this.emptyPages--;
     return {
       serverTime: AT,
       owners: [
@@ -79,11 +83,13 @@ class FakeServer {
       routines: [],
       routineFolders: [],
       bodyWeights: [],
-      ...(this.version >= N ? { exerciseNotes: [...this.notes.values()] } : {}),
+      ...(this.version >= N
+        ? { exerciseNotes: early ? [] : [...this.notes.values()] }
+        : {}),
       people: [],
       deleted: [],
       cursor: cursor ?? "c",
-      hasMore: false,
+      hasMore: early,
       reset,
     };
   }
@@ -282,10 +288,8 @@ export function defineExerciseNotesSuite(harness: EngineSuiteHarness): void {
       await sync();
       expect(server.resetNext).toBe(false);
       expect(await read(store, PRESS)).toBe("Seat 4");
-      // A second one doesn't queue them again.
       server.resetNext = true;
       await sync();
-      expect(store.getOutbox()).toHaveLength(2);
 
       // The update brings a full pull, and the backup had no notes.
       server.version = N;
@@ -296,6 +300,84 @@ export function defineExerciseNotesSuite(harness: EngineSuiteHarness): void {
       expect(server.text(PRESS)).toBe("Seat 4");
       expect(server.text(SQUAT)).toBe("High bar");
       expect(await read(store, PRESS)).toBe("Seat 4");
+    });
+
+    it.each([
+      ["edited", "Seat 6"],
+      ["cleared", null],
+    ])(
+      "gives notes back without undoing one %s since the restore",
+      async (_, latest) => {
+        const a = await setup(N);
+        const b = await setup(N, a.server);
+        await write(a.store, PRESS, "Seat 4");
+        await write(a.store, SQUAT, "Low bar");
+        await a.sync();
+        await b.sync();
+        a.server.version = N - 1;
+        a.server.notes.clear();
+        for (const phone of [a, b]) {
+          a.server.resetNext = true;
+          await phone.sync();
+        }
+        a.server.version = N;
+        a.engine.noteServerVersion(N);
+        await a.sync();
+        expect(a.server.text(PRESS)).toBe("Seat 4");
+        await write(a.store, PRESS, latest);
+        await a.sync();
+
+        // B opens much later, still with the old text.
+        a.server.resetNext = true;
+        b.engine.noteServerVersion(N);
+        await b.sync();
+        await a.sync();
+        for (const text of [
+          a.server.text(PRESS),
+          await read(a.store, PRESS),
+          await read(b.store, PRESS),
+        ])
+          expect(text).toBe(latest);
+        expect(await read(b.store, SQUAT)).toBe("Low bar");
+        expect(b.store.getOutbox()).toEqual([]);
+      },
+    );
+
+    it("takes the server's note when the backup still had one", async () => {
+      const { store, server, engine, sync } = await setup(N);
+      await write(store, PRESS, "Seat 4");
+      await sync();
+      server.write(PRESS, "Seat 5");
+      server.version = N - 1;
+      server.resetNext = true;
+      await sync();
+      expect(await read(store, PRESS)).toBe("Seat 4");
+      server.version = N;
+      engine.noteServerVersion(N);
+      await sync();
+      expect(await read(store, PRESS)).toBe("Seat 5");
+      expect(server.text(PRESS)).toBe("Seat 5");
+    });
+
+    it("waits for the last page before it calls a note lost", async () => {
+      const { store, server, engine, sync } = await setup(N);
+      await write(store, PRESS, "Seat 4");
+      await write(store, SQUAT, "Low bar");
+      await sync();
+      server.version = N - 1;
+      server.resetNext = true;
+      await sync();
+      server.write(PRESS, "Seat 5");
+      server.notes.delete(exerciseNoteId(SAM, SQUAT));
+      server.version = N;
+      server.resetNext = true;
+      server.emptyPages = 1;
+      engine.noteServerVersion(N);
+      await sync();
+      expect(server.emptyPages).toBe(0);
+      expect(server.text(PRESS)).toBe("Seat 5");
+      expect(server.text(SQUAT)).toBe("Low bar");
+      expect(await read(store, PRESS)).toBe("Seat 5");
     });
   });
 }

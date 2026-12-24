@@ -760,30 +760,20 @@ export async function applyPullPageInTx(
   //    plus the workouts and entries those rows belong to.
   //    Your own profile stays until the server's replaces it in step 4. An older server
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
-  //    It doesn't send exercise notes at all, so those stay too, and are queued: once
-  //    updated it no longer has them, and only this phone can give them back.
+  //    It doesn't send exercise notes at all, so those stay too. Without an `updatedAt`
+  //    they count as unconfirmed, and stay until a server that knows notes has answered.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
-    await tx.resetSyncedRows(pending.upsertIds, {
-      keepExerciseNotes: page.exerciseNotes === undefined,
-    });
+    const keptNotes = (await tx.listExerciseNotes()).filter(
+      (note) => page.exerciseNotes === undefined || note.updatedAt === null,
+    );
+    await tx.resetSyncedRows(
+      new Set([...pending.upsertIds, ...keptNotes.map((note) => note.id)]),
+    );
     if (own) await tx.upsertProfile(own);
-    if (page.exerciseNotes === undefined) {
-      for (const note of await tx.listExerciseNotes()) {
-        // One the server refused stays an error, not a new try at every reset.
-        if (note.syncError || pending.rowIds.has(note.id)) continue;
-        if (note.ownerId !== selfId) continue;
-        await tx.appendOutbox({
-          opId: options.generateId(),
-          entity: "exerciseNote",
-          rowId: note.id,
-          kind: "upsert",
-          fields: { exerciseId: note.exerciseId, text: note.text },
-          createdAt: options.nowMs,
-          minProtocol: EXERCISE_NOTES_PROTOCOL_VERSION,
-        });
-      }
+    for (const note of keptNotes) {
+      await tx.upsertExerciseNote({ ...note, updatedAt: null });
     }
   }
 
@@ -831,6 +821,24 @@ export async function applyPullPageInTx(
   }
   for (const note of page.exerciseNotes ?? []) {
     await applyExerciseNoteRow(tx, note, pending);
+  }
+  // The pull is complete, so the server doesn't have the notes still unconfirmed:
+  // it lost them in a restore. Queue them only now, so its own text wins if it has one.
+  if (page.exerciseNotes !== undefined && !page.hasMore) {
+    for (const note of await tx.listExerciseNotes()) {
+      // One the server refused stays an error, not a new try at every pull.
+      if (note.updatedAt !== null || note.syncError) continue;
+      if (pending.rowIds.has(note.id)) continue;
+      await tx.appendOutbox({
+        opId: options.generateId(),
+        entity: "exerciseNote",
+        rowId: note.id,
+        kind: "upsert",
+        fields: { exerciseId: note.exerciseId, text: note.text },
+        createdAt: options.nowMs,
+        minProtocol: EXERCISE_NOTES_PROTOCOL_VERSION,
+      });
+    }
   }
   await tx.upsertPeople(page.people ?? []);
   await tx.prunePeople();

@@ -95,11 +95,6 @@ type commentState struct {
 	deleted       bool
 }
 
-type exerciseNoteState struct {
-	ownerID    uuid.UUID
-	exerciseID uuid.UUID
-}
-
 type pushState struct {
 	applied       map[uuid.UUID]appliedRecord
 	friends       map[uuid.UUID]struct{}
@@ -115,7 +110,8 @@ type pushState struct {
 	bodyWeights      map[uuid.UUID]*simpleRowState
 	reactions        map[uuid.UUID]*reactionState
 	comments         map[uuid.UUID]*commentState
-	exerciseNotes    map[uuid.UUID]exerciseNoteState
+	// The caller's own notes, by ID: the exercise each is on.
+	exerciseNotes map[uuid.UUID]uuid.UUID
 
 	// counters holds the sync_state rows this push has locked: the caller's,
 	// and those of friends whose workouts it reacts to or comments on.
@@ -143,7 +139,7 @@ func newPushState() *pushState {
 		bodyWeights:     make(map[uuid.UUID]*simpleRowState),
 		reactions:       make(map[uuid.UUID]*reactionState),
 		comments:        make(map[uuid.UUID]*commentState),
-		exerciseNotes:   make(map[uuid.UUID]exerciseNoteState),
+		exerciseNotes:   make(map[uuid.UUID]uuid.UUID),
 		counters:        make(map[uuid.UUID]counters),
 		commentCounts:   make(map[uuid.UUID]int),
 		socialWorkouts:  make(map[uuid.UUID]struct{}),
@@ -607,7 +603,9 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepCommentCounts)
 	}
 	if len(noteIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, exercise_id FROM exercise_notes WHERE id = ANY($1)`, setToSlice(noteIDSet))
+		// Friends can work out each other's note IDs. Leaving out other people's
+		// notes makes the answer for one the same as for a missing one.
+		b.Queue(`SELECT id, exercise_id FROM exercise_notes WHERE id = ANY($1) AND owner_id = $2`, setToSlice(noteIDSet), userID)
 		steps = append(steps, stepExerciseNotes)
 	}
 
@@ -813,13 +811,13 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			}
 			for rows.Next() {
 				var id uuid.UUID
-				var n exerciseNoteState
-				if err := rows.Scan(&id, &n.ownerID, &n.exerciseID); err != nil {
+				var exerciseID uuid.UUID
+				if err := rows.Scan(&id, &exerciseID); err != nil {
 					rows.Close()
 					_ = br.Close()
 					return nil, err
 				}
-				state.exerciseNotes[id] = n
+				state.exerciseNotes[id] = exerciseID
 			}
 			if err := rows.Err(); err != nil {
 				_ = br.Close()
@@ -2014,15 +2012,11 @@ func applyBodyWeightUpsert(userID uuid.UUID, op *parsedOp, state *pushState, tak
 }
 
 func applyExerciseNoteUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) OpResult {
-	existing, exists := state.exerciseNotes[op.id]
-	if exists && existing.ownerID != userID {
-		return reject(op.raw.OpID, "forbidden", "exerciseNote belongs to another user")
-	}
+	exerciseID, exists := state.exerciseNotes[op.id]
 	if _, ok := op.fields["exerciseId"]; !exists && !ok {
 		return reject(op.raw.OpID, "not_found", "exerciseNote not found and exerciseId is required to create")
 	}
 
-	exerciseID := existing.exerciseID
 	var text *string
 	setText := false
 	for k, v := range op.fields {
@@ -2032,7 +2026,7 @@ func applyExerciseNoteUpsert(userID uuid.UUID, op *parsedOp, state *pushState, t
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "exerciseId must be a UUID")
 			}
-			if exists && id != existing.exerciseID {
+			if exists && id != exerciseID {
 				return reject(op.raw.OpID, "invalid", "exerciseId can't change")
 			}
 			exerciseID = id
@@ -2055,7 +2049,7 @@ func applyExerciseNoteUpsert(userID uuid.UUID, op *parsedOp, state *pushState, t
 	rev := takeRev()
 	switch {
 	case !exists:
-		state.exerciseNotes[op.id] = exerciseNoteState{ownerID: userID, exerciseID: exerciseID}
+		state.exerciseNotes[op.id] = exerciseID
 		batch.Queue(
 			`INSERT INTO exercise_notes (id, owner_id, rev, updated_at, exercise_id, text) VALUES ($1, $2, $3, $4, $5, $6)`,
 			op.id, userID, rev, now, exerciseID, text)

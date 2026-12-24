@@ -1016,7 +1016,7 @@ export class MemorySyncStore implements SyncStore {
         }
       },
 
-      async resetSyncedRows(pendingRowIds, options) {
+      async resetSyncedRows(pendingRowIds) {
         check();
         const keepSets = new Set<Uuid>();
         const keepEntries = new Set<Uuid>();
@@ -1068,7 +1068,7 @@ export class MemorySyncStore implements SyncStore {
         pruneSimple(working.routineFolders);
         pruneSimple(working.routines);
         pruneSimple(working.bodyWeights);
-        if (!options?.keepExerciseNotes) pruneSimple(working.exerciseNotes);
+        pruneSimple(working.exerciseNotes);
         pruneSimple(working.reactions);
         pruneSimple(working.comments);
       },

@@ -772,7 +772,7 @@ function createSqliteTx(
       }
     },
 
-    async resetSyncedRows(pendingRowIds, options) {
+    async resetSyncedRows(pendingRowIds) {
       check();
       const pending = jsonIds(pendingRowIds);
       const keepSet = `(id ${IN_IDS} OR sync_error = 1)`;
@@ -800,7 +800,7 @@ function createSqliteTx(
         routineFolderCodec.table,
         routineCodec.table,
         bodyWeightCodec.table,
-        ...(options?.keepExerciseNotes ? [] : [exerciseNoteCodec.table]),
+        exerciseNoteCodec.table,
         ...SOCIAL_TABLES,
       ]) {
         count(

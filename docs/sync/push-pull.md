@@ -121,7 +121,7 @@ Checks run in this order. The first failure gives the code.
 |---|---|---|
 | 1 | `too_large` | `fields` over 16 KiB |
 | 2 | `invalid` | Shape only, no database: unknown `entity` or `kind`, `id` or a parent reference (`workoutId`, `entryId`, `setId`) not a UUID, `fields` missing or not an object on an `upsert`, a `delete` on an entity that can't be deleted |
-| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. |
+| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. Not for an `exerciseNote`: someone else's gets the same `not_found` or `invalid` as a missing one, because friends can work out its ID. |
 | 4 | `deleted` | Checked top down: the workout, then the entry, then the row itself. The first tombstone found is reported in `deletedEntity` and `deletedId`. `delete` and `reaction` ops skip this check. For a `comment`, only the comment's own tombstone counts, because a deleted workout is already `forbidden`. |
 | 5 | `not_found` | An `upsert` whose ID is new and doesn't include every required field, or a parent that doesn't exist (for a reaction or comment, that's `forbidden`). A `profile` upsert when the caller has no profile row (sign-up creates it). A `delete` skips this check. |
 | 6 | `invalid` | Field values: unknown field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), a reaction to a deleted or incomplete set or to your own workout, a reaction whose ID doesn't match its author and target, an exercise note whose ID doesn't match its owner and exercise, a 51st comment by one person on one workout |
@@ -295,10 +295,10 @@ If the server can't parse the cursor, or its `v` is unknown, it answers as if no
 
 In one SQLite transaction:
 
-1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to. Your own profile stays until the page's profile replaces it, so a field an older server leaves out keeps its value. Exercise notes stay if the page has no `exerciseNotes`, because that server doesn't know them. Queue each one that has no pending op and no `sync_error`, so the server gets it back once it's updated.
+1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to. Your own profile stays until the page's profile replaces it, so a field an older server leaves out keeps its value. Exercise notes stay if the page has no `exerciseNotes`, because that server doesn't know them. They lose their `updatedAt`, and a note without one also stays through a reset.
 2. Delete every local row whose owner isn't in `owners`, or is a friend whose `friendsSince` isn't the one stored. For a reaction or comment, the workout's owner counts, not the author. This is how unfriending clears data. Do it on every page.
 3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ops that wait for [a newer server](../sync-protocol.md#a-server-older-than-the-app) don't count, and go with the row. Ignore unknown IDs.
-4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally).
+4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally). On the last page with `exerciseNotes`, queue each note that still has no `updatedAt`, no pending op and no `sync_error`: a restored server lost it. If the server has the note, its text wins.
 5. Save `cursor`, `owners`, `people` and the clock offset.
 
 Then, if `hasMore`, fetch the next page.
