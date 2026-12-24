@@ -3,6 +3,7 @@ import {
   equipmentLabel,
   exerciseKindLabel,
   muscleLabel,
+  readExerciseNote,
   readExerciseProgress,
   resolveExercise,
   type SqlDatabase,
@@ -25,10 +26,12 @@ import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Text, themedStyles } from "@/ui/theme";
+import { NotesInput } from "@/workout/components";
+import { cleanNotes } from "@/workout/edits";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
- * One exercise: your progress and all-time bests, muscles, equipment and the
+ * One exercise: your note, your progress and all-time bests, muscles, equipment and the
  * library's step-by-step instructions. Custom exercises can be edited and
  * archived here.
  */
@@ -61,6 +64,24 @@ export default function ExerciseDetailsScreen() {
     [app.ownerId, id, range],
   );
   const progress = useSelfRead(readProgress, "Couldn't load progress");
+
+  const readNote = useCallback(
+    (db: SqlDatabase) => readExerciseNote(db, app.ownerId, id),
+    [app.ownerId, id],
+  );
+  const note = useSelfRead(readNote, "Couldn't load your note");
+  const saveNote = (text: string) =>
+    writeLocal(app, (tx) =>
+      app.writer.setExerciseNote(tx, id, cleanNotes(text)),
+    )
+      .then(note.refresh)
+      .then(
+        () => true,
+        (e: unknown) => {
+          Alert.alert("Couldn't save", String(e));
+          return false;
+        },
+      );
 
   const works = useGlWorks();
   const figure = useMemo(
@@ -168,6 +189,15 @@ export default function ExerciseDetailsScreen() {
               ))}
           </Text>
         </View>
+
+        {note.data !== undefined && (
+          <NotesInput
+            value={note.data ?? ""}
+            placeholder="Add a note, like seat height"
+            label={`${exercise.name} note`}
+            onCommit={saveNote}
+          />
+        )}
 
         {progress.data && (
           <ExerciseProgress

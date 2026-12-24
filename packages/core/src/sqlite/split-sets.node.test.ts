@@ -149,15 +149,15 @@ async function onBothStores(
   await check(new MemorySyncStore(), null);
 }
 
-describe("migration 10", () => {
+describe("migration 11", () => {
   it("adds a side to the watch inbox and keeps its rows", async () => {
     const db = createNodeSqliteDriver(new DatabaseSync(":memory:"));
-    await migrateSqliteSchema(db, SQLITE_MIGRATIONS.slice(0, 9));
+    await migrateSqliteSchema(db, SQLITE_MIGRATIONS.slice(0, 10));
     await db.run(
       "INSERT INTO watch_inbox (msg_id, set_id, ok, reason, handled_at) VALUES (?, ?, 1, NULL, 0)",
       [nextId(), nextId()],
     );
-    await migrateSqliteSchema(db, SQLITE_MIGRATIONS.slice(0, 10));
+    await migrateSqliteSchema(db, SQLITE_MIGRATIONS.slice(0, 11));
     expect(await db.all("SELECT ok, side FROM watch_inbox")).toEqual([
       { ok: 1, side: null },
     ]);

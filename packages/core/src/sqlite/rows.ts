@@ -11,6 +11,7 @@ import type {
   StoredComment,
   StoredCustomExercise,
   StoredExerciseEntry,
+  StoredExerciseNote,
   StoredProfile,
   StoredReaction,
   StoredRoutine,
@@ -408,6 +409,35 @@ export const bodyWeightCodec: TableCodec<StoredBodyWeight> = {
   ownerOf: (r) => r.ownerId,
 };
 
+export const exerciseNoteCodec: TableCodec<StoredExerciseNote> = {
+  table: "exercise_notes",
+  columns: [
+    "id",
+    "owner_id",
+    "updated_at",
+    "exercise_id",
+    "text",
+    "sync_error",
+  ],
+  encode: (r) => [
+    r.id,
+    r.ownerId,
+    r.updatedAt,
+    r.exerciseId,
+    r.text,
+    flag(r.syncError),
+  ],
+  decode: (r) => ({
+    id: text(r, "id"),
+    ownerId: text(r, "owner_id"),
+    updatedAt: textOrNull(r, "updated_at"),
+    exerciseId: text(r, "exercise_id"),
+    text: textOrNull(r, "text"),
+    syncError: bool(r, "sync_error"),
+  }),
+  ownerOf: (r) => r.ownerId,
+};
+
 export const reactionCodec: TableCodec<StoredReaction> = {
   table: "reactions",
   columns: [
@@ -494,6 +524,7 @@ export const OWNED_TABLES = [
   routineFolderCodec.table,
   routineCodec.table,
   bodyWeightCodec.table,
+  exerciseNoteCodec.table,
 ] as const;
 
 export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
@@ -507,6 +538,7 @@ export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
   bodyWeight: bodyWeightCodec.table,
   reaction: reactionCodec.table,
   comment: commentCodec.table,
+  exerciseNote: exerciseNoteCodec.table,
 };
 
 interface OutboxAncestry {

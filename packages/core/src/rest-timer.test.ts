@@ -94,4 +94,11 @@ describe("restSecondsAfter", () => {
     expect(restSecondsAfter(["normal", "drop", "drop"], 1, 120)).toBeNull();
     expect(restSecondsAfter(["normal", "drop", "drop"], 2, 120)).toBe(120);
   });
+
+  it("rests before a drop set while the other side is still to do", () => {
+    const rest = (sideOpen: boolean) =>
+      restSecondsAfter(["normal", "drop"], 0, 120, undefined, sideOpen);
+    expect(rest(true)).toBe(120);
+    expect(rest(false)).toBeNull();
+  });
 });

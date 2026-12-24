@@ -70,7 +70,8 @@ async function setup() {
   const run = <T>(fn: Parameters<typeof store.transaction<T>>[0]) =>
     store.transaction(fn);
   const read = () => store.read((d) => readActiveWorkout(d, ME));
-  const { patchSet, patchProfile, createCustomExercise } = writer;
+  const { patchSet, patchProfile, createCustomExercise, setExerciseNote } =
+    writer;
   return {
     workout,
     getSet,
@@ -80,6 +81,7 @@ async function setup() {
     patchSet,
     patchProfile,
     createCustomExercise,
+    setExerciseNote,
   };
 }
 
@@ -829,6 +831,35 @@ describe("readActiveWorkout", () => {
     ]);
     await t.run((tx) => t.actions.finishWorkout(tx, done.workoutId, NOW));
     expect(await t.read()).toBeNull();
+  });
+
+  it("gives each exercise its lasting note, apart from the note for this workout", async () => {
+    const t = await setup();
+    await t.run((tx) => t.setExerciseNote(tx, BENCH, "Seat 4"));
+    const today = await t.workout("2026-12-16T09:00:00.000Z", [
+      [SQUAT, [[null, null, false]]],
+    ]);
+    // Added by hand, twice: it shows on both.
+    for (let i = 0; i < 2; i++)
+      await t.run((tx) =>
+        t.actions.addExercise(tx, today.workoutId, BENCH, {
+          entryId: nextId(),
+          setId: nextId(),
+        }),
+      );
+    const notes = async () =>
+      (await t.read())?.entries.map((e) => [e.lastingNote, e.notes]);
+    expect(await notes()).toEqual([
+      [null, null],
+      ["Seat 4", null],
+      ["Seat 4", null],
+    ]);
+    await t.run((tx) => t.setExerciseNote(tx, BENCH, null));
+    expect(await notes()).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
   });
 
   it("returns the unfinished workout's entries and sets in order, each entry with last time", async () => {

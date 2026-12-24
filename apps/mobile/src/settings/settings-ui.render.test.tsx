@@ -610,6 +610,31 @@ describe("settings and Hevy import", () => {
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
     });
 
+    it("keeps the username as the name when a choice comes before the first sync", async () => {
+      net.server.offline = true;
+      await open("/settings");
+      const choice = await screen.findByLabelText("Who can see your workouts");
+      expect(sql("SELECT id FROM profiles")).toEqual([]);
+      await fireEvent.press(
+        within(choice).getByRole("tab", { name: "Only me" }),
+      );
+      await waitFor(() =>
+        expect(
+          sql("SELECT display_name, private_by_default FROM profiles"),
+        ).toEqual([{ display_name: "", private_by_default: 1 }]),
+      );
+      await waitFor(() =>
+        expect(
+          within(screen.getByLabelText("Who can see your workouts")).getByRole(
+            "tab",
+            { name: "Only me" },
+          ).props.accessibilityState.selected,
+        ).toBe(true),
+      );
+      expect(screen.getByText("alex")).toBeTruthy();
+      expect(screen.getByDisplayValue("alex")).toBeTruthy();
+    });
+
     it("shows sync status, and dismisses and clears sync errors", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();

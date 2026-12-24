@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   bytesToUuid,
   createUuidv7Generator,
+  exerciseNoteId,
   hevyCustomExerciseId,
   hevyExerciseEntryId,
   hevySetId,
   hevyWorkoutId,
   isValidUuid,
   libraryExerciseId,
+  NS_EXERCISE_NOTE,
   NS_HEVY,
   NS_LIBRARY,
   NS_REACTION,
@@ -93,7 +95,10 @@ describe("uuidv5 and deterministic IDs", () => {
     expect(isValidUuid(NS_REACTION)).toBe(true);
     expect(isValidUuid(NS_HEVY)).toBe(true);
     expect(isValidUuid(NS_LIBRARY)).toBe(true);
-    expect(new Set([NS_REACTION, NS_HEVY, NS_LIBRARY]).size).toBe(3);
+    expect(isValidUuid(NS_EXERCISE_NOTE)).toBe(true);
+    expect(
+      new Set([NS_REACTION, NS_HEVY, NS_LIBRARY, NS_EXERCISE_NOTE]).size,
+    ).toBe(4);
   });
 
   it("produces deterministic reaction IDs normalized to lowercase UUIDs", () => {
@@ -107,6 +112,16 @@ describe("uuidv5 and deterministic IDs", () => {
     );
     expect(id1[14]).toBe("5");
     expect(["8", "9", "a", "b"]).toContain(id1[19]);
+  });
+
+  it("produces the note ID the server checks for", () => {
+    // The Go tests check the same pair: see TestExerciseNoteID.
+    expect(
+      exerciseNoteId(
+        "0193C8A1-0000-7000-8000-000000000001",
+        "0193C8A1-0000-7000-8000-0000000000AA",
+      ),
+    ).toBe("f2f4b633-cdfb-59ac-b6ef-e2d347d539d1");
   });
 
   it("produces deterministic seeded library exercise IDs", () => {

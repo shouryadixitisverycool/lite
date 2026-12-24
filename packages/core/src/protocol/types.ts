@@ -39,7 +39,8 @@ export type SyncEntity =
   | "customExercise"
   | "bodyWeight"
   | "reaction"
-  | "comment";
+  | "comment"
+  | "exerciseNote";
 
 export type DeletableEntity =
   | "workout"
@@ -217,6 +218,16 @@ export interface PullBodyWeight {
   updatedAt: Timestamp;
   measuredAt: Timestamp;
   weightG: number;
+}
+
+/** Your lasting note on an exercise. Friends never get it. */
+export interface PullExerciseNote {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  exerciseId: Uuid;
+  /** Null once cleared. */
+  text: string | null;
 }
 
 /** Nested in its workout. */
@@ -418,6 +429,12 @@ export interface CommentPatch {
   text?: string;
 }
 
+/** Always whole, so it creates the row where it's missing. */
+export interface ExerciseNoteFields {
+  exerciseId: Uuid;
+  text: string | null;
+}
+
 export interface EntityPatchMap {
   profile: ProfilePatch;
   workout: WorkoutPatch;
@@ -429,6 +446,7 @@ export interface EntityPatchMap {
   bodyWeight: BodyWeightPatch;
   reaction: ReactionPatch;
   comment: CommentPatch;
+  exerciseNote: ExerciseNoteFields;
 }
 
 export interface EntityCreateFieldsMap {
@@ -441,6 +459,7 @@ export interface EntityCreateFieldsMap {
   bodyWeight: BodyWeightCreateFields;
   reaction: ReactionCreateFields;
   comment: CommentCreateFields;
+  exerciseNote: ExerciseNoteFields;
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +492,7 @@ export type SyncOp =
   | UpsertOp<"bodyWeight">
   | UpsertOp<"reaction">
   | UpsertOp<"comment">
+  | UpsertOp<"exerciseNote">
   | DeleteOp;
 
 export interface PushRequest {
@@ -485,7 +505,8 @@ export type PushCurrentSnapshot =
   | PullCustomExercise
   | PullRoutine
   | PullRoutineFolder
-  | PullBodyWeight;
+  | PullBodyWeight
+  | PullExerciseNote;
 
 export interface PushOpAppliedResult {
   opId: Uuid;
@@ -537,6 +558,8 @@ export interface PullResponse {
   routines: PullRoutine[];
   routineFolders: PullRoutineFolder[];
   bodyWeights: PullBodyWeight[];
+  /** Missing on servers older than EXERCISE_NOTES_PROTOCOL_VERSION. */
+  exerciseNotes?: PullExerciseNote[];
   /** Names for the authors of reactions and comments on this page. */
   people: PullPerson[];
   deleted: PullDeletedTombstone[];

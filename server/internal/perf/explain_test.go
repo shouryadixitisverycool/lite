@@ -22,7 +22,7 @@ import (
 // them in a pull or push plan means a query stopped using its index.
 var noSeqScanTables = []string{
 	"workouts", "exercise_entries", "sets", "reactions", "workout_reactions", "comments", "applied_ops",
-	"custom_exercises", "routines", "routine_folders", "body_weights",
+	"custom_exercises", "routines", "routine_folders", "body_weights", "exercise_notes",
 }
 
 type tracedQuery struct {
@@ -250,6 +250,8 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 	}
 	newFolder, newRoutine := fresh(firstOf["routineFolder"]), fresh(firstOf["routine"])
 	newBodyWeight := mustV7()
+	noteExercise := mustV7()
+	newNote := syncsvc.ExerciseNoteID(me.ID, noteExercise)
 
 	wid, eid, sid := mustV7(), mustV7(), mustV7()
 	now := formatWireTime(fx.ds.Config.ReferenceTime)
@@ -266,6 +268,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 			"durationS": nil, "distanceM": nil, "rpe": nil, "completedAt": now, "prKinds": []string{},
 		}},
 		{Entity: "bodyWeight", ID: newBodyWeight, Kind: "upsert", Fields: map[string]any{"measuredAt": now, "weightG": 80000}},
+		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"exerciseId": noteExercise, "text": "Seat 4"}},
 		newFolder, newRoutine,
 	}
 	push(append(created, updates...), "applied")
@@ -275,6 +278,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "set", ID: sid, Kind: "upsert", Fields: map[string]any{"reps": 6}},
 		{Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{"restSeconds": 90}},
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "Plan check 2"}},
+		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"text": nil}},
 	}, "applied")
 	push([]PushOp{
 		{Entity: "set", ID: sid, Kind: "delete"},
@@ -298,6 +302,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "set", ID: friendSet.ID, Kind: "upsert", Fields: map[string]any{"reps": 7}},
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "gone"}},
 		{Entity: "routine", ID: newRoutine.ID, Kind: "upsert", Fields: map[string]any{"name": "gone"}},
+		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"text": 1}},
 	}, "rejected")
 
 	// Reactions and comments on a friend's workout, and hiding one's own.
@@ -405,7 +410,7 @@ func seqScans(node map[string]any) []string {
 
 // minRowsForPlannerCheck is where the default-planner pass starts to apply.
 // Every history table in the seeded dataset is above it except
-// custom_exercises, routines and routine_folders.
+// custom_exercises, routines, routine_folders and exercise_notes.
 const minRowsForPlannerCheck = 1000
 
 // tableRows reads planner row estimates (accurate right after ANALYZE).

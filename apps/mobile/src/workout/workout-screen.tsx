@@ -206,13 +206,19 @@ export function WorkoutScreen({
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
-  // The entry whose note field is open, and a counter that focuses it.
-  const [noteFor, setNoteFor] = useState<{ entryId: Uuid; n: number } | null>(
-    null,
-  );
+  // The entry whose note field is open, which of its two notes, and a counter that focuses it.
+  const [noteFor, setNoteFor] = useState<{
+    entryId: Uuid;
+    kind: NoteKind;
+    n: number;
+  } | null>(null);
   // Bumped to open and focus the workout notes field.
   const [notesFocus, setNotesFocus] = useState(0);
   const drafts = useDrafts();
+  // Lasting notes aren't part of the workout, so discarding it still saves them.
+  const lastingDrafts = useDrafts();
+  const noteFocus = (entryId: Uuid, kind: NoteKind) =>
+    noteFor?.entryId === entryId && noteFor.kind === kind ? noteFor.n : 0;
   const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
@@ -411,6 +417,7 @@ export function WorkoutScreen({
     setConfirming(false);
     // A title or note typed with the keyboard still up saves first.
     drafts.flush();
+    lastingDrafts.flush();
     onEnding(true);
     void write(async (tx) => {
       // Before the finish, so hiding it also stops the "finished" alert to friends.
@@ -684,8 +691,12 @@ export function WorkoutScreen({
           name,
           rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
           onMove: (d) => move(sheetEntry.id, d),
-          onNote: () =>
-            setNoteFor((f) => ({ entryId: sheetEntry.id, n: (f?.n ?? 0) + 1 })),
+          onNote: (kind) =>
+            setNoteFor((f) => ({
+              entryId: sheetEntry.id,
+              kind,
+              n: (f?.n ?? 0) + 1,
+            })),
           onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
           onRemove: () => removeEntry(sheetEntry),
         }),
@@ -834,12 +845,14 @@ export function WorkoutScreen({
                 deckSetId={target.setId}
                 stopwatch={timing}
                 justTicked={justTicked}
-                onOpenExercise={() =>
+                onOpenExercise={() => {
+                  // Its page shows the note too.
+                  lastingDrafts.flush();
                   router.push({
                     pathname: "/exercises/[id]",
                     params: { id: entry.exerciseId },
-                  })
-                }
+                  });
+                }}
                 onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })
@@ -850,8 +863,13 @@ export function WorkoutScreen({
                     edits.setType(tx, set.id, nextSetType(set.type)),
                   );
                 }}
-                noteFocus={noteFor?.entryId === entry.id ? noteFor.n : 0}
+                noteFocus={noteFocus(entry.id, "workout")}
+                lastingNoteFocus={noteFocus(entry.id, "lasting")}
                 drafts={drafts}
+                lastingDrafts={lastingDrafts}
+                onLastingNoteCommit={(text) =>
+                  write((tx) => edits.lastingNote(tx, entry.exerciseId, text))
+                }
                 onNoteCommit={(text) =>
                   write(async (tx) => {
                     // Removed while its note was still being typed: nothing to save.
@@ -861,10 +879,12 @@ export function WorkoutScreen({
                     });
                   })
                 }
-                onNoteBlur={(draft) => {
+                onNoteBlur={(kind, draft) => {
                   // Stays open while a new note saves; only a blank one closes.
                   if (draft.trim() === "")
-                    setNoteFor((f) => (f?.entryId === entry.id ? null : f));
+                    setNoteFor((f) =>
+                      f?.entryId === entry.id && f.kind === kind ? null : f,
+                    );
                 }}
                 onPick={(setId) => void pick({ entryId: entry.id, setId })}
                 onToggle={(set) => void toggle(entry, set, false)}
@@ -1160,6 +1180,9 @@ function FinishSheet(props: {
   );
 }
 
+/** The note that stays with the exercise, or the one for this workout only. */
+type NoteKind = "lasting" | "workout";
+
 function entryActions(o: {
   entry: EntryView;
   index: number;
@@ -1167,7 +1190,7 @@ function entryActions(o: {
   name: string;
   rest: string;
   onMove: (direction: -1 | 1) => void;
-  onNote: () => void;
+  onNote: (kind: NoteKind) => void;
   onRest: () => void;
   onRemove: () => void;
 }): SheetAction[] {
@@ -1185,8 +1208,14 @@ function entryActions(o: {
       onPress: () => o.onMove(1),
     },
     {
-      label: o.entry.notes ? "Edit exercise note" : "Add exercise note",
-      onPress: o.onNote,
+      label: o.entry.lastingNote ? "Edit exercise note" : "Add exercise note",
+      onPress: () => o.onNote("lasting"),
+    },
+    {
+      label: o.entry.notes
+        ? "Edit note for this workout"
+        : "Add note for this workout",
+      onPress: () => o.onNote("workout"),
     },
     {
       label: "Rest timer",
@@ -1354,7 +1383,7 @@ function ClosedEntry(props: {
   );
 }
 
-/** The open exercise: its name and menu, its note, one row per set, and Add set. */
+/** The open exercise: its name and menu, its notes, one row per set, and Add set. */
 function OpenEntry(props: {
   app: AppStore;
   entry: EntryView;
@@ -1373,11 +1402,15 @@ function OpenEntry(props: {
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
-  /** Non-zero while the note field is open; a new value focuses it. */
+  /** Non-zero while this workout's note field is open; a new value focuses it. */
   noteFocus: number;
+  /** The same for the lasting note. */
+  lastingNoteFocus: number;
   drafts: Drafts;
+  lastingDrafts: Drafts;
   onNoteCommit(text: string): Promise<boolean>;
-  onNoteBlur(draft: string): void;
+  onLastingNoteCommit(text: string): Promise<boolean>;
+  onNoteBlur(kind: NoteKind, draft: string): void;
   onPick(setId: Uuid): void;
   onToggle(set: SetRow): void;
   onAddSet(): void;
@@ -1427,16 +1460,30 @@ function OpenEntry(props: {
           <Icon name="more_horiz" color="muted" />
         </Pressable>
       </View>
-      {(entry.notes !== null || props.noteFocus > 0) && (
+      {(entry.lastingNote !== null || props.lastingNoteFocus > 0) && (
         <View style={styles.notes}>
           <NotesInput
-            value={entry.notes ?? ""}
-            placeholder="Note for this exercise, like seat height"
+            value={entry.lastingNote ?? ""}
+            placeholder="Shows every time, like seat height"
             label={`${name} note`}
+            focusRequest={props.lastingNoteFocus}
+            drafts={props.lastingDrafts}
+            onCommit={props.onLastingNoteCommit}
+            onBlur={(draft) => props.onNoteBlur("lasting", draft)}
+          />
+        </View>
+      )}
+      {(entry.notes !== null || props.noteFocus > 0) && (
+        <View style={styles.notes}>
+          <Text role="small">This workout only</Text>
+          <NotesInput
+            value={entry.notes ?? ""}
+            placeholder="How did it go?"
+            label={`${name} note for this workout`}
             focusRequest={props.noteFocus}
             drafts={props.drafts}
             onCommit={props.onNoteCommit}
-            onBlur={props.onNoteBlur}
+            onBlur={(draft) => props.onNoteBlur("workout", draft)}
           />
         </View>
       )}
