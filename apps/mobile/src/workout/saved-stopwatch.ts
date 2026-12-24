@@ -21,10 +21,15 @@ function parse(json: string | null, nowMs: number): Stopwatch | null {
   } catch {
     return null;
   }
-  const { workoutId, setId, startedAt } = value ?? {};
+  const { workoutId, setId, startedAt, targetS } = value ?? {};
   if (typeof workoutId !== "string" || typeof setId !== "string") return null;
   if (typeof startedAt !== "number") return null;
   // Further off than the countdown only when the phone's clock went back.
   if (startedAt > nowMs + COUNTDOWN_S * 1000) return null;
-  return { workoutId, setId, startedAt };
+  return {
+    workoutId,
+    setId,
+    startedAt,
+    targetS: typeof targetS === "number" ? targetS : null,
+  };
 }
