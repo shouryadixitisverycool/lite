@@ -47,6 +47,7 @@ import {
 import { useRoutineList } from "@/routines/data";
 import { ExerciseBlock, useNote } from "@/routines/editor";
 import {
+  AddSetActions,
   FolderActions,
   ReorderForm,
   RestForm,
@@ -54,6 +55,7 @@ import {
 } from "@/routines/editor-sheets";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
+  addSetOfType,
   changedFields,
   changeSetType,
   checkDraft,
@@ -94,6 +96,7 @@ const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
 
 type EditorSheet =
   | { kind: "setType"; exerciseKey: string; setKey: string }
+  | { kind: "addSet"; exerciseKey: string }
   | { kind: "rest"; exerciseKey: string }
   | { kind: "exercise"; exerciseKey: string }
   | { kind: "reorder"; exerciseKey: string }
@@ -277,6 +280,10 @@ export default function RoutineEditorScreen() {
   const openSetType = useCallback(
     (exerciseKey: string, setKey: string) =>
       openSheet({ kind: "setType", exerciseKey, setKey }),
+    [openSheet],
+  );
+  const openAddSet = useCallback(
+    (exerciseKey: string) => openSheet({ kind: "addSet", exerciseKey }),
     [openSheet],
   );
   const openRest = useCallback(
@@ -628,6 +635,7 @@ export default function RoutineEditorScreen() {
                   onMenu={openMenu}
                   onRest={openRest}
                   onSetType={openSetType}
+                  onAddSet={openAddSet}
                 />
               </View>
             );
@@ -755,6 +763,20 @@ export default function RoutineEditorScreen() {
               changeExercise({
                 ...target,
                 sets: removeSet(target.sets, shownSheet.setKey),
+              });
+            }}
+            onClose={closeSheet}
+          />
+        )}
+        {shownSheet?.kind === "addSet" && target && (
+          <AddSetActions
+            exercise={target}
+            onPick={(type) => {
+              Haptic.tap();
+              closeSheet();
+              changeExercise({
+                ...target,
+                sets: addSetOfType(target.sets, type),
               });
             }}
             onClose={closeSheet}

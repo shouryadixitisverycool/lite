@@ -246,10 +246,10 @@ export const SET_TYPE_LABELS: Record<KnownSetType, string> = {
 };
 
 export const SET_TYPE_HINTS: Record<KnownSetType, string> = {
-  normal: "Counts toward PRs and rest",
-  warmup: "No PRs, no rest after it",
-  drop: "No rest before it",
-  failure: "Taken to failure",
+  normal: "A working set",
+  warmup: "Lighter, to get ready. No PRs, no rest",
+  drop: "Lighter, right after a set",
+  failure: "Until you can't do another",
 };
 
 /** The next type when tapping through set types. Unknown types start over at normal. */

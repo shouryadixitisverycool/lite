@@ -26,8 +26,10 @@ import { useWindowBottomInset } from "./workout-bar";
 export interface SheetAction {
   label: string;
   onPress: () => void;
-  /** A second line, like "Counts toward PRs". */
+  /** A second line, like "A working set". */
   hint?: string;
+  /** Before the label, in a column of its own. */
+  mark?: ReactNode;
   /** At the end of the row. */
   icon?: IconName;
   danger?: boolean;
@@ -121,6 +123,7 @@ export function ActionSheet({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={a.accessibilityLabel ?? a.label}
+                accessibilityHint={a.hint}
                 accessibilityState={{
                   disabled: a.disabled === true,
                   selected: a.selected === true,
@@ -131,6 +134,7 @@ export function ActionSheet({
                   a.disabled && styles.disabled,
                 ]}
               >
+                {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
                 <View style={styles.flex}>
                   <Text
                     style={[
@@ -518,6 +522,7 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomColor: c.line,
   },
   actionSelected: {},
+  actionMark: { minWidth: 28, alignItems: "center" },
   actionText: { fontSize: 16, fontWeight: "600" },
   actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },
   selectedText: { color: c.text, fontWeight: "600" },
