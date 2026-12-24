@@ -390,6 +390,20 @@ export function applySidePatch<T extends SplitFields>(
   return next;
 }
 
+/** The set logged last, by its later side. Null when none is. */
+function lastLoggedOf(sets: readonly SplitFields[]): SplitFields | null {
+  let last: SplitFields | null = null;
+  for (const set of sets) {
+    if (!isAnySideLogged(set)) continue;
+    if (
+      last === null ||
+      timeOf(lastLoggedAt(set)) >= timeOf(lastLoggedAt(last))
+    )
+      last = set;
+  }
+  return last;
+}
+
 /**
  * Which side comes next in an exercise: the other one from the side logged
  * last. If that side has nothing left, it stays on the same side. Null when no
@@ -398,15 +412,7 @@ export function applySidePatch<T extends SplitFields>(
 export function sideUpNext(sets: readonly SplitFields[]): SideName | null {
   const open = new Set(sets.flatMap(openSides));
   if (open.size === 0) return null;
-  let last: SplitFields | null = null;
-  for (const set of sets) {
-    if (loggedSides(set).length === 0) continue;
-    if (
-      last === null ||
-      timeOf(lastLoggedAt(set)) >= timeOf(lastLoggedAt(last))
-    )
-      last = set;
-  }
+  const last = lastLoggedOf(sets.filter(isSplit));
   const lastSide = last === null ? null : lastLoggedSide(last);
   const next = lastSide === null ? "left" : oppositeSide(lastSide);
   return open.has(next) ? next : oppositeSide(next);
@@ -429,4 +435,25 @@ export function sidesToShow(
     if (hasTwoSides(set)) next = oppositeSide(only);
     return only;
   });
+}
+
+/**
+ * What comes next in an exercise. After a side, that's the other side, on its
+ * first set that isn't done. Otherwise it's the first set that isn't, with
+ * `side` null for an even one. Null once everything is done. `sets` are the
+ * exercise's sets in order.
+ */
+export function nextPart<S extends SplitFields>(
+  sets: readonly S[],
+): { set: S; side: SideName | null } | null {
+  const even = sets.findIndex((s) => !isSplit(s) && !isSetDone(s));
+  const side = sideUpNext(sets);
+  const sided =
+    side === null ? -1 : sets.findIndex((s) => openSides(s).includes(side));
+  // A warm-up you skipped doesn't come between the two sides of a set.
+  const last = lastLoggedOf(sets);
+  const between = last !== null && openSides(last).length > 0;
+  const useSide = sided >= 0 && (even < 0 || sided < even || between);
+  const set = sets[useSide ? sided : even];
+  return set ? { set, side: useSide ? side : null } : null;
 }

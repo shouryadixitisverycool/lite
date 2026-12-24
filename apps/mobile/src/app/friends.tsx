@@ -76,6 +76,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
+import { currentMonth, groupTitle } from "@/recap/logic";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -242,6 +243,7 @@ export default function FriendsScreen() {
   // Friends' timestamps come from server time, so "Today" and elapsed time
   // compare against server time too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
+  const month = currentMonth(serverNowMs);
   // The pulled name, once it arrives, is newer than the one the accept returned.
   const addedFriendName =
     overview.friends.find((f) => f.owner.userId === added)?.owner.displayName ??
@@ -349,21 +351,35 @@ export default function FriendsScreen() {
                 friends={friends}
                 onPress={openProfile}
               />
-              <LinkRow
-                title="Leaderboards"
-                subtitle={boardSubtitle(
-                  {
-                    ...view.board,
-                    entries: filterRankedEntries(
-                      view.board.entries,
-                      removedIds,
-                    ),
-                  },
-                  app.ownerId,
-                )}
-                accessibilityHint="Ranks you and your friends"
-                onPress={() => router.push("/leaderboards")}
-              />
+              <View>
+                <LinkRow
+                  title="Leaderboards"
+                  subtitle={boardSubtitle(
+                    {
+                      ...view.board,
+                      entries: filterRankedEntries(
+                        view.board.entries,
+                        removedIds,
+                      ),
+                    },
+                    app.ownerId,
+                  )}
+                  accessibilityHint="Ranks you and your friends"
+                  onPress={() => router.push("/leaderboards")}
+                />
+                <View style={styles.joined}>
+                  <LinkRow
+                    title={groupTitle(month, serverNowMs)}
+                    accessibilityHint="Shows what you and your friends did"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/recap/group",
+                        params: { year: month.year, month: month.month },
+                      })
+                    }
+                  />
+                </View>
+              </View>
               <SectionTitle title="Friends" />
               {friends.map((f) => (
                 <FriendRow
@@ -878,6 +894,8 @@ const useStyles = themedStyles((c) => ({
   activityRow: { flexDirection: "row", gap: 12, paddingVertical: 12 },
   activityBody: { flex: 1, gap: 2 },
   activityName: { flex: 1, fontWeight: "600" },
+  // Two rows share the line between them.
+  joined: { marginTop: -1 },
   footnote: { textAlign: "center", paddingHorizontal: 16, marginTop: 4 },
   strip: { gap: 6 },
   stripRow: {

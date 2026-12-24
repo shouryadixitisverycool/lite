@@ -992,7 +992,7 @@ describe("readSelfWorkoutDetail", () => {
     });
 
     // Active workout includes planned sets, hides reaction on incomplete set,
-    // and falls back to previous finished workout (Push #2)
+    // and has no comparison, because no earlier workout is like it
     const active = await readSelfWorkoutDetail(driver, {
       ownerId: SAM,
       workoutId: wActive,
@@ -1008,8 +1008,7 @@ describe("readSelfWorkoutDetail", () => {
       [CUSTOM_ZERCHER]: "Zercher Squat",
     });
     expect(active?.ownerNames[RIA]).toBe("Ria");
-    expect(active?.vsLastTime?.previousWorkoutId).toBe(wPush2);
-    expect(active?.vsLastTime?.matchedBy).toBe("previous");
+    expect(active?.vsLastTime).toBeNull();
 
     // First-ever workout has vsLastTime: null
     const push1 = await readSelfWorkoutDetail(driver, {
@@ -1019,12 +1018,11 @@ describe("readSelfWorkoutDetail", () => {
     expect(push1?.vsLastTime).toBeNull();
   });
 
-  it("falls back to previous workout when routineId has no earlier match, handles zero prior volume, and handles unparseable timestamps", async () => {
+  it("matches by title without a routine, handles zero prior volume, and handles unparseable timestamps", async () => {
     const { driver, store } = await openMemory();
     const wZeroVol = u(0x360);
-    const wNewRoutine = u(0x361);
+    const wSameTitle = u(0x361);
     const wBadDate = u(0x362);
-    const ROUTINE_NEW = u(0x369);
 
     await store.transaction(async (tx) => {
       await tx.setMetadata({ owners: OWNERS });
@@ -1061,22 +1059,22 @@ describe("readSelfWorkoutDetail", () => {
         }),
       );
 
-      // Newer workout with a routineId that has NO prior finished workout
+      // Newer workout with the same title and no routine
       await tx.upsertWorkout(
         makeWorkout({
-          id: wNewRoutine,
+          id: wSameTitle,
           ownerId: SAM,
-          title: "New Routine Day 1",
+          title: " Bodyweight",
           startedAt: "2026-12-15T10:00:00.000Z",
           finishedAt: "2026-12-15T11:00:00.000Z",
-          routineId: ROUTINE_NEW,
+          routineId: null,
         }),
       );
       await tx.upsertEntry(
         makeEntry({
           id: u(0x371),
           ownerId: SAM,
-          workoutId: wNewRoutine,
+          workoutId: wSameTitle,
           exerciseId: LIB_BENCH,
           position: 0,
         }),
@@ -1085,7 +1083,7 @@ describe("readSelfWorkoutDetail", () => {
         makeSet({
           id: u(0x381),
           ownerId: SAM,
-          workoutId: wNewRoutine,
+          workoutId: wSameTitle,
           entryId: u(0x371),
           position: 0,
           weightG: 100_000,
@@ -1107,13 +1105,13 @@ describe("readSelfWorkoutDetail", () => {
 
     const detail = await readSelfWorkoutDetail(driver, {
       ownerId: SAM,
-      workoutId: wNewRoutine,
+      workoutId: wSameTitle,
     });
     expect(detail?.vsLastTime).toEqual({
       previousWorkoutId: wZeroVol,
       previousTitle: "Bodyweight",
       previousStartedAt: "2026-12-10T10:00:00.000Z",
-      matchedBy: "previous",
+      matchedBy: "title",
       previousSets: 1,
       previousReps: 15,
       previousVolumeG: 0,
@@ -1134,7 +1132,7 @@ describe("readSelfWorkoutDetail", () => {
     const home = await readSelfHome(driver, { ownerId: SAM, nowMs: NOW_MS });
     expect(home.stats.totalWorkouts).toBe(3);
     const page = await readSelfWorkouts(driver, { ownerId: SAM, limit: 10 });
-    expect(page.workouts.map((w) => w.id)).toEqual([wNewRoutine, wZeroVol]);
+    expect(page.workouts.map((w) => w.id)).toEqual([wSameTitle, wZeroVol]);
   });
 });
 
@@ -1612,6 +1610,46 @@ describe("readExerciseProgress", () => {
   });
 });
 
+describe("vsLastTime with no workout like it", () => {
+  it.each([
+    ["a routine's first run, also with an old title", "Push", ROUTINE_LEGS],
+    ["another title", "Legs", null],
+    ["the default title", "Workout", null],
+    ["an empty title", " ", null],
+  ])("has no comparison for %s", async (_, title, routineId) => {
+    const { driver, store } = await openMemory();
+    await store.transaction(async (tx) => {
+      for (const [i, old] of ["Push", "Workout", ""].entries())
+        await tx.upsertWorkout(
+          makeWorkout({
+            id: u(0x390 + i),
+            ownerId: SAM,
+            title: old,
+            startedAt: `2026-12-1${i}T10:00:00.000Z`,
+            finishedAt: `2026-12-1${i}T11:00:00.000Z`,
+            routineId: old === "Push" ? ROUTINE_PUSH : null,
+          }),
+        );
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: u(0x399),
+          ownerId: SAM,
+          title,
+          startedAt: "2026-12-15T10:00:00.000Z",
+          finishedAt: "2026-12-15T11:00:00.000Z",
+          routineId,
+        }),
+      );
+    });
+    const detail = await readSelfWorkoutDetail(driver, {
+      ownerId: SAM,
+      workoutId: u(0x399),
+    });
+    expect(detail).not.toBeNull();
+    expect(detail?.vsLastTime).toBeNull();
+  });
+});
+
 describe("EXPLAIN QUERY PLAN for self-history queries", () => {
   it("executes every query with zero SCAN on data tables and uses required indexes", async () => {
     const { db, driver, store } = await openMemory();
@@ -1635,7 +1673,13 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
       ] as const) {
         const start = new Date(NOW_MS - daysAgo * DAY_MS).toISOString();
         await tx.upsertWorkout(
-          makeWorkout({ id: wid, ownerId: SAM, startedAt: start, routineId }),
+          makeWorkout({
+            id: wid,
+            ownerId: SAM,
+            title: "Push",
+            startedAt: start,
+            routineId,
+          }),
         );
         const eid = u(Number.parseInt(wid.slice(-4), 16) + 0x5000);
         await tx.upsertEntry(
@@ -1673,6 +1717,7 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
         makeWorkout({
           id: wActive,
           ownerId: SAM,
+          title: "Push",
           startedAt: new Date(NOW_MS - 1_800_000).toISOString(),
           finishedAt: null,
           routineId: null,

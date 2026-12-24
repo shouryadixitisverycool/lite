@@ -1459,6 +1459,84 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
     });
 
+    it("ends the rests before a drop for good, also once an earlier set gets a side", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [first, second, drop] = [nth(rows, 0), nth(rows, 1), nth(rows, 2)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, drop, { ...EVEN_SET, type: "drop" }),
+      );
+      await send(h.watch.done(fx.workoutId, second, T(10), "left"));
+      await send(h.watch.done(fx.workoutId, second, T(11), "right"));
+      await send(h.watch.done(fx.workoutId, first, T(12), "right"));
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(13, 30),
+      });
+    });
+
+    it("offers the other side before a warm-up you skipped", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      const [warmup, first] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, warmup, { ...EVEN_SET, type: "warmup" }),
+      );
+      await send(h.watch.done(fx.workoutId, first, T(10), "left"));
+      expect(upcoming()).toEqual([
+        [2, "right"],
+        [1, undefined],
+        [3, "left"],
+      ]);
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: null,
+        otherRestEndsAt: T(11, 30),
+      });
+      await send(h.watch.done(fx.workoutId, first, T(11), "right"));
+      expect(upcoming()).toEqual([
+        [1, undefined],
+        [3, "left"],
+      ]);
+    });
+
+    it("offers the side that follows, also when an earlier set has the other one open", async () => {
+      const h = await harness();
+      const { fx, rows, send, upcoming } = await split(h);
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "right"));
+      await send(h.watch.done(fx.workoutId, nth(rows, 1), T(11), "left"));
+      expect(upcoming()[0]).toEqual([2, "right"]);
+      expect(h.transport.lastState).toMatchObject({
+        restEndsAt: T(11, 30),
+        otherRestEndsAt: T(12, 30),
+      });
+    });
+
+    it("keeps the rest of a side when the other one does a late warm-up", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      const [warmup, first] = [nth(rows, 0), nth(rows, 1)];
+      await h.store.transaction((tx) =>
+        h.writer.patchSet(tx, warmup, { type: "warmup" }),
+      );
+      await send(h.watch.done(fx.workoutId, first, T(10), "right"));
+      await send(h.watch.done(fx.workoutId, warmup, T(11), "left"));
+      expect(h.transport.lastState.upcoming[0]?.side).toBe("right");
+      expect(h.transport.lastState.restEndsAt).toBe(T(11, 30));
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
+    it("has no rest for a side when the exercise's rest is off", async () => {
+      const h = await harness();
+      const { fx, rows, send } = await split(h);
+      await h.store.transaction((tx) =>
+        h.writer.patchEntry(tx, nth(fx.entryIds, 1), { restSeconds: 0 }),
+      );
+      await send(h.watch.done(fx.workoutId, nth(rows, 0), T(10), "left"));
+      expect(nth(h.transport.lastState.upcoming, 0).restSeconds).toBeNull();
+      expect(h.transport.lastState.restEndsAt).toBeNull();
+      expect(h.transport.lastState).not.toHaveProperty("otherRestEndsAt");
+    });
+
     it("refuses a command without a side, and one for a side that's gone", async () => {
       const h = await harness();
       const { fx, rows, send } = await split(h);

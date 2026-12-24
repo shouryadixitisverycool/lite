@@ -1539,6 +1539,7 @@ describe("friends and live follow-along", () => {
     net.server.owners = net.server.owners.filter((o) => o.self);
     const router = await open("/friends");
     expect(await screen.findByText("No friends yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /all of you$/ })).toBeNull();
     const ctas = screen.getAllByRole("button", { name: "Add friend" });
     await fireEvent.press(ctas[ctas.length - 1] as never);
     await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
@@ -2588,6 +2589,17 @@ describe("friends and live follow-along", () => {
         screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),
       ).toBeTruthy();
       expect(screen.getByLabelText("Days two or more trained: 1")).toBeTruthy();
+    });
+
+    it("opens the group's month from Friends, which says so when nobody trained", async () => {
+      net.server.workouts = [];
+      const router = await open("/friends");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "June, all of you" }),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/recap/group"));
+      expect(router.getSearchParams()).toEqual({ year: "2026", month: "6" });
+      expect(await screen.findByText("No workouts in June yet")).toBeTruthy();
     });
 
     it("asks for a friend when there's no group, and says when a month is empty", async () => {

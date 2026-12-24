@@ -380,7 +380,10 @@ export default function SelfWorkoutScreen() {
               </Text>
             </View>
             <View style={styles.stats}>
-              <Stat value={thousands(data.completedSetCount)} label="sets" />
+              <Stat
+                value={thousands(data.completedSetCount)}
+                label={data.completedSetCount === 1 ? "set" : "sets"}
+              />
               <Stat
                 value={thousands(gramsToUnit(data.totalVolumeG, unit))}
                 label={`${unit} lifted`}
@@ -487,9 +490,7 @@ export default function SelfWorkoutScreen() {
               </Text>
               <Text role="small">
                 {[
-                  vs.matchedBy === "routine"
-                    ? "Same routine"
-                    : "Previous workout",
+                  vs.matchedBy === "routine" ? "Same routine" : "Same title",
                   vs.previousTitle.trim() || "Workout",
                   shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
                 ]
