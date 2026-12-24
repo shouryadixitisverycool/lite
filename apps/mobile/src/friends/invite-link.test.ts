@@ -3,6 +3,9 @@ import {
   normalizeServerOrigin,
   parseFriendInviteInput,
   parseInviteParams,
+  parseSignupInvite,
+  serverLabel,
+  signupInviteMessage,
 } from "./invite-link";
 
 const TOKEN = "k3Jd9aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-";
@@ -321,7 +324,7 @@ describe("sign-up codes pasted as friend invites", () => {
       expect(parseFriendInviteInput(code, CURRENT_SERVER)).toMatchObject({
         ok: false,
         reason: "invalid",
-        message: expect.stringContaining("sign-up code"),
+        message: expect.stringContaining("sign-up invite"),
       });
     }
   });
@@ -329,6 +332,137 @@ describe("sign-up codes pasted as friend invites", () => {
     expect(parseFriendInviteInput(TOKEN, CURRENT_SERVER)).toMatchObject({
       ok: true,
       token: TOKEN,
+    });
+  });
+});
+
+const CODE = "7KQ2M-XW9PD-0F3RT-HB8NC";
+const SERVER = "https://lite.example.com";
+const INVITE = { kind: "invite", serverOrigin: SERVER, code: CODE };
+
+describe("parseSignupInvite", () => {
+  it.each([
+    `${SERVER}/join/${CODE}`,
+    `  HTTPS://Lite.Example.com:443/join/${CODE.toLowerCase()}/?a=1#b `,
+    `${SERVER}/join/${CODE.replaceAll("-", "")}`,
+    `lite://join?server=${encodeURIComponent(SERVER)}&code=${CODE}`,
+    `lite://join/?code=${CODE}&server=${encodeURIComponent(SERVER)}#x`,
+    // What the app shares now, and what 1.1.0 shares from its two screens.
+    `Join me on lite and we'll be friends: ${SERVER}/join/${CODE}`,
+    `Join me on lite. Sign up on ${SERVER} with the invite code ${CODE} and we'll be friends.`,
+    `Join me on lite. Open the app, choose "Create account", and enter the server ${SERVER} with the invite code ${CODE}.`,
+    // Sentences, chat formatting, line breaks and the CLI's output.
+    `Here you go (${SERVER}/join/${CODE}).`,
+    `*${SERVER}/join/${CODE}*`,
+    `${CODE}\n${SERVER}/join/${CODE}\nvalid until 2026-12-31T12:00:00Z, single use`,
+    `${SERVER}/join/${CODE} ${SERVER}/join/${CODE}`,
+  ])("reads the server and the code from %j", (raw) => {
+    expect(parseSignupInvite(raw)).toEqual(INVITE);
+  });
+
+  it("keeps a port and plain HTTP, and shows them", () => {
+    const r = parseSignupInvite(`http://192.168.1.20:8080/join/${CODE}`);
+    expect(r).toMatchObject({ serverOrigin: "http://192.168.1.20:8080" });
+    expect(serverLabel("http://192.168.1.20:8080")).toBe(
+      "http://192.168.1.20:8080",
+    );
+    expect(serverLabel("https://lite.example.com:8443")).toBe(
+      "lite.example.com:8443",
+    );
+  });
+
+  it.each(["", CODE, CODE.toLowerCase(), "7KQ2M XW9PD 0F3RT HB8NC", "hello"])(
+    "leaves %j as a code that still needs a server",
+    (raw) => {
+      expect(parseSignupInvite(raw)).toEqual({ kind: "code" });
+    },
+  );
+
+  it.each([
+    `${SERVER}/i/${TOKEN}`,
+    `Add me as a friend on lite: ${SERVER}/i/${TOKEN}`,
+    `lite://invite?server=${encodeURIComponent(SERVER)}&token=${TOKEN}`,
+    TOKEN,
+  ])("says that %j is a friend invite", (raw) => {
+    const r = parseSignupInvite(raw);
+    expect(r).toMatchObject({
+      kind: "wrong",
+      message: expect.stringContaining("friend invite"),
+    });
+  });
+
+  it.each([
+    SERVER,
+    `${SERVER}/join`,
+    `${SERVER}/join/`,
+    `${SERVER}/join/7KQ2M-XW9PD`,
+    `${SERVER}/join/%ZZ`,
+    `lite://join`,
+    `lite://join?code=${CODE}`,
+    `lite://join?server=${encodeURIComponent(SERVER)}`,
+    `lite://join?server=%ZZ&code=${CODE}`,
+    // Which server or code is meant isn't clear.
+    `${SERVER}/join/${CODE} https://other.example.com/join/${CODE}`,
+    `Sign up on ${SERVER} or https://other.example.com with ${CODE}`,
+    `${SERVER} ${CODE} AAAAA-BBBBB-CCCCC-DDDDD`,
+  ])("refuses %j", (raw) => {
+    expect(parseSignupInvite(raw).kind).toBe("wrong");
+  });
+
+  it.each([
+    "https://lite.example.com@evil.example",
+    "https://evil.example\\.lite.example.com",
+    "https://lite.example.com\u202e.evil.example",
+    "https://lite.ex\u0430mple.com",
+    "https://evil.example%2f.lite.example.com",
+    "https://evil.example/lite.example.com",
+    "javascript:alert(1)",
+  ])("refuses a server that could read as another one: %j", (server) => {
+    expect(
+      parseSignupInvite(
+        `lite://join?server=${encodeURIComponent(server)}&code=${CODE}`,
+      ).kind,
+    ).toBe("wrong");
+    expect(parseSignupInvite(`${server}/join/${CODE}`).kind).not.toBe("invite");
+  });
+});
+
+describe("signupInviteMessage", () => {
+  const share = (serverUrl: string, url?: string) =>
+    signupInviteMessage({ serverUrl, code: CODE, url });
+
+  it("shares the server's link", () => {
+    expect(share("http://10.0.0.5:8080", `${SERVER}/join/${CODE}`)).toBe(
+      `Join me on lite and we'll be friends: ${SERVER}/join/${CODE}`,
+    );
+  });
+
+  it("doesn't share a plain HTTP link when you're on HTTPS yourself", () => {
+    expect(share(SERVER, `http://lite.example.com/join/${CODE}`)).toContain(
+      `${SERVER}/join/${CODE}`,
+    );
+  });
+
+  it.each([undefined, "not a link"])(
+    "names the server and code when the server sends %j, and that pastes too",
+    (url) => {
+      const message = share(SERVER, url);
+      expect(message).not.toContain("/join/");
+      expect(parseSignupInvite(message)).toEqual(INVITE);
+    },
+  );
+});
+
+describe("a sign-up invite pasted into Add friend", () => {
+  it.each([
+    CODE,
+    `${SERVER}/join/${CODE}`,
+    `https://other.example.com/join/${CODE}`,
+    signupInviteMessage({ serverUrl: SERVER, code: CODE }),
+  ])("says what %j is for", (raw) => {
+    expect(parseFriendInviteInput(raw, CURRENT_SERVER)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("sign-up invite"),
     });
   });
 });

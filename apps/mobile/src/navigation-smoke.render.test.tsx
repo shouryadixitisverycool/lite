@@ -17,6 +17,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import {
+  act,
   cleanup,
   fireEvent,
   renderRouter,
@@ -24,6 +25,7 @@ import {
   waitFor,
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, TextInput } from "react-native";
+import { redirectSystemPath } from "@/app/+native-intent";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -325,12 +327,18 @@ describe("navigation render smoke test", () => {
 
     // 2. Onboarding account creation form.
     expect(await screen.findByText("Create your account")).toBeTruthy();
+    // Only a code on its own needs the server.
+    expect(screen.queryByLabelText("Server URL")).toBeNull();
+    await fireEvent.changeText(
+      screen.getByLabelText("Invite link or code"),
+      "INVITE-1",
+    );
     // The keyboard's next key goes down the fields. Jest's TextInput has one mock `focus` for all of them.
     const focus = (TextInput as unknown as { prototype: { focus: jest.Mock } })
       .prototype.focus;
     for (const [from, to] of [
-      ["Server URL", "Invite code"],
-      ["Invite code", "Username"],
+      ["Invite link or code", "Server URL"],
+      ["Server URL", "Username"],
       ["Username", "Password"],
     ] as const) {
       const field = screen.getByLabelText(from);
@@ -341,10 +349,6 @@ describe("navigation render smoke test", () => {
       });
     }
     await fireEvent.changeText(screen.getByLabelText("Server URL"), SERVER_URL);
-    await fireEvent.changeText(
-      screen.getByLabelText("Invite code"),
-      "INVITE-1",
-    );
     await fireEvent.changeText(screen.getByLabelText("Username"), "alex");
     await fireEvent.changeText(
       screen.getByLabelText("Password"),
@@ -439,5 +443,154 @@ describe("navigation render smoke test", () => {
     expect(screen.getByText("90 kg × 5")).toBeTruthy();
     // Only the "Add reps first" alert from step 4.
     expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("sign-up links", () => {
+    const CODE = "7KQ2M-XW9PD-0F3RT-HB8NC";
+    const link = (server: string) =>
+      `lite://join?server=${encodeURIComponent(server)}&code=${CODE}`;
+    const openLink = (path: string, initial = false) =>
+      act(async () => {
+        expect(redirectSystemPath({ path, initial })).toBe(
+          initial ? "/" : null,
+        );
+      });
+    const type = (label: string, text: string) =>
+      fireEvent.changeText(screen.getByLabelText(label), text);
+    const press = (name: string) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const calls = () =>
+      (network?.fetchMock.mock.calls ?? []).map(
+        ([url, init]) =>
+          [String(url), (init as { body?: string } | undefined)?.body] as const,
+      );
+    const registered = () =>
+      calls().find(([url]) => url.endsWith("/v1/register"));
+    const answer = async (button: string) => {
+      const buttons = alertSpy?.mock.calls.at(-1)?.[2];
+      await act(async () =>
+        buttons?.find((b) => b.text === button)?.onPress?.(),
+      );
+    };
+    const signedIn = () =>
+      mockSecureStore.set(
+        "session",
+        JSON.stringify({
+          serverUrl: SERVER_URL,
+          user: {
+            id: USER_ID,
+            username: "alex",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+          deviceId: DEVICE_ID,
+          token: "test-token",
+        }),
+      );
+
+    it("fills in the invite on first launch, and contacts nobody until you create the account", async () => {
+      await openLink(link(SERVER_URL), true);
+      await renderRouter("./src/app");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Get started" }),
+      );
+      expect(await screen.findByText("Joining")).toBeTruthy();
+      expect(screen.getByText("lite.example.test")).toBeTruthy();
+      expect(screen.queryByLabelText("Server URL")).toBeNull();
+      expect(calls()).toEqual([]);
+
+      await type("Username", "alex");
+      await type("Password", "correct-horse-battery");
+      await press("Create account");
+      expect(await screen.findByText("About you")).toBeTruthy();
+      expect(registered()?.[0]).toBe(`${SERVER_URL}/v1/register`);
+      expect(JSON.parse(registered()?.[1] ?? "{}")).toMatchObject({
+        inviteCode: CODE,
+        username: "alex",
+      });
+
+      // Android hands the same link over again after a restart.
+      await openLink(link(SERVER_URL));
+      await press("Done");
+      await screen.findByRole("button", { name: "Start empty workout" });
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("takes a pasted message, and Change goes back to typing", async () => {
+      mockKvStore.set("splashSeen", "1");
+      await renderRouter("./src/app");
+      await screen.findByText("Create your account");
+      await press("Create account");
+      expect(screen.getByText("Paste your invite link or code.")).toBeTruthy();
+
+      await type(
+        "Invite link or code",
+        `Add me as a friend on lite: ${SERVER_URL}/i/${"a".repeat(43)}`,
+      );
+      await press("Create account");
+      expect(screen.getByText(/That's a friend invite/)).toBeTruthy();
+
+      await type(
+        "Invite link or code",
+        `Join me on lite. Sign up on ${SERVER_URL} with the invite code ${CODE} and we'll be friends.`,
+      );
+      expect(screen.getByText("lite.example.test")).toBeTruthy();
+      expect(screen.queryByText(/That's a friend invite/)).toBeNull();
+
+      // Signing in still asks for the server.
+      await press("I have an account");
+      expect(screen.getByLabelText("Server URL")).toBeTruthy();
+      expect(screen.queryByText("Joining")).toBeNull();
+      await press("Create an account");
+      await press("Change invite");
+      expect(screen.getByLabelText("Invite link or code").props.value).toBe("");
+      expect(calls()).toEqual([]);
+    });
+
+    it("asks before a link replaces what you typed, and keeps the rest", async () => {
+      mockKvStore.set("splashSeen", "1");
+      await renderRouter("./src/app");
+      await screen.findByText("Create your account");
+      await type("Invite link or code", `${SERVER_URL}/join/${CODE}`);
+      await type("Username", "alex");
+      await type("Password", "correct-horse-battery");
+
+      await openLink(link(SERVER_URL));
+      expect(alertSpy).not.toHaveBeenCalled();
+
+      await openLink(link("https://other.example"));
+      expect(alertSpy?.mock.calls.at(-1)?.[0]).toBe(
+        "Create an account on other.example?",
+      );
+      await answer("Not now");
+      expect(screen.getByText("lite.example.test")).toBeTruthy();
+
+      await openLink(link("https://other.example"));
+      await answer("Use link");
+      expect(screen.getByText("other.example")).toBeTruthy();
+      expect(screen.getByLabelText("Username").props.value).toBe("alex");
+      expect(screen.getByLabelText("Password").props.value).toBe(
+        "correct-horse-battery",
+      );
+
+      await openLink("lite://join?code=nope");
+      expect(screen.getByText(/doesn't look right/)).toBeTruthy();
+      expect(screen.getByText("other.example")).toBeTruthy();
+    });
+
+    it("only explains itself when you're signed in", async () => {
+      signedIn();
+      const router = await renderRouter("./src/app");
+      await screen.findByRole("button", { name: "Start empty workout" });
+      await openLink(link("https://other.example"));
+      expect(alertSpy).toHaveBeenCalledWith(
+        "You already have an account",
+        expect.stringContaining("signed in to lite.example.test as @alex"),
+      );
+      expect(router.getPathname()).toBe("/");
+      expect(mockSecureStore.has("session")).toBe(true);
+      expect(calls().some(([url]) => url.includes("other.example"))).toBe(
+        false,
+      );
+    });
   });
 });

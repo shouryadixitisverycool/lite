@@ -21,8 +21,8 @@ const WEB_INVITE_RE =
 // characters, so a code-shaped paste is never a friend token.
 const SIGNUP_CODE_RE = /^[0-9a-z]{5}(?:[- ]?[0-9a-z]{5}){3}$/i;
 
-const SIGNUP_CODE_MESSAGE =
-  "That's a sign-up code. It's for creating an account, not for adding a friend. Ask for an invite link.";
+const SIGNUP_INVITE_MESSAGE =
+  "That's a sign-up invite. It's for creating an account, not for adding a friend. Ask for a friend invite link.";
 const EMPTY_INPUT_MESSAGE = "Paste an invite link or code.";
 const INVALID_INPUT_MESSAGE =
   "That doesn't look like a valid invite link or code.";
@@ -77,8 +77,11 @@ export function parseFriendInviteInput(
     return checkOriginMatch(token, inviteOrigin, currentServerUrl);
   }
 
-  if (SIGNUP_CODE_RE.test(input)) {
-    return { ok: false, reason: "invalid", message: SIGNUP_CODE_MESSAGE };
+  if (
+    SIGNUP_CODE_RE.test(input) ||
+    parseSignupInvite(input).kind === "invite"
+  ) {
+    return { ok: false, reason: "invalid", message: SIGNUP_INVITE_MESSAGE };
   }
 
   if (TOKEN_RE.test(input)) {
@@ -185,4 +188,139 @@ export function parseInviteParams(
     .filter(Boolean)
     .join("&");
   return parseFriendInviteInput(`lite://invite?${query}`, currentServerUrl);
+}
+
+export type ParsedSignupInvite =
+  /** A server and a code. `code` is in the server's own format. */
+  | { kind: "invite"; serverOrigin: string; code: string }
+  /** Something else, like a code on its own. The server is still missing. */
+  | { kind: "code" }
+  /** A link that can't make an account. */
+  | { kind: "wrong"; message: string };
+
+const FRIEND_INVITE_MESSAGE =
+  "That's a friend invite. You need an account first. Ask for a sign-up invite.";
+const BROKEN_SIGNUP_MESSAGE =
+  "That sign-up invite doesn't look right. Copy the whole link again, or ask for a new one.";
+
+const JOIN_DEEP_LINK_RE = /^lite:\/\/join\/?(?:\?([^#]*))?(?:#.*)?$/i;
+const JOIN_WEB_RE =
+  /^(https?:\/\/[^/\s?#]+)\/join(?:\/([^/\s?#]*))?\/?(?:[?#].*)?$/i;
+const FRIEND_DEEP_LINK_RE = /(?:^|\s)lite:\/\/invite(?:[/?#\s]|$)/i;
+const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"]+/gi;
+// Only with dashes, because four ordinary words can look like a spaced code.
+const CODE_IN_TEXT_RE = /\b[0-9a-z]{5}(?:-[0-9a-z]{5}){3}\b/gi;
+const FRIEND_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+// The app shows this host before it sends a password there. A backslash, a
+// text-direction mark or a lookalike letter could make it read as another one.
+const PLAIN_HOST_RE = /^https?:\/\/(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::\d+)?$/;
+
+function signupInvite(
+  server: string | null,
+  code: string | null,
+): ParsedSignupInvite {
+  const serverOrigin = server === null ? null : normalizeServerOrigin(server);
+  if (
+    serverOrigin === null ||
+    !PLAIN_HOST_RE.test(serverOrigin) ||
+    code === null ||
+    !SIGNUP_CODE_RE.test(code.trim())
+  )
+    return { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
+  const groups = code.toUpperCase().match(/[0-9A-Z]/g) ?? [];
+  return {
+    kind: "invite",
+    serverOrigin,
+    code: groups.join("").replace(/(.{5})(?=.)/g, "$1-"),
+  };
+}
+
+/**
+ * Reads what someone puts in the sign-up invite field, or a link they opened:
+ * - `https://<host>/join/<code>`
+ * - `lite://join?server=<encodedOrigin>&code=<code>`
+ * - a message with that link in it, or with one server URL and one code, which
+ *   is what apps on a server without a /join page share
+ */
+export function parseSignupInvite(raw: string): ParsedSignupInvite {
+  const input = raw.trim();
+  const deep = JOIN_DEEP_LINK_RE.exec(input);
+  if (deep) {
+    const params = new Map<string, string | null>();
+    for (const part of (deep[1] ?? "").split("&")) {
+      const [key = "", ...value] = part.split("=");
+      params.set(key, safeDecode(value.join("="), true));
+    }
+    return signupInvite(
+      params.get("server") ?? null,
+      params.get("code") ?? null,
+    );
+  }
+
+  // A link at the end of a sentence brings the full stop along.
+  const urls = (input.match(URL_IN_TEXT_RE) ?? []).map((u) =>
+    u.replace(/[.,;:!?)\]}'*_]+$/, ""),
+  );
+  const joins = urls.flatMap((u) => {
+    const m = JOIN_WEB_RE.exec(u);
+    return m
+      ? [signupInvite(m[1] as string, safeDecode(m[2] ?? "", false))]
+      : [];
+  });
+  const [first] = joins;
+  if (first) {
+    const same = joins.every(
+      (j) => JSON.stringify(j) === JSON.stringify(first),
+    );
+    return same ? first : { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
+  }
+
+  if (
+    FRIEND_DEEP_LINK_RE.test(input) ||
+    FRIEND_TOKEN_RE.test(input) ||
+    urls.some((u) => WEB_INVITE_RE.test(u))
+  )
+    return { kind: "wrong", message: FRIEND_INVITE_MESSAGE };
+
+  if (urls.length === 0) return { kind: "code" };
+  const servers = new Set(urls.map((u) => normalizeServerOrigin(u) ?? u));
+  const codes = new Set(
+    (input.match(CODE_IN_TEXT_RE) ?? []).map((c) => c.toUpperCase()),
+  );
+  const [server] = servers;
+  const [code] = codes;
+  return servers.size === 1 && codes.size === 1
+    ? signupInvite(server ?? null, code ?? null)
+    : { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
+}
+
+/** The server as people read it. Plain HTTP keeps its scheme, so it shows. */
+export const serverLabel = (origin: string) =>
+  origin.replace(/^https:\/\//, "");
+
+/**
+ * What to share for a new sign-up code. `url` is the server's own /join link.
+ * A server from before that page (0.3.0) sends none, and a link would only
+ * open a 404 there, so the text names the server and the code. Both forms can
+ * be pasted whole into the invite field.
+ */
+export function signupInviteMessage({
+  serverUrl,
+  code,
+  url,
+}: {
+  serverUrl: string;
+  code: string;
+  url?: string | undefined;
+}): string {
+  const link = url === undefined ? null : parseSignupInvite(url);
+  if (link?.kind !== "invite")
+    return `Join me on lite. Sign up on ${serverUrl} with the invite code ${code} and we'll be friends.`;
+  const own = normalizeServerOrigin(serverUrl);
+  // Behind a proxy that doesn't say it's HTTPS, the server thinks it's on HTTP.
+  const origin =
+    own?.startsWith("https:") && link.serverOrigin.startsWith("http:")
+      ? own
+      : link.serverOrigin;
+  return `Join me on lite and we'll be friends: ${origin}/join/${link.code}`;
 }

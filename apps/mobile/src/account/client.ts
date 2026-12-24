@@ -196,7 +196,9 @@ export async function revokeDevice(
 /** Creates a server invite code for someone without an account yet (`POST /v1/server-invites`). */
 export async function createServerInvite(
   params: AuthenticatedAccountParams,
-): Promise<AccountApiResult<{ code: string; expiresAt: string }>> {
+): Promise<
+  AccountApiResult<{ code: string; expiresAt: string; url?: string }>
+> {
   const res = await sendAuthenticated(params, "POST", "/v1/server-invites");
   if (!res.ok) return res;
   if (res.reply.status >= 200 && res.reply.status < 300) {
@@ -209,6 +211,10 @@ export async function createServerInvite(
         ok: true,
         code: res.reply.json.code,
         expiresAt: res.reply.json.expiresAt,
+        // From before the /join page, a server sends no url.
+        ...(isNonEmptyString(res.reply.json.url) && {
+          url: res.reply.json.url,
+        }),
       };
     }
     return {

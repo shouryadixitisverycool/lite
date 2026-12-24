@@ -371,7 +371,7 @@ function installFakeServer() {
       }
       if (url.pathname === "/v1/server-invites" && method === "POST")
         return json(201, {
-          code: "LIFT-2026",
+          code: "7KQ2M-XW9PD-0F3RT-HB8NC",
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
       if (url.pathname === "/v1/push" && method === "GET")
@@ -640,19 +640,21 @@ describe("settings and Hevy import", () => {
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
 
-    it("generates a server invite code and shares it", async () => {
+    it("makes a sign-up invite, and shares it as text on a server without links", async () => {
       await open("/settings");
       expect(await screen.findByText(SERVER_URL)).toBeTruthy();
       expect(screen.getByText("@alex")).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole("button", { name: "Generate server invite code" }),
+        screen.getByRole("button", { name: "Create sign-up invite" }),
       );
-      expect(await screen.findByText("LIFT-2026")).toBeTruthy();
+      expect(await screen.findByText("7KQ2M-XW9PD-0F3RT-HB8NC")).toBeTruthy();
       expect(screen.getByText("Expires in 7 days · Works once")).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Share code" }));
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Share invite" }),
+      );
       expect(shareSpy).toHaveBeenCalledTimes(1);
       const message = shareSpy.mock.calls[0]?.[0].message ?? "";
-      expect(message).toContain("LIFT-2026");
+      expect(message).toContain("7KQ2M-XW9PD-0F3RT-HB8NC");
       expect(message).toContain(SERVER_URL);
     });
 

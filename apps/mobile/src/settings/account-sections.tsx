@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
+import { signupInviteMessage } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
 import { Button } from "@/ui/button";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
@@ -16,11 +17,11 @@ type Invite =
   | { kind: "idle" }
   | { kind: "busy" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; code: string; expiresAt: string };
+  | { kind: "ready"; code: string; expiresAt: string; message: string };
 
 const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
-/** Which server you're on, and a sign-up code so a friend can join it. */
+/** Which server you're on, and a sign-up invite so a friend can join it. */
 export function ServerSection() {
   const styles = useStyles();
   const app = useAppStore();
@@ -40,19 +41,22 @@ export function ServerSection() {
         if (!mounted.current) return;
         setInvite(
           r.ok
-            ? { kind: "ready", code: r.code, expiresAt: r.expiresAt }
+            ? {
+                kind: "ready",
+                code: r.code,
+                expiresAt: r.expiresAt,
+                message: signupInviteMessage({ serverUrl, ...r }),
+              }
             : { kind: "error", message: r.message },
         );
       });
   };
 
-  const share = (code: string) =>
-    void shareText(
-      `Join me on lite. Open the app, choose "Create account", and enter the server ${serverUrl} with the invite code ${code}.`,
-    ).then((r) => {
+  const share = (message: string) =>
+    void shareText(message).then((r) => {
       if (!mounted.current) return;
       if (r === "copied") setCopied(true);
-      if (r === "failed") notify("Couldn't share the code", code);
+      if (r === "failed") notify("Couldn't share the invite", message);
     });
 
   return (
@@ -64,8 +68,7 @@ export function ServerSection() {
       <Block>
         <Text style={styles.title}>Invite a friend to {host}</Text>
         <Text style={styles.muted}>
-          A one-time code they enter when creating their account. It's the only
-          way to sign up on a lite server.
+          They need an invite to make an account.
         </Text>
         {invite.kind === "ready" ? (
           <View style={styles.codeBox}>
@@ -87,20 +90,20 @@ export function ServerSection() {
               <Button
                 label={shareLabel}
                 kind="primary"
-                onPress={() => share(invite.code)}
+                onPress={() => share(invite.message)}
               />
-              <Button label="New code" kind="plain" onPress={create} />
+              <Button label="New invite" kind="plain" onPress={create} />
             </View>
             {copied && (
               <Text style={styles.ok} accessibilityLiveRegion="polite">
-                Copied, with the server address.
+                Copied.
               </Text>
             )}
           </View>
         ) : (
           <View style={styles.actions}>
             <Button
-              label="Generate server invite code"
+              label="Create sign-up invite"
               kind="secondary"
               busy={invite.kind === "busy"}
               onPress={create}
