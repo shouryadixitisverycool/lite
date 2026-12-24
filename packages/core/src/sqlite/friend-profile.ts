@@ -446,10 +446,10 @@ async function readTopExerciseTimes(
          printf(
            '%012d:%d:%013d:%s',
            s.duration_s,
-           CASE WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0 ELSE 1 END,
+           CASE WHEN s.completed_at_ms IS NULL THEN 0 ELSE 1 END,
            CASE
-             WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0
-             ELSE 9999999999999 - MAX(0, MIN(9999999999999, ${SET_DONE_MS_SQL}))
+             WHEN s.completed_at_ms IS NULL THEN 0
+             ELSE 9999999999999 - MAX(0, MIN(9999999999999, s.completed_at_ms))
            END,
            s.id
          )
@@ -579,7 +579,7 @@ export async function readFriendProfile(
   };
 
   // 4. Top exercise PRs: best non-warmup weighted set per exercise ranked by
-  // Epley e1RM DESC, weightG DESC, earliest completion (completed_at_ms ASC, id DESC).
+  // Epley e1RM DESC, weightG DESC, earliest completion (SET_DONE_MS_SQL ASC, id DESC).
   // Uses a single GROUP BY + fixed-width zero-padded MAX(printf(...)) key so
   // SQLite streams ~30 exercise buckets without sorting all sets, avoids
   // numeric packing limits, and guarantees bare columns match the winning row.
@@ -595,10 +595,10 @@ export async function readFriendProfile(
                printf(
                  '%019d:%d:%013d:%s',
                  ${BEST_LIFT_KEY_SQL},
-                 CASE WHEN s.completed_at_ms IS NULL THEN 0 ELSE 1 END,
+                 CASE WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0 ELSE 1 END,
                  CASE
-                   WHEN s.completed_at_ms IS NULL THEN 0
-                   ELSE 9999999999999 - MAX(0, MIN(9999999999999, s.completed_at_ms))
+                   WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0
+                   ELSE 9999999999999 - MAX(0, MIN(9999999999999, ${SET_DONE_MS_SQL}))
                  END,
                  s.id
                )

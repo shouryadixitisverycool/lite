@@ -269,13 +269,15 @@ WHERE e.owner_id = ?
   AND e.exercise_id = ?
   AND +w.owner_id = ?
   AND s.completed_at IS NOT NULL
+  AND s.type != 'drop'
 ORDER BY w.started_at_ms DESC, w.id DESC, ${LAST_LOGGED_MS_SQL} DESC,
   e.position DESC, e.id DESC, s.position DESC, s.id DESC
 LIMIT 1`;
 
 /**
- * True when the owner's last logged set of an exercise was a split one. The
- * next workout then starts it split, so there's no setting to find.
+ * True when the owner's last logged set of an exercise was a split one, leaving
+ * out drops, which are even anyway. The next workout then starts it split, so
+ * there's no setting to find.
  *
  * Call it inside the transaction that creates the entry, before creating it.
  */

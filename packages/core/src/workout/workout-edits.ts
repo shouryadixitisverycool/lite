@@ -658,6 +658,14 @@ export async function setSetType(
     };
   }
 
+  // Drops are even, so an open set loses its sides. One with a logged side keeps
+  // them, as joining would throw a lift away.
+  if (type === "drop" && isSplit(set) && !isAnySideLogged(set)) {
+    await writer.patchSet(tx, setId, { type, ...chooseSides(set, "even") });
+    await recountAfterJoin(tx, writer, db, set);
+    return { updated: true, prKinds: filterValidPrKinds(set.prKinds) };
+  }
+
   // Switching between non-warmup working types ("normal", "drop", "failure")
   // cannot alter PR eligibility or any PR metric; avoid walking history.
   if (set.type !== "warmup" && type !== "warmup") {
@@ -678,6 +686,29 @@ export async function setSetType(
     updated: true,
     prKinds,
   };
+}
+
+/**
+ * Recounts the exercise's records after `set` lost its sides, since volume may
+ * compare as entered again. An entry at x2 is left alone: the split may have
+ * turned it, and then its even sets would earn records for the turn.
+ */
+async function recountAfterJoin(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  set: StoredWorkoutSet,
+): Promise<void> {
+  const entry = await tx.getEntry(set.entryId);
+  if (!entry) return;
+  const custom = await tx.getCustomExercise(entry.exerciseId);
+  if (resolveEffectiveSides(entry, custom ? [custom] : []) === 2) return;
+  await recomputeExercisePrsFromWorkout(tx, writer, {
+    ownerId: set.ownerId,
+    workoutId: set.workoutId,
+    exerciseId: entry.exerciseId,
+    ...createPrLoaders(db),
+  });
 }
 
 export interface ChooseSetSidesOptions {
@@ -796,7 +827,9 @@ export async function chooseSetSides(
   }
   // Splitting an open set changes how the logged ones compare. Turning the entry
   // to x2 has already recounted them.
-  if (choice !== "even" && updatedSetIds.length > 0 && !turnedToBothSides) {
+  if (choice === "even" && updatedSetIds.length > 0) {
+    await recountAfterJoin(tx, writer, db, set);
+  } else if (updatedSetIds.length > 0 && !turnedToBothSides) {
     await recomputeExercisePrsFromWorkout(tx, writer, {
       ownerId,
       workoutId: set.workoutId,

@@ -30,6 +30,7 @@ import {
 import { ActiveWorkoutExistsError } from "./copy-workout.ts";
 import { compareByPosition } from "./order.ts";
 import { createRightSideReader, plannedSplit } from "./planned-sides.ts";
+import { canHaveSides } from "./set-actions.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
   "normal",
@@ -1059,7 +1060,8 @@ export async function startWorkoutFromRoutine(
       (await readLastSetWasSplit(db, {
         ownerId,
         exerciseId: exercise.exerciseId,
-      }));
+      })) &&
+      (await canHaveSides(tx, exercise.exerciseId));
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -1074,9 +1076,11 @@ export async function startWorkoutFromRoutine(
     for (let setPos = 0; setPos < exercise.sets.length; setPos++) {
       const plannedSet = exercise.sets[setPos];
       if (!plannedSet) continue;
-      // A drop stays even, whatever the set before it is.
-      const splits = splitLastTime && plannedSet.type !== "drop";
-      const right = rights[setPos] ?? (splits ? plannedSet : null);
+      // A drop starts even, whatever the set before it is.
+      const right =
+        plannedSet.type === "drop"
+          ? null
+          : (rights[setPos] ?? (splitLastTime ? plannedSet : null));
       await writer.createSet(tx, nextId(), {
         workoutId,
         entryId,

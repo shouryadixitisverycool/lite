@@ -7,7 +7,7 @@ import type {
   Timestamp,
   Uuid,
 } from "../protocol/types.ts";
-import { betterLift } from "../workout/split-sets.ts";
+import { betterLift, lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
 import { SPLIT_COLUMNS_SQL, splitFieldsOf } from "./rows.ts";
 import {
@@ -373,15 +373,16 @@ async function readBestSetsByIds(
     );
     for (const row of rows) {
       const id = String(row.id);
+      const set = splitFieldsOf(row);
       result.set(id, {
         setId: id,
         workoutId: String(row.workout_id),
         type: String(row.type),
-        ...betterLift(splitFieldsOf(row)),
+        ...betterLift(set),
         durationS: numOrNull(row.duration_s),
         distanceM: numOrNull(row.distance_m),
         rpe: numOrNull(row.rpe),
-        completedAt: String(row.completed_at),
+        completedAt: String(lastLoggedAt(set)),
       });
     }
   }

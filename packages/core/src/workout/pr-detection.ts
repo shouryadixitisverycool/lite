@@ -602,7 +602,7 @@ export function createPrDetector(
  * completed non-warmup sets for the same exercise.
  *
  * PR rules:
- * - Warm-up (`type === "warmup"`) and incomplete (`completedAt === null`) sets
+ * - Warm-up (`type === "warmup"`) and unlogged (see `isAnySideLogged`) sets
  *   never earn PRs and never count as prior history.
  * - A metric is evaluated only when its required field(s) are strictly `> 0`:
  *   - `"weight"`: `weightG`
