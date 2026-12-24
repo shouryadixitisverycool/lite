@@ -296,7 +296,7 @@ describe("the tray", () => {
           bars: [20],
           plates: [25, 20, 15, 10, 5, 2.5, 1.25].slice(0, count),
         };
-        for (const node of loadedNodes(rig, 20, { at }))
+        for (const node of loadedNodes(rig, 20, { at }).nodes)
           if (node.id.startsWith("tray-") && node.model.kind === "plate")
             expect(
               2 * node.model.spec.r * (node.size ?? 0),
