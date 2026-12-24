@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   addIndex,
   deckTarget,
+  dropIndex,
+  dropTarget,
   fillFromHint,
+  groupSets,
   hintFor,
   lastFor,
+  lastGroupFor,
   lastTimeLabel,
   platesFor,
   progress,
@@ -200,6 +204,111 @@ describe("progress", () => {
       { sets: [row("b1", true), row("b2", false), row("b3", false)] },
     ];
     expect(progress(entries)).toMatchObject({ done: 2, total: 5, toDrop: 3 });
+  });
+});
+
+describe("a set and its drops", () => {
+  const n = (weightG: number | null, reps: number | null, type = "normal") => ({
+    weightG,
+    reps,
+    type,
+  });
+  const d = (weightG: number | null = null, reps: number | null = null) =>
+    n(weightG, reps, "drop");
+  const tenLess = (g: number) => g - 10_000;
+  const monday = [n(80_000, 5), d(60_000, 6), d(50_000, 7), n(80_000, 4)];
+
+  it("keeps the drops after a set with it, and a first drop on its own", () => {
+    const sets = [d(), d(), n(1, 1), d(), n(2, 2)];
+    expect(groupSets(sets).map((g) => g.length)).toEqual([2, 2, 1]);
+  });
+
+  it("compares drops with the same set's drops last time", () => {
+    const sets = [n(80_000, 5), d(), n(80_000, 5), d()];
+    expect(lastFor(1, monday, sets)).toBe(monday[1]);
+    expect(lastFor(2, monday, sets)).toBe(monday[3]);
+    expect(lastFor(3, monday, sets)).toBeNull();
+    expect(lastGroupFor(0, monday, sets)).toEqual(monday.slice(0, 3));
+  });
+
+  it("starts the next set from the last set's own weight, not its drop's", () => {
+    const sets = [n(82_500, 5), d(60_000, 6), n(null, null)];
+    expect(hintFor(2, monday, sets, tenLess)).toEqual({
+      weightG: 82_500,
+      reps: 5,
+    });
+  });
+
+  it("hints last time's drop, or else the next weight down", () => {
+    const sets = [n(80_000, 5), d(), d(), d()];
+    const hint = (i: number) => hintFor(i, monday, sets, tenLess);
+    expect(hint(1)).toEqual({ weightG: 60_000, reps: 6 });
+    expect(hint(2)).toEqual({ weightG: 50_000, reps: 7 });
+    expect(hint(3)).toEqual({ weightG: 40_000, reps: 7 });
+  });
+
+  it("goes down from today's weight when last time's drop was no lighter", () => {
+    const sets = [n(55_000, 5), d()];
+    expect(hintFor(1, monday, sets, tenLess)).toEqual({
+      weightG: 45_000,
+      reps: 6,
+    });
+  });
+
+  it("takes more help as the next one down on an assisted machine", () => {
+    const more = (g: number) => g - 5000;
+    const last = [n(0, 6), d(-20_000, 6)];
+    expect(hintFor(1, last, [n(0, 6), d()], more)?.weightG).toBe(-20_000);
+    expect(hintFor(1, last, [n(-30_000, 6), d()], more)?.weightG).toBe(-35_000);
+    // Help typed without the minus: last time's drop only after the same weight, else no change.
+    const plus = [n(20_000, 6), d(30_000, 6)];
+    const hint = (grams: number) =>
+      hintFor(1, plus, [n(grams, 6), d()], () => null)?.weightG;
+    expect(hint(20_000)).toBe(30_000);
+    expect(hint(35_000)).toBe(35_000);
+    const zero = [n(0, 6), d(20_000, 6)];
+    expect(hintFor(1, zero, [n(0, 6), d()], more)?.weightG).toBe(20_000);
+  });
+
+  it("times a set by the one before its drops", () => {
+    const t = (durationS: number | null, type = "normal") => ({
+      durationS,
+      type,
+    });
+    const sets = [t(60), t(20, "drop"), t(null, "drop"), t(null)];
+    expect(timeHint(3, [], sets)).toBe(60);
+    expect(timeHint(2, [], sets)).toBe(20);
+  });
+
+  it("counts as one set, done once any of it is", () => {
+    const at = (id: string, done: boolean, type = "normal") => ({
+      ...row(id, done),
+      type,
+    });
+    const sets = [at("a", true), at("b", false, "drop"), at("c", false)];
+    expect(progress([{ sets }])).toEqual({
+      done: 1,
+      total: 2,
+      toDrop: 1,
+    });
+  });
+
+  it("puts a new drop after a set's drops, on the working set logged last", () => {
+    const at = (type: string, completedAt: string | null) => ({
+      type,
+      completedAt,
+    });
+    const sets = [
+      at("warmup", "t9"),
+      at("normal", "t1"),
+      at("drop", "t2"),
+      at("normal", null),
+    ];
+    expect(dropIndex(sets, 1)).toBe(3);
+    expect(dropIndex(sets, 2)).toBe(3);
+    expect(dropTarget(sets)).toBe(sets[2]);
+    expect(dropTarget(sets.slice(0, 1))).toBeNull();
+    expect(dropTarget([at("normal", null)])).not.toBeNull();
   });
 });
 

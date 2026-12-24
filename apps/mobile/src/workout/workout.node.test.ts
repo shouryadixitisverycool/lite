@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { workoutEdits } from "./edits";
 import { readActiveWorkout } from "./read-workout";
 import { createSetActions, WorkoutFinishedError } from "./set-actions";
 
@@ -76,6 +77,7 @@ async function setup() {
     getSet,
     run,
     actions,
+    edits: workoutEdits({ writer, db, ownerId: ME }),
     read,
     patchSet,
     createCustomExercise,
@@ -779,6 +781,80 @@ describe("addExercise and addSet", () => {
     expect(
       await t.run((tx) => tx.listEntriesByWorkout(workoutId)),
     ).toHaveLength(1);
+  });
+});
+
+describe("drops", () => {
+  const drops = async () => {
+    const t = await setup();
+    const w = await t.workout("2026-12-16T09:00:00.000Z", [
+      [
+        BENCH,
+        [
+          [80_000, 5, true],
+          [81_000, 5, false],
+        ],
+      ],
+    ]);
+    const [a, b] = w.setIds[0] as [Uuid, Uuid];
+    const [d1, d2] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addDrop(tx, a, d1));
+    await t.run((tx) => t.actions.addDrop(tx, a, d2));
+    const order = async () =>
+      (await t.read())?.entries[0]?.sets.map((s) => [s.id, s.type]);
+    return { t, a, b, d1, d2, order, workoutId: w.workoutId };
+  };
+
+  it("go right after their set, in the order you add them", async () => {
+    const { t, a, b, d1, d2, order, workoutId } = await drops();
+    expect(await order()).toEqual([
+      [a, "normal"],
+      [d1, "drop"],
+      [d2, "drop"],
+      [b, "normal"],
+    ]);
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    await expect(
+      t.run((tx) => t.actions.addDrop(tx, a, nextId())),
+    ).rejects.toBeInstanceOf(WorkoutFinishedError);
+  });
+
+  it("log the next weight down the screen shows", async () => {
+    const { t, d1 } = await drops();
+    await t.run((tx) =>
+      t.actions.completeSet(tx, d1, NOW, (grams) => grams - 10_000),
+    );
+    expect(await t.getSet(d1)).toMatchObject({ weightG: 70_000, reps: 5 });
+  });
+
+  it("stay a set of their own when Finish deletes their set", async () => {
+    const { t, a, b, d1, d2, order, workoutId } = await drops();
+    const [e1, e2] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addDrop(tx, b, e1));
+    await t.run((tx) => t.actions.addDrop(tx, b, e2));
+    for (const id of [d2, e1, e2])
+      await t.run((tx) => t.actions.completeSet(tx, id, NOW));
+    expect(await order()).toHaveLength(6);
+    await t.run((tx) => t.actions.finishWorkout(tx, workoutId, NOW));
+    const types = async (id: Uuid) => (await t.getSet(id))?.type;
+    expect(await Promise.all([a, d1, d2, b, e1, e2].map(types))).toEqual([
+      "normal",
+      undefined,
+      "drop",
+      undefined,
+      "normal",
+      "drop",
+    ]);
+  });
+
+  it("stay a set of their own when their set is deleted", async () => {
+    const { t, a, b, d1, d2, order } = await drops();
+    await t.run((tx) => t.edits.deleteSet(tx, d2));
+    await t.run((tx) => t.edits.deleteSet(tx, a));
+    expect(await order()).toEqual([
+      [d1, "normal"],
+      [b, "normal"],
+    ]);
   });
 });
 
