@@ -819,6 +819,23 @@ describe("active workout", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
+  it("saves the number on the pad when you tick another set in the list", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Set 1, .* × / }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Weight / }),
+    );
+    for (const key of ["1", "0", "0"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByText(/ 2 of 4 sets/);
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_DONE)).toEqual({
+      weight_g: 100_000,
+    });
+  });
+
   it("closes the number pad on Android's back and keeps the number, then leaves", async () => {
     const router = await open();
     const back = () =>
@@ -1469,6 +1486,53 @@ describe("active workout", () => {
     ).toEqual({ done: 1 });
     expect(
       screen.getByRole("button", { name: "Bent Over Barbell Row" }),
+    ).toBeTruthy();
+  });
+
+  it("stays on an exercise without sets you opened while an untick was still saving", async () => {
+    net.server.workouts[1]?.entries[1]?.sets.splice(0);
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    await screen.findByText(/ 1 of 3 sets/);
+    let finishRead = () => {};
+    const read = readWorkout.readActiveWorkout;
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        return read(...args);
+      });
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    await press(/^Bent Over Barbell Row/);
+    await act(async () => finishRead());
+    await screen.findByText(/ 0 of 3 sets/);
+    expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
+  });
+
+  it("opens an exercise you add when the open one has no sets left", async () => {
+    const entries = net.server.workouts[1]?.entries;
+    entries?.splice(0, 1);
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    await screen.findByText(/ 0 of 1 sets/);
+    await press("Set 1, Normal");
+    await press("Delete set");
+    await screen.findByText(/ 0 of 0 sets/);
+    await press("Workout options");
+    await fireEvent.press(
+      screen.getAllByRole("button", { name: "Add exercise" })[0] as never,
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      "barbell curl",
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Barbell Curl, / }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Barbell Curl" }),
     ).toBeTruthy();
   });
 

@@ -312,6 +312,8 @@ export function WorkoutScreen({
   useEffect(() => {
     if (orphaned) setStopwatch(null);
   }, [orphaned, setStopwatch]);
+  const isEmpty = (entryId: string) =>
+    view.entries.find((e) => e.id === entryId)?.sets.length === 0;
   // The set being timed holds the deck, also after a restart. Any other pick stops it first.
   const target = deckTarget(
     view.entries,
@@ -320,7 +322,12 @@ export function WorkoutScreen({
       : focus,
   );
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
-  if (target.entryId !== null && target.entryId !== focus?.entryId)
+  // One without sets only holds if you opened it, so that an exercise you add opens.
+  if (
+    target.entryId !== null &&
+    target.entryId !== focus?.entryId &&
+    !isEmpty(target.entryId)
+  )
     setFocus({ entryId: target.entryId, setId: null });
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
@@ -466,8 +473,10 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
-  const addExercise = () =>
+  const addExercise = () => {
+    setFocus((f) => (f && isEmpty(f.entryId) ? null : f));
     router.push({ pathname: "/exercises", params: { workoutId } });
+  };
 
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
@@ -490,7 +499,8 @@ export function WorkoutScreen({
     try {
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
       if (stage.current && !(await stage.current.save())) return;
-      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
+      // Another set's number saves too, because the deck may move on from it.
+      if (pad.current && !(await pad.current.save())) return;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (
         timing?.setId === set.id &&
@@ -513,7 +523,11 @@ export function WorkoutScreen({
       Haptic.tick();
       endRestOf(set.id);
       // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
-      setFocus((f) => (f?.setId ? f : { entryId: entry.id, setId: null }));
+      setFocus((f) =>
+        f && (f.setId || isEmpty(f.entryId))
+          ? f
+          : { entryId: entry.id, setId: null },
+      );
       return;
     }
     const out: { earned: PrKind[] | null } = { earned: null };
